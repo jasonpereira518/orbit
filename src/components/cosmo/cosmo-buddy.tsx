@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useVoiceCall } from "@/lib/voice/call-store";
 import { prefersReducedMotion, subscribeReducedMotion } from "@/lib/motion-preference";
 import {
@@ -15,6 +15,8 @@ import {
 } from "@/lib/cosmo/buddy-motion";
 import type { PointPhase } from "@/lib/cosmo/pointer-store";
 import "./cosmo.css";
+
+const ARROW = "M9 1.6 16.2 15.4c.4.8-.4 1.6-1.2 1.2L9 13.9l-6 2.7c-.8.4-1.6-.4-1.2-1.2Z";
 
 /** follow: trailing the mouse. out: flying to a control. hold: on it. back: flying home. */
 type Flight = "follow" | "out" | "hold" | "back";
@@ -50,6 +52,8 @@ export function CosmoBuddy({
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const { mode } = useVoiceCall();
+  // Gradient ids of its own: two buddies on one page (the bench) must not share or clash.
+  const ids = `cosmo-buddy${useId().replace(/:/g, "")}`;
   const [landed, setLanded] = useState<string | null>(null);
   // What the loop reads each frame, kept current without restarting it.
   const liveRef = useRef({ target, flightKey, phase, onArrive });
@@ -198,24 +202,30 @@ export function CosmoBuddy({
       className="cosmo-buddy pointer-events-none fixed top-0 left-0 z-[56] hidden md:block"
     >
       <div ref={bodyRef} className="cosmo-buddy-body">
+        {/* The orb in miniature (Jason, Nov 28): its indigo body and violet core, a pink light
+            near the tip and a cyan one at the tail, in the orb's own colours (.cosmo-idle,
+            voice-orbit.tsx). No outline: the violet glow in cosmo.css keeps it visible on a
+            dark page. */}
         <svg viewBox="0 0 18 18" width={18} height={18} className="cosmo-buddy-shape cosmo-buddy-tri">
           <defs>
-            <linearGradient id="cosmo-buddy-fill" x1="0" y1="0" x2="1" y2="1">
-              {/* Mostly the orb's violet, with cyan only at the trailing corner: a straight
-                  violet-to-cyan blend reads as plain blue at this size. */}
-              <stop offset="0" stopColor="#7c3aed" />
-              <stop offset="0.62" stopColor="#8b5cf6" />
-              <stop offset="1" stopColor="#22d3ee" />
-            </linearGradient>
+            <radialGradient id={`${ids}-body`} cx="0.5" cy="0.6" r="0.65">
+              <stop offset="0" stopColor="#a78bfa" />
+              <stop offset="0.7" stopColor="#2a1764" />
+              <stop offset="1" stopColor="#160c3a" />
+            </radialGradient>
+            <radialGradient id={`${ids}-pink`} cx="0.42" cy="0.28" r="0.42">
+              <stop offset="0" stopColor="#f472b6" stopOpacity={0.95} />
+              <stop offset="1" stopColor="#f472b6" stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id={`${ids}-cyan`} cx="0.72" cy="0.85" r="0.48">
+              <stop offset="0" stopColor="#22d3ee" stopOpacity={0.95} />
+              <stop offset="1" stopColor="#22d3ee" stopOpacity={0} />
+            </radialGradient>
           </defs>
           {/* A rounded arrowhead, tip at (9, 1.6): the point everything else is measured from. */}
-          <path
-            d="M9 1.6 16.2 15.4c.4.8-.4 1.6-1.2 1.2L9 13.9l-6 2.7c-.8.4-1.6-.4-1.2-1.2Z"
-            fill="url(#cosmo-buddy-fill)"
-            stroke="white"
-            strokeWidth={1.4}
-            strokeLinejoin="round"
-          />
+          {(["body", "pink", "cyan"] as const).map((layer) => (
+            <path key={layer} d={ARROW} fill={`url(#${ids}-${layer})`} />
+          ))}
         </svg>
         {/* Typing: an I-beam centred on the same point, white halo first so it reads on any field. */}
         <svg viewBox="0 0 18 18" width={18} height={18} className="cosmo-buddy-shape cosmo-buddy-ibeam">
