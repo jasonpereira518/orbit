@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SuccessCheck } from "@/components/motion/success-check";
 import {
   dismissDuplicatePair,
   mergeDuplicatePair,
@@ -95,104 +96,185 @@ function decisionHint(decision: DuplicatePair["decision"]): string | null {
   return `Hard to tell, says the ${who}`;
 }
 
-function PairCard({ pair }: { pair: DuplicatePair }) {
+function PairCard({
+  pair,
+  onHold,
+  onRelease,
+}: {
+  pair: DuplicatePair;
+  /** Keep this card on screen even once the server's list drops it (see `useHeldPairs`). */
+  onHold: (pair: DuplicatePair) => void;
+  onRelease: (pair: DuplicatePair) => void;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   // Which side survives. Defaults to the older contact, matching how every automatic merge
   // picks a winner, but the user can flip it — the fuller record is often the newer one.
   const [keepId, setKeepId] = useState(pair.keep.id);
-  const [done, setDone] = useState<null | "merged" | "dismissed">(null);
-
-  if (done) return null;
+  // `leaving` plays the exit (`.pair-leave` in theme.css): a merge fuses the two records into
+  // the kept one, confirms, then folds; a dismissal just folds. The list holds the card until
+  // the fold ends, because the action's revalidation drops it from the server's list at once.
+  const [leaving, setLeaving] = useState<null | "merged" | "dismissed">(null);
+  const finished = useRef(false);
+  const finish = useCallback(() => {
+    if (finished.current) return;
+    finished.current = true;
+    onRelease(pair);
+    router.refresh();
+  }, [onRelease, pair, router]);
+  // Backstop for an animationend that never comes (a tab hidden mid-exit, say).
+  useEffect(() => {
+    if (!leaving) return;
+    const t = window.setTimeout(finish, 1600);
+    return () => window.clearTimeout(t);
+  }, [leaving, finish]);
 
   const keep = keepId === pair.keep.id ? pair.keep : pair.merge;
   const drop = keepId === pair.keep.id ? pair.merge : pair.keep;
 
-  const onMerge = () =>
+  const onMerge = () => {
+    onHold(pair);
     startTransition(async () => {
       try {
         await mergeDuplicatePair(keep.id, drop.id, pair.reason);
-        setDone("merged");
+        setLeaving("merged");
         toast.success(`Merged into ${keep.fullName}`, {
           description: "The other record is hidden — you can undo this below",
         });
-        router.refresh();
       } catch (err) {
+        onRelease(pair);
         // The description used to carry `err.message`, which production turns into the
         // Server Components digest. See `friendlyError`.
         toast.error(friendlyError(err, TOAST_COPY.mergeFailed));
       }
     });
+  };
 
-  const onDismiss = () =>
+  const onDismiss = () => {
+    onHold(pair);
     startTransition(async () => {
       // By contact ids, not by suggestion id: a pair found by scanning for a shared name has
       // no stored row yet, and dismissing it is what creates one.
       // Guarded like its siblings: unhandled, a failure here threw inside the transition.
       try {
         await dismissDuplicatePair(pair.keep.id, pair.merge.id);
-        setDone("dismissed");
+        setLeaving("dismissed");
         toast.success("Dismissed", { description: "This pair won’t be suggested again" });
-        router.refresh();
       } catch (err) {
+        onRelease(pair);
         toast.error(friendlyError(err, "Couldn’t dismiss that pair — try again?"));
       }
     });
+  };
 
   return (
-    <Card className="group/card" data-size="sm">
-      <CardHeader className="pb-2">
-        <CardTitle as="h3" className="flex items-center gap-2 text-sm">
-          {pair.reason}
-          {!pair.certain ? (
-            <Badge variant="outline" className="font-normal">
-              Not certain
-            </Badge>
-          ) : null}
-        </CardTitle>
-        {decisionHint(pair.decision) ? (
-          <p className="text-xs text-muted-foreground">{decisionHint(pair.decision)}</p>
-        ) : null}
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-          <Side
-            contact={pair.keep}
-            role="keep"
-            selected={keepId === pair.keep.id}
-            onSelect={() => setKeepId(pair.keep.id)}
-          />
-          <div className="flex items-center justify-center px-1 text-muted-foreground">
-            <ArrowRight className="h-4 w-4 rotate-90 sm:rotate-0" aria-hidden />
-          </div>
-          <Side
-            contact={pair.merge}
-            role="merge"
-            selected={keepId === pair.merge.id}
-            onSelect={() => setKeepId(pair.merge.id)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={onMerge} disabled={pending}>
-            <Check className="h-4 w-4" aria-hidden />
-            Merge into {keep.fullName}
-          </Button>
-          {!pair.certain ? (
-            <Button size="sm" variant="ghost" onClick={onDismiss} disabled={pending}>
-              <X className="h-4 w-4" aria-hidden />
-              Not the same person
-            </Button>
-          ) : null}
-          <IntentLink
-            href={`/contacts/${drop.id}`}
-            className="ml-auto text-xs text-muted-foreground underline-offset-4 hover:underline"
-          >
-            Review {drop.fullName}
-          </IntentLink>
-        </div>
-      </CardContent>
-    </Card>
+    <div
+      className="pair-leave"
+      data-leaving={leaving ?? undefined}
+      onAnimationEnd={(e) => {
+        if (e.animationName === "pair-fold") finish();
+      }}
+    >
+      <div>
+        <Card className="group/card" data-size="sm">
+          <CardHeader className="pb-2">
+            <CardTitle as="h3" className="flex items-center gap-2 text-sm">
+              {pair.reason}
+              {!pair.certain ? (
+                <Badge variant="outline" className="font-normal">
+                  Not certain
+                </Badge>
+              ) : null}
+            </CardTitle>
+            {decisionHint(pair.decision) ? (
+              <p className="text-xs text-muted-foreground">{decisionHint(pair.decision)}</p>
+            ) : null}
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div
+              className="pair-fuse flex flex-col gap-2 sm:flex-row sm:items-stretch"
+              data-drop={drop.id === pair.keep.id ? "first" : "second"}
+            >
+              <Side
+                contact={pair.keep}
+                role="keep"
+                selected={keepId === pair.keep.id}
+                onSelect={() => setKeepId(pair.keep.id)}
+              />
+              <div className="flex items-center justify-center px-1 text-muted-foreground">
+                <ArrowRight className="h-4 w-4 rotate-90 sm:rotate-0" aria-hidden />
+              </div>
+              <Side
+                contact={pair.merge}
+                role="merge"
+                selected={keepId === pair.merge.id}
+                onSelect={() => setKeepId(pair.merge.id)}
+              />
+            </div>
+            {leaving === "merged" ? (
+              <p className="pair-merged flex h-8 items-center gap-2 text-sm">
+                <SuccessCheck />
+                Merged into {keep.fullName}
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={onMerge} disabled={pending || leaving !== null}>
+                  <Check className="h-4 w-4" aria-hidden />
+                  Merge into {keep.fullName}
+                </Button>
+                {!pair.certain ? (
+                  <Button size="sm" variant="ghost" onClick={onDismiss} disabled={pending || leaving !== null}>
+                    <X className="h-4 w-4" aria-hidden />
+                    Not the same person
+                  </Button>
+                ) : null}
+                <IntentLink
+                  href={`/contacts/${drop.id}`}
+                  className="ml-auto text-xs text-muted-foreground underline-offset-4 hover:underline"
+                >
+                  Review {drop.fullName}
+                </IntentLink>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
   );
+}
+
+const pairKey = (p: DuplicatePair) => `${p.keep.id}:${p.merge.id}`;
+
+/**
+ * The server's list, plus any pair still playing its exit, back at the place it held. A merge
+ * or dismissal revalidates the page, so without this the card would vanish the moment the
+ * action answers, before its fuse-and-fold could play.
+ */
+function useHeldPairs(proposed: DuplicatePair[]) {
+  const [held, setHeld] = useState<Record<string, { pair: DuplicatePair; index: number }>>({});
+  const rows = useMemo(() => {
+    const out = [...proposed];
+    const live = new Set(proposed.map(pairKey));
+    Object.values(held)
+      .sort((a, b) => a.index - b.index)
+      .forEach(({ pair, index }) => {
+        if (!live.has(pairKey(pair))) out.splice(Math.min(index, out.length), 0, pair);
+      });
+    return out;
+  }, [proposed, held]);
+  const hold = (pair: DuplicatePair) =>
+    setHeld((h) => ({ ...h, [pairKey(pair)]: { pair, index: rows.findIndex((r) => pairKey(r) === pairKey(pair)) } }));
+  // Stable, so a card's exit timer isn't reset by every render of the list.
+  const release = useCallback(
+    (pair: DuplicatePair) =>
+      setHeld((h) => {
+        const next = { ...h };
+        delete next[pairKey(pair)];
+        return next;
+      }),
+    [],
+  );
+  return { rows, hold, release };
 }
 
 export function DuplicateReviewList({
@@ -219,7 +301,8 @@ export function DuplicateReviewList({
       }
     });
 
-  const nothingToDo = proposed.length === 0 && !hideEmpty;
+  const { rows, hold, release } = useHeldPairs(proposed);
+  const nothingToDo = rows.length === 0 && !hideEmpty;
 
   return (
     <div className="space-y-8">
@@ -235,7 +318,7 @@ export function DuplicateReviewList({
         </Card>
       ) : null}
 
-      {proposed.length > 0 ? (
+      {rows.length > 0 ? (
         <section className="space-y-3">
           <div>
             <h2 className="font-heading text-lg">Possibly the same person</h2>
@@ -245,8 +328,13 @@ export function DuplicateReviewList({
             </p>
           </div>
           <div className="space-y-3">
-            {proposed.map((pair) => (
-              <PairCard key={`${pair.keep.id}:${pair.merge.id}`} pair={pair} />
+            {rows.map((pair) => (
+              <PairCard
+                key={pairKey(pair)}
+                pair={pair}
+                onHold={hold}
+                onRelease={release}
+              />
             ))}
           </div>
         </section>

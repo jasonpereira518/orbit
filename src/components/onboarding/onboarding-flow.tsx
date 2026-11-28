@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { OnboardingMark } from "@/components/onboarding/onboarding-mark";
 import { OnboardingProgress } from "@/components/onboarding/onboarding-progress";
+import { useEnterOrbit } from "@/components/onboarding/orbit-scene";
 import { StaggerItem, StepLayout } from "@/components/onboarding/onboarding-ui";
 import { AboutStep } from "@/components/onboarding/steps/about-step";
 import { CaptureStep } from "@/components/onboarding/steps/capture-step";
@@ -24,6 +25,7 @@ import { PeopleStep } from "@/components/onboarding/steps/people-step";
 import { TriageStep } from "@/components/onboarding/steps/triage-step";
 import { WelcomeStep } from "@/components/onboarding/steps/welcome-step";
 import { cn } from "@/lib/utils";
+import type { WelcomePlanet } from "@/lib/welcome-planets";
 import type { CaptureJobView } from "@/lib/capture-jobs";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { useImportJob } from "@/lib/import-job-runner";
@@ -54,6 +56,8 @@ export type OnboardingFlowProps = {
   aiReason: AiAccessDenial | null;
   /** The open capture job, so the capture step resumes its review after a reload. */
   captureJob: CaptureJobView | null;
+  /** Their own planet (the waitlist ticket's), for the finish. */
+  planet: WelcomePlanet;
   linkedinRequested: boolean;
   linkedinImported: boolean;
   /** `social_links.linkedin`, so the About you step's URL field starts filled. */
@@ -94,6 +98,7 @@ export function OnboardingFlow({
   hasApiKey,
   aiReason,
   captureJob: initialCaptureJob,
+  planet,
   linkedinRequested,
   linkedinImported,
   linkedinUrl,
@@ -242,17 +247,23 @@ export function OnboardingFlow({
       setPosition(() => [first, 1]);
     });
 
-  const leave = useCallback(
-    (finished: boolean) => {
-      start(async () => {
+  // Finishing plays "Enter orbit" over the save; skipping just leaves.
+  const orbit = useEnterOrbit(planet);
+  const leave = (finished: boolean) => {
+    if (finished) orbit.begin();
+    start(async () => {
+      try {
         const res = await completeOnboarding({ finished });
         // A full load, not `router.replace` + `refresh`: the action revalidates, and its
         // response landing after a client navigation can snap the router back here.
-        window.location.replace(res.redirectTo);
-      });
-    },
-    [],
-  );
+        if (finished) await orbit.land(res.redirectTo);
+        else window.location.replace(res.redirectTo);
+      } catch (err) {
+        orbit.cancel();
+        throw err;
+      }
+    });
+  };
 
   // After the quick path adds people: rate a screenful if there is one, else the overview.
   // The import branch usually has produced nothing yet (the job runs in the background), so
@@ -444,12 +455,13 @@ export function OnboardingFlow({
 
             {step === "launch" && (
               <Centered>
-                <LaunchStep />
+                <LaunchStep planet={planet} />
               </Centered>
             )}
           </motion.div>
         </AnimatePresence>
       </main>
+      {orbit.scene}
     </div>
   );
 }
