@@ -20,8 +20,18 @@ Deepgram-managed OpenAI model thinks) and **ElevenLabs as an alternative**. Desi
   the orb flies into the big stage (`VoicePanel`) and back out when you leave.
 - **Seeing and pointing:** Cosmo is told the page, the open record's id and the registered
   controls on screen (`src/lib/cosmo/screen.ts`, labels from `tour-anchors`) — never page text
-  or screenshots. On desktop `point_at` flies its labelled cursor to a control and walks the
+  or screenshots. On desktop `point_at` flies Cosmo's buddy cursor to a control and walks the
   steps on your clicks (`src/lib/cosmo/pointing.ts`).
+- **The buddy cursor** (Jason, Nov 27; `src/components/cosmo/cosmo-buddy.tsx`): a small violet
+  arrow of Cosmo's own, on screen for the whole call on desktop. It pops out of the orb, trails
+  the mouse just below and right of it, flies an arc to whatever Cosmo points at (tip first,
+  swelling halfway), types the control's name in a small bubble, and flies back when the walk
+  ends, on Escape, or after 30 seconds on a control nobody clicks. It shows the call's state
+  too: a turning arc while thinking, a beating glow while speaking. The motion numbers are in
+  `src/lib/cosmo/buddy-motion.ts` (they follow Clicky's open-source overlay) and can be tuned on
+  the bench page `/bench/cosmo-buddy` (`ORBIT_BENCH=1`, launch config `orbit-bench-dev`). With
+  reduced motion it waits beside the orb and jumps to the control. Not on phones, not during the
+  guided tour (which has its own cursor, `TourCursor`), and never with no call.
 - **Acting:** small changes you ask for apply at once with Undo (`chat-auto-apply` gates, five
   a call, off for the rest of a call once a lookup looks like an injection). Anything outward
   or destructive is a card: on Deepgram Orbit reads it back in its own words and listens for

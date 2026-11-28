@@ -1,22 +1,26 @@
 "use client";
 import { useEffect } from "react";
-import { TourCursor } from "@/components/tour/tour-cursor";
+import { CosmoBuddy } from "./cosmo-buddy";
 import { useSelectorRect } from "@/lib/tour/use-anchor-rect";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
-import { advancePointing, stopPointing, usePointing } from "@/lib/cosmo/pointer-store";
+import { advancePointing, markArrived, stopPointing, usePointing } from "@/lib/cosmo/pointer-store";
 import "./cosmo.css";
 
 /** How long a step waits for its control to show up (a page loading, a list arriving). */
 const FIND_MS = 12_000;
+/** How long the buddy stays on a control nobody clicks before it goes back to the mouse. */
+const LINGER_MS = 30_000;
 
 /**
- * Cosmo's hand: the tour's gliding cursor, in Cosmo's colours, on the control `point_at` named,
- * with a soft ring around it. The person clicks; the walk moves on (a nav link first when the
- * control is on another page). Escape puts the cursor away. It only shows — it never clicks.
+ * Cosmo's hand, on screen for the whole call: its buddy cursor (CosmoBuddy) trails the mouse,
+ * and when `point_at` names a control it flies there, with a soft ring around it. The person
+ * clicks; the walk moves on (a nav link first when the control is on another page). Escape
+ * sends it back. Pointing only shows; Cosmo's own `click` and `type_into` use the same cursor.
  */
 export function CosmoPointer() {
   const pointing = usePointing();
   const step = pointing ? pointing.steps[pointing.index] : null;
+  const phase = pointing?.phase ?? "point";
   const key = pointing ? `${pointing.id}:${pointing.index}` : "none";
   const reduced = usePrefersReducedMotion();
   const { rect, el, status } = useSelectorRect(step?.selector ?? null, key);
@@ -45,32 +49,46 @@ export function CosmoPointer() {
     };
   }, [step]);
 
-  // Never point at nothing for long.
+  // Never point at nothing for long, and never sit on a control forever.
   const found = status === "found";
   useEffect(() => {
     if (!step || found) return;
     const timer = window.setTimeout(() => stopPointing(`The ${step.label} isn't on screen, so the pointer stopped.`), FIND_MS);
     return () => window.clearTimeout(timer);
   }, [step, found]);
+  useEffect(() => {
+    if (!step || !found || phase !== "point") return;
+    const timer = window.setTimeout(
+      () => stopPointing(`The user hasn't clicked the ${step.label}, so the pointer went back to them.`),
+      LINGER_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [step, found, phase]);
 
-  if (!step) return null;
-  const target = rect ? { x: rect.left + Math.min(rect.width / 2, 40), y: rect.top + rect.height / 2 } : null;
-  const dock = typeof document === "undefined" ? null : document.querySelector("[data-cosmo-orb-slot]")?.getBoundingClientRect();
-  const origin = dock ? { x: dock.left, y: dock.top } : { x: 24, y: 24 };
+  // The tip lands a little way into the control, below its middle so the arrow hangs off the
+  // label instead of covering it; in a text field, where the writing starts.
+  const target = rect
+    ? {
+        x: rect.left + (phase === "type" ? Math.min(rect.width / 2, 18) : Math.min(rect.width / 2, 40)),
+        y: rect.top + (phase === "type" ? Math.min(rect.height / 2, 22) : Math.min(rect.height / 2 + 8, rect.height - 6)),
+      }
+    : null;
   return (
     <>
-      {rect && (
+      {step && rect && (
         <div
           aria-hidden
           className="cosmo-ring pointer-events-none fixed z-[55]"
           style={{ left: rect.left - 6, top: rect.top - 6, width: rect.width + 12, height: rect.height + 12 }}
         />
       )}
-      <TourCursor target={target} mode="point" stopKey={key} origin={origin} reduced={reduced} label="Cosmo" tone="aurora" />
+      <CosmoBuddy target={target} flightKey={key} label={step?.label ?? null} phase={phase} reduced={reduced} onArrive={markArrived} />
       {/* One quiet line per step, never a running commentary. */}
-      <p className="sr-only" aria-live="polite">
-        Cosmo is pointing at the {step.label}.
-      </p>
+      {step && (
+        <p className="sr-only" aria-live="polite">
+          Cosmo is pointing at the {step.label}.
+        </p>
+      )}
     </>
   );
 }

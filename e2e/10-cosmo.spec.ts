@@ -364,7 +364,11 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
 
   // Pointing: from Contacts to Reminders' "New reminder". The cursor shows the way there first,
   // follows the person's clicks, and Cosmo hears each one. It never clicks for them.
-  const cursor = page.locator("[data-tour-cursor]");
+  // Cosmo's buddy cursor is on screen for the whole call, trailing the mouse until it points.
+  const cursor = page.locator("[data-cosmo-buddy]");
+  await expect(cursor).toHaveCount(1);
+  await page.mouse.move(400, 300);
+  await expect(cursor).toHaveAttribute("data-state", "follow");
   const ring = page.locator(".cosmo-ring");
   /** The cursor's tip has landed on this control. */
   const pointingAt = (target: import("@playwright/test").Locator) =>
@@ -375,9 +379,11 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   await expect.poll(() => reply("point_bad")).toContain("Unknown control");
   ask("point_1", "point_at", { targets: ["reminders.new"] });
   await expect.poll(() => reply("point_1")).toContain("New reminder button");
-  await expect(cursor).toContainText("Cosmo");
   const navLink = page.locator('[data-app-sidebar] a[href="/reminders"]').first();
   await expect.poll(() => pointingAt(navLink)).toBe(true);
+  await expect(cursor).toHaveAttribute("data-state", "hold");
+  // Landed, it names the control in its bubble, typed out.
+  await expect(cursor.locator(".cosmo-buddy-bubble")).toHaveText("Reminders in the menu");
   await expect(ring).toBeVisible();
   await navLink.click();
   await expect(page).toHaveURL(/\/reminders/);
@@ -390,6 +396,8 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   await test.info().attach("cosmo pointing", { path: pointShot, contentType: "image/png" });
   await newReminder.click();
   await expect(ring).toHaveCount(0);
+  // Done pointing, it flies back to the mouse.
+  await expect(cursor).toHaveAttribute("data-state", "follow");
   await page.keyboard.press("Escape"); // close the reminder popover it opened
   ask("after_point", "look_at_screen", {});
   await expect.poll(() => reply("after_point")).toContain("The user clicked the New reminder button.");

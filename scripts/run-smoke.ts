@@ -99,6 +99,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-caption-pace": "pure",
   "smoke-cosmo-screen": "pure",
   "smoke-cosmo-pointing": "pure",
+  "smoke-cosmo-buddy": "pure",
   "smoke-confirm-window": "pure",
   "smoke-cosmo-nudge": "pure",
   "smoke-ask-bar-visibility": "pure",

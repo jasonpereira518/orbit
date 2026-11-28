@@ -31,7 +31,8 @@ import { planPointing, type PointStep } from "@/lib/cosmo/pointing";
 import { cleanTyped, planAction } from "@/lib/cosmo/actions";
 import { allNudges, isResumeInterrupting, isStopInterrupting, mayInterject, nudgeInput } from "@/lib/cosmo/nudge";
 import { useAppPulse } from "@/lib/app-pulse-store";
-import { onPointingEvent, startPointing, stopPointing } from "@/lib/cosmo/pointer-store";
+import { onPointingEvent, setPointingPhase, startPointing, stopPointing, whenArrived } from "@/lib/cosmo/pointer-store";
+import { prefersReducedMotion } from "@/lib/motion-preference";
 import {
   getVoiceCall,
   installVoiceActions,
@@ -102,15 +103,22 @@ if (typeof window !== "undefined")
  */
 async function performSteps(steps: PointStep[], text?: string): Promise<{ note: string } | { error: string }> {
   const cursor = window.matchMedia("(min-width: 768px)").matches;
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The system setting or Orbit's own Reduce motion.
+  const still = prefersReducedMotion();
   try {
     for (const step of steps) {
-      if (cursor) startPointing([step]);
+      const pressing = step.kind === "nav" || text === undefined;
+      if (cursor) startPointing([step], pressing ? "point" : "type");
       const el = await waitForVisible(step.selector, 8000);
       if (!el) return { error: `The ${step.label} didn't show up on screen.` };
-      if (cursor && !still) await sleep(650); // the cursor's flight, so it reads as Cosmo's hand
       el.scrollIntoView({ block: "nearest" });
-      if (step.kind === "nav" || text === undefined) {
+      // The buddy lands first, so the click or the writing happens under Cosmo's own cursor.
+      if (cursor && !still) await whenArrived(2000);
+      if (pressing) {
+        if (cursor && !still) {
+          setPointingPhase("press");
+          await sleep(140);
+        }
         el.setAttribute("data-cosmo-pressed", "");
         window.setTimeout(() => el.removeAttribute("data-cosmo-pressed"), 400);
         el.click();
