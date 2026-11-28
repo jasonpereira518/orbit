@@ -12,7 +12,8 @@ import type { PointStep } from "./pointing";
  * person (`press`), or writing in it (`type`).
  */
 export type PointPhase = "point" | "press" | "type";
-export type Pointing = { steps: PointStep[]; index: number; id: number; phase: PointPhase };
+/** `cosmo`: Cosmo is doing these steps itself (click, type_into, open_page); `you`: it's showing you. */
+export type Pointing = { steps: PointStep[]; index: number; id: number; phase: PointPhase; by: "you" | "cosmo" };
 
 let state: Pointing | null = null;
 let walks = 0;
@@ -27,8 +28,8 @@ const stepKey = (p: Pointing) => `${p.id}:${p.index}`;
 let arrived: string | null = null;
 const waiting = new Set<() => void>();
 
-export function startPointing(steps: PointStep[], phase: PointPhase = "point") {
-  state = steps.length ? { steps, index: 0, id: ++walks, phase } : null;
+export function startPointing(steps: PointStep[], phase: PointPhase = "point", by: Pointing["by"] = "you") {
+  state = steps.length ? { steps, index: 0, id: ++walks, phase, by } : null;
   store.emit();
 }
 
@@ -62,14 +63,17 @@ export function whenArrived(ms: number): Promise<void> {
   });
 }
 
-/** The person clicked the current step's control: on to the next, or done. */
-export function advancePointing() {
-  if (!state) return;
-  const step = state.steps[state.index];
-  const next = state.steps[state.index + 1] ?? null;
-  state = next ? { ...state, index: state.index + 1 } : null;
+/**
+ * The person did step `done` (the current one by default; a later one when they went ahead on
+ * their own): on to the step after it, or the walk is over.
+ */
+export function advancePointing(done = state?.index ?? 0) {
+  if (!state || done < state.index || done >= state.steps.length) return;
+  const step = state.steps[done];
+  const next = state.steps[done + 1] ?? null;
+  state = next ? { ...state, index: done + 1 } : null;
   store.emit();
-  tell(`The user clicked the ${step.label}.`, next);
+  tell(step.action === "type" ? `The user filled in the ${step.label}.` : `The user clicked the ${step.label}.`, next);
 }
 
 /** Stop pointing; `note` (if any) is what the agent hears about why. */

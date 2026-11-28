@@ -427,7 +427,7 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   await expect.poll(() => pointingAt(navLink)).toBe(true);
   await expect(cursor).toHaveAttribute("data-state", "hold");
   // Landed, it names the control in its bubble, typed out.
-  await expect(cursor.locator(".cosmo-buddy-bubble")).toHaveText("Reminders in the menu");
+  await expect(cursor.locator(".cosmo-buddy-bubble")).toHaveText("Click · Reminders in the menu · 1 of 2");
   await expect(ring).toBeVisible();
   await navLink.click();
   await expect(page).toHaveURL(/\/reminders/);
@@ -446,6 +446,67 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   ask("after_point", "look_at_screen", {});
   await expect.poll(() => reply("after_point")).toContain("The user clicked the New reminder button.");
   expect(reply("after_point")).toContain("The user clicked the Reminders in the menu.");
+
+  // "Show me how to add a reminder", from Contacts: the walk goes through the menu and the button
+  // that opens the form, waits for the title to be typed, then lands on Add reminder.
+  await page.locator('a[href="/contacts"]:visible').first().click();
+  await expect(page).toHaveURL(/\/contacts/);
+  const bubble = cursor.locator(".cosmo-buddy-bubble");
+  ask("how_1", "point_at", { targets: ["reminders.title", "reminders.save"] });
+  await expect.poll(() => reply("how_1")).toContain("Reminder title field");
+  await expect(bubble).toHaveText("Click · Reminders in the menu · 1 of 4");
+  await page.locator('[data-app-sidebar] a[href="/reminders"]').first().click();
+  await expect(bubble).toHaveText("Click · New reminder button · 2 of 4");
+  await page.locator('[data-tour="reminders.new"]').first().click();
+  const howTitle = page.locator('[data-tour="reminders.title"]').first();
+  await expect(bubble).toHaveText("Type here · Reminder title field · 3 of 4");
+  // Clicking into the field isn't doing it; typing and leaving it is.
+  await howTitle.click();
+  await expect(bubble).toHaveText("Type here · Reminder title field · 3 of 4");
+  await howTitle.fill("Walkthrough check");
+  await page.keyboard.press("Tab");
+  await expect(bubble).toHaveText("Click · Add reminder button · 4 of 4");
+  await expect.poll(() => frames.some((f) => f.type === "InjectAgentMessage" && String(f.content ?? f.message).includes("Now type in the Reminder title field"))).toBe(true);
+  await page.keyboard.press("Escape"); // put the pointer away; nothing is saved
+  await expect(cursor).toHaveAttribute("data-state", "follow");
+  await page.keyboard.press("Escape"); // and close the form
+  ask("after_how", "look_at_screen", {});
+  await expect.poll(() => reply("after_how")).toContain("The user filled in the Reminder title field.");
+
+  // "Type the title for me", from Contacts: Cosmo walks the menu and opens the form itself.
+  await page.locator('a[href="/contacts"]:visible').first().click();
+  await expect(page).toHaveURL(/\/contacts/);
+  ask("do_1", "type_into", { target: "reminders.title", text: "Done for you" });
+  await expect(page).toHaveURL(/\/reminders/, { timeout: 15_000 });
+  await expect(page.locator('[data-tour="reminders.title"]').first()).toHaveValue("Done for you", { timeout: 15_000 });
+  await page.keyboard.press("Escape");
+
+  // "Take me to my contacts": the buddy flies to Contacts in the menu and clicks it, and the
+  // sidebar's highlight slides there as it does for a person's click.
+  await expect(page.locator('[data-tour="reminders.title"]')).toHaveCount(0);
+  await page.evaluate(() => {
+    const samples: Array<number | null> = [];
+    const t0 = performance.now();
+    const tick = () => {
+      const pill = document.querySelector('[data-app-sidebar] nav a[aria-current="page"] > span.inset-0');
+      samples.push(pill ? Math.round(pill.getBoundingClientRect().top) : null);
+      if (performance.now() - t0 < 6000) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    (window as unknown as { __pill: typeof samples }).__pill = samples;
+  });
+  ask("go_1", "open_page", { page: "contacts" });
+  const contactsLink = page.locator('[data-app-sidebar] a[href="/contacts"]').first();
+  await expect.poll(() => pointingAt(contactsLink)).toBe(true);
+  await expect(page).toHaveURL(/\/contacts$/, { timeout: 10_000 });
+  await expect.poll(() => reply("go_1")).toContain('"opened":"/contacts"');
+  await page.waitForTimeout(1000);
+  const tops = (await page.evaluate(() => (window as unknown as { __pill: Array<number | null> }).__pill)).filter((v): v is number => v !== null);
+  const [from, to] = [tops[0], tops[tops.length - 1]];
+  const between = new Set(tops.filter((v) => Math.min(from, to) < v && v < Math.max(from, to)));
+  expect(from, "the highlight started on Reminders").not.toBe(to);
+  expect(between.size, "the highlight slid, not jumped").toBeGreaterThanOrEqual(3);
+  await expect(cursor).toHaveAttribute("data-state", "follow");
 
   // Spoken confirmation: Orbit reads the email back in its own words; a "send it" said over the
   // read-back is ignored; one said after it has been heard sends; "undo" stops it.

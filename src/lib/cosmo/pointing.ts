@@ -82,45 +82,84 @@ export const ANCHOR_PAGES: Record<TourAnchorId, VoicePage | null> = {
 const PAGE_NAMES: Partial<Record<VoicePage, string>> = { constellation: "Constellation", find_people: "Find people" };
 const pageName = (page: VoicePage) => PAGE_NAMES[page] ?? page[0].toUpperCase() + page.slice(1);
 
-/** One step of a pointing walk: go there (a nav link), or press this. */
-export type PointStep =
-  | { kind: "nav"; page: VoicePage; selector: string; label: string }
-  | { kind: "target"; id: TourAnchorId; selector: string; label: string };
+/**
+ * The control that brings each in-form control onto the screen: the walk to a form's field or
+ * its Save goes through it, so "show me how" never skips the click that opens the form.
+ */
+export const OPENED_BY: Partial<Record<TourAnchorId, TourAnchorId>> = {
+  "reminders.title": "reminders.new",
+  "reminders.notes": "reminders.new",
+  "reminders.save": "reminders.new",
+  "compose.subject": "compose.email",
+  "compose.body": "compose.email",
+  "compose.send": "compose.email",
+  "contact.note": "contact.log-interaction",
+  "contact.log-save": "contact.log-interaction",
+};
 
-export const MAX_POINT_TARGETS = 4;
+/**
+ * One step of a pointing walk: go there (a menu link), or this control. `action` is what the
+ * person does at it (or Cosmo, when it's driving): a menu link is always a click.
+ */
+export type PointStep =
+  | { kind: "nav"; page: VoicePage; selector: string; label: string; action: "click" }
+  | { kind: "target"; id: TourAnchorId; selector: string; label: string; action: CosmoAction };
+
+export const MAX_POINT_TARGETS = 6;
+
+/** The menu link to a page: the sidebar on a computer, the bottom bar on a phone. */
+export function navStep(page: VoicePage): Extract<PointStep, { kind: "nav" }> {
+  const href = VOICE_PAGES[page];
+  return {
+    kind: "nav",
+    page,
+    selector: `[data-app-sidebar] a[href="${href}"], nav a[href="${href}"]`,
+    label: `${pageName(page)} in the menu`,
+    action: "click",
+  };
+}
 
 /**
  * The steps to point at `targets` from the current screen. Ids only (never a selector the model
- * wrote); unknown ones are refused, as is a control that needs a record or tab open first.
+ * wrote); unknown ones are refused. A control on another page gets its menu link first; one
+ * inside a form gets the control that opens the form first (OPENED_BY), once; one that needs a
+ * record open is refused.
  */
 export function planPointing(
   targets: unknown,
   screen: { page: VoicePage | null; targets: readonly TourAnchorId[] },
 ): { steps: PointStep[] } | { error: string } {
-  if (!Array.isArray(targets) || targets.length === 0) return { error: "Give point_at one to four control ids." };
+  if (!Array.isArray(targets) || targets.length === 0) return { error: `Give point_at one to ${MAX_POINT_TARGETS} control ids.` };
   if (targets.length > MAX_POINT_TARGETS) return { error: `Point at ${MAX_POINT_TARGETS} controls at most.` };
   const steps: PointStep[] = [];
   let page = screen.page;
+  const inWalk = (id: TourAnchorId) => steps.some((step) => step.kind === "target" && step.id === id);
+  const visible = (id: TourAnchorId) => page === screen.page && screen.targets.includes(id);
+  const place = (id: TourAnchorId): string | null => {
+    const label = TOUR_ANCHOR_LABELS[id];
+    const opener = OPENED_BY[id];
+    if (!visible(id) && opener) {
+      // The form isn't open (its control would be on screen): it is opened on the way, once.
+      // The opener may well be in view; it still has to be clicked.
+      if (!inWalk(opener)) {
+        const failed = place(opener);
+        if (failed) return failed;
+      }
+    } else if (!visible(id) && ANCHOR_PAGES[id] !== page) {
+      const home = ANCHOR_PAGES[id];
+      if (home === null)
+        return `The ${label} is only on a page you have to open first (open_page with the record or tab). Then point.`;
+      steps.push(navStep(home));
+      page = home;
+    }
+    steps.push({ kind: "target", id, selector: tourAnchorSelector(id), label, action: TOUR_ANCHOR_ACTIONS[id] });
+    return null;
+  };
   for (const target of targets) {
     if (typeof target !== "string" || !Object.hasOwn(TOUR_ANCHORS, target))
       return { error: `Unknown control "${String(target).slice(0, 60)}". Use an id from the list or the screen.` };
-    const id = target as TourAnchorId;
-    const label = TOUR_ANCHOR_LABELS[id];
-    const home = ANCHOR_PAGES[id];
-    const onScreen = page === screen.page && screen.targets.includes(id);
-    if (!onScreen && home !== page) {
-      if (home === null)
-        return { error: `The ${label} is only on a page you have to open first (open_page with the record or tab). Then point.` };
-      const href = VOICE_PAGES[home];
-      steps.push({
-        kind: "nav",
-        page: home,
-        selector: `[data-app-sidebar] a[href="${href}"], nav a[href="${href}"]`,
-        label: `${pageName(home)} in the menu`,
-      });
-      page = home;
-    }
-    steps.push({ kind: "target", id, selector: tourAnchorSelector(id), label });
+    const failed = place(target as TourAnchorId);
+    if (failed) return { error: failed };
   }
   return { steps };
 }

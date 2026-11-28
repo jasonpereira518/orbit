@@ -19,16 +19,18 @@ import {
   SET_THEME_TOOL,
   VOICE_IDLE_SLEEP_MS,
   START_RECORDING_TOOL,
+  VOICE_PAGES,
   VOICE_THEMES,
   voicePagePath,
+  type VoicePage,
 } from "@/lib/voice/policy";
 import { withAppEvents } from "@/lib/voice/app-events";
 import { normalizeToolInput } from "@/lib/voice/tool-input";
 import { CONFIRM_WINDOW_MS, confirmVerb, hasWords, isGoodbye, isUndo, judgeUtterance, norm, readBack, repromptLine, type ConfirmWindow } from "@/lib/voice/confirm-window";
 import { plainSpeech } from "@/lib/voice/caption-pace";
 import { setCaptions } from "@/lib/cosmo/captions-pref";
-import { describeScreen, readScreen } from "@/lib/cosmo/screen";
-import { planPointing, type PointStep } from "@/lib/cosmo/pointing";
+import { describeScreen, pageForPath, readScreen } from "@/lib/cosmo/screen";
+import { navStep, planPointing, type PointStep } from "@/lib/cosmo/pointing";
 import { cleanTyped, planAction } from "@/lib/cosmo/actions";
 import { allNudges, isResumeInterrupting, isStopInterrupting, mayInterject, nudgeInput } from "@/lib/cosmo/nudge";
 import { useAppPulse } from "@/lib/app-pulse-store";
@@ -112,6 +114,72 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 const WRITING_HEAD_START_MS = 1200;
 
 /**
+ * Landed on a control it is about to press: the buddy waits for its bubble to finish typing the
+ * control's name (about 45ms a character, under a second), then presses, so "do it for me" reads
+ * as Cosmo showing each step, not skipping through them.
+ */
+async function pressUnderBuddy(label: string) {
+  await sleep(Math.min(900, label.length * 45));
+  setPointingPhase("press");
+  await sleep(140);
+}
+/** A quick violet outline on what Cosmo pressed, so the click reads as Cosmo's. */
+function markPressed(el: HTMLElement) {
+  el.setAttribute("data-cosmo-pressed", "");
+  window.setTimeout(() => el.removeAttribute("data-cosmo-pressed"), 400);
+}
+
+/** The menu entry each page lives under; null for a page the menu doesn't have. */
+const PAGE_SECTIONS: Partial<Record<VoicePage, VoicePage | null>> = {
+  contact: "contacts",
+  event: "events",
+  find_people: "outreach",
+  recruiters: null,
+};
+
+/**
+ * Cosmo changing page the way a person does: on a computer its buddy flies to the page in the
+ * sidebar and clicks it, so the sidebar's highlight slides there as it does for your own click.
+ * The link is focused as the buddy sets off, which is the sidebar's own cue to load the page
+ * ahead (`app-sidebar.tsx`, intent prefetch), so the click lands without a skeleton. A path
+ * with a record or filters is pushed after the press (the link only knows the bare page). On a
+ * phone the bottom bar's link is clicked when it is the page itself (its pill slides on the
+ * tap); anything else, reduced motion, or a page with no menu link is a plain push.
+ */
+async function openPage(path: string, page: VoicePage, push: (path: string) => void): Promise<void> {
+  // The menu entry a page lives under: a person's page is under Contacts, and so on. Recruiters
+  // has no menu entry (it is a view of Contacts), so it is opened directly.
+  const section = (page: VoicePage | null) => (page ? (PAGE_SECTIONS[page] ?? page) : null);
+  const target = section(page);
+  if (!target || target === section(pageForPath(window.location.pathname).page)) return push(path);
+  const step = navStep(target);
+  const exact = path === VOICE_PAGES[target];
+  const desktop = window.matchMedia("(min-width: 768px)").matches;
+  const still = prefersReducedMotion();
+  const link = await waitForVisible(step.selector, desktop && !still ? 2000 : 50);
+  if (!link || (!desktop && !exact)) return push(path);
+  if (desktop && !still) {
+    startPointing([step], "point", "cosmo");
+    link.focus({ preventScroll: true });
+    link.scrollIntoView({ block: "nearest" });
+    try {
+      await whenArrived(2000);
+      await pressUnderBuddy(step.label);
+      markPressed(link);
+      if (exact) link.click();
+      else push(path);
+      await sleep(300);
+    } finally {
+      stopPointing();
+    }
+    return;
+  }
+  markPressed(link);
+  if (exact) link.click();
+  else push(path);
+}
+
+/**
  * Cosmo pressing or filling one of Orbit's controls (`planAction` already said it may): its
  * cursor flies there first (desktop; a phone just acts), a sidebar link first when the control
  * is on another page. Typing goes through the field's native value setter plus an `input`
@@ -128,20 +196,18 @@ async function performSteps(
   const still = prefersReducedMotion();
   try {
     for (const step of steps) {
-      const pressing = step.kind === "nav" || text === undefined;
-      if (cursor) startPointing([step], pressing ? "point" : "type");
+      // Only the last step is written in; every step before it (the menu, the button that opens
+      // the form) is clicked on the way.
+      const pressing = text === undefined || step !== steps[steps.length - 1];
+      if (cursor) startPointing([step], pressing ? "point" : "type", "cosmo");
       const el = await waitForVisible(step.selector, 8000);
       if (!el) return { error: `The ${step.label} didn't show up on screen.` };
       el.scrollIntoView({ block: "nearest" });
       // The buddy lands first, so the click or the writing happens under Cosmo's own cursor.
       if (cursor && !still) await whenArrived(2000);
       if (pressing) {
-        if (cursor && !still) {
-          setPointingPhase("press");
-          await sleep(140);
-        }
-        el.setAttribute("data-cosmo-pressed", "");
-        window.setTimeout(() => el.removeAttribute("data-cosmo-pressed"), 400);
+        if (cursor && !still) await pressUnderBuddy(step.label);
+        markPressed(el);
         el.click();
         if (step.kind === "nav") await sleep(300);
         continue;
@@ -605,7 +671,8 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
         if (tool === OPEN_PAGE_TOOL) {
           const path = voicePagePath(args.page, args.id, args.filters);
           if (!path) return JSON.stringify({ error: "Unknown page, or that page needs a valid id from a lookup." });
-          router.push(path);
+          // Through the menu, in turn with Cosmo's other clicks (voicePagePath vouched for the page).
+          await inTurn(() => openPage(path, args.page as VoicePage, (to) => router.push(to)));
           return JSON.stringify({ opened: path });
         }
         const response = await command({ action: "tool", sessionId: id, tool, input: args });
@@ -926,7 +993,10 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
   useEffect(() => {
     const off = onPointingEvent(({ note, next }) => {
       appEvents.current.push(note);
-      if (next) voiceControls.current?.say?.(`Next, the ${next.label}.`);
+      if (next)
+        voiceControls.current?.say?.(
+          next.action === "type" ? `Now type in the ${next.label}.` : next.action === "view" ? `Now look at the ${next.label}.` : `Next, the ${next.label}.`,
+        );
     });
     return () => {
       off();

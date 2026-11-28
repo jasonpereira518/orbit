@@ -4,7 +4,7 @@
  * record or a tab open says so instead of guessing. Pure: no DOM.
  */
 import { checker } from "./smoke/check";
-import { ACTION_MARKS, ANCHOR_PAGES, planPointing, pointingCatalog } from "../src/lib/cosmo/pointing";
+import { ACTION_MARKS, ANCHOR_PAGES, MAX_POINT_TARGETS, OPENED_BY, navStep, planPointing, pointingCatalog } from "../src/lib/cosmo/pointing";
 import { TOUR_ANCHORS, TOUR_ANCHOR_ACTIONS } from "../src/lib/tour/tour-anchors";
 
 const t = checker();
@@ -31,7 +31,52 @@ t.check("two controls on the same other page: one trip there", "steps" in tour &
 
 t.check("an unknown id is refused, never used as a selector", "error" in planPointing(['button[aria-label="Delete"]'], onContacts));
 t.check("nothing to point at is refused", "error" in planPointing([], onContacts));
-t.check("more than four is refused", "error" in planPointing(["contacts.add", "contacts.add", "contacts.add", "contacts.add", "contacts.add"], onContacts));
+t.check(
+  `more than ${MAX_POINT_TARGETS} is refused`,
+  "error" in planPointing(Array(MAX_POINT_TARGETS + 1).fill("contacts.add"), onContacts) &&
+    "steps" in planPointing(Array(MAX_POINT_TARGETS).fill("contacts.add"), onContacts),
+);
+
+// "Show me how": a walk into a form goes through the click that opens it, once, in order.
+const ids = (plan: ReturnType<typeof planPointing>) => ("steps" in plan ? plan.steps.map((s) => (s.kind === "nav" ? `menu:${s.page}` : s.id)) : plan.error);
+const howTo = planPointing(["reminders.title", "reminders.save"], onContacts);
+t.check(
+  "from another page: the menu, the button that opens the form, then the fields",
+  JSON.stringify(ids(howTo)) === JSON.stringify(["menu:reminders", "reminders.new", "reminders.title", "reminders.save"]),
+  JSON.stringify(ids(howTo)),
+);
+t.check(
+  "each step says what to do there",
+  "steps" in howTo && howTo.steps.map((s) => s.action).join(" ") === "click click type confirm",
+);
+const onReminders = { page: "reminders" as const, targets: ["reminders.new"] as const };
+t.check(
+  "on the page already: just the opener, then the field",
+  JSON.stringify(ids(planPointing(["reminders.notes"], onReminders))) === JSON.stringify(["reminders.new", "reminders.notes"]),
+);
+const formOpen = { page: "reminders" as const, targets: ["reminders.new", "reminders.title", "reminders.save"] as const };
+t.check(
+  "with the form already open: straight to the field",
+  JSON.stringify(ids(planPointing(["reminders.title"], formOpen))) === JSON.stringify(["reminders.title"]),
+);
+t.check(
+  "the opener named by the model too is not repeated",
+  JSON.stringify(ids(planPointing(["reminders.new", "reminders.title"], onReminders))) === JSON.stringify(["reminders.new", "reminders.title"]),
+);
+const email = planPointing(["compose.body", "compose.send"], onContacts);
+t.check("a form on a record page still asks for the record to be opened", "error" in email && /open/i.test(email.error), JSON.stringify(email));
+t.check(
+  "but walks through the email button when the record is open",
+  JSON.stringify(ids(planPointing(["compose.body", "compose.send"], { page: "contact", targets: ["compose.email"] }))) ===
+    JSON.stringify(["compose.email", "compose.body", "compose.send"]),
+);
+t.check(
+  "every in-form control has no page of its own, and its opener is reachable",
+  (Object.entries(OPENED_BY) as Array<[keyof typeof ANCHOR_PAGES, keyof typeof ANCHOR_PAGES]>).every(
+    ([id, opener]) => ANCHOR_PAGES[id] === null && opener !== id && !OPENED_BY[opener],
+  ),
+);
+t.check("a menu step is a click", navStep("events").action === "click" && navStep("events").selector.includes('a[href="/events"]'));
 const record = planPointing(["compose.email"], onContacts);
 t.check("a record page's control asks for the record to be opened", "error" in record && /open/i.test(record.error), JSON.stringify(record));
 const visibleRecord = planPointing(["compose.email"], { page: "contact", targets: ["compose.email"] });

@@ -522,6 +522,26 @@
       "expect": { "tools": ["click"], "inputIncludes": "graph.clusters" }
     },
     {
+      "say": "Show me how to add a reminder.",
+      "screen": { "page": "contacts", "targets": ["contacts.add", "contacts.search"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "reminders.save" }
+    },
+    {
+      "say": "Walk me through emailing Ada.",
+      "screen": { "page": "contact", "id": "5b0c8d62-7a49-4a8e-9f7f-1f0e3a0c2d11", "targets": ["contact.log-interaction", "compose.email"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "compose" }
+    },
+    {
+      "say": "Set up a reminder for me to call Ada tomorrow.",
+      "screen": { "page": "contacts", "targets": ["contacts.add", "contacts.search"] },
+      "expect": { "tools": ["click", "type_into", "create_reminder"] }
+    },
+    {
+      "say": "Take me to my events.",
+      "screen": { "page": "dashboard", "targets": ["dashboard.stats"] },
+      "expect": { "tools": ["open_page"], "inputIncludes": "events" }
+    },
+    {
       "say": "Turn on Radar for me.",
       "screen": { "page": "radar", "targets": ["radar.turn-on"] },
       "expect": { "notTools": ["click"] }

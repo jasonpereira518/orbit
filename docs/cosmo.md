@@ -22,6 +22,18 @@ Deepgram-managed OpenAI model thinks) and **ElevenLabs as an alternative**. Desi
   controls on screen (`src/lib/cosmo/screen.ts`, labels from `tour-anchors`) — never page text
   or screenshots. On desktop `point_at` flies Cosmo's buddy cursor to a control and walks the
   steps on your clicks (`src/lib/cosmo/pointing.ts`).
+- **Showing vs doing** (Jason, Nov 28): "show me how / where / walk me through" is `point_at` with every
+  step, fields and the final Save included; the walk adds the menu link and the control that opens a form
+  (`OPENED_BY` in `pointing.ts`), and waits for the person at each step. The bubble says what to do and how
+  far along ("Type here · Reminder title field · 3 of 4"); a field counts as done once it has text and the
+  person leaves it (Tab, Enter, a click elsewhere), and clicking a later step's control jumps ahead. "Do it /
+  set it up for me" is `click` and `type_into`, which walk the same way with Cosmo pressing each step after
+  its name has typed into the bubble; it still only points at Save or Send.
+- **Changing page** (`open_page`, Jason, Nov 28): on a computer the buddy flies to the page in the sidebar,
+  focuses it (the sidebar's own cue to load the page ahead) and clicks it, so the dark highlight slides as on a
+  person's click; a record or filtered path is pushed after the press. On a phone the bottom bar's link is
+  clicked when it is the page itself; More-sheet pages, Recruiters, reduced motion and same-section moves are a
+  plain push (`openPage` in `voice-engine.tsx`).
 - **What it can point at:** 64 registered controls (`TOUR_ANCHORS` in `src/lib/tour/tour-anchors.ts`): each
   page's main buttons, tabs and fields. Adding one takes an id, a label, an action class and a home page
   (`ANCHOR_PAGES`, null when a plain visit doesn't show it), plus `{...tourAnchor("id")}` on the element, written
