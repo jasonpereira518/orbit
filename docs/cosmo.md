@@ -72,11 +72,13 @@ with nothing waiting, off-topic questions, other languages, "are you recording m
 you do?", bulk requests, relative dates and goodbyes.
 
 **Clicking and hovering:**
-- Clicking the idle orb starts a call.
+- Clicking the idle orb (or its chip) starts a call, every time: there is no question first
+  (Jason, Nov 27). The browser's own microphone prompt is the only ask.
 - Clicking the live orb, docked or on Chat's stage, ends it (the canvas lets the click through to
   a button).
-- Hovering the idle orb brings up a halo, faster breathing, a few pixels' lean toward the pointer
-  (not with reduced motion), and loads the call's code ahead of time. Nothing is started.
+- Hovering the idle orb speeds its breathing and leans the lights inside it toward the pointer
+  (not with reduced motion); the orb itself stays put, with no halo. It also loads the call's
+  code ahead of time. Nothing is started.
 
 ## Driving the screen, lookups and dates (Nov 13 revision)
 
