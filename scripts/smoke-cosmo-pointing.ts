@@ -4,8 +4,8 @@
  * record or a tab open says so instead of guessing. Pure: no DOM.
  */
 import { checker } from "./smoke/check";
-import { ANCHOR_PAGES, planPointing } from "../src/lib/cosmo/pointing";
-import { TOUR_ANCHORS } from "../src/lib/tour/tour-anchors";
+import { ACTION_MARKS, ANCHOR_PAGES, planPointing, pointingCatalog } from "../src/lib/cosmo/pointing";
+import { TOUR_ANCHORS, TOUR_ANCHOR_ACTIONS } from "../src/lib/tour/tour-anchors";
 
 const t = checker();
 const onContacts = { page: "contacts" as const, targets: ["contacts.add" as const] };
@@ -36,5 +36,24 @@ const record = planPointing(["compose.email"], onContacts);
 t.check("a record page's control asks for the record to be opened", "error" in record && /open/i.test(record.error), JSON.stringify(record));
 const visibleRecord = planPointing(["compose.email"], { page: "contact", targets: ["compose.email"] });
 t.check("but is fine when it's already on screen", "steps" in visibleRecord && visibleRecord.steps.length === 1);
+
+// The prompt's list: grouped, ids only, each marked with what Cosmo may do. Every id must be
+// rebuildable from it as group.name, or the model could never name that control.
+const catalog = pointingCatalog();
+const rebuilt = catalog.split("; ").flatMap((group) => {
+  const [name, rest] = group.split(": ");
+  return rest.split(" ").map((entry) => ({ id: `${name}.${entry.replace(/[*~!]$/, "")}`, mark: entry.match(/[*~!]$/)?.[0] ?? "" }));
+});
+t.check("every id is group.name with exactly one dot", Object.keys(TOUR_ANCHORS).every((id) => id.split(".").length === 2 && !/[\s;:*~!]/.test(id)));
+t.check(
+  "the prompt's list holds every control, once, rebuildable as group.name",
+  rebuilt.length === Object.keys(TOUR_ANCHORS).length && rebuilt.every((entry) => Object.hasOwn(TOUR_ANCHORS, entry.id)),
+  catalog,
+);
+t.check(
+  "each is marked with what Cosmo may do: * click, ~ type, ! saves or sends, nothing for a view",
+  rebuilt.every((entry) => entry.mark === ACTION_MARKS[TOUR_ANCHOR_ACTIONS[entry.id as keyof typeof TOUR_ANCHOR_ACTIONS]]),
+);
+t.check("the list stays short: under 16 characters a control", catalog.length < Object.keys(TOUR_ANCHORS).length * 16, `${catalog.length} for ${Object.keys(TOUR_ANCHORS).length}`);
 
 t.done("cosmo pointing smoke tests");

@@ -283,8 +283,8 @@ ${START_RECORDING_TOOL}() — Start the meeting recorder on the microphone.
 ${SET_THEME_TOOL}(theme: ${VOICE_THEMES.map((t) => JSON.stringify(t)).join("|")}) — Switch the app's appearance.
 ${SET_CAPTIONS_TOOL}(on: boolean) — Show or hide captions of what you say, on this device.
 ${LOOK_AT_SCREEN_TOOL}() — Which page and record the user has open, and the labelled controls on it.
-${pointCatalog ? `${POINT_AT_TOOL}(targets: string[]) — Show where to click with your cursor, up to 4 in order; it walks them to another page first if needed. Use it whenever asked where something is or how to do something; never click for them. On a phone it answers that it can't, and then you describe the way instead. Control ids: ${pointCatalog}.` : ""}
-${actions ? `${CLICK_TOOL}(target: string) — Press one of Orbit's controls for the user (it walks to its page first if needed). Only these: ${actions.click}.
-${TYPE_INTO_TOOL}(target: string, text: string) — Type into one of Orbit's text fields, replacing what's there; never submits. Only these: ${actions.type}.
+${pointCatalog ? `${POINT_AT_TOOL}(targets: string[]) — Show where to click with your cursor, up to 4 in order; it walks them to another page first if needed. Use it whenever asked where something is or how to do something; never click for them. On a phone it answers that it can't, and then you describe the way instead. A control id is group.name from this list, like reminders.new (marks: * you may click it, ~ you may type_into it, ! it saves or sends so only point): ${pointCatalog}.` : ""}
+${actions ? `${CLICK_TOOL}(target: string) — Press one of Orbit's controls for the user (it walks to its page first if needed). Only controls marked *.
+${TYPE_INTO_TOOL}(target: string, text: string) — Type into one of Orbit's text fields, replacing what's there; never submits. Only controls marked ~.
 ${WRITE_EMAIL_TOOL}(contactId: string, body: string, subject?: string) — Open the email composer to that contact and type the email in; never sends.` : ""}`;
 }

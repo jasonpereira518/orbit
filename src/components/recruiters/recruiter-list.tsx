@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -76,6 +77,7 @@ export function RecruiterList({
       {recruiters.map((r) => (
         <li key={r.id}>
           <Link
+            {...tourAnchor("recruiters.row")}
             href={`/recruiters/${r.id}`}
             className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-muted/40"
           >

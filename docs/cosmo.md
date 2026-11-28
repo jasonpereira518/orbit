@@ -22,6 +22,15 @@ Deepgram-managed OpenAI model thinks) and **ElevenLabs as an alternative**. Desi
   controls on screen (`src/lib/cosmo/screen.ts`, labels from `tour-anchors`) — never page text
   or screenshots. On desktop `point_at` flies Cosmo's buddy cursor to a control and walks the
   steps on your clicks (`src/lib/cosmo/pointing.ts`).
+- **What it can point at:** 64 registered controls (`TOUR_ANCHORS` in `src/lib/tour/tour-anchors.ts`): each
+  page's main buttons, tabs and fields. Adding one takes an id, a label, an action class and a home page
+  (`ANCHOR_PAGES`, null when a plain visit doesn't show it), plus `{...tourAnchor("id")}` on the element, written
+  out literally (`smoke-tour-stops` searches for it). Anything that saves, sends, starts paid AI work or changes
+  a setting is `confirm`: Cosmo points, you click. The prompt carries the list as short as it can be said,
+  grouped and marked, e.g. `reminders: new* title~ save!` (`pointingCatalog()`; `*` click, `~` type, `!` point
+  only): about 11 characters a control, because Deepgram cuts the prompt past 25,000 and it sits near 23,200.
+  `smoke-orbit-voice` fails if Cosmo's instructions outgrow the budget. Recruiters has no menu link, so its
+  controls are opened with `open_page`, not walked to.
 - **The buddy cursor** (Jason, Nov 27; `src/components/cosmo/cosmo-buddy.tsx`): a small violet
   arrow of Cosmo's own, on screen for the whole call on desktop. It pops out of the orb, trails
   the mouse just below and right of it, flies an arc to whatever Cosmo points at (tip first,

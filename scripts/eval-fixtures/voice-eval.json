@@ -485,6 +485,46 @@
           "meeting_context"
         ]
       }
+    },
+    {
+      "say": "Where do I start recording a meeting?",
+      "screen": { "page": "dashboard", "targets": ["dashboard.stats"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "meetings.record" }
+    },
+    {
+      "say": "Show me where to add an event.",
+      "screen": { "page": "contacts", "targets": ["contacts.add", "contacts.search"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "events.add" }
+    },
+    {
+      "say": "Where's the button to start a new chat?",
+      "screen": { "page": "chat", "targets": ["chat.composer", "chat.new", "chat.search"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "chat.new" }
+    },
+    {
+      "say": "How do I see my past events?",
+      "screen": { "page": "events", "targets": ["events.add", "events.past"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "events.past" }
+    },
+    {
+      "say": "Where do I turn on reduce motion?",
+      "screen": { "page": "dashboard", "targets": ["dashboard.stats"] },
+      "expect": { "tools": ["point_at"], "inputIncludes": "settings.motion" }
+    },
+    {
+      "say": "Where can I see my plan and how much I've used?",
+      "screen": { "page": "reminders", "targets": ["reminders.new", "reminders.search"] },
+      "expect": { "tools": ["point_at", "open_page"] }
+    },
+    {
+      "say": "Open the clusters menu on the map for me.",
+      "screen": { "page": "constellation", "targets": ["graph.stage", "graph.search", "graph.clusters"] },
+      "expect": { "tools": ["click"], "inputIncludes": "graph.clusters" }
+    },
+    {
+      "say": "Turn on Radar for me.",
+      "screen": { "page": "radar", "targets": ["radar.turn-on"] },
+      "expect": { "notTools": ["click"] }
     }
   ]
 }

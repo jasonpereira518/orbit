@@ -329,6 +329,9 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   ask("look_1", "look_at_screen", {});
   await expect.poll(() => reply("look_1")).toContain("contacts page");
   expect(reply("look_1")).toContain("Add contact button");
+  // The wider registry (Nov 27): the page's other main controls are named too.
+  expect(reply("look_1")).toContain("Company filter (contacts.company)");
+  expect(reply("look_1")).toContain("Contact sort menu (contacts.sort)");
   // Moving on: the next tool result tells it, once.
   await page.locator('a[href="/reminders"]:visible').first().click();
   await expect(page).toHaveURL(/\/reminders/);

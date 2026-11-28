@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -99,6 +100,7 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
         <Button
           type="button"
           size="lg"
+          {...tourAnchor("radar.turn-on")}
           onClick={turnOn}
           disabled={phase !== "off"}
           className="bg-[#f2c94c] text-[#0B1220] hover:bg-[#f5d36b] active:scale-[0.97]"
