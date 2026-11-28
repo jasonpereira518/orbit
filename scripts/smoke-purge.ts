@@ -86,7 +86,7 @@ async function seed() {
     itemHash: "smoke-purge-opp-hash",
     title: "Intro Ada to Charles",
     opportunityType: "introduction",
-    status: "suggested",
+    status: "open",
     synthesisRationale: "Shared interests in analytical engines",
     suggestedAction: "Email Ada introducing Charles",
     confidenceScore: 90,

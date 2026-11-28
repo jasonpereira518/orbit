@@ -12,7 +12,24 @@ import {
   synthesizeAndPersistSmartOpportunities,
   updateSmartOpportunityStatusForUser,
 } from "@/lib/smart-opportunities-engine";
-import { asActionResult } from "@/lib/errors";
+import { z } from "zod";
+import { parseInput } from "@/lib/action";
+import { UserFacingError, asActionResult } from "@/lib/errors";
+
+const listSmartOpportunitiesSchema = z
+  .object({
+    status: z.enum(["open", "in_progress", "accepted", "dismissed"]).optional(),
+    goalId: z.string().uuid().optional(),
+    contactId: z.string().uuid().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .optional();
+
+const generateSmartOpportunitiesSchema = z
+  .object({
+    preferAi: z.boolean().optional(),
+  })
+  .optional();
 
 function revalidateOpportunityPaths() {
   revalidatePath("/dashboard");
@@ -25,14 +42,18 @@ export async function listSmartOpportunities(options?: {
   contactId?: string;
   limit?: number;
 }): Promise<SmartOpportunity[]> {
+  const parsed = parseInput(listSmartOpportunitiesSchema, options, "smart-opportunities.list");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireUserId();
-  return listSmartOpportunitiesForUser(userId, options);
+  return listSmartOpportunitiesForUser(userId, parsed.value);
 }
 
 export async function generateSmartOpportunitiesAction(options?: { preferAi?: boolean }) {
   return asActionResult(async () => {
+    const parsed = parseInput(generateSmartOpportunitiesSchema, options, "smart-opportunities.generate");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
     const userId = await requireUserId();
-    const result = await synthesizeAndPersistSmartOpportunities(userId, options);
+    const result = await synthesizeAndPersistSmartOpportunities(userId, parsed.value);
     revalidateOpportunityPaths();
     return result;
   });

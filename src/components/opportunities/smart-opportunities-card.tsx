@@ -15,15 +15,15 @@ import { cn } from "@/lib/utils";
 function opportunityTypeBadge(type: SmartOpportunityType) {
   switch (type) {
     case "introduction":
-      return { label: "Mutual Intro", className: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20" };
+      return { label: "Mutual Intro", className: "bg-primary/10 text-primary border-primary/20" };
     case "collaboration":
-      return { label: "Collaboration", className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20" };
+      return { label: "Collaboration", className: "bg-secondary text-secondary-foreground border-border" };
     case "deal":
-      return { label: "Deal / Partner", className: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20" };
+      return { label: "Deal / Partner", className: "bg-warning/10 text-warning border-warning/20" };
     case "knowledge_share":
-      return { label: "Knowledge Share", className: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20" };
+      return { label: "Knowledge Share", className: "bg-muted text-muted-foreground border-border" };
     case "advisory":
-      return { label: "Advisory", className: "bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20" };
+      return { label: "Advisory", className: "bg-accent text-accent-foreground border-border" };
     default:
       return { label: "Opportunity", className: "bg-muted text-muted-foreground" };
   }
@@ -49,10 +49,10 @@ export function SmartOpportunitiesCard({
         toast.error(res.error);
         return;
       }
-      toast.success(res.value.count > 0 ? `Synthesized ${res.value.count} new smart opportunities!` : "All cross-network opportunities are up to date.");
+      toast.success(res.value.count > 0 ? `Synthesized ${res.value.count} new smart opportunities` : "All cross-network opportunities are up to date");
       router.refresh();
     } catch {
-      toast.error("Couldn’t synthesize opportunities — try again later.");
+      toast.error("Couldn’t synthesize opportunities — try again later");
     } finally {
       setGenerating(false);
     }
@@ -107,7 +107,7 @@ export function SmartOpportunitiesCard({
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
         <div>
           <div className="flex items-center gap-2">
-            <Sparkles className="size-4 text-violet-500" />
+            <Sparkles className="size-4 text-primary" />
             <CardTitle as="h2" className="text-base font-semibold">
               Smart Opportunities
             </CardTitle>
@@ -148,7 +148,7 @@ export function SmartOpportunitiesCard({
               onClick={handleGenerate}
               className="mt-4 gap-1.5 text-xs"
             >
-              <Sparkles className="size-3.5 text-violet-500" />
+              <Sparkles className="size-3.5 text-primary" />
               Check for Cross-Network Synergies
             </Button>
           </div>
@@ -166,16 +166,16 @@ export function SmartOpportunitiesCard({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline" className={cn("text-[11px] font-medium", typeBadge.className)}>
+                        <Badge variant="outline" className={cn("text-xs font-medium", typeBadge.className)}>
                           {typeBadge.label}
                         </Badge>
                         {opp.impactScore === "critical" && (
-                          <Badge variant="outline" className="bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20 text-[10px]">
+                          <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20 text-2xs">
                             🔥 Critical Impact
                           </Badge>
                         )}
                         {opp.impactScore === "high" && (
-                          <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20 text-[10px]">
+                          <Badge variant="outline" className="bg-warning/10 text-warning border-warning/20 text-2xs">
                             ⭐ High Impact
                           </Badge>
                         )}
@@ -190,7 +190,7 @@ export function SmartOpportunitiesCard({
                           size="sm"
                           disabled={isPending}
                           onClick={() => handleAccept(opp.id)}
-                          className="h-7 gap-1 px-2 text-xs text-emerald-600 hover:text-emerald-700 dark:text-emerald-400"
+                          className="h-7 gap-1 px-2 text-xs text-primary hover:text-primary/80"
                         >
                           <Check className="size-3.5" />
                           Accept

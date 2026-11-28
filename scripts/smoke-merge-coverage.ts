@@ -72,6 +72,8 @@ const REQUIRED: Record<string, string> = {
 
 /** Not handled, and known. */
 const KNOWN_GAPS: Record<string, string> = {
+  // smart_opportunities: synthesized cross-network opportunities; regenerated on next synthesis pass
+  "smart_opportunities.related_contact_ids": "regenerated on next synthesis run with current contact ids",
   // No foreign key and no reader that surfaces it: the job copies it onto the note batch it
   // saves, after the merge, so that batch names the merged-away id. Low; not a bug script.
   "capture_jobs.seed_contact_id": "stale id on a capture job queued before the merge (low, not surfaced)",
