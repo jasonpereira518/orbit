@@ -10,7 +10,7 @@ import { resolveAiAccess } from "@/lib/ai-access";
 import { loadYouCurrent } from "@/lib/career-profile-server";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
 import { renderAttentionLite } from "@/lib/chat-attention";
-import { ASK_CHAT_TOOL, LOOK_AT_SCREEN_TOOL, OPEN_PAGE_TOOL, POINT_AT_TOOL, CLICK_TOOL, TYPE_INTO_TOOL, SET_CAPTIONS_TOOL, SET_THEME_TOOL, START_RECORDING_TOOL, VOICE_PAGE_FILTERS, VOICE_PAGES, VOICE_THEMES } from "./policy";
+import { ASK_CHAT_TOOL, LOOK_AT_SCREEN_TOOL, OPEN_PAGE_TOOL, POINT_AT_TOOL, CLICK_TOOL, TYPE_INTO_TOOL, WRITE_EMAIL_TOOL, SET_CAPTIONS_TOOL, SET_THEME_TOOL, START_RECORDING_TOOL, VOICE_PAGE_FILTERS, VOICE_PAGES, VOICE_THEMES } from "./policy";
 
 export function voiceSink(
   scope: Record<string, Array<[string, string]>>,
@@ -249,7 +249,8 @@ ${actions ? `- Do things for them on screen when that's what they want ("start a
   start a reminder form.
 - ask_chat hands a deep, multi-step or research question to Orbit Chat in this same conversation.
   Read back a short version of its answer; tell the user the full answer is in the chat.
-- To draft a message, use draft_email (a card the user reviews and sends; you never send).
+${actions ? `- To write an email, use write_email: it opens the composer and types the email in while they
+  watch, and they press Send. If it says it can't, use draft_email (a card they review and send).` : `- To draft a message, use draft_email (a card the user reviews and sends; you never send).`}
 - To prep for a meeting: meeting_context, then the people's dossiers, then the key points and a few
   questions to ask. open_page "dashboard" shows the day's meetings with their prep.
 - When the user just met someone: create_contact with how_met holding where and what they said,
@@ -284,5 +285,6 @@ ${SET_CAPTIONS_TOOL}(on: boolean) — Show or hide captions of what you say, on 
 ${LOOK_AT_SCREEN_TOOL}() — Which page and record the user has open, and the labelled controls on it.
 ${pointCatalog ? `${POINT_AT_TOOL}(targets: string[]) — Show where to click with your cursor, up to 4 in order; it walks them to another page first if needed. Use it whenever asked where something is or how to do something; never click for them. On a phone it answers that it can't, and then you describe the way instead. Control ids: ${pointCatalog}.` : ""}
 ${actions ? `${CLICK_TOOL}(target: string) — Press one of Orbit's controls for the user (it walks to its page first if needed). Only these: ${actions.click}.
-${TYPE_INTO_TOOL}(target: string, text: string) — Type into one of Orbit's text fields, replacing what's there; never submits. Only these: ${actions.type}.` : ""}`;
+${TYPE_INTO_TOOL}(target: string, text: string) — Type into one of Orbit's text fields, replacing what's there; never submits. Only these: ${actions.type}.
+${WRITE_EMAIL_TOOL}(contactId: string, body: string, subject?: string) — Open the email composer to that contact and type the email in; never sends.` : ""}`;
 }

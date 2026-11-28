@@ -21,6 +21,13 @@ t.check("a field inside a closed form says to open it first", "error" in planAct
 const save = planAction("click", "reminders.save", withForm, none, false);
 t.check("never presses Save: it points instead", "error" in save && save.error.includes("point_at"), JSON.stringify(save));
 t.check("never presses Send", "error" in planAction("click", "compose.send", { page: null, targets: ["compose.send"] }, none, false));
+// write_email plans the composer's two fields as if it were open (it opens it itself), so
+// type_into's rules are its rules.
+const inComposer = { page: null, targets: ["compose.subject", "compose.body"] as TourAnchorId[] };
+const draft = planAction("type", "compose.body", inComposer, none, false);
+t.check("write_email goes straight to the composer's fields", "steps" in draft && draft.steps.length === 1 && draft.steps[0].kind === "target", JSON.stringify(draft));
+t.check("write_email is off on a tainted call", "error" in planAction("type", "compose.body", inComposer, none, true));
+t.check("write_email counts against the typing cap", "error" in planAction("type", "compose.subject", inComposer, { click: 0, type: MAX_ACTIONS_PER_CALL }, false));
 t.check("nothing to press on a view", "error" in planAction("click", "graph.stage", { page: "constellation", targets: ["graph.stage"] }, none, false));
 t.check("click a field: told to type_into", (() => { const r = planAction("click", "reminders.title", withForm, none, false); return "error" in r && r.error.includes("type_into"); })());
 t.check("type into a button: told to click", (() => { const r = planAction("type", "reminders.new", onReminders, none, false); return "error" in r && r.error.includes("click"); })());

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ensureOnboarded } from "./helpers";
+import { createContact, ensureOnboarded } from "./helpers";
 
 // Cosmo PR 2: the orb in the corner of every page. Localhost always previews `feature.cosmo`.
 const sessionId = "33333333-3333-4333-8333-333333333333";
@@ -103,6 +103,10 @@ test("Cosmo can be moved, steps out of the way, stays usable over a dialog and t
 test("Cosmo starts from any page, survives navigation and resumes the day's thread", async ({ page }) => {
   await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
   if (new URL(page.url()).pathname.startsWith("/onboarding")) await ensureOnboarded(page);
+  // A real person to write to: the composer only opens for a contact that exists.
+  await createContact(page, `Cosmo Email Check ${Date.now()}`);
+  const realContactId = new URL(page.url()).pathname.split("/").pop()!;
+  await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
   const starts: Array<{ threadId?: string; freshIfMissing?: boolean }> = [];
   const lookups: unknown[] = [];
   const startNudges: Array<string | undefined> = [];
@@ -355,10 +359,47 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   ask("type_1", "type_into", { target: "reminders.title", text: "Call Ada" });
   await expect.poll(() => (reply("type_1") ? JSON.parse(reply("type_1")!).done : undefined), { timeout: 10_000 }).toContain('typed "Call Ada"');
   await expect(title).toHaveValue("Call Ada");
+  // A longer piece is written out a character at a time, and Cosmo is answered while it types
+  // so it can keep talking; the end reaches it on a later tool result.
+  const notes = page.locator('[data-tour="reminders.notes"]').first();
+  const long = "Ask about the intro to Grace, then set up coffee for the week after next. ".repeat(3).trim();
+  ask("type_2", "type_into", { target: "reminders.notes", text: long });
+  await expect
+    .poll(async () => {
+      const written = (await notes.inputValue()).length;
+      return written > 0 && written < long.length;
+    }, { intervals: [40] })
+    .toBe(true);
+  await expect.poll(() => reply("type_2")).toContain("Cosmo is writing");
+  expect((await notes.inputValue()).length).toBeLessThan(long.length);
+  await expect(notes).toHaveValue(long, { timeout: 15_000 });
   ask("save_1", "click", { target: "reminders.save" });
   await expect.poll(() => reply("save_1")).toContain("point_at");
+  expect((JSON.parse(reply("save_1")!).app_events as string[]).join(" ")).toContain('typed "Ask about the intro');
   await expect(title).toBeVisible(); // not saved: the form is still open
   await page.keyboard.press("Escape");
+
+  // Writing an email: the composer opens and Cosmo types the subject and the body in while the
+  // person watches. It never sends, and Send stays theirs to press.
+  ask("write_1", "write_email", { contactId: realContactId, subject: "Thank you", body: "Thanks so much for the intro to Grace." });
+  await expect(page.locator('[data-tour="compose.subject"]').first()).toHaveValue("Thank you", { timeout: 20_000 });
+  await expect(page.locator('[data-tour="compose.body"]').first()).toHaveValue("Thanks so much for the intro to Grace.", { timeout: 20_000 });
+  await expect.poll(() => reply("write_1")).toContain("press Send");
+  await expect(page.locator('[data-tour="compose.send"]').first()).toBeVisible();
+  ask("send_1", "click", { target: "compose.send" });
+  await expect.poll(() => reply("send_1")).toContain("point_at");
+  const writeShot = test.info().outputPath("cosmo-write-email.png");
+  await page.screenshot({ path: writeShot });
+  await test.info().attach("cosmo write email", { path: writeShot, contentType: "image/png" });
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-tour="compose.body"]')).toHaveCount(0);
+  ask("write_bad", "write_email", { contactId: "not-an-id", body: "Hello" });
+  await expect.poll(() => reply("write_bad")).toContain("contact's id");
+  // Someone who isn't in Orbit: the composer can't open, and Cosmo is told to make a card instead.
+  ask("write_gone", "write_email", { contactId: adaId, body: "Hello" });
+  await expect.poll(() => reply("write_gone"), { timeout: 20_000 }).toContain("draft_email");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "New email" })).toHaveCount(0);
   await page.locator('a[href="/contacts"]:visible').first().click();
   await expect(page).toHaveURL(/\/contacts/);
 

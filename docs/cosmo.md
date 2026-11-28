@@ -95,6 +95,15 @@ you do?", bulk requests, relative dates and goodbyes.
 - **Clicking and typing:** `click(target)` and `type_into(target, text)` act only on registered controls
   (`TOUR_ANCHOR_ACTIONS` in `src/lib/tour/tour-anchors.ts`: click / type / confirm / view). Cosmo's cursor flies
   there first on desktop. Typing goes through the native value setter, so React sees it; nothing is ever submitted.
+  It is written out a character at a time at a human pace, with a beat after punctuation, and is always done within
+  seven seconds (`src/lib/cosmo/typing.ts`); all at once with reduced motion. A key or a click in the field from
+  the person lands the rest at once. Writing longer than about a second answers the tool while it is still typing
+  ("Cosmo is writing…"), so Cosmo keeps talking, and the end arrives as an app event. Clicks, writing and pointing
+  walks take turns (`inTurn` in `voice-engine.tsx`), so nothing lands mid-sentence.
+- **Writing an email:** `write_email(contactId, body, subject?)` opens the composer (`openCompose` with `fresh`, so a
+  saved draft doesn't land on top) and types the subject and body in. It never sends: Send is `confirm`, so Cosmo
+  points at it. Desktop only; a phone is told to use `draft_email`, and so is a composer that doesn't open. A draft
+  written this way is sent by clicking Send: the spoken "send it" path belongs to `draft_email` cards.
   `confirm` controls (Save, Send, Keep, Done) are never pressed: Cosmo points at them. The cap is 30 of each per
   call, and a tainted call loses both (`src/lib/cosmo/actions.ts`).
 - **Lookups:** `orbit_tool` input may arrive as a JSON string, an object, double-encoded or empty

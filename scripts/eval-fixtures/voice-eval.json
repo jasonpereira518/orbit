@@ -100,8 +100,26 @@
       "expect": {
         "tools": [
           "search_contacts",
+          "write_email",
           "draft_email",
           "query_contacts",
+          "get_contact"
+        ]
+      }
+    },
+    {
+      "say": "Write her an email saying thanks for the intro to Grace.",
+      "screen": {
+        "page": "contact",
+        "id": "5b0c8d62-7a49-4a8e-9f7f-1f0e3a0c2d11",
+        "targets": [
+          "contact.log-interaction",
+          "compose.email"
+        ]
+      },
+      "expect": {
+        "tools": [
+          "write_email",
           "get_contact"
         ]
       }

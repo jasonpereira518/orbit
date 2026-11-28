@@ -13,6 +13,11 @@ export type ComposeRequest = {
   attachments?: { filename: string; size: number; pathname: string }[];
   /** Reply into this conversation (a reply key, direct-email P5). */
   replyTo?: string;
+  /**
+   * Start empty, as a handed-in subject or body does: whoever opened it is about to write the
+   * email in (Cosmo's write_email), so a saved draft must not land on top of that mid-sentence.
+   */
+  fresh?: boolean;
 };
 
 export function openCompose(req: ComposeRequest): void {

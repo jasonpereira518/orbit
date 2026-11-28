@@ -13,6 +13,7 @@ import {
   OPEN_PAGE_TOOL,
   CLICK_TOOL,
   TYPE_INTO_TOOL,
+  WRITE_EMAIL_TOOL,
   POINT_AT_TOOL,
   SET_CAPTIONS_TOOL,
   SET_THEME_TOOL,
@@ -33,6 +34,8 @@ import { allNudges, isResumeInterrupting, isStopInterrupting, mayInterject, nudg
 import { useAppPulse } from "@/lib/app-pulse-store";
 import { onPointingEvent, setPointingPhase, startPointing, stopPointing, whenArrived } from "@/lib/cosmo/pointer-store";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { typingSchedule } from "@/lib/cosmo/typing";
+import { openCompose } from "@/lib/compose-events";
 import {
   getVoiceCall,
   installVoiceActions,
@@ -96,12 +99,30 @@ if (typeof window !== "undefined")
   }, true);
 
 /**
+ * Cosmo has one pair of hands: a click, a piece of writing or a pointing walk waits its turn
+ * behind the one before it, so a click never lands in the middle of a sentence being typed.
+ */
+let hands: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const mine = hands.then(job, job);
+  hands = mine.catch(() => {});
+  return mine;
+}
+/** How long writing may run before the tool answers "writing now" and Cosmo can keep talking. */
+const WRITING_HEAD_START_MS = 1200;
+
+/**
  * Cosmo pressing or filling one of Orbit's controls (`planAction` already said it may): its
  * cursor flies there first (desktop; a phone just acts), a sidebar link first when the control
  * is on another page. Typing goes through the field's native value setter plus an `input`
  * event, so React's controlled fields see it as typing; it never presses Enter or submits.
  */
-async function performSteps(steps: PointStep[], text?: string): Promise<{ note: string } | { error: string }> {
+async function performSteps(
+  steps: PointStep[],
+  text?: string,
+  /** Called as the writing starts, so a long piece can be answered for while it is still typing. */
+  onWriting?: () => void,
+): Promise<{ note: string } | { error: string }> {
   const cursor = window.matchMedia("(min-width: 768px)").matches;
   // The system setting or Orbit's own Reduce motion.
   const still = prefersReducedMotion();
@@ -125,7 +146,10 @@ async function performSteps(steps: PointStep[], text?: string): Promise<{ note: 
         if (step.kind === "nav") await sleep(300);
         continue;
       }
-      const field = el.matches("input, textarea") ? el : el.querySelector<HTMLElement>("input, textarea");
+      // The control's own text field: never a hidden file picker (Chat's composer has one first).
+      const field = el.matches("input, textarea")
+        ? el
+        : el.querySelector<HTMLElement>("textarea, input:not([type=file]):not([type=hidden])");
       if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement))
         return { error: `The ${step.label} isn't a text field.` };
       if (document.activeElement === field && Date.now() - lastUserKey < 3000)
@@ -134,13 +158,30 @@ async function performSteps(steps: PointStep[], text?: string): Promise<{ note: 
       const setValue = Object.getOwnPropertyDescriptor(proto, "value")?.set;
       if (!setValue) return { error: `The ${step.label} can't be filled in.` };
       field.focus();
-      // Visible typing, about a second however long the text: a few characters per frame.
-      const chunk = still ? text.length : Math.max(1, Math.ceil(text.length / 40));
-      for (let n = chunk; ; n = Math.min(text.length, n + chunk)) {
-        setValue.call(field, text.slice(0, n));
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-        if (n >= text.length) break;
-        await sleep(25);
+      onWriting?.();
+      // Written out a character at a time, at a human pace (src/lib/cosmo/typing.ts); all at once
+      // with reduced motion. A key or a click in the field from the person means they have taken
+      // over: the rest lands at once instead of typing under their hands.
+      let taken = false;
+      const takeOver = (event: Event) => {
+        if (event.isTrusted) taken = true;
+      };
+      field.addEventListener("keydown", takeOver);
+      field.addEventListener("pointerdown", takeOver);
+      try {
+        for (const part of still ? [{ n: text.length, wait: 0 }] : typingSchedule(text)) {
+          if (!field.isConnected) return { error: `The ${step.label} was closed before Cosmo finished writing.` };
+          const n = taken ? text.length : part.n;
+          setValue.call(field, text.slice(0, n));
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          // Keep the line being written in view.
+          if (field instanceof HTMLTextAreaElement) field.scrollTop = field.scrollHeight;
+          if (n >= text.length) break;
+          await sleep(part.wait);
+        }
+      } finally {
+        field.removeEventListener("keydown", takeOver);
+        field.removeEventListener("pointerdown", takeOver);
       }
     }
     const last = steps[steps.length - 1];
@@ -433,6 +474,27 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
   const events = useMemo<VoiceAgentEvents>(() => {
     const id = active?.sessionId;
     const current = () => Boolean(id && alive.current && session.current === id);
+    /**
+     * Cosmo writing somewhere. A short piece is done by the time this answers; a longer one
+     * answers once it is under way, so Cosmo can keep talking while it types, and how it ended
+     * reaches the agent as an app event on its next tool result.
+     */
+    const write = async (
+      where: string,
+      job: (begun: () => void) => Promise<{ note: string } | { error: string }>,
+    ): Promise<{ note: string } | { error: string } | { writing: string }> => {
+      let begun = () => {};
+      const started = new Promise<void>((resolve) => {
+        begun = resolve;
+      });
+      const whole = inTurn(() => job(begun));
+      const early = await Promise.race([whole, started.then(() => sleep(WRITING_HEAD_START_MS)).then(() => null)]);
+      if (early) return early;
+      void whole
+        .then((done) => appEvents.current.push("error" in done ? `Writing in the ${where} stopped: ${done.error}` : done.note))
+        .catch(() => appEvents.current.push(`Writing in the ${where} failed part-way.`));
+      return { writing: `Cosmo is writing in the ${where} now, a few seconds' work. Carry on talking; app_events says when it's done.` };
+    };
     const runTool = async (tool: string, input: unknown): Promise<string> => {
       try {
         if (!current()) return JSON.stringify({ error: "Voice session ended" });
@@ -462,7 +524,8 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
             return JSON.stringify({ error: "Pointing works on a computer screen. Describe where it is instead." });
           const plan = planPointing(args.targets, readScreen());
           if ("error" in plan) return JSON.stringify({ error: plan.error });
-          startPointing(plan.steps);
+          // In turn: a walk that started mid-sentence would be put away when the writing ends.
+          void inTurn(async () => startPointing(plan.steps));
           return JSON.stringify({
             pointing: plan.steps.map((step) => step.label),
             note: "Your cursor is on screen now. Say what to click; app_events will tell you when they do.",
@@ -478,6 +541,44 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
           setCaptions(args.on);
           return JSON.stringify({ captions: args.on ? "on" : "off" });
         }
+        if (tool === WRITE_EMAIL_TOOL) {
+          // On a phone the draft is a card to review (draft_email): there is no room to watch it typed.
+          if (!window.matchMedia("(min-width: 768px)").matches)
+            return JSON.stringify({ error: "On a phone, use draft_email instead: it makes a card to review and send." });
+          // type_into's rules, as if the composer were open (this opens it): never on a tainted
+          // call, capped, plain text only. It never sends; Send is the person's to press.
+          const inComposer = { page: null, targets: ["compose.subject", "compose.body"] as const };
+          const bodyPlan = planAction("type", "compose.body", inComposer, actionsUsed.current, tainted.current);
+          if ("error" in bodyPlan) return JSON.stringify({ error: bodyPlan.error });
+          const subjectPlan = planAction("type", "compose.subject", inComposer, actionsUsed.current, tainted.current);
+          if ("error" in subjectPlan) return JSON.stringify({ error: subjectPlan.error });
+          const contactId = args.contactId;
+          if (typeof contactId !== "string" || !voicePagePath("contact", contactId))
+            return JSON.stringify({ error: "write_email needs the contact's id from a lookup." });
+          if (typeof args.body !== "string" || !args.body.trim()) return JSON.stringify({ error: "write_email needs the email's body." });
+          const body = cleanTyped(args.body);
+          if ("error" in body) return JSON.stringify({ error: body.error });
+          // The composer's subject holds 200 characters.
+          const subject = typeof args.subject === "string" && args.subject.trim() ? cleanTyped(args.subject.trim().slice(0, 200)) : null;
+          if (subject && "error" in subject) return JSON.stringify({ error: subject.error });
+          actionsUsed.current.type += subject ? 2 : 1;
+          const done = await write("email composer", async (begun) => {
+            openCompose({ contactId, fresh: true });
+            if (!(await waitForVisible(bodyPlan.steps[0].selector, 8000)))
+              return { error: "The email composer didn't open, so nothing was written. Use draft_email instead." };
+            if (subject) {
+              const titled = await performSteps(subjectPlan.steps, subject.text, begun);
+              if ("error" in titled) return titled;
+            }
+            const written = await performSteps(bodyPlan.steps, body.text, begun);
+            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses Send." };
+          });
+          if ("error" in done) return JSON.stringify({ error: done.error });
+          return JSON.stringify({
+            ...("writing" in done ? { writing: done.writing } : { done: done.note }),
+            next: "Tell the user to read it and press Send when it looks right. You never send; point_at compose.send if they ask where.",
+          });
+        }
         if (tool === CLICK_TOOL || tool === TYPE_INTO_TOOL) {
           const kind = tool === CLICK_TOOL ? "click" : "type";
           const plan = planAction(kind, args.target, readScreen(), actionsUsed.current, tainted.current);
@@ -489,8 +590,13 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
             text = typed.text;
           }
           actionsUsed.current[kind]++;
-          const done = await performSteps(plan.steps, text);
+          const typed = text;
+          const done =
+            typed === undefined
+              ? await inTurn(() => performSteps(plan.steps))
+              : await write(plan.steps[plan.steps.length - 1].label, (begun) => performSteps(plan.steps, typed, begun));
           if ("error" in done) return JSON.stringify({ error: done.error });
+          if ("writing" in done) return JSON.stringify({ writing: done.writing });
           appEvents.current.push(done.note);
           const screen = describeScreen(readScreen());
           lastScreen.current = screen;
