@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ArrowRight, Check, LoaderCircle } from "lucide-react";
 import { motion, useReducedMotionConfig } from "motion/react";
 import { startInAppTour } from "@/actions/tour";
@@ -70,9 +70,11 @@ export function LaunchStep({ planet }: { planet: WelcomePlanet }) {
   };
 
   // Runs once on arrival. The action is idempotent, so a React strict-mode double mount
-  // costs a second no-op write, not a second tour.
+  // costs a second no-op write, not a second tour. An effect event, so `run` (which reads
+  // `orbit`) is not a dependency that could re-fire it.
+  const runOnArrival = useEffectEvent(run);
   useEffect(() => {
-    run();
+    runOnArrival();
   }, []);
 
   return (
