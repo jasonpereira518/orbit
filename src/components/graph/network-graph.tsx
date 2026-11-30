@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import {
   useCallback,
@@ -947,6 +948,7 @@ export function NetworkGraph({
             <div className="absolute left-3 top-3 z-20">
               <Popover open={clustersOpen} onOpenChange={setClustersOpen}>
                 <PopoverTrigger
+                  {...tourAnchor("graph.clusters")}
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
@@ -1021,6 +1023,7 @@ export function NetworkGraph({
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
                 <Input
+                  {...tourAnchor("graph.search")}
                   ref={searchInputRef}
                   value={search}
                   onChange={(e) => {

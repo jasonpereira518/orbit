@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useMemo, useState } from "react";
 import { Search, Target } from "lucide-react";
 import { searchKnowledgeContent } from "@/actions/knowledge";
@@ -131,6 +132,7 @@ export function PeopleIndex({
           aria-hidden
         />
         <Input
+          {...tourAnchor("knowledge.search")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search people, notes and messages"
@@ -191,6 +193,7 @@ export function PeopleIndex({
             return (
               <li key={r.id}>
                 <IntentLink
+                  {...tourAnchor("knowledge.row")}
                   href={`/knowledge?p=${r.id}`}
                   aria-current={selected ? "true" : undefined}
                   className={cn(

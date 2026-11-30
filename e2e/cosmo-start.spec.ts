@@ -1,9 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ensureOnboarded } from "./helpers";
+import { ensureOnboarded, untilHydrated } from "./helpers";
 
-// First Cosmo call per browser asks first; the orb and the "N things due" chip share the gate.
-const KEY = "orbit:cosmo-first-call";
-
+// One click (or Enter) on the orb or its chip starts a call: no question first (Jason, Nov 27).
 async function setup(page: Page) {
   const starts: unknown[] = [];
   await page.addInitScript(() => {
@@ -18,7 +16,7 @@ async function setup(page: Page) {
   });
   await page.route("**/api/voice", async (route) => {
     if (route.request().method() === "GET")
-      return route.fulfill({ json: { enabled: true, provider: "deepgram", fallbackProvider: null, revision: "first-call" } });
+      return route.fulfill({ json: { enabled: true, provider: "deepgram", fallbackProvider: null, revision: "start" } });
     if (route.request().postDataJSON().action === "start") starts.push(1);
     return route.fulfill({ status: 503, json: { error: "stubbed" } });
   });
@@ -27,48 +25,39 @@ async function setup(page: Page) {
     await ensureOnboarded(page);
     await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
   }
-  await page.evaluate((k) => localStorage.removeItem(k), KEY);
-  await page.reload({ waitUntil: "domcontentloaded" });
   return starts;
 }
 
-test("the first call asks before any voice request, then never again", async ({ page }) => {
+const orbOf = (page: Page) => page.getByRole("button", { name: "Talk to Cosmo" });
+/** The stubbed start fails, which leaves the bar open: put it away to get the idle orb back. */
+const putAway = (page: Page) => page.getByRole("button", { name: "End conversation with Cosmo" }).click();
+
+test("one click on the orb starts the call, with no question first", async ({ page }) => {
   const starts = await setup(page);
-  const orb = page.getByRole("button", { name: "Talk to Cosmo" });
+  const orb = orbOf(page);
   await expect(orb).toBeVisible();
+  // Retried until the page has hydrated: an early click lands on a button with no handler yet.
   await expect(async () => {
-    await orb.click();
-    await expect(page.getByRole("dialog", { name: "Talk to Cosmo?" })).toBeVisible({ timeout: 2_000 });
+    if (!starts.length) await orb.click({ timeout: 2_000 });
+    await expect.poll(() => starts.length, { timeout: 3_000 }).toBe(1);
   }).toPass({ timeout: 60_000 });
-  await expect(page.getByText("Cosmo listens through your microphone. Calls use your voice minutes.")).toBeVisible();
-  expect(starts).toHaveLength(0);
-
-  await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await orb.click();
-  await page.getByRole("button", { name: "Not now" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(starts).toHaveLength(0);
-  expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBeNull();
 
-  await orb.click();
-  await page.getByRole("button", { name: "Start call" }).click();
-  await expect.poll(() => starts.length).toBe(1);
-  expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBe("1");
-
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(orb).toBeVisible();
+  await putAway(page);
   await orb.click();
   await expect.poll(() => starts.length).toBe(2);
-  await expect(page.getByRole("dialog", { name: "Talk to Cosmo?" })).toHaveCount(0);
 });
 
-test("the chip and the keyboard pass through the same gate", async ({ page }) => {
+test("the chip and the keyboard start it too", async ({ page }) => {
   const starts = await setup(page);
   // A reminder due today makes the "N due" chip. Unique per run, and cleared at the end.
-  const title = `First-call chip check ${Date.now()}`;
+  const title = `Cosmo start chip check ${Date.now()}`;
   await page.goto("/reminders", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "New reminder" }).first().click();
+  // Until the form shows: a click before the page has hydrated does nothing.
+  await untilHydrated(
+    () => page.getByRole("button", { name: "New reminder" }).first().click(),
+    () => expect(page.getByPlaceholder("Call Alex about intro")).toBeVisible({ timeout: 3_000 }),
+  );
   await page.getByPlaceholder("Call Alex about intro").fill(title);
   await page.getByRole("button", { name: "Add reminder" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -77,30 +66,28 @@ test("the chip and the keyboard pass through the same gate", async ({ page }) =>
   await expect(chip).toBeVisible({ timeout: 30_000 });
   await chip.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Talk to Cosmo?" })).toBeVisible();
-  expect(starts).toHaveLength(0);
-  await page.keyboard.press("Escape");
-  const orb = page.getByRole("button", { name: "Talk to Cosmo" });
+  await expect.poll(() => starts.length).toBe(1);
+
+  await putAway(page);
+  const orb = orbOf(page);
   await orb.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Talk to Cosmo?" })).toBeVisible();
-  expect(starts).toHaveLength(0);
+  await expect.poll(() => starts.length).toBe(2);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.keyboard.press("Escape");
+  await putAway(page);
   await page.goto("/reminders", { waitUntil: "domcontentloaded" });
   const row = page.getByText(title).first().locator('xpath=ancestor::*[.//*[@data-tour="reminders.row-done"]][1]');
   await row.locator('[data-tour="reminders.row-done"]').first().click();
 });
 
-test("denying the microphone after confirming still shows the error", async ({ page }) => {
+test("denying the microphone shows the error", async ({ page }) => {
   await setup(page);
   await page.evaluate(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       throw new DOMException("Denied", "NotAllowedError");
     };
   });
-  const orb = page.getByRole("button", { name: "Talk to Cosmo" });
-  await orb.click();
-  await page.getByRole("button", { name: "Start call" }).click();
+  await orbOf(page).click();
   await expect(page.getByRole("alert").filter({ hasText: "Microphone access was denied" })).toBeVisible();
 });

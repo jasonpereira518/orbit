@@ -7,6 +7,7 @@
  *
  * A server component: a list and two links.
  */
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { NotebookPen, UserCheck } from "lucide-react";
 import { IntentLink } from "@/components/ui/intent-link";
@@ -33,7 +34,7 @@ export function PeopleYouMet({ eventId, rows }: { eventId: string; rows: RosterR
               : "Type names and what you talked about, or paste their LinkedIn links. Each person becomes a contact with a note and a follow-up."}
           </p>
         </div>
-        <Link href={logHref} className={cn(buttonVariants({ variant: met.length ? "outline" : "default" }))}>
+        <Link {...tourAnchor("event.debrief")} href={logHref} className={cn(buttonVariants({ variant: met.length ? "outline" : "default" }))}>
           <NotebookPen className="size-4" aria-hidden />
           {met.length ? "Log more people" : "Log who you met"}
         </Link>

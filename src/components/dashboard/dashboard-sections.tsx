@@ -501,7 +501,7 @@ export async function RemindersAndFollowUpsSection({
   const [{ data }, timeZone] = await Promise.all([bundle, viewerTimeZone()]);
   return (
     <>
-      <div className="reveal-mount min-w-0 [&>*]:h-full" style={revealDelay(0)}>
+      <div {...tourAnchor("dashboard.reminders")} className="reveal-mount min-w-0 [&>*]:h-full" style={revealDelay(0)}>
         <RemindersDashboardCard
           items={data.reminders.map((r) => ({
             id: r.id,
@@ -525,6 +525,7 @@ export async function RemindersAndFollowUpsSection({
 
       <div className="reveal-mount min-w-0" style={revealDelay(40)}>
         <Card
+          {...tourAnchor("dashboard.follow-ups")}
           id="due-follow-ups"
           className="h-full border-border/70 shadow-none scroll-mt-8"
         >
