@@ -43,8 +43,10 @@ export function dueFollowUpWhereSql(userId: string, now: Date) {
 /**
  * How much a due item matters, lower first; `IMPORTANT_TIER` and under is what Cosmo names.
  *   0  critical reminder
- *   1  high reminder; follow-up with someone in the inner circle or marked high priority
- *   2  normal reminder the person wrote; follow-up in the mid circle or at priority 1
+ *   1  high reminder; a normal one the person wrote themselves (there is no way to set a
+ *      priority by hand, so writing it is the signal); follow-up with someone in the inner
+ *      circle or marked high priority
+ *   2  follow-up in the mid circle or at priority 1
  *   3  everything else: low, and normal ones Orbit made (notes, calendar, generated); outer
  * One definition for the count (`getDueCounts().important`) and the list (`loadTopDue`).
  */
@@ -52,7 +54,7 @@ export const IMPORTANT_TIER = 1;
 export const reminderTierSql = sql`(case reminders.priority
   when 'critical' then 0
   when 'high' then 1
-  when 'normal' then case when reminders.created_by = 'user' then 2 else 3 end
+  when 'normal' then case when reminders.created_by = 'user' then 1 else 3 end
   else 3 end)`;
 // ponytail: reads the stored tier, which may lag a fresh closeness pass; same read as
 // `loadDueFollowUps` when its scores are current.
@@ -120,7 +122,8 @@ export type TopDueItem = {
   due: string;
 };
 
-const REMINDER_WHY = ["critical", "high priority", "your reminder", "lower priority"];
+const reminderWhy = (priority: string, createdBy: string) =>
+  priority === "critical" ? "critical" : priority === "high" ? "high priority" : createdBy === "user" ? "your reminder" : "lower priority";
 const FOLLOW_UP_WHY = ["", "close contact", "mid circle", "outer circle"];
 
 /**
@@ -138,7 +141,8 @@ export async function loadTopDue(
   const today = ymdInZone(now, tz);
   const [rem, fol, counts] = await Promise.all([
     db.execute(sql`
-      select reminders.id, reminders.title, reminders.due_date, ${reminderTierSql} as tier,
+      select reminders.id, reminders.title, reminders.due_date, reminders.priority, reminders.created_by,
+             ${reminderTierSql} as tier,
              coalesce(nullif(c.preferred_name, ''), c.full_name) as contact_name
         from reminders
         left join contacts c on c.id = reminders.contact_id and c.user_id = ${userId}
@@ -156,14 +160,14 @@ export async function loadTopDue(
   ]);
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : "");
   const items: TopDueItem[] = [
-    ...rowsOf<{ id: string; title: string; due_date: unknown; tier: number; contact_name: string | null }>(rem).map(
+    ...rowsOf<{ id: string; title: string; due_date: unknown; priority: string; created_by: string; tier: number; contact_name: string | null }>(rem).map(
       (r) => ({
         kind: "reminder" as const,
         id: r.id,
         label: r.title,
         contactName: r.contact_name ?? null,
         tier: Number(r.tier),
-        why: REMINDER_WHY[Number(r.tier)] ?? "",
+        why: reminderWhy(r.priority, r.created_by),
         due: iso(r.due_date),
       })
     ),

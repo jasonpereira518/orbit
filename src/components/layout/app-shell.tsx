@@ -20,7 +20,6 @@ import { DueNotificationsWatcher } from "@/components/notifications/due-notifica
 import { CloudNotesWatcher } from "@/components/notifications/cloud-notes-watcher";
 import { PlanCelebrationWatcher } from "@/components/celebration/plan-celebration-watcher";
 import { CreditsIntroWatcher } from "@/components/credits-intro/credits-intro-watcher";
-import { OrbitArrival } from "@/components/onboarding/orbit-scene";
 import { LinkedInReminderWatcher } from "@/components/linkedin-reminder/linkedin-reminder-watcher";
 import { PlanDowngradeWatcher } from "@/components/celebration/plan-downgrade-watcher";
 import { ImportJobWatcher } from "@/components/imports/import-job-watcher";
@@ -41,6 +40,13 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useEffect, useMemo, useState } from "react";
 import type { Plan } from "@/lib/plan-limits";
 import type { ThemePreference } from "@/lib/theme";
+
+// Onboarding's "Enter orbit" landing: one page load per account ever shows it, so its scene stays
+// out of every route's first load. Still server-rendered (the default) when the cookie is there,
+// so it covers the very first paint; with no cookie it isn't rendered and its chunk never loads.
+const OrbitArrival = dynamic(() =>
+  import("@/components/onboarding/orbit-scene").then((m) => ({ default: m.OrbitArrival })),
+);
 
 // The guided tour's coach rail: only accounts mid-tour ever load it.
 const TourRuntime = dynamic(
@@ -178,7 +184,7 @@ export function AppShell({
       <div className="flex h-dvh flex-col">
         {/* The far half of onboarding's "Enter orbit": server-rendered so it covers the very
             first paint, then pushed through by CSS. Outside the warp craft, which transforms. */}
-        <OrbitArrival cookie={arrivalCookie} />
+        {arrivalCookie && <OrbitArrival cookie={arrivalCookie} />}
         <ConnectivityBanner />
         {viewingAsUser && (
           <ViewAsUserBanner hiddenCount={hiddenForUsersSet.size} />

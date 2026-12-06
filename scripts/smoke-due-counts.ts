@@ -10,8 +10,9 @@
  * the list it opens: the rail's Today is the Today view's total, and the bell's "Due now" rows
  * are the breakdown's total.
  *
- * Then importance (what Cosmo speaks of): every seed row is a normal reminder or an outer-circle
- * follow-up, so nothing is important and the Cosmo chip stays quiet. Marking one reminder
+ * Then importance (what Cosmo speaks of): the six due reminders were written by the person, so
+ * all six are important; the follow-ups are outer circle, so they are not. Made by Orbit instead,
+ * the same normal reminders are not important and the Cosmo chip stays quiet. Marking one
  * critical, one high and Ada inner-circle makes three important, and `loadTopDue` names exactly
  * those, critical first, never the unmet contact or the paired reminder.
  *
@@ -90,7 +91,7 @@ async function main() {
 
   const due = await getDueCounts(USER, TZ, now);
   t.check("getDueCounts: 6 reminders, 2 follow-ups, 8 total", due.reminders === 6 && due.followUps === 2 && due.total === 8, JSON.stringify(due));
-  t.check("all of it normal or outer circle: nothing important", due.important === 0, String(due.important));
+  t.check("the six reminders the person wrote are important; outer-circle follow-ups are not", due.important === 6, String(due.important));
 
   const dash = await getDashboardData(USER, { tz: TZ, now });
   t.check("dashboard Due reminders = 6", dash.stats.dueReminders === 6, String(dash.stats.dueReminders));
@@ -113,7 +114,14 @@ async function main() {
   t.check("a reminder already past its time is", desktop.some((i) => i.title === "today 1"));
   t.check("the later reminder still counts in the bell", panel.items.some((i) => i.title === "later today" && i.urgency === "due"));
 
-  const quiet = allNudges(nudgeInput({ nextMeeting: null, unloggedMeeting: null, radarNew: 0, panel }), now.getTime()).find((n) => n.kind === "due");
+  const own = allNudges(nudgeInput({ nextMeeting: null, unloggedMeeting: null, radarNew: 0, panel }), now.getTime()).find((n) => n.kind === "due");
+  t.check('their own reminders: chip says "6 important"', own?.chip === "6 important", own?.chip ?? "none");
+
+  // The same reminders, made by Orbit rather than typed: normal priority is backlog, not news.
+  await db.execute(sql`update reminders set created_by = 'system' where user_id = ${USER} and contact_id is null`);
+  const made = await loadNotificationPanel(USER, now, { withAlerts: false, tz: TZ });
+  t.check("made by Orbit: still 8 due, none important", made.dueCount === 8 && made.importantDueCount === 0, `${made.dueCount} / ${made.importantDueCount}`);
+  const quiet = allNudges(nudgeInput({ nextMeeting: null, unloggedMeeting: null, radarNew: 0, panel: made }), now.getTime()).find((n) => n.kind === "due");
   t.check("8 small things due: Cosmo's chip says nothing", quiet === undefined, quiet?.chip ?? "none");
 
   await db.update(reminders).set({ priority: "critical" }).where(and(eq(reminders.userId, USER), eq(reminders.title, "overdue 1")));
