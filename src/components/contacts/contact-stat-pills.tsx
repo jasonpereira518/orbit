@@ -56,9 +56,7 @@ export function ContactStatPills({
         body={
           <>
             <p className="text-muted-foreground">
-              Where this person sits in your network: your rating, how recently and how often
-              you&apos;re in touch, and how they fit your goals — ranked against everyone else
-              you know.
+              Orbit uses your rating, how recently and how often you&apos;re in touch, and how this person fits your goals.
             </p>
             <div className="space-y-1.5 border-t pt-2">
               <div className="flex items-center justify-between text-xs">
@@ -84,8 +82,7 @@ export function ContactStatPills({
               Closeness decays over time when out of touch. Log touches to keep this connection in your inner orbit.
             </p>
             <p className="border-t pt-2 text-muted-foreground">
-              Health, next to it, is how the conversation itself is going: reply speed, who
-              writes, and recency.
+              Inner, Mid, and Outer orbit show where this relationship sits in your network.
             </p>
           </>
         }
