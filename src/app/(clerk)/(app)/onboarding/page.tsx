@@ -11,7 +11,7 @@ import { hasLinkedInImport } from "@/lib/linkedin-reminder";
 import { connectAccountFromGmail, connectAccountFromOutlook } from "@/lib/onboarding-connect";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
 import { tourInProgress } from "@/lib/tour/tour-state";
-import { claimSiteInviteGrant } from "@/lib/site-invites";
+import { claimSiteInviteGrant, planetForInvitee } from "@/lib/site-invites";
 import { ensureUserSettings } from "@/lib/user-settings";
 
 export const metadata = { title: "Get started" };
@@ -37,7 +37,7 @@ export default async function OnboardingPage() {
   // founding-pricing eligibility before it ever sees a price.
   if (!settings.foundingEligible) await claimSiteInviteGrant(userId);
 
-  const [aiSettings, entitlements, visibility, gmail, outlook, linkedinImported, captureJob] =
+  const [aiSettings, entitlements, visibility, gmail, outlook, linkedinImported, captureJob, planet] =
     await Promise.all([
       getSettings(),
       getEntitlements(userId),
@@ -48,6 +48,8 @@ export default async function OnboardingPage() {
       // The capture step resumes an open review after a reload, as /capture does. A failed
       // read only costs the resume, never the page.
       getActiveCaptureJob().catch(() => null),
+      // Their waitlist planet, for the finish ("Enter orbit"). Never throws.
+      planetForInvitee(settings.email ?? null),
     ]);
 
   return (
@@ -58,6 +60,7 @@ export default async function OnboardingPage() {
       hasApiKey={aiSettings.hasApiKey}
       aiReason={aiSettings.ai.reason}
       captureJob={captureJob}
+      planet={planet}
       linkedinRequested={settings.linkedinExportRequestedAt != null}
       linkedinImported={linkedinImported}
       linkedinUrl={settings.socialLinks?.linkedin ?? null}

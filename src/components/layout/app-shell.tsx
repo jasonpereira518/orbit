@@ -20,6 +20,7 @@ import { DueNotificationsWatcher } from "@/components/notifications/due-notifica
 import { CloudNotesWatcher } from "@/components/notifications/cloud-notes-watcher";
 import { PlanCelebrationWatcher } from "@/components/celebration/plan-celebration-watcher";
 import { CreditsIntroWatcher } from "@/components/credits-intro/credits-intro-watcher";
+import { OrbitArrival } from "@/components/onboarding/orbit-scene";
 import { LinkedInReminderWatcher } from "@/components/linkedin-reminder/linkedin-reminder-watcher";
 import { PlanDowngradeWatcher } from "@/components/celebration/plan-downgrade-watcher";
 import { ImportJobWatcher } from "@/components/imports/import-job-watcher";
@@ -70,6 +71,7 @@ export function AppShell({
   viewingAsUser,
   linkedinReminder,
   creditsIntroDue,
+  arrivalCookie,
   tour,
   radarOn,
 }: {
@@ -94,6 +96,8 @@ export function AppShell({
   linkedinReminder: { due: boolean; requested: boolean; email: string | null };
   /** The one-time full-screen "your AI credits are here" moment — see `CreditsIntroWatcher`. */
   creditsIntroDue: boolean;
+  /** The raw `orbit_arrival` cookie: onboarding's "Enter orbit" landing here — see `OrbitArrival`. */
+  arrivalCookie: string | null;
   /**
    * The guided tour, when its coach rail should be on screen. A hydration seed only: the
    * runtime owns the live stop and writes it back fire-and-forget.
@@ -172,6 +176,9 @@ export function AppShell({
       {/* Transparent in dark so the portalled starfield behind this tree
           shows through; the body still paints `--background` either way. */}
       <div className="flex h-dvh flex-col">
+        {/* The far half of onboarding's "Enter orbit": server-rendered so it covers the very
+            first paint, then pushed through by CSS. Outside the warp craft, which transforms. */}
+        <OrbitArrival cookie={arrivalCookie} />
         <ConnectivityBanner />
         {viewingAsUser && (
           <ViewAsUserBanner hiddenCount={hiddenForUsersSet.size} />
