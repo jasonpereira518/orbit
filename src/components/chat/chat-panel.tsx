@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
   type KeyboardEvent,
 } from "react";
@@ -99,7 +100,7 @@ import { ChatActivity } from "@/components/chat/chat-activity";
 import { OrbitMark } from "@/components/chat/orbit-mark";
 import { AnswerActions } from "@/components/chat/answer-actions";
 import { ReminderButton } from "@/components/chat/reminder-button";
-import { ChatHistoryRail } from "@/components/chat/chat-history-rail";
+import { ChatHistoryRail, ThreadStatusDot } from "@/components/chat/chat-history-rail";
 import { Skeleton } from "@/components/ui/skeleton";
 import { headerTitleAfterAnswer, threadsAfterAnswer } from "@/lib/chat-answer-landed";
 import { createThreadPrefetcher } from "@/lib/chat-thread-prefetch";
@@ -146,9 +147,15 @@ import {
   clearTurnInFlight,
   inFlightThreadId,
   DEEP_RESUME_WINDOW_MS,
+  liveTurn,
+  liveTurnCount,
+  markThreadSeen,
+  markThreadUnread,
   markTurnInFlight,
+  MAX_LIVE_TURNS,
   pendingTurn,
   RESUME_POLL_MS,
+  turnStore,
 } from "@/lib/chat-turn-resume";
 
 export type ThreadSummary = {
@@ -434,7 +441,24 @@ export function ChatPanel({
   const [resuming, setResuming] = useState(false);
   /** Ends that wait at once — what Stop does to a reopened thread's answer. */
   const resumeStopRef = useRef<(() => void) | null>(null);
+  /**
+   * Busy means the chat ON SCREEN has an answer coming. Every flag above describes the open
+   * chat only: leaving it (`leaveView`) resets them, and its answer carries on in the
+   * background, reaching the screen again only if the person comes back to it.
+   */
   const busy = pending || streaming || resuming;
+  /** Which chats this tab is answering, and which got an answer while the person was away. */
+  const turns = useSyncExternalStore(turnStore.subscribe, turnStore.getSnapshot, turnStore.getServerSnapshot);
+  /** A regenerate or edit, which the server does not keep running once nobody is listening. */
+  const versionAbortRef = useRef<AbortController | null>(null);
+  /** False once the panel unmounts, so an answer landing after a navigation counts as unseen. */
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // Typed while an answer was being written: sent in order as each answer lands, or handed
   // to the running answer as a steer. See `@/lib/chat-queue`.
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
@@ -728,6 +752,21 @@ export function ChatPanel({
     threadIdRef.current = threadId;
   });
 
+  /**
+   * Which view of a chat is the latest: `loadThread`, a new chat and a delete each start one. A load that a newer one has overtaken applies
+   * nothing: with a prefetched thread arriving instantly beside an ordinary one still in
+   * flight, the order results land in no longer follows the order of the clicks.
+   */
+  const loadSeqRef = useRef(0);
+  /**
+   * A send's own test for "is my chat still the one on screen": the view it started in has
+   * not been replaced, and the panel is still mounted.
+   */
+  const viewIsCurrent = useCallback(
+    (seq: number) => mountedRef.current && seq === loadSeqRef.current,
+    []
+  );
+
   const refreshThreads = useCallback(async () => {
     try {
       const page = await listChatThreads();
@@ -817,13 +856,21 @@ export function ChatPanel({
     setAtBottom((prev) => (prev === near ? prev : near));
   }
 
+  /**
+   * The open chat's id, creating its row on first use (a new chat has none until it is
+   * sent to). If the person moved to another chat while the row was being made, the row is
+   * still listed (its answer is coming) but the screen stays where they went.
+   */
   const ensureThread = useCallback(async () => {
     if (threadId) return threadId;
+    const seq = loadSeqRef.current;
     const created = await createChatThread();
     // A choice made before the chat had an id belongs to this chat.
     writeChatWebChoice(created.id, modeRef.current.web);
-    setThreadId(created.id);
-    setThreadTitle(created.title);
+    if (viewIsCurrent(seq)) {
+      setThreadId(created.id);
+      setThreadTitle(created.title);
+    }
     setThreads((prev) => [
       {
         id: created.id,
@@ -834,7 +881,7 @@ export function ChatPanel({
       ...prev.filter((t) => t.id !== created.id),
     ]);
     return created.id;
-  }, [threadId]);
+  }, [threadId, viewIsCurrent]);
 
   /**
    * History rows read ahead of the click — see `@/lib/chat-thread-prefetch` for the rules
@@ -864,12 +911,27 @@ export function ChatPanel({
     [threadPrefetch]
   );
 
+
   /**
-   * Which `loadThread` call is the latest. A load that a newer one has overtaken applies
-   * nothing: with a prefetched thread arriving instantly beside an ordinary one still in
-   * flight, the order results land in no longer follows the order of the clicks.
+   * The screen is about to show another chat (or reload this one). Bumping the sequence is
+   * what detaches a running answer: each send checks it before touching the screen, so the
+   * answer keeps going on the server and in the history list's dot, and only the flags that
+   * described the chat on screen are reset here. Nothing is aborted except a regenerate,
+   * which the server would drop anyway once its connection closed. Returns the new sequence.
    */
-  const loadSeqRef = useRef(0);
+  const leaveView = useCallback(() => {
+    const seq = ++loadSeqRef.current;
+    versionAbortRef.current?.abort();
+    versionAbortRef.current = null;
+    turnRef.current = null;
+    abortRef.current = null;
+    smootherRef.current = null;
+    resumeStopRef.current = null;
+    landedRef.current = false;
+    setStreaming(false);
+    setResuming(false);
+    return seq;
+  }, []);
 
   /**
    * Put a loaded thread on screen and return the message list it set. `opening` is the first
@@ -886,6 +948,7 @@ export function ChatPanel({
     if (opening) {
       setEditingUserId(null);
       stickToBottomRef.current = true;
+      markThreadSeen(thread.id);
     }
     const next: ThreadMessage[] = rows.map((row) =>
       row.role === "user"
@@ -933,7 +996,7 @@ export function ChatPanel({
    * the `?thread=` return) always reads fresh.
    */
   const loadThread = useCallback(async (id: string, opts?: { prefetched?: boolean }) => {
-    const seq = ++loadSeqRef.current;
+    const seq = leaveView();
     const taken = opts?.prefetched ? threadPrefetch.take(id) : null;
     const ready = taken && "value" in taken && taken.value?.thread.id === id ? taken.value : null;
     // A prefetch older than THREAD_PREFETCH_FRESH_MS shows at once, then is re-read below.
@@ -1015,7 +1078,7 @@ export function ChatPanel({
       // An overtaken load leaves the spinner to the one that overtook it.
       if (seq === loadSeqRef.current) setLoadingThread(false);
     }
-  }, [applyThread, threadPrefetch]);
+  }, [applyThread, leaveView, threadPrefetch]);
 
   // Back on Chat mid-call: open the call's thread so the call docks beside its own history.
   useEffect(() => {
@@ -1098,44 +1161,45 @@ export function ChatPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /**
+   * A blank chat, at once. Any answer still being written carries on in the background
+   * (see `leaveView`). The chat gets its row when its first question is sent, so clicking
+   * New chat and walking away leaves nothing behind in history.
+   */
   const startNewChat = useCallback(() => {
-    start(async () => {
-      try {
-        const created = await createChatThread();
-        setThreadId(created.id);
-        setThreadTitle(created.title);
-        setMessages([]);
-        clearComposer();
-        setLastUserQuery("");
-        resetContext();
-        setThreads((prev) => [
-          {
-            id: created.id,
-            title: created.title,
-            createdAt: created.createdAt,
-            updatedAt: created.updatedAt,
-          },
-          ...prev.filter((t) => t.id !== created.id),
-        ]);
-        requestAnimationFrame(() => textareaRef.current?.focus());
-      } catch (err) {
-        toast.error(friendlyError(err, "Couldn’t start a chat — try again?"));
-      }
-    });
-  }, [clearComposer, resetContext]);
+    leaveView();
+    setLoadingThread(false);
+    setThreadId(null);
+    setThreadTitle(null);
+    setMessages([]);
+    setVersions([]);
+    setVersionSlot(null);
+    setEditingUserId(null);
+    clearComposer();
+    setLastUserQuery("");
+    resetContext();
+    stickToBottomRef.current = true;
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [clearComposer, leaveView, resetContext]);
 
   const removeThread = useCallback(
     (id: string) => {
-      // Deletes are locked while an answer streams; if one of the open thread gets through anyway,
-      // end the answer FIRST. Left running it fails on the deleted thread (reported, question put
-      // back) or lands and re-adds the row.
+      // A chat still being answered (on screen or in the background) has its answer ended
+      // FIRST. Left running it fails on the deleted thread or lands and re-adds the row.
+      const live = liveTurn(id);
+      if (live) {
+        live.controller?.abort();
+        void stopChatTurn(id, live.turnId).catch(() => {});
+      }
       if (threadId === id) abortRef.current?.abort();
       start(async () => {
         try {
           await deleteChatThread(id);
           threadPrefetch.forget(id);
+          markThreadSeen(id);
           setThreads((prev) => prev.filter((t) => t.id !== id));
           if (threadId === id) {
+            leaveView();
             setThreadId(null);
             setThreadTitle(null);
             setMessages([]);
@@ -1148,13 +1212,23 @@ export function ChatPanel({
         }
       });
     },
-    [clearComposer, threadId, resetContext, threadPrefetch]
+    [clearComposer, leaveView, threadId, resetContext, threadPrefetch]
   );
 
   const sendQuestion = useCallback(
     (raw: string, opts?: { contextContactIds?: readonly string[]; attachments?: ChatAttachment[] }) => {
       const q = raw.trim();
       if (!q || busy || loadingThread) return;
+      if (liveTurnCount() >= MAX_LIVE_TURNS) {
+        toast.message(`${MAX_LIVE_TURNS} answers are already being written — wait for one, or stop one`);
+        return;
+      }
+      // The view this question belongs to. The person may open another chat or start a new
+      // one while it is answered: from then on nothing below touches the screen, and the
+      // answer lands in its own chat (marked unread) instead of the one on screen.
+      const seq = loadSeqRef.current;
+      const here = () => viewIsCurrent(seq);
+      const createdHere = !threadId;
       // A queued message brings its own files; a typed one takes what is in the composer.
       // Still reading: wait, rather than send the question without the file it is about.
       const fromComposer = !opts?.attachments;
@@ -1207,6 +1281,7 @@ export function ChatPanel({
           // Creating a thread only inserts a row — it never needs an AI key, so the key
           // message was the wrong fallback here.
           toast.error(friendlyError(err, TOAST_COPY.chatStartFailed));
+          if (!here()) return;
           setMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
           // Not over a follow-up typed in the meantime.
           if (!lastValueRef.current.trim()) {
@@ -1216,14 +1291,24 @@ export function ChatPanel({
           setStreaming(false);
           return;
         }
+        // Until its first answer names it, a new chat is listed under its question, so a
+        // chat left running in the background can be told apart from the next one.
+        if (createdHere) {
+          const provisional = q.length > 72 ? `${q.slice(0, 71)}…` : q;
+          setThreads((prev) =>
+            prev.map((t) => (t.id === activeId && !t.title?.trim() ? { ...t, title: provisional } : t))
+          );
+        }
 
         let placed = false;
-        const patch = (fn: (m: AssistantMessage) => AssistantMessage) =>
+        const patch = (fn: (m: AssistantMessage) => AssistantMessage) => {
+          if (!here()) return;
           setMessages((prev) =>
             prev.map((m) => (m.id === assistantId && m.role === "assistant" ? fn(m) : m))
           );
+        };
         const ensurePlaceholder = () => {
-          if (placed) return;
+          if (placed || !here()) return;
           placed = true;
           setMessages((prev) => [
             ...prev,
@@ -1241,11 +1326,14 @@ export function ChatPanel({
           },
           { reduced: prefersReducedMotionNow() }
         );
-        smootherRef.current = smoother;
-
         const controller = new AbortController();
-        abortRef.current = controller;
         const turnId = crypto.randomUUID();
+        // Stop and steer act on the chat on screen: only claim them if this is still it (the
+        // person may have moved on while the chat's row was being created).
+        if (here()) {
+          smootherRef.current = smoother;
+          abortRef.current = controller;
+        }
         const { deep: asDeep, web: withWeb } = modeRef.current;
         markTurnInFlight(activeId, {
           startedAt: Date.now(),
@@ -1253,7 +1341,7 @@ export function ChatPanel({
           controller,
           windowMs: asDeep ? DEEP_RESUME_WINDOW_MS : undefined,
         });
-        turnRef.current = { threadId: activeId, turnId };
+        if (here()) turnRef.current = { threadId: activeId, turnId };
         await streamChat(
           {
             question: q,
@@ -1291,7 +1379,7 @@ export function ChatPanel({
               ensurePlaceholder();
               // The turn took a steer: it is in the trail now, so it leaves the queue.
               const steered = steeredId(step.id);
-              if (steered) setQueued((prev) => prev.filter((item) => item.id !== steered));
+              if (steered && here()) setQueued((prev) => prev.filter((item) => item.id !== steered));
               patch((m) => {
                 const steps = m.steps ?? [];
                 const at = steps.findIndex((s) => s.id === step.id);
@@ -1302,10 +1390,16 @@ export function ChatPanel({
               });
             },
             onDone: (info) => {
-              landedRef.current = true;
               smoother.flush();
-              ensurePlaceholder();
-              emitTourEvent("chat.answered");
+              if (here()) {
+                landedRef.current = true;
+                ensurePlaceholder();
+                emitTourEvent("chat.answered");
+              } else if (!mountedRef.current || threadIdRef.current !== activeId) {
+                // Landed on a chat the person has left: its row gets the unread dot. (Back on
+                // it already, the reopened chat's own wait puts the answer on screen.)
+                markThreadUnread(activeId);
+              }
               patch((m) => ({
                 ...m,
                 id: info.messageId || assistantId,
@@ -1328,6 +1422,14 @@ export function ChatPanel({
               // A stop is the user's own doing, not a failure: keep whatever arrived and
               // say plainly that it was cut short rather than deleting it and apologising.
               if (controller.signal.aborted) return;
+              if (!here()) {
+                // The person is in another chat; this one's question was not answered. The
+                // server drops a new chat that never got an answer, so its row goes too.
+                smoother.cancel();
+                toast.error(`A chat in the background didn’t finish: ${message}`);
+                if (createdHere) setThreads((prev) => prev.filter((t) => t.id !== activeId));
+                return;
+              }
               if (placed) {
                 // Work already reached the screen — the trail, maybe half an answer. Keep it,
                 // say what went wrong beneath it, and put the question back to try again,
@@ -1351,7 +1453,11 @@ export function ChatPanel({
         );
         // However the stream ended, show everything that arrived. A no-op after done or an error.
         smoother.flush();
-        smootherRef.current = null;
+        if (smootherRef.current === smoother) smootherRef.current = null;
+        clearTurnInFlight(activeId, turnId);
+        // Everything below describes the chat on screen; an answer that ran in the background
+        // left the open chat's own turn (if any) alone.
+        if (!here()) return;
         if (controller.signal.aborted) {
           // Stopping during retrieval means no answer bubble was ever placed, which used to
           // leave the question sitting alone with nothing to say what happened. The user
@@ -1361,15 +1467,14 @@ export function ChatPanel({
           if (!placed) ensurePlaceholder();
           patch((m) => ({ ...m, streaming: false, stopped: true }));
         }
-        clearTurnInFlight(activeId, turnId);
         if (turnRef.current?.turnId === turnId) turnRef.current = null;
-        abortRef.current = null;
+        if (abortRef.current === controller) abortRef.current = null;
         // A steer the turn never confirmed waits its turn like any other queued message.
         setQueued(afterTurn);
         setStreaming(false);
       })();
     },
-    [attached, busy, loadingThread, ensureThread, resetQuestion, scrollToBottom, fileChips]
+    [attached, busy, loadingThread, threadId, viewIsCurrent, ensureThread, resetQuestion, scrollToBottom, fileChips]
   );
 
   // The next queued message goes out once the answer before it has landed. An effect rather
@@ -1448,6 +1553,8 @@ export function ChatPanel({
       if (!target || !priorUser || priorUser.role !== "user") return;
 
       const displayQuestion = newQuestion?.trim() || priorUser.content;
+      const seq = loadSeqRef.current;
+      const here = () => viewIsCurrent(seq);
       setEditingUserId(null);
       setLastUserQuery(displayQuestion);
 
@@ -1466,12 +1573,14 @@ export function ChatPanel({
       setStreaming(true);
       void (async () => {
         let placed = false;
-        const patch = (fn: (m: AssistantMessage) => AssistantMessage) =>
+        const patch = (fn: (m: AssistantMessage) => AssistantMessage) => {
+          if (!here()) return;
           setMessages((prev) =>
             prev.map((m) => (m.id === assistantId && m.role === "assistant" ? fn(m) : m))
           );
+        };
         const ensurePlaceholder = () => {
-          if (placed) return;
+          if (placed || !here()) return;
           placed = true;
           setMessages((prev) => [
             ...prev,
@@ -1490,6 +1599,9 @@ export function ChatPanel({
 
         const controller = new AbortController();
         abortRef.current = controller;
+        // Leaving this chat ends a regenerate (`leaveView`): the server keeps only new
+        // questions running unattended, and drops an abandoned version on any abort.
+        versionAbortRef.current = controller;
         let landed = false;
         await streamChat(
           {
@@ -1529,6 +1641,8 @@ export function ChatPanel({
           controller.signal
         );
         smoother.flush();
+        if (versionAbortRef.current === controller) versionAbortRef.current = null;
+        if (!here()) return;
         smootherRef.current = null;
         abortRef.current = null;
         setStreaming(false);
@@ -1540,7 +1654,7 @@ export function ChatPanel({
         }
       })();
     },
-    [threadId, busy, loadingThread, messages, scrollToBottom, loadThread]
+    [threadId, busy, loadingThread, messages, scrollToBottom, loadThread, viewIsCurrent]
   );
 
   /**
@@ -1884,7 +1998,8 @@ export function ChatPanel({
           loadingMore={loadingOlder}
           onLoadMore={loadOlderThreads}
           activeId={threadId}
-          busy={busy}
+          liveIds={turns.live}
+          unreadIds={turns.unread}
           onSelect={selectThread}
           onIntent={prefetchHandlers.hover}
           onIntentEnd={prefetchHandlers.leave}
@@ -1933,7 +2048,6 @@ export function ChatPanel({
                   <DropdownMenuItem
                     key={thread.id}
                     className="group items-start gap-2 py-2"
-                    disabled={busy}
                     onPointerEnter={() => prefetchHandlers.hover(thread.id)}
                     onPointerLeave={prefetchHandlers.leave}
                     onFocus={() => prefetchHandlers.now(thread.id)}
@@ -1942,7 +2056,7 @@ export function ChatPanel({
                       setHistoryOpen(false);
                     }}
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <p
                         className={cn(
                           "truncate text-sm",
@@ -1951,12 +2065,15 @@ export function ChatPanel({
                       >
                         {formatThreadLabel(thread)}
                       </p>
+                      <ThreadStatusDot
+                        live={turns.live.has(thread.id)}
+                        unread={thread.id !== threadId && turns.unread.has(thread.id)}
+                      />
                     </div>
                     <button
                       type="button"
                       className="relative mt-0.5 grid size-6 shrink-0 place-items-center rounded tap-target text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 disabled:invisible"
                       aria-label="Delete chat"
-                      disabled={busy}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1997,7 +2114,6 @@ export function ChatPanel({
             size="sm"
             className="shrink-0 text-muted-foreground md:hidden"
             onClick={startNewChat}
-            disabled={busy}
           >
             <Plus className="size-4" />
             <span className="max-sm:sr-only">New chat</span>

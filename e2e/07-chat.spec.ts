@@ -75,6 +75,37 @@ test("a thread survives a reload and reopens from the rail, and a second thread 
   await expect(page.getByText(FIRST)).toHaveCount(0);
 });
 
+test("a new chat can start while another is still answering, which lands in its own chat", async ({ page }) => {
+  // "slowly" makes the stub pause mid-answer (e2e/ai-stub-server.mjs).
+  const SLOW = "Delta slowly question about my network";
+  const QUICK = "Echo question about my network";
+  await page.goto("/chat");
+  await rail(page).getByRole("button", { name: "New chat", exact: true }).locator("visible=true").first().click();
+  await ask(page, SLOW);
+  await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible({ timeout: 30_000 });
+
+  // History stays open mid-answer: the running chat is listed (under its question) with its dot.
+  const delta = rail(page).getByRole("button", { name: /^Delta slowly question/ });
+  await expect(delta).toHaveAccessibleName(/answering/, { timeout: 30_000 });
+  await rail(page).getByRole("button", { name: "New chat", exact: true }).locator("visible=true").first().click();
+  await expect(page.getByText(SLOW)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
+
+  // The new chat is not busy: it sends and answers on its own.
+  await ask(page, QUICK);
+  await expect(page.getByText(ANSWER)).toHaveCount(1, { timeout: 90_000 });
+  // The slow answer lands in its own chat, which is marked as having a new answer...
+  await expect(delta).toHaveAccessibleName(/new answer/, { timeout: 60_000 });
+  // ...and never in the chat on screen: still one question, one answer here.
+  await expect(page.getByText(ANSWER)).toHaveCount(1);
+  await expect(page.getByText(SLOW)).toHaveCount(0);
+  await delta.click();
+  await expect(page.getByText(SLOW).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(ANSWER)).toHaveCount(1);
+  await expect(page.getByText(QUICK)).toHaveCount(0);
+  await expect(delta).not.toHaveAccessibleName(/new answer/);
+});
+
 test("the floating ask bar streams an answer in place and files it as a thread", async ({ page }) => {
   const THIRD = "Charlie question from the bar";
   await page.goto("/dashboard");

@@ -5,11 +5,17 @@
  * Pure: no network, no database. Run: npx tsx scripts/smoke-chat-turn-resume.ts
  */
 import {
+  MAX_LIVE_TURNS,
   RESUME_WINDOW_MS,
   clearTurnInFlight,
   inFlightThreadId,
+  liveTurn,
+  liveTurnCount,
+  markThreadSeen,
+  markThreadUnread,
   markTurnInFlight,
   pendingTurn,
+  turnStore,
 } from "../src/lib/chat-turn-resume";
 
 let failures = 0;
@@ -61,6 +67,35 @@ check("a different send cannot clear the entry", inFlightThreadId(now) === "c");
 clearTurnInFlight("b", "tb");
 clearTurnInFlight("c", "tc");
 check("cleared send is no longer pending", !pendingTurn("b", answered, now) && inFlightThreadId(now) === null);
+
+// Several chats answering at once: the history list's dots and the cap read the same map.
+{
+  let emits = 0;
+  const off = turnStore.subscribe(() => emits++);
+  const before = turnStore.getSnapshot();
+  check("a snapshot is stable until something changes", turnStore.getSnapshot() === before);
+  markTurnInFlight("x", { startedAt: Date.now(), turnId: "tx" });
+  markTurnInFlight("y", { startedAt: Date.now(), turnId: "ty" });
+  const two = turnStore.getSnapshot();
+  check("both running chats are live", two.live.has("x") && two.live.has("y") && two.live.size === 2);
+  check("a new snapshot when one starts", two !== before && emits === 2);
+  check("the count of live answers is 2", liveTurnCount() === 2);
+  check("the cap leaves room for one more", liveTurnCount() < MAX_LIVE_TURNS);
+  check("an entry past its window does not count toward the cap", liveTurnCount(Date.now() + RESUME_WINDOW_MS + 1) === 0);
+  check("this tab's turn on a thread is readable (delete ends it)", liveTurn("x")?.turnId === "tx");
+  clearTurnInFlight("x", "tx");
+  check("a cleared chat drops its dot", !turnStore.getSnapshot().live.has("x") && turnStore.getSnapshot().live.has("y"));
+  clearTurnInFlight("y", "ty");
+
+  markThreadUnread("x");
+  check("an answer landed elsewhere is unread", turnStore.getSnapshot().unread.has("x"));
+  const unreadOnce = turnStore.getSnapshot();
+  markThreadUnread("x");
+  check("marking it again changes nothing", turnStore.getSnapshot() === unreadOnce);
+  markThreadSeen("x");
+  check("opening it clears the dot", !turnStore.getSnapshot().unread.has("x"));
+  off();
+}
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`);
