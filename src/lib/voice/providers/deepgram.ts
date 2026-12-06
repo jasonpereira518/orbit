@@ -1,13 +1,15 @@
-import { deepgramEnabled, mintStreamToken } from "@/lib/deepgram";
+import { deepgramEnabled, deepgramKeyterms, mintStreamToken } from "@/lib/deepgram";
 import { UserFacingError } from "@/lib/errors";
 import { CRM_VOICE_TOOL } from "../config";
 import type { VoiceConfig } from "../config";
 import type { VoiceCredentials } from "../contracts";
+import type { VoiceSpeech } from "../pronunciation";
 export const COSMO_GREETING = "Hi, I’m Cosmo. What can I help with?";
 export async function deepgramCredentials(
   instructions: string,
   config: VoiceConfig,
   greeting = COSMO_GREETING,
+  speech?: VoiceSpeech,
 ): Promise<VoiceCredentials> {
   if (!deepgramEnabled())
     throw new UserFacingError(
@@ -15,12 +17,19 @@ export async function deepgramCredentials(
     );
   const { accessToken } = await mintStreamToken({ ttlSeconds: 30 });
   const tool = CRM_VOICE_TOOL;
+  // nova-3 hears the user's own name and network (the dictation vocabulary); nova-2 has no keyterms.
+  const keyterms = config.deepgram.listenModel === "nova-3" ? deepgramKeyterms(speech?.terms ?? []) : [];
   return {
     provider: "deepgram",
     accessToken,
     agent: {
       listen: {
-        provider: { type: "deepgram", version: "v1", model: config.deepgram.listenModel },
+        provider: {
+          type: "deepgram",
+          version: "v1",
+          model: config.deepgram.listenModel,
+          ...(keyterms.length ? { keyterms } : {}),
+        },
       },
       think: {
         provider: { type: "open_ai", model: config.deepgram.thinkModel },

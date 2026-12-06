@@ -2,10 +2,12 @@ import { UserFacingError } from "@/lib/errors";
 import { agentOverrides, isSafeVoiceAgent } from "../agent-config";
 import type { VoiceConfig } from "../config";
 import type { VoiceCredentials } from "../contracts";
+import type { VoiceSpeech } from "../pronunciation";
 export async function elevenCredentials(
   instructions: string,
   config: VoiceConfig,
   guard: () => Promise<unknown> = async () => {},
+  speech?: VoiceSpeech,
 ): Promise<VoiceCredentials> {
   const agentResponse = await fetch(
     `https://api.elevenlabs.io/v1/convai/agents/${encodeURIComponent(process.env.ELEVENLABS_AGENT_ID!)}`,
@@ -74,7 +76,8 @@ export async function elevenCredentials(
   )
     throw new Error("Invalid ElevenLabs session response");
 
-  const overrides = agentOverrides(agent)?.tts;
+  const flags = agentOverrides(agent);
+  const overrides = flags?.tts;
   const tts: { modelId?: string; voiceId?: string } = {};
   if (overrides?.model_id === true) tts.modelId = config.elevenlabs.ttsModel;
   else if (
@@ -90,11 +93,15 @@ export async function elevenCredentials(
       );
     tts.voiceId = config.elevenlabs.voiceId;
   }
+  // Per conversation only: the agent is shared by every user. Sent only once the agent allows
+  // the override (scripts/setup-orbit-voice.ts), since a refused override can end the call.
+  const asrKeywords = flags?.asr?.keywords === true ? (speech?.terms ?? []).slice(0, 50) : [];
   return {
     provider: "elevenlabs",
     signedUrl: payload.signed_url,
     instructions,
     tts,
+    ...(asrKeywords.length ? { asrKeywords } : {}),
   };
 }
 

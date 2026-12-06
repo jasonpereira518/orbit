@@ -1,7 +1,8 @@
 import type { VoiceProvider } from "./config";
 /** Minimal public wire contract; core voice code does not depend on either SDK's types. */
 export type DeepgramVoiceAgentSettings = {
-  listen: { provider: { type: "deepgram"; version: "v1"; model: string } };
+  /** `keyterms`: nova-3 only, plain strings, ~500 tokens, fixed for the call (the user's network). */
+  listen: { provider: { type: "deepgram"; version: "v1"; model: string; keyterms?: string[] } };
   think: {
     provider: { type: "open_ai"; model: string };
     prompt: string;
@@ -26,6 +27,8 @@ export type VoiceCredentials =
       signedUrl: string;
       instructions: string;
       tts: { modelId?: string; voiceId?: string };
+      /** At most 50 names the transcriber should expect; only when the agent allows the override. */
+      asrKeywords?: string[];
     };
 export type VoiceSessionStart = {
   sessionId: string;

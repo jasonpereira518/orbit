@@ -118,12 +118,15 @@ export async function startVoiceSession(
     })
     .returning();
   try {
+    // Lazy: it reaches the database (the reload trap). Never throws.
+    const { loadVoiceSpeech } = await import("./pronunciation");
     const credentials = await voiceCredentials(
       provider,
       instructions,
       state.config,
       () => requireVoiceSession(userId, session.id),
       opts.opener ?? COSMO_GREETING,
+      await loadVoiceSpeech(userId),
     );
     // A provider/configuration change during preflight must never issue stale credentials.
     await requireVoiceSession(userId, session.id);

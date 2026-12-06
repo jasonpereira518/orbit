@@ -59,6 +59,7 @@ function Bridge({ credentials, events }: Props) {
             overrides: {
               agent: { prompt: { prompt: credentials.instructions } },
               tts: credentials.tts,
+              ...(credentials.asrKeywords ? { asr: { keywords: credentials.asrKeywords } } : {}),
             },
           });
         } catch {
