@@ -58,7 +58,10 @@ function Bridge({ credentials, events }: Props) {
             connectionType: "websocket",
             overrides: {
               agent: { prompt: { prompt: credentials.instructions } },
-              tts: credentials.tts,
+              tts: {
+                ...credentials.tts,
+                ...(credentials.pronunciation ? { pronunciationDictionaryLocators: [credentials.pronunciation] } : {}),
+              },
               ...(credentials.asrKeywords ? { asr: { keywords: credentials.asrKeywords } } : {}),
             },
           });

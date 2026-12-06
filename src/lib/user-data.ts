@@ -8,6 +8,7 @@ import { OUTLOOK_SCAN_IMPORT_TYPE } from "@/lib/outlook-scan-type";
 import { deleteAvatarBlobs } from "@/lib/avatar-blob";
 import { hasBlobStorage } from "@/lib/contact-avatar";
 import { purgeEmailAttachmentsForUser } from "@/lib/email/attachments";
+import { deleteElevenDictionary } from "@/lib/voice/pronunciation";
 import { and, asc, eq, getTableName, inArray, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -317,6 +318,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       // Orbit's guesses at how Cosmo says names (the contacts' and the user's own): the name
       // sweep guesses again from the names that remain.
       await db.update(contacts).set({ namePronunciation: null }).where(eq(contacts.userId, userId));
+      // And the ElevenLabs dictionary built from them (it holds contacts' names). Best effort.
+      await deleteElevenDictionary(userId);
       await db.execute(sql`
         UPDATE user_settings SET career_profile = NULLIF(career_profile - 'namePronunciation', '{}'::jsonb)
          WHERE user_id = ${userId} AND career_profile ? 'namePronunciation'`);
@@ -1017,6 +1020,8 @@ async function runPurgeStep(db: Db, userId: string, key: PurgeStepKey, keepSetti
     return;
   }
   if (key === "preferences") {
+    // The settings row holds the only handle to the ElevenLabs dictionary: use it before it goes.
+    await deleteElevenDictionary(userId);
     await purgeUserSettings(db, userId, keepSettings);
     return;
   }

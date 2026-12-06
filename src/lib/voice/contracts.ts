@@ -32,6 +32,8 @@ export type VoiceCredentials =
       tts: { modelId?: string; voiceId?: string };
       /** At most 50 names the transcriber should expect; only when the agent allows the override. */
       asrKeywords?: string[];
+      /** The user's ElevenLabs pronunciation dictionary, for this conversation only. */
+      pronunciation?: { pronunciation_dictionary_id: string; version_id: string };
     };
 export type VoiceSessionStart = {
   sessionId: string;

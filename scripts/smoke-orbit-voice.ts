@@ -127,6 +127,9 @@ async function main() {
   let rejectDeepgram = false;
   let unsafeEleven = false;
   let onGrant: (() => Promise<void>) | undefined;
+  // ElevenLabs pronunciation dictionaries: recorded, never a real request.
+  const dictionaryCalls: Array<{ url: string; method: string; body: { rules?: Array<Record<string, string>>; name?: string; archived?: boolean } | null }> = [];
+  let failDictionary = false;
   globalThis.fetch = async (input, init) => {
     calls++;
     const url = String(input);
@@ -148,6 +151,13 @@ async function main() {
       new Headers(init?.headers).get("xi-api-key"),
       "fake-voice-test-key",
     );
+    if (url.includes("/pronunciation-dictionaries")) {
+      dictionaryCalls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (failDictionary) return new Response("provider down", { status: 500 });
+      if (url.endsWith("/add-from-rules")) return Response.json({ id: "dict_smoke", version_id: "ver_1" });
+      if (url.endsWith("/set-rules")) return Response.json({ id: "dict_smoke", version_id: `ver_${dictionaryCalls.length}` });
+      return Response.json({});
+    }
     if (url.includes("/agents/"))
       return Response.json(unsafeEleven ? {} : ORBIT_VOICE_AGENT_CONFIG);
     if (url.includes("/tools/"))
@@ -298,6 +308,29 @@ async function main() {
         assert.ok(!start.credentials.instructions.includes("sayAs"), "ElevenLabs never gets Deepgram's markup");
         assert.ok(start.credentials.instructions.includes("Name: Siobhan Okafor."), "but does know the user's name");
         assert.equal(start.credentials.asrKeywords?.[0], "Siobhan Okafor", "ElevenLabs hears the same names, per conversation");
+        // Saying: the user's own dictionary, created once and attached to this conversation only.
+        assert.deepEqual(start.credentials.pronunciation, { pronunciation_dictionary_id: "dict_smoke", version_id: "ver_1" });
+        const created = dictionaryCalls.filter((c) => c.url.endsWith("/add-from-rules"));
+        assert.equal(created.length, 1, "one dictionary per user");
+        const rules = created[0].body?.rules ?? [];
+        for (const [word, phoneme] of [["Siobhan", "ʃɪˈvɔn"], ["Okafor", "oʊˈkɑfɔr"], ["Ada", "ˈɑdə"]])
+          assert.ok(rules.some((r) => r.string_to_replace === word && r.phoneme === phoneme && r.type === "phoneme" && r.alphabet === "ipa"), `a word-level rule for ${word}`);
+        assert.ok(!rules.some((r) => r.string_to_replace === "Renamed" || r.string_to_replace === "Old"), "never a stale guess");
+        assert.ok(!created[0].body?.name?.includes(USER), "the dictionary isn't named by the account id");
+        const { deleteElevenDictionary, loadVoiceSpeech, syncElevenDictionary } = await import("../src/lib/voice/pronunciation");
+        const speech = await loadVoiceSpeech(USER);
+        const calls = dictionaryCalls.length;
+        assert.deepEqual(await syncElevenDictionary(USER, speech.sounds), start.credentials.pronunciation, "unchanged rules reuse the stored version");
+        assert.equal(dictionaryCalls.length, calls, "without asking ElevenLabs");
+        const changed = await syncElevenDictionary(USER, [...speech.sounds, { word: "Nguyen", ipa: "ˈwɪn" }]);
+        assert.ok(dictionaryCalls.at(-1)?.url.endsWith("/dict_smoke/set-rules") && changed?.version_id !== "ver_1", "new rules replace the old ones in place");
+        failDictionary = true;
+        assert.equal(await syncElevenDictionary(USER, [{ word: "Xochitl", ipa: "ˈsoʊtʃiːtəl" }]), null, "a dictionary failure is logged, never thrown");
+        await deleteElevenDictionary(USER);
+        failDictionary = false;
+        const [kept] = await db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, USER));
+        assert.equal(kept.career?.voiceDictionary, undefined, "a purge forgets the dictionary even when ElevenLabs is down");
+        assert.ok(kept.career?.namePronunciation, "and keeps the rest of the profile");
         assert.ok(!JSON.stringify(start).includes("fake-voice-test-key"));
       }
       await assert.rejects(

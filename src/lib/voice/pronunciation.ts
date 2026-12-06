@@ -6,11 +6,15 @@
  * next dev's /onboarding into a full-reload loop. Never throws: a call with misheard names is
  * better than no call.
  */
+import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, userSettings } from "@/db/schema";
 import { loadNetworkVocabulary } from "@/lib/transcription-vocabulary";
+import { reportError } from "@/lib/report-error";
 import { nameSounds, sayAs, type NameSound } from "./say-as";
+import { elevenDictionaryRequest } from "./providers/elevenlabs";
+import { voiceConfigured } from "./settings";
 
 /**
  * What a call starts with: the transcriber's terms, and the words Orbit knows how to say (the
@@ -109,4 +113,85 @@ export async function withSayAsFields<T>(userId: string, result: T): Promise<T> 
   } catch {
     return result;
   }
+}
+
+/** What ElevenLabs takes per conversation (`overrides.tts.pronunciationDictionaryLocators`). */
+export type ElevenDictionaryLocator = { pronunciation_dictionary_id: string; version_id: string };
+
+const saveDictionary = async (userId: string, value: { id: string; versionId: string; hash: string } | null) => {
+  const db = await getDb();
+  await db.execute(sql`
+    UPDATE user_settings SET career_profile = ${value
+      ? sql`COALESCE(career_profile, '{}'::jsonb) || jsonb_build_object('voiceDictionary', ${JSON.stringify(value)}::jsonb)`
+      : sql`NULLIF(career_profile - 'voiceDictionary', '{}'::jsonb)`}
+     WHERE user_id = ${userId}`);
+};
+
+/**
+ * This user's ElevenLabs pronunciation dictionary, holding exactly `sounds` (one phoneme rule per
+ * word), for this conversation's override. ElevenLabs' agent is shared by every user, so the
+ * dictionary is never attached to the agent, only to the user's own conversations. Unchanged
+ * rules reuse the stored version; new ones replace the rules (`set-rules`) or create it once.
+ * Never throws: any failure is logged and the call starts without it.
+ */
+export async function syncElevenDictionary(userId: string, sounds: readonly NameSound[]): Promise<ElevenDictionaryLocator | null> {
+  try {
+    const byWord = new Map<string, string>();
+    for (const s of sounds) if (!/\s/.test(s.word) && !byWord.has(s.word)) byWord.set(s.word, s.ipa);
+    if (!byWord.size) return null;
+    const rules = [...byWord].map(([word, ipa]) => ({ string_to_replace: word, type: "phoneme", phoneme: ipa, alphabet: "ipa" }));
+    const hash = createHash("sha256").update(JSON.stringify(rules)).digest("hex").slice(0, 32);
+    const db = await getDb();
+    const [row] = await db
+      .select({ career: userSettings.careerProfile })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId))
+      .limit(1);
+    const stored = row?.career?.voiceDictionary;
+    if (stored?.hash === hash) return { pronunciation_dictionary_id: stored.id, version_id: stored.versionId };
+    let made: { id?: unknown; version_id?: unknown } | null = null;
+    if (stored?.id) {
+      made = await elevenDictionaryRequest(`/${encodeURIComponent(stored.id)}/set-rules`, { body: { rules } }).catch((err: { status?: number }) => {
+        // Gone at ElevenLabs (deleted by hand): make a new one below.
+        if (err.status === 404) return null;
+        throw err;
+      });
+      if (made && typeof made.id !== "string") made = { ...made, id: stored.id };
+    }
+    // Named by a hash of the account, never by a name or an email.
+    made ??= await elevenDictionaryRequest("/add-from-rules", {
+      body: { name: `orbit-${createHash("sha256").update(userId).digest("hex").slice(0, 16)}`, rules },
+    });
+    if (typeof made.id !== "string" || typeof made.version_id !== "string") throw new Error("ElevenLabs pronunciation dictionary reply had no id or version");
+    await saveDictionary(userId, { id: made.id, versionId: made.version_id, hash });
+    return { pronunciation_dictionary_id: made.id, version_id: made.version_id };
+  } catch (err) {
+    reportError(err, { where: "voice.pronunciation-dictionary", userId, level: "warning" });
+    return null;
+  }
+}
+
+/**
+ * Empty and archive the user's ElevenLabs dictionary (it holds contacts' names), and forget it.
+ * Best effort: a purge must finish even when ElevenLabs is down.
+ */
+export async function deleteElevenDictionary(userId: string): Promise<void> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ career: userSettings.careerProfile })
+    .from(userSettings)
+    .where(eq(userSettings.userId, userId))
+    .limit(1);
+  const id = row?.career?.voiceDictionary?.id;
+  if (!id) return;
+  if (voiceConfigured("elevenlabs")) {
+    try {
+      // ElevenLabs has no delete: the rules go, then the dictionary is archived.
+      await elevenDictionaryRequest(`/${encodeURIComponent(id)}/set-rules`, { body: { rules: [] } }).catch(() => null);
+      await elevenDictionaryRequest(`/${encodeURIComponent(id)}`, { method: "PATCH", body: { archived: true } });
+    } catch (err) {
+      reportError(err, { where: "voice.pronunciation-dictionary.delete", userId, level: "warning" });
+    }
+  }
+  await saveDictionary(userId, null);
 }

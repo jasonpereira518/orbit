@@ -47,7 +47,8 @@ export const ORBIT_VOICE_AGENT_CONFIG = {
     overrides: {
       conversation_config_override: {
         agent: { prompt: { prompt: true } },
-        tts: { voice_id: true, model_id: true },
+        // Per-user, per-conversation: the user's own pronunciation dictionary (`pronunciation`).
+        tts: { voice_id: true, model_id: true, pronunciation_dictionary_locators: true },
         // Per-user names the transcriber should expect (`asrKeywords`), never set on the agent.
         asr: { keywords: true },
       },
@@ -63,7 +64,7 @@ export const ORBIT_VOICE_AGENT_CONFIG = {
 
 type OverrideFlags = {
   agent?: { prompt?: { prompt?: boolean } };
-  tts?: { voice_id?: boolean; model_id?: boolean };
+  tts?: { voice_id?: boolean; model_id?: boolean; pronunciation_dictionary_locators?: boolean };
   asr?: { keywords?: boolean };
 };
 /** An agent's override switches, wherever this API version keeps them (new shape first). */

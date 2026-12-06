@@ -3,6 +3,25 @@ import { agentOverrides, isSafeVoiceAgent } from "../agent-config";
 import type { VoiceConfig } from "../config";
 import type { VoiceCredentials } from "../contracts";
 import type { VoiceSpeech } from "../pronunciation";
+
+const elevenKey = () => process.env.ELEVENLABS_API_KEY!;
+
+/**
+ * One request to ElevenLabs' pronunciation dictionaries, for the per-user dictionary sync in
+ * ../pronunciation.ts. Throws with the HTTP status on a refusal.
+ */
+export async function elevenDictionaryRequest(path: string, init: { method?: string; body?: unknown } = {}) {
+  const res = await fetch(`https://api.elevenlabs.io/v1/pronunciation-dictionaries${path}`, {
+    method: init.method ?? "POST",
+    headers: { "xi-api-key": elevenKey(), "content-type": "application/json" },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok)
+    throw Object.assign(new Error(`ElevenLabs pronunciation dictionary ${path.split("/").pop()} failed (HTTP ${res.status})`), { status: res.status });
+  return (await res.json().catch(() => ({}))) as { id?: unknown; version_id?: unknown };
+}
 export async function elevenCredentials(
   instructions: string,
   config: VoiceConfig,
@@ -12,7 +31,7 @@ export async function elevenCredentials(
   const agentResponse = await fetch(
     `https://api.elevenlabs.io/v1/convai/agents/${encodeURIComponent(process.env.ELEVENLABS_AGENT_ID!)}`,
     {
-      headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! },
+      headers: { "xi-api-key": elevenKey() },
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
     },
@@ -42,7 +61,7 @@ export async function elevenCredentials(
     const toolResponse = await fetch(
       `https://api.elevenlabs.io/v1/convai/tools/${encodeURIComponent(toolIds[0])}`,
       {
-        headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! },
+        headers: { "xi-api-key": elevenKey() },
         cache: "no-store",
         signal: AbortSignal.timeout(10000),
       },
@@ -56,11 +75,19 @@ export async function elevenCredentials(
       "Orbit Voice’s private agent needs configuration. Please contact an administrator",
     );
   }
+  const flags = agentOverrides(agent);
+  // The user's pronunciation dictionary, attached to this conversation only (the agent is shared
+  // by every user), once the agent allows the override. Lazy: it reaches the database.
+  let pronunciation: Awaited<ReturnType<typeof import("../pronunciation").syncElevenDictionary>> = null;
+  if (flags?.tts?.pronunciation_dictionary_locators === true && speech?.sounds.length) {
+    await guard();
+    pronunciation = await (await import("../pronunciation")).syncElevenDictionary(speech.userId, speech.sounds);
+  }
   await guard();
   const response = await fetch(
     `https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(process.env.ELEVENLABS_AGENT_ID!)}`,
     {
-      headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! },
+      headers: { "xi-api-key": elevenKey() },
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
     },
@@ -76,7 +103,6 @@ export async function elevenCredentials(
   )
     throw new Error("Invalid ElevenLabs session response");
 
-  const flags = agentOverrides(agent);
   const overrides = flags?.tts;
   const tts: { modelId?: string; voiceId?: string } = {};
   if (overrides?.model_id === true) tts.modelId = config.elevenlabs.ttsModel;
@@ -102,6 +128,7 @@ export async function elevenCredentials(
     instructions,
     tts,
     ...(asrKeywords.length ? { asrKeywords } : {}),
+    ...(pronunciation ? { pronunciation } : {}),
   };
 }
 
@@ -118,7 +145,7 @@ type ElevenVoiceRow = {
 /** The voices this key's workspace can use (premade and its own), for the admin picker. */
 export async function listElevenVoices(): Promise<ElevenVoice[]> {
   const res = await fetch("https://api.elevenlabs.io/v1/voices", {
-    headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! },
+    headers: { "xi-api-key": elevenKey() },
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   });
@@ -145,7 +172,7 @@ export async function listElevenVoices(): Promise<ElevenVoice[]> {
 export async function elevenVoicePreview(voiceId: string): Promise<{ bytes: Uint8Array; type: string }> {
   if (!ELEVEN_VOICE_ID.test(voiceId)) throw new Error("Invalid ElevenLabs voice id");
   const res = await fetch(`https://api.elevenlabs.io/v1/voices/${encodeURIComponent(voiceId)}`, {
-    headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY! },
+    headers: { "xi-api-key": elevenKey() },
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   });
