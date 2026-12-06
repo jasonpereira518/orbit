@@ -19,6 +19,7 @@ import { getDb } from "../src/db";
 import { contacts, interactions, reminders } from "../src/db/schema";
 import { getDueCounts } from "../src/lib/due-counts";
 import { getDashboardData } from "../src/lib/reminders";
+import { listContactsPage } from "../src/lib/contacts-page-query";
 import { desktopNotificationItems, loadNotificationPanel } from "../src/lib/notification-panel";
 import { queryReminderRailCounts, queryRemindersPage } from "../src/lib/reminders-page-query";
 import { allNudges, nudgeInput } from "../src/lib/cosmo/nudge";
@@ -74,6 +75,8 @@ async function main() {
   }
 
   const [unmet] = await db.insert(contacts).values({ userId: USER, fullName: "Never Met" }).returning();
+  // A follow-up clock on someone never met: no surface counts it as due, the Contacts filter included.
+  await db.insert(contacts).values({ userId: USER, fullName: "Unmet Due", nextFollowUpAt: dayStart });
   await db.insert(reminders).values([
     // Generated about someone never met: may not alert, so not due work.
     { userId: USER, title: "Send Never the write-up", dueDate: at(0), status: "pending", contactId: unmet.id, createdBy: "system", reminderType: "generated" },
@@ -89,6 +92,10 @@ async function main() {
   const dash = await getDashboardData(USER, { tz: TZ, now });
   t.check("dashboard Due reminders = 6", dash.stats.dueReminders === 6, String(dash.stats.dueReminders));
   t.check("dashboard Due follow-ups = 2", dash.stats.dueFollowUps === 2, String(dash.stats.dueFollowUps));
+
+  // The tile links to /contacts?followUp=due, so that list must be the same people.
+  const dueList = await listContactsPage(USER, { followUp: "due" });
+  t.check("Contacts \"due follow-ups\" filter = the Due follow-ups count", dueList.total === due.followUps, `${dueList.total} vs ${due.followUps}`);
 
   const rail = await queryReminderRailCounts(db, USER, { tz: TZ, inboxId: null, now });
   const todayList = await queryRemindersPage(db, USER, { view: "today", listId: null, tz: TZ, limit: 200 }, { inboxId: null, now });
