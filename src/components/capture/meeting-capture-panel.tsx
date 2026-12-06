@@ -12,6 +12,7 @@
  * page. See that file for the phases and for why nothing extracts until Finish is confirmed.
  */
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { speakerDisplayNames } from "@/lib/speaker-display";
 import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -676,6 +677,7 @@ function PanelBody({
               size="lg"
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={blocked || !s.ready || s.busyAction !== null}
+              {...tourAnchor("meetings.record")}
               onClick={() => s.startRecording(null, "display")}
             >
               <AudioLines className="size-4" /> Start listening
@@ -685,6 +687,7 @@ function PanelBody({
               size="lg"
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={blocked || !s.ready || s.busyAction !== null || !micSupported}
+              {...tourAnchor("meetings.record")}
               onClick={() => s.startRecording(null, "mic")}
             >
               <Mic className="size-4" /> Record with my microphone

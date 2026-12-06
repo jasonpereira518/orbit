@@ -1,3 +1,4 @@
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import Link from "next/link";
 import { PenLine, Plus } from "lucide-react";
@@ -108,6 +109,7 @@ export default async function RecruitersPage({
             </Link>
           )}
         <Link
+          {...tourAnchor("recruiters.log")}
           href="/recruiters/new"
           className={cn(
             buttonVariants(),
@@ -140,6 +142,7 @@ export default async function RecruitersPage({
           <div className="flex rounded-lg border border-border/70 bg-card p-0.5 text-sm">
             {companiesLive ? (
               <Link
+                {...tourAnchor("recruiters.companies")}
                 href="/recruiters?tab=companies"
                 className={cn(
                   "rounded-md px-3 py-1.5",

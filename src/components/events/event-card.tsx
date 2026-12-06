@@ -1,3 +1,4 @@
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { CalendarDays, MapPin, NotebookPen, Sparkles, Users } from "lucide-react";
 import { eventGradient, eventThemeVars } from "@/lib/events/theme";
@@ -38,6 +39,8 @@ export function EventCard({
     // button nested in an anchor is not clickable without fighting the anchor for the event.
     <div className="relative">
       <Link
+        // Not the cards in the folded-away "hidden events" list.
+        {...(hidden ? {} : tourAnchor("events.row"))}
         href={`/events/${event.id}`}
         className="event-theme group block overflow-hidden rounded-2xl border border-border/70 bg-card transition-all duration-200 hover:border-[var(--event-accent)] hover:shadow-lg"
         style={themeVars as React.CSSProperties}

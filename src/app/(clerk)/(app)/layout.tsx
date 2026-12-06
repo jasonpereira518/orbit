@@ -102,7 +102,12 @@ export default async function AppLayout({
   // The user's zone for everything that runs without a browser in front of it (MCP, capture
   // jobs, cron): `PresenceHeartbeat` keeps the cookie on this browser's zone, and the saved
   // copy follows it here. Compared in memory first, so a settled zone costs no statement.
-  const browserTz = (await cookies()).get(TZ_COOKIE)?.value;
+  const cookieJar = await cookies();
+  const browserTz = cookieJar.get(TZ_COOKIE)?.value;
+  // Set by onboarding's "Enter orbit" for the one load that follows it. Read by its literal
+  // name and handed on raw: AppShell's OrbitArrival validates it (orbit-scene.tsx), so this
+  // layout's budgeted server graph (scripts/smoke-server-graph.ts) doesn't grow.
+  const arrivalCookie = cookieJar.get("orbit_arrival")?.value ?? null;
   if (isValidTimeZone(browserTz) && browserTz !== settings.radarDigestTz) {
     after(() => captureRadarTimeZone(userId, browserTz).catch(() => undefined));
   }
@@ -217,6 +222,7 @@ export default async function AppLayout({
       viewingAsUser={visibility.viewingAsUser}
       linkedinReminder={{ ...linkedinReminder, email: settings.email ?? null }}
       creditsIntroDue={creditsIntroDue}
+      arrivalCookie={arrivalCookie}
       radarOn={radarIsOnFromSettings(settings.radarEnabledAt, settings.radarPaused)}
       tour={{
         active: tourRailVisible(settings),

@@ -81,7 +81,7 @@ export function ComposeDialog({
       .then((c) => {
         if (cancelled) return;
         setCtx(c ?? "unavailable");
-        const handed = Boolean(request.to?.length || request.subject || request.body);
+        const handed = Boolean(request.to?.length || request.subject || request.body || request.fresh);
         const saved = handed ? null : readComposeDraft(window.localStorage, key);
         if (saved) {
           setTo(saved.to);

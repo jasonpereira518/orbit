@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import Link from "next/link";
@@ -302,6 +303,7 @@ export function FindProspectsSearch({
                 <div className="relative flex-1">
                   <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
                   <Input
+                    {...tourAnchor("find.query")}
                     value={descriptionQuery}
                     onChange={(e) => setDescriptionQuery(e.target.value)}
                     placeholder="e.g. Founders of Series A AI startups in SF, or Stripe recruiters"
@@ -311,6 +313,7 @@ export function FindProspectsSearch({
                   />
                 </div>
                 <Button
+                  {...tourAnchor("find.search")}
                   type="submit"
                   disabled={pending || !descriptionQuery.trim()}
                   className="h-10 px-4 rounded-xl gap-1.5 shrink-0"

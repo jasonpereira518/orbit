@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -84,6 +85,7 @@ export function UnifiedOutreachHub({
           )}
 
           <Link
+            {...tourAnchor("outreach.new")}
             href="/outreach/new"
             className={cn(
               buttonVariants({ size: "sm" }),
@@ -110,6 +112,7 @@ export function UnifiedOutreachHub({
           return (
             <button
               key={tab.id}
+              {...(tab.id === "campaigns" ? tourAnchor("outreach.campaigns") : {})}
               type="button"
               role="tab"
               aria-selected={selected}

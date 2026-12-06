@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ export function ContactEditSheet({
         type="button"
         variant="outline"
         size="sm"
+        {...tourAnchor("contact.edit")}
         onClick={() => setOpen(true)}
       >
         <Pencil className="size-3.5" />

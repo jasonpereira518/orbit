@@ -10,6 +10,7 @@
  * list is pasted or uploaded — and saying so plainly is better than a "Sync attendees" button
  * that silently returns nothing.
  */
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardPaste, Loader2, Upload } from "lucide-react";
@@ -73,6 +74,7 @@ export function RosterImportPanel({ eventId }: { eventId: string }) {
       </p>
 
       <Textarea
+        {...tourAnchor("event.guests")}
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={5}
