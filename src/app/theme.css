@@ -19,6 +19,14 @@
   }
 }
 
+/* Landing layout gates decided by shape, not width alone. Keep each query in
+ * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY,
+ * HIW_PIN_QUERY): the CSS lays the page out, the hook gates the scrubs. */
+/* Hero copy and solar system side by side: any landscape window from md up. */
+@custom-variant hero-split (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
+/* "How it works" pins the Earth orbit only where the ring fits with its labels clear. */
+@custom-variant hiw-pin (@media (min-width: 1024px) and (min-height: 720px));
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -2617,7 +2625,7 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   /* Placeholder must approximate the real height — a big mismatch makes
    * scroll anchoring jump PAST the section as it expands. Tall scenes
    * override via --scene-size. */
-  contain-intrinsic-size: auto var(--scene-size, 800px);
+  contain-intrinsic-size: auto var(--scene-size, 50rem);
 }
 
 /* Per-scene intrinsic sizes. These live here rather than in inline styles
@@ -2625,13 +2633,16 @@ html[data-motion="reduce"] .constellation-starfield-drift {
  * a vertical timeline) — and under-estimating is the direction that makes
  * scroll anchoring jump. Re-measure whenever a scene gains or loses content;
  * the audit snippet is in the plan's verification section. */
-/* This scene is min-h-[90svh], so its size is viewport-driven — declaring it
- * in svh stays exact at every window height instead of being right at one. */
+/* This scene is md:min-h-[min(110svh,60rem)], so on all but the shortest
+ * windows its size is that minimum — declaring it the same way stays exact at
+ * every window height instead of being right at one. The 47rem floor is its
+ * content (figure plus py-44) for windows shorter than that.
+ * The lg sizes are in rem so they follow the big-screen root scale below. */
 .scene-constellations {
-  --scene-size: 90svh;
+  --scene-size: max(47rem, min(110svh, 60rem));
 }
 .scene-comets {
-  --scene-size: 575px;
+  --scene-size: 36rem;
 }
 /* The Earth-journey scene opts out of the skip entirely, so it needs no
  * --scene-size. Its height comes from the pin wrapper's explicit PIN_SVH
@@ -2643,20 +2654,21 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   content-visibility: visible;
 }
 .scene-features {
-  --scene-size: 2000px;
+  --scene-size: 125rem;
 }
-/* Includes the closing wordmark, which grows with the column until max-w-6xl caps it:
- * measured 841 at 1024 and 891 from 1232 up. */
+/* Includes the closing wordmark, which grows with the column until max-w-5xl caps it. */
 .scene-finale {
-  --scene-size: 900px;
+  --scene-size: 56.25rem;
 }
 
 /* Measured at 500x667 and biased up slightly, since narrower viewports wrap
  * more text. Below lg the constellation scene's content exceeds 90svh, so it
  * needs a px value rather than the viewport-driven one. */
 @media (width < 64rem) {
+  /* Stacked heading + figure: ~1000px measured at 820x1180 and 900x700, above the
+   * md:min-h-[min(110svh,60rem)] floor at every md window height. */
   .scene-constellations {
-    --scene-size: 820px;
+    --scene-size: 1020px;
   }
   .scene-comets {
     --scene-size: 540px;
@@ -2697,6 +2709,18 @@ html[data-motion="reduce"] .constellation-starfield-drift {
  * reveals a lighter strip where the body shows through. */
 body:has(.landing-root) {
   background-color: #00010a;
+}
+
+/* Big screens scale the landing up gently: every column, type size and gap is
+ * in rem, so raising the root size grows the whole composition instead of
+ * leaving a small island in 700px gutters. Media queries ignore the root size,
+ * so no breakpoint moves. The svh term stops short, wide windows from scaling
+ * past what fits vertically (the "How it works" ring needs ~700 design px of
+ * height). Continuous with 16px at 1600 wide; 22px from 2200 up. */
+@media (min-width: 1600px) {
+  html:has(.landing-root) {
+    font-size: max(100%, min(1vw, 2.2svh, 22px));
+  }
 }
 
 /* ── View Transitions (route navigation) ── */

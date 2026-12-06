@@ -6,7 +6,7 @@ import { scrub01 } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { LandingSolarSystem } from "@/components/landing/landing-visuals";
-import { useIsLg } from "@/components/landing/use-is-lg";
+import { useHeroSplit } from "@/components/landing/use-is-lg";
 
 /* Resting camera angle — keep in sync with BASE_TILT_X/Y in
  * hero-solar-system.tsx (not imported: a value import would pull the
@@ -43,7 +43,9 @@ export const HeroPin = forwardRef<
 >(function HeroPin({ heroCopy, claim }, ref) {
   const wrapRef = useRef<HTMLElement | null>(null);
   const reduced = usePrefersReducedMotion();
-  const isLg = useIsLg();
+  // Side-by-side layout (theme.css hero-split): only then does the system
+  // travel sideways to the frame centre as the camera pulls back.
+  const split = useHeroSplit();
 
   // Hooks run unconditionally; `reduced` gates the *bindings* below.
   const { scrollYProgress } = useScroll({
@@ -63,7 +65,7 @@ export const HeroPin = forwardRef<
 
   // Beat 2 (p 0→0.55): camera pulls back and the ecliptic flattens
   // face-on; the system recenters onto measured targets — horizontally to
-  // the frame's center (lg only), vertically centered in the space between
+  // the frame's center (split layout only), vertically centered in the space between
   // the claim copy and the frame bottom, shrinking below the max scale
   // whenever the full composition wouldn't fit the viewport.
   const CAM_SCALE_MAX = 0.68;
@@ -134,7 +136,7 @@ export const HeroPin = forwardRef<
     ro.observe(frame);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [reduced, isLg, camX, camY]);
+  }, [reduced, split, camX, camY]);
 
   // Beat 3 (p 0.45→0.84): cadence rings brighten, claim + labels arrive.
   const cadenceOpacity = useTransform(scrollYProgress, (v) => scrub01(v, 0.45, 0.7));
@@ -168,7 +170,7 @@ export const HeroPin = forwardRef<
         {/* py-4 below md: pt-2/pb-6 pushed the whole stack ~8px above centre,
           * which read as a top-heavy hero with dead space under the system. */}
         <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-center px-8 py-4 md:px-10 md:pb-10 md:pt-4">
-          <div className="mx-auto grid w-full max-w-6xl items-center gap-4 sm:gap-6 md:-translate-y-6 md:gap-10 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
+          <div className="mx-auto grid w-full max-w-6xl items-center gap-4 sm:gap-6 md:-translate-y-6 md:gap-10 hero-split:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] hero-split:gap-12">
             <motion.div
               className="max-w-3xl"
               style={
@@ -192,11 +194,15 @@ export const HeroPin = forwardRef<
               // .landing-root's clip edge. 78vw keeps the whole system
               // on screen while still letting it bleed past the 32px gutter.
               // The svh term is what keeps it fitting on short viewports.
-              className="relative mx-auto aspect-square w-[min(78vw,40svh,400px)] sm:w-[min(78vw,44svh,440px)] md:w-[min(100%,44svh,400px)] lg:mx-0 lg:w-full lg:max-w-[min(100%,560px)] lg:justify-self-end"
+              // Stacked portrait tablets take up to 35rem of the height they
+              // have; in the split layout the svh term keeps the system clear
+              // of the header on short landscape windows (the camera fit in
+              // measure() adapts to whatever box this ends up).
+              className="relative mx-auto aspect-square w-[min(78vw,40svh,400px)] sm:w-[min(78vw,44svh,440px)] md:w-[min(100%,44svh,35rem)] hero-split:mx-0 hero-split:w-full hero-split:max-w-[min(100%,35rem,calc(100svh-11rem))] hero-split:justify-self-end"
               style={
                 reduced
                   ? undefined
-                  : { scale: camScale, x: isLg ? camX : 0, y: camY }
+                  : { scale: camScale, x: split ? camX : 0, y: camY }
               }
             >
               <LandingSolarSystem
@@ -225,7 +231,7 @@ export const HeroPin = forwardRef<
         {!reduced && (
           <motion.div
             ref={claimRef}
-            className="pointer-events-none absolute inset-x-0 top-[9svh] z-20 px-8 text-center md:px-6"
+            className="pointer-events-none absolute inset-x-0 top-[max(9svh,5.5rem)] z-20 px-8 text-center md:px-6"
             style={{ opacity: claimOpacity, y: claimY }}
           >
             <div className="mx-auto max-w-2xl">{claim}</div>
