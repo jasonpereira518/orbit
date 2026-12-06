@@ -29,6 +29,7 @@ import {
   earthAt,
   earthCameraStandoff,
   RING_RATIO,
+  rootUnit,
   stageSize,
   type Geom,
 } from "@/components/landing/how-it-works-choreography";
@@ -349,7 +350,8 @@ export function EarthGlobe({
     const measure = () => {
       geom.w = frame.clientWidth;
       geom.h = frame.clientHeight;
-      geom.ringR = stageSize(geom.w, geom.h) * RING_RATIO;
+      geom.unit = rootUnit();
+      geom.ringR = stageSize(geom.w, geom.h, geom.unit) * RING_RATIO;
 
       renderer.setSize(geom.w, geom.h, false);
       camera.left = -geom.w / 2;
@@ -402,7 +404,7 @@ export function EarthGlobe({
         // Ring centre in world space — the composition sits below the frame
         // centre by half the header clearance, so it needs the same offset
         // the DOM stage uses.
-        const ringCy = geom.h / 2 - centreY(geom.h);
+        const ringCy = geom.h / 2 - centreY(geom.h, geom.unit);
 
         for (let i = 0; i <= TRAIL_SEGMENTS; i++) {
           const t = i / TRAIL_SEGMENTS;
