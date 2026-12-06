@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
 import {
-  createContact,
+  createContactDetailed,
   getContactFieldSuggestions,
   lookupLinkedInProfile,
   updateContact,
@@ -283,9 +283,11 @@ export function ContactForm({
               onSuccess?.({ id: contactId });
               if (redirectOnSuccess) router.push(`/contacts/${contactId}`);
             } else {
-              const c = await createContact(payload, { typedName: true });
+              // The detailed action says whether this made a new person or landed on one
+              // already here, so the toast can tell the truth about which happened.
+              const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
               await queueWorkHistory(c.id, payload.linkedinUrl);
-              toast.success("Added to your orbit");
+              toast.success(outcome === "created" ? "Added to your orbit" : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);
             }
