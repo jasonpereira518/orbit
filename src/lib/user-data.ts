@@ -314,6 +314,12 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       // What Radar learned from the outside world about these contacts (headlines, posts).
       // Also cascades from contacts; deleted here for the same reason.
       await db.delete(contactSignals).where(eq(contactSignals.userId, userId));
+      // Orbit's guesses at how Cosmo says names (the contacts' and the user's own): the name
+      // sweep guesses again from the names that remain.
+      await db.update(contacts).set({ namePronunciation: null }).where(eq(contacts.userId, userId));
+      await db.execute(sql`
+        UPDATE user_settings SET career_profile = NULLIF(career_profile - 'namePronunciation', '{}'::jsonb)
+         WHERE user_id = ${userId} AND career_profile ? 'namePronunciation'`);
       // The learned model is derived from the data just deleted.
       await db
         .update(userSettings)

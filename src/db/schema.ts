@@ -132,6 +132,7 @@ import type {
 import type { CaptureParseHints } from "@/lib/ai";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
 import type { NameGuess } from "@/lib/contact-name-guess";
+import type { NamePronunciation } from "@/lib/voice/say-as";
 import type { FieldSources } from "@/lib/contact-fields";
 
 export const userSettings = pgTable("user_settings", {
@@ -786,6 +787,12 @@ export const contacts = pgTable(
      * See `@/lib/contact-name-guess`.
      */
     nameGuess: jsonb("name_guess").$type<NameGuess>(),
+    /**
+     * How Cosmo says `fullName` (schema 253): Orbit's guess, broad American IPA, or `ipa: null`
+     * for "said fine as is". A guess whose `name` is not the current `fullName` is stale and
+     * ignored. Null = not guessed yet. Filled by the name sweep; see `@/lib/voice/say-as`.
+     */
+    namePronunciation: jsonb("name_pronunciation").$type<NamePronunciation>(),
     /**
      * Where each sourced field's value came from and when that fact was true (schema 240).
      * Null or a missing key = written before sources existed. See `@/lib/contact-fields`.
@@ -2252,6 +2259,10 @@ export type CareerProfile = {
   /** Every school in Education.csv with degree and years. Deep read only. */
   education?: CareerEducation[];
   importedAt?: string;
+  /** How Cosmo says the user's own name (the name sweep's guess); not imported, so kept by "Remove imported details". */
+  namePronunciation?: NamePronunciation;
+  /** This user's ElevenLabs pronunciation dictionary and the hash of the rules it holds (Cosmo). */
+  voiceDictionary?: { id: string; versionId: string; hash: string };
   /** The deep read's launch catch-up looked at this person's kept export for their history (deep-read-catch-up.ts). Kept by "Remove imported details", so the catch-up never writes it back. */
   historyCheckedAt?: string;
 };

@@ -37,3 +37,11 @@ export function sameGivenName(a: string, b: string): boolean {
   const ys = NICKNAMES[y] ?? [];
   return xs.includes(y) || ys.includes(x) || xs.some((g) => ys.includes(g));
 }
+
+const GIVEN = new Set([...Object.keys(NICKNAMES), ...Object.values(NICKNAMES).flat()]);
+
+/** A given name in the table above ("Mike", "Elizabeth"): one a US English voice says right. */
+export function isCommonGivenName(name: string): boolean {
+  const key = nameKey(name);
+  return Boolean(key) && GIVEN.has(key);
+}

@@ -1389,6 +1389,13 @@ export async function updateContactForUser(
       ...(input.preferredName !== undefined
         ? { preferredName: input.preferredName }
         : {}),
+      // A new name drops Cosmo's guess at saying the old one; the name sweep guesses again.
+      ...(input.fullName !== undefined
+        ? {
+            namePronunciation: sql`CASE WHEN ${contacts.fullName} IS DISTINCT FROM ${input.fullName}
+              THEN NULL ELSE ${contacts.namePronunciation} END`,
+          }
+        : {}),
       ...(input.nameGuess !== undefined
         ? { nameGuess: input.nameGuess }
         : input.fullName !== undefined && options?.nameBy === "user"
