@@ -25,7 +25,7 @@ export const INJECT_SAY_AS = true;
 
 /** The one prompt rule (Deepgram only). */
 export const SAY_AS_RULE =
-  "When a person in a tool result has sayAs, say their name by writing sayAs exactly where the name goes. Never write that markup any other way.";
+  "When a person has sayAs (in a tool result or the profile), write sayAs exactly where you say their name; never write that markup otherwise.";
 
 /** Deepgram's cap on one override's IPA. */
 export const SAY_AS_MAX_IPA = 128;

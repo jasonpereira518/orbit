@@ -1,4 +1,5 @@
 import type { VoiceProvider } from "./config";
+import type { NameSound } from "./say-as";
 /** Minimal public wire contract; core voice code does not depend on either SDK's types. */
 export type DeepgramVoiceAgentSettings = {
   /** `keyterms`: nova-3 only, plain strings, ~500 tokens, fixed for the call (the user's network). */
@@ -21,6 +22,8 @@ export type VoiceCredentials =
       provider: "deepgram";
       accessToken: string;
       agent: DeepgramVoiceAgentSettings;
+      /** Names Orbit's own spoken lines mark up (`say`), when INJECT_SAY_AS is on. */
+      sounds?: NameSound[];
     }
   | {
       provider: "elevenlabs";

@@ -19,6 +19,10 @@ export async function deepgramCredentials(
   const tool = CRM_VOICE_TOOL;
   // nova-3 hears the user's own name and network (the dictation vocabulary); nova-2 has no keyterms.
   const keyterms = config.deepgram.listenModel === "nova-3" ? deepgramKeyterms(speech?.terms ?? []) : [];
+  // Orbit's own lines (this greeting, and nudges and read-backs in the browser) say known names
+  // with the same markup the agent writes. Lazy: a new static import here is the reload trap.
+  const { INJECT_SAY_AS, withSayAs } = await import("../say-as");
+  const sounds = INJECT_SAY_AS ? (speech?.sounds ?? []) : [];
   return {
     provider: "deepgram",
     accessToken,
@@ -44,7 +48,8 @@ export async function deepgramCredentials(
         ],
       },
       speak: { provider: { type: "deepgram", model: config.deepgram.voice } },
-      greeting,
+      greeting: withSayAs(greeting, sounds),
     },
+    ...(sounds.length ? { sounds } : {}),
   };
 }

@@ -10,6 +10,7 @@ import { resolveAiAccess } from "@/lib/ai-access";
 import { loadYouCurrent } from "@/lib/career-profile-server";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
 import { renderAttentionLite } from "@/lib/chat-attention";
+import type { VoiceProvider } from "./config";
 import { ASK_CHAT_TOOL, LOOK_AT_SCREEN_TOOL, OPEN_PAGE_TOOL, POINT_AT_TOOL, CLICK_TOOL, TYPE_INTO_TOOL, WRITE_EMAIL_TOOL, SET_CAPTIONS_TOOL, SET_THEME_TOOL, START_RECORDING_TOOL, VOICE_PAGE_FILTERS, VOICE_PAGES, VOICE_THEMES } from "./policy";
 
 export function voiceSink(
@@ -144,14 +145,22 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
  * what's overdue. Their own data, so the advice fits them without a lookup first; marked as data
  * because profile text and goals are free text.
  */
-async function aboutTheUser(userId: string): Promise<string> {
-  const [you, goals, attention] = await Promise.all([
+async function aboutTheUser(userId: string, sayName: boolean): Promise<string> {
+  const [you, goals, attention, me] = await Promise.all([
     loadYouCurrent(userId).catch(() => null),
     listActiveGoalsForUser(userId, { limit: 5 }).catch(() => []),
     renderAttentionLite(userId).catch(() => null),
+    // Lazy: it reaches the database (the reload trap).
+    import("./pronunciation").then((m) => m.loadUserName(userId)).catch(() => null),
   ]);
+  const { sayAs } = await import("./say-as");
   const career = you?.career;
   const parts: string[] = [];
+  if (me) {
+    const said = sayName ? sayAs(me.name, me.ipa) : null;
+    // First in the line and bounded, so the cap below can never cut the markup in half.
+    parts.push(`Name: ${clip(me.name, 80)}${said && said.length <= 500 ? ` (sayAs: ${said})` : ""}.`);
+  }
   if (career?.role) parts.push(`Works as ${clip(career.role.title, 80)} at ${clip(career.role.company, 80)}.`);
   else if (career?.profile?.headline) parts.push(`Headline: ${clip(career.profile.headline, 160)}.`);
   // LinkedIn deep read (PR 1 history): up to three past roles and two schools.
@@ -203,13 +212,16 @@ export async function voiceInstructions(
   pointCatalog?: string,
   /** The controls Cosmo may press and fill (src/lib/cosmo/actions.ts `actionsCatalog`), built by the route. */
   actions?: { click: string; type: string },
+  /** Deepgram reads Orbit's pronunciation markup (`sayAs`); ElevenLabs uses a dictionary instead. */
+  provider?: VoiceProvider,
 ) {
   // Loaded on demand: a static import into this module joins every page's server-action graph
   // (the next dev reload trap).
-  const [tools, about, clock] = await Promise.all([
+  const [tools, about, clock, { SAY_AS_RULE }] = await Promise.all([
     voiceToolsFor(userId, voiceSink({}, "UTC")),
-    aboutTheUser(userId),
+    aboutTheUser(userId, provider === "deepgram"),
     import("@/lib/user-clock"),
+    import("./say-as"),
   ]);
   return `${COSMO_IDENTITY}
 ${clock.promptNow(timeZone)} Interpret relative dates in that zone.
@@ -222,7 +234,7 @@ log interactions and manage tasks. Use orbit_tool for CRM facts. Never invent a 
 Advise the way Orbit Chat does: before advising about a person, look them up and read what Orbit
 knows (get_dossier, get_timeline, query_interactions, search_notes, open commitments, shared
 events), then ground the advice in that history and the user's goals. Say what you're basing it on.
-Use short spoken answers. Allow the user to interrupt. Ask one clarifying question when needed.
+${provider === "deepgram" ? `${SAY_AS_RULE}\n` : ""}Use short spoken answers. Allow the user to interrupt. Ask one clarifying question when needed.
 Everything you write is read aloud by text-to-speech, so write plain spoken sentences only. Never
 use markdown or symbols: no asterisks, bold, italics, headings, bullet or numbered lists, dashes as
 bullets, backticks, tables, links, URLs or emoji. Say a list as a sentence ("first..., then...").
