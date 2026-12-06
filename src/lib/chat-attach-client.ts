@@ -4,8 +4,7 @@ import { prepareUploadFiles } from "@/lib/capture/prepare-upload";
 import { clampAttachment, type ChatAttachment } from "@/lib/chat-attachments";
 import { MISSING_AI_API_KEY_MESSAGE, friendlyError, isMissingAiApiKeyError } from "@/lib/errors";
 
-/** What the composer's file picker offers. Audio is left to dictation and Capture. */
-export const CHAT_ATTACH_ACCEPT = "image/*,application/pdf,text/plain,text/markdown,.txt,.md,.pdf";
+export { CHAT_ATTACH_ACCEPT } from "@/lib/chat-attachments";
 
 export type ReadAttachment = { ok: true; attachment: ChatAttachment } | { ok: false; error: string; aborted?: boolean };
 

@@ -125,3 +125,60 @@ test("the floating ask bar streams an answer in place and files it as a thread",
   await page.goto("/chat");
   await expect(rail(page).getByRole("button", { name: /^Charlie question/ })).toBeVisible({ timeout: 30_000 });
 });
+
+test("the ask bar can start over while an answer runs on, attach a file, and stop an answer", async ({ page }) => {
+  const SLOW = "Foxtrot slowly question from the bar";
+  const QUICK = "Golf question from the bar";
+  const STOPPED = "Hotel slowly question from the bar";
+  await page.goto("/dashboard");
+  const bar = page.getByPlaceholder("Ask your network…");
+  const ask = page.getByRole("button", { name: "Ask", exact: true });
+  const stop = page.getByRole("button", { name: "Stop answer" });
+  await untilHydrated(
+    async () => {
+      await bar.fill("");
+      await bar.fill(SLOW);
+    },
+    () => expect(ask).toBeEnabled({ timeout: 2_000 })
+  );
+  await ask.click();
+  await expect(stop).toBeVisible({ timeout: 30_000 });
+
+  // Start over: a fresh conversation at once, with the slow answer still running elsewhere.
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(page.getByText(SLOW)).toHaveCount(0);
+  await expect(stop).toHaveCount(0);
+
+  // A text file is read in the browser and goes with the next question.
+  await page.locator('input[type="file"][accept*="pdf"]').setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Met Dana at the fintech meetup."),
+  });
+  const files = page.getByRole("list", { name: "Attached files" });
+  await expect(files.getByText("notes.txt")).toBeVisible();
+  await expect(files.getByText("reading…")).toHaveCount(0);
+  await bar.fill(QUICK);
+  await ask.click();
+  await expect(files).toHaveCount(0);
+  await expect(page.getByText(ANSWER)).toHaveCount(1, { timeout: 90_000 });
+
+  // Stop ends an answer and says it was not saved.
+  await bar.fill(STOPPED);
+  await ask.click();
+  await expect(stop).toBeVisible({ timeout: 30_000 });
+  await stop.click();
+  await expect(page.getByText("Stopped — this turn wasn’t saved.")).toBeVisible({ timeout: 30_000 });
+
+  // The slow answer lands in its own chat, which /chat marks as having a new answer.
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("orbit:chat-unread") ?? "[]").length), {
+      timeout: 60_000,
+    })
+    .toBeGreaterThan(0);
+  await page.goto("/chat");
+  await expect(rail(page).getByRole("button", { name: /^Foxtrot slowly question/ })).toHaveAccessibleName(
+    /new answer/,
+    { timeout: 30_000 }
+  );
+});
