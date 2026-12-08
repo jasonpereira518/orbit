@@ -38,7 +38,11 @@ test("an empty account goes through quick setup and lands on the empty dashboard
   await expect(page.getByText("Needs AI key")).toHaveCount(0);
   await page.getByRole("button", { name: "Skip to the dashboard" }).click();
 
-  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 10_000 });
+  // Under `next dev` the dashboard's first compile can cancel the full load to /dashboard and
+  // leave the tab on /onboarding (CI, Dec 8). Once the save has landed, /onboarding redirects a
+  // finished account to the dashboard, so a reload completes the trip.
+  await page.waitForURL(/\/dashboard$/, { timeout: 15_000 }).catch(() => page.reload());
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "Your orbit is empty" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Capture notes" })).toBeVisible();
 });
