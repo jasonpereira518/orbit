@@ -32,6 +32,7 @@ import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError, releaseBucket } from "@/lib/rate-limit";
 import { recordSpeechSeconds, speechAllowance } from "@/lib/speech-quota";
 import { recordGateRefusal } from "@/lib/gate-refusal";
+import { cleanSpeakerName } from "@/lib/speaker-display";
 
 export type MeetingAttendee = { name: string; email?: string | null };
 
@@ -352,6 +353,12 @@ export type ResumableMeeting = {
   /** Recorded through the microphone alone, so "Continue recording" asks for the mic, not a share. */
   micOnly: boolean;
   attendees: MeetingAttendee[];
+  /**
+   * The highest "speaker-N" stored. A resumed recording numbers its voices on from here, so a
+   * new voice never takes a label an earlier one already wrote — a rename by label would
+   * otherwise reach the wrong person's lines.
+   */
+  speakerOffset: number;
 };
 
 /** The newest unfinished meeting, for the capture page's resume banner. */
@@ -371,6 +378,10 @@ export async function getResumableMeeting(userId: string): Promise<ResumableMeet
     .select({ count: sql<number>`count(*)::int` })
     .from(meetingTranscriptSegments)
     .where(eq(meetingTranscriptSegments.sessionId, session.id));
+  const labels = await db
+    .selectDistinct({ speaker: meetingTranscriptSegments.speaker })
+    .from(meetingTranscriptSegments)
+    .where(eq(meetingTranscriptSegments.sessionId, session.id));
   return {
     id: session.id,
     title: session.title,
@@ -383,6 +394,7 @@ export async function getResumableMeeting(userId: string): Promise<ResumableMeet
     includesMic: session.includesMic === 1,
     micOnly: session.captureSurface === "mic",
     attendees: session.attendees ?? [],
+    speakerOffset: Math.max(0, ...labels.map((l) => Number(/^speaker-(\d+)$/.exec(l.speaker ?? "")?.[1] ?? 0))),
   };
 }
 
@@ -672,6 +684,34 @@ async function relabelYou(db: Awaited<ReturnType<typeof getDb>>, sessionId: stri
     );
 }
 
+/**
+ * The person said who a voice is: its lines get that name as their label ("you" for Me), the
+ * same way "you" is stored. Only lines still under `from` change, and the seqs that did come
+ * back, so an Undo (`seqs`) reverses exactly those and nothing a later rename touched.
+ * Null when the meeting isn't this user's.
+ */
+export async function relabelSpeaker(
+  userId: string,
+  sessionId: string,
+  change: { from: string; to: string; seqs?: number[] },
+): Promise<number[] | null> {
+  const session = await getMeetingSession(userId, sessionId);
+  if (!session) return null;
+  const db = await getDb();
+  const rows = await db
+    .update(meetingTranscriptSegments)
+    .set({ speaker: change.to })
+    .where(
+      and(
+        eq(meetingTranscriptSegments.sessionId, session.id),
+        eq(meetingTranscriptSegments.speaker, change.from),
+        change.seqs ? inArray(meetingTranscriptSegments.seq, change.seqs.length ? change.seqs : [-1]) : undefined,
+      ),
+    )
+    .returning();
+  return rows.map((r) => r.seq).sort((a, b) => a - b);
+}
+
 export type LiveSegmentInput = {
   seq: number;
   startMs: number;
@@ -726,6 +766,10 @@ function validateLiveSegments(segments: LiveSegmentInput[]): string | null {
     if (typeof s.text !== "string") return "Segment text is missing";
     if (s.text.length > MAX_LIVE_TEXT_LEN) return "Segment text is too long";
     if (s.speaker !== null && typeof s.speaker !== "string") return "Bad segment speaker";
+    // A voice's name rides on its later lines (`relabel` in use-meeting-live.ts).
+    if (s.speaker !== null && s.speaker !== cleanSpeakerName(s.speaker) && s.speaker !== "you" && !STABLE_SPEAKER.test(s.speaker)) {
+      return "Bad segment speaker";
+    }
   }
   return null;
 }
