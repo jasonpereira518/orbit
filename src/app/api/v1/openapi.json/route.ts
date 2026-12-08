@@ -186,7 +186,7 @@ export async function GET() {
         "Deliveries carry `Orbit-Signature: t=<unix>,v1=<hex>`, an HMAC-SHA256 of " +
         "`${t}.${rawBody}` using the endpoint secret. Reject if |now - t| exceeds 300 seconds. " +
         "The timestamp is inside the signed string, so it cannot be rewritten by a replay.",
-      events: ["contact.created", "interaction.created", "followup.due", "endpoint.verified"],
+      events: ["contact.created", "contact.updated", "interaction.created", "followup.due", "endpoint.verified"],
     },
   };
 

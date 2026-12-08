@@ -835,6 +835,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-user-settings-race": "pglite",
   "smoke-warm-paths": "pglite",
   "smoke-webhook-guard": "pglite",
+  "smoke-webhook-app-events": "pglite",
   "smoke-webhook-delivery": "pglite",
   "smoke-write-path": "pglite",
   // manual ----------------------------------------------------------------------------
