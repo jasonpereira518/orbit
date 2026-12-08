@@ -2947,6 +2947,7 @@
       }
     ],
     "dueCount": 8,
+    "importantDueCount": 5,
     "dueBreakdown": {
       "reminders": 3,
       "followUps": 5
@@ -2964,6 +2965,7 @@
     "lastName": "Chen",
     "preferredName": null,
     "nameGuess": null,
+    "namePronunciation": null,
     "fieldSources": null,
     "company": "OpenAI",
     "companyId": "<companies:OpenAI>",
@@ -5836,6 +5838,7 @@
       "lastName": "Chen",
       "preferredName": null,
       "nameGuess": null,
+      "namePronunciation": null,
       "fieldSources": null,
       "company": "OpenAI",
       "companyId": "<companies:OpenAI>",
@@ -9436,6 +9439,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.526255,
@@ -9514,6 +9518,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.454951,
@@ -9590,6 +9595,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.324546,
@@ -9669,6 +9675,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.49756,
@@ -9745,6 +9752,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.27669,
@@ -9821,6 +9829,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.418147,
@@ -9899,6 +9908,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.40021,
@@ -9978,6 +9988,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.850989,
+      "name_pronunciation": null,
       "relationship_score": 5,
       "closeness_breakdown": {
         "raw": 0.771154,
@@ -10057,6 +10068,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.409512,
@@ -10133,6 +10145,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.255,
@@ -10209,6 +10222,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.108095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.51086,
@@ -10288,6 +10302,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.442721,
@@ -10366,6 +10381,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.37256,
@@ -10446,6 +10462,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.532241,
@@ -10522,6 +10539,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.354222,
@@ -10601,6 +10619,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.816191,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.586005,
@@ -10683,6 +10702,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.602105,
@@ -10762,6 +10782,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.816191,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.552619,
@@ -10841,6 +10862,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.850989,
+      "name_pronunciation": null,
       "relationship_score": 5,
       "closeness_breakdown": {
         "raw": 0.74794,
@@ -10917,6 +10939,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.708095,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.28665,
@@ -10999,6 +11022,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.816191,
+      "name_pronunciation": null,
       "relationship_score": 4,
       "closeness_breakdown": {
         "raw": 0.679665,
@@ -11075,6 +11099,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 2,
       "closeness_breakdown": {
         "raw": 0.350052,
@@ -11167,6 +11192,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.959085,
+      "name_pronunciation": null,
       "relationship_score": 4,
       "closeness_breakdown": {
         "raw": 0.914428,
@@ -11247,6 +11273,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.562079,
@@ -11327,6 +11354,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 4,
       "closeness_breakdown": {
         "raw": 0.542824,
@@ -11409,6 +11437,7 @@
       "next_follow_up_at": "<ts>",
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 3,
       "closeness_breakdown": {
         "raw": 0.569512,
@@ -11488,6 +11517,7 @@
       "next_follow_up_at": null,
       "profile_image_url": null,
       "closeness_evidence": 0.771327,
+      "name_pronunciation": null,
       "relationship_score": 4,
       "closeness_breakdown": {
         "raw": 0.548583,

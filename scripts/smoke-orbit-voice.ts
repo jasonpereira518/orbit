@@ -256,8 +256,11 @@ async function main() {
         assert.ok(keyterms.includes("Voice Ada"), "contacts' names are keyterms");
         // Saying: the user's own name, the one rule, and Orbit's own lines know the sounds.
         const said = start.credentials.agent.think.prompt;
-        assert.ok(said.includes('Name: Siobhan Okafor (sayAs: \\{"word": "Siobhan", "pronounce": "ʃɪˈvɔn"\\}'), "the user's name and how to say it");
-        assert.ok(said.includes("has sayAs (in a tool result or the profile), write sayAs exactly where you say their name"), "the sayAs rule");
+        // The user's own name rides plain (no prompt room for its markup); Orbit's own lines carry it.
+        assert.ok(said.includes("Name: Siobhan Okafor."), "the user's own name is in the profile");
+        assert.ok(!said.includes('"word": "Siobhan"'), "the user's own markup stays out of the prompt");
+        assert.ok(start.credentials.sounds?.some((s) => s.word === "Siobhan" && s.ipa === "ʃɪˈvɔn"), "Orbit's own lines know how to say the user's name");
+        assert.ok(said.includes("Say a name that has sayAs by writing that sayAs exactly"), "the sayAs rule");
         assert.ok(start.credentials.sounds?.some((s) => s.word === "Ada" && s.ipa === "ˈɑdə"), "known sounds ride to the browser for Orbit's own lines");
         assert.ok(!start.credentials.sounds?.some((s) => s.word === "Renamed" || s.word === "Old"), "never a stale guess");
         const agent = start.credentials.agent as {
@@ -340,8 +343,11 @@ async function main() {
       if (provider === "deepgram") {
         const briefing = JSON.parse((await callVoiceTool(USER, start.sessionId, "daily_briefing", { day: "2026-11-12" })).result);
         const data = briefing.untrusted_crm_data ?? briefing;
-        for (const key of ["meetings", "reminders", "followUps", "commitments"])
+        for (const key of ["meetings", "due", "radar"])
           assert.ok(key in data, `daily_briefing returns ${key}`);
+        // Ranked and cut for a voice: the few that matter, then a number for the rest.
+        assert.ok(Array.isArray(data.due.priorities) && data.due.priorities.length <= 3, "daily_briefing names at most three due things");
+        assert.ok(!("reminders" in data) && !("commitments" in data), "daily_briefing no longer hands over the raw piles");
       }
       const hidden = await callVoiceTool(USER, start.sessionId, "get_contact", {
         contactId: other.id,
