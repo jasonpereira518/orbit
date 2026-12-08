@@ -785,7 +785,10 @@ const ContactRow = memo(function ContactRow({
                   seeMarked();
                   intent.onFocus();
                 }}
-                className="outline-none after:absolute after:inset-0"
+                // `py-0.5`: the stretched ::after takes the clicks, but axe measures the link's
+                // own box, and inline text alone is 20px. Padding makes it 24px (WCAG 2.5.8)
+                // without moving anything: an inline box's padding fits inside the 24px line.
+                className="py-0.5 outline-none after:absolute after:inset-0"
               >
                 <bdi>{c.preferredName || c.fullName}</bdi>
               </Link>
