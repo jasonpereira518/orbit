@@ -47,7 +47,7 @@ import {
 } from "@/lib/outreach-quality";
 import { sendOutreachMessage, get5HourSendQuota, type OutreachSendProvider, type OutreachThread } from "@/lib/outreach-send";
 import { interpolateMailMerge } from "@/lib/outreach-types";
-import { searchPeopleWithBrightData, getBrightDataConfig, type PeopleSearchCriteria, type BrightDataCandidate } from "@/lib/brightdata";
+import { searchPeopleWithBrightData, getEffectiveBrightDataConfig, type PeopleSearchCriteria, type BrightDataCandidate } from "@/lib/brightdata";
 import { getOutreachFlowSuggestions } from "@/lib/outreach-suggestions";
 import { runCampaignDeepSearch } from "@/lib/campaign-deep-search";
 import { generateLinkedInBrowserUsePrompt, type LinkedInBrowserTarget } from "@/lib/browser-use";
@@ -553,12 +553,22 @@ async function searchProspectsCore(campaignId: string, _page = 1) {
   const source: OutreachSearchSource = isDemo ? "demo" : "brightdata";
   const total = bdResult.candidates.length;
 
+  // Nobody found: say why and leave the campaign as it was. The search no longer invents
+  // people to fill an empty result, so there is nothing to store.
+  if (total === 0) {
+    return {
+      imported: 0,
+      matched: 0,
+      mismatched: 0,
+      total: 0,
+      source,
+      message: bdResult.message ?? "No matching people found.",
+    };
+  }
+
   const prospects: NormalizedProspect[] = bdResult.candidates.map((c) => {
-    const cleanCompany = (c.company || "company").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const cleanName = c.fullName.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const email = isDemo
-      ? `${cleanName}@${cleanCompany}.example.com`
-      : (((c as { email?: string }).email) ?? null);
+    // Only an address a provider returned; never one guessed from the name and company.
+    const email = isDemo ? null : (((c as { email?: string }).email) ?? null);
 
     return {
       // Stable across searches (c.id embeds a timestamp) so the re-run upsert matches.
@@ -695,11 +705,14 @@ async function searchProspectsCore(campaignId: string, _page = 1) {
     mismatched,
     total,
     source,
+    message: null as string | null,
   };
 }
 
+/** Counts a key the user saved in Settings, not only the deployment's own. */
 export async function getOutreachBrightDataStatus() {
-  const config = getBrightDataConfig();
+  const userId = await requireOutreachUser();
+  const config = await getEffectiveBrightDataConfig(userId);
   return {
     isConfigured: config.isConfigured,
     zone: config.zone,

@@ -377,6 +377,10 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
         }
         const result = res.value;
         setSearchTotal(result.total);
+        if (result.total === 0) {
+          toast.message(result.message ?? "No matching people found.");
+          return;
+        }
         setLastSearchSource(result.source);
         await loadCampaignData(campaignId);
         toast.success(`Found ${result.matched} people matching criteria`);
@@ -725,7 +729,11 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
           <AudienceFiltersEditor
             filters={filters}
             onChange={setFilters}
-            showDemoWarning={isLiveScraper === false}
+            notice={
+              isLiveScraper === false
+                ? "Bright Data isn’t connected, so this search uses AI web research, which finds fewer people. Connect Bright Data in Settings to search LinkedIn."
+                : undefined
+            }
           />
 
           {/* People Found Preview */}
@@ -860,11 +868,11 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-ink/80 font-medium truncate mt-0.5">
-                              {prospect.title || "Target Role"}
-                            </p>
+                            {prospect.title && (
+                              <p className="text-xs text-ink/80 font-medium truncate mt-0.5">{prospect.title}</p>
+                            )}
                             <p className="text-2xs text-muted-foreground truncate">
-                              <span className="font-medium text-ink">{prospect.company || "Target Company"}</span>
+                              <span className="font-medium text-ink">{prospect.company || "Company not known"}</span>
                               {prospect.location && (
                                 <>
                                   <span className="mx-1 text-border">·</span>

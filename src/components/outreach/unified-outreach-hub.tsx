@@ -398,12 +398,12 @@ export function UnifiedOutreachHub({
                 {isBrightDataLive ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                    <span className="text-ink font-medium">Live Scraping Active</span>
+                    <span className="text-ink font-medium">Bright Data connected</span>
                   </>
                 ) : (
                   <>
                     <span className="h-2 w-2 rounded-full bg-amber-500" />
-                    <span>Preview Scraper Mode</span>
+                    <span>Bright Data not connected: searching with AI web research</span>
                   </>
                 )}
               </span>
