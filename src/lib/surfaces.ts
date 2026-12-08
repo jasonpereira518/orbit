@@ -287,8 +287,9 @@ const FEATURES: Surface[] = [
     kind: "feature",
     label: "Send from Outlook",
     description: "Send Orbit email from a connected Outlook or Microsoft 365 mailbox (Mail.Send).",
-    // Until the privacy page discloses Mail.Send (direct-email P3, Task 8).
-    comingSoon: true,
+    // Released: /privacy discloses Mail.Send ("Connected accounts": "permission to send mail
+    // (Mail.Send), only for email you write and press Send on"), which is what held it back
+    // (direct-email P3, Task 8). Operators can still put it back from /admin/product.
   },
   {
     key: REPLY_INBOX_SURFACE_KEY,
