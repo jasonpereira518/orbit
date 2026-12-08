@@ -38,7 +38,10 @@ test("an empty account goes through quick setup and lands on the empty dashboard
   await expect(page.getByText("Needs AI key")).toHaveCount(0);
   await page.getByRole("button", { name: "Skip to the dashboard" }).click();
 
-  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 10_000 });
+  // Before the URL changes: the completion action (compiled on first use), the 2.4 s
+  // enter-orbit scene, then /dashboard's first compile. This spec runs first in its shard, on
+  // a cold server, so 60 s like the other first navigations; 10 s failed on a slow runner.
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "Your orbit is empty" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Capture notes" })).toBeVisible();
 });
