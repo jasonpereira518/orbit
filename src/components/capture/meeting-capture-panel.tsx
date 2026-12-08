@@ -21,7 +21,9 @@ import { motion, useTransform, type MotionValue } from "motion/react";
 import { AudioLines, CalendarClock, Headphones, Loader2, Mic, MicOff, MonitorUp, Pause, Play, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { GranolaMark } from "@/components/settings/provider-marks";
+import { startGranolaWatch } from "@/lib/granola-watch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -101,7 +103,12 @@ type PanelProps = {
    * the room).
    */
   micSupported?: boolean;
+  /** A connected note-taking app that can start a meeting (Granola): "Start in …" beside the record buttons. */
+  noteTool?: NoteTool | null;
 };
+
+/** `href` is the app's start link, or its settings page when it needs signing in again. */
+export type NoteTool = { id: string; label: string; href: string; needsReauth: boolean };
 
 export function MeetingCapturePanel(props: PanelProps) {
   const session = useMeetingSession();
@@ -120,6 +127,7 @@ function PanelBody({
   canTranscribe,
   captureSupported,
   micSupported = false,
+  noteTool = null,
 }: PanelProps & { session: MeetingSession; flow: MeetingFlow }) {
   const { recorder } = s;
   // The calendar says the meeting is over and the call has gone quiet: offer to wrap up.
@@ -734,6 +742,17 @@ function PanelBody({
             >
               <Mic className="size-4" /> Record with my microphone
             </Button>
+          )}
+          {noteTool && (
+            // A plain link: the app opens it. Desktop only — the start link is documented for desktop apps.
+            <a
+              href={noteTool.href}
+              onClick={noteTool.needsReauth ? undefined : startGranolaWatch}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "hidden gap-2 md:inline-flex")}
+            >
+              {noteTool.id === "granola" && <GranolaMark className="size-4" />}
+              {noteTool.needsReauth ? `Reconnect ${noteTool.label}` : `Start in ${noteTool.label}`}
+            </a>
           )}
           <p className="text-xs text-muted-foreground">
             Let everyone know you&apos;re taking notes — some places require consent. Orbit keeps the
