@@ -59,7 +59,7 @@ import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { decideCaptureChecks, decideMentions, decideMergeTargets } from "@/lib/decisions/capture";
 import { resolveMentionsWithPicks, type MentionCandidate } from "@/lib/mention-resolution";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
-import type { PreviewMention } from "@/lib/note-batches";
+import { dropSamePhraseRepeats, planNameKey, type PreviewMention } from "@/lib/note-batches";
 import { hashSourceNote, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
 import { emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
 import { emptyImpliedResult, validateImpliedNextSteps } from "@/lib/implied-next-steps";
@@ -769,7 +769,12 @@ export async function runCaptureParse(
     hints: mergedHints,
     sourceText: corpus,
     sourceHash,
-    suggestedReminders: [...suggestedReminders, ...impliedReminders, ...promiseReminders],
+    // The dates pass and the promises pass read the same sentence; one follow-up is one row.
+    suggestedReminders: dropSamePhraseRepeats(
+      [...suggestedReminders, ...impliedReminders, ...promiseReminders],
+      (r) => planNameKey(r.personName),
+      (r) => r.dueDateIso
+    ),
     suggestionsSkipped: commitmentResult.rejected,
     mentions,
     mentionedOnly,

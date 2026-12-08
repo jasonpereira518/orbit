@@ -11,7 +11,7 @@
  */
 
 import { useId, useState } from "react";
-import { CalendarClock, ChevronDown, ChevronUp, Flame, Lightbulb, Star } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronUp, Flame, Lightbulb } from "lucide-react";
 import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePickerButton } from "@/components/ui/date-picker";
@@ -110,7 +110,6 @@ function ReminderRow({
   update: (key: string, patch: Partial<SuggestionReviewItem>) => void;
 }) {
   const uid = useId();
-  const priority = item.priority ?? "normal";
   const category = item.category ?? "action_item";
 
   return (
@@ -123,35 +122,24 @@ function ReminderRow({
           className="mt-1"
         />
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {priority === "critical" && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
-                  <Flame className="size-3" />
-                  Critical
-                </span>
-              )}
-              {priority === "high" && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-                  <Star className="size-3" />
-                  High Priority
-                </span>
-              )}
-              {category === "waiting_on" && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
-                  Waiting on them
-                </span>
-              )}
-              {category === "next_step" && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/15 px-2 py-0.5 text-xs text-purple-700 dark:text-purple-300">
-                  Next step
-                </span>
-              )}
-            </div>
-
-            {item.timingRationale && (
-              <span className="text-2xs text-muted-foreground italic">
-                {item.timingRationale}
+          {/* Only Critical earns a tag: when most rows said "High Priority" the tag said nothing.
+              The engine's own timing note is not shown; the source line below says where the
+              date came from in the note's words. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {item.priority === "critical" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                <Flame className="size-3" />
+                Critical
+              </span>
+            )}
+            {category === "waiting_on" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
+                Waiting on them
+              </span>
+            )}
+            {category === "next_step" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/15 px-2 py-0.5 text-xs text-purple-700 dark:text-purple-300">
+                Next step
               </span>
             )}
           </div>
@@ -195,14 +183,16 @@ function ReminderRow({
                   update(item.key, { personNameOverride: e.target.value || null })
                 }
               >
-                <option value="">
-                  {item.personName ? `Match by name (${item.personName})` : "No contact"}
-                </option>
-                {people.map((p) => (
-                  <option key={p.key} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
+                {/* The empty value keeps the name the notes gave, so that person is not
+                    listed a second time below. */}
+                <option value="">{item.personName ?? "No contact"}</option>
+                {people
+                  .filter((p) => p.name.trim().toLowerCase() !== item.personName?.trim().toLowerCase())
+                  .map((p) => (
+                    <option key={p.key} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
               </select>
             </div>
           </div>
@@ -213,6 +203,8 @@ function ReminderRow({
     </li>
   );
 }
+
+const NO_DATE_GIVEN = "no date given, so Orbit picked one";
 
 function SourceLine({ item }: { item: SuggestionReviewItem }) {
   const [open, setOpen] = useState(false);
@@ -229,13 +221,14 @@ function SourceLine({ item }: { item: SuggestionReviewItem }) {
             takes the slot instead, which is the only answer to "why is this here at all". */}
         {implied
           ? item.rationale || "inferred from what you wrote"
-          : `from “${item.rawDatePhrase ?? ""}”`}
+          : item.rawDatePhrase
+            ? `from “${item.rawDatePhrase}”`
+            : NO_DATE_GIVEN}
       </button>
-      {!implied && item.dateBasis !== "absolute" && (
+      {!implied && item.rawDatePhrase && item.dateBasis !== "absolute" && (
         <span className="text-2xs text-muted-foreground">
           {" "}
-          · counted from {item.anchorIso}
-          {item.dateBasis === "vague" ? " (no date given, default 2 weeks)" : ""}
+          · {item.dateBasis === "vague" ? NO_DATE_GIVEN : `counted from ${shortDayLabel(item.anchorIso)}`}
         </span>
       )}
       {open && (
