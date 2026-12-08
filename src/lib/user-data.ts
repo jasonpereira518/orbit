@@ -2,6 +2,7 @@ import { cancelBatchJobsFor } from "@/lib/ai-batch";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { reportError } from "@/lib/report-error";
 import { retireStripeCustomer } from "@/lib/stripe-customer-retire";
+import { cancelOrQueue } from "@/lib/billing-cancel";
 import { del } from "@/lib/blob-lazy";
 import { revokeGoogleGrant } from "@/lib/oauth-revoke";
 import { OUTLOOK_SCAN_IMPORT_TYPE } from "@/lib/outlook-scan-type";
@@ -979,6 +980,15 @@ async function runPurgeStep(db: Db, userId: string, key: PurgeStepKey, keepSetti
         ? or(eq(interestListSignups.userId, userId), eq(interestListSignups.email, owner.email.toLowerCase()))
         : eq(interestListSignups.userId, userId)
     );
+    // The account is closing (a full purge that does not keep settings): cancel anything that
+    // could still charge, before `preferences` deletes the customer id, the only link to the
+    // subscription. Settings → Delete account has cancelled already (this finds nothing); the
+    // Clerk user.deleted webhook, the admin hard-delete and the orphan sweep had no cancel at
+    // all (privacy audit F-01). A Stripe failure queues the customer id for the hourly retry
+    // rather than leaving the person billed or holding up the erasure (`billing-cancel.ts`).
+    if (!keepSettings && owner?.stripeCustomerId) {
+      await cancelOrQueue(owner.stripeCustomerId);
+    }
     // The Stripe customer is NOT deleted (finance keeps its history); its metadata is marked
     // deleted so nobody reuses it. Best-effort: a Stripe outage must not block an erasure.
     if (!keepSettings && owner?.stripeCustomerId) {
