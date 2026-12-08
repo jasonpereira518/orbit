@@ -34,5 +34,10 @@
     "typescript": "^5",
     "typescript-eslint": "^8.48.1",
     "vite": "^7.1.14"
+  },
+  "overrides": {
+    "viem": {
+      "ws": "^8.23.1"
+    }
   }
 }
