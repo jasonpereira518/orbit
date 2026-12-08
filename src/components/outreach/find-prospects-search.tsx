@@ -149,7 +149,7 @@ export function FindProspectsSearch({
         if (res.candidates.length > 0) {
           toast.success(`Found ${res.candidates.length} matching people`);
         } else {
-          toast.message("No matching people found — try adjusting your query");
+          toast.message(res.message ?? "No matching people found — try adjusting your query");
         }
       } catch (err) {
         toast.error(friendlyError(err, "Search didn’t finish"));

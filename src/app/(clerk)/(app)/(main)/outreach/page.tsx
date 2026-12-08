@@ -6,7 +6,7 @@ import { OutreachLocked } from "@/components/locked-feature";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { UnifiedOutreachHub } from "@/components/outreach/unified-outreach-hub";
-import { getBrightDataConfig } from "@/lib/brightdata";
+import { getEffectiveBrightDataConfig } from "@/lib/brightdata";
 import { gmailProvider } from "@/lib/email/providers/gmail";
 import { outlookProvider } from "@/lib/email/providers/outlook";
 
@@ -23,14 +23,14 @@ export default async function OutreachPage() {
     return <OutreachLocked config={await getEffectivePlanConfig()} />;
   }
 
-  const [campaigns, quota, gmailIdent, outlookIdent] = await Promise.all([
+  const [campaigns, quota, gmailIdent, outlookIdent, brightDataConfig] = await Promise.all([
     listCampaigns(),
     getOutreachQuota().catch(() => null),
     gmailProvider.identity(userId).catch(() => null),
     outlookProvider.identity(userId).catch(() => null),
+    // The user's own saved key counts too: search uses it, so the status line must.
+    getEffectiveBrightDataConfig(userId),
   ]);
-
-  const brightDataConfig = getBrightDataConfig();
 
   const totals = campaigns.reduce(
     (acc, c) => {
