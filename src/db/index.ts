@@ -1426,6 +1426,16 @@ CREATE TABLE IF NOT EXISTS data_purge_runs (
 );
 CREATE INDEX IF NOT EXISTS data_purge_runs_status_attempt_idx ON data_purge_runs(status, last_attempt_at);
 CREATE INDEX IF NOT EXISTS data_purge_runs_target_idx ON data_purge_runs(target_user_id);
+-- A closing account's Stripe customer whose subscriptions could not be cancelled yet. The
+-- customer id is the only column that names anyone, and the row is deleted as soon as Stripe
+-- confirms the cancel. See src/lib/billing-cancel.ts.
+CREATE TABLE IF NOT EXISTS billing_cancellation_queue (
+  stripe_customer_id text PRIMARY KEY,
+  attempts integer NOT NULL DEFAULT 1,
+  last_error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_attempt_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_stripe_customer_uidx ON user_settings(stripe_customer_id) WHERE stripe_customer_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_speech_tag_uidx ON user_settings(speech_tag_id) WHERE speech_tag_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS error_events (
@@ -3251,7 +3261,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 250 = the Recruiting board: recruiting_overrides (a company hidden as "Not a job", or a stage set
 // by hand), keyed by user and company. Built as 241; renumbered to 250 on Nov 23 2026 when main
 // reached 249. Scanned every remote ref that day: none above 249.
-export const SCHEMA_VERSION = 250;
+// 252 = billing_cancellation_queue (new table, privacy audit F-01 ported from
+// claude/sharp-ptolemy-pkfcqi, where it was 175): Stripe customers of closed accounts whose
+// subscriptions are still to be cancelled, retried hourly. NOT 251: open PR #750 (Radar v2)
+// holds it. Scanned open PRs on Dec 8 2026: #750 (251) and #609 (251) were the highest claimed.
+export const SCHEMA_VERSION = 252;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,

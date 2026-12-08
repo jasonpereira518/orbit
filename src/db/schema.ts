@@ -7177,6 +7177,21 @@ export const dataPurgeRuns = pgTable(
 export type StripeProcessedEventRow = typeof stripeProcessedEvents.$inferSelect;
 export type DataPurgeRunRow = typeof dataPurgeRuns.$inferSelect;
 
+/**
+ * Stripe customers of closed accounts whose subscriptions are still to be cancelled.
+ *
+ * Written by the full purge's `billing` step when Stripe fails, so a deletion never waits on
+ * billing; drained by the hourly job, and a row leaves only when Stripe confirms the cancel.
+ * The customer id is all it holds: no user id, no email. See `src/lib/billing-cancel.ts`.
+ */
+export const billingCancellationQueue = pgTable("billing_cancellation_queue", {
+  stripeCustomerId: text("stripe_customer_id").primaryKey(),
+  attempts: integer("attempts").default(1).notNull(),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 /** One row per Gmail thread the email-insights sweep has judged. Metadata only, never a body. */
 export const emailThreads = pgTable(
   "email_threads",
