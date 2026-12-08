@@ -857,6 +857,15 @@ const INTERACTION_SENSITIVE_COLUMNS = {
   sentiment: true,
 } as const;
 
+/**
+ * Conversations imported from WhatsApp or iMessage are other people's messages, verbatim (the
+ * chat adapter, `src/lib/import-adapters/chat.ts`, stores each session's transcript in
+ * `raw_notes` and its first lines in `ai_summary`). The console shows that one was logged,
+ * never what it said: the privacy policy's operator section lists them under "Never".
+ * By `source`, because the columns themselves are revealable for every other interaction.
+ */
+const IMPORTED_CHAT_SOURCES = new Set(["whatsapp", "imessage"]);
+
 const INTERACTION_SENSITIVE_QUALIFIED = [
   "interactions.raw_notes",
   "interactions.ai_summary",
@@ -984,13 +993,15 @@ export async function getAdminContactDetail(
         hasRawNotes: Boolean(p?.hasRawNotes),
         hasAiSummary: Boolean(p?.hasAiSummary),
         topicCount: p?.topicCount ?? 0,
-        detail: {
-          rawNotes: r.rawNotes ?? null,
-          aiSummary: r.aiSummary ?? null,
-          topics: r.topics ?? [],
-          actionItems: r.actionItems ?? [],
-          sentiment: r.sentiment ?? null,
-        },
+        detail: IMPORTED_CHAT_SOURCES.has(row.source ?? "")
+          ? { rawNotes: null, aiSummary: null, topics: [], actionItems: [], sentiment: null }
+          : {
+              rawNotes: r.rawNotes ?? null,
+              aiSummary: r.aiSummary ?? null,
+              topics: r.topics ?? [],
+              actionItems: r.actionItems ?? [],
+              sentiment: r.sentiment ?? null,
+            },
       };
     }),
     reminderCount: reminderAgg[0]?.n ?? 0,
