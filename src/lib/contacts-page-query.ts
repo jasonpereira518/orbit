@@ -20,6 +20,7 @@ import { contactTags, contacts, tags } from "@/db/schema";
 import { rankContacts } from "@/lib/contact-ranking";
 import { contactSearchCondition, nameMatchTierSql } from "@/lib/contact-search-rank";
 import { importIdsFrom } from "@/lib/imports/import-ids";
+import { alertableContactSql } from "@/lib/met-contact";
 import {
   contactsCursorCondition,
   contactsCursorFor,
@@ -142,8 +143,10 @@ export async function listContactsPage(
   }
 
   if (filters?.followUp === "due") {
+    // The same people the Due follow-ups tile and the bell count (`getDueCounts`): a clock on
+    // someone never met raises no alert, so it is not "due" here either.
     conditions.push(
-      sql`${contacts.nextFollowUpAt} is not null and ${contacts.nextFollowUpAt} <= now()`
+      sql`${contacts.nextFollowUpAt} is not null and ${contacts.nextFollowUpAt} <= now() and ${alertableContactSql(sql`${contacts.id}`, userId)}`
     );
   }
 
