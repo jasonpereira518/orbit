@@ -736,6 +736,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-linkedin-signals": "pglite",
   "smoke-org-brand-colors": "pglite",
   "smoke-meeting-sessions": "pglite",
+  "smoke-meeting-attendee-edits": "pglite",
   "smoke-meetings-list": "pglite",
   "smoke-meeting-gate": "pglite",
   "smoke-ops-snapshot": "pglite",

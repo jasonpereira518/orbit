@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, Clock, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock } from "lucide-react";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { requireUserId } from "@/lib/auth";
@@ -17,6 +17,7 @@ import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import { getNoteBatch } from "@/actions/note-batches";
 import { NoteBatchResultView } from "@/components/capture/note-batch-result";
 import { MeetingNotesEditor } from "@/components/meetings/meeting-notes-editor";
+import { MeetingDetailsEditor } from "@/components/meetings/meeting-details-editor";
 import { isoDay } from "@/lib/suggested-reminder-utils";
 
 const SEARCH_MAX = 100;
@@ -129,8 +130,7 @@ export default async function MeetingDetailPage({
         <ArrowLeft className="size-3.5" /> Meetings
       </Link>
 
-      <div className="space-y-2">
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">{title}</h1>
+      <MeetingDetailsEditor sessionId={session.id} title={title} attendees={session.attendees ?? []}>
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays className="size-4" />
@@ -145,13 +145,8 @@ export default async function MeetingDetailPage({
           <span className="inline-flex items-center gap-1.5">
             <Clock className="size-4" /> {formatMeetingDuration(session.durationMs)}
           </span>
-          {guests.length > 0 && (
-            <span className="inline-flex items-center gap-1.5">
-              <Users className="size-4" /> {guests.join(", ")}
-            </span>
-          )}
         </p>
-      </div>
+      </MeetingDetailsEditor>
 
       {digest && <MeetingRecapButton sessionId={session.id} composeLive={composeLive} />}
 
