@@ -43,20 +43,6 @@
       "autoPort": true
     },
     {
-      "name": "orbit-demo-meetings",
-      "runtimeExecutable": "env",
-      "runtimeArgs": [
-        "ORBIT_DEEPGRAM=off",
-        "ORBIT_MANAGED_OPENAI_API_KEY=preview-fake",
-        "ORBIT_MANAGED_ANTHROPIC_API_KEY=preview-fake",
-        "ANTHROPIC_API_KEY=preview-fake",
-        "bash",
-        ".claude/preview-demo.sh"
-      ],
-      "port": 3001,
-      "autoPort": true
-    },
-    {
       "name": "orbit-demo",
       "runtimeExecutable": "bash",
       "runtimeArgs": [
