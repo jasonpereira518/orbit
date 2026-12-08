@@ -16,6 +16,7 @@ import {
   stripInvalidDirectives,
   type ChatBlockList,
 } from "../src/lib/chat-directives";
+import { recsForIds, rolesById } from "../src/lib/chat-card-data";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -88,6 +89,26 @@ console.log("\ncopy text");
 const copy = directivesAsText(answer, (id) => ({ a1: "Ada", b2: "Leo" })[id], { r1: list });
 check("people blocks copy as names, never the directive", copy.includes("- Ada\n- Leo") && !copy.includes("::people"), copy);
 check("segments join with one blank line", !copy.includes("\n\n\n"), copy);
+
+console.log("\ncard data");
+const roleBlocks = {
+  people: {
+    a1: { name: "Ada", subtitle: "Head of Partnerships · Ramp", company: "Ramp" },
+    b2: { name: "Leo", subtitle: "Engineer", company: "Plaid" },
+    c3: { name: "Kim", subtitle: "Ramp", company: "Ramp" },
+    d4: { name: "Sam", subtitle: "Designer" },
+  },
+  lists: {},
+};
+const roles = rolesById(undefined, roleBlocks);
+check("the company comes off the streamed role line", roles.get("a1")?.role === "Head of Partnerships" && roles.get("a1")?.company === "Ramp", roles.get("a1"));
+check("a roster title stays whole beside its company", roles.get("b2")?.role === "Engineer" && roles.get("b2")?.company === "Plaid", roles.get("b2"));
+check("a line that is only the company is not said twice", roles.get("c3")?.role === null, roles.get("c3"));
+check("an older stream with no company keeps its line", roles.get("d4")?.role === "Designer" && roles.get("d4")?.company === null, roles.get("d4"));
+const landed = rolesById([{ id: "a1", title: "Partnerships", company: "Ramp Inc" }], roleBlocks);
+check("retrieval's own row wins once the answer lands", landed.get("a1")?.role === "Partnerships" && landed.get("a1")?.company === "Ramp Inc", landed.get("a1"));
+const recs = recsForIds(["a1", "zz"], [{ contact_id: "a1", recruiter_id: null, name: "Ada", reason: "", suggested_action: "", draft_message: "hi" }], roleBlocks);
+check("a saved card with no reason borrows the role line; an unknown id draws nothing", recs.length === 1 && recs[0].reason === "Head of Partnerships · Ramp" && recs[0].draft_message === "hi", recs);
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed.`);
