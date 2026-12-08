@@ -3,7 +3,7 @@
  * Run: npx tsx scripts/smoke-speaker-map.ts
  */
 import { LoudnessTimeline, claimedYou, labelSpeakers } from "../src/lib/speaker-map";
-import { speakerDisplayNames } from "../src/lib/speaker-display";
+import { cleanSpeakerName, speakerDisplayNames } from "../src/lib/speaker-display";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -118,6 +118,15 @@ console.log("\nwhat a person reads");
   check("the other voices are numbered 1, 2 by first appearance", names.get("speaker-2") === "Speaker 1" && names.get("speaker-5") === "Speaker 2");
   const oneOnOne = speakerDisplayNames([{ speaker: "you" }, { speaker: "speaker-2" }], ["Priya Raman"]);
   check("a 1:1's other voice is the other person", oneOnOne.get("speaker-2") === "Priya Raman");
+
+  const named = speakerDisplayNames([{ speaker: "speaker-1" }, { speaker: "Priya" }, { speaker: "speaker-3" }]);
+  check("a voice the person named reads as its name", named.get("Priya") === "Priya");
+  check("and keeps its number, so the next voice doesn't shift", named.get("speaker-1") === "Speaker 1" && named.get("speaker-3") === "Speaker 3");
+  const namedOneOnOne = speakerDisplayNames([{ speaker: "you" }, { speaker: "Sam" }], ["Priya Raman"]);
+  check("a named voice in a 1:1 keeps the name it was given", namedOneOnOne.get("Sam") === "Sam");
+  check("a typed name is trimmed and its spaces collapsed", cleanSpeakerName("  Ana   Fox ") === "Ana Fox");
+  check("names can't pose as the recorder's labels", [" you ", "Speaker-2", "", 7].every((n) => cleanSpeakerName(n) === null));
+  check("a long name is capped", cleanSpeakerName("a".repeat(200))?.length === 60);
 }
 
 /**

@@ -41,6 +41,7 @@ import {
 import { MeetingCalendarSuggestions } from "@/components/capture/meeting-calendar-suggestions";
 import { MeetingSaveStatus } from "@/components/capture/meeting-save-status";
 import { SideNotes } from "@/components/capture/meeting-side-notes";
+import { SpeakerVoices } from "@/components/meetings/speaker-voices";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
 import { AiKeyNotice } from "@/components/ai-key-notice";
@@ -130,6 +131,9 @@ function PanelBody({
   noteTool = null,
 }: PanelProps & { session: MeetingSession; flow: MeetingFlow }) {
   const { recorder } = s;
+  // Who the voices are, as the transcript shows them; the people listed are offered as names.
+  const voiceNames = useMemo(() => speakerDisplayNames(s.segments), [s.segments]);
+  const people = useMemo(() => s.attendeesText.split(/[,;\n]/).map((p) => p.trim()).filter(Boolean), [s.attendeesText]);
   // The calendar says the meeting is over and the call has gone quiet: offer to wrap up.
   const now = useNow(30_000, Boolean(s.calendarEndIso));
   const callSoundsOver =
@@ -427,6 +431,7 @@ function PanelBody({
 
         {s.fatal && <FatalNotice message={s.fatal} />}
 
+        <SpeakerVoices names={voiceNames} people={people} onRename={s.relabelSpeaker} />
         <TranscriptDisclosure count={s.segments.length} failed={s.failedCount}>
           {s.segments.length > 0 || s.liveInterim ? (
             <TranscriptList
@@ -523,6 +528,12 @@ function PanelBody({
         )}
 
         <SideNotes value={s.sideNotes} onChange={s.setSideNotes} />
+        <SpeakerVoices
+          names={voiceNames}
+          people={people}
+          onRename={s.relabelSpeaker}
+          hint="Name the voices before you finish and the summary uses the names."
+        />
         {s.segments.length > 0 && (
           <TranscriptDisclosure count={s.segments.length} failed={s.failedCount}>
             <TranscriptList
@@ -576,7 +587,13 @@ function PanelBody({
               onClick={() =>
                 resumePoint &&
                 s.startRecording(
-                  { id: resumable.id, startSeq: resumePoint.startSeq, offsetMs: resumePoint.offsetMs, reload: true },
+                  {
+                    id: resumable.id,
+                    startSeq: resumePoint.startSeq,
+                    offsetMs: resumePoint.offsetMs,
+                    reload: true,
+                    speakerOffset: resumable.speakerOffset,
+                  },
                   resumable.micOnly ? "mic" : source
                 )
               }

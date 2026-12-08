@@ -51,6 +51,7 @@ import {
   discardMeetingSession,
   endMeetingSession,
   loadMeetingTranscript,
+  relabelMeetingSpeaker,
   resumeMeetingSession,
   saveMeetingNotes,
 } from "@/actions/meetings";
@@ -343,7 +344,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   });
   // Stable across renders, unlike the handle object itself — so the callbacks below can
   // depend on them honestly.
-  const { close: liveClose, finish: liveFinish, reset: liveReset, start: liveStart } = live;
+  const { close: liveClose, finish: liveFinish, reset: liveReset, start: liveStart, relabel: liveRelabel } = live;
 
   const stopForFatal = useRef<() => void>(() => {});
 
@@ -660,7 +661,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     recorder.reset();
     // Zero the live path's audio clock and start buffering frames now, so the seconds spent
     // creating the session and minting a token are still streamed rather than skipped.
-    liveReset();
+    liveReset(target ? { speakerOffset: target.speakerOffset ?? 0 } : undefined);
     // Synchronous from the click all the way to `getDisplayMedia` — see the hook.
     recorder.start({
       includeMic,
@@ -715,7 +716,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     // are still in the IndexedDB outbox and come back with `restore`.
     queueRef.current?.dispose();
     queueRef.current = null;
-    liveReset();
+    liveReset({ speakerOffset: 0 });
     recorder.resume({ startSeq: seqRef.current, startOffsetMs: offsetRef.current });
     setPhase("live");
     setShareKept(false);
@@ -828,6 +829,43 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
 
   const retryFailedParts = () => queueRef.current?.retryFailed();
 
+  const relabelSpeaker = async (from: string, to: string) => {
+    const id = sessionIdRef.current;
+    if (!id) return null;
+    const res = await relabelMeetingSpeaker(id, from, to);
+    if (!res.ok) {
+      toast.error(res.error);
+      return null;
+    }
+    const name = res.to;
+    // Every line of that voice on screen, sent or not; the live path renames what it sends next.
+    const onScreen = new Set<number>();
+    setSegments((prev) => {
+      const next = { ...prev };
+      for (const seg of Object.values(prev)) {
+        if (seg.speaker !== from) continue;
+        onScreen.add(seg.seq);
+        next[seg.seq] = { ...seg, speaker: name };
+      }
+      return next;
+    });
+    liveRelabel(from, name);
+    return async () => {
+      const seqs = new Set([...res.seqs, ...onScreen]);
+      const back = await relabelMeetingSpeaker(id, name, from, [...seqs]);
+      if (!back.ok) {
+        toast.error(back.error);
+        return;
+      }
+      setSegments((prev) => {
+        const next = { ...prev };
+        for (const seq of seqs) if (next[seq]?.speaker === name) next[seq] = { ...next[seq], speaker: from };
+        return next;
+      });
+      liveRelabel(name, from, seqs);
+    };
+  };
+
   const retryUpload = () => {
     setDrainStuck(null);
     queueRef.current?.retryFailed();
@@ -906,6 +944,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     summarize,
     retryUpload,
     retryFailedParts,
+    relabelSpeaker,
   };
 
   // Every render: the slice is rebuilt on each tick and interim revision, and the shell's
