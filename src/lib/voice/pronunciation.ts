@@ -13,7 +13,7 @@ import { contacts, userSettings } from "@/db/schema";
 import { loadNetworkVocabulary } from "@/lib/transcription-vocabulary";
 import { reportError } from "@/lib/report-error";
 import { nameSounds, sayAs, type NameSound } from "./say-as";
-import { elevenDictionaryRequest } from "./providers/elevenlabs";
+import { elevenDictionaryRequest } from "./providers/elevenlabs-dictionary";
 import { voiceConfigured } from "./settings";
 
 /**
