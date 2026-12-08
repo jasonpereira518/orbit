@@ -41,6 +41,13 @@ import { useEffect, useMemo, useState } from "react";
 import type { Plan } from "@/lib/plan-limits";
 import type { ThemePreference } from "@/lib/theme";
 
+// Onboarding's "Enter orbit" landing: one page load per account ever shows it, so its scene stays
+// out of every route's first load. Still server-rendered (the default) when the cookie is there,
+// so it covers the very first paint; with no cookie it isn't rendered and its chunk never loads.
+const OrbitArrival = dynamic(() =>
+  import("@/components/onboarding/orbit-scene").then((m) => ({ default: m.OrbitArrival })),
+);
+
 // The guided tour's coach rail: only accounts mid-tour ever load it.
 const TourRuntime = dynamic(
   () => import("@/components/tour/tour-runtime").then((m) => ({ default: m.TourRuntime })),
@@ -70,6 +77,7 @@ export function AppShell({
   viewingAsUser,
   linkedinReminder,
   creditsIntroDue,
+  arrivalCookie,
   tour,
   radarOn,
 }: {
@@ -94,6 +102,8 @@ export function AppShell({
   linkedinReminder: { due: boolean; requested: boolean; email: string | null };
   /** The one-time full-screen "your AI credits are here" moment — see `CreditsIntroWatcher`. */
   creditsIntroDue: boolean;
+  /** The raw `orbit_arrival` cookie: onboarding's "Enter orbit" landing here — see `OrbitArrival`. */
+  arrivalCookie: string | null;
   /**
    * The guided tour, when its coach rail should be on screen. A hydration seed only: the
    * runtime owns the live stop and writes it back fire-and-forget.
@@ -172,6 +182,9 @@ export function AppShell({
       {/* Transparent in dark so the portalled starfield behind this tree
           shows through; the body still paints `--background` either way. */}
       <div className="flex h-dvh flex-col">
+        {/* The far half of onboarding's "Enter orbit": server-rendered so it covers the very
+            first paint, then pushed through by CSS. Outside the warp craft, which transforms. */}
+        {arrivalCookie && <OrbitArrival cookie={arrivalCookie} />}
         <ConnectivityBanner />
         {viewingAsUser && (
           <ViewAsUserBanner hiddenCount={hiddenForUsersSet.size} />

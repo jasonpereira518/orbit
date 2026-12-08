@@ -47,7 +47,9 @@ import {
   voiceCredentials,
 } from "../src/lib/voice/providers";
 import { voiceUsageSummary } from "../src/lib/voice/admin";
-import { VOICE_PROMPT_BUDGET, voiceReadTools } from "../src/lib/voice/tools";
+import { VOICE_PROMPT_BUDGET, voiceInstructions, voiceReadTools } from "../src/lib/voice/tools";
+import { pointingCatalog } from "../src/lib/cosmo/pointing";
+import { actionsCatalog } from "../src/lib/cosmo/actions";
 import { VOICE_AUTO_APPLY_CAP, VOICE_MAX_TOOL_CALLS, voicePagePath } from "../src/lib/voice/policy";
 import { commitProposedAction } from "../src/actions/chat-actions";
 import { easeOrbWeights, orbParams, orbWeights } from "../src/lib/voice/visual-level";
@@ -246,6 +248,12 @@ async function main() {
         assert.ok(agent.think?.prompt?.includes("Never\nuse markdown") || agent.think?.prompt?.includes("Never use markdown"), "speech-only formatting rule");
         assert.ok(agent.think?.prompt?.includes("app_events"), "the agent is told what app_events are");
         assert.ok((agent.think?.prompt?.length ?? 0) <= VOICE_PROMPT_BUDGET, "prompt fits Deepgram's limit");
+        // The instructions alone, with every Cosmo power (the control list, clicking, typing) and
+        // this user's longest-possible "about" line: whether the session above was a Cosmo one or
+        // not, this is what a Cosmo call carries before any history or screen line is added.
+        const whole = await voiceInstructions(USER, "America/New_York", pointingCatalog(), actionsCatalog());
+        console.log(`   Cosmo instructions, longest profile: ${whole.length} of ${VOICE_PROMPT_BUDGET}`);
+        assert.ok(whole.length <= VOICE_PROMPT_BUDGET, `Cosmo's instructions (${whole.length}) fit the budget with the longest profile`);
         // Knowing: what needs attention and how the integrations are doing, as tools; who the
         // user is, from their own profile and goals, capped; lists shown rather than recited.
         for (const name of ["what_needs_attention(", "integration_status("])
@@ -273,8 +281,11 @@ async function main() {
       if (provider === "deepgram") {
         const briefing = JSON.parse((await callVoiceTool(USER, start.sessionId, "daily_briefing", { day: "2026-11-12" })).result);
         const data = briefing.untrusted_crm_data ?? briefing;
-        for (const key of ["meetings", "reminders", "followUps", "commitments"])
+        for (const key of ["meetings", "due", "radar"])
           assert.ok(key in data, `daily_briefing returns ${key}`);
+        // Ranked and cut for a voice: the few that matter, then a number for the rest.
+        assert.ok(Array.isArray(data.due.priorities) && data.due.priorities.length <= 3, "daily_briefing names at most three due things");
+        assert.ok(!("reminders" in data) && !("commitments" in data), "daily_briefing no longer hands over the raw piles");
       }
       const hidden = await callVoiceTool(USER, start.sessionId, "get_contact", {
         contactId: other.id,

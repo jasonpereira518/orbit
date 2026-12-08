@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
@@ -243,7 +244,7 @@ export function IntegrationsSettings({
           : "Connect the accounts Orbit works with."
       }
       action={
-        <Button size="sm" variant="outline" onClick={() => openOn()}>
+        <Button {...tourAnchor("settings.integrations")} size="sm" variant="outline" onClick={() => openOn()}>
           Manage
         </Button>
       }

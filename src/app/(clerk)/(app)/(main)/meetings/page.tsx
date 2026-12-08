@@ -1,3 +1,4 @@
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import Form from "next/form";
 import Link from "next/link";
@@ -114,6 +115,7 @@ export default async function MeetingsPage({
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              {...tourAnchor("meetings.search")}
               name="q"
               defaultValue={q}
               maxLength={100}

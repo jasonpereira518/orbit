@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -406,6 +407,7 @@ export function RecommendationCard({
                   type="button"
                   size="sm"
                   variant={rec.suggestedCalendarInvite ? "outline" : "default"}
+                  {...tourAnchor("radar.draft")}
                   className="h-8"
                   disabled={pending}
                   onPointerEnter={preloadFollowUpDraftSheet}
