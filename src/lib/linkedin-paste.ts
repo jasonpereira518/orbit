@@ -75,6 +75,9 @@ export const MAX_PASTED_LINKEDIN_PROFILES = 10;
 const PROFILE_URL_RE =
   /(?:https?:\/\/)?(?:[a-z0-9-]+\.)?linkedin\.com\/in\/([^\s/?#"'<>,;)\]}]+)/gi;
 
+/** The same URL with its tail (`/`, `/details/…`, `?utm_source=share`, `#about`), up to the next separator. */
+const PROFILE_URL_WITH_TAIL_RE = new RegExp(`${PROFILE_URL_RE.source}(?:[/?#][^\\s"'<>,;)\\]}]*)?`, "gi");
+
 export function canonicalLinkedInUrl(slug: string) {
   return `https://www.linkedin.com/in/${slug}`;
 }
@@ -126,8 +129,10 @@ export function isLinkedInOnlyPaste(text: string): boolean {
   if (!trimmed) return false;
   if (!extractLinkedInProfileRefs(trimmed).length) return false;
 
-  PROFILE_URL_RE.lastIndex = 0;
-  const remainder = trimmed.replace(PROFILE_URL_RE, " ");
+  // The URL and whatever rides on it: LinkedIn's own "Copy link" adds a trailing slash, Share
+  // adds `?utm_source=share…`, and a profile sub-page adds a path or `#fragment`. None of
+  // that is prose, so it leaves with the URL instead of failing the separators test below.
+  const remainder = trimmed.replace(PROFILE_URL_WITH_TAIL_RE, " ");
   // Separators people actually paste between URLs: whitespace, commas, semicolons,
   // bullets, dashes, and the numbering a copied list brings with it.
   return !/[^\s,;•\-–—*·|\d.)\]]/u.test(remainder);
