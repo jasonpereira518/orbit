@@ -1,6 +1,7 @@
 "use client";
 
 import { useViewerPlan } from "@/components/viewer-plan";
+import { ContinueInAssistant } from "@/components/assistant/continue-in-assistant";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import {
@@ -2827,6 +2828,15 @@ const AssistantBubble = memo(function AssistantBubble({
               onRetry={onRetry && (() => onRetry(msg.id))}
               retryLabel={retryLabel}
             />
+            {/* The question and the people it cited — never this answer's text, which is a
+                synthesis over many notes (see src/lib/assistant-handoffs.ts). */}
+            {question && (
+              <ContinueInAssistant
+                size="xs"
+                variant="ghost"
+                input={{ kind: "ask", question: question.slice(0, 500), contactIds: [...nameById.keys()].slice(0, 10) }}
+              />
+            )}
             {versions.length > 1 && <VersionSwitcher versions={versions} currentId={msg.id} onSwitch={onSwitchVersion} />}
           </div>
         )}

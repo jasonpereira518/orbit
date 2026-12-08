@@ -831,6 +831,15 @@ async function seed() {
     body: "purge fixture",
     expiresAt: new Date(Date.now() + 86_400_000),
   });
+  await db.insert(schema.assistantConnections).values({ userId: USER, client: "claude", via: "oauth" });
+  await db.insert(schema.assistantHandoffs).values({
+    userId: USER,
+    tokenHash: "purge-fixture-hash",
+    kind: "ask",
+    assistant: "claude",
+    payload: { kind: "ask", question: "purge fixture", contactIds: [] },
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
   await db.insert(schema.apiIdempotencyKeys).values({
     userId: USER,
     idempotencyKey: "purge-fixture",

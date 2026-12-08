@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Check, Copy, ExternalLink, Terminal } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { AccountHeader, BrandStrip, FeatureRow } from "@/components/settings/account-page";
@@ -10,6 +10,8 @@ import { SegmentedControl } from "@/components/settings/account-rows";
 import { AssistantsMark, ChatGptMark, ClaudeMark, NotionMark } from "@/components/settings/provider-marks";
 import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
+import { connectionStatusLabel } from "@/lib/assistant-status";
+import { getAssistantConnections, type AssistantConnectionSummary } from "@/actions/assistants";
 
 type Assistant = "claude" | "chatgpt" | "notion";
 
@@ -75,6 +77,27 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
   const url = useSyncExternalStore(subscribeNever, getConnectorUrl, () => null);
   const chosen = ASSISTANTS[assistant];
   const theme = PROVIDER_THEMES[assistant];
+  // Which assistants have actually called Orbit (`assistant_connections`). Undefined while
+  // loading, so the header does not flash "Not connected yet". Notion's MCP client reports as
+  // "other", so it has no status of its own.
+  const [connections, setConnections] = useState<AssistantConnectionSummary[] | undefined>();
+  useEffect(() => {
+    let live = true;
+    getAssistantConnections()
+      .then((rows) => live && setConnections(rows))
+      .catch(() => live && setConnections([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const tracked = assistant === "claude" || assistant === "chatgpt";
+  const connection = tracked ? connections?.find((c) => c.client === assistant) : undefined;
+  const status: { state: "on" | "off"; detail: string } =
+    !tracked || connections === undefined
+      ? { state: "on", detail: "Works on every plan · no key needed" }
+      : connection
+        ? { state: "on", detail: connectionStatusLabel(connection) }
+        : { state: "off", detail: "Not connected yet · works on every plan" };
 
   async function copyLink() {
     if (!url) return;
@@ -95,7 +118,7 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
         name={withNotion ? "AI assistants" : "Claude and ChatGPT"}
         mark={<AssistantsMark />}
         accountLine={null}
-        status={{ state: "on", detail: "Works on every plan · no key needed" }}
+        status={status}
         menuItems={[]}
       />
       <div className="text-ink">
@@ -169,6 +192,14 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
           onAction={() => {}}
         />
       </ul>
+
+      {tracked ? (
+        <p className="text-sm text-muted-foreground">
+          Once it’s connected, {chosen.label} works on the plan you already pay for, with its own memory
+          and your other connectors. Use “Continue in {chosen.label}” on Ask Orbit answers, contact
+          briefs, follow-ups and meeting prep to hand a task straight to it.
+        </p>
+      ) : null}
 
       {assistant === "claude" && url ? (
         <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-xs space-y-2">

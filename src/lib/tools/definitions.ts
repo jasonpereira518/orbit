@@ -64,6 +64,8 @@ import { requirePlanForSurface, requireReleasedSurface } from "@/lib/surface-vis
 import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-research";
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
+import { looksLikeHandoffCode, openHandoff } from "@/lib/assistant-handoffs";
+import { track } from "@/lib/product-events";
 
 const BOTH = ["mcp", "chat"] as const;
 const MCP_ONLY = ["mcp"] as const;
@@ -1575,6 +1577,123 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           error: err instanceof Error ? err.message : "Could not create contact.",
         };
       }
+    },
+  },
+
+  /* ------------------------------------------- ChatGPT's deep-research pair ----- */
+  // OpenAI's deep research and company-knowledge modes look for exactly two tools, `search`
+  // and `fetch`, with fixed result shapes (`mcpFormat`). Deep research calls `fetch` on many
+  // hits in a row, so `fetch` is a FAN-OUT reader: it returns the curated summary and the
+  // interaction summaries, never `notes` or raw interaction text — the same rule that keeps
+  // notes out of `search_contacts`. `get_contact` stays the one door to a person's notes.
+  // `fetch` takes an Orbit id, never a URL: Orbit fetches nothing from the web for it.
+  {
+    name: "search",
+    title: "Search Orbit",
+    description:
+      "Search the user's network in Orbit by name, company, school, role or topic. Returns " +
+      "matching people as {id, title, url}. Use fetch with an id for that person's details.",
+    inputSchema: { query: z.string().min(1).max(200).describe("What to look for.") },
+    annotations: { readOnlyHint: true },
+    surfaces: MCP_ONLY,
+    scope: "read",
+    resultLabel: "results",
+    mcpFormat: "openai_search",
+    async run(userId, args: { query: string }) {
+      const ranked = await hybridSearchContacts(userId, { query: args.query, limit: 10, withProse: false });
+      return ranked.map((c) => ({
+        id: c.id,
+        title: [c.fullName, [c.title, c.company].filter(Boolean).join(", ")].filter(Boolean).join(" — "),
+      }));
+    },
+  },
+
+  {
+    name: "fetch",
+    title: "Fetch one Orbit record",
+    description:
+      "One person from the user's Orbit network by the id search returned: who they are, the " +
+      "relationship summary and recent interactions.",
+    inputSchema: { id: z.string().uuid().describe("An id from search.") },
+    annotations: { readOnlyHint: true },
+    surfaces: MCP_ONLY,
+    scope: "read",
+    resultLabel: "document",
+    mcpFormat: "openai_fetch",
+    async run(userId, args: { id: string }) {
+      const db = await getDb();
+      const [contact, recent] = await Promise.all([
+        db.query.contacts.findFirst({
+          where: and(eq(contacts.id, args.id), eq(contacts.userId, userId)),
+          columns: {
+            id: true,
+            fullName: true,
+            company: true,
+            title: true,
+            school: true,
+            location: true,
+            closenessTier: true,
+            aiSummary: true,
+            lastInteractionAt: true,
+          },
+        }),
+        db.query.interactions.findMany({
+          where: and(eq(interactions.userId, userId), eq(interactions.contactId, args.id)),
+          orderBy: [desc(interactions.interactionDate)],
+          limit: 10,
+          columns: { interactionType: true, interactionDate: true, aiSummary: true },
+        }),
+      ]);
+      if (!contact) return toolError("No such record.");
+      const day = (d: Date | string | null) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+      const lines = [
+        `Name: ${contact.fullName}`,
+        contact.title ? `Title: ${contact.title}` : null,
+        contact.company ? `Company: ${contact.company}` : null,
+        contact.school ? `School: ${contact.school}` : null,
+        contact.location ? `Location: ${contact.location}` : null,
+        contact.closenessTier ? `Closeness: ${contact.closenessTier}` : null,
+        contact.lastInteractionAt ? `Last interaction: ${day(contact.lastInteractionAt)}` : null,
+        contact.aiSummary ? `\nSummary: ${contact.aiSummary}` : null,
+        recent.length ? "\nRecent interactions:" : null,
+        ...recent.map(
+          (i) => `- ${day(i.interactionDate) ?? "undated"} · ${i.interactionType}${i.aiSummary ? `: ${i.aiSummary}` : ""}`
+        ),
+      ].filter((l): l is string => l !== null);
+      return { id: contact.id, title: contact.fullName, text: lines.join("\n") };
+    },
+  },
+
+  /* ----------------------------------------- "Continue in Claude / ChatGPT" ----- */
+  {
+    name: "open_handoff",
+    title: "Open an Orbit hand-off",
+    description:
+      "Call this first when the user gives you an Orbit hand-off code (it starts with oh_). " +
+      "Returns the task they started in Orbit — the goal, the people or meeting it is about, " +
+      "anything they typed, and suggested steps using Orbit and your other tools.",
+    inputSchema: { code: z.string().min(1).max(40).describe("The oh_… code from the user's message.") },
+    annotations: { readOnlyHint: true },
+    surfaces: MCP_ONLY,
+    scope: "read",
+    resultLabel: "handoff",
+    async run(userId, args: { code: string }, ctx) {
+      const code = args.code.trim().toLowerCase();
+      // One message for malformed, unknown, expired and someone else's: probing learns nothing.
+      const expired = toolError("That Orbit hand-off has expired or isn't available. Ask the user to start it again from Orbit.");
+      if (!looksLikeHandoffCode(code)) return expired;
+      const brief = await openHandoff(userId, code);
+      if (!brief) return expired;
+      try {
+        track(
+          "assistant_handoff_opened",
+          { kind: brief.task, client: ctx.client ?? "other" },
+          { userId, surface: "mcp" }
+        );
+      } catch {
+        // Telemetry never changes the answer.
+      }
+      return brief;
     },
   },
 
