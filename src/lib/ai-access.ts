@@ -1068,9 +1068,29 @@ export function aiDenialFromSettings(
   /** The effective plan table (`getEffectivePlanConfig`) where the caller has it; else the code table. */
   config: Record<Plan, PlanConfig> = PLAN_CONFIG
 ): AiAccessDenial | null {
+  const choice = chooseCompletionKey(settingsKeyFacts(userId, row, config));
+  return choice.ok ? null : choice.reason;
+}
+
+/**
+ * Whether this account can make search embeddings, presence only: the same facts and the same
+ * chooser the gate uses for a real embedding call (`chooseEmbeddingKey`). False for an account
+ * whose only key is Anthropic's, which has no embeddings API: its search falls back to keywords.
+ * Feeds the "semantic search needs a second key" alert.
+ */
+export function embeddingReadyFromSettings(
+  userId: string,
+  row: AiSettingsRow | null,
+  config: Record<Plan, PlanConfig> = PLAN_CONFIG
+): boolean {
+  return chooseEmbeddingKey(settingsKeyFacts(userId, row, config)).ok;
+}
+
+/** The key facts a settings row gives, without decrypting anything. */
+function settingsKeyFacts(userId: string, row: AiSettingsRow | null, config: Record<Plan, PlanConfig>) {
   const selectedProvider = resolveAiProvider(row?.aiProvider);
   const { plan } = resolvePlan(row);
-  const facts = {
+  return {
     eligibility: managedEligibility(plan, demoCountsAsManaged(userId), config),
     selectedProvider,
     selectedModel: resolveAiModel(selectedProvider, row?.aiModel),
@@ -1082,8 +1102,6 @@ export function aiDenialFromSettings(
     },
     managed: managedKeysConfigured(),
   };
-  const choice = chooseCompletionKey(facts);
-  return choice.ok ? null : choice.reason;
 }
 
 /** The presence-only yes/no, for the notifications panel's 120-second poll. */

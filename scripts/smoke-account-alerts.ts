@@ -176,6 +176,29 @@ async function main() {
     (await codes()).includes("ai.no_key")
   );
 
+  // --- 3c. semantic search needs an embedding key --------------------------------------
+  // Anthropic has no embeddings API: an Anthropic-only account runs AI but searches on
+  // keywords. That was a reserved alert nothing raised.
+  await reset();
+  await setSettings({ aiProvider: "anthropic", anthropicApiKeyEncrypted: "enc:whatever", geminiApiKeyEncrypted: null });
+  const anthropicOnly = await getAccountAlerts(USER);
+  const embedAlert = anthropicOnly.find((a) => a.code === "ai.no_embedding_key");
+  check("3c an Anthropic-only account is told search is keyword-only", Boolean(embedAlert), JSON.stringify(anthropicOnly.map((a) => a.code)));
+  check("3c …as a warning, not an error (search still works)", embedAlert?.severity === "warn", embedAlert?.severity);
+  check("3c …that can be dismissed", embedAlert?.dismissible === true);
+  check("3c …and not the no-key alert", !anthropicOnly.some((a) => a.code === "ai.no_key"));
+  await setSettings({ openaiApiKeyEncrypted: "enc:whatever" });
+  check("3c a second key that can embed clears it", !(await codes()).includes("ai.no_embedding_key"));
+  await setSettings({ openaiApiKeyEncrypted: null, openrouterApiKeyEncrypted: "enc:whatever" });
+  check("3c an OpenRouter key counts too", !(await codes()).includes("ai.no_embedding_key"));
+  await setSettings({ openrouterApiKeyEncrypted: null, anthropicApiKeyEncrypted: null });
+  check(
+    "3c no key at all raises only the no-key alert",
+    (await codes()).includes("ai.no_key") && !(await codes()).includes("ai.no_embedding_key")
+  );
+  await setSettings({ anthropicApiKeyEncrypted: "enc:whatever", onboardingCompletedAt: null });
+  check("3c quiet before onboarding completes", !(await codes()).includes("ai.no_embedding_key"));
+
   // --- 4/5/6. mailbox connection ------------------------------------------------------
   const db = await getDb();
   const gmailBase = {
@@ -492,6 +515,7 @@ async function main() {
     "import.linkedin_stale",
     "calendar.sync_error",
     "plan.contact_cap_near",
+    "ai.no_embedding_key",
   ];
   check(
     "17c blocking alerts cannot be dismissed",
