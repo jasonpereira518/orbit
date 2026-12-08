@@ -71,6 +71,7 @@ const PROCESSORS = [
   { name: "OpenRouter", badge: "Optional", body: "The same AI features, routed through OpenRouter, only if you connect your own OpenRouter account in Settings." },
   { name: "TypeSafe", badge: "Optional", body: "Jev, a decision model, for yes-or-no and ranking steps: spotting recruiters during a mail scan you start, choosing which contacts a chat answer draws on, telling two contact records apart before they are merged, reading captured notes, judging which calendar events were meetings with people, and deciding whether a note or message has anything in it worth sending to your chat model. Those run only if you add your own TypeSafe key in Settings. On every account, Orbit's own TypeSafe account also decides whether keeping a contact's work history current needs another web search: it reads the job history Orbit already has for that contact, when it was last checked, and short summaries of your notes and messages about them since — never the notes themselves, an email address or a phone number — and, when a search was unsure it found the right person, the public answer that search found." },
   { name: "Google", badge: "Optional", body: "Gmail, Contacts and Calendar, one permission per feature you turn on. See Google user data." },
+  { name: "Notion", badge: "Optional", body: "Only the pages and databases you choose on Notion's consent screen, read-only: a page's text when you pick it on Capture, and the columns you match from a people database you choose to sync. See What Orbit collects." },
   { name: "Apple iCloud", badge: "Optional", body: "Your iCloud calendars, if you connect them with an app-specific password, which Orbit stores encrypted. Used to log meetings with people you know and for the meeting features described under Connected accounts." },
   { name: "Microsoft", badge: "Optional", body: "Outlook, one permission per feature you turn on: your contacts to import, your calendar to log meetings with people you know and for meeting prep, reminders and Chat, your mail for the recruiter scan you start, and sending the email you write from your own address, and your OneDrive files for cloud notes. See What Orbit collects and The recruiter scan." },
   { name: "Web push services (Google, Apple, Mozilla)", badge: "Optional", body: "Deliver Radar's push notifications to devices where you turned push on. Each receives the device's push address and an encrypted message it cannot read." },
@@ -187,6 +188,45 @@ export default function PrivacyPage() {
               change or delete anything else in your Microsoft account. Disconnecting deletes the tokens Orbit holds; to
               also revoke the grant on Microsoft&rsquo;s side, remove Orbit from your Microsoft
               account&rsquo;s app permissions.
+            </li>
+            <li>
+              <strong>Chat imports (WhatsApp, iMessage)</strong> — when you import a chat export,
+              your browser opens the file and sends Orbit only the messages: each one&rsquo;s time,
+              the sender&rsquo;s name or number as the export shows it, and its text. Photos, voice
+              notes and other attachments are skipped, and the file itself is never uploaded.
+              Before anything is saved you review who each conversation belongs to: a one-to-one
+              chat&rsquo;s other person is matched to a contact or added as one, and a group&rsquo;s
+              members are skipped unless you pick them. Orbit groups the messages into
+              conversations (a new one after six quiet hours) and keeps each on the timeline of
+              every contact it is linked to, including what everyone else in a group chat wrote; a
+              copy is also kept with the import, in your import history. A phone number or email
+              address in the export is used to find that person among your contacts, and is saved
+              on a contact Orbit adds for them. When AI is available, Orbit reads new messages (up
+              to the most recent 60,000 characters per person) to keep what it knows about each
+              person current: a short summary, what they are working on, open threads, key facts
+              and follow-up reminders, on your own key or Orbit&rsquo;s included AI (see{" "}
+              <a href="#ai">AI processing</a>); the messages are also indexed for search. For seven
+              days you can undo an import, which removes the contacts it added, with their
+              conversations, unless you have changed them since. Conversations added to people
+              already in Orbit stay until you delete them, and deleting your import history in
+              Settings removes the copies kept with your imports.
+            </li>
+            <li>
+              <strong>Notion</strong> — if you connect Notion, Orbit can read only the pages and
+              databases you choose on Notion&rsquo;s own consent screen, and it never writes to
+              Notion. On Capture, Orbit lists those pages by title, newest edit first. A page you
+              pick is read as plain text (its title and its words, up to the length of one
+              capture) and handled like notes you paste: Orbit keeps the text, AI reads it to find
+              the people in it (see <a href="#ai">AI processing</a>), and nothing becomes a contact
+              or a note until you review it. If you choose a people database to sync, Orbit reads the columns you match
+              to a contact&rsquo;s fields (name, email, phone, LinkedIn URL, company, title,
+              location and notes) from the rows edited since it last looked, about every half
+              hour, and only fills fields that are empty in Orbit: it never overwrites what you
+              typed. Orbit keeps the connection&rsquo;s tokens, encrypted, and your
+              workspace&rsquo;s name and icon, to show which workspace is connected. Disconnecting
+              deletes the tokens and asks Notion to revoke the grant; notes and contacts already
+              imported stay until you delete them. To change which pages Orbit can read, reconnect
+              and choose again.
             </li>
             <li>
               <strong>Your calendar</strong> — from a Google, Outlook or iCloud calendar you
@@ -907,8 +947,9 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong>Never:</strong> API keys, account tokens, webhook secrets or the calendar feed
-              link; chat messages; the original text of your captures; meeting transcripts; capture
-              photos. These are blocked in the code that reads the database, so the console cannot
+              link; chat messages; conversations imported from WhatsApp or iMessage (the console
+              shows that one was logged, never what it said); the original text of your captures;
+              meeting transcripts; capture photos. These are blocked in the code that reads the database, so the console cannot
               display them even by mistake.
             </li>
             <li>
