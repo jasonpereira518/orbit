@@ -6,7 +6,7 @@
 **Architecture:** One schema bump adds the three `user_settings` columns this phase needs (terms consent, timeline opt-in). Pure, DB-free modules (`google-scopes.ts`, `legal.ts`, `timeline-cost.ts`, `usage-summary-types.ts`, `knowledge-base-types.ts`) hold every constant the policy quotes, so the policy pages, the UI and the smoke tests read the same source. The policy and terms rewrites come last, after the code they describe has landed.
 **Tech Stack:** Next.js 16 App Router, TypeScript, Drizzle over Neon (neon-http) / PGlite, Clerk, Stripe, tsx smoke scripts
 **Spec:** docs/production-readiness-audit-2026-09-15.md (items: A3, B5 (Google-verification subset), B9, A6, B8 (usage card), B4)
-**Roadmap:** docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
+**Roadmap:** docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
 
 ## Global Constraints
 
@@ -4621,7 +4621,7 @@ EOF
 ```bash
 git push -u origin claude/launch-p1
 gh pr create --base main --head claude/launch-p1 --title "Launch Phase 1: say true things" --body "$(cat <<'EOF'
-Implements launch Phase 1 of docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md (audit A3, A6, B4, B5 scopes, B8 usage card, B9).
+Implements launch Phase 1 of docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md (audit A3, A6, B4, B5 scopes, B8 usage card, B9).
 
 - Privacy policy and Terms rewritten to match the code: Google Limited Use statement and per-scope table, recruiter scan and shared directory, full processor list, photo retention, operator access as it really is.
 - Operator console: every contact view logged by id; sign-in links need a typed reason; NEVER_REVEALABLE covers every encrypted column plus capture text, transcripts and photos.

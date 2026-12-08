@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router (read `node_modules/next/dist/docs/` before touching routing/actions — this is NOT the Next.js you know), Drizzle over Neon/PGlite, canvas 2D, tsx smoke scripts via `scripts/run-smoke.ts`.
 
-**Spec:** `docs/superpowers/specs/2026-09-22-import-finish-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-22-import-finish-design.md`
 
 ## Global Constraints
 

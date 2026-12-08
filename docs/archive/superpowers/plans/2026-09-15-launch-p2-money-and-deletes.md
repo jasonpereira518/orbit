@@ -6,7 +6,7 @@
 **Architecture:** Stripe fulfilment splits into the existing pure decision (`decideStripeEvent`) and one shared apply module (`src/lib/stripe-fulfilment.ts`). The webhook and a new verify-on-return server action both use that module, protected by a processed-event ledger and a per-account subscription clock. Deletion becomes a recorded run (`data_purge_runs`) that the nightly job resumes. The same category registry in `src/lib/user-data.ts` also drives a streamed export, contact deletion cleans every structured row tied to the person, and recruiter contact details move onto each user's own link.
 **Tech Stack:** Next.js 16 App Router, TypeScript, Drizzle over Neon (neon-http) / PGlite, Clerk, Stripe, tsx smoke scripts
 **Spec:** docs/production-readiness-audit-2026-09-15.md (items: B2 verify-on-return, B2 ordering + dedupe + MRR retry safety + customer-id uniqueness, B3 resumable purge, B3 missed-webhook reconciliation, B3 revoke on disconnect, B3 avatar cleanup, A8 proper + B3 recruiter cleanup, B10 export, B10 per-contact deletion)
-**Roadmap:** docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
+**Roadmap:** docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
 
 ## Global Constraints
 

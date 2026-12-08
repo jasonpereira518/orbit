@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16.2 App Router (no Cache Components), React 19, Drizzle over Neon (prod) / PGlite (local + smoke), `motion` v12, Tailwind v4, `next/og`, zod, tsx smoke scripts under `scripts/run-smoke.ts`.
 
-**Spec:** `docs/superpowers/specs/2026-09-13-interest-list-redesign-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-13-interest-list-redesign-design.md`
 
 ## Global Constraints
 
@@ -2956,7 +2956,7 @@ gh pr create --title "Redesign /interest as a waitlist-shaped page: proof line, 
 
 /interest is rebuilt around the mechanic it already had (every signup is handed a planet, in order out from the sun) and the things a YC-style waitlist page needs: a live proof line, a boarding pass with your number and planet, moons for the people who join through your link, and a per-person ticket image for link previews.
 
-Spec: docs/superpowers/specs/2026-09-13-interest-list-redesign-design.md
+Spec: docs/archive/superpowers/specs/2026-09-13-interest-list-redesign-design.md
 
 ## Behaviour
 

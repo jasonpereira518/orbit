@@ -43,8 +43,6 @@ import { patchYou, previewYou } from "@/lib/career-profile";
 import { clearCareerProfile, loadYouCurrent, saveCareerPatch } from "@/lib/career-profile-server";
 import { deepReadOn } from "@/lib/deep-read";
 import { isYouTarget, type YouTarget } from "@/lib/linkedin-you-shape";
-import { REVERT_REFUSAL_MESSAGE, describeRevert } from "@/lib/import-revert-policy";
-import { revertImport } from "@/lib/import-revert";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
   buildDuplicateIndex,
@@ -2036,21 +2034,3 @@ export async function matchGooglePhotos(): Promise<GooglePhotoMatchResult> {
   };
 }
 
-export async function revertImportAction(importId: string) {
-  const userId = await requireUserId();
-  const result = await revertImport(userId, importId);
-
-  if (!result.ok) {
-    return { ok: false as const, message: REVERT_REFUSAL_MESSAGE[result.reason] };
-  }
-
-  // Everything an import touches, in reverse.
-  revalidatePath("/");
-  revalidatePath("/contacts");
-  revalidatePath("/capture");
-  revalidatePath("/graph");
-  revalidatePath("/chat");
-  revalidatePath("/reminders");
-
-  return { ok: true as const, message: describeRevert(result.stats), stats: result.stats };
-}

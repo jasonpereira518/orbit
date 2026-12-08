@@ -1,6 +1,6 @@
 # Radar flagship — implementation plan
 
-Spec: `docs/superpowers/specs/2026-09-29-radar-flagship-design.md`. Everything lands on
+Spec: `docs/archive/superpowers/specs/2026-09-29-radar-flagship-design.md`. Everything lands on
 `claude/inspiring-fermi-npcgb7` (PR #368), with one commit per task, in this order. The release
 stays gated (`comingSoon` on `page.radar`) until Jason removes it (released Sep 30 2026, then put back behind coming soon the same day).
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js (App Router — read `node_modules/next/dist/docs/` before touching routes, per AGENTS.md), Drizzle ORM on Neon (`neon-http`, no `db.transaction`) and PGlite locally, zod, `tsx` smoke scripts (no Jest — every test is a `scripts/smoke-*.ts` registered in `scripts/run-smoke.ts`).
 
-**Spec:** `docs/superpowers/specs/2026-09-30-relationship-engine-design.md` (read it first).
+**Spec:** `docs/archive/superpowers/specs/2026-09-30-relationship-engine-design.md` (read it first).
 
 **Scope:** This is plan **1 of 3**. P2 (WhatsApp/iMessage parsers, sessions, chat import adapters, upload preview, `feature.chat-imports`) and P3 (profile UI, run summary sheet, Settings switch, undo/flag server actions) get their own plans. P1 ships with no new UI: its output appears through surfaces that already render reminders, action items and `key_facts`, and through the contact brief.
 

@@ -1,6 +1,6 @@
 # Integrations P3 — the AI page: one-click OpenRouter, guided Gemini paste
 
-Phase P3 of `docs/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md`.
+Phase P3 of `docs/archive/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md`.
 That spec's "AI page" and "OpenRouter integration" sections are the starting point; this
 document supersedes them where the two differ, and says why.
 

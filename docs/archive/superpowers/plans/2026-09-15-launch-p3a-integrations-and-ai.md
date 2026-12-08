@@ -6,7 +6,7 @@
 **Architecture:** Token refresh stops re-arming sync; Google HTTP calls share one DB-free retry wrapper; connection health is one pure derivation (`src/lib/connection-status.ts`) read by the actions, the cards and the account-alert bell. AI failures gain a `quota` kind in `src/lib/errors.ts`, and the recruiter scan, meeting chunks, chat stream and embedding backfill each act on the classified kind instead of retrying blindly. Shared quotas (avatar sources, hosted Apollo, the public contact form) go through the existing `consumeBucket` table.
 **Tech Stack:** Next.js 16 App Router, TypeScript, Drizzle over Neon (neon-http) / PGlite, Clerk, Stripe, tsx smoke scripts
 **Spec:** docs/production-readiness-audit-2026-09-15.md (items: B5 — refresh/re-arm, sync_error surfacing, `connection.google_calendar` alert, Eventbrite outcome, Microsoft reauth regex, People/Calendar retry wrapper, 401 in `fetchGmailHeaders`; B8 — quota kind, scan abort before the watermark, meeting-chunk terminal codes, `request.signal` into `streamText`, per-provider clear; A9 remainder — embedding failures surfaced in chat, unembeddable rows; B14 — shared avatar budget, Apollo daily buckets, contact-form limit, Twilio STOP)
-**Roadmap:** docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
+**Roadmap:** docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
 
 ## Global Constraints
 

@@ -57,6 +57,8 @@ Your network is probably your most valuable asset, and you have no system for ke
 - **Never miss a follow-up.** A home screen that shows who's due, who's going cold, and what to say. Reminders repeat, snooze, and appear in your Google, Apple, or Outlook calendar.
 - **Ask your network.** *"Who do I know at Stripe?"* *"Who should I talk to about raising a seed round?"* Answers come from your own contacts and notes.
 - **See the shape of your network.** An interactive star chart clustered by company and school, with your closest ties shining brightest.
+- **Radar.** Every night, Orbit looks over your network and tells you who is worth a message this week, and why. It also finds in-person events near you and people worth meeting.
+- **Events.** Remember the conferences and meetups you went to and the people you met there.
 - **Bring your people with you.** Import LinkedIn connections and messages, address books, Google and Outlook contacts, your calendar, and notes from Google Drive. Every import can be undone.
 
 ### Works where you already are
@@ -99,8 +101,7 @@ Every plan includes AI, and your own AI key is optional on any plan. $5 packs of
 ## Coming soon
 
 - **The Chrome extension.** A side panel on LinkedIn, Gmail, and anywhere else a person shows up, telling you whether you already know them, what you know, and what to say.
-- **Events.** Remember the conferences and meetups you went to and the people you met there.
-- **Radar.** Every night, Orbit looks over your network and tells you who is worth a message this week, and why.
+- **Outreach and Find people.** Research people outside your network and reach out to them.
 
 ## For developers
 

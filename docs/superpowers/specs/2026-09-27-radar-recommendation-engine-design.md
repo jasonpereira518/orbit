@@ -6,7 +6,7 @@
 
 ## Where this came from
 
-The product spec (`docs/orbit_networking_tracker_spec.md` §7.7 "Automatic Suggestions", §11.8
+The product spec (`docs/archive/orbit_networking_tracker_spec.md` §7.7 "Automatic Suggestions", §11.8
 `ai_suggestions`, §18 "Ranking Logic") has always promised proactive recommendations: *"You have
 not spoken to Maya in 45 days, and she previously offered to introduce you to someone."* Jason
 asked for a new page that does that thinking ahead of time — analyse the whole network, watch what

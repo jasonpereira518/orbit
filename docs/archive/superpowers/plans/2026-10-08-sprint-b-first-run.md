@@ -11,7 +11,7 @@
 
 **Tech Stack:** Next.js 16 App Router, React 19 Server Actions, Drizzle on PGlite (smokes and local) or Neon, Tailwind v4. Tests are `scripts/smoke-*.ts`, run by `npx tsx`.
 
-**Spec:** `docs/superpowers/specs/2026-10-08-sprint-b-first-run-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-10-08-sprint-b-first-run-design.md`
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Next.js (App Router), Drizzle ORM, PostgreSQL (Neon in prod, PGlite locally), `tsx` smoke-script harnesses.
 
-**Spec:** `docs/superpowers/specs/2026-08-21-cold-start-closeness-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-08-21-cold-start-closeness-design.md`
 
 ## Global Constraints
 
