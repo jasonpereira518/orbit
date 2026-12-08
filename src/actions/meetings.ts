@@ -7,6 +7,7 @@ import { getDb } from "@/db";
 import { calendarSources, gmailConnections, meetingSessions, type MeetingDigest } from "@/db/schema";
 import { completeJson, parseAiJson, type CaptureParseHints } from "@/lib/ai";
 import { requireUserId } from "@/lib/auth";
+import { z } from "zod";
 import { deepgramOpenFor } from "@/lib/speech-credit";
 import { ReauthRequiredError } from "@/lib/errors";
 import { getValidAccessToken, hasCalendarScope } from "@/lib/gmail";
@@ -169,13 +170,27 @@ export async function endMeetingSession(
   }
 }
 
+const saveMeetingDetailsSchema = z.object({
+  id: z.string().uuid(),
+  input: z.object({
+    title: z.string().max(200).nullable().optional(),
+    attendees: z
+      .array(z.object({ name: z.string().trim().min(1).max(120), email: z.string().max(254).nullable().optional() }))
+      .max(50)
+      .optional(),
+  }),
+});
+
+/** The meeting page's title and guest editor (`MeetingDetailsEditor`), and chat's rename. */
 export async function saveMeetingDetails(
   id: string,
   input: { title?: string | null; attendees?: MeetingAttendee[] }
 ): Promise<{ ok: true } | Fail> {
+  const parsed = parseInput(saveMeetingDetailsSchema, { id, input }, "meetings.save-meeting-details");
+  if (!parsed.ok) return parsed;
   try {
     const userId = await requireUserId();
-    const row = await updateMeetingDetails(userId, id, input);
+    const row = await updateMeetingDetails(userId, parsed.value.id, parsed.value.input);
     if (!row) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true };
   } catch (err) {
