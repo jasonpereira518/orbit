@@ -256,11 +256,8 @@ async function main() {
         assert.ok(keyterms.includes("Voice Ada"), "contacts' names are keyterms");
         // Saying: the user's own name, the one rule, and Orbit's own lines know the sounds.
         const said = start.credentials.agent.think.prompt;
-        // The user's own name rides plain (no prompt room for its markup); Orbit's own lines carry it.
-        assert.ok(said.includes("Name: Siobhan Okafor."), "the user's own name is in the profile");
-        assert.ok(!said.includes('"word": "Siobhan"'), "the user's own markup stays out of the prompt");
-        assert.ok(start.credentials.sounds?.some((s) => s.word === "Siobhan" && s.ipa === "ʃɪˈvɔn"), "Orbit's own lines know how to say the user's name");
-        assert.ok(said.includes("Say a name that has sayAs by writing that sayAs exactly"), "the sayAs rule");
+        assert.ok(said.includes('Name: Siobhan Okafor (sayAs: \\{"word": "Siobhan", "pronounce": "ʃɪˈvɔn"\\}'), "the user's name and how to say it");
+        assert.ok(said.includes("has sayAs (in a tool result or the profile), write sayAs exactly where you say their name"), "the sayAs rule");
         assert.ok(start.credentials.sounds?.some((s) => s.word === "Ada" && s.ipa === "ˈɑdə"), "known sounds ride to the browser for Orbit's own lines");
         assert.ok(!start.credentials.sounds?.some((s) => s.word === "Renamed" || s.word === "Old"), "never a stale guess");
         const agent = start.credentials.agent as {

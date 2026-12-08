@@ -109,9 +109,11 @@ export async function voiceToolsFor(
 }
 /**
  * Deepgram truncates a managed-LLM prompt past 25,000 characters, cutting whatever comes last.
- * The catalog, the thread context and the transcript all share this budget.
+ * The catalog, the thread context and the transcript all share this budget. 24,500 (was 24,000
+ * until Dec 8 2026, when Cosmo's own prompt reached it): still 500 clear of Deepgram's cut-off,
+ * and history is trimmed to the same number, so a call never carries more than this.
  */
-export const VOICE_PROMPT_BUDGET = 24_000;
+export const VOICE_PROMPT_BUDGET = 24_500;
 
 type JsonSchema = {
   type?: string | string[];
@@ -159,7 +161,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
  * what's overdue. Their own data, so the advice fits them without a lookup first; marked as data
  * because profile text and goals are free text.
  */
-async function aboutTheUser(userId: string, timeZone: string): Promise<string> {
+async function aboutTheUser(userId: string, timeZone: string, sayName: boolean): Promise<string> {
   const [you, goals, due, me] = await Promise.all([
     loadYouCurrent(userId).catch(() => null),
     listActiveGoalsForUser(userId, { limit: 5 }).catch(() => []),
@@ -169,9 +171,12 @@ async function aboutTheUser(userId: string, timeZone: string): Promise<string> {
   ]);
   const career = you?.career;
   const parts: string[] = [];
-  // Plain: the prompt has no room for the user's own markup (VOICE_PROMPT_BUDGET). Their name is
-  // still said right in Orbit's own lines (credentials.sounds) and on ElevenLabs (the dictionary).
-  if (me) parts.push(`Name: ${clip(me.name, 80)}.`);
+  if (me) {
+    const { sayAs } = await import("./say-as");
+    const said = sayName ? sayAs(me.name, me.ipa) : null;
+    // First in the line and bounded, so the cap below can never cut the markup in half.
+    parts.push(`Name: ${clip(me.name, 80)}${said && said.length <= 500 ? ` (sayAs: ${said})` : ""}.`);
+  }
   if (career?.role) parts.push(`Works as ${clip(career.role.title, 80)} at ${clip(career.role.company, 80)}.`);
   else if (career?.profile?.headline) parts.push(`Headline: ${clip(career.profile.headline, 160)}.`);
   // LinkedIn deep read (PR 1 history): up to three past roles and two schools.
@@ -242,7 +247,7 @@ export async function voiceInstructions(
   // (the next dev reload trap).
   const [tools, about, clock, { SAY_AS_RULE }] = await Promise.all([
     voiceToolsFor(userId, voiceSink({}, "UTC")),
-    aboutTheUser(userId, timeZone),
+    aboutTheUser(userId, timeZone, provider === "deepgram"),
     import("@/lib/user-clock"),
     import("./say-as"),
   ]);
