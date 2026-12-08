@@ -336,8 +336,15 @@ export async function analyzeMeetingSession(
     // otherwise be their address.
     const invited = event?.guestsHidden ? [] : (event?.attendees ?? []).map((a) => a.name).filter(Boolean);
 
+    // Through one microphone, with no voice marked as the user's: the lone voice of a "1:1"
+    // may be the user themself, so it is never named after the other attendee.
+    const micOnly = t.session.captureSurface === "mic";
+    const youKnown = t.segments.some((s) => s.speaker === "you");
     // A 1:1's other voice is the other person; the transcript then reads "Priya:" not "Speaker 1:".
-    const voices = speakerDisplayNames(t.segments, invited.length ? invited : (t.session.attendees ?? []).map((a) => a.name));
+    const voices = speakerDisplayNames(
+      t.segments,
+      micOnly && !youKnown ? [] : invited.length ? invited : (t.session.attendees ?? []).map((a) => a.name)
+    );
     const groupedParagraphs = groupSegmentsIntoParagraphs(t.segments, voices);
     const paragraphs = groupedParagraphs
       .filter((p) => p.text.trim())
@@ -345,7 +352,9 @@ export async function analyzeMeetingSession(
     if (!paragraphs.length) {
       return {
         ok: false,
-        error: "Nothing was transcribed in that meeting — check that call audio was shared",
+        error: micOnly
+          ? "Nothing was transcribed in that meeting — check that the microphone could hear the room"
+          : "Nothing was transcribed in that meeting — check that call audio was shared",
       };
     }
 
@@ -378,6 +387,7 @@ export async function analyzeMeetingSession(
             userNotes: notes || undefined,
             invite: event ? { attendees: invited, agenda: event.agenda } : undefined,
             lastTime: lastOpen.length ? { date: ymdInZone(last!.startedAt, timeZone), actionItems: lastOpen } : undefined,
+            micOnly,
           },
           { complete: completeJson, parseJson: parseAiJson }
         );

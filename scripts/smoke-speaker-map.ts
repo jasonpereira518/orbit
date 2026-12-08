@@ -96,6 +96,17 @@ console.log("\nin-person (mic only)");
   for (let ms = 0; ms < 20_000; ms += 32) alone.push({ atMs: ms, mic: 0.6, call: 0 });
   const aloneWords = Array.from({ length: 25 }, (_, i) => word("me", i * 700, 0));
   check("one voice alone is not compared with anything, so not claimed", labelSpeakers(aloneWords, alone).get(0) === "speaker-1");
+
+  // What the recorder REALLY pushes in mic-only mode: the microphone is wired as the call
+  // source, so it arrives as `call` with `mic: 0`. Orbit then claims no voice as "You" — the
+  // user names their own voice instead — and the unlabelled-sentence fallback never says
+  // "microphone", so no sentence becomes "you" by default either.
+  const real = new LoudnessTimeline();
+  for (let ms = 0; ms < 20_000; ms += 32) real.push({ atMs: ms, mic: 0, call: 0.6 });
+  for (let ms = 20_000; ms < 40_000; ms += 32) real.push({ atMs: ms, mic: 0, call: 0.2 });
+  const realWords = words.map((w) => ({ ...w }));
+  check("a real mic-only recording claims nobody as you", ![...labelSpeakers(realWords, real).values()].includes("you"));
+  check("…and never reads a stretch as the user's microphone", real.audioSource(0, 39_000) !== "microphone");
 }
 
 console.log("\nwhat a person reads");

@@ -60,8 +60,9 @@ export function MeetingNudgeCard({ snap }: { snap: NudgeSnapshot }) {
     session.applyCalendarMeeting(nudge);
     dismissMeetingNudge(nudgeKey(nudge));
     // Synchronous from the click to `getDisplayMedia`. The form state set above lands before
-    // the share resolves, which is when the session is created from it.
-    session.startRecording(null, "display");
+    // the share resolves, which is when the session is created from it. No source: a share
+    // where this browser can, the microphone on a phone.
+    session.startRecording(null);
   };
 
   return (

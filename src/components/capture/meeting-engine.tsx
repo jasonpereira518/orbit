@@ -60,6 +60,7 @@ import { formatElapsed } from "@/lib/format-elapsed";
 import { MAX_MEETING_MS } from "@/lib/meeting-chunking";
 import { MeetingUploadQueue, type QueueFatal } from "@/lib/meeting-upload-queue";
 import {
+  isMeetingCaptureSupported,
   useMeetingRecorder,
   type MeetingRecorderEndReason,
   type MeetingRecorderHandle,
@@ -373,7 +374,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     setSegments((prev) => {
       const next = { ...prev };
       for (const s of res.transcript.segments) {
-        next[s.seq] = { seq: s.seq, startMs: s.startMs, text: s.text, silent: !s.text, status: "done" };
+        next[s.seq] = { seq: s.seq, startMs: s.startMs, text: s.text, silent: !s.text, status: "done", speaker: s.speaker };
       }
       return next;
     });
@@ -523,9 +524,16 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       // The share ended while paused with it kept — "Stop sharing" in Chrome's bar, or the
       // Stop sharing button. The meeting is already flushed and marked ended; all that changes is
       // that Resume must ask for the share again.
+      const micOnly = sourceRef.current === "mic";
       if (shareKeptRef.current && (phaseRef.current === "paused" || phaseRef.current === "pausing")) {
         setShareKept(false);
-        if (reason === "share-ended") toast.info("Sharing stopped — you’ll pick the tab again when you resume");
+        if (reason === "share-ended") {
+          toast.info(
+            micOnly
+              ? "Microphone stopped — Orbit will ask for it again when you resume"
+              : "Sharing stopped — you’ll pick the tab again when you resume"
+          );
+        }
         return;
       }
       const total = offsetRef.current + elapsedMs;
@@ -539,7 +547,9 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         setPhase("setup");
         return;
       }
-      if (reason === "share-ended") toast.info("Sharing stopped — your recording is paused, not lost");
+      if (reason === "share-ended") {
+        toast.info(micOnly ? "Microphone stopped — your recording is paused, not lost" : "Sharing stopped — your recording is paused, not lost");
+      }
       if (reason === "cap") toast.info(`Stopped at ${formatMeetingDuration(MAX_MEETING_MS)} — your recording was kept`);
       const intent = endIntentRef.current;
       endIntentRef.current = "pause";
@@ -617,7 +627,8 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     []
   );
 
-  const startRecording = (target: ResumeTarget | null, source: "display" | "mic" = "display") => {
+  // No source given (the nudge, a calendar suggestion): share where this browser can, else the mic.
+  const startRecording = (target: ResumeTarget | null, source: "display" | "mic" = isMeetingCaptureSupported() ? "display" : "mic") => {
     resumeRef.current = target;
     sourceRef.current = source;
     endIntentRef.current = "pause";
