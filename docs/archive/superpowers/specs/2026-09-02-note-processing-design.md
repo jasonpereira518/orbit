@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-02
 **Status:** Approved design, not yet implemented
-**Plan:** `docs/superpowers/plans/2026-09-02-note-processing.md`
+**Plan:** `docs/archive/superpowers/plans/2026-09-02-note-processing.md`
 
 ## Problem
 

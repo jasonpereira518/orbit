@@ -1,6 +1,5 @@
 /**
- * The AI-settings write shared by `saveAiSettings` (`src/actions/settings.ts`) and the
- * OpenRouter OAuth callback (`src/app/api/openrouter/callback/route.ts`).
+ * The AI-settings write behind `saveAiSettings` (`src/actions/settings.ts`).
  *
  * Deliberately NOT in `src/actions/settings.ts`, even though that is where it was first
  * extracted to. That file starts with `"use server"`, which makes every export a Server

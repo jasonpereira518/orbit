@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, React 19, TypeScript (strict), Drizzle + Postgres/PGlite, the OpenAI Node SDK, `tsx` smoke scripts, the TypeScript compiler API for source-level guards.
 
-**Spec:** `docs/superpowers/specs/2026-09-23-integrations-dialog-p3-ai-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-23-integrations-dialog-p3-ai-design.md`
 
 **Branch:** `claude/integrations-p3-ai`, base commit `ae506174`. PR #299 already tracks it (base `claude/settings-popup-redesign-0ed30d`).
 

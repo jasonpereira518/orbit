@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, React 19 Server Actions, Drizzle ORM on PGlite (smokes) / Neon (prod), Tailwind v4, `tsx` smoke scripts.
 
-**Spec:** `docs/superpowers/specs/2026-10-08-sprint-a-correctness-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-10-08-sprint-a-correctness-design.md`
 
 ## Global Constraints
 
@@ -50,7 +50,7 @@ In `docs/audits/2026-10-08-app-e2e-audit.md`:
 - [ ] **Step 2: Commit**
 
 ```bash
-git add docs/audits/2026-10-08-app-e2e-audit.md docs/superpowers/specs/2026-10-08-sprint-a-correctness-design.md docs/superpowers/plans/2026-10-08-sprint-a-correctness.md
+git add docs/audits/2026-10-08-app-e2e-audit.md docs/archive/superpowers/specs/2026-10-08-sprint-a-correctness-design.md docs/archive/superpowers/plans/2026-10-08-sprint-a-correctness.md
 git commit -m "docs: Oct 8 app audit, Sprint A spec and plan
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"

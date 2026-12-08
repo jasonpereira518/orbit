@@ -12,7 +12,7 @@
 
 **Tech Stack:** Next.js App Router (read `node_modules/next/dist/docs/` before touching routes/actions, per AGENTS.md), Drizzle (neon-http in prod, PGlite locally), zod, `jszip` (already a dependency, dynamic import only), `tsx` smoke scripts registered in `scripts/run-smoke.ts`.
 
-**Spec:** `docs/superpowers/specs/2026-09-30-relationship-engine-design.md`, §2 (parsers, identity, sessions), §6 Upload, §7 (privacy/dark release), §8 (smokes). P1 plan for context: `docs/superpowers/plans/2026-09-30-relationship-engine-p1-core.md`.
+**Spec:** `docs/archive/superpowers/specs/2026-09-30-relationship-engine-design.md`, §2 (parsers, identity, sessions), §6 Upload, §7 (privacy/dark release), §8 (smokes). P1 plan for context: `docs/archive/superpowers/plans/2026-09-30-relationship-engine-p1-core.md`.
 
 **Branch:** stack on P1. Create `claude/relationship-engine-p2-chat-imports` from `claude/contact-relationship-engine-ada98f` (PR #398, head `e6bc22a5`). The PR targets `claude/contact-relationship-engine-ada98f` until #398 merges, then retarget it to `main` (`gh pr edit <n> --base main`; the repo does not auto-retarget).
 

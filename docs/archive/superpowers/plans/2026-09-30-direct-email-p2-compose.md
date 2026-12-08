@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js App Router (server actions), React client components on `@base-ui/react` primitives (`src/components/ui/*`), Drizzle on Neon/PGlite, tsx smoke scripts.
 
-**Spec:** `docs/superpowers/specs/2026-09-29-direct-email-design.md` (§5 Compose; §3 "Failure surfaces" for the contact-page items). P1 plan for context: `docs/superpowers/plans/2026-09-29-direct-email-p1-engine.md`.
+**Spec:** `docs/superpowers/specs/2026-09-29-direct-email-design.md` (§5 Compose; §3 "Failure surfaces" for the contact-page items). P1 plan for context: `docs/archive/superpowers/plans/2026-09-29-direct-email-p1-engine.md`.
 
 ## Global Constraints
 

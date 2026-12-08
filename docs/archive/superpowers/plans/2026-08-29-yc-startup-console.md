@@ -20,7 +20,7 @@ existing `loadAdminUserRows()` / `buildPlanBreakdown()` split in `admin-metrics.
 (Neon in production, PGlite locally), React Server Components + small "use client" islands
 for mutations (`useTransition` + Server Actions, no native `<form action>`).
 
-**Spec:** [docs/superpowers/specs/2026-08-29-yc-startup-console-design.md](../specs/2026-08-29-yc-startup-console-design.md)
+**Spec:** [docs/archive/superpowers/specs/2026-08-29-yc-startup-console-design.md](../specs/2026-08-29-yc-startup-console-design.md)
 
 ## Global Constraints
 

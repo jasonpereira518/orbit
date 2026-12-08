@@ -8,11 +8,11 @@
 
 **Tech Stack:** Next.js 16 App Router (server actions + route handlers), TypeScript, Drizzle + Postgres/PGlite, `tsx` smoke scripts, the `typescript` compiler API for source-level guards.
 
-**Spec:** `docs/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` — this is the first half of its P2 row. The second half (the account pages that render these capabilities) is P2b, planned separately once this lands.
+**Spec:** `docs/archive/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` — this is the first half of its P2 row. The second half (the account pages that render these capabilities) is P2b, planned separately once this lands.
 
 ## Global Constraints
 
-- Branch `claude/integrations-p2-accounts`, stacked on P1 (`claude/settings-popup-redesign-0ed30d`, PR #257). Do not merge or rebase P1; do not touch `docs/superpowers/plans/2026-09-22-integrations-dialog-p1-shell.md`.
+- Branch `claude/integrations-p2-accounts`, stacked on P1 (`claude/settings-popup-redesign-0ed30d`, PR #257). Do not merge or rebase P1; do not touch `docs/archive/superpowers/plans/2026-09-22-integrations-dialog-p1-shell.md`.
 - **No UI change in this plan.** `/imports`, `/recruiters`, `/events` and the Settings dialog must behave exactly as they do today, except: a free user's Connect now works, and a contacts-only grant no longer reports "Calendar sync paused". Component edits are limited to what a changed function signature forces.
 - Spec decisions that bind every task: Connect asks for contacts + calendar; mail features ask on first use; **everything Google/Microsoft is free except the recruiter inbox scan**, which stays Pro/Lifetime; a partial grant is a successful connect.
 - `"use server"` files export only async functions and inline `export type X = …` — never `export type { … }` re-exports, never non-async values.
