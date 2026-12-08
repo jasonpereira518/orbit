@@ -349,6 +349,8 @@ export type ResumableMeeting = {
   lastSeq: number;
   hasDigest: boolean;
   includesMic: boolean;
+  /** Recorded through the microphone alone, so "Continue recording" asks for the mic, not a share. */
+  micOnly: boolean;
   attendees: MeetingAttendee[];
 };
 
@@ -379,6 +381,7 @@ export async function getResumableMeeting(userId: string): Promise<ResumableMeet
     lastSeq: session.lastSeq,
     hasDigest: Boolean(session.digest),
     includesMic: session.includesMic === 1,
+    micOnly: session.captureSurface === "mic",
     attendees: session.attendees ?? [],
   };
 }

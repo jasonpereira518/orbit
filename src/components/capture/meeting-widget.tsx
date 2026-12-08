@@ -77,7 +77,11 @@ export function MeetingWidget() {
         </p>
         {phase === "paused" && (
           <>
-            {s.shareKept && <p className="truncate text-xs text-muted-foreground">Still sharing — Resume is one click</p>}
+            {s.shareKept && (
+              <p className="truncate text-xs text-muted-foreground">
+                {recorder.surface === "mic" ? "Microphone still on" : "Still sharing"} — Resume is one click
+              </p>
+            )}
             <MeetingSaveStatus pending={s.pendingCount} failed={s.failedCount} onRetry={s.retryFailedParts} />
           </>
         )}

@@ -105,7 +105,7 @@ export type UseMeetingRecorderOptions = {
 export type MeetingRecorderHandle = {
   state: MeetingRecorderState;
   error: MeetingRecorderErrorCode | null;
-  /** 0..1 — the call's audio, measured. */
+  /** 0..1 — the call's audio, measured. Stays 0 in mic-only, where the mic is the only source. */
   callLevel: MotionValue<number>;
   /** 0..1 — the user's microphone. Stays 0 when the mic is off. */
   micLevel: MotionValue<number>;
@@ -113,7 +113,9 @@ export type MeetingRecorderHandle = {
   loudness: LoudnessTimeline;
   /** This recorder's audio so far, from the sample count. */
   elapsedMs: number;
+  /** `mic` from the click on, so a mic-only start never shows share wording; others once shared. */
   surface: MeetingSurface;
+  /** The microphone is being heard — in mic-only, always, since it is the only source. */
   micActive: boolean;
   /** Recording right now (false while paused). */
   recording: boolean;
@@ -369,7 +371,7 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
       setCallQuiet(false);
       setMicMutedState(false);
       setElapsedMs(0);
-      setSurface(null);
+      setSurface(micOnly ? "mic" : null);
       setState("requesting");
       loudnessRef.current = new LoudnessTimeline();
 
@@ -523,7 +525,8 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
           // Once per message (~30 Hz, see BATCH_QUANTA).
           callAnalyser.getFloatTimeDomainData(callMeterBuf);
           const callRms = rmsLevel(callMeterBuf);
-          smooth(callLevel, callRms);
+          // Mic-only: this source IS the microphone, so it moves the mic meter.
+          smooth(micOnly ? micLevel : callLevel, callRms);
           if (!micOnly) {
             // Raw loudness, not the meter's dB-scaled `callRms`: the same floor the chunker
             // calls "sound", so the two cannot disagree about what silence is.
@@ -584,9 +587,9 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
         }
 
         setSurface(sharedSurface);
-        setMicActive(Boolean(mic));
+        setMicActive(micOnly || Boolean(mic));
         setState("recording");
-        cb.current.onStarted?.({ surface: sharedSurface, micActive: Boolean(mic), callKind });
+        cb.current.onStarted?.({ surface: sharedSurface, micActive: micOnly || Boolean(mic), callKind });
 
         // Display only. The clock the recording actually runs on is the sample count; a
         // throttled interval just makes the number on screen update less often.
@@ -609,6 +612,35 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [state]);
+
+  // A phone that dims and locks stops the microphone, so a mic-only meeting keeps the screen
+  // awake. Asked again on every return to the tab, because a hidden page loses the lock; and
+  // iOS leaves the context interrupted after a lock, so it is resumed here as well.
+  useEffect(() => {
+    if (state !== "recording" || surface !== "mic") return;
+    let lock: WakeLockSentinel | null = null;
+    let done = false;
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      const ctx = ctxRef.current;
+      if (ctx && ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+      if (lock && !lock.released) return;
+      void navigator.wakeLock?.request("screen").then(
+        (l) => {
+          if (done) void l.release().catch(() => {});
+          else lock = l;
+        },
+        () => {}
+      );
+    };
+    wake();
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", wake);
+      void lock?.release().catch(() => {});
+    };
+  }, [state, surface]);
 
   // Unmounting mid-recording (an in-app navigation) must not leave the share or the mic
   // live. The partial chunk is flushed through `finish` so what was heard is still sent.
