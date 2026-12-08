@@ -33,12 +33,11 @@ import { useState } from "react";
 import { addMeetingToCalendar, commitProposedAction, dismissProposedAction, undoProposedAction } from "@/actions/chat-actions";
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
-import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { ChatCard, KindMark, PersonMark } from "@/components/chat/cards/chat-card";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
 import { Button } from "@/components/ui/button";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { toast } from "@/lib/toast";
-import { cn } from "@/lib/utils";
 import { integrationHref } from "@/components/settings/sections";
 import { scrubPunctuation } from "@/lib/message-format";
 
@@ -116,6 +115,7 @@ export function ProposedActionsCard({
   messageId,
   action,
   contactName,
+  photoUrl,
   pending = false,
   onSettled,
 }: {
@@ -123,6 +123,8 @@ export function ProposedActionsCard({
   action: StoredProposedAction;
   /** From `chat-panel`'s own retrieval-grounded map — absent for an action naming nobody. */
   contactName?: string | null;
+  /** Their stored photo, when the answer's activity learned it. */
+  photoUrl?: string | null;
   /**
    * The card streamed in before its answer was saved. It shows straight away, so the person
    * reads it beside the answer that proposed it, but every control waits: committing needs the
@@ -208,140 +210,125 @@ export function ProposedActionsCard({
   }
 
   return (
-    <div
-      className={cn(
-        "flex items-start gap-2.5 rounded-xl border bg-background p-3",
-        destructive && action.status === "proposed" ? "border-destructive/40" : "border-border/70"
-      )}
+    <ChatCard
+      tone={destructive && action.status === "proposed" ? "destructive" : "default"}
+      mark={
+        contactId ? (
+          <PersonMark contactId={contactId} name={contactName ?? ""} photoUrl={photoUrl} />
+        ) : (
+          <KindMark icon={Icon} tone={destructive ? "destructive" : "neutral"} />
+        )
+      }
+      // The exact sentence of what will happen: read, not skimmed, so not in bold.
+      title={<p className="font-normal">{action.preview}</p>}
     >
-      {contactId ? (
-        <ContactAvatar
-          contactId={contactId}
-          fullName={contactName ?? ""}
-          profileImageUrl={null}
-          size="sm"
-          className="size-8 shrink-0"
-        />
-      ) : (
-        <span
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-full",
-            destructive ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"
-          )}
-        >
-          <Icon className="size-4" aria-hidden />
-        </span>
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="text-xs leading-snug text-foreground">{action.preview}</p>
-        <div className="mt-2 flex items-center gap-2">
-          {action.status === "proposed" && draft && (
-            <>
-              <Button type="button" size="sm" onClick={() => setSending(true)} disabled={busy} aria-label={`Review and send: ${action.preview}`}>
-                <Mail className="size-3.5" aria-hidden />
-                Review and send…
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy} aria-label={`Dismiss: ${action.preview}`}>
-                <X className="size-3.5" aria-hidden />
-                Dismiss
-              </Button>
-              {/* The dialog shows From, To and Subject and sends only on its own button; this
-                  card only learns afterwards that it went, and marks itself done. */}
-              <GmailSendDialog
-                open={sending}
-                onOpenChange={setSending}
-                messageId={messageId}
-                contactId={draft.contactId}
-                name={contactName ?? ""}
-                body={draft.body}
-                onSent={() => {
-                  setSending(false);
-                  void commitOne(messageId, action).then(onSettled);
-                }}
-              />
-            </>
-          )}
-          {action.status === "proposed" && !draft && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant={destructive ? "destructive" : "default"}
-                onClick={confirm}
-                disabled={busy}
-                aria-label={`${destructive ? "Confirm and delete" : "Confirm"}: ${action.preview}`}
-              >
-                {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-                {destructive ? "Delete" : "Confirm"}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy} aria-label={`Dismiss: ${action.preview}`}>
-                <X className="size-3.5" aria-hidden />
-                Dismiss
-              </Button>
-            </>
-          )}
-          {action.status === "committing" && (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden /> Working…
-            </span>
-          )}
-          {action.status === "done" && (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Check className="size-3.5 text-primary" aria-hidden />
-              {action.autoApplied ? "Done for you" : "Done"}
-              {resultHref && (
-                <>
-                  {" · "}
-                  <Link href={resultHref} className="text-primary underline underline-offset-2">
-                    View
-                  </Link>
-                </>
-              )}
-              {action.undo && (
-                <>
-                  {" · "}
-                  <button
-                    type="button"
-                    onClick={undo}
-                    disabled={busy}
-                    className="inline-flex items-center gap-1 text-primary underline underline-offset-2 disabled:opacity-50"
-                    aria-label={`Undo: ${action.preview}`}
-                  >
-                    {busy ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Undo2 className="size-3" aria-hidden />}
-                    Undo
-                  </button>
-                </>
-              )}
-              {offerCalendar && (
-                <>
-                  {" · "}
-                  <button
-                    type="button"
-                    onClick={addToCalendar}
-                    disabled={busy}
-                    className="inline-flex items-center gap-1 text-primary underline underline-offset-2 disabled:opacity-50"
-                    aria-label={`Add to calendar: ${action.preview}`}
-                  >
-                    <CalendarPlus className="size-3" aria-hidden />
-                    Add to calendar
-                  </button>
-                </>
-              )}
-            </span>
-          )}
-          {action.status === "undoing" && (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden /> Undoing…
-            </span>
-          )}
-          {action.status === "undone" && <span className="text-xs text-muted-foreground">Undone</span>}
-          {action.status === "dismissed" && <span className="text-xs text-muted-foreground">Dismissed</span>}
-          {pending && action.status === "proposed" && (
-            <span className="text-xs text-muted-foreground">Saving the answer…</span>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-2 pointer-coarse:gap-4">
+        {action.status === "proposed" && draft && (
+          <>
+            <Button type="button" size="sm" onClick={() => setSending(true)} disabled={busy} aria-label={`Review and send: ${action.preview}`}>
+              <Mail className="size-3.5" aria-hidden />
+              Review and send…
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy} aria-label={`Dismiss: ${action.preview}`}>
+              <X className="size-3.5" aria-hidden />
+              Dismiss
+            </Button>
+            {/* The dialog shows From, To and Subject and sends only on its own button; this
+                card only learns afterwards that it went, and marks itself done. */}
+            <GmailSendDialog
+              open={sending}
+              onOpenChange={setSending}
+              messageId={messageId}
+              contactId={draft.contactId}
+              name={contactName ?? ""}
+              body={draft.body}
+              onSent={() => {
+                setSending(false);
+                void commitOne(messageId, action).then(onSettled);
+              }}
+            />
+          </>
+        )}
+        {action.status === "proposed" && !draft && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant={destructive ? "destructive" : "default"}
+              onClick={confirm}
+              disabled={busy}
+              aria-label={`${destructive ? "Confirm and delete" : "Confirm"}: ${action.preview}`}
+            >
+              {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
+              {destructive ? "Delete" : "Confirm"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy} aria-label={`Dismiss: ${action.preview}`}>
+              <X className="size-3.5" aria-hidden />
+              Dismiss
+            </Button>
+          </>
+        )}
+        {action.status === "committing" && (
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden /> Working…
+          </span>
+        )}
+        {action.status === "done" && (
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Check className="size-3.5 text-primary" aria-hidden />
+            {action.autoApplied ? "Done for you" : "Done"}
+            {resultHref && (
+              <>
+                {" · "}
+                <Link href={resultHref} className="text-primary underline underline-offset-2">
+                  View
+                </Link>
+              </>
+            )}
+            {action.undo && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  onClick={undo}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1 text-primary underline underline-offset-2 disabled:opacity-50"
+                  aria-label={`Undo: ${action.preview}`}
+                >
+                  {busy ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Undo2 className="size-3" aria-hidden />}
+                  Undo
+                </button>
+              </>
+            )}
+            {offerCalendar && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  onClick={addToCalendar}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1 text-primary underline underline-offset-2 disabled:opacity-50"
+                  aria-label={`Add to calendar: ${action.preview}`}
+                >
+                  <CalendarPlus className="size-3" aria-hidden />
+                  Add to calendar
+                </button>
+              </>
+            )}
+          </span>
+        )}
+        {action.status === "undoing" && (
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden /> Undoing…
+          </span>
+        )}
+        {action.status === "undone" && <span className="text-xs text-muted-foreground">Undone</span>}
+        {action.status === "dismissed" && <span className="text-xs text-muted-foreground">Dismissed</span>}
+        {pending && action.status === "proposed" && (
+          <span className="text-xs text-muted-foreground">Saving the answer…</span>
+        )}
       </div>
-    </div>
+    </ChatCard>
   );
 }
 
@@ -354,12 +341,15 @@ export function ProposedActionsList({
   messageId,
   actions,
   nameById,
+  photoById,
   pending = false,
   onSettled,
 }: {
   messageId: string;
   actions: StoredProposedAction[];
   nameById: ReadonlyMap<string, string>;
+  /** Photos the answer's activity learned, keyed by contact id. */
+  photoById?: ReadonlyMap<string, string>;
   /** Still streaming: the cards show, their controls wait for the saved row. See the card. */
   pending?: boolean;
   onSettled: (actionId: string, next: StoredProposedAction) => void;
@@ -396,7 +386,7 @@ export function ProposedActionsList({
       )}
       {waiting.length >= 2 && (
         <div className="flex items-center gap-2">
-          <Button type="button" size="sm" variant="secondary" onClick={confirmAll} disabled={pending || Boolean(running)}>
+          <Button type="button" size="sm" onClick={confirmAll} disabled={pending || Boolean(running)}>
             {running ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
             {running ? `Confirming ${running.done + 1} of ${running.of}…` : `Confirm all (${waiting.length})`}
           </Button>
@@ -413,6 +403,7 @@ export function ProposedActionsList({
             messageId={messageId}
             action={action}
             contactName={contactId ? nameById.get(contactId) : null}
+            photoUrl={contactId ? photoById?.get(contactId) : null}
             pending={pending}
             onSettled={(next) => onSettled(action.id, next)}
           />

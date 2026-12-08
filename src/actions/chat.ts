@@ -35,6 +35,7 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure } from "@/lib/action-failure";
+import { createPhotoCache, loadPhotoUrls } from "@/lib/chat-photos";
 
 
 
@@ -280,6 +281,15 @@ export async function setChatMessageFeedback(
  * "removed" or shows what it says today rather than a stale echo of what it said when the
  * answer was written.
  */
+/** A cited person's photo, the same browser-safe URL the activity scene uses. Decoration: never fails the snippet. */
+async function snippetPhoto(userId: string, contactId: string): Promise<string | null> {
+  try {
+    return (await loadPhotoUrls(userId, [contactId], createPhotoCache())).get(contactId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getEvidenceSnippet(messageId: string, id: string) {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
@@ -303,6 +313,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       kind: "contact" as const,
       contactId: contact.id,
       contactName: contact.preferredName || contact.fullName,
+      photoUrl: await snippetPhoto(userId, contact.id),
       snippet: (contact.aiSummary || contact.notes || "").trim().slice(0, 600),
     };
   }
@@ -356,6 +367,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     interactionId: source.sourceId,
     contactId: contact?.id ?? row.contactId,
     contactName: contact ? contact.preferredName || contact.fullName : null,
+    photoUrl: contact ? await snippetPhoto(userId, contact.id) : null,
     interactionType: row.interactionType,
     date: row.interactionDate.toISOString().slice(0, 10),
     snippet: (row.aiSummary || row.rawNotes || "").trim().slice(0, 600),

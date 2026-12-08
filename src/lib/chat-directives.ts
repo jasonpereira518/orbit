@@ -14,7 +14,12 @@
 
 import { readDraftFence, type DraftParts } from "@/lib/chat-draft-block";
 
-export type ChatBlockPerson = { name: string; subtitle: string | null };
+export type ChatBlockPerson = {
+  name: string;
+  subtitle: string | null;
+  /** Their company, for the card's logo badge and brand colour. Absent from older streams. */
+  company?: string | null;
+};
 
 export type ChatBlockList = {
   label: string;

@@ -10,6 +10,7 @@ import { startOutlookOAuth } from "@/actions/outlook";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
 import { getChatSendContext, sendChatDraftViaGmail, type ChatSendContext } from "@/actions/chat-send";
 import { useChatThreadId } from "@/components/chat/chat-thread-context";
+import { useCopied } from "@/components/chat/cards/chat-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -109,7 +110,7 @@ function SendPanel({
   // Read once: the panel is mounted for one opening of the dialog, and a later edit must not refetch.
   const [openingSubject] = useState(suggestedSubject);
   const [problem, setProblem] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useCopied();
 
   useEffect(() => {
     let cancelled = false;
@@ -151,8 +152,7 @@ function SendPanel({
   async function copy() {
     try {
       await navigator.clipboard.writeText(finalBody);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      flashCopied();
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }

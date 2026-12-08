@@ -15,16 +15,13 @@ import {
   useTransition,
   type KeyboardEvent,
 } from "react";
-import Link from "next/link";
 import {
   ArrowDown,
-  Check,
   ChevronLeft,
   ChevronRight,
   Download,
   History,
   Loader2,
-  Mail,
   NotebookPen,
   Paperclip,
   Telescope,
@@ -36,11 +33,8 @@ import {
 import { toast } from "@/lib/toast";
 import { ChatThreadProvider } from "@/components/chat/chat-thread-context";
 import { ComposerTip } from "@/components/chat/composer-tip";
-import { DraftEditor } from "@/components/chat/draft-editor";
-import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
 import { WritingInstructionsField } from "@/components/chat/writing-instructions-field";
 import { ChatMemoriesField } from "@/components/chat/chat-memories-field";
-import { clearSendResume, peekSendResumeFor } from "@/lib/chat-send-resume";
 import { describeOAuthReason, friendlyError } from "@/lib/errors";
 import {
   createChatThread,
@@ -49,7 +43,6 @@ import {
   listChatThreads,
   pinChatThread,
   renameChatThread,
-  saveChatDraft,
   searchChatThreads,
   steerChatTurn,
   stopChatTurn,
@@ -99,7 +92,6 @@ import { replaceDraftBlock } from "@/lib/chat-draft-block";
 import { ChatActivity } from "@/components/chat/chat-activity";
 import { OrbitMark } from "@/components/chat/orbit-mark";
 import { AnswerActions } from "@/components/chat/answer-actions";
-import { ReminderButton } from "@/components/chat/reminder-button";
 import { ChatHistoryRail, ThreadStatusDot } from "@/components/chat/chat-history-rail";
 import { Skeleton } from "@/components/ui/skeleton";
 import { headerTitleAfterAnswer, threadsAfterAnswer } from "@/lib/chat-answer-landed";
@@ -108,8 +100,10 @@ import type { ChatStep } from "@/lib/chat-stream-protocol";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { ProposedActionsList } from "@/components/chat/proposed-actions";
+import { ContactCard } from "@/components/chat/cards/contact-card";
+import { AnswerToolbar, FollowUps, PeopleFold } from "@/components/chat/cards/answer-body";
+import { photosById, recsForIds, rolesById } from "@/lib/chat-card-data";
 import type { ChatPerson } from "@/components/chat/chat-markdown";
-import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -141,7 +135,6 @@ import { activeMentions } from "@/lib/chat-mentions";
 import { addMentionPick } from "@/lib/mentions/mention-picks";
 import { ANCHOR_INTERFERENCE, shiftAnchor, spliceSpan } from "@/lib/dictation";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { draftContactFollowUp } from "@/actions/contacts";
 import { useDictation } from "@/lib/use-dictation";
 import {
   clearTurnInFlight,
@@ -278,12 +271,6 @@ const EMPTY_VERSIONS: VersionRow[] = [];
 
 function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function formatSentAt(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
 function formatThreadLabel(thread: ThreadSummary) {
@@ -1618,6 +1605,20 @@ export function ChatPanel({
               ensurePlaceholder();
               patch((m) => ({ ...m, recommendations: items }));
             },
+            // A regenerated answer draws its cards, citations and confirm cards while it
+            // streams, the same as a first answer, not only once the thread reloads.
+            onEvidence: (items) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, evidence: items }));
+            },
+            onActions: (items) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, proposedActions: items }));
+            },
+            onBlocks: (blocks) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, blocks }));
+            },
             onStep: (step) => {
               ensurePlaceholder();
               patch((m) => {
@@ -2799,25 +2800,10 @@ const AssistantBubble = memo(function AssistantBubble({
   }, [msg.retrieved, msg.recommendations]);
 
   // Photos learned by the activity steps, so a card shows the same face the orbit did.
-  const photoById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const step of msg.steps ?? []) {
-      for (const ref of step.refs ?? []) {
-        if (ref.kind === "contact" && ref.photoUrl && !map.has(ref.id)) map.set(ref.id, ref.photoUrl);
-      }
-    }
-    return map;
-  }, [msg.steps]);
+  const photoById = useMemo(() => photosById(msg.steps), [msg.steps]);
 
   // Role and company for a card come from retrieval's own rows, not from the model.
-  const subtitleById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of msg.retrieved ?? []) {
-      const line = [c.title, c.company].filter(Boolean).join(" · ");
-      if (line) map.set(c.id, line);
-    }
-    return map;
-  }, [msg.retrieved]);
+  const roles = useMemo(() => rolesById(msg.retrieved, msg.blocks), [msg.retrieved, msg.blocks]);
 
   // People the answer placed inline (`::people`) render there, as cards; the grid below keeps
   // only the rest — recruiters, and every recommendation of an answer written before blocks.
@@ -2827,11 +2813,12 @@ const AssistantBubble = memo(function AssistantBubble({
     [msg.recommendations]
   );
   const renderCard = (r: ChatRecommendation) => (
-    <RecommendationCard
+    <ContactCard
       key={`${msg.id}-${r.recruiter_id || r.contact_id}`}
       rec={r}
       question={question}
-      subtitle={r.contact_id ? subtitleById.get(r.contact_id) : undefined}
+      role={r.contact_id ? roles.get(r.contact_id)?.role : undefined}
+      company={r.contact_id ? roles.get(r.contact_id)?.company : undefined}
       photoUrl={r.contact_id ? photoById.get(r.contact_id) : undefined}
       // Only a saved answer can send: the server checks the message recommended this
       // person, and a streamed-but-unsaved one has no row to check against.
@@ -2839,20 +2826,11 @@ const AssistantBubble = memo(function AssistantBubble({
       sentAt={r.contact_id ? msg.sentTo?.[r.contact_id] : undefined}
     />
   );
-  const renderPeople = (ids: string[]) => {
-    // While streaming the cards come from the blocks the server sent; once saved, from the
-    // stored recommendations — the same people, the latter after the server's checks.
-    const recs = ids.flatMap((id): ChatRecommendation[] => {
-      const saved = recById.get(id);
-      const person = msg.blocks?.people[id];
-      // An entry added only to hold a saved draft has no reason of its own: keep the role line.
-      if (saved) return [saved.reason ? saved : { ...saved, reason: person?.subtitle ?? "" }];
-      return person
-        ? [{ contact_id: id, recruiter_id: null, name: person.name, reason: person.subtitle ?? "", suggested_action: "", draft_message: null }]
-        : [];
-    });
-    return recs.length ? <div className="grid gap-2 sm:grid-cols-2">{recs.map(renderCard)}</div> : null;
-  };
+  // While streaming the cards come from the blocks the server sent; once saved, from the
+  // stored recommendations — the same people, the latter after the server's checks.
+  const renderPeople = (ids: string[]) => (
+    <PeopleFold cards={recsForIds(ids, msg.recommendations, msg.blocks).map(renderCard)} />
+  );
   const renderDraft = (draft: DraftSegment) => (
     <DraftBlock
       draft={draft}
@@ -2874,7 +2852,7 @@ const AssistantBubble = memo(function AssistantBubble({
     // from a stranger. The user's own words keep a bubble, so the two are still easy to
     // tell apart while scanning.
     <div className="flex justify-start">
-      <div className="w-full min-w-0 max-w-[92%] space-y-3">
+      <div className="group/answer w-full min-w-0 max-w-[92%] space-y-3">
         {steps.length > 0 && (
           <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} />
         )}
@@ -2907,7 +2885,9 @@ const AssistantBubble = memo(function AssistantBubble({
             {msg.failed.replace(/[.!?]?$/, ".")} This turn wasn’t saved — your question is back in the box to try again.
           </p>
         )}
-        {gridRecs.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{gridRecs.map(renderCard)}</div>}
+        {/* People the prose didn't place (recruiters, answers from before blocks): the same
+            fold, after the answer rather than ahead of it. */}
+        <PeopleFold cards={gridRecs.map(renderCard)} />
         {/* As soon as they stream, beside the answer that proposed them; their controls wait
             for the saved row, since committing needs its real id. */}
         {(msg.proposedActions?.length ?? 0) > 0 && (
@@ -2915,26 +2895,14 @@ const AssistantBubble = memo(function AssistantBubble({
             messageId={msg.id}
             actions={msg.proposedActions!}
             nameById={nameById}
+            photoById={photoById}
             pending={!msg.persisted}
             onSettled={(actionId, next) => onActionSettled?.(msg.id, actionId, next)}
           />
         )}
-        {!msg.streaming && (msg.followUps?.length ?? 0) > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {msg.followUps?.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => onFollowUp?.(q)}
-                className="rounded-full border border-border/70 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
+        {!msg.streaming && <FollowUps questions={msg.followUps} onPick={onFollowUp} />}
         {!msg.streaming && msg.answer && (
-          <div className="flex flex-wrap items-center gap-2">
+          <AnswerToolbar>
             <AnswerActions
               messageId={msg.id}
               answer={copyText}
@@ -2944,7 +2912,7 @@ const AssistantBubble = memo(function AssistantBubble({
               retryLabel={retryLabel}
             />
             {versions.length > 1 && <VersionSwitcher versions={versions} currentId={msg.id} onSwitch={onSwitchVersion} />}
-          </div>
+          </AnswerToolbar>
         )}
       </div>
     </div>
@@ -2991,188 +2959,3 @@ function VersionSwitcher({
     </div>
   );
 }
-
-const RecommendationCard = memo(function RecommendationCard({
-  rec,
-  question,
-  subtitle,
-  photoUrl,
-  messageId,
-  sentAt,
-}: {
-  rec: ChatRecommendation;
-  /** The question the answer was for — what a draft written on demand is about. */
-  question?: string;
-  /** Role and company from retrieval — absent on a reloaded thread, which is fine. */
-  subtitle?: string | null;
-  /** The contact's stored photo, when the activity steps learned it. */
-  photoUrl?: string | null;
-  /** The saved answer this card belongs to. Absent until it is saved, which hides Send. */
-  messageId?: string;
-  /** When this draft was already emailed to this person, from the timeline. */
-  sentAt?: string;
-}) {
-  // A draft edited before the Gmail connect redirect comes back with the person. Read-only
-  // here and cleared in an effect, so a StrictMode double render cannot lose it.
-  const [resume] = useState(() =>
-    messageId && rec.contact_id ? peekSendResumeFor(messageId, rec.contact_id) : null
-  );
-  useEffect(() => {
-    if (resume) clearSendResume();
-  }, [resume]);
-  const [sendOpen, setSendOpen] = useState(false);
-  const [sendBody, setSendBody] = useState("");
-  const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(
-    sentAt ? { at: sentAt, maybe: false } : null
-  );
-  const href = rec.recruiter_id
-    ? `/recruiters/${rec.recruiter_id}`
-    : rec.contact_id
-      ? `/contacts/${rec.contact_id}`
-      : "#";
-  const canRemind = Boolean(rec.contact_id);
-  // A person the answer placed inline (`::people`) carries the server's role line as its
-  // reason and no next step: the answer's own sentence says why, so the card shows who.
-  const placed = !rec.recruiter_id && !rec.suggested_action;
-  const line = rec.recruiter_id ? "Recruiter" : subtitle || (placed ? rec.reason : undefined);
-  // Drafts are written when asked for, not with every answer — most would never be read.
-  const [draft, setDraft] = useState(rec.edited_draft ?? rec.draft_message);
-  const [drafting, setDrafting] = useState(false);
-  // Kept on the saved answer so a reload brings the draft back. Quiet: the text stays on
-  // screen whatever happens, and an unsaved answer has nowhere to keep it yet.
-  const contactId = rec.contact_id;
-  const saveDraft = useMemo(
-    () =>
-      messageId && contactId
-        ? (text: string) => void saveChatDraft(messageId, contactId, text).catch(() => {})
-        : undefined,
-    [messageId, contactId]
-  );
-  async function writeDraft() {
-    if (!rec.contact_id || drafting) return;
-    setDrafting(true);
-    try {
-      const result = await draftContactFollowUp(rec.contact_id, { channel: "email", intent: question });
-      if (result.ok) {
-        setDraft(result.body);
-        saveDraft?.(result.body);
-      } else toast.error(result.error);
-    } catch (err) {
-      toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
-    } finally {
-      setDrafting(false);
-    }
-  }
-
-  return (
-    <div className="flex h-full flex-col rounded-xl border border-border/70 bg-background p-3">
-      <div className="flex items-center gap-2.5">
-        {/* The picture opens the profile too — it is the obvious thing to click. The name
-            beside it is the same link and stays the keyboard and screen-reader route, so this
-            one is left out of both (`tabIndex`, `aria-hidden`) rather than announced twice. */}
-        {href !== "#" ? (
-          <Link
-            href={href}
-            tabIndex={-1}
-            aria-hidden="true"
-            className="shrink-0 rounded-full ring-2 ring-transparent transition-[transform,box-shadow] hover:scale-105 hover:ring-primary/40"
-          >
-            <ContactAvatar
-              contactId={rec.contact_id ?? null}
-              fullName={rec.name}
-              profileImageUrl={photoUrl}
-              size="sm"
-              className="size-9"
-            />
-          </Link>
-        ) : (
-          <ContactAvatar
-            contactId={rec.contact_id ?? null}
-            fullName={rec.name}
-            profileImageUrl={photoUrl}
-            size="sm"
-            className="size-9 shrink-0"
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <Link
-            href={href}
-            className="block truncate text-sm font-medium text-foreground hover:text-primary hover:underline"
-          >
-            {rec.name}
-          </Link>
-          {line && <p className="truncate text-xs text-muted-foreground">{line}</p>}
-        </div>
-      </div>
-      {!placed && rec.reason && <p className="mt-2 text-xs leading-snug text-muted-foreground">{rec.reason}</p>}
-      {rec.suggested_action && (
-        <p className="mt-1.5 text-xs leading-snug">
-          <span className="font-medium">Next: </span>
-          {rec.suggested_action}
-        </p>
-      )}
-      {!draft && !resume && rec.contact_id && (
-        <button
-          type="button"
-          onClick={writeDraft}
-          disabled={drafting}
-          className="mt-2.5 inline-flex w-fit items-center gap-1.5 rounded-full border border-border/70 px-2.5 py-1 text-2xs font-medium text-foreground/80 transition-colors hover:bg-muted disabled:opacity-60"
-        >
-          {drafting ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Mail className="size-3.5" aria-hidden />}
-          {drafting ? "Drafting…" : "Draft message"}
-        </button>
-      )}
-      {(draft || resume) && (
-        <DraftEditor
-          initial={resume?.body ?? draft ?? ""}
-          name={rec.name}
-          onSave={saveDraft}
-          actions={
-            messageId && rec.contact_id
-              ? (text) =>
-                  sent ? (
-                    <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                      <Check className="size-3.5" aria-hidden />
-                      {sent.maybe ? "May have been sent — check your Sent folder" : `Sent to ${rec.name}`}
-                      {!sent.maybe && ` · ${formatSentAt(sent.at)}`}
-                    </p>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSendBody(text);
-                        setSendOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-2xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                    >
-                      <Mail className="size-3.5" aria-hidden /> Send email…
-                    </button>
-                  )
-              : undefined
-          }
-        />
-      )}
-      {messageId && rec.contact_id && (
-        <GmailSendDialog
-          open={sendOpen}
-          onOpenChange={setSendOpen}
-          messageId={messageId}
-          contactId={rec.contact_id}
-          name={rec.name}
-          body={sendBody}
-          onSent={(at, maybe) => setSent({ at, maybe })}
-          onUndone={() => setSent(null)}
-        />
-      )}
-      {canRemind && (
-        <div className="mt-auto pt-2.5">
-          <ReminderButton
-            contactId={rec.contact_id!}
-            name={rec.name}
-            suggestedAction={rec.suggested_action}
-          />
-        </div>
-      )}
-    </div>
-  );
-});

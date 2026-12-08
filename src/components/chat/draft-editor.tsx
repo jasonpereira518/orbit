@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { toast } from "@/lib/toast";
 
 import { refineChatDraft } from "@/actions/chat";
-import { Badge } from "@/components/ui/badge";
+import { CardAction, ChatChip, useCopied } from "@/components/chat/cards/chat-card";
 import { Textarea } from "@/components/ui/textarea";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 import type { RefineKind } from "@/lib/chat-refine";
@@ -48,7 +48,7 @@ export function DraftEditor({
   const [stack, setStack] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<RefineKind | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useCopied();
   const [status, setStatus] = useState("");
   const editStartRef = useRef(initial);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -110,29 +110,27 @@ export function DraftEditor({
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      flashCopied();
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }
   }
 
   return (
-    <div className="mt-2 rounded-lg bg-muted/50 p-2 text-xs">
+    // An inset inside its person's card: the card is the frame, this is the paper.
+    <div className="rounded-lg bg-muted/50 p-2.5 text-xs">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <Badge variant="secondary" className="text-3xs">
-          Draft
-        </Badge>
-        <div className="flex items-center gap-0.5">
-          <ToolButton label="Edit draft" onClick={startEditing} disabled={editing || busy !== null}>
-            <Pencil className="size-3.5" />
-          </ToolButton>
-          <ToolButton label="Undo last change" onClick={undo} disabled={stack.length === 0 || busy !== null}>
-            <Undo2 className="size-3.5" />
-          </ToolButton>
-          <ToolButton label={copied ? "Copied" : "Copy draft"} onClick={copy}>
-            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-          </ToolButton>
+        <span className="text-2xs font-medium text-muted-foreground">Draft</span>
+        <div className="flex items-center gap-0.5 pointer-coarse:gap-4">
+          <CardAction label="Edit draft" onClick={startEditing} disabled={editing || busy !== null}>
+            <Pencil className="size-3.5" aria-hidden />
+          </CardAction>
+          <CardAction label="Undo last change" onClick={undo} disabled={stack.length === 0 || busy !== null}>
+            <Undo2 className="size-3.5" aria-hidden />
+          </CardAction>
+          <CardAction label={copied ? "Copied" : "Copy draft"} onClick={copy}>
+            {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+          </CardAction>
         </div>
       </div>
 
@@ -174,19 +172,18 @@ export function DraftEditor({
         </p>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center gap-1" role="group" aria-label="Rewrite the draft">
+      <div className="mt-2 flex flex-wrap items-center gap-1 pointer-coarse:gap-4" role="group" aria-label="Rewrite the draft">
         {CHIPS.map((chip) => (
-          <button
+          <ChatChip
             key={chip.kind}
-            type="button"
             onClick={() => refine(chip.kind, chip.done)}
             disabled={busy !== null || editing}
             aria-busy={busy === chip.kind}
-            className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background px-2 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="font-normal text-muted-foreground"
           >
             {busy === chip.kind && <Loader2 className="size-3 animate-spin" aria-hidden />}
             {chip.label}
-          </button>
+          </ChatChip>
         ))}
       </div>
 
@@ -197,30 +194,5 @@ export function DraftEditor({
         {status}
       </span>
     </div>
-  );
-}
-
-function ToolButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      {children}
-    </button>
   );
 }
