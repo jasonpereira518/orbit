@@ -176,7 +176,7 @@ export async function checkGranolaNote(sinceIso: string): Promise<ActionResult<G
   const userId = await requireSyncUser();
   return asActionResult(async () => {
     const since = new Date(typeof sinceIso === "string" ? sinceIso : NaN);
-    if (Number.isNaN(since.getTime())) throw new UserFacingError("Couldn't check for the Granola note");
+    if (Number.isNaN(since.getTime())) throw new UserFacingError("Couldn’t check for the Granola note");
     const connection = await getConnectorConnection(userId, "granola");
     if (!connection) return { state: "not_connected", found: null };
     const found = await granolaNoteSince(userId, since);
