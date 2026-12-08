@@ -254,8 +254,8 @@ export function OnboardingFlow({
     start(async () => {
       try {
         const res = await completeOnboarding({ finished });
-        // A full load, not `router.replace` + `refresh`: the action revalidates, and its
-        // response landing after a client navigation can snap the router back here.
+        // A full load, not `router.replace`: the dashboard's first paint carries the far half
+        // of "Enter orbit". The action must not revalidate (see `completeOnboarding`).
         if (finished) await orbit.land(res.redirectTo);
         else window.location.replace(res.redirectTo);
       } catch (err) {
