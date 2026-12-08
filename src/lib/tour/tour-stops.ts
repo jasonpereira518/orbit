@@ -120,12 +120,12 @@ const marcus = examplePerson("marcus");
 export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "dashboard.home",
-    cursorTarget: '[data-tour="dashboard.stats"] a[href="/contacts?followUp=due"]',
+    cursorTarget: '[data-tour="dashboard.today"] li',
     route: "/dashboard",
-    anchor: "dashboard.stats",
+    anchor: "dashboard.today",
     title: "Your dashboard",
-    body: `What needs you today. ${priya.firstName} is overdue for a follow-up, so Due follow-ups already counts one; the cards further down say who and why.`,
-    tryThis: "Glance at the four numbers, then press Next.",
+    body: `What needs you today, in one list. ${priya.firstName} is overdue for a follow-up, so she's already on it, with a Draft button beside her.`,
+    tryThis: "Glance down the Today list, then press Next.",
     chip: "Today at a glance",
     doneWhen: null,
     surfaceKey: "page.dashboard",

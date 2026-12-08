@@ -8,7 +8,7 @@
  * the spotlight takes the first one that is visible, which is the one the copy means.
  */
 export const TOUR_ANCHORS = {
-  "dashboard.stats": "dashboard.stats",
+  "dashboard.today": "dashboard.today",
   "contacts.search": "contacts.search",
   "contacts.row": "contacts.row",
   "contact.log-interaction": "contact.log-interaction",

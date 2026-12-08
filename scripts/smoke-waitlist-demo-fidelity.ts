@@ -172,19 +172,17 @@ async function mainAsync() {
       "Follow-ups, dormant connections, and people worth reaching out to — in one place.",
       "to jump anywhere, or",
       "to ask your network.",
-      "Due follow-ups",
+      "Today",
+      "All reminders",
+      "more this week",
+      "Draft",
+      "Follow-up",
+      "Contacts",
       "Strong ties",
-      "Needs attention",
-      "Close + warm",
-      "Network depth",
-      "How close your network feels and how people connect to each other",
-      "Relationship strength",
-      "Peer connections",
-      "Constellation preview",
-      "Your network at a glance — each constellation is a company or school",
-      "Open full constellation",
-      "Suggested outreach",
-      "Reminders",
+      "Due follow-ups",
+      "Goals",
+      "Manage",
+      "Could help:",
     ],
     contacts: ["Contacts", "Search contacts…", "AI capture", "Add contact", "Recruiters"],
     profile: [
@@ -227,6 +225,9 @@ async function mainAsync() {
     "@/components/dashboard/closeness-tier-badge",
     "@/components/layout/app-nav",
     "@/lib/interaction-types",
+    // The dashboard's Today ranking, so the preview orders rows exactly as the app does.
+    // Pure: its only import is `reminder-due-bucket`, which imports nothing.
+    "@/lib/dashboard-today",
   ]);
   const bad: string[] = [];
   for (const f of demoFiles) {

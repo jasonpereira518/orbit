@@ -187,46 +187,28 @@ const PAGES: Surface[] = [
 
 const DASHBOARD_CARDS: Surface[] = [
   {
-    key: "dashboard.stats",
+    key: "dashboard.today",
     kind: "dashboard",
-    label: "Stats row",
-    description: "Contact and interaction counters across the top.",
+    label: "Today",
+    description: "The ranked list of meetings, follow-ups, reminders, and suggestions.",
   },
   {
-    key: "dashboard.charts",
+    key: "dashboard.network",
     kind: "dashboard",
-    label: "Charts",
-    description: "Network depth chart and the constellation preview.",
-  },
-  {
-    key: "dashboard.suggested-outreach",
-    kind: "dashboard",
-    label: "Suggested outreach",
-    description: "AI-suggested people to reach out to.",
+    label: "Your network",
+    description: "The small constellation with contact, strong-tie, and reply-rate numbers.",
   },
   {
     key: "dashboard.outreach-performance",
     kind: "dashboard",
-    label: "Outreach performance",
-    description: "Reply rates and top campaigns.",
+    label: "Reply rate",
+    description: "The reply-rate number in Your network; due follow-ups show in its place when hidden.",
   },
   {
-    key: "dashboard.reminders",
+    key: "dashboard.goals",
     kind: "dashboard",
-    label: "Reminders and follow-ups",
-    description: "What is due, and drafted follow-ups.",
-  },
-  {
-    key: "dashboard.recently-updated",
-    kind: "dashboard",
-    label: "Recently updated",
-    description: "Contacts touched most recently.",
-  },
-  {
-    key: "dashboard.tail",
-    kind: "dashboard",
-    label: "Goals, network stats, and plan",
-    description: "The block at the foot of the dashboard.",
+    label: "Goals",
+    description: "Your goals and who could help with them.",
   },
 ];
 

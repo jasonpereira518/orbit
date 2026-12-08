@@ -2,23 +2,17 @@ import { Suspense } from "react";
 import { getOutreachPerformanceSummary } from "@/actions/outreach";
 import { fetchDashboard } from "@/actions/reminders";
 import { AgentDraftsCard } from "@/components/dashboard/agent-drafts-card";
-import { TodayMeetingsSection } from "@/components/dashboard/today-meetings";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import {
-  ChartsSection,
+  EmptyNetworkSection,
+  GoalsSection,
   LinkedInExportNudgeSection,
-  MorningBriefingSection,
-  RecentlyUpdatedSection,
-  RemindersAndFollowUpsSection,
+  NetworkSection,
+  RadarLineSection,
   SetupChecklistSection,
-  StatsSection,
-  SuggestedOutreachSection,
-  TailSection,
+  TodaySection,
 } from "@/components/dashboard/dashboard-sections";
-import {
-  DashboardCardSkeleton,
-  DashboardStatRowSkeleton,
-} from "@/components/loading/page-skeletons";
+import { DashboardCardSkeleton } from "@/components/loading/page-skeletons";
 import { listPendingAgentSends } from "@/lib/agent-sends";
 import { requireUserId } from "@/lib/auth";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
@@ -32,6 +26,11 @@ async function AgentDraftsSection() {
   return <AgentDraftsCard drafts={drafts} />;
 }
 
+/**
+ * The dashboard answers one question — what to do today — and links everything else to its
+ * full page: a Radar line, one ranked Today list, and a side column with the network at a
+ * glance and your goals. Setup nudges and drafts waiting to send show only when they apply.
+ */
 export default async function DashboardPage() {
   // Start the bundle BEFORE the visibility await below. That await is free on a full page
   // load (the layouts resolved it on the same request), but a sidebar click skips the
@@ -45,54 +44,32 @@ export default async function DashboardPage() {
   const { hidden, comingSoonMarked } = await resolveSurfaceVisibility(await requireUserId());
   const show = (key: string) => !hidden.has(key);
 
-  // Radar's morning briefing leads the page for viewers who can open Radar, and takes over
-  // from the suggestions card once their first run exists. Started only for them, so
-  // everyone else pays nothing, and never awaited ahead of the bundle. While Radar is marked
-  // coming soon the widget stays off for everyone — an admin previewing unreleased pages can
-  // still open /radar itself, but the dashboard doesn't advertise what hasn't shipped.
+  // Started only for viewers who can open Radar, and never while it is marked coming soon:
+  // an admin previewing unreleased pages can still open /radar itself, but the dashboard
+  // doesn't advertise what hasn't shipped. Feeds the Radar line and the Today list's picks.
   const radarBriefing =
     !hidden.has("page.radar") && !comingSoonMarked.has("page.radar") ? fetchRadarBriefing() : null;
   radarBriefing?.catch(() => {});
 
-  // The outreach summary streams independently, and is not started at all when its card
-  // is hidden — it is the one query on this page that no other card shares.
-  const outreachSummary = show("dashboard.outreach-performance")
-    ? getOutreachPerformanceSummary()
-    : null;
+  // The one query no other card shares; not started at all when the reply rate is hidden.
+  const outreachSummary = show("dashboard.outreach-performance") ? getOutreachPerformanceSummary() : null;
+  outreachSummary?.catch(() => {});
 
-  // Each row is guarded as well as each card: a `grid` whose children are all hidden still
-  // renders, and its `gap` would leave an unexplained band of empty page behind.
-  const showSuggestedRow = show("dashboard.suggested-outreach");
+  const showToday = show("dashboard.today");
+  const showSide = show("dashboard.network") || show("dashboard.goals");
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <RenderStamp />
       <DashboardHeader />
 
-      {/* Today's meetings (when the calendar has any) beside the morning briefing. Each child
-          carries its own `lg:flex-1`, so one alone fills the row, and `empty:hidden` drops the
-          row — and its share of the page gap — when neither renders. */}
-      <div className="flex flex-col gap-6 empty:hidden lg:flex-row">
-        <Suspense fallback={null}>
-          <TodayMeetingsSection now={new Date()} />
-        </Suspense>
-        {radarBriefing && (
-          <Suspense fallback={<DashboardCardSkeleton className="h-48 lg:flex-1 lg:basis-0" />}>
-            <MorningBriefingSection briefing={radarBriefing} />
-          </Suspense>
-        )}
-      </div>
+      <Suspense fallback={null}>
+        <EmptyNetworkSection bundle={bundle} />
+      </Suspense>
 
       {/* Renders the LinkedIn export card or the arrival nudge, or nothing once a LinkedIn import exists. */}
       <Suspense fallback={null}>
         <LinkedInExportNudgeSection />
-      </Suspense>
-
-      {/* Above every other card, and outside the surface-visibility switches: a message
-          waiting to go out is the only thing on this page that needs a decision rather
-          than attention, and it expires. It renders nothing when there is none. */}
-      <Suspense fallback={null}>
-        <AgentDraftsSection />
       </Suspense>
 
       {/* What onboarding left open. Nothing while the guided tour is running, nothing once
@@ -101,80 +78,45 @@ export default async function DashboardPage() {
         <SetupChecklistSection />
       </Suspense>
 
-      {show("dashboard.stats") && (
-        <Suspense fallback={<DashboardStatRowSkeleton />}>
-          <StatsSection bundle={bundle} />
+      {/* Outside the surface-visibility switches and the ranked list on purpose: this card is
+          the human approval for an assistant's send (recipient in full, editable body), it
+          needs a decision rather than attention, and it expires. Nothing when there is none. */}
+      <Suspense fallback={null}>
+        <AgentDraftsSection />
+      </Suspense>
+
+      {radarBriefing && (
+        <Suspense fallback={null}>
+          <RadarLineSection briefing={radarBriefing} />
         </Suspense>
       )}
 
-      {/* Flex for the same reason as the row below: the Network depth card removes itself
-          on an empty network (it can only draw zeros), and the constellation preview
-          should then fill the row rather than sit beside an empty grid column. */}
-      {show("dashboard.charts") && (
-        <div className="flex flex-col gap-6 lg:flex-row">
-          <Suspense
-            fallback={
-              <>
-                <DashboardCardSkeleton className="h-80 min-w-0 lg:flex-1" />
-                <DashboardCardSkeleton className="h-80 min-w-0 lg:flex-1" />
-              </>
-            }
-          >
-            <ChartsSection bundle={bundle} />
-          </Suspense>
+      {(showToday || showSide) && (
+        <div
+          className={
+            showToday && showSide ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]" : "grid gap-6"
+          }
+        >
+          {showToday && (
+            <Suspense fallback={<DashboardCardSkeleton className="h-96" />}>
+              <TodaySection bundle={bundle} radar={radarBriefing} now={new Date()} />
+            </Suspense>
+          )}
+          {showSide && (
+            <div className="space-y-6">
+              {show("dashboard.network") && (
+                <Suspense fallback={<DashboardCardSkeleton className="h-64" />}>
+                  <NetworkSection bundle={bundle} outreach={outreachSummary} />
+                </Suspense>
+              )}
+              {show("dashboard.goals") && (
+                <Suspense fallback={<DashboardCardSkeleton className="h-40" />}>
+                  <GoalsSection bundle={bundle} />
+                </Suspense>
+              )}
+            </div>
+          )}
         </div>
-      )}
-
-      {/* Full width. The reply rate that used to be a second card here now sits beside the
-          heading, so this row holds the one card. */}
-      {showSuggestedRow && (
-        // `empty:hidden`: for a Radar viewer the suggestions card steps aside for the
-        // briefing, and the row would otherwise be an empty band.
-        <div className="flex flex-col items-stretch gap-6 empty:hidden lg:flex-row">
-          <Suspense
-            fallback={<DashboardCardSkeleton className="h-64 min-w-0 lg:flex-1" />}
-          >
-            <SuggestedOutreachSection
-              bundle={bundle}
-              radar={radarBriefing}
-              outreach={outreachSummary}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {/* One section, TWO cards — so this grid always holds exactly two children,
-          and `dashboard.reminders` hides both together. Recently updated used to
-          share this row, which put THREE children in a two-column grid and left a
-          visible empty cell beside the third; hiding Reminders left the same hole
-          on the other side. It owns the row below instead, where its own column
-          count can adapt. Stretched, like every other two-card row here: the two cards
-          end on one line, and the shorter one's footer drops to meet it. */}
-      {show("dashboard.reminders") && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Suspense
-            fallback={
-              <>
-                <DashboardCardSkeleton className="h-64" />
-                <DashboardCardSkeleton className="h-64" />
-              </>
-            }
-          >
-            <RemindersAndFollowUpsSection bundle={bundle} />
-          </Suspense>
-        </div>
-      )}
-
-      {show("dashboard.recently-updated") && (
-        <Suspense fallback={<DashboardCardSkeleton className="h-64" />}>
-          <RecentlyUpdatedSection bundle={bundle} />
-        </Suspense>
-      )}
-
-      {show("dashboard.tail") && (
-        <Suspense fallback={<DashboardCardSkeleton className="h-64" />}>
-          <TailSection bundle={bundle} />
-        </Suspense>
       )}
     </div>
   );

@@ -1,34 +1,18 @@
-import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
-import { Suspense } from "react";
 import Link from "next/link";
-import { IntentLink } from "@/components/ui/intent-link";
-import { formatDistanceToNow } from "date-fns";
-import { Bell, Sparkles, Users } from "lucide-react";
+import { Radar } from "lucide-react";
 import type { getOutreachPerformanceSummary } from "@/actions/outreach";
 import type { fetchDashboard } from "@/actions/reminders";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
-import { DashboardGraphPreview } from "@/components/dashboard/dashboard-graph-preview";
-import { ContactAvatar } from "@/components/contacts/contact-avatar";
-import { DueFollowUpRow } from "@/components/dashboard/due-follow-up-row";
-import { GenerateFollowUpsButton } from "@/components/dashboard/generate-follow-ups-button";
-import { GoalsSummary } from "@/components/dashboard/goals-summary";
+import { GoalsCard, NetworkCard } from "@/components/dashboard/dashboard-side-cards";
+import { TodayList, type TodayRow } from "@/components/dashboard/today-list";
+import { loadTodayMeetings, dashboardTimeZone } from "@/components/dashboard/today-meetings";
 import { LinkedInExportNudge, LinkedInRefreshNudge } from "@/components/dashboard/linkedin-export-nudge";
 import { LinkedInExportCard } from "@/components/linkedin/linkedin-export-card";
 import { linkedinCardState } from "@/lib/linkedin-export-card";
-import { NetworkDepthChart } from "@/components/dashboard/network-depth-chart";
-import { NetworkStatsCard } from "@/components/dashboard/network-stats-card";
-import { PlanLaunchCard } from "@/components/dashboard/plan-launch-card";
-import { RemindersDashboardCard } from "@/components/dashboard/reminders-dashboard-card";
-import { SuggestedOutreachCard } from "@/components/dashboard/suggested-outreach-card";
 import { formatReplyRate } from "@/lib/outreach-metrics";
 import { buttonVariants } from "@/components/ui/button";
-import { CARD_HOVER, PRESS, ROW_HOVER_INSET } from "@/lib/interaction";
-import { companyBrandText } from "@/lib/company-brand";
 import { cn } from "@/lib/utils";
 import { requireUserId } from "@/lib/auth";
-import { getEntitlements } from "@/lib/entitlements";
 import { getLastLinkedInImportAt, getLinkedInNudgeVisible, hasLinkedInImport } from "@/lib/linkedin-reminder";
 import { daysSince, linkedInRefreshLevel } from "@/lib/linkedin-export";
 import { ensureUserSettings } from "@/lib/user-settings";
@@ -40,7 +24,9 @@ import { aiDenialFromSettings } from "@/lib/ai-access";
 import { contactUsageForUser } from "@/lib/contact-writes";
 import { countTourExamples, hasOwnInteraction } from "@/lib/onboarding-examples/status";
 import { tourRailVisible, tourResumable } from "@/lib/tour/tour-state";
-import { MorningBriefing } from "@/components/radar/morning-briefing";
+import { rankToday } from "@/lib/dashboard-today";
+import { daysBetweenYmd, dueDayOf, ymdInZone } from "@/lib/reminder-due-bucket";
+import { cardLine } from "@/lib/radar/briefing";
 import type { RadarBriefing } from "@/lib/radar/page-data";
 
 /**
@@ -54,32 +40,6 @@ import type { RadarBriefing } from "@/lib/radar/page-data";
 
 type DashboardBundle = ReturnType<typeof fetchDashboard>;
 type OutreachSummary = ReturnType<typeof getOutreachPerformanceSummary>;
-
-type BundleData = Awaited<DashboardBundle>["data"];
-
-function tierForContact(data: BundleData, id: string) {
-  return data.closenessById.get(id)?.tier;
-}
-
-function contactMeta(data: BundleData, contactId: string | null | undefined) {
-  if (!contactId) {
-    return {
-      name: "Unknown contact",
-      title: null as string | null,
-      company: null as string | null,
-      avatarUrl: null as string | null,
-      lastInteractionAt: null as Date | null,
-    };
-  }
-  const c = data.contactById.get(contactId);
-  return {
-    name: data.contactNameById.get(contactId) || c?.fullName || "Contact",
-    title: c?.title ?? null,
-    company: c?.company ?? null,
-    avatarUrl: c?.avatarUrl ?? null,
-    lastInteractionAt: c?.lastInteractionAt ?? null,
-  };
-}
 
 /**
  * Stagger for elements that share ONE Suspense boundary.
@@ -212,523 +172,239 @@ export async function SetupChecklistSection() {
   return <SetupChecklistCard items={items} />;
 }
 
-export async function StatsSection({ bundle }: { bundle: DashboardBundle }) {
-  const { data } = await bundle;
-  const isEmptyNetwork = data.stats.totalContacts === 0;
-
-  return (
-    <>
-      {isEmptyNetwork && (
-        <div
-          className="reveal-mount rounded-2xl border border-dashed border-border/70 px-6 py-10 text-center"
-          style={revealDelay(0)}
-        >
-          <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">
-            Your orbit is empty
-          </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Import LinkedIn connections, capture notes from a meeting, or add
-            someone by hand — then Orbit can remind you who to reach out to.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            <Link
-              href="/imports"
-              className={cn(buttonVariants(), "bg-primary text-primary-foreground")}
-            >
-              Import LinkedIn
-            </Link>
-            <Link
-              href="/capture"
-              className={cn(buttonVariants({ variant: "outline" }))}
-            >
-              Capture notes
-            </Link>
-            <Link
-              href="/contacts/new"
-              className={cn(buttonVariants({ variant: "ghost" }))}
-            >
-              Add a contact
-            </Link>
-          </div>
-        </div>
-      )}
-
-      <div
-        // Two across on a phone. One-per-row pushed the four cards to roughly three
-        // screens of scrolling before the first thing you can act on, which is the
-        // wrong trade on the surface that is supposed to answer "what should I do
-        // today" — the cards are four short numbers and fit side by side fine.
-        className="reveal-mount grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
-        style={revealDelay(40)}
-        {...tourAnchor("dashboard.stats")}
-      >
-        <StatCard
-          label="Contacts"
-          value={data.stats.totalContacts}
-          icon={<Users className="h-4 w-4" />}
-          href="/contacts"
-        />
-        <StatCard
-          label="Due follow-ups"
-          value={data.stats.dueFollowUps}
-          icon={<Bell className="h-4 w-4" />}
-          href="/contacts?followUp=due"
-          subtitle={data.stats.dueFollowUps > 0 ? "Needs attention" : undefined}
-        />
-        <StatCard
-          label="Strong ties"
-          value={data.stats.strongConnections}
-          icon={<Sparkles className="h-4 w-4" />}
-          href="/graph"
-          // Counted from the absolute tiers, like the Network depth card — so it uses
-          // that card's words, not the cohort-ranked orbit badges'.
-          subtitle="Close + warm"
-        />
-        <StatCard
-          label="Reminders"
-          value={data.stats.pendingReminders}
-          icon={<Bell className="h-4 w-4" />}
-          href="/reminders"
-        />
-      </div>
-    </>
-  );
-}
-
-export async function ChartsSection({ bundle }: { bundle: DashboardBundle }) {
-  const { data } = await bundle;
-  // On an empty account this card is six zero rows, a zero-width bar and a paragraph
-  // explaining how a measurement of nothing is computed — the only thing on the
-  // first-run dashboard that neither says anything nor offers anything to do. Every
-  // other card here has a real empty state with a call to action; this one earns its
-  // place as soon as there is a single contact to measure.
-  const showDepth = data.stats.totalContacts > 0;
-  return (
-    <>
-      {showDepth && (
-        <div
-          className="reveal-mount min-w-0 lg:flex-1 [&>*]:h-full"
-          style={revealDelay(0)}
-        >
-          <NetworkDepthChart metrics={data.networkMetrics} />
-        </div>
-      )}
-      <div
-        className="reveal-mount min-w-0 lg:flex-1 [&>*]:h-full"
-        style={revealDelay(40)}
-      >
-        <DashboardGraphPreview graphPreview={data.graphPreview} />
-      </div>
-    </>
-  );
-}
 
 /**
- * Radar's morning briefing, the dashboard's hero for viewers who can open Radar. Renders
- * nothing until their first run: that account keeps the legacy suggestions card below.
+ * The first-run state: nothing to rank and nothing to draw yet, so the page says how to start.
+ * Renders nothing once the network has anyone in it.
  */
-export async function MorningBriefingSection({ briefing }: { briefing: Promise<RadarBriefing> }) {
-  const b = await briefing.catch(() => null);
-  if (!b?.hasRun) return null;
+export async function EmptyNetworkSection({ bundle }: { bundle: DashboardBundle }) {
+  const { data } = await bundle;
+  if (data.stats.totalContacts > 0) return null;
   return (
-    <div className="reveal-mount min-w-0 lg:flex-1 lg:basis-0" style={revealDelay(0)}>
-      <MorningBriefing
-        total={b.total}
-        today={b.today}
-        drafts={b.drafts}
-        changes={b.changes}
-        paused={b.paused}
-        items={b.top.map((r) => ({
-          id: r.id,
-          contactId: r.contactId,
-          kind: r.kind,
-          reasons: r.reasons,
-          evidence: r.evidence,
-          aiNote: r.aiNote,
-          aiAngle: r.aiAngle,
-          draft: r.draft,
-          contactName: r.contactName,
-          title: r.title,
-          company: r.company,
-          tier: r.tier,
-          avatarUrl: r.avatarUrl,
-        }))}
-      />
+    <div
+      className="reveal-mount rounded-2xl border border-dashed border-border/70 px-6 py-8 text-center"
+      style={revealDelay(0)}
+    >
+      <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">Your orbit is empty</h2>
+      <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+        Import LinkedIn connections, capture notes from a meeting, or add someone by hand — then Orbit can
+        remind you who to reach out to.
+      </p>
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+        <Link href="/imports" className={cn(buttonVariants(), "bg-primary text-primary-foreground")}>
+          Import LinkedIn
+        </Link>
+        <Link href="/capture" className={cn(buttonVariants({ variant: "outline" }))}>
+          Capture notes
+        </Link>
+        <Link href="/contacts/new" className={cn(buttonVariants({ variant: "ghost" }))}>
+          Add a contact
+        </Link>
+      </div>
     </div>
   );
 }
 
-export async function SuggestedOutreachSection({
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Radar's morning briefing as one line, for viewers who can open Radar. Nothing until their
+ * first run. The people it names are already in the Today list below.
+ */
+export async function RadarLineSection({ briefing }: { briefing: Promise<RadarBriefing> }) {
+  const b = await briefing.catch(() => null);
+  if (!b?.hasRun) return null;
+  const line = [
+    b.today > 0 ? `${plural(b.today, "person", "people")} worth a message today` : "All clear today",
+    b.drafts > 0 ? `${plural(b.drafts, "draft", "drafts")} ready to review` : null,
+    b.total > b.today ? `${b.total - b.today} more this week` : null,
+    b.paused ? "Radar is paused" : null,
+  ].filter(Boolean);
+  return (
+    <div
+      className="reveal-mount flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted/50 px-4 py-2.5 text-sm"
+      style={revealDelay(0)}
+    >
+      <Radar className="size-4 shrink-0 text-primary" aria-hidden />
+      <p className="min-w-0 flex-1 text-ink">
+        <span className="font-medium">Radar:</span> {line.join(" · ")}
+      </p>
+      <Link href="/radar" className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline">
+        Full briefing
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * The ranked Today list: today's meetings, due follow-ups and reminders, and a suggestion or
+ * two (Radar's picks once Radar has run, the classic suggestions before). Ranking is
+ * `rankToday`; this shapes each source into a row.
+ */
+export async function TodaySection({
   bundle,
   radar,
+  now,
+}: {
+  bundle: DashboardBundle;
+  radar: Promise<RadarBriefing> | null;
+  now: Date;
+}) {
+  const userId = await requireUserId();
+  const tz = await dashboardTimeZone(userId);
+  const [{ data }, meetings, briefing] = await Promise.all([
+    bundle,
+    loadTodayMeetings(userId, now, tz).catch(() => []),
+    radar ? radar.catch(() => null) : null,
+  ]);
+  const today = ymdInZone(now, tz);
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  // Short, so a phone row keeps room for the name: "33d late".
+  const lateBadge = (due: Date | string | null) => {
+    const day = dueDayOf(due, tz);
+    return day && day < today ? `${daysBetweenYmd(day, today)}d late` : null;
+  };
+  const avatarFor = (contactId: string | null, fullName?: string | null) => {
+    if (!contactId) return null;
+    const c = data.contactById.get(contactId);
+    return { contactId, fullName: fullName || c?.fullName || "Contact", firstName: null, url: c?.avatarUrl ?? null };
+  };
+
+  const rows: TodayRow[] = [
+    ...meetings.map(
+      (m): TodayRow => ({
+        kind: "meeting",
+        key: m.key,
+        contactId: m.contactId,
+        at: m.at,
+        title: m.title,
+        href: m.contactId ? `/contacts/${m.contactId}` : null,
+        sub: m.sub,
+        badge: null,
+        time: time.format(m.at),
+        avatar: m.contactId
+          ? { contactId: m.contactId, fullName: m.name ?? m.title, firstName: m.firstName, url: m.photo }
+          : null,
+        action: m.prep || m.join ? { type: "prep", prep: m.prep, join: m.join } : { type: "open" },
+      })
+    ),
+    ...data.dueFollowUps.map(
+      (c): TodayRow => ({
+        kind: "follow-up",
+        key: `fu:${c.id}`,
+        contactId: c.id,
+        at: c.nextFollowUpAt ? new Date(c.nextFollowUpAt) : null,
+        title: c.preferredName || c.fullName,
+        href: `/contacts/${c.id}`,
+        sub: ["Follow-up", [c.title, c.company].filter(Boolean).join(" · ")].filter(Boolean).join(" · "),
+        badge: lateBadge(c.nextFollowUpAt),
+        time: null,
+        avatar: { contactId: c.id, fullName: c.fullName, firstName: null, url: c.profileImageUrl },
+        action: { type: "draft", contactId: c.id, contactName: c.preferredName || c.fullName },
+      })
+    ),
+    // `meet` reminders are meetings, and show as such above.
+    ...data.reminders
+      .filter((r) => r.actionKind !== "meet")
+      .map(
+        (r): TodayRow => ({
+          kind: "reminder",
+          key: `rem:${r.id}`,
+          contactId: r.contactId,
+          at: r.dueDate,
+          title: r.title,
+          href: r.contactId ? `/contacts/${r.contactId}` : "/reminders",
+          sub: r.contactId ? data.contactNameById.get(r.contactId) ?? null : null,
+          badge: lateBadge(r.dueDate),
+          time: null,
+          avatar: avatarFor(r.contactId),
+          action: { type: "done", reminderId: r.id },
+        })
+      ),
+    ...(briefing?.hasRun
+      ? briefing.top.map(
+          (r): TodayRow => ({
+            kind: "suggestion",
+            key: `radar:${r.id}`,
+            contactId: r.contactId,
+            at: null,
+            title: r.contactName,
+            href: `/contacts/${r.contactId}`,
+            sub: cardLine(r),
+            badge: null,
+            time: null,
+            avatar: { contactId: r.contactId, fullName: r.contactName, firstName: null, url: r.avatarUrl },
+            action: { type: "draft", contactId: r.contactId, contactName: r.contactName },
+          })
+        )
+      : data.suggestions.flatMap((s): TodayRow[] => {
+          const contactId = s.relatedContactIds?.[0];
+          if (!contactId) return [];
+          const name = data.contactNameById.get(contactId) || data.contactById.get(contactId)?.fullName || "Contact";
+          return [
+            {
+              kind: "suggestion",
+              key: `sug:${s.id}`,
+              contactId,
+              at: null,
+              title: name,
+              href: `/contacts/${contactId}`,
+              sub: s.description || s.title,
+              badge: null,
+              time: null,
+              avatar: avatarFor(contactId, name),
+              action: { type: "draft", contactId, contactName: name },
+            },
+          ];
+        })),
+  ];
+
+  const { items, moreThisWeek } = rankToday(rows, now, tz);
+  return (
+    <div className="reveal-mount min-w-0" style={revealDelay(0)}>
+      <TodayList rows={items} moreThisWeek={moreThisWeek} />
+    </div>
+  );
+}
+
+/** Small constellation plus three numbers. The reply rate streams on its own query. */
+export async function NetworkSection({
+  bundle,
   outreach,
 }: {
   bundle: DashboardBundle;
-  /** Streams on its own; when it is absent (or the account has never sent) there is no rate to show. */
-  outreach?: OutreachSummary | null;
-  /**
-   * Started by the page only for viewers who can see Radar. Once Radar has run for them, the
-   * morning briefing above replaces this card; until then, and for everyone else, it stays.
-   */
-  radar?: Promise<RadarBriefing> | null;
+  outreach: OutreachSummary | null;
 }) {
-  const briefing = radar ? await radar.catch(() => null) : null;
-  if (briefing?.hasRun) return null;
-  const { data } = await bundle;
-  return (
-    <div
-      className="reveal-mount h-full min-w-0 lg:flex-1 [&>*]:h-full"
-      style={revealDelay(0)}
-    >
-      <SuggestedOutreachCard
-        replyRate={
-          outreach ? (
-            // Its own boundary: the rate is a separate query, and the suggestions must not
-            // wait on it.
-            <Suspense fallback={null}>
-              <OutreachReplyRate summary={outreach} />
-            </Suspense>
-          ) : null
-        }
-        networkIsEmpty={data.stats.totalContacts === 0}
-        dueFollowUpCount={data.stats.dueFollowUps}
-        items={data.suggestions.map((s) => {
-          const contactId = s.relatedContactIds?.[0] ?? null;
-          const meta = contactMeta(data, contactId);
-          return {
-            id: s.id,
-            suggestionType: s.suggestionType,
-            description: s.description,
-            contactId,
-            contactName: meta.name,
-            contactTitle: meta.title,
-            contactCompany: meta.company,
-            contactAvatarUrl: meta.avatarUrl,
-            lastInteractionAt: meta.lastInteractionAt,
-            tier: contactId ? tierForContact(data, contactId) : undefined,
-          };
-        })}
-      />
-    </div>
-  );
-}
-
-/**
- * The account's reply rate, as a small link beside the Suggested outreach heading.
- *
- * It used to be a card of its own beside that one, which halved the suggestions for the
- * accounts that had ever sent anything. Renders nothing when nothing has been sent and nothing
- * built: "—" and "0 / 0" is a hole for the many accounts that have never run a campaign.
- */
-async function OutreachReplyRate({ summary }: { summary: OutreachSummary }) {
-  const { accountMetrics } = await summary;
-  if (accountMetrics.sentCount === 0 && accountMetrics.campaignCount === 0) return null;
-  return (
-    <Link
-      href="/outreach"
-      title={`${accountMetrics.positiveReplyCount} positive replies from ${accountMetrics.sentCount} sent`}
-      className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted"
-    >
-      Reply rate
-      <span className="font-semibold text-ink">
-        {formatReplyRate(accountMetrics.successfulReplyRate)}
-      </span>
-    </Link>
-  );
-}
-
-/** Rows shown in the Due follow-ups card; the rest sit behind "See more". */
-const DUE_FOLLOW_UPS_PREVIEW = 3;
-
-export async function RemindersAndFollowUpsSection({
-  bundle,
-}: {
-  bundle: DashboardBundle;
-}) {
-  const { data } = await bundle;
-  return (
-    <>
-      <div className="reveal-mount min-w-0 [&>*]:h-full" style={revealDelay(0)}>
-        <RemindersDashboardCard
-          items={data.reminders.map((r) => ({
-            id: r.id,
-            title: r.title,
-            description: r.description,
-            dueDate: r.dueDate,
-            reminderType: r.reminderType,
-            actionKind: r.actionKind,
-            contactId: r.contactId,
-            contactName: r.contactId
-              ? data.contactNameById.get(r.contactId) ?? null
-              : null,
-            noteBatchId: r.noteBatchId,
-          }))}
-        />
-      </div>
-
-      <div className="reveal-mount min-w-0" style={revealDelay(40)}>
-        <Card
-          id="due-follow-ups"
-          className="h-full border-border/70 shadow-none scroll-mt-8"
-        >
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
-            <CardTitle as="h2" className="text-base">Due follow-ups</CardTitle>
-            {data.dueFollowUps.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <GenerateFollowUpsButton limit={8} />
-                <Link
-                  href="/contacts?followUp=due"
-                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-                >
-                  View all
-                </Link>
-              </div>
-            )}
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {data.dueFollowUps.length === 0 ? (
-              <div className="space-y-3">
-                <Empty hint="You're caught up." />
-                <GenerateFollowUpsButton limit={8} label="Generate follow-ups" />
-              </div>
-            ) : (
-              data.dueFollowUps.slice(0, DUE_FOLLOW_UPS_PREVIEW).map((c) => (
-                <DueFollowUpRow
-                  key={c.id}
-                  id={c.id}
-                  fullName={c.fullName}
-                  title={c.title}
-                  company={c.company}
-                  profileImageUrl={c.profileImageUrl}
-                  tier={tierForContact(data, c.id)}
-                  nextFollowUpAt={c.nextFollowUpAt}
-                  lastInteractionAt={c.lastInteractionAt}
-                />
-              ))
-            )}
-            {Math.max(data.stats.dueFollowUps, data.dueFollowUps.length) >
-              DUE_FOLLOW_UPS_PREVIEW && (
-              <Link
-                href="/contacts?followUp=due"
-                className={cn(
-                  buttonVariants({ variant: "ghost", size: "sm" }),
-                  "w-full text-muted-foreground"
-                )}
-              >
-                {`See more (${
-                  Math.max(data.stats.dueFollowUps, data.dueFollowUps.length) -
-                  DUE_FOLLOW_UPS_PREVIEW
-                })`}
-              </Link>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </>
-  );
-}
-
-export async function RecentlyUpdatedSection({
-  bundle,
-}: {
-  bundle: DashboardBundle;
-}) {
-  const { data } = await bundle;
+  const [{ data }, summary] = await Promise.all([bundle, outreach ? outreach.catch(() => null) : null]);
+  const m = summary?.accountMetrics;
+  // No rate for an account that has never sent: "—" is a hole, so due follow-ups take the slot.
+  const third =
+    m && (m.sentCount > 0 || m.campaignCount > 0)
+      ? { label: "Reply rate", value: formatReplyRate(m.successfulReplyRate), href: "/outreach" }
+      : { label: "Due follow-ups", value: String(data.stats.dueFollowUps), href: "/contacts?followUp=due" };
   return (
     <div className="reveal-mount min-w-0" style={revealDelay(0)}>
-      <Card className="border-border/70 shadow-none">
-        <CardHeader>
-          <CardTitle as="h2" className="text-base">Recently updated</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {data.recentContacts.length === 0 ? (
-            <div className="space-y-3">
-              <Empty hint="No contacts yet." />
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  href="/imports"
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                >
-                  Import
-                </Link>
-                <Link
-                  href="/capture"
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                >
-                  Capture
-                </Link>
-                <Link
-                  href="/contacts/new"
-                  className={cn(buttonVariants({ size: "sm" }))}
-                >
-                  Add contact
-                </Link>
-              </div>
-            </div>
-          ) : (
-            // Two columns from lg. This card owns a full-width row (see page.tsx),
-            // and six rows stretched across it would put each name a thousand
-            // pixels from its own timestamp. Splitting the same six into 3x2 fills
-            // the width with content instead of with gap.
-            <div className="grid gap-x-8 gap-y-1 lg:grid-cols-2">
-            {data.recentContacts.map((c) => {
-              const tier = tierForContact(data, c.id);
-              return (
-                <IntentLink
-                  key={c.id}
-                  href={`/contacts/${c.id}`}
-                  className={cn(
-                    "flex items-center justify-between px-2 py-2",
-                    ROW_HOVER_INSET,
-                    PRESS
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <ContactAvatar
-                      contactId={c.id}
-                      fullName={c.fullName}
-                      profileImageUrl={c.avatarUrl}
-                      size="sm"
-                    />
-                    {tier && <ClosenessTierBadge tier={tier} dotOnly />}
-                    <div className="min-w-0">
-                      <p className="font-medium">{c.fullName}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {c.company ? (
-                          <span
-                            className={cn("font-medium", companyBrandText(c.company)?.className)}
-                            style={companyBrandText(c.company)?.style}
-                          >
-                            {c.company}
-                          </span>
-                        ) : (
-                          "No company"
-                        )}
-                        {c.title ? ` · ${c.title}` : ""}
-                      </p>
-                      <p className="mt-0.5 text-xs text-ink/70">{describeUpdate(c)}</p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatDistanceToNow(new Date(c.updatedAt), { addSuffix: true })}
-                  </span>
-                </IntentLink>
-              );
-            })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-/**
- * What a recent update was, as far as the row itself can tell. Orbit keeps no per-field edit
- * history, so this reads the timestamps the contact does carry: created and updated within a
- * minute of each other is a new contact; a last-interaction stamp that lands with the update is
- * a logged interaction; anything else is an edit to the details. It names the kind of change,
- * never a field it cannot know.
- */
-function describeUpdate(c: {
-  createdAt: Date | string;
-  updatedAt: Date | string;
-  lastInteractionAt: Date | string | null;
-}): string {
-  const updated = new Date(c.updatedAt).getTime();
-  if (updated - new Date(c.createdAt).getTime() < 60_000) return "Added to your orbit";
-  if (
-    c.lastInteractionAt &&
-    Math.abs(updated - new Date(c.lastInteractionAt).getTime()) < 120_000
-  ) {
-    return "Interaction logged";
-  }
-  return "Details updated";
-}
-
-export async function TailSection({ bundle }: { bundle: DashboardBundle }) {
-  const { data, networkStats } = await bundle;
-  // Both are request-cached (`cache()`), and the layout above has already
-  // resolved them for the sidebar's tier ring — so this costs nothing extra.
-  const { plan } = await getEntitlements(await requireUserId());
-  const freeContactLimit = (await getEffectivePlanConfig()).free.contactLimit;
-  return (
-    // space-y-6, not the page's space-y-8: these three are a group at the foot of
-    // the dashboard, and giving them the same gap as the major section breaks made
-    // them read as three more top-level sections rather than one block.
-    <div className="reveal-mount space-y-6" style={revealDelay(0)}>
-      <GoalsSummary
-        goals={data.goals}
-        goalAlignedContacts={data.goalAlignedContacts.map((c) => ({
-          id: c.id,
-          fullName: c.fullName,
-          preferredName: c.preferredName,
-          company: c.company,
-          title: c.title,
-          goalRelevance: c.goalRelevance,
-        }))}
+      <NetworkCard
+        contacts={data.graphPreview.contacts}
+        userName={data.graphPreview.summary.userName}
+        stats={[
+          { label: "Contacts", value: data.stats.totalContacts.toLocaleString(), href: "/contacts" },
+          { label: "Strong ties", value: data.stats.strongConnections.toLocaleString(), href: "/graph" },
+          third,
+        ]}
       />
-
-      <NetworkStatsCard stats={networkStats} />
-
-      {/* Foot of the dashboard on purpose: prominent enough to find, far
-          enough down that it isn't the first thing between you and your
-          follow-ups. */}
-      <PlanLaunchCard plan={plan} freeContactLimit={freeContactLimit} />
     </div>
   );
 }
 
-function StatCard({
-  label,
-  value,
-  icon,
-  href,
-  subtitle,
-}: {
-  label: string;
-  value: number;
-  icon: React.ReactNode;
-  href?: string;
-  subtitle?: string;
-}) {
-  const inner = (
-    <>
-      <div className="flex items-center justify-between text-muted-foreground">
-        <span className="text-xs font-medium uppercase tracking-wide">{label}</span>
-        {icon}
-      </div>
-      <p className="mt-3 font-[family-name:var(--font-display)] text-3xl text-ink">
-        {value}
-      </p>
-      {subtitle && (
-        <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
-      )}
-    </>
-  );
-
-  if (href) {
-    return (
-      <Link
-        href={href}
-        className={cn(
-          "block rounded-2xl border border-border/70 bg-card/80 p-4 backdrop-blur hover:bg-card",
-          CARD_HOVER,
-          PRESS
-        )}
-      >
-        {inner}
-      </Link>
-    );
-  }
-
+export async function GoalsSection({ bundle }: { bundle: DashboardBundle }) {
+  const { data } = await bundle;
   return (
-    <div className="rounded-2xl border border-border/70 bg-card/80 p-4 backdrop-blur">
-      {inner}
+    <div className="reveal-mount min-w-0" style={revealDelay(40)}>
+      <GoalsCard
+        goals={data.goals}
+        people={data.goalAlignedContacts.map((c) => ({ id: c.id, name: c.preferredName || c.fullName }))}
+      />
     </div>
   );
-}
-
-function Empty({ hint }: { hint: string }) {
-  return <p className="text-sm text-muted-foreground">{hint}</p>;
 }
