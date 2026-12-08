@@ -697,6 +697,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-job-company-match": "pure",
   "smoke-job-feed-fetch": "pure",
   "smoke-job-feed-sweep": "pglite",
+  "smoke-radar-projects": "pglite",
   "smoke-radar-run": "pglite",
   "smoke-radar-lifecycle": "pglite",
   "smoke-radar-follow-up": "pglite",

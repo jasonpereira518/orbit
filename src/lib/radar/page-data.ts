@@ -39,6 +39,10 @@ export type RadarSettingsView = {
   momentEmailEnabled: boolean;
   captureLinkedinActivity: boolean;
   steering: RadarSteering;
+  /** The 5:00 AM pass every day; off = Monday mornings only (`nextRadarRunAt`). */
+  dailyEnabled: boolean;
+  /** Whether Radar keeps finding active projects in mail, calendar and notes on its own. */
+  autoProjects: boolean;
 };
 
 export type RadarPageData = {
@@ -88,6 +92,8 @@ type PageState = {
   digest_enabled: number | null;
   moment_email: number | null;
   capture_linkedin: number | null;
+  daily_enabled: number | null;
+  auto_projects: number | null;
   has_contacts: boolean;
   signals_week: number | string;
   email_intel: number | null;
@@ -115,6 +121,7 @@ async function loadPageState(userId: string): Promise<PageState | null> {
              coalesce(nullif(s.career_profile ->> 'city', ''), nullif(s.career_profile -> 'profile' ->> 'location', '')) AS city,
              s.radar_digest_enabled AS digest_enabled, s.radar_moment_email_enabled AS moment_email,
              s.radar_capture_linkedin_activity AS capture_linkedin, s.email_intel_enabled AS email_intel,
+             s.radar_daily_enabled AS daily_enabled, s.radar_auto_projects AS auto_projects,
              EXISTS (SELECT 1 FROM contacts WHERE user_id = ${userId}) AS has_contacts,
              (SELECT count(*) FROM contact_signals WHERE user_id = ${userId} AND created_at > ${since}::timestamptz)
                + (SELECT count(*) FROM contact_career_moves WHERE user_id = ${userId} AND detected_at > ${since}::timestamptz)
@@ -170,6 +177,8 @@ export async function loadRadarPage(userId: string): Promise<RadarPageData> {
       momentEmailEnabled: (state?.moment_email ?? 1) !== 0,
       captureLinkedinActivity: state?.capture_linkedin === 1,
       steering,
+      dailyEnabled: (state?.daily_enabled ?? 1) !== 0,
+      autoProjects: (state?.auto_projects ?? 1) !== 0,
     },
     autopilotActions,
     changes: whatChanged(recommendations, now),
