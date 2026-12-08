@@ -1314,6 +1314,99 @@
       }
     },
     {
+      "name": "search",
+      "title": "Search Orbit",
+      "scope": "read",
+      "surfaces": [
+        "mcp"
+      ],
+      "resultLabel": "results",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "fields": null,
+      "surfaceKey": null,
+      "inputKeys": [
+        "query"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "What to look for."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "fetch",
+      "title": "Fetch one Orbit record",
+      "scope": "read",
+      "surfaces": [
+        "mcp"
+      ],
+      "resultLabel": "document",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "fields": null,
+      "surfaceKey": null,
+      "inputKeys": [
+        "id"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "An id from search."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "open_handoff",
+      "title": "Open an Orbit hand-off",
+      "scope": "read",
+      "surfaces": [
+        "mcp"
+      ],
+      "resultLabel": "handoff",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "fields": null,
+      "surfaceKey": null,
+      "inputKeys": [
+        "code"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The oh_… code from the user's message."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
       "name": "query_contacts",
       "title": "Count and list contacts",
       "scope": "read",
@@ -2803,6 +2896,9 @@
         "snooze_reminder",
         "schedule_follow_up",
         "create_contact",
+        "search",
+        "fetch",
+        "open_handoff",
         "query_contacts",
         "query_interactions",
         "list_events",
@@ -2846,6 +2942,9 @@
         "find_path_to",
         "upcoming_meetings",
         "free_time",
+        "search",
+        "fetch",
+        "open_handoff",
         "query_contacts",
         "query_interactions",
         "list_events",

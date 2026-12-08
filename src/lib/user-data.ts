@@ -13,12 +13,15 @@ import type { SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { INBOX_IGNORED_CONTEXT } from "@/lib/email-intel/types";
 import { getDb, rowsOf } from "@/db";
+import { revokePlanGrant } from "@/lib/chatgpt-plan-oauth";
 import {
   draftEdits,
   actionItems,
   aiSuggestions,
   apiIdempotencyKeys,
   agentSendRequests,
+  assistantConnections,
+  assistantHandoffs,
   apiKeys,
   appleConnections,
   billingEvents,
@@ -588,6 +591,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       own(apiIdempotencyKeys, "idempotency_key"),
       own(agentSendRequests),
       own(pushSubscriptions),
+      own(assistantConnections, "client"),
+      own(assistantHandoffs),
     ],
     counts: [
       apiKeys,
@@ -596,6 +601,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       apiIdempotencyKeys,
       agentSendRequests,
       pushSubscriptions,
+      assistantConnections,
+      assistantHandoffs,
     ],
     run: async (db, userId) => {
       // Web push subscriptions: the address of every browser this person allowed Radar to
@@ -611,6 +618,10 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       // Drafts an assistant wrote. They hold message bodies the user never sent, which is
       // exactly the kind of content a deletion is meant to take with it.
       await db.delete(agentSendRequests).where(eq(agentSendRequests.userId, userId));
+      // Which assistants connected, and the tasks handed to them: the hand-offs hold the user's
+      // own questions and drafts.
+      await db.delete(assistantConnections).where(eq(assistantConnections.userId, userId));
+      await db.delete(assistantHandoffs).where(eq(assistantHandoffs.userId, userId));
       await db.delete(apiIdempotencyKeys).where(eq(apiIdempotencyKeys.userId, userId));
       await db
         .delete(outboundWebhookDeliveries)
@@ -917,6 +928,15 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
   // Orbit's drafts next to what was sent (`@/lib/draft-edits`): learned writing preferences, and
   // messages to other people, so they always go with the preferences, kept settings or not.
   await db.delete(draftEdits).where(eq(draftEdits.userId, userId));
+  // A ChatGPT plan grant is a live authorization at OpenAI, not a pasted key: revoke it there
+  // before the row (and the only copy of the refresh token) goes. Never preserved below.
+  const plan = await db.query.userSettings.findFirst({
+    where: eq(userSettings.userId, userId),
+    columns: { chatgptPlanRefreshEncrypted: true },
+  });
+  if (plan?.chatgptPlanRefreshEncrypted) {
+    await revokePlanGrant(userId, plan.chatgptPlanRefreshEncrypted).catch(() => null);
+  }
   const preserved = keepSettings
     ? await db.query.userSettings.findFirst({
         where: eq(userSettings.userId, userId),

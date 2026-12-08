@@ -81,6 +81,7 @@ const BUCKET_LABELS: Record<string, string> = {
   importUndo: "import undo",
   mcp: "MCP tool call",
   mcpWrite: "MCP write",
+  handoffCreate: "hand-off to your assistant",
   providerSync: "sync",
   eventEnrich: "link lookup",
   eventHostFetch: "event lookup",
@@ -374,6 +375,11 @@ export const RATE_LIMITS = {
    * a minute, and a loop producing thirty is a runaway, not a user.
    */
   mcpFree: { limit: 30, windowSec: 60 },
+  /**
+   * "Continue in Claude / ChatGPT" (`createAssistantHandoff`). One click stores a task; a
+   * person makes a few an hour. The ceiling stops a script filling the table, not a person.
+   */
+  handoffCreate: { limit: 30, windowSec: 3600 },
   /**
    * WRITE tool calls over MCP, on top of `mcp`. A write lands in the user's records, and a
    * written note is re-read by Orbit's own chat on every later question — so a looping or

@@ -158,6 +158,23 @@ Format per event: **fires when** / **must not fire when** / **read by**. Propert
 - Must not fire when: a notification is dismissed or expires.
 - Read by: Notification click-through (clicked ÷ shown, by kind).
 - Added: v187.
+## mcp_prompt_used
+- Fires when: an assistant fetches one of Orbit's MCP prompts (`prompts/get`, e.g. `/meeting_prep` in Claude). `prompt` is the prompt name from the closed list in `src/lib/mcp/prompts.ts`; the user's arguments are never recorded.
+- Must not fire when: `prompts/list`, which only lists them.
+- Read by: Which assistant workflows people use.
+- Added: v254.
+
+## assistant_handoff_created
+- Fires when: someone presses "Continue in Claude / ChatGPT" and `createAssistantHandoff` stores the hand-off. `kind` is what it is about, `assistant` which one they picked, `connected` whether Orbit has seen that assistant connect.
+- Must not fire when: the action is refused (rate limit, invalid input).
+- Read by: Hand-off adoption; created vs opened is the health metric.
+- Added: v254.
+
+## assistant_handoff_opened
+- Fires when: an assistant calls `open_handoff` with a live code that belongs to the caller. `client` is the assistant that opened it.
+- Must not fire when: an unknown, expired, malformed or another account's code.
+- Read by: Hand-off completion.
+- Added: v254.
 
 ## extension_installed
 - Fires when: the first authenticated extension request after install carries `X-Orbit-Install: 1` (the extension sends it on the first `/me` and clears the marker once answered), with a valid `X-Orbit-Extension-Version`. One per account (deterministic id), so a reinstall or a second browser does not count twice.

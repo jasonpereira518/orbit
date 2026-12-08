@@ -12,6 +12,12 @@ import { usageEvents, userSettings } from "@/db/schema";
 import { getAppBaseUrl } from "@/lib/app-url";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { decryptAndRewrap } from "@/lib/crypto-rewrap";
+/**
+ * Sign in with ChatGPT (`ORBIT_SIWC`, off by default). Loaded on demand, never statically:
+ * `(app)/layout.tsx` imports this file, so a static import would put the module on every
+ * signed-in page's cold start (`scripts/smoke-server-graph.ts`) for a feature few use.
+ */
+const chatgptPlan = () => import("@/lib/chatgpt-plan-oauth");
 import { isDemoAccount, isLocalhost } from "@/lib/demo-account";
 import { resolvePlan, type BillingColumns } from "@/lib/entitlements";
 import { classifyAiError } from "@/lib/errors";
@@ -383,6 +389,15 @@ export type AiGrant<P extends AiProvider = AiProvider> = Readonly<{
 }>;
 
 const GRANT_KEYS = new WeakMap<object, string>();
+/** Whose ChatGPT plan a `plan` grant spends, so a cap error can be recorded against them. */
+const PLAN_GRANT_USERS = new WeakMap<object, string>();
+
+export const CHATGPT_PLAN_RECONNECT_MESSAGE =
+  "Orbit can't reach your ChatGPT plan. Reconnect it in Settings → AI, or switch back to Orbit's included AI.";
+
+export const CHATGPT_PLAN_CAP_MESSAGE =
+  "Your ChatGPT plan has used the share you gave Orbit for now. Raise Orbit's limit in ChatGPT, " +
+  "or turn on “use credits when my plan runs out” in Settings → AI.";
 
 function mint<P extends AiProvider>(
   provider: P,
@@ -450,6 +465,9 @@ async function retryTransientGemini<T>(run: () => Promise<T>, signal?: AbortSign
 export async function openaiClient(grant: AiGrant<AiProvider>): Promise<OpenAI> {
   const apiKey = keyFor(grant, "openai");
   const { default: OpenAI } = await import("openai");
+  // A ChatGPT-plan grant carries the person's Sign in with ChatGPT access token, which OpenAI
+  // may accept at its own base URL (`OPENAI_SIWC_API_BASE`).
+  if (grant.source === "plan") return new OpenAI({ apiKey, baseURL: (await chatgptPlan()).siwcConfig().apiBase });
   return new OpenAI({ apiKey });
 }
 
@@ -570,6 +588,15 @@ export async function runOnGrant<T>(grant: AiGrant<AiProvider>, call: Promise<T>
   try {
     return await call;
   } catch (err) {
+    if (grant.source === "plan") {
+      const plan = await chatgptPlan();
+      if (!plan.isPlanCapError(err)) throw err;
+      // The person's ChatGPT plan has no more for Orbit this week. Skip it for a while so the
+      // next call falls back (if they opted in) or explains, instead of failing the same way.
+      const userId = PLAN_GRANT_USERS.get(grant);
+      if (userId) await plan.markPlanExhausted(userId).catch(() => null);
+      throw new AiAccessError("key_required", CHATGPT_PLAN_CAP_MESSAGE);
+    }
     if (grant.source !== "managed") throw err;
     const kind = classifyAiError(err);
     if (kind !== "auth" && kind !== "rate_limit" && kind !== "quota") throw err;
@@ -681,6 +708,8 @@ export class AiAccess {
      * (`orbitPaid`, which answers only `ORBIT_PAID_DECISIONS`).
      */
     private readonly decisionKey: { key: string; source: AiKeySource; orbitPaid?: true } | null,
+    /** Sign in with ChatGPT: whether the flag is on, and whether this account's plan is usable now. */
+    private readonly chatgptPlanState: { enabled: boolean; usable: boolean } = { enabled: false, usable: false },
   ) {}
 
   static async open(userId: string, opts: AiAccessOptions = {}): Promise<AiAccess> {
@@ -740,7 +769,12 @@ export class AiAccess {
           : null;
 
     const preference = (row?.aiKeyPreference ?? null);
-    return new AiAccess(userId, row, plan, eligibility, preference, personal, managed, decisionKey);
+    // Only an account that has chosen or connected its ChatGPT plan loads that module.
+    const chatgptPlanState =
+      row?.aiKeyPreference === "chatgpt_plan" || row?.chatgptPlanTokenEncrypted
+        ? await chatgptPlan().then((m) => ({ enabled: m.siwcEnabled(), usable: m.planUsable(row) }))
+        : { enabled: false, usable: false };
+    return new AiAccess(userId, row, plan, eligibility, preference, personal, managed, decisionKey, chatgptPlanState);
   }
 
   /**
@@ -764,7 +798,9 @@ export class AiAccess {
   facts(): KeyFacts {
     return {
       eligibility: this.eligibility,
-      preference: this.preference,
+      // With Sign in with ChatGPT switched off, a stored "chatgpt_plan" choice reads as no
+      // choice — turning the flag off must not strand anyone with a refusal.
+      preference: this.preference === "chatgpt_plan" && !this.chatgptPlanState.enabled ? null : this.preference,
       selectedProvider: this.selectedProvider,
       selectedModel: this.selectedModel,
       personal: {
@@ -780,6 +816,10 @@ export class AiAccess {
         // Orbit holds no OpenRouter key — never a managed provider (managed-ai-policy.ts).
         openrouter: false,
       },
+      plan: {
+        chatgpt: this.chatgptPlanState.usable,
+        fallback: this.settings?.chatgptPlanFallback === 1,
+      },
     };
   }
 
@@ -793,6 +833,14 @@ export class AiAccess {
     model: string,
     operation: string,
   ): Promise<AiGrant<P>> {
+    if (source === "plan") {
+      // Refreshed here, not at open: most accesses never make a completion.
+      const token = await (await chatgptPlan()).freshPlanToken(this.userId, this.settings);
+      if (!token) throw this.refusal("key_required", CHATGPT_PLAN_RECONNECT_MESSAGE);
+      const grant = mint(provider, model, source, token, operation);
+      PLAN_GRANT_USERS.set(grant, this.userId);
+      return grant;
+    }
     const key = source === "personal" ? this.personal[provider] : this.managed[provider];
     // Unreachable when the policy and the maps agree; a refusal beats a crash if they don't.
     if (!key) throw this.refusal(nothingUsable(this.eligibility).reason);
@@ -869,11 +917,21 @@ export class AiAccess {
 
   /** A grant for "the user's model": chat, capture, drafts, briefs, OCR. */
   async completion(operation: string, opts: { webSearch?: boolean } = {}): Promise<AiGrant> {
+    const facts = this.facts();
     const choice = chooseCompletionKey(
-      this.facts(),
+      facts,
       opts.webSearch ? { skipManaged: WEB_SEARCH_MANAGED_EXCLUDED } : {},
     );
-    if (!choice.ok) throw this.refusal(choice.reason);
+    if (!choice.ok) {
+      // The ChatGPT plan is their choice and is resting (cap) or gone: say which, not "add a key".
+      if (facts.preference === "chatgpt_plan" && !facts.plan?.chatgpt) {
+        throw this.refusal(
+          choice.reason,
+          this.settings?.chatgptPlanTokenEncrypted ? CHATGPT_PLAN_CAP_MESSAGE : CHATGPT_PLAN_RECONNECT_MESSAGE
+        );
+      }
+      throw this.refusal(choice.reason);
+    }
     return this.grant(choice.provider, choice.source, choice.model, operation);
   }
 

@@ -658,6 +658,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-interaction-delete": "pglite",
   "smoke-mcp-server": "pglite",
   "smoke-mcp-claude-chatgpt": "pglite",
+  "smoke-assistant-handoffs": "pglite",
   "smoke-behavior-golden": "pglite",
   "smoke-action-malformed-input": "pglite",
   "smoke-due-follow-ups-parity": "pglite",

@@ -38,6 +38,8 @@ export const NEVER_REVEALABLE: readonly string[] = [
   "user_settings.openai_api_key_encrypted",
   "user_settings.anthropic_api_key_encrypted",
   "user_settings.openrouter_api_key_encrypted",
+  "user_settings.chatgpt_plan_token_encrypted",
+  "user_settings.chatgpt_plan_refresh_encrypted",
   "user_settings.typesafe_api_key_encrypted",
   "user_settings.apollo_api_key_encrypted",
   "user_settings.bright_data_api_key_encrypted",

@@ -46,6 +46,8 @@ export type ToolContext = {
   scopes?: readonly ApiKeyScope[];
   /** Told when a call is refused, so the surface can record it for the audit trail. */
   onRefused?: (tool: string, reason: ToolRefusal) => void;
+  /** MCP only: which assistant is calling, for the tools that record it (`open_handoff`). */
+  client?: "claude" | "chatgpt" | "other";
 };
 
 /**
@@ -109,6 +111,13 @@ export type OrbitTool = {
    * coming-soon page can never go live through the chat box first.
    */
   releasedSurface?: string;
+  /**
+   * MCP only: answer in one of the exact shapes OpenAI documents for ChatGPT's `search` and
+   * `fetch` tools instead of the usual fenced wrapper. `openai_search` expects the tool to
+   * return `{id, title}[]`; `openai_fetch` expects `{id, title, text}`. The MCP server adds
+   * the record link and moves the untrusted-data warning inside `text`.
+   */
+  mcpFormat?: "openai_search" | "openai_fetch";
   run(userId: string, args: never, ctx: ToolContext): Promise<unknown>;
 };
 

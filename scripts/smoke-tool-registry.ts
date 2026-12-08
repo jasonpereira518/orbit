@@ -32,6 +32,7 @@ import {
   type OrbitTool,
 } from "../src/lib/tools/registry";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { createHandoff } from "../src/lib/assistant-handoffs";
 
 const USER = "smoke-tool-registry-user";
 
@@ -114,6 +115,12 @@ const EXPECTED_MCP_TOOLS = [
   "snooze_recommendation",
   "update_campaign",
   "update_recruiter_link",
+  // Running on the user's own assistant (docs/mcp-vision.md): ChatGPT's deep-research pair —
+  // `fetch` is a fan-out reader, so it carries summaries and never notes — and the door a
+  // "Continue in Claude / ChatGPT" hand-off comes through.
+  "search",
+  "fetch",
+  "open_handoff",
 ].sort();
 
 /** Every string anywhere in a payload, however deeply nested. */
@@ -286,6 +293,9 @@ async function main() {
     attendeeCount: 1,
   });
 
+  // A hand-off about the canary contact: its brief must name them, never carry their notes.
+  const handoff = await createHandoff(USER, { kind: "ask", question: "Who is Ada?", contactIds: [contact.id] }, "claude");
+
   const readTools = toolsFor(ORBIT_TOOLS, "mcp", ["read"]);
   const argsFor: Record<string, unknown> = {
     search_contacts: { query: "Ada", limit: 10 },
@@ -299,6 +309,9 @@ async function main() {
     find_path_to: { target: "Acme", limit: 8 },
     upcoming_meetings: { limit: 20 },
     free_time: { minMinutes: 30 },
+    search: { query: "Ada" },
+    fetch: { id: contact.id },
+    open_handoff: { code: handoff.code },
   };
 
   for (const tool of readTools) {
