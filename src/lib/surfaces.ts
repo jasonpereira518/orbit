@@ -166,12 +166,12 @@ const PAGES: Surface[] = [
     href: "/knowledge",
   },
   {
-    // No nav entry of its own — reached from Contacts, which is why `isNavActive` treats
-    // the two as one tab. Hideable independently of Contacts all the same.
+    // "Job search" in the nav; the Contacts | Recruiters switch on /contacts is a second way
+    // in. Hideable independently of Contacts.
     key: "page.recruiters",
     kind: "page",
     label: "Recruiters",
-    description: "Recruiter tracking, reached from Contacts.",
+    description: "Recruiter tracking: Job search in the sidebar, and the switch on Contacts.",
     href: "/recruiters",
   },
   {
@@ -554,6 +554,27 @@ export function orderNavItems<T extends { href: string }>(
 }
 
 /**
+ * The nav entries a viewer is shown, in the operator's order: every item except pages hidden
+ * from them and pages still closed to them (`closed`: the pages they would get the
+ * coming-soon screen for). A closed page has no entry, so nothing in the nav leads to a
+ * teaser, and the entry comes back by itself the day the page opens. Whoever can open it
+ * early (an operator previewing, localhost) keeps the entry, tagged "Soon".
+ *
+ * The sidebar and the phone's More sheet both build their list here, so no saved order can
+ * list a closed page or lose one added after it was saved (`scripts/smoke-nav-parity.ts`).
+ */
+export function visibleNavItems<T extends { href: string }>(
+  items: readonly T[],
+  order: readonly string[],
+  hidden: ReadonlySet<string>,
+  closed: ReadonlySet<string>
+): T[] {
+  return orderNavItems(items, order).filter(
+    (item) => !isHrefHidden(item.href, hidden) && !isHrefComingSoon(item.href, closed)
+  );
+}
+
+/**
  * Surfaces elsewhere in the app that only make sense once a coming-soon page is released.
  * They are hidden from exactly the viewers who get the coming-soon screen, so nothing
  * points at a page that is closed.
@@ -580,10 +601,8 @@ export function surfaceKeyForSettingsId(settingsId: string): string {
  * (`/onboarding`, `/suspended`).
  *
  * Deliberately NOT `isNavActive` in `app-nav.ts`, despite the resemblance. That function
- * answers "which tab looks selected", which is why it folds `/recruiters` into Contacts —
- * one highlighted tab, not two. This one answers "which flag governs this request", and
- * folding the two together here would make Recruiters unhideable while Contacts is
- * visible. The longest matching prefix wins so `/contacts/new` resolves to Contacts.
+ * answers "which tab looks selected"; this one answers "which flag governs this request".
+ * The longest matching prefix wins so `/contacts/new` resolves to Contacts.
  */
 export function surfaceForPathname(pathname: string): Surface | null {
   let best: Surface | null = null;

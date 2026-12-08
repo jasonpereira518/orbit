@@ -336,6 +336,10 @@
     "scripts/migrate.ts",
     "src/db/index.ts"
   ],
+  "smoke-nav-parity.ts": [
+    "src/components/layout/app-sidebar.tsx",
+    "src/components/layout/mobile-nav.tsx"
+  ],
   "smoke-no-double-render.ts": [
     "src/actions/capture.ts",
     "src/app/(clerk)/(app)/(main)/contacts/page.tsx",

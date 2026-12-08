@@ -12,15 +12,13 @@ import {
   APP_NAV_CORE,
   APP_NAV_EXTRAS,
   APP_NAV_SETTINGS,
-  APP_NAV_SPECIAL_HREFS,
   isNavActive,
   type AppNavItem,
 } from "@/components/layout/app-nav";
 import {
   isHrefComingSoon,
-  isHrefHidden,
-  orderNavItems,
   surfaceKeyForHref,
+  visibleNavItems,
   tierTagPlan,
   tierTagTitle,
   comingSoonUnlockPlans,
@@ -37,6 +35,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import { useModKeyLabel } from "@/lib/use-mod-key";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 /** Nav destinations whose page leans on a lazy client chunk: warmed on hover or focus. */
 const CHUNK_WARMERS: Record<string, (() => void) | undefined> = {
@@ -157,19 +156,6 @@ function SidebarNavLink({
   );
 }
 
-/** A labelled rule between sidebar groups; on the icon rail the label goes and the rule stays. */
-function GroupDivider({ label }: { label: string }) {
-  return (
-    <div className="my-2 flex items-center gap-2 px-2 lg:px-3">
-      <div className="h-px flex-1 bg-border/60" />
-      <span className="hidden text-3xs font-medium uppercase tracking-wider text-muted-foreground-subtle lg:inline">
-        {label}
-      </span>
-      <div className="hidden h-px flex-1 bg-border/60 lg:block" />
-    </div>
-  );
-}
-
 export function AppSidebar({
   pathname,
   clerkOn,
@@ -178,6 +164,7 @@ export function AppSidebar({
   hidden,
   hiddenForUsers,
   comingSoon,
+  closed,
   navOrder,
   tierTags,
 }: {
@@ -191,23 +178,21 @@ export function AppSidebar({
   hiddenForUsers: ReadonlySet<string>;
   /** Pages marked coming soon, whether or not this viewer is previewing them. */
   comingSoon: ReadonlySet<string>;
+  /** Pages this viewer would get the coming-soon screen for: no entry until they open. */
+  closed: ReadonlySet<string>;
   /** Operator-chosen order, as surface keys. */
   navOrder: readonly string[];
   /** Tier-limited pages → the plans that may open them. */
   tierTags: Readonly<Record<string, Plan[]>>;
 }) {
-  // One ordered list, then split: a page marked coming soon always drops below the divider,
-  // whatever group the code declared it in, and keeps its place in the operator's order
-  // within that group.
+  // One flat list, no group headings. A page still closed to this viewer has no entry
+  // (`visibleNavItems`); one they are previewing sinks to the end, tagged "Soon".
   // /capture is left out: the primary button above the list is its door.
-  const ordered = orderNavItems([...APP_NAV_CORE, ...APP_NAV_EXTRAS], navOrder).filter(
-    (item) => item.href !== "/capture" && !isHrefHidden(item.href, hidden)
+  const ordered = visibleNavItems([...APP_NAV_CORE, ...APP_NAV_EXTRAS], navOrder, hidden, closed).filter(
+    (item) => item.href !== "/capture"
   );
   const isSoon = (item: AppNavItem) => isHrefComingSoon(item.href, comingSoon);
-  const isSpecial = (item: AppNavItem) => APP_NAV_SPECIAL_HREFS.includes(item.href);
-  const special = ordered.filter((item) => !isSoon(item) && isSpecial(item));
-  const core = ordered.filter((item) => !isSoon(item) && !isSpecial(item));
-  const extras = ordered.filter(isSoon);
+  const items = [...ordered.filter((item) => !isSoon(item)), ...ordered.filter(isSoon)];
   const captureHidden = hidden.has("page.capture");
   const mod = useModKeyLabel();
   const shortcut = mod === "⌘" ? "⌘K" : "Ctrl K";
@@ -237,17 +222,13 @@ export function AppSidebar({
           <span data-app-logo className="inline-flex shrink-0">
             <OrbitLogo size="md" plan={plan} />
           </span>
-          <div className="hidden min-w-0 lg:block">
-            <p className="font-[family-name:var(--font-display)] text-lg leading-none tracking-tight text-sidebar-primary">
-              Orbit
-            </p>
-            <p className="mt-0.5 text-2xs text-muted-foreground">
-              Network tracker
-            </p>
-          </div>
+          {/* No subtitle: the brand line, "Personal Networking Intelligence", does not fit
+              on one line beside the search button at this width. */}
+          <span className="hidden font-[family-name:var(--font-display)] text-lg leading-none tracking-tight text-sidebar-primary lg:block">
+            Orbit
+          </span>
         </Link>
-        {/* The palette's visible door, in the corner the theme toggle used to hold — theme
-            lives in Settings → Appearance, and this gets pressed far more often. */}
+        {/* The palette's visible door. The theme toggle is in the footer below. */}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -299,37 +280,7 @@ export function AppSidebar({
         {/* Only the page list scrolls; Settings stays pinned below it, so a short window
             never clips it. `-mt-1 pt-1` leaves room for the active pill's ring at the top. */}
         <div className="relative flex min-h-0 flex-1 flex-col gap-0.5 -mt-1 overflow-y-auto overscroll-contain px-1.5 pb-1 pt-1 [scrollbar-width:thin] lg:px-2">
-        {core.map((item) => (
-          <SidebarNavLink
-            soon={comingSoon}
-            key={item.href}
-            item={item}
-            pathname={pathname}
-            hiddenFromUsers={tagged(item)}
-            tiers={tiersOf(item)}
-          />
-        ))}
-
-        {/* A divider labels the group below it, so it goes when the group does. */}
-        {special.length > 0 && (
-          <>
-            <GroupDivider label="Special features" />
-            {special.map((item) => (
-              <SidebarNavLink
-                soon={comingSoon}
-                key={item.href}
-                item={item}
-                pathname={pathname}
-                hiddenFromUsers={tagged(item)}
-                tiers={tiersOf(item)}
-              />
-            ))}
-          </>
-        )}
-
-        {extras.length > 0 && <GroupDivider label="Coming soon" />}
-
-        {extras.map((item) => (
+        {items.map((item) => (
           <SidebarNavLink
             soon={comingSoon}
             key={item.href}
@@ -351,7 +302,9 @@ export function AppSidebar({
         </div>
       </nav>
 
-      <div className="mx-2 mb-2 mt-auto border-t border-black/[0.06] p-2 dark:border-white/10 lg:mx-3 lg:mb-3 lg:p-3">
+      {/* Stacked on the icon rail; account on the left and the theme toggle on the right
+          once the panel is wide. */}
+      <div className="mx-2 mb-2 mt-auto flex flex-col items-center gap-2 border-t border-black/[0.06] p-2 dark:border-white/10 lg:mx-3 lg:mb-3 lg:flex-row lg:justify-between lg:p-3">
         {clerkOn ? (
           <div className="flex items-center justify-center gap-3 lg:justify-start">
             <UserButton appearance={clerkAppearance} />
@@ -368,6 +321,7 @@ export function AppSidebar({
             Sign in required
           </p>
         )}
+        <ThemeToggle className="shrink-0" />
       </div>
     </header>
   );

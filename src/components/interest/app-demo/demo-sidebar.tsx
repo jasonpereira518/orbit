@@ -28,7 +28,7 @@ const SCREEN_OF: Record<string, Exclude<Screen, "profile"> | undefined> = {
 };
 
 /** Real nav items the preview leaves out, to keep the sidebar short. */
-const HIDDEN = new Set(["/reminders", "/imports", "/knowledge", "/settings", "/radar", "/meetings", "/find"]);
+const HIDDEN = new Set(["/reminders", "/imports", "/knowledge", "/settings", "/radar", "/meetings", "/find", "/recruiters"]);
 const shown = (items: readonly AppNavItem[]) => items.filter((i) => !HIDDEN.has(i.href));
 
 /** The items under the divider that really are coming soon, and the poll option each is. */
@@ -116,10 +116,7 @@ export function DemoSidebar({ state, dispatch }: { state: DemoState; dispatch: D
           {/* A plain img: the waitlist host serves /waitlist/ and nothing else, and next/image's optimizer would ask for more. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/waitlist/logo.png" alt="" width={32} height={32} className="size-8 rounded-full" />
-          <div className="min-w-0 flex-1 leading-tight">
-            <p className="font-[family-name:var(--font-display)] text-lg text-sidebar-primary">Orbit</p>
-            <p className="text-2xs text-muted-foreground">Network tracker</p>
-          </div>
+          <p className="min-w-0 flex-1 font-[family-name:var(--font-display)] text-lg leading-tight text-sidebar-primary">Orbit</p>
           <button
             type="button"
             aria-label="Search your network"

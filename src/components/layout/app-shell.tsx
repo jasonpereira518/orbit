@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { MotionPreferenceConfig } from "@/components/motion/motion-preference-config";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 // Canvas-only decoration: no reason for its code to be in the shell's first load, and it
@@ -29,8 +29,8 @@ import { CommandPalette } from "@/components/layout/command-palette";
 import { ComposeHost } from "@/components/email/compose-host";
 import { HiddenSurfacesProvider } from "@/components/layout/hidden-surfaces";
 import { Button } from "@/components/ui/button";
-import { OPEN_COMMAND_PALETTE_EVENT, showAskBarFor } from "@/lib/ask-bar-events";
-import { Search } from "lucide-react";
+import { OPEN_COMMAND_PALETTE_EVENT, requestAskBar, showAskBarFor } from "@/lib/ask-bar-events";
+import { MessageCircleQuestionMark, Search } from "lucide-react";
 import { NotificationsPanelButton } from "@/components/notifications/notifications-panel";
 import { FeedbackTrigger } from "@/components/feedback/feedback-trigger";
 import { ThemeSync } from "@/components/theme-sync";
@@ -72,6 +72,7 @@ export function AppShell({
   hidden,
   hiddenForUsers,
   comingSoon,
+  closed,
   navOrder,
   tierTags,
   viewingAsUser,
@@ -93,6 +94,8 @@ export function AppShell({
   hiddenForUsers: string[];
   /** Page keys marked coming soon, for the nav's "Soon" tags. */
   comingSoon: string[];
+  /** Page keys THIS viewer gets the coming-soon screen for: left out of the nav until they open. */
+  closed: string[];
   /** Operator-chosen sidebar order, as surface keys. */
   navOrder: string[];
   /** Tier-limited pages to tag in the nav → the plans that may open them. */
@@ -113,6 +116,7 @@ export function AppShell({
   radarOn: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   // One nav tree per viewport after hydrate. Until the match is known, keep both (SSR +
   // first paint) so desktop does not flash an empty rail and phones keep the bottom bar.
   const mdUp = useMediaQuery("(min-width: 768px)");
@@ -126,6 +130,7 @@ export function AppShell({
   // once here rather than in each consumer on every render.
   const hiddenSet = useMemo(() => new Set(hidden), [hidden]);
   const comingSoonSet = useMemo(() => new Set(comingSoon), [comingSoon]);
+  const closedSet = useMemo(() => new Set(closed), [closed]);
   const hiddenForUsersSet = useMemo(
     () => new Set(hiddenForUsers),
     [hiddenForUsers]
@@ -226,6 +231,7 @@ export function AppShell({
               hidden={hiddenSet}
               hiddenForUsers={hiddenForUsersSet}
               comingSoon={comingSoonSet}
+              closed={closedSet}
               navOrder={navOrder}
               tierTags={tierTags}
             />
@@ -289,6 +295,22 @@ export function AppShell({
                 >
                   <Search className="h-4 w-4" />
                 </Button>
+                {/* Ask was two taps away on a phone, as the first row of More. One tap here:
+                    the bar where this page has it, Chat where it does not, and no button on
+                    Chat itself or when chat is hidden (the palette's own rule). */}
+                {paletteAskMode && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Ask your network"
+                    className="size-10 rounded-full border-border/70 bg-background/90 shadow-md backdrop-blur-md hover:bg-background"
+                    onClick={() => (paletteAskMode === "bar" ? requestAskBar() : router.push("/chat"))}
+                  >
+                    {/* Not the sparkles this row once had in More: those are Capture's, in the bar below. */}
+                    <MessageCircleQuestionMark className="h-4 w-4" />
+                  </Button>
+                )}
                 {!hiddenSet.has(FEEDBACK_SURFACE_KEY) && <FeedbackTrigger />}
                 <NotificationsPanelButton />
               </div>
@@ -355,6 +377,7 @@ export function AppShell({
               demoMode={demoMode}
               hidden={hiddenSet}
               comingSoon={comingSoonSet}
+              closed={closedSet}
               navOrder={navOrder}
               tierTags={tierTags}
             />

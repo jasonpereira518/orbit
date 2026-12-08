@@ -9,7 +9,7 @@ import {
   setSurfaceHiddenAction,
   setSurfaceTiersAction,
 } from "@/actions/admin";
-import { APP_NAV_CORE, APP_NAV_EXTRAS, APP_NAV_SPECIAL_HREFS } from "@/components/layout/app-nav";
+import { APP_NAV_CORE, APP_NAV_EXTRAS } from "@/components/layout/app-nav";
 import { PLANS, PLAN_SHORT_LABELS, type Plan } from "@/lib/plans/plan-config";
 import {
   PAGE_FEATURE,
@@ -23,15 +23,10 @@ import { cn } from "@/lib/utils";
 
 const DEFAULT_ITEMS = [...APP_NAV_CORE, ...APP_NAV_EXTRAS];
 
-/** Pages grouped under "Special features", as in the sidebar. Soon overrides it. */
-const SPECIAL_KEYS: ReadonlySet<string> = new Set(
-  APP_NAV_SPECIAL_HREFS.map((href) => surfaceKeyForHref(href)).filter((k): k is string => k !== null)
-);
-
-type Group = "pages" | "special" | "soon";
+/** The sidebar is one flat list; pages marked Soon are grouped here because users do not see them there. */
+type Group = "pages" | "soon";
 const GROUPS: Array<{ id: Group; title: string | null }> = [
   { id: "pages", title: null },
-  { id: "special", title: "Special features" },
   { id: "soon", title: "Coming soon" },
 ];
 
@@ -53,7 +48,7 @@ const OPTIONS: Array<{ value: PageStatus; label: string; hint: string; tone: str
   {
     value: "soon",
     label: "Soon",
-    hint: "Shows the coming-soon screen; listed under the sidebar divider",
+    hint: "Shows the coming-soon screen; left out of the sidebar until it opens",
     // amber-800 in light: --warning (amber-700) on its own 15% tint measured 3.91:1.
     tone: "bg-warning/15 text-amber-800 dark:text-warning",
   },
@@ -220,10 +215,8 @@ export function PageStatusList({
       .map((p) => ({ key: p.key, icon: null, navIndex: -1 })),
   ].filter((r) => byKey.has(r.key));
 
-  // Anything marked Soon sits in the last group, as in the sidebar, whatever else it is.
-  // Hidden pages stay where they were.
-  const groupOf = (key: string): Group =>
-    statusOf(flagsFor(key)) === "soon" ? "soon" : SPECIAL_KEYS.has(key) ? "special" : "pages";
+  // Anything marked Soon sits in the last group. Hidden pages stay where they were.
+  const groupOf = (key: string): Group => (statusOf(flagsFor(key)) === "soon" ? "soon" : "pages");
 
   function setError(key: string, message: string | null) {
     setErrors((prev) => {
@@ -454,8 +447,8 @@ export function PageStatusList({
           Reset sidebar order
         </button>
         <p className="text-xs text-muted-foreground">
-          Arrows set the sidebar order within each group. Pages marked Soon always sit under the
-          sidebar&apos;s divider; order only ranks them within it. Plan chips choose who can open a page:
+          Arrows set the sidebar order within each group. Pages marked Soon have no sidebar entry
+          until they open (you see them last, tagged Soon, while previewing). Plan chips choose who can open a page:
           a plan that is struck through sees it locked, with an upgrade screen.
         </p>
         {errors.__order && (

@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (
-    <main id="main-content" className={styles.page}>
+    <main id="main-content" data-page-fault className={styles.page}>
       <div className={styles.content}>
         <p className={styles.eyebrow}>404</p>
         <h1 className={styles.title}>Page not found</h1>

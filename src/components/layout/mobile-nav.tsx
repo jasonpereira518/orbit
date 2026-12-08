@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMotionValue } from "motion/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { Lock, MessageSquarePlus, Sparkles } from "lucide-react";
+import { Lock, MessageCircleQuestionMark, MessageSquarePlus } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
 import {
   type APP_NAV,
@@ -30,9 +30,9 @@ import {
   FEEDBACK_SURFACE_KEY,
   isHrefComingSoon,
   isHrefHidden,
-  orderNavItems,
   surfaceKeyForHref,
   tierTagPlan,
+  visibleNavItems,
 } from "@/lib/surfaces";
 import { PLAN_SHORT_LABELS, type Plan } from "@/lib/plans/plan-config";
 import { NavPendingDot } from "@/components/layout/nav-pending-dot";
@@ -79,6 +79,7 @@ export function MobileNav({
   demoMode,
   hidden,
   comingSoon,
+  closed,
   navOrder,
   tierTags,
 }: {
@@ -88,6 +89,8 @@ export function MobileNav({
   hidden: ReadonlySet<string>;
   /** Pages marked coming soon, whether or not this viewer is previewing them. */
   comingSoon: ReadonlySet<string>;
+  /** Pages this viewer would get the coming-soon screen for: no row until they open. */
+  closed: ReadonlySet<string>;
   /** Operator-chosen order, as surface keys. */
   navOrder: readonly string[];
   /** Tier-limited pages → the plans that may open them. */
@@ -131,8 +134,8 @@ export function MobileNav({
    */
   const moreNav = useMemo(
     () => {
-      const ordered = orderNavItems(MOBILE_MORE_NAV, navOrder).filter(
-        (item) => !isHrefHidden(item.href, hidden)
+      const ordered = visibleNavItems(
+        MOBILE_MORE_NAV, navOrder, hidden, closed
       );
       // Coming-soon pages sink to the bottom, matching the desktop sidebar.
       return [
@@ -140,7 +143,7 @@ export function MobileNav({
         ...ordered.filter((item) => isHrefComingSoon(item.href, comingSoon)),
       ];
     },
-    [hidden, comingSoon, navOrder]
+    [hidden, comingSoon, closed, navOrder]
   );
   const bottomNav = useMemo(
     () =>
@@ -662,7 +665,7 @@ export function MobileNav({
               }}
               className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
             >
-              <Sparkles className="h-5 w-5 shrink-0" />
+              <MessageCircleQuestionMark className="h-5 w-5 shrink-0" />
               Ask your network
             </button>
             {/* A labelled row in the list of destinations, alongside the fast path in the
