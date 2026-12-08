@@ -4812,7 +4812,7 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   // v182: which model made a stored vector.
   await ensureColumn(client, "contact_embeddings", "embedding_model", "text");
   await ensureColumn(client, "memory_chunks", "embedding_model", "text");
-  // v250: Radar v2 opportunity engine.
+  // v251: Radar v2 opportunity engine.
   await ensureColumn(client, "user_settings", "radar_steering", "jsonb NOT NULL DEFAULT '{}'::jsonb");
   await ensureColumn(client, "recommendations", "secondary_contact_id", "uuid");
   await ensureColumn(client, "recommendations", "play_type", "text");
@@ -5855,7 +5855,7 @@ const alters = [
   // LinkedIn deep read PR 2 (schema 247): how you met and the kind of relationship, each quoted.
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS origin jsonb`,
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS relationship jsonb`,
-  // Schema v250: Radar v2 opportunity engine.
+  // Schema v251: Radar v2 opportunity engine.
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_steering jsonb NOT NULL DEFAULT '{}'::jsonb`,
   `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS secondary_contact_id uuid REFERENCES contacts(id) ON DELETE SET NULL`,
   `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS play_type text`,

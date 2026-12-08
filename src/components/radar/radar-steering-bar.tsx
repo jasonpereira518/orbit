@@ -123,7 +123,7 @@ export function RadarSteeringBar({
           {focusTopics.map((topic) => (
             <span
               key={topic}
-              className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-800 dark:text-emerald-200"
+              className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 font-medium text-success"
             >
               {topic}
               {editing && (

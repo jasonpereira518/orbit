@@ -12,6 +12,7 @@
  * `runRadarForUser` never throws. A failure is reported, recorded on the `radar_runs` row,
  * and retried sooner than a success would be.
  */
+import { after } from "next/server";
 import { resolveTimeZone } from "@/lib/reminder-due-bucket";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, rowsOf, runAtomicWrite } from "@/db";
@@ -757,6 +758,20 @@ export async function refreshRadarForNewContact(userId: string, now: Date = new 
   if (!(await claimRadarLease(userId, now))) return false;
   const stats = await runRadarForUser(userId, { trigger: "page", now, ai: false, budgetMs: 8_000 });
   return stats.ok;
+}
+
+/**
+ * `triggerReactiveRadarRefresh` once the response has gone, for actions that change what Radar
+ * reads (goals, target companies). Outside a request (a script, a smoke) there is no response to
+ * wait for and nobody waiting on the result, so it does nothing rather than let `after()` throw
+ * out of the action that called it.
+ */
+export function refreshRadarAfterResponse(userId: string): void {
+  try {
+    after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+  } catch {
+    // `after` was called outside a request scope.
+  }
 }
 
 /**

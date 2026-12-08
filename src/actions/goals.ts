@@ -1,11 +1,10 @@
 "use server";
 
 import { desc, eq } from "drizzle-orm";
-import { after } from "next/server";
 import { getDb } from "@/db";
 import { userGoals } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
-import { triggerReactiveRadarRefresh } from "@/lib/radar/run";
+import { refreshRadarAfterResponse } from "@/lib/radar/run";
 import {
   addGoalForUser,
   deleteGoalForUser,
@@ -52,7 +51,7 @@ export async function addGoal(
     if (!parsed.ok) throw new UserFacingError(parsed.error);
     const userId = await requireUserId();
     const row = await addGoalForUser(userId, text, parsed.value);
-    after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+    refreshRadarAfterResponse(userId);
     revalidateGoalPaths();
     return row;
   });
@@ -62,7 +61,7 @@ export async function updateGoalProgress(id: string, progress: string | null) {
   return asActionResult(async () => {
     const userId = await requireUserId();
     const row = await updateGoalProgressForUser(userId, id, progress);
-    after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+    refreshRadarAfterResponse(userId);
     revalidateGoalPaths();
     return row;
   });
@@ -86,7 +85,7 @@ function revalidateGoalPaths() {
 export async function deleteGoal(id: string) {
   const userId = await requireUserId();
   const snapshot = await deleteGoalForUser(userId, id);
-  after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+  refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
   return snapshot;
 }
@@ -100,7 +99,7 @@ export async function deleteGoal(id: string) {
 export async function restoreGoal(snapshot: GoalSnapshot) {
   const userId = await requireUserId();
   const result = await restoreGoalForUser(userId, snapshot);
-  after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+  refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
   return result;
 }

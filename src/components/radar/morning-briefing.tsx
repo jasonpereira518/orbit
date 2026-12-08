@@ -117,7 +117,7 @@ export function MorningBriefing({
                 <div className="space-y-2.5">
                   {items.length > 0 && (
                     <ul
-                      className={cn("space-y-2", today > 0 && "rounded-xl border border-amber-500/25 bg-amber-500/5 p-2")}
+                      className={cn("space-y-2", today > 0 && "rounded-xl border border-warning/25 bg-warning/5 p-2")}
                       aria-label={today > 0 ? "Won’t keep today" : "This week’s first people"}
                     >
                       {items.map((rec) => (
@@ -137,7 +137,7 @@ export function MorningBriefing({
                               <span className="font-medium text-ink">{find.title}</span>
                               {find.why && <p className="truncate text-xs text-muted-foreground">{find.why}</p>}
                             </div>
-                            <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-3xs font-medium uppercase text-emerald-800 dark:text-emerald-200">
+                            <span className="shrink-0 rounded-full bg-success/15 px-2 py-0.5 text-3xs font-medium uppercase text-success">
                               {find.kind}
                             </span>
                           </Link>

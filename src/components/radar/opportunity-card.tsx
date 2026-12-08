@@ -97,7 +97,7 @@ export function OpportunityCard({ find }: { find: OpportunityView }) {
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-medium text-ink">{person ? person.fullName : find.title}</h3>
                 {find.bucket === "today" && (
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-3xs font-medium uppercase tracking-wide text-amber-800 dark:text-amber-200">
+                  <span className="rounded-full bg-warning/15 px-2 py-0.5 text-3xs font-medium uppercase tracking-wide text-warning">
                     Timely
                   </span>
                 )}

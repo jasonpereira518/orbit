@@ -8,6 +8,8 @@
 import { cookies, headers } from "next/headers";
 import { parsePushSubscription, removePushSubscription, savePushSubscription } from "@/lib/push";
 import { after } from "next/server";
+import { z } from "zod";
+import { parseInput } from "@/lib/action";
 import { addInboxPersonForUser, dismissInboxPersonForUser } from "@/lib/email-intel/inbox-actions";
 import { reconcileEmailChunkContacts } from "@/lib/email-intel/search-index";
 import { AI_ACCESS_COPY } from "@/lib/ai-access-copy";
@@ -362,12 +364,28 @@ export type RadarV2Result<T = undefined> =
   | { ok: false; error: string };
 
 /** Save live steering preferences (focus topics, target orgs, cadence mode, play filter) and trigger a fast reactive pass. */
+/**
+ * The shape the steering bar sends. `sanitizeRadarSteering` still trims, dedupes and caps every
+ * list; this only refuses what is not a steering object at all before any of it runs.
+ */
+const steeringTags = z.array(z.string().max(200)).max(50).optional();
+const saveRadarSteeringSchema = z.object({
+  topics: steeringTags,
+  targetRoles: steeringTags,
+  targetOrgs: steeringTags,
+  avoidTopics: steeringTags,
+  horizonDays: z.number().finite().optional(),
+  cadenceMode: z.enum(["reactive", "weekly"]).optional(),
+});
+
 export async function saveRadarSteering(
   input: Partial<RadarSteering>
 ): Promise<RadarV2Result<{ steering: RadarSteering }>> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(saveRadarSteeringSchema, input, "radar.save-steering");
+  if (!parsed.ok) return parsed;
   try {
-    const steering = await saveRadarSteeringForUser(userId, input);
+    const steering = await saveRadarSteeringForUser(userId, parsed.value);
     await triggerReactiveRadarRefresh(userId, { ai: false, budgetMs: 8_000 }).catch(() => false);
     revalidateRadar();
     return { ok: true, steering, message: "Radar focus updated" };
@@ -399,25 +417,40 @@ export async function scanRadarOpportunitiesNow(): Promise<RadarV2Result> {
 }
 
 /** Advance a double-opt-in introduction play (`draft_opt_in` -> `awaiting_opt_in` -> `draft_intro` -> `completed`). */
+const advanceDoubleOptInIntroSchema = z.object({
+  recommendationId: z.string().uuid(),
+  step: z.enum(["draft_opt_in", "awaiting_opt_in", "draft_intro", "completed"]),
+});
+
 export async function advanceDoubleOptInIntro(
   recommendationId: string,
   step: RadarPlayState["step"]
 ): Promise<RadarV2Result<{ playState: RadarPlayState }>> {
   const userId = await requireUserForReleasedSurface(SURFACE);
-  const res = await advanceDoubleOptInIntroForUser(userId, recommendationId, step);
+  const parsed = parseInput(advanceDoubleOptInIntroSchema, { recommendationId, step }, "radar.advance-double-opt-in");
+  if (!parsed.ok) return parsed;
+  const res = await advanceDoubleOptInIntroForUser(userId, parsed.value.recommendationId, parsed.value.step);
   revalidateRadar();
   return res.ok ? { ok: true, playState: res.playState } : { ok: false, error: res.message };
 }
 
 /** Save any recommendation or opportunity find to Orbit's Contacts -> Opportunities tab and set a follow-up reminder. */
+const trackRadarOpportunitySchema = z.object({
+  source: z.enum(["recommendation", "opportunity"]),
+  id: z.string().uuid(),
+  dueDays: z.number().int().min(1).max(60).optional(),
+});
+
 export async function trackRadarOpportunity(input: {
   source: "recommendation" | "opportunity";
   id: string;
   dueDays?: number;
 }): Promise<RadarV2Result<{ contactId: string; href: string }>> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(trackRadarOpportunitySchema, input, "radar.track-opportunity");
+  if (!parsed.ok) return parsed;
   try {
-    const res = await trackRadarOpportunityForUser(userId, input);
+    const res = await trackRadarOpportunityForUser(userId, parsed.value);
     if (!res.ok) return { ok: false, error: res.message };
     revalidateReminderPaths();
     revalidateRadar();

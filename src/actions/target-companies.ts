@@ -8,9 +8,8 @@
  * the settings page own them without importing the events surface's auth rules.
  */
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { requireUserId } from "@/lib/auth";
-import { triggerReactiveRadarRefresh } from "@/lib/radar/run";
+import { refreshRadarAfterResponse } from "@/lib/radar/run";
 import {
   addTargetCompany,
   listSchools,
@@ -38,7 +37,7 @@ export async function saveTargetCompany(
   const userId = await requireUserId();
   const result = await addTargetCompany(userId, name, priority);
   if (result.ok) {
-    after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+    refreshRadarAfterResponse(userId);
   }
   revalidatePath("/settings");
   // The events surface ranks on this, so a change there has to be visible immediately.
@@ -50,7 +49,7 @@ export async function saveTargetCompany(
 export async function deleteTargetCompany(id: string): Promise<void> {
   const userId = await requireUserId();
   await removeTargetCompany(userId, id);
-  after(() => triggerReactiveRadarRefresh(userId, { ai: false }).catch(() => undefined));
+  refreshRadarAfterResponse(userId);
   revalidatePath("/settings");
   revalidatePath("/events");
   revalidatePath("/radar");

@@ -433,7 +433,7 @@ function MomentumStrip({ momentum }: { momentum: RadarMomentumStats }) {
       {cells.map((cell) => (
         <div key={cell.label} className="min-w-0">
           <p className="truncate text-2xs font-medium text-muted-foreground uppercase">{cell.label}</p>
-          <p className="font-[family-name:var(--font-display)] text-base font-semibold text-ink">{cell.value}</p>
+          <p className="font-heading text-base font-semibold text-ink">{cell.value}</p>
         </div>
       ))}
     </div>
