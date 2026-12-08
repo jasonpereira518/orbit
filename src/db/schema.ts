@@ -3679,6 +3679,8 @@ export type ConnectorSyncCursor = {
   clientId?: string | null;
   /** Granola: sync only notes in these folders. Absent or empty means every note. */
   folderIds?: string[] | null;
+  /** Granola: notes still being written when last seen (no summary yet), re-fetched each pass until they close. */
+  deferredIds?: string[] | null;
   /** Notion: the workspace this grant belongs to, and the people database being synced. */
   notion?: NotionCursor | null;
 };

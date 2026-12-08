@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, interactions, noteBatches } from "../src/db/schema";
-import { granolaActivity } from "../src/lib/connectors/granola";
+import { granolaActivity, granolaNoteSince } from "../src/lib/connectors/granola";
 import { checker } from "./smoke/check";
 
 const t = checker();
@@ -65,6 +65,28 @@ async function main() {
   );
   t.check("captures and other accounts are left out", !a.recent.some((n) => n.noteId === "abc" || n.noteId === "n9"));
   t.check("an account with nothing synced reads empty", (await granolaActivity(`nobody-${randomUUID()}`)).notes === 0);
+
+  // "Start in Granola" waits for the note it made.
+  const clicked = new Date();
+  t.check("nothing saved since the click: still waiting", (await granolaNoteSince(USER, clicked)) === null);
+  const started = await batch(USER, "Coffee with Pat");
+  await db.update(noteBatches).set({ status: "saved" }).where(eq(noteBatches.id, started));
+  await log(USER, pat, `granola:n3:${pat}`, new Date(clicked.getTime() + 5 * 60_000).toISOString(), "granola", started);
+  const got = await granolaNoteSince(USER, clicked);
+  t.check("the note saved after the click is found", got?.batchId === started, JSON.stringify(got));
+  t.check("with its title", got?.title === "Coffee with Pat", got?.title);
+  const backfill = await batch(USER, "Last week");
+  await db.update(noteBatches).set({ status: "saved" }).where(eq(noteBatches.id, backfill));
+  await log(USER, ana, `granola:n4:${ana}`, "2026-10-01T10:00:00Z", "granola", backfill);
+  t.check(
+    "an old meeting synced after the click is not it",
+    (await granolaNoteSince(USER, clicked))?.batchId === started,
+  );
+  t.check("another account's note is never it", (await granolaNoteSince(OTHER, clicked)) === null);
+  t.check(
+    "a click after the save finds nothing",
+    (await granolaNoteSince(USER, new Date(Date.now() + 60_000))) === null,
+  );
 
   for (const u of [USER, OTHER]) {
     await db.delete(interactions).where(eq(interactions.userId, u));

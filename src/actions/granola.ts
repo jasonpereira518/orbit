@@ -16,6 +16,7 @@ import {
   GRANOLA_AUTO_CAPABILITY,
   GranolaReauthError,
   granolaActivity,
+  granolaNoteSince,
   listGranolaFolders,
   listGranolaPickable,
   startGranolaAuthorization,
@@ -154,6 +155,42 @@ export async function syncGranolaNow(): Promise<void> {
   after(() => kickSyncPass());
 }
 
+export type GranolaNoteCheck = {
+  /** `manual`: automatic sync is off, so the note only comes in when picked. */
+  state: "auto" | "manual" | "needs_reauth" | "not_connected";
+  found: { batchId: string; title: string } | null;
+};
+
+/** A sync this recent is fresh enough; don't ask for another. */
+const NUDGE_AFTER_MS = 90_000;
+
+/**
+ * The /meetings waiting row after "Start in Granola": has that note come in? While it hasn't,
+ * ask for a sync — not over one that is running or failing, and not within 90 s of the last —
+ * and return at once. Server actions run one at a time per tab, so awaiting the sync here would
+ * stall the page, starting a recording included.
+ * ponytail: each nudge kicks a whole scheduler pass; claim just this connection if that ever
+ * shows in the sync ledger.
+ */
+export async function checkGranolaNote(sinceIso: string): Promise<ActionResult<GranolaNoteCheck>> {
+  const userId = await requireSyncUser();
+  return asActionResult(async () => {
+    const since = new Date(typeof sinceIso === "string" ? sinceIso : NaN);
+    if (Number.isNaN(since.getTime())) throw new UserFacingError("Couldn't check for the Granola note");
+    const connection = await getConnectorConnection(userId, "granola");
+    if (!connection) return { state: "not_connected", found: null };
+    const found = await granolaNoteSince(userId, since);
+    if (connection.status === "needs_reauth") return { state: "needs_reauth", found };
+    const auto = connection.capabilities.includes(GRANOLA_AUTO_CAPABILITY);
+    const stale = !connection.lastSyncedAt || Date.now() - connection.lastSyncedAt.getTime() > NUDGE_AFTER_MS;
+    if (!found && auto && stale && connection.syncStatus !== "syncing" && !connection.syncError) {
+      await armConnectorSync(userId, "granola");
+      after(() => kickSyncPass());
+    }
+    return { state: auto ? "auto" : "manual", found };
+  });
+}
+
 export async function disconnectGranola(): Promise<void> {
   const userId = await requireSyncUser();
   await deleteConnectorConnection(userId, "granola");
@@ -170,7 +207,7 @@ export async function setGranolaAutoExtract(on: boolean): Promise<void> {
   if (!connection) throw new UserFacingError("Connect Granola first");
   if (on) {
     const full = await loadConnectorConnection(connection.id);
-    await armConnectorSync(userId, "granola", { ...full?.cursor, syncedThrough: new Date().toISOString() });
+    await armConnectorSync(userId, "granola", { ...full?.cursor, syncedThrough: new Date().toISOString(), deferredIds: [] });
   }
   await setConnectorCapabilities(userId, "granola", on ? [GRANOLA_AUTO_CAPABILITY] : []);
 }

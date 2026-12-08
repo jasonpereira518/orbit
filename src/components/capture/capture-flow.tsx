@@ -56,6 +56,7 @@ import { MISSING_AI_API_KEY_MESSAGE, isMissingAiApiKeyError } from "@/lib/errors
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
+import type { NoteTool } from "@/components/capture/meeting-capture-panel";
 import { DUR, DUR_MS, EASE_HOUSE } from "@/lib/motion";
 import { toast } from "@/lib/toast";
 
@@ -83,6 +84,7 @@ export function CaptureFlow({
   canUseMeetings = false,
   meetingsDeniedMessage = "",
   resumableMeeting = null,
+  noteTool = null,
   ignoredCount = 0,
   quota,
   userId = null,
@@ -120,6 +122,8 @@ export function CaptureFlow({
   /** `featureDenial("meetings", effective config)`, read on the server — this file is a client component and cannot import `@/lib/entitlements` (it reaches the database). */
   meetingsDeniedMessage?: string;
   resumableMeeting?: ResumableMeeting | null;
+  /** /meetings: a connected note-taking app that can start a meeting. */
+  noteTool?: NoteTool | null;
   ignoredCount?: number;
   quota?: { used: number; limit: number | null } | null;
   /** For the notes box's localStorage draft key. */
@@ -650,6 +654,7 @@ export function CaptureFlow({
               <MeetingCaptureTab
                 candidateKey={candidateKey}
                 resumable={resumableMeeting}
+                noteTool={noteTool}
                 hasApiKey={hasApiKey}
                 aiReason={aiReason}
                 canTranscribe={canTranscribe}
