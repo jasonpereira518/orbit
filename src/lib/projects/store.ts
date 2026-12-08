@@ -69,6 +69,9 @@ export async function upsertProjectForUser(
   const now = new Date();
   const activityAt = input.lastActivityAt ?? now;
 
+  // Removed by the person: extraction never revives it. Adding it again by hand does.
+  if (matched?.status === "dismissed" && input.detectedFrom !== "manual") return matched;
+
   if (matched) {
     // Merge topics
     const mergedTopics = Array.from(
@@ -85,7 +88,7 @@ export async function upsertProjectForUser(
       .set({
         summary: input.summary ?? matched.summary,
         topics: mergedTopics,
-        status: input.status ?? matched.status,
+        status: matched.status === "dismissed" ? "active" : (input.status ?? matched.status),
         sourceRefs: mergedRefs,
         confidence: Math.max(matched.confidence, input.confidence ?? 80),
         lastActivityAt: activityAt > matched.lastActivityAt ? activityAt : matched.lastActivityAt,
@@ -113,6 +116,40 @@ export async function upsertProjectForUser(
     .returning();
 
   return inserted;
+}
+
+/** The person's own edit of a project's title, summary or topics. Only their own projects. */
+export async function updateProjectForUser(
+  userId: string,
+  id: string,
+  patch: { title: string; summary: string | null; topics: string[] }
+): Promise<UserProject | null> {
+  const db = await getDb();
+  const [updated] = await db
+    .update(userProjects)
+    .set({
+      title: patch.title.trim(),
+      summary: patch.summary?.trim() || null,
+      topics: patch.topics.slice(0, 15),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(userProjects.id, id), eq(userProjects.userId, userId), eq(userProjects.status, "active")))
+    .returning();
+  return updated ?? null;
+}
+
+/**
+ * Remove a project from Radar's matching. Marked `dismissed` rather than deleted, so the next
+ * extraction pass (which upserts by title) cannot quietly bring it back.
+ */
+export async function dismissProjectForUser(userId: string, id: string): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .update(userProjects)
+    .set({ status: "dismissed", updatedAt: new Date() })
+    .where(and(eq(userProjects.id, id), eq(userProjects.userId, userId), eq(userProjects.status, "active")))
+    .returning();
+  return rows.length > 0;
 }
 
 /**

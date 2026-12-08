@@ -37,7 +37,8 @@ import {
   type RadarBriefing,
   type RadarPageData,
 } from "@/lib/radar/page-data";
-import { claimRadarLease, ensureRadarRun, loadRadarState, maybeRefreshRadar, refreshRadarForNewContact, runRadarForUser, triggerReactiveRadarRefresh, turnOnRadarForUser } from "@/lib/radar/run";
+import { claimRadarLease, ensureRadarRun, loadRadarState, maybeRefreshRadar, refreshRadarAfterResponse, refreshRadarForNewContact, runRadarForUser, triggerReactiveRadarRefresh, turnOnRadarForUser } from "@/lib/radar/run";
+import { dismissProjectForUser, listActiveProjectsForUser, updateProjectForUser, upsertProjectForUser } from "@/lib/projects/store";
 import { runRadarWebForUser } from "@/lib/radar/opportunities";
 import { advanceDoubleOptInIntroForUser, saveRadarSteeringForUser, trackRadarOpportunityForUser } from "@/lib/radar/plays";
 import { rebuildContactEmbedding } from "@/lib/search";
@@ -350,13 +351,100 @@ export async function confirmCalendarInvite(
   return result;
 }
 
-/** Toggles the 5:00 AM daily pass on or off */
+/** Toggles the 5:00 AM daily pass on or off (off = Monday mornings only, from the next run). */
 export async function setRadarDailyEnabled(enabled: boolean): Promise<RadarActionResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const db = await getDb();
   await db.update(userSettings).set({ radarDailyEnabled: enabled ? 1 : 0 }).where(eq(userSettings.userId, userId));
   revalidateRadar();
-  return { ok: true, message: enabled ? "Daily 5:00 AM Radar enabled" : "Daily 5:00 AM Radar disabled" };
+  return { ok: true, message: enabled ? "Radar will refresh every morning" : "Radar will refresh on Monday mornings" };
+}
+
+/** Whether Radar keeps finding active projects on its own (`radar_auto_projects`). */
+export async function setRadarAutoProjects(enabled: boolean): Promise<RadarActionResult> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const db = await getDb();
+  await db.update(userSettings).set({ radarAutoProjects: enabled ? 1 : 0 }).where(eq(userSettings.userId, userId));
+  revalidateRadar();
+  return { ok: true, message: enabled ? "Radar will find projects for you" : "Radar will only use the projects you add" };
+}
+
+export type RadarProjectView = { id: string; title: string; summary: string | null; topics: string[]; detectedFrom: string };
+
+/** The active projects Radar matches people against, for the settings sheet. Read when it opens. */
+export async function listRadarProjects(): Promise<RadarProjectView[]> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const rows = await listActiveProjectsForUser(userId, { limit: 20 });
+  return rows.map((p) => ({ id: p.id, title: p.title, summary: p.summary, topics: p.topics ?? [], detectedFrom: p.detectedFrom }));
+}
+
+const projectFields = {
+  title: z.string().trim().min(1).max(80),
+  summary: z.string().trim().max(300).nullable().optional(),
+  topics: z.array(z.string().trim().min(1).max(40)).max(6).optional(),
+};
+const addRadarProjectSchema = z.object(projectFields);
+const updateRadarProjectSchema = z.object({ id: z.string().uuid(), ...projectFields });
+
+/** Add a project by hand. Brings back one the person removed earlier, if the title matches. */
+export async function addRadarProject(input: {
+  title: string;
+  summary?: string | null;
+  topics?: string[];
+}): Promise<RadarV2Result<{ project: RadarProjectView }>> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(addRadarProjectSchema, input, "radar.add-project");
+  if (!parsed.ok) return parsed;
+  const p = await upsertProjectForUser(userId, {
+    title: parsed.value.title,
+    summary: parsed.value.summary ?? null,
+    topics: parsed.value.topics ?? [],
+    status: "active",
+    detectedFrom: "manual",
+    confidence: 100,
+  });
+  refreshRadarAfterResponse(userId);
+  revalidateRadar();
+  return {
+    ok: true,
+    message: "Project added",
+    project: { id: p.id, title: p.title, summary: p.summary, topics: p.topics ?? [], detectedFrom: p.detectedFrom },
+  };
+}
+
+export async function updateRadarProject(input: {
+  id: string;
+  title: string;
+  summary?: string | null;
+  topics?: string[];
+}): Promise<RadarV2Result<{ project: RadarProjectView }>> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(updateRadarProjectSchema, input, "radar.update-project");
+  if (!parsed.ok) return parsed;
+  const p = await updateProjectForUser(userId, parsed.value.id, {
+    title: parsed.value.title,
+    summary: parsed.value.summary ?? null,
+    topics: parsed.value.topics ?? [],
+  });
+  if (!p) return { ok: false, error: "That project has already changed — refresh to see the latest" };
+  refreshRadarAfterResponse(userId);
+  revalidateRadar();
+  return {
+    ok: true,
+    message: "Project saved",
+    project: { id: p.id, title: p.title, summary: p.summary, topics: p.topics ?? [], detectedFrom: p.detectedFrom },
+  };
+}
+
+/** Stop matching against a project. It stays removed even if Radar sees it in mail again. */
+export async function removeRadarProject(id: string): Promise<RadarV2Result> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "That project has already changed — refresh to see the latest" };
+  const removed = await dismissProjectForUser(userId, id);
+  if (!removed) return { ok: false, error: "That project has already changed — refresh to see the latest" };
+  refreshRadarAfterResponse(userId);
+  revalidateRadar();
+  return { ok: true, message: "Project removed" };
 }
 
 export type RadarV2Result<T = undefined> =

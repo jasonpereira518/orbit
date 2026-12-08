@@ -1269,7 +1269,12 @@ export const userProjects = pgTable(
     title: text("title").notNull(),
     summary: text("summary"),
     topics: jsonb("topics").$type<string[]>().default([]).notNull(),
-    status: text("status").$type<"active" | "dormant" | "completed">().default("active").notNull(),
+    /**
+     * `dismissed` = the person removed it in Radar settings. Kept rather than deleted so the next
+     * extraction pass cannot bring it back (`upsertProjectForUser`); only adding it again by hand
+     * does. Text column, so the value needs no migration.
+     */
+    status: text("status").$type<"active" | "dormant" | "completed" | "dismissed">().default("active").notNull(),
     detectedFrom: text("detected_from").$type<"gmail" | "calendar" | "notes" | "manual">().notNull(),
     sourceRefs: jsonb("source_refs").$type<Array<{ type: string; id: string; snippet?: string }>>().default([]),
     confidence: integer("confidence").default(80).notNull(),
