@@ -20,6 +20,7 @@ import { isCoveredByConnectedSource, publicEmailDomain } from "@/lib/closeness-e
 import { loadCoverageSources } from "@/lib/provider-connections";
 import type { ContactSignalCounts } from "@/lib/constellation-eligibility";
 import { allOrSerial, timePhase, timePhaseSync } from "@/lib/phase-timer";
+import { asContactTags, loadTagNamesByContact } from "@/lib/contact-tag-names";
 import {
   buildSnapshot,
   cohortFromSnapshot,
@@ -596,7 +597,7 @@ async function buildCohortResult(
   );
 
   const [rows, goalRows, touchRows, settings, coverageSources] = await allOrSerial([
-    () => timePhase("read.contacts", () => preloadedRows ??
+    () => timePhase("read.contacts", () => preloadedRows ?? Promise.all([
       db.query.contacts.findMany({
         where: eq(contacts.userId, userId),
         // Only what the formula reads. `notes` is deliberately excluded — see
@@ -619,8 +620,13 @@ async function buildCohortResult(
           keyFacts: true,
           sharedInterests: true,
         },
-        with: { contactTags: { with: { tag: true } } },
-      })),
+      }),
+      // A grouped read merged in JS, not `with: { contactTags }` — that is a correlated
+      // subquery per contact (see contact-tag-names.ts).
+      loadTagNamesByContact(userId),
+    ]).then(([scanned, tagNames]) =>
+      scanned.map((c) => ({ ...c, contactTags: asContactTags(tagNames.get(c.id)) }))
+    )),
     () => timePhase("read.goals", () => db.query.userGoals.findMany({
       where: and(eq(userGoals.userId, userId), eq(userGoals.active, 1)),
       columns: { text: true },
@@ -680,8 +686,15 @@ async function buildCohortResult(
     const sc = c.school?.trim().toLowerCase();
     if (sc) schoolCounts.set(sc, (schoolCounts.get(sc) ?? 0) + 1);
   }
-  const maxCompany = Math.max(1, ...companyCounts.values());
-  const maxSchool = Math.max(1, ...schoolCounts.values());
+  // A loop, not `Math.max(...values)`: spreading one argument per distinct company throws a
+  // RangeError once a network has enough of them (~100k+ on V8).
+  const maxOf = (m: Map<string, number>) => {
+    let max = 1;
+    for (const v of m.values()) if (v > max) max = v;
+    return max;
+  };
+  const maxCompany = maxOf(companyCounts);
+  const maxSchool = maxOf(schoolCounts);
 
   const userDomain = (() => {
     const email = settings?.email?.trim().toLowerCase();
