@@ -13,7 +13,6 @@ import { isSurfaceReleased } from "@/lib/surface-visibility";
 import {
   discoverPeople,
   loadCachedDiscovery,
-  loadLatestCachedDiscovery,
   type Candidate,
   type DiscoveryResearcher,
 } from "@/lib/web-research";
@@ -53,7 +52,10 @@ const norm = (s: string | null | undefined) => (s ?? "").trim().toLowerCase().re
 /**
  * The dashboard's weekly "People to meet": at most two people from a Find-people search built
  * from the person's aim, target companies and schools. Powered by the advanced multi-factor
- * discovery engine for rich project, mutual, and institutional reasons.
+ * discovery engine for rich project, mutual, and institutional reasons. One paid search per
+ * account per 7 days (`peopleToMeet` bucket): a run younger than a week is served from
+ * `discoverPeople`'s cache; an older one is refreshed only if the week's bucket has room, else
+ * the old run for that same query is served. An unrelated old query is never shown.
  */
 export async function loadPeopleToMeet(
   userId: string,
@@ -82,10 +84,6 @@ export async function loadPeopleToMeet(
       if (await claimWeeklyRun(userId)) {
         const run = await discoverPeople(userId, query, { fresh: true, now, researcher: opts.researcher });
         if (run.ok) candidates = run.result.candidates;
-      } else if (!cached) {
-        // The query changed mid-week (an edited aim or target company) after the week's run was
-        // spent: keep showing that run rather than an empty card until next week.
-        candidates = (await loadLatestCachedDiscovery(userId))?.candidates ?? [];
       }
     }
 
