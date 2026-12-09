@@ -14,6 +14,7 @@ import { contactHasNotesSql } from "@/lib/contact-notes-sql";
 import { getConstellationConfig } from "@/lib/constellation-config";
 import { constellationEligibility, userTagCount } from "@/lib/constellation-eligibility";
 import { ensureUserSettings } from "@/lib/user-settings";
+import { notePhaseMs, phaseTimesActive, timePhase } from "@/lib/phase-timer";
 
 /**
  * The constellation payload, as a plain function of `userId`.
@@ -62,10 +63,10 @@ export async function loadGraphData(
 ) {
   const db = await getDb();
 
-  // Promise.resolve pins a single execution: a drizzle query builder is a lazy
-  // thenable that re-runs on every await, so handing the bare builder to the
+  // `timePhase` (an async function) pins a single execution: a drizzle query builder is a
+  // lazy thenable that re-runs on every await, so handing the bare builder to the
   // cohort would quietly issue the same scan twice.
-  const scanPromise = Promise.resolve(
+  const scanPromise = timePhase("graph.scan", () =>
     db.query.contacts.findMany({
       where: eq(contacts.userId, userId),
       columns: {
@@ -117,13 +118,15 @@ export async function loadGraphData(
   // returned on small networks (the plan picked there; at 100k it switched to tag_id order).
   // contact_tags rows are inserted and deleted, never updated, so physical order is
   // insertion order.
-  const tagRowsPromise = db
-    .select({ contactId: contactTags.contactId, name: tagsTable.name })
-    .from(contactTags)
-    .innerJoin(contacts, eq(contacts.id, contactTags.contactId))
-    .innerJoin(tagsTable, eq(tagsTable.id, contactTags.tagId))
-    .where(eq(contacts.userId, userId))
-    .orderBy(asc(contactTags.contactId), sql`contact_tags.ctid`);
+  const tagRowsPromise = timePhase("graph.tags", () =>
+    db
+      .select({ contactId: contactTags.contactId, name: tagsTable.name })
+      .from(contactTags)
+      .innerJoin(contacts, eq(contacts.id, contactTags.contactId))
+      .innerJoin(tagsTable, eq(tagsTable.id, contactTags.tagId))
+      .where(eq(contacts.userId, userId))
+      .orderBy(asc(contactTags.contactId), sql`contact_tags.ctid`)
+  );
   const contactRowsPromise = Promise.all([scanPromise, tagRowsPromise]).then(
     ([scanned, tagRows]) => {
       const tagsByContact = new Map<string, Array<{ tag: { name: string } }>>();
@@ -147,13 +150,14 @@ export async function loadGraphData(
     // this is the same single read the old `findFirst` was.
     ensureUserSettings(userId),
     // Donates the scan above rather than repeating it.
-    getClosenessCohort(userId, contactRowsPromise),
+    timePhase("graph.cohort", () => getClosenessCohort(userId, contactRowsPromise)),
     // The one statement this feature adds — a one-row select on a singleton table, and the
     // reason `smoke-page-budgets` allows the graph 9 statements rather than 8. Memoised per
     // instance for a few seconds, so most renders skip it.
     getConstellationConfig(),
   ]);
 
+  const assembleStart = phaseTimesActive() ? performance.now() : 0;
   const graphContacts = rows.map((c) => {
     const tags = c.contactTags.map((ct) => ct.tag.name);
     const breakdown = closenessCohort.byId.get(c.id);
@@ -260,6 +264,8 @@ export async function loadGraphData(
       overdueCount += 1;
     }
   }
+
+  notePhaseMs("graph.assemble", assembleStart);
 
   const socialLinks = (settings?.socialLinks || {});
   // Awaited last so the Clerk profile round trip overlaps the scan, not precedes it.
