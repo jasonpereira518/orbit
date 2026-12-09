@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { after } from "next/server";
+import { randomUUID } from "node:crypto";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, interactions, userGoals, userSettings } from "@/db/schema";
@@ -19,16 +20,22 @@ import {
 import { isCoveredByConnectedSource, publicEmailDomain } from "@/lib/closeness-evidence";
 import { loadCoverageSources } from "@/lib/provider-connections";
 import type { ContactSignalCounts } from "@/lib/constellation-eligibility";
+import { allOrSerial, timePhase, timePhaseSync } from "@/lib/phase-timer";
+import { asContactTags, loadTagNamesByContact } from "@/lib/contact-tag-names";
 import {
   buildSnapshot,
+  claimRecalibration,
   cohortFromSnapshot,
   isUsableSnapshot,
   listUnscoredContactIds,
   persistClosenessScores,
   readCohortRow,
+  releaseRecalibration,
   rescoreContact,
   saveCohortSnapshot,
 } from "@/lib/closeness-materialize";
+import { internalFetch } from "@/lib/internal-auth";
+import { reportError } from "@/lib/report-error";
 
 /**
  * The columns the raw formula reads. A caller that has already loaded its
@@ -224,17 +231,19 @@ export async function storedScoresAreCurrent(userId: string): Promise<boolean> {
  * the cohort. True when it changed stored scores, so reads taken alongside it are stale.
  */
 export async function ensureStoredScoresCurrent(userId: string): Promise<boolean> {
-  const [cohortRow, unscored] = await Promise.all([
-    readCohortRow(userId),
-    listUnscoredContactIds(userId, RESCORE_ON_READ_MAX + 1),
-  ]);
+  const [cohortRow, unscored] = await timePhase("cohort.check", () =>
+    Promise.all([
+      readCohortRow(userId),
+      listUnscoredContactIds(userId, RESCORE_ON_READ_MAX + 1),
+    ])
+  );
   if (cohortRow && isUsableSnapshot(cohortRow.snapshot)) {
     if (unscored.length === 0) return false;
     if (unscored.length <= RESCORE_ON_READ_MAX) {
       await Promise.all(unscored.map((id) => rescoreContact(userId, id).catch(() => false)));
       return true;
     }
-    deferRecalibration(userId);
+    scheduleRecalibration(userId);
     return false;
   }
   // No usable distribution: only the full build can score anyone, and it persists every score.
@@ -380,28 +389,94 @@ const RESCORE_ON_READ_MAX = 5;
 
 /** Users with a recalibration already scheduled by this instance, so a burst of reads queues one. */
 const recalibrating = new Set<string>();
+/** Recalibrations started outside a request, so tests and scripts can wait for them. */
+const pendingLocal = new Set<Promise<unknown>>();
 
 /**
- * Recalibrate after the response (or on the next macrotask outside a request), at most once
- * per user at a time on this instance. A failure leaves the rows unscored for the next read or
- * the hourly sweep in /api/imports/process-stalled.
+ * Recalibrate this user in the background, at most once at a time per user on this instance
+ * (and, through the lease, across instances).
+ *
+ * Inside a request it kicks `/api/closeness/recalibrate` after the response, so the rebuild
+ * runs in its own invocation with its own time budget rather than inheriting whatever is
+ * left of the page's (a server action's `after()` shares the page's `maxDuration`). If the
+ * kick cannot be delivered it runs here instead. Outside a request (scripts, smokes, cron
+ * helpers) it runs on the next macrotask; `settleDeferredCohortWork()` waits for those.
+ *
+ * A failure leaves the cohort dirty, so the hourly sweep in /api/imports/process-stalled
+ * picks it up.
  */
-function deferRecalibration(userId: string) {
+export function scheduleRecalibration(userId: string) {
   if (recalibrating.has(userId)) return;
   recalibrating.add(userId);
-  const task = async () => {
+  const local = async () => {
     try {
-      await recalibrateCloseness(userId);
-    } catch {
-      // Left unscored on purpose; see above.
+      await runLeasedRecalibration(userId);
+    } catch (err) {
+      reportError(err, { where: "closeness.recalibrate.deferred", userId, level: "warning" });
     } finally {
       recalibrating.delete(userId);
     }
   };
   try {
-    after(task);
+    after(async () => {
+      try {
+        const res = await internalFetch("/api/closeness/recalibrate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId }),
+        });
+        if (!res.ok) throw new Error(`recalibrate kick answered ${res.status}`);
+        recalibrating.delete(userId);
+      } catch {
+        await local();
+      }
+    });
   } catch {
-    setTimeout(() => void task(), 0);
+    // Not in a request scope: `after()` throws.
+    const p = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(local);
+    pendingLocal.add(p);
+    void p.finally(() => pendingLocal.delete(p));
+  }
+}
+
+/** Wait for every recalibration `scheduleRecalibration` started outside a request. */
+export async function settleDeferredCohortWork() {
+  while (pendingLocal.size) await Promise.allSettled([...pendingLocal]);
+}
+
+export type LeasedRecalibration =
+  | { status: "skipped" }
+  | { status: "ran"; stillDirty: boolean; runs: number };
+
+/**
+ * The background recalibration: claim the user's lease, rebuild, store, release.
+ *
+ * Skips when another recalibration holds the lease — that one is either about to store a
+ * result that already reflects every write before it started, or it will see the newer
+ * `dirty_seq` and run again. If writes landed while this one ran, it runs once more so a
+ * post-import redraw is not left waiting for the hourly sweep.
+ */
+export async function runLeasedRecalibration(
+  userId: string,
+  opts: { deepRead?: boolean } = {}
+): Promise<LeasedRecalibration> {
+  let runs = 0;
+  for (;;) {
+    const token = randomUUID();
+    const seenSeq = await claimRecalibration(userId, token);
+    if (seenSeq == null) return runs ? { status: "ran", stillDirty: true, runs } : { status: "skipped" };
+    runs += 1;
+    let stillDirty: boolean;
+    try {
+      const result = await timePhase("cohort.build", () => buildCohortResult(userId, undefined, opts));
+      ({ stillDirty } = await timePhase("cohort.persist", () =>
+        persistCohortResult(userId, result, { seenSeq, claimToken: token })
+      ));
+    } catch (err) {
+      await releaseRecalibration(userId, token).catch(() => {});
+      throw err;
+    }
+    if (!stillDirty || runs >= 2) return { status: "ran", stillDirty, runs };
   }
 }
 
@@ -426,10 +501,12 @@ async function resolveCohortResult(
   // are scored as they are written — the speculative reads are simply discarded.
   let stored = readStoredParts(userId, options.slim ?? false);
   stored.catch(() => {});
-  const [cohortRow, unscored] = await Promise.all([
-    readCohortRow(userId),
-    listUnscoredContactIds(userId, RESCORE_ON_READ_MAX + 1),
-  ]);
+  const [cohortRow, unscored] = await timePhase("cohort.check", () =>
+    Promise.all([
+      readCohortRow(userId),
+      listUnscoredContactIds(userId, RESCORE_ON_READ_MAX + 1),
+    ])
+  );
 
   if (cohortRow && isUsableSnapshot(cohortRow.snapshot)) {
     if (unscored.length === 0) return assembleStoredResult(await stored, cohortRow.snapshot);
@@ -444,12 +521,13 @@ async function resolveCohortResult(
     }
     // Many: answer from what is stored (the new rows read as unscored for a moment) and
     // recalibrate after the response.
-    deferRecalibration(userId);
+    scheduleRecalibration(userId);
     return assembleStoredResult(await stored, cohortRow.snapshot);
   }
 
-  const result = await buildCohortResult(userId, preloadedRows);
-  await persistCohortResult(userId, result);
+  const seenSeq = Number(cohortRow?.dirtySeq ?? 0);
+  const result = await timePhase("cohort.build", () => buildCohortResult(userId, preloadedRows));
+  await timePhase("cohort.persist", () => persistCohortResult(userId, result, { seenSeq }));
   return result;
 }
 
@@ -543,15 +621,17 @@ function assembleStoredResult(
 
 async function persistCohortResult(
   userId: string,
-  result: ClosenessCohortResult
+  result: ClosenessCohortResult,
+  opts: { seenSeq: number; claimToken?: string | null }
 ) {
-  await persistClosenessScores(
-    userId,
-    [...result.byId.entries()].map(([id, breakdown]) => ({ id, breakdown }))
+  await timePhase("write.scores", () =>
+    persistClosenessScores(
+      userId,
+      [...result.byId.entries()].map(([id, breakdown]) => ({ id, breakdown }))
+    )
   );
-  await saveCohortSnapshot(
-    userId,
-    buildSnapshot(result.cohort, result.averageRaw, result.inputs)
+  return timePhase("write.snapshot", () =>
+    saveCohortSnapshot(userId, buildSnapshot(result.cohort, result.averageRaw, result.inputs), opts)
   );
 }
 
@@ -563,10 +643,19 @@ async function persistCohortResult(
  */
 export async function recalibrateCloseness(
   userId: string,
-  opts: { deepRead?: boolean } = {}
+  opts: { deepRead?: boolean; dryRun?: boolean } = {}
 ): Promise<ClosenessCohortResult> {
-  const result = await buildCohortResult(userId, undefined, opts);
-  await persistCohortResult(userId, result);
+  // Read before the build reads any contact, so a write that lands mid-build keeps the
+  // cohort dirty (see saveCohortSnapshot). Unleased: this is the direct API for tests and
+  // scripts; background callers use `runLeasedRecalibration`.
+  const seenSeq = Number((await readCohortRow(userId))?.dirtySeq ?? 0);
+  const result = await timePhase("cohort.build", () =>
+    buildCohortResult(userId, undefined, opts)
+  );
+  // `dryRun` is for benchmarks: the cost of the build without the writes.
+  if (!opts.dryRun) {
+    await timePhase("cohort.persist", () => persistCohortResult(userId, result, { seenSeq }));
+  }
   return result;
 }
 
@@ -583,8 +672,8 @@ async function buildCohortResult(
     Date.now() - CADENCE_WINDOW_DAYS * 24 * 60 * 60 * 1000
   );
 
-  const [rows, goalRows, touchRows, settings, coverageSources] = await Promise.all([
-    preloadedRows ??
+  const [rows, goalRows, touchRows, settings, coverageSources] = await allOrSerial([
+    () => timePhase("read.contacts", () => preloadedRows ?? Promise.all([
       db.query.contacts.findMany({
         where: eq(contacts.userId, userId),
         // Only what the formula reads. `notes` is deliberately excluded — see
@@ -607,12 +696,17 @@ async function buildCohortResult(
           keyFacts: true,
           sharedInterests: true,
         },
-        with: { contactTags: { with: { tag: true } } },
       }),
-    db.query.userGoals.findMany({
+      // A grouped read merged in JS, not `with: { contactTags }` — that is a correlated
+      // subquery per contact (see contact-tag-names.ts).
+      loadTagNamesByContact(userId),
+    ]).then(([scanned, tagNames]) =>
+      scanned.map((c) => ({ ...c, contactTags: asContactTags(tagNames.get(c.id)) }))
+    )),
+    () => timePhase("read.goals", () => db.query.userGoals.findMany({
       where: and(eq(userGoals.userId, userId), eq(userGoals.active, 1)),
       columns: { text: true },
-    }),
+    })),
     // Two numbers from one scan. `recent` is cadence — touches inside the
     // trailing window. `total` answers a different question: has this contact
     // *ever* been interacted with? That is what the evidence layer needs, and
@@ -622,7 +716,7 @@ async function buildCohortResult(
     // column is stamped `metAt ?? now` on every create, so it is non-null for
     // every imported contact. Hence no date predicate in the WHERE, and the
     // window applied as a FILTER instead.
-    db
+    () => timePhase("read.interactions", () => db
       .select({
         contactId: interactions.contactId,
         recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since})::int`,
@@ -632,11 +726,11 @@ async function buildCohortResult(
       })
       .from(interactions)
       .where(and(eq(interactions.userId, userId), countsAsTouch()))
-      .groupBy(interactions.contactId),
-    db.query.userSettings.findFirst({
+      .groupBy(interactions.contactId)),
+    () => timePhase("read.settings", () => db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
       columns: { email: true },
-    }),
+    })),
     // Which kinds of connected source could plausibly have observed these contacts.
     //
     // NOT `userSettings.email`, which is set for every account and would mark the entire
@@ -644,8 +738,8 @@ async function buildCohortResult(
     // Gmail and Outlook are equally wired integrations so either counts as mail; calendar
     // additionally requires a connection that has actually completed a sync, because a
     // grant that has observed nobody is not coverage. See `loadCoverageSources`.
-    loadCoverageSources(userId),
-  ]);
+    () => timePhase("read.coverage", () => loadCoverageSources(userId)),
+  ] as const);
 
   const goals = goalRows.map((g) => g.text);
   const touchCounts = new Map<string, number>(
@@ -668,8 +762,15 @@ async function buildCohortResult(
     const sc = c.school?.trim().toLowerCase();
     if (sc) schoolCounts.set(sc, (schoolCounts.get(sc) ?? 0) + 1);
   }
-  const maxCompany = Math.max(1, ...companyCounts.values());
-  const maxSchool = Math.max(1, ...schoolCounts.values());
+  // A loop, not `Math.max(...values)`: spreading one argument per distinct company throws a
+  // RangeError once a network has enough of them (~100k+ on V8).
+  const maxOf = (m: Map<string, number>) => {
+    let max = 1;
+    for (const v of m.values()) if (v > max) max = v;
+    return max;
+  };
+  const maxCompany = maxOf(companyCounts);
+  const maxSchool = maxOf(schoolCounts);
 
   const userDomain = (() => {
     const email = settings?.email?.trim().toLowerCase();
@@ -680,18 +781,18 @@ async function buildCohortResult(
 
   const { mailConnected, calendarConnected } = coverageSources;
   const deepFields = deepRead
-    ? await deepClosenessInputs(
+    ? await timePhase("read.deep", () => deepClosenessInputs(
         userId,
         rows,
         new Map(touchRows.map((r) => [r.contactId, depthSignalsOf(r as DepthAggregateRow)]))
-      )
+      ))
     : null;
 
   // The goal haystack intentionally omits `notes`: keeping it would mean
   // pulling every note body on every request, and the list payload already
   // drops notes for slimming — so including it here is what made /graph and
   // /contacts disagree about the same contact's ring.
-  const raws = rows.map((c) => {
+  const raws = timePhaseSync("compute.raw", () => rows.map((c) => {
     const contactDomain = c.email?.trim().toLowerCase().split("@")[1] ?? null;
     return computeRawCloseness(
       {
@@ -716,13 +817,15 @@ async function buildCohortResult(
       goals,
       touchCounts.get(c.id) ?? 0
     );
-  });
+  }));
 
-  const cohort = buildClosenessCohort(raws);
+  const cohort = timePhaseSync("compute.cohort", () => buildClosenessCohort(raws));
 
   const byId = new Map<string, ClosenessBreakdown>();
-  rows.forEach((c, i) => {
-    byId.set(c.id, applyClosenessCohort(raws[i], cohort));
+  timePhaseSync("compute.apply", () => {
+    rows.forEach((c, i) => {
+      byId.set(c.id, applyClosenessCohort(raws[i], cohort));
+    });
   });
 
   const averageRaw = raws.length

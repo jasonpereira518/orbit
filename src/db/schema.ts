@@ -1221,6 +1221,11 @@ export const closenessCohorts = pgTable("closeness_cohorts", {
   contactCount: integer("contact_count").default(0).notNull(),
   computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
   dirtyAt: timestamp("dirty_at", { withTimezone: true }),
+  /** Bumped by every dirty mark; a recalibration clears `dirtyAt` only if it has not moved. */
+  dirtySeq: bigint("dirty_seq", { mode: "number" }).default(0).notNull(),
+  /** The background recalibration currently holding this user, and until when. */
+  recalcClaim: text("recalc_claim"),
+  recalcLeaseUntil: timestamp("recalc_lease_until", { withTimezone: true }),
 });
 
 /**

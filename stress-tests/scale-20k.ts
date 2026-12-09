@@ -22,15 +22,21 @@ import { listContactsPage } from "../src/lib/contacts-page-query";
 import { collectUserExport } from "../src/lib/data-export";
 import { recalibrateCloseness } from "../src/lib/closeness-cohort";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
+import { startPhaseTimes, stopPhaseTimes } from "../src/lib/phase-timer";
 
 const USER = "stress-scale-20k";
 const N = Number(process.env.SCALE_N ?? 20_000);
 
 async function timed<T>(label: string, fn: () => Promise<T>): Promise<{ ms: number; value: T }> {
+  startPhaseTimes({ serial: process.env.SCALE_SERIAL === "1" });
   const t0 = performance.now();
   const value = await fn();
   const ms = Math.round(performance.now() - t0);
+  const { phases, counters } = stopPhaseTimes();
   console.log(`  ⏱  ${label}: ${ms} ms`);
+  const split = Object.entries(phases).map(([k, v]) => `${k}=${v.ms}${v.calls > 1 ? `×${v.calls}` : ""}`);
+  if (split.length) console.log(`       phases: ${split.join("  ")}`);
+  if (Object.keys(counters).length) console.log(`       counters: ${JSON.stringify(counters)}`);
   return { ms, value };
 }
 
@@ -68,8 +74,26 @@ run(async () => {
   const panel = await timed("loadNotificationPanel", () => loadNotificationPanel(USER, new Date(), { withAlerts: false }));
   check(`notification panel ${panel.ms} ms`, true);
 
-  const recal = await timed("recalibrateCloseness (full network rescore)", () => recalibrateCloseness(USER));
-  finding("SCALE-CLOSENESS", "full closeness recalibration stays under 10 s (runs after bulk writes, in-request)", recal.ms < 10_000, `${recal.ms} ms`);
+  // The graph above was the first loader on a network with no cohort snapshot, so it paid a
+  // full build. Time it again warm, which is what every later visit costs.
+  const graphWarm = await timed("loadGraphData (warm: cohort snapshot exists)", () => loadGraphData(USER, { profile: null }));
+  check(`warm graph ${graphWarm.ms} ms`, true);
+
+  const dry = await timed("recalibrateCloseness dryRun (build only, no writes)", () => recalibrateCloseness(USER, { dryRun: true }));
+  check(`in-memory build ${dry.ms} ms`, true);
+
+  // Nothing changed since the graph persisted these scores, so this pass writes no rows.
+  const recal = await timed("recalibrateCloseness (no change since the last one)", () => recalibrateCloseness(USER));
+  finding("SCALE-CLOSENESS-NOOP", "a recalibration with nothing changed stays under 3 s (unchanged rows are not rewritten)", recal.ms < 3_000, `${recal.ms} ms`);
+
+  // The honest case: an import lands 1,000 more contacts, which moves every percentile, so
+  // most of the network's stored scores really do change.
+  {
+    const more = scaleContactRows(USER, 1_000, { longNotesShare: 0.2, inlineAvatarShare: 0.1 });
+    for (let i = 0; i < more.length; i += 500) await db.insert(contacts).values(more.slice(i, i + 500));
+  }
+  const shift = await timed("recalibrateCloseness (after +1,000 contacts)", () => recalibrateCloseness(USER));
+  finding("SCALE-CLOSENESS", "full closeness recalibration after an import stays under 10 s", shift.ms < 10_000, `${shift.ms} ms`);
 
   console.log("\nKeyset pagination: walk every page of the name sort...");
   {
@@ -90,7 +114,7 @@ run(async () => {
       if (pages > 1000) break;
     }
     const ms = Math.round(performance.now() - tw);
-    finding("SCALE-PAGE", `walking ${pages} pages yields every contact exactly once`, seen.size === N && dupes === 0, `${seen.size}/${N} seen, ${dupes} duplicates, ${ms} ms total, ${Math.round(ms / pages)} ms/page`);
+    finding("SCALE-PAGE", `walking ${pages} pages yields every contact exactly once`, seen.size === N + 1_000 && dupes === 0, `${seen.size}/${N + 1_000} seen, ${dupes} duplicates, ${ms} ms total, ${Math.round(ms / pages)} ms/page`);
   }
 
   console.log("\nLIKE metacharacters in search terms...");

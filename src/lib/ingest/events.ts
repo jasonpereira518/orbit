@@ -675,8 +675,8 @@ export async function finalizeIngest(
   const { kickEmbeddingBackfill } = await import("@/lib/embedding-backfill");
   await markCohortDirty(ctx.userId).catch(reportAndContinue({ where: "job.ingest.cohort-dirty", userId: ctx.userId }, null));
   if (options.recalibrate) {
-    const { recalibrateCloseness } = await import("@/lib/closeness-cohort");
-    await recalibrateCloseness(ctx.userId).catch(
+    const { runLeasedRecalibration } = await import("@/lib/closeness-cohort");
+    await runLeasedRecalibration(ctx.userId).catch(
       reportAndContinue({ where: "job.ingest.recalibrate", userId: ctx.userId }, null)
     );
   }
