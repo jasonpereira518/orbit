@@ -20,6 +20,7 @@ import {
   findActiveCaptureJob,
   recordCaptureChoicesRow,
   recordCaptureDecisionRow,
+  restoreCaptureJobRow,
   queueCaptureJobRow,
   appendIngestedBlocks,
   appendSourceFileHashes,
@@ -39,6 +40,7 @@ import { assembleCaptureCorpus, runCaptureJobById, type CaptureRunnerDeps } from
 import type { CaptureParseResult } from "../src/lib/capture/types";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { splitDecisions } from "../src/lib/capture/combine-results";
+import { clearVerdict, firstPendingIndex } from "../src/lib/capture/review-reducer";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -148,6 +150,15 @@ async function main() {
   check("decisions merge, they do not replace", Object.keys(d2?.decisions.people ?? {}).length === 2, JSON.stringify(d2?.decisions));
   const back = await recordCaptureDecisionRow(USER, job.id, "1-Grace Hopper", null);
   check("Back removes one key and keeps the rest", Object.keys(back?.decisions.people ?? {}).join() === "0-Ada Lovelace");
+  // Back as the page does it now: the card stays on the job with no verdict, edits intact.
+  const adaKept = back!.decisions.people!["0-Ada Lovelace"];
+  const reopened = await recordCaptureDecisionRow(USER, job.id, "0-Ada Lovelace", clearVerdict(adaKept));
+  check(
+    "a reopened card keeps its edits and is pending again",
+    reopened?.decisions.people?.["0-Ada Lovelace"]?.edits?.company === "Analytical Engines" && firstPendingIndex(reopened!.result!.items, reopened!.decisions) === 0,
+    JSON.stringify(reopened?.decisions)
+  );
+  await recordCaptureDecisionRow(USER, job.id, "0-Ada Lovelace", adaKept);
   await recordCaptureDecisionRow(USER, job.id, "1-Grace Hopper", { decision: "reject", index: 1, mergeContactId: null, relationshipScore: 5, tagNames: [], decidedAt: new Date().toISOString() });
   await recordCaptureDecisionRow(USER, job.id, "2-Alan Turing", { decision: "accept", index: 2, mergeContactId: null, relationshipScore: 2, tagNames: [], decidedAt: new Date().toISOString() });
 
@@ -299,6 +310,25 @@ async function main() {
   check("a discarded job cannot be discarded twice", !(await discardCaptureJobRow(USER, broken.id)));
   await discardCaptureJobRow(USER, media.id);
   check("nothing active remains", (await findActiveCaptureJob(USER)) === null);
+
+  console.log("\nUndo on Start over…");
+  {
+    check("a discarded job that was never read stays discarded", (await restoreCaptureJobRow(USER, broken.id)) === null);
+    const read = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Met Ada, Grace and Alan at the fair." });
+    await runCaptureJobById(read.id, deps);
+    await recordCaptureDecisionRow(USER, read.id, "0-Ada Lovelace", { decision: "accept", index: 0, mergeContactId: null, relationshipScore: 4, tagNames: [], edits: { role: "Senior engineer" }, decidedAt: new Date().toISOString() });
+    await discardCaptureJobRow(USER, read.id);
+    check("another user cannot restore it", (await restoreCaptureJobRow("someone-else", read.id)) === null);
+    const restored = await restoreCaptureJobRow(USER, read.id);
+    check(
+      "Undo brings a read capture back for review, decisions and edits as they were",
+      restored?.status === "reviewing" && restored.decisions.people?.["0-Ada Lovelace"]?.edits?.role === "Senior engineer",
+      `${restored?.status} ${JSON.stringify(restored?.decisions)}`
+    );
+    check("and it is the page's job again", (await findActiveCaptureJob(USER))?.id === read.id);
+    check("a job that is not discarded is left alone", (await restoreCaptureJobRow(USER, read.id)) === null);
+    await discardCaptureJobRow(USER, read.id);
+  }
 
   console.log("\nStop: a discarded job stays discarded…");
   {

@@ -13,7 +13,7 @@
  */
 import { promptNow, userDayAnchor } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, tags } from "@/db/schema";
 import {
@@ -81,6 +81,7 @@ import {
   resolveSmartFollowUpTiming,
 } from "@/lib/smart-reminders-extract";
 import { inferReminderActionKind } from "@/lib/reminder-action-kind";
+import { withSeedContact, type SeedContact } from "@/lib/capture/review-reducer";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import type {
   BulkNotePersonPreview,
@@ -115,6 +116,12 @@ export type CaptureParseOptions = {
    * calls run under the unattended operation ids, so the managed background floor applies.
    */
   background?: boolean;
+  /**
+   * The contact whose page the note was logged from (`/capture?contactId=`). They are always
+   * a participant, named or not — see `withSeedContact`. Checked against the user's own
+   * contacts here, so a forged id is simply nobody.
+   */
+  seedContactId?: string | null;
   /** Injectable clock, for the smoke suite. */
   now?: Date;
   /** The user's IANA zone; read from the viewer's cookie, else the account, when absent. */
@@ -231,7 +238,22 @@ export async function runCaptureParse(
    */
   const resolvedProfiles = (linkedin?.people || []).filter((p) => p.source === "apollo");
 
+  // Looked up before the model runs so it can read "she" as them. A bad id, or somebody
+  // else's contact, is nobody.
+  const seed: SeedContact | null = opts.seedContactId
+    ? await getDb()
+        .then((db) =>
+          db.query.contacts.findFirst({
+            where: and(eq(contacts.id, opts.seedContactId!), eq(contacts.userId, userId)),
+            columns: { id: true, fullName: true, company: true, title: true },
+          })
+        )
+        .then((c) => c ?? null)
+        .catch(() => null)
+    : null;
+
   const seedPeople = mergeSeedPeople([
+    ...(seed ? [{ name: seed.fullName, title: seed.title, company: seed.company }] : []),
     ...(hints?.seedPeople || []),
     ...(detected.hints.seedPeople || []),
     ...resolvedProfiles.map((p) => ({
@@ -606,7 +628,8 @@ export async function runCaptureParse(
   // A note can legitimately carry dates but no people ("Board review 15th of October"),
   // so only fail when both extractions came back empty.
   // Mentions alone are not saveable: they hang on a participant's interaction.
-  if (!meeting && !participants.length && !commitmentResult.commitments.length) {
+  // A note logged from a person's page always has that person.
+  if (!meeting && !seed && !participants.length && !commitmentResult.commitments.length) {
     throw new UserFacingError(NO_PEOPLE_OR_DATES_MESSAGE);
   }
 
@@ -759,7 +782,7 @@ export async function runCaptureParse(
     )
   );
 
-  return {
+  return withSeedContact({
     items,
     sharedNotes: shared_notes,
     interactionDate: defaultDate,
@@ -785,7 +808,7 @@ export async function runCaptureParse(
           dropped: linkedin.dropped,
         }
       : null,
-  };
+  }, seed, corpus);
 }
 
 /**
@@ -836,9 +859,7 @@ async function parsePastedLinkedInProfiles(
   const { people, degraded, dropped } = await resolvePastedLinkedInProfiles(userId, refs);
   const named = people.filter((p) => p.name?.trim());
   if (!named.length) {
-    throw new UserFacingError(
-      "Couldn’t read a name from that LinkedIn URL — add their name to the notes and try again"
-    );
+    throw new UserFacingError("Couldn’t read that LinkedIn profile — add their name");
   }
 
   const db = await getDb();

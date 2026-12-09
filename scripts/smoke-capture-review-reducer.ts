@@ -19,6 +19,9 @@ import {
   REMINDER_TITLE_MAX,
   reminderTitleOverride,
   setAsidePeople,
+  clearVerdict,
+  peopleDecisions,
+  withSeedContact,
 } from "../src/lib/capture/review-reducer";
 import { FOLLOW_UP_DAYS_BY_CLOSENESS } from "../src/lib/note-batches";
 import type {
@@ -26,6 +29,7 @@ import type {
   CaptureDecisions,
   CaptureJobStatus,
   CaptureOpportunityPreview,
+  SuggestedReminderPreview,
 } from "../src/lib/capture/types";
 
 function check(label: string, condition: boolean, detail?: string) {
@@ -70,6 +74,50 @@ check("saving → saving", initialPhaseFor({ status: "saving", result, decisions
 check("saved → saved", initialPhaseFor({ status: "saved", result, decisions: {} }) === "saved");
 for (const status of ["ingesting", "transcribed", "failed", "discarded"] as const) {
   check(`${status} → input`, initialPhaseFor({ status, result: null, decisions: null }) === "input");
+}
+
+console.log("\nBack keeps the card as it was left");
+{
+  const kept = { ...dec("accept", 0), mergeContactId: "m1", tagNames: ["pm"], closenessChosen: true, edits: { role: "Senior product manager", takeaways: ["Runs the APM program"] } };
+  const reopened = clearVerdict(kept);
+  check("clearing a verdict keeps the edits", reopened.edits?.role === "Senior product manager" && reopened.edits?.takeaways?.join() === "Runs the APM program");
+  check("  and the card's other choices", reopened.mergeContactId === "m1" && reopened.tagNames.join() === "pm" && reopened.closenessChosen === true && reopened.relationshipScore === 3);
+  const afterBack: CaptureDecisions = { people: { a: reopened, b: dec("skip", 1) } };
+  check("a reopened card is the next one to review", firstPendingIndex(items, afterBack) === 0);
+  check("  it counts as pending", JSON.stringify(countDecisions(items, afterBack)) === JSON.stringify({ accepted: 0, rejected: 0, skipped: 1, pending: 2 }));
+  check("  it is neither saved nor set aside", acceptedPeople(items, afterBack).length === 0 && setAsidePeople(items, afterBack).map((s) => s.item.key).join() === "b");
+  check("  decided cards are only the ones with a verdict", Object.keys(peopleDecisions(afterBack)).join() === "b");
+  check("a job whose last card was reopened lands on that card after a reload", initialPhaseFor({ status: "reviewing", result: { ...result, items: [item("a")] }, decisions: { people: { a: reopened } } }) === "review");
+}
+
+console.log("\na note logged from a person's page is about that person");
+{
+  const seed = { id: "dana", fullName: "Dana Whitlock", company: "Figma", title: "Product manager" };
+  const named = (name: string) => ({ name } as BulkNotePersonPreview["parsed"]);
+  const reminder = (personName: string | null) => ({ key: `r-${personName}`, personName }) as SuggestedReminderPreview;
+
+  const she = withSeedContact({ items: [] as BulkNotePersonPreview[], suggestedReminders: [reminder(null)] }, seed, "Quick call, she sent the link.");
+  check("a seed contact is a participant even when the note never names them", she.items.length === 1 && she.items[0].parsed.name === "Dana Whitlock" && she.items[0].notes === "Quick call, she sent the link.");
+  check("  matched to their contact", she.items[0].suggestedMergeId === "dana" && defaultMergeId(she.items[0], "dana") === "dana");
+  check("  and a reminder with nobody named defaults to them", she.suggestedReminders[0].personName === "Dana Whitlock");
+
+  const firstName = withSeedContact(
+    { items: [item("0-Dana", { parsed: named("Dana"), duplicates: [dup("dana", 0.6)], suggestedNew: true }), item("1-Leo", { parsed: named("Leo") })], suggestedReminders: [reminder(null), reminder("Leo")] },
+    seed,
+    ""
+  );
+  check("a card that already matches them is used, not doubled", firstName.items.length === 2 && firstName.items[0].suggestedMergeId === "dana" && !firstName.items[0].suggestedNew);
+  check("  reminders take that card's spelling of the name, and named ones are left alone", firstName.suggestedReminders.map((r) => r.personName).join() === "Dana,Leo");
+
+  const byName = withSeedContact({ items: [item("0-x", { parsed: named("dana whitlock") })], suggestedReminders: [] }, seed, "");
+  check("a full-name match with no candidate listed still saves into them", byName.items.length === 1 && byName.items[0].suggestedMergeId === "dana" && byName.items[0].duplicates.some((d) => d.id === "dana"));
+
+  const other = withSeedContact({ items: [item("0-Leo", { parsed: named("Leo Marquez") })], suggestedReminders: [] }, seed, "note");
+  check("someone else in the note is never turned into them", other.items.length === 2 && other.items[0].suggestedMergeId === "dana" && other.items[1].parsed.name === "Leo Marquez" && other.items[1].suggestedMergeId === null);
+  check("  and card keys stay unique", new Set(other.items.map((i) => i.key)).size === 2);
+
+  const untouched = { items, suggestedReminders: [] };
+  check("no seed contact changes nothing", withSeedContact(untouched, null, "") === untouched);
 }
 
 check("confident reminders are ticked by default", defaultReminderKeys([{ key: "a", confidenceScore: 60 }, { key: "b", confidenceScore: 59 }]).join() === "a");
