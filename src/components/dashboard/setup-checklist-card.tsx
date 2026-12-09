@@ -8,6 +8,7 @@ import { removeOnboardingExamples } from "@/actions/onboarding-examples";
 import { restartTour, resumeTour } from "@/actions/tour";
 import { ProTag } from "@/components/onboarding/onboarding-ui";
 import { SuccessCheck } from "@/components/motion/success-check";
+import { progressWhenShown, type SetupProgress } from "@/components/dashboard/setup-progress";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
@@ -44,7 +45,7 @@ function readProgress() {
   }
 }
 
-function writeProgress(value: "open" | "done") {
+function writeProgress(value: SetupProgress) {
   try {
     localStorage.setItem(PROGRESS_KEY, value);
   } catch {
@@ -89,7 +90,7 @@ export function SetupChecklistCard({ items }: { items: SetupChecklistItem[] }) {
   }, []);
 
   useEffect(() => {
-    if (open) writeProgress("open");
+    if (open) writeProgress(progressWhenShown(readProgress()));
   }, [open]);
 
   if (dismissed) return null;
