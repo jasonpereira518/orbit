@@ -75,6 +75,7 @@ export const PUBLIC_ROUTES = [
   "/api/contacts/monthly-upkeep",
   "/api/avatars/linkedin-queue",
   "/api/contacts/name-sweep",
+  "/api/closeness/recalibrate",
   "/api/linkedin/timeline-events/backfill",
   "/api/relationships/run",
   // The one scheduled call (a thirty-minute tick that starts every due job, src/lib/schedules.ts)

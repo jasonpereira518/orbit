@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { runLeasedRecalibration } from "@/lib/closeness-cohort";
 import { getDb, rowsOf } from "@/db";
 import type { FieldSource, FieldSources } from "@/lib/contact-fields";
 import { indexStoredIdentities } from "@/lib/contact-identity";
@@ -171,7 +171,7 @@ export type ImportAdapter<P> = {
    * Optional once-per-job finalization step, called after the chunk loop completes with
    * every contact id this job touched (created or merged) across every chunk. Non-fatal —
    * the engine wraps the call in `.catch(() => null)`, the same ignorable-failure treatment
-   * `refreshOutreachSuggestions` and `recalibrateCloseness` already get, so a bug here can
+   * `refreshOutreachSuggestions` and `runLeasedRecalibration` already get, so a bug here can
    * never fail an otherwise-successful import.
    *
    * This is the seam for work that has to run once over the whole touched set rather than
@@ -1487,7 +1487,7 @@ export async function runImportJob(importId: string): Promise<void> {
     // is also why neither the create nor the merge path scores rows as they land: scoring a
     // duplicate as it is merged would issue extra queries per row to reach a number that is
     // immediately superseded by this recalibration.
-    await recalibrateCloseness(importRow.userId).catch(
+    await runLeasedRecalibration(importRow.userId).catch(
       reportAndContinue({ where: "job.import.finalize.recalibrate", userId: importRow.userId }, null)
     );
     await kickEmbeddingBackfill(importRow.userId);

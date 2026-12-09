@@ -119,6 +119,7 @@ const COVERED_BY_INTERNAL_AUTH = new Set([
   "work-history/sweep",
   "contacts/monthly-upkeep",
   "contacts/name-sweep",
+  "closeness/recalibrate",
   "email-intel/sweep",
   "linkedin/timeline-events/backfill",
   "capture/jobs/[id]/run",

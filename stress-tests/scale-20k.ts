@@ -20,17 +20,23 @@ import { getDashboardData } from "../src/lib/reminders";
 import { searchKnowledgeContent } from "../src/lib/knowledge-search";
 import { listContactsPage } from "../src/lib/contacts-page-query";
 import { collectUserExport } from "../src/lib/data-export";
-import { recalibrateCloseness } from "../src/lib/closeness-cohort";
+import { recalibrateCloseness, setCohortBuildPolicy, settleDeferredCohortWork } from "../src/lib/closeness-cohort";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
+import { startPhaseTimes, stopPhaseTimes } from "../src/lib/phase-timer";
 
 const USER = "stress-scale-20k";
 const N = Number(process.env.SCALE_N ?? 20_000);
 
 async function timed<T>(label: string, fn: () => Promise<T>): Promise<{ ms: number; value: T }> {
+  startPhaseTimes({ serial: process.env.SCALE_SERIAL === "1" });
   const t0 = performance.now();
   const value = await fn();
   const ms = Math.round(performance.now() - t0);
+  const { phases, counters } = stopPhaseTimes();
   console.log(`  ⏱  ${label}: ${ms} ms`);
+  const split = Object.entries(phases).map(([k, v]) => `${k}=${v.ms}${v.calls > 1 ? `×${v.calls}` : ""}`);
+  if (split.length) console.log(`       phases: ${split.join("  ")}`);
+  if (Object.keys(counters).length) console.log(`       counters: ${JSON.stringify(counters)}`);
   return { ms, value };
 }
 
@@ -52,11 +58,22 @@ run(async () => {
   for (let i = 0; i < ix.length; i += 1000) await db.insert(interactions).values(ix.slice(i, i + 1000));
   console.log(`  seeded in ${Date.now() - t0} ms`);
 
+  // The first visit to a network that has never been scored (rows inserted directly, as a
+  // legacy account or a failed import finalize leaves them). Under the request policy that is
+  // what a page render does: answer provisionally and rebuild in the background.
   const heapBefore = process.memoryUsage().heapUsed;
-  const graph = await timed("loadGraphData (constellation; findMany with no limit + tags join)", () => loadGraphData(USER, { profile: null }));
+  setCohortBuildPolicy("request");
+  const graphCold = await timed("loadGraphData (cold: no distribution yet, request path)", () => loadGraphData(USER, { profile: null }));
+  setCohortBuildPolicy("auto");
   const heapAfter = process.memoryUsage().heapUsed;
-  check(`graph returned ${graph.value.contacts.length} contacts, heap +${Math.round((heapAfter - heapBefore) / 1048576)} MB`, true);
-  finding("SCALE-GRAPH", "constellation load stays under 5 s at 20k contacts (cost tracks network size: every row + tags is loaded then filtered in JS)", graph.ms < 5000, `${graph.ms} ms`);
+  check(`graph returned ${graphCold.value.contacts.length} contacts, heap +${Math.round((heapAfter - heapBefore) / 1048576)} MB`, true);
+  finding("SCALE-GRAPH-COLD", "the first constellation load on a never-scored 20k network stays under 5 s (the full build runs in the background)", graphCold.ms < 5000, `${graphCold.ms} ms`);
+
+  const coldBuild = await timed("background recalibration kicked by that visit (first-ever score write)", () => settleDeferredCohortWork());
+  check(`first full build + write ${coldBuild.ms} ms (off the request path)`, true);
+
+  const graph = await timed("loadGraphData (warm: distribution exists)", () => loadGraphData(USER, { profile: null }));
+  finding("SCALE-GRAPH", "constellation load stays under 5 s at 20k contacts", graph.ms < 5000, `${graph.ms} ms`);
 
   const dash = await timed("getDashboardData", () => getDashboardData(USER));
   finding("SCALE-DASH", "dashboard stays under 5 s at 20k contacts", dash.ms < 5000, `${dash.ms} ms`);
@@ -68,8 +85,21 @@ run(async () => {
   const panel = await timed("loadNotificationPanel", () => loadNotificationPanel(USER, new Date(), { withAlerts: false }));
   check(`notification panel ${panel.ms} ms`, true);
 
-  const recal = await timed("recalibrateCloseness (full network rescore)", () => recalibrateCloseness(USER));
-  finding("SCALE-CLOSENESS", "full closeness recalibration stays under 10 s (runs after bulk writes, in-request)", recal.ms < 10_000, `${recal.ms} ms`);
+  const dry = await timed("recalibrateCloseness dryRun (build only, no writes)", () => recalibrateCloseness(USER, { dryRun: true }));
+  check(`in-memory build ${dry.ms} ms`, true);
+
+  // Nothing changed since the background build persisted these scores: no rows written.
+  const recal = await timed("recalibrateCloseness (no change since the last one)", () => recalibrateCloseness(USER));
+  finding("SCALE-CLOSENESS-NOOP", "a recalibration with nothing changed stays under 3 s (unchanged rows are not rewritten)", recal.ms < 3_000, `${recal.ms} ms`);
+
+  // The honest case: an import lands 1,000 more contacts, which moves every percentile, so
+  // most of the network's stored scores really do change.
+  {
+    const more = scaleContactRows(USER, 1_000, { longNotesShare: 0.2, inlineAvatarShare: 0.1 });
+    for (let i = 0; i < more.length; i += 500) await db.insert(contacts).values(more.slice(i, i + 500));
+  }
+  const shift = await timed("recalibrateCloseness (after +1,000 contacts)", () => recalibrateCloseness(USER));
+  finding("SCALE-CLOSENESS", "full closeness recalibration after an import stays under 10 s", shift.ms < 10_000, `${shift.ms} ms`);
 
   console.log("\nKeyset pagination: walk every page of the name sort...");
   {
@@ -90,7 +120,7 @@ run(async () => {
       if (pages > 1000) break;
     }
     const ms = Math.round(performance.now() - tw);
-    finding("SCALE-PAGE", `walking ${pages} pages yields every contact exactly once`, seen.size === N && dupes === 0, `${seen.size}/${N} seen, ${dupes} duplicates, ${ms} ms total, ${Math.round(ms / pages)} ms/page`);
+    finding("SCALE-PAGE", `walking ${pages} pages yields every contact exactly once`, seen.size === N + 1_000 && dupes === 0, `${seen.size}/${N + 1_000} seen, ${dupes} duplicates, ${ms} ms total, ${Math.round(ms / pages)} ms/page`);
   }
 
   console.log("\nLIKE metacharacters in search terms...");

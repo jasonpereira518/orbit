@@ -39,7 +39,7 @@ import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { deleteAvatarBlobs, isAvatarBlobUrl } from "@/lib/avatar-blob";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { scheduleRecalibration } from "@/lib/closeness-cohort";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
 import { scheduleEmbeddingRebuild } from "@/lib/contact-writes";
 import { rebuildContactEmbeddingsBatch } from "@/lib/search";
@@ -744,8 +744,8 @@ const RESCORE_ONE_BY_ONE_MAX = 5;
  * hash matches, and re-embeds the row if the rebuild never landed.
  *
  * Best-effort per step like the loop it replaces: a failed rescore of one survivor does not
- * skip the others. Recalibration is last and rethrows, after the dirty mark is down, so the
- * cron still drains a cohort a failed recalibration left behind.
+ * skip the others. A large merge only schedules the recalibration; the dirty mark is down
+ * first, so the cron still drains a cohort a failed recalibration left behind.
  */
 export async function invalidateAfterMerges(userId: string, winnerIds: Iterable<string>) {
   const ids = [...new Set(winnerIds)];
@@ -763,7 +763,11 @@ export async function invalidateAfterMerges(userId: string, winnerIds: Iterable<
   if (ids.length <= RESCORE_ONE_BY_ONE_MAX) {
     for (const id of ids) await rescoreContact(userId, id).catch(() => false);
   } else {
-    await recalibrateCloseness(userId);
+    // In the background, never inline: this runs inside the /contacts/duplicates render
+    // (mergeConfidentDuplicates), which does not need the redrawn ranking, and a full rebuild
+    // there cost the page seconds on a large network. Survivors keep their previous scores
+    // meanwhile, so nobody reads as unscored; the cohort is already marked dirty above.
+    scheduleRecalibration(userId);
   }
 }
 
