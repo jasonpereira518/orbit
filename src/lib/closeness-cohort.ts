@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { after } from "next/server";
+import { randomUUID } from "node:crypto";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, interactions, userGoals, userSettings } from "@/db/schema";
@@ -23,14 +24,18 @@ import { allOrSerial, timePhase, timePhaseSync } from "@/lib/phase-timer";
 import { asContactTags, loadTagNamesByContact } from "@/lib/contact-tag-names";
 import {
   buildSnapshot,
+  claimRecalibration,
   cohortFromSnapshot,
   isUsableSnapshot,
   listUnscoredContactIds,
   persistClosenessScores,
   readCohortRow,
+  releaseRecalibration,
   rescoreContact,
   saveCohortSnapshot,
 } from "@/lib/closeness-materialize";
+import { internalFetch } from "@/lib/internal-auth";
+import { reportError } from "@/lib/report-error";
 
 /**
  * The columns the raw formula reads. A caller that has already loaded its
@@ -238,7 +243,7 @@ export async function ensureStoredScoresCurrent(userId: string): Promise<boolean
       await Promise.all(unscored.map((id) => rescoreContact(userId, id).catch(() => false)));
       return true;
     }
-    deferRecalibration(userId);
+    scheduleRecalibration(userId);
     return false;
   }
   // No usable distribution: only the full build can score anyone, and it persists every score.
@@ -384,28 +389,94 @@ const RESCORE_ON_READ_MAX = 5;
 
 /** Users with a recalibration already scheduled by this instance, so a burst of reads queues one. */
 const recalibrating = new Set<string>();
+/** Recalibrations started outside a request, so tests and scripts can wait for them. */
+const pendingLocal = new Set<Promise<unknown>>();
 
 /**
- * Recalibrate after the response (or on the next macrotask outside a request), at most once
- * per user at a time on this instance. A failure leaves the rows unscored for the next read or
- * the hourly sweep in /api/imports/process-stalled.
+ * Recalibrate this user in the background, at most once at a time per user on this instance
+ * (and, through the lease, across instances).
+ *
+ * Inside a request it kicks `/api/closeness/recalibrate` after the response, so the rebuild
+ * runs in its own invocation with its own time budget rather than inheriting whatever is
+ * left of the page's (a server action's `after()` shares the page's `maxDuration`). If the
+ * kick cannot be delivered it runs here instead. Outside a request (scripts, smokes, cron
+ * helpers) it runs on the next macrotask; `settleDeferredCohortWork()` waits for those.
+ *
+ * A failure leaves the cohort dirty, so the hourly sweep in /api/imports/process-stalled
+ * picks it up.
  */
-function deferRecalibration(userId: string) {
+export function scheduleRecalibration(userId: string) {
   if (recalibrating.has(userId)) return;
   recalibrating.add(userId);
-  const task = async () => {
+  const local = async () => {
     try {
-      await recalibrateCloseness(userId);
-    } catch {
-      // Left unscored on purpose; see above.
+      await runLeasedRecalibration(userId);
+    } catch (err) {
+      reportError(err, { where: "closeness.recalibrate.deferred", userId, level: "warning" });
     } finally {
       recalibrating.delete(userId);
     }
   };
   try {
-    after(task);
+    after(async () => {
+      try {
+        const res = await internalFetch("/api/closeness/recalibrate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId }),
+        });
+        if (!res.ok) throw new Error(`recalibrate kick answered ${res.status}`);
+        recalibrating.delete(userId);
+      } catch {
+        await local();
+      }
+    });
   } catch {
-    setTimeout(() => void task(), 0);
+    // Not in a request scope: `after()` throws.
+    const p = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(local);
+    pendingLocal.add(p);
+    void p.finally(() => pendingLocal.delete(p));
+  }
+}
+
+/** Wait for every recalibration `scheduleRecalibration` started outside a request. */
+export async function settleDeferredCohortWork() {
+  while (pendingLocal.size) await Promise.allSettled([...pendingLocal]);
+}
+
+export type LeasedRecalibration =
+  | { status: "skipped" }
+  | { status: "ran"; stillDirty: boolean; runs: number };
+
+/**
+ * The background recalibration: claim the user's lease, rebuild, store, release.
+ *
+ * Skips when another recalibration holds the lease — that one is either about to store a
+ * result that already reflects every write before it started, or it will see the newer
+ * `dirty_seq` and run again. If writes landed while this one ran, it runs once more so a
+ * post-import redraw is not left waiting for the hourly sweep.
+ */
+export async function runLeasedRecalibration(
+  userId: string,
+  opts: { deepRead?: boolean } = {}
+): Promise<LeasedRecalibration> {
+  let runs = 0;
+  for (;;) {
+    const token = randomUUID();
+    const seenSeq = await claimRecalibration(userId, token);
+    if (seenSeq == null) return runs ? { status: "ran", stillDirty: true, runs } : { status: "skipped" };
+    runs += 1;
+    let stillDirty: boolean;
+    try {
+      const result = await timePhase("cohort.build", () => buildCohortResult(userId, undefined, opts));
+      ({ stillDirty } = await timePhase("cohort.persist", () =>
+        persistCohortResult(userId, result, { seenSeq, claimToken: token })
+      ));
+    } catch (err) {
+      await releaseRecalibration(userId, token).catch(() => {});
+      throw err;
+    }
+    if (!stillDirty || runs >= 2) return { status: "ran", stillDirty, runs };
   }
 }
 
@@ -450,12 +521,13 @@ async function resolveCohortResult(
     }
     // Many: answer from what is stored (the new rows read as unscored for a moment) and
     // recalibrate after the response.
-    deferRecalibration(userId);
+    scheduleRecalibration(userId);
     return assembleStoredResult(await stored, cohortRow.snapshot);
   }
 
+  const seenSeq = Number(cohortRow?.dirtySeq ?? 0);
   const result = await timePhase("cohort.build", () => buildCohortResult(userId, preloadedRows));
-  await timePhase("cohort.persist", () => persistCohortResult(userId, result));
+  await timePhase("cohort.persist", () => persistCohortResult(userId, result, { seenSeq }));
   return result;
 }
 
@@ -549,7 +621,8 @@ function assembleStoredResult(
 
 async function persistCohortResult(
   userId: string,
-  result: ClosenessCohortResult
+  result: ClosenessCohortResult,
+  opts: { seenSeq: number; claimToken?: string | null }
 ) {
   await timePhase("write.scores", () =>
     persistClosenessScores(
@@ -557,11 +630,8 @@ async function persistCohortResult(
       [...result.byId.entries()].map(([id, breakdown]) => ({ id, breakdown }))
     )
   );
-  await timePhase("write.snapshot", () =>
-    saveCohortSnapshot(
-      userId,
-      buildSnapshot(result.cohort, result.averageRaw, result.inputs)
-    )
+  return timePhase("write.snapshot", () =>
+    saveCohortSnapshot(userId, buildSnapshot(result.cohort, result.averageRaw, result.inputs), opts)
   );
 }
 
@@ -575,11 +645,17 @@ export async function recalibrateCloseness(
   userId: string,
   opts: { deepRead?: boolean; dryRun?: boolean } = {}
 ): Promise<ClosenessCohortResult> {
+  // Read before the build reads any contact, so a write that lands mid-build keeps the
+  // cohort dirty (see saveCohortSnapshot). Unleased: this is the direct API for tests and
+  // scripts; background callers use `runLeasedRecalibration`.
+  const seenSeq = Number((await readCohortRow(userId))?.dirtySeq ?? 0);
   const result = await timePhase("cohort.build", () =>
     buildCohortResult(userId, undefined, opts)
   );
   // `dryRun` is for benchmarks: the cost of the build without the writes.
-  if (!opts.dryRun) await timePhase("cohort.persist", () => persistCohortResult(userId, result));
+  if (!opts.dryRun) {
+    await timePhase("cohort.persist", () => persistCohortResult(userId, result, { seenSeq }));
+  }
   return result;
 }
 
