@@ -182,6 +182,7 @@
 @source "../lib/contact-profile.ts";
 @source "../lib/contact-resolve.ts";
 @source "../lib/contact-search-rank.ts";
+@source "../lib/contact-tag-names.ts";
 @source "../lib/contact-writes.ts";
 @source "../lib/create-external-store.ts";
 @source "../lib/credits/grants.ts";
@@ -278,6 +279,7 @@
 @source "../lib/pass-invites.ts";
 @source "../lib/pass-seen.ts";
 @source "../lib/pgvector.ts";
+@source "../lib/phase-timer.ts";
 @source "../lib/plain-text.ts";
 @source "../lib/plan-limits.ts";
 @source "../lib/plan-upgrade-events.ts";
