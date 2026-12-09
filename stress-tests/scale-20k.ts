@@ -20,7 +20,7 @@ import { getDashboardData } from "../src/lib/reminders";
 import { searchKnowledgeContent } from "../src/lib/knowledge-search";
 import { listContactsPage } from "../src/lib/contacts-page-query";
 import { collectUserExport } from "../src/lib/data-export";
-import { recalibrateCloseness } from "../src/lib/closeness-cohort";
+import { recalibrateCloseness, setCohortBuildPolicy, settleDeferredCohortWork } from "../src/lib/closeness-cohort";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
 import { startPhaseTimes, stopPhaseTimes } from "../src/lib/phase-timer";
 
@@ -58,11 +58,22 @@ run(async () => {
   for (let i = 0; i < ix.length; i += 1000) await db.insert(interactions).values(ix.slice(i, i + 1000));
   console.log(`  seeded in ${Date.now() - t0} ms`);
 
+  // The first visit to a network that has never been scored (rows inserted directly, as a
+  // legacy account or a failed import finalize leaves them). Under the request policy that is
+  // what a page render does: answer provisionally and rebuild in the background.
   const heapBefore = process.memoryUsage().heapUsed;
-  const graph = await timed("loadGraphData (constellation; findMany with no limit + tags join)", () => loadGraphData(USER, { profile: null }));
+  setCohortBuildPolicy("request");
+  const graphCold = await timed("loadGraphData (cold: no distribution yet, request path)", () => loadGraphData(USER, { profile: null }));
+  setCohortBuildPolicy("auto");
   const heapAfter = process.memoryUsage().heapUsed;
-  check(`graph returned ${graph.value.contacts.length} contacts, heap +${Math.round((heapAfter - heapBefore) / 1048576)} MB`, true);
-  finding("SCALE-GRAPH", "constellation load stays under 5 s at 20k contacts (cost tracks network size: every row + tags is loaded then filtered in JS)", graph.ms < 5000, `${graph.ms} ms`);
+  check(`graph returned ${graphCold.value.contacts.length} contacts, heap +${Math.round((heapAfter - heapBefore) / 1048576)} MB`, true);
+  finding("SCALE-GRAPH-COLD", "the first constellation load on a never-scored 20k network stays under 5 s (the full build runs in the background)", graphCold.ms < 5000, `${graphCold.ms} ms`);
+
+  const coldBuild = await timed("background recalibration kicked by that visit (first-ever score write)", () => settleDeferredCohortWork());
+  check(`first full build + write ${coldBuild.ms} ms (off the request path)`, true);
+
+  const graph = await timed("loadGraphData (warm: distribution exists)", () => loadGraphData(USER, { profile: null }));
+  finding("SCALE-GRAPH", "constellation load stays under 5 s at 20k contacts", graph.ms < 5000, `${graph.ms} ms`);
 
   const dash = await timed("getDashboardData", () => getDashboardData(USER));
   finding("SCALE-DASH", "dashboard stays under 5 s at 20k contacts", dash.ms < 5000, `${dash.ms} ms`);
@@ -74,15 +85,10 @@ run(async () => {
   const panel = await timed("loadNotificationPanel", () => loadNotificationPanel(USER, new Date(), { withAlerts: false }));
   check(`notification panel ${panel.ms} ms`, true);
 
-  // The graph above was the first loader on a network with no cohort snapshot, so it paid a
-  // full build. Time it again warm, which is what every later visit costs.
-  const graphWarm = await timed("loadGraphData (warm: cohort snapshot exists)", () => loadGraphData(USER, { profile: null }));
-  check(`warm graph ${graphWarm.ms} ms`, true);
-
   const dry = await timed("recalibrateCloseness dryRun (build only, no writes)", () => recalibrateCloseness(USER, { dryRun: true }));
   check(`in-memory build ${dry.ms} ms`, true);
 
-  // Nothing changed since the graph persisted these scores, so this pass writes no rows.
+  // Nothing changed since the background build persisted these scores: no rows written.
   const recal = await timed("recalibrateCloseness (no change since the last one)", () => recalibrateCloseness(USER));
   finding("SCALE-CLOSENESS-NOOP", "a recalibration with nothing changed stays under 3 s (unchanged rows are not rewritten)", recal.ms < 3_000, `${recal.ms} ms`);
 
