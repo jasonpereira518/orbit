@@ -28,17 +28,10 @@ test("the guided tour walks the real pages with example people, then removes the
     () => page.getByRole("button", { name: "Take the tour again" }).click(),
     () => expect(page).toHaveURL(/\/onboarding/, { timeout: 10_000 })
   );
-  await expect(page.getByRole("heading", { name: "Welcome to Orbit" })).toBeVisible();
-  const consent = page.getByRole("checkbox", { name: /Terms of Service/ });
-  const start = page.getByRole("button", { name: "Start the tour" });
-  await untilHydrated(
-    async () => {
-      if (await consent.isVisible()) await consent.check();
-      await start.click();
-    },
-    () => expect(start).toBeHidden({ timeout: 5_000 })
-  );
-  // The tour is welcome → about → connect → launch; connect shows only where an OAuth client is set up.
+  // A replay opens the chosen path at About you, not the welcome's path cards (ONBOARD-11).
+  await expect(page.getByRole("heading", { name: "Welcome to Orbit" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Skip setup" })).toBeVisible({ timeout: 30_000 });
+  // The tour is about → connect → launch; connect shows only where an OAuth client is set up.
   await skipAboutStep(page);
   await skipConnectIfShown(page, page.getByRole("heading", { name: "Setting the stage" }));
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
@@ -69,6 +62,12 @@ test("the guided tour walks the real pages with example people, then removes the
   await sheet.getByLabel("Notes").fill("Coffee — she’s moving to Berlin in March.");
   await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();
   await expect(rail).toContainText("Logged, nice", { timeout: 60_000 });
+  // The result stays: the profile and its tick hold until Next (ONBOARD-1).
+  const profile = page.url();
+  await page.waitForTimeout(2_500);
+  expect(page.url()).toBe(profile);
+  await expect(rail).toContainText("Log what happened");
+  await rail.getByRole("button", { name: "Next" }).click();
 
   // Stop 5: capture needs a real extraction; skip it. "Review, then keep" depends on it, so
   // the tour goes straight past it rather than waiting for cards that never appear.
@@ -80,7 +79,10 @@ test("the guided tour walks the real pages with example people, then removes the
   await expect(page).toHaveURL(/\/reminders$/, { timeout: 60_000 });
   await expect(rail).toContainText("Clear what’s due", { timeout: 15_000 });
   await page.locator('[data-tour="reminders.row-done"]').first().click();
-  await expect(rail).toContainText("Done", { timeout: 30_000 });
+  await expect(rail.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(2_500);
+  await expect(page).toHaveURL(/\/reminders$/);
+  await rail.getByRole("button", { name: "Next" }).click();
 
   // Stops 8–9: chat and the sky; skip.
   await expect(page).toHaveURL(/\/chat$/, { timeout: 60_000 });
@@ -97,6 +99,9 @@ test("the guided tour walks the real pages with example people, then removes the
   await expect(rail).toContainText("Bring in everyone you know", { timeout: 15_000 });
   await rail.getByRole("button", { name: "Next" }).click();
   await expect(rail).toContainText("You’re in orbit", { timeout: 60_000 });
+  // The finish card ticks what was done, from saved rows (ONBOARD-7).
+  await expect(rail.getByText("Logged an interaction").locator("..")).toContainText("done", { timeout: 15_000 });
+  await expect(rail.getByText("Cleared a reminder").locator("..")).toContainText("done");
   await rail.getByRole("button", { name: "Go to your dashboard" }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });

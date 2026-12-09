@@ -5,10 +5,10 @@ import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
-import { TERMS_VERSION } from "@/lib/legal";
+import { TERMS_VERSION, needsTermsAcceptance } from "@/lib/legal";
 import { persistOnboardingComplete } from "@/lib/onboarding";
 import { removeTourExamples } from "@/lib/onboarding-examples/remove";
-import { isOnboardingPath, isOnboardingStep, stepAllowedOnPath, type OnboardingPath } from "@/lib/onboarding-steps";
+import { firstStep, isOnboardingPath, isOnboardingStep, stepAllowedOnPath, type OnboardingPath } from "@/lib/onboarding-steps";
 import { ensureUserSettings, recordTermsAcceptance } from "@/lib/user-settings";
 import { trackOnboardingPathChosen, trackOnboardingStepAdvance } from "@/lib/onboarding-events";
 
@@ -111,10 +111,13 @@ export async function resetOnboarding(opts: { path?: OnboardingPath } = {}) {
     .update(userSettings)
     .set({
       onboardingCompletedAt: null,
-      // "welcome" marks onboarding as in progress, which is what keeps `needsOnboarding`'s
+      // A step marks onboarding as in progress, which is what keeps `needsOnboarding`'s
       // backfill from re-completing it on the next page view — with null here, a replay
-      // lasted exactly one navigation.
-      onboardingStep: "welcome",
+      // lasted exactly one navigation. A replay from Settings already names its path, so it
+      // opens on that path's first step: the welcome has no way back to the app, and its
+      // only exits re-pick a path. The welcome stays only where the terms need agreeing.
+      // ("about" leads both paths, so the connect fact cannot change the answer.)
+      onboardingStep: opts.path && !needsTermsAcceptance(settings.termsVersion) ? firstStep(opts.path, { connectConfigured: true }) : "welcome",
       onboardingPath: opts.path ?? null,
       tourStartedAt: null,
       tourStop: null,

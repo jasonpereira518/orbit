@@ -356,7 +356,7 @@ export function OnboardingFlow({
           >
             {step === "welcome" && (
               <Centered>
-                <WelcomeStep needsTerms={!termsDone} pending={pending} onChoose={choosePath} />
+                <WelcomeStep needsTerms={!termsDone} pending={pending} facts={facts} onChoose={choosePath} />
               </Centered>
             )}
 

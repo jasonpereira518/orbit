@@ -102,6 +102,37 @@ function main() {
     resolveTourStops({ hasApiKey: true, hidden: new Set(), linkedinRequested: requested }).find((s) => s.id === "imports.linkedin")!;
   check("the Imports stop talks about the export only when it was requested", imports(true).title !== imports(false).title && imports(false).anchor === imports(true).anchor);
 
+  console.log("\npacing (ONBOARD-1)");
+  // A stop whose payoff is content (the logged note, the answer, the star's card, the item
+  // moving to Done, the saved screen) holds its page and waits for Next. Only navigation
+  // stops, and the extract stop whose cards appear on the same page, move on by themselves.
+  const AUTO = ["contacts.search", "contacts.open", "capture.extract"];
+  for (const stop of TOUR_STOPS) {
+    if (!stop.doneWhen) continue;
+    check(`${stop.id} ${AUTO.includes(stop.id) ? "advances on its own" : "holds its result until Next"}`, Boolean(stop.autoAdvance) === AUTO.includes(stop.id));
+  }
+  const runtime = readFileSync("src/components/tour/tour-runtime.tsx", "utf8");
+  check("the runtime advances only stops marked autoAdvance", /if \(!done \|\| !stop\.autoAdvance\) return;/.test(runtime));
+  check("the keep stop says Save follows the tick, whatever the card count (ONBOARD-14)", /then press Save/.test(TOUR_STOPS.find((s) => s.id === "capture.keep")!.tryThis ?? "") && !/more than one card/i.test(TOUR_STOPS.find((s) => s.id === "capture.keep")!.tryThis ?? ""));
+
+  console.log("\nresuming on a later visit (ONBOARD-9)");
+  const open = TOUR_STOPS.find((s) => s.id === "contacts.open")!;
+  check("a profile is on-route for Open a person", stopMatchesPath(open, "/contacts/0b1c2d3e") && stopMatchesPath(open, "/contacts"));
+  check("…but not /contacts/new", !stopMatchesPath(open, "/contacts/new"));
+  check("the runtime prefills the capture note when the stop mounts on its page, not only before a push", /prefilledFor/.test(runtime));
+
+  console.log("\nthe finish card reads saved data (ONBOARD-7, -14)");
+  const finishCard = readFileSync("src/components/tour/tour-finish-card.tsx", "utf8");
+  check("the finish card asks the server what was done", finishCard.includes("getTourRecap"));
+  check("no hard-coded Soon list on the finish card", !/Outreach campaigns and Events/.test(finishCard));
+  const tourActions = readFileSync("src/actions/tour.ts", "utf8");
+  check("getTourRecap reads the same coming-soon set as the sidebar", /export async function getTourRecap/.test(tourActions) && tourActions.includes("comingSoonMarked"));
+
+  console.log("\nthe card on dark pages and phones (ONBOARD-10)");
+  const rail = readFileSync("src/components/tour/coach-rail.tsx", "utf8");
+  check("the rail has an opaque surface for dark routes", /solid \?/.test(rail));
+  check("the phone panel's collapse is driven by the runtime", rail.includes("phoneCollapsed") && runtime.includes("phoneCollapsed"));
+
   console.log("\nresuming");
   check("an unknown stop resumes at the first", resumeTourStop("dashboard", withKey).id === withKey[0].id);
   check("null resumes at the first", resumeTourStop(null, withKey).id === withKey[0].id);

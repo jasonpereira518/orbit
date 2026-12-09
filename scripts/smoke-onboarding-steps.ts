@@ -20,6 +20,7 @@ import {
   isOnboardingStep,
   mainLine,
   nextStep,
+  pathSummary,
   prevStep,
   resumeStep,
   stageOf,
@@ -98,6 +99,18 @@ function main() {
   check("a stored quick import still resumes as itself", resumeStep("import", "quick", ALL) === "import");
   check("STAGE_LABELS covers exactly the stages", Object.keys(STAGE_LABELS).sort().join(",") === "about,connect,launch,overview,people,welcome");
 
+
+  console.log("\nthe welcome cards promise only what the progress bar shows (ONBOARD-14)");
+  for (const path of ONBOARDING_PATHS) {
+    check(`${path}: names accounts when connect is on`, /account/.test(pathSummary(path, ALL)));
+    check(`${path}: no accounts promised when connect is off`, !/account/.test(pathSummary(path, BARE)));
+  }
+
+  console.log("\nreplaying from Settings opens the chosen path, not the welcome (ONBOARD-11)");
+  const actions = readFileSync("src/actions/onboarding.ts", "utf8");
+  const reset = actions.slice(actions.indexOf("export async function resetOnboarding"));
+  check("resetOnboarding stores About you when a path is chosen and the terms are current", /onboardingStep: opts\.path && !needsTermsAcceptance\(settings\.termsVersion\) \? firstStep\(opts\.path, \{ connectConfigured: true \}\) : "welcome"/.test(reset));
+  check("…which resumes on About you", resumeStep(firstStep("tour", ALL), "tour", BARE) === "about" && resumeStep(firstStep("quick", ALL), "quick", BARE) === "about");
   console.log("\nAll onboarding step checks passed.");
 }
 

@@ -44,6 +44,13 @@ export type TourStop = {
   /** The ≤5-word desktop chip beside the cutout. */
   chip?: string;
   doneWhen: TourPredicateId | null;
+  /**
+   * Move on by itself once the predicate is met. Only for stops whose point is getting
+   * somewhere (a search, opening a person) or whose result shows on the next stop's page.
+   * A stop whose payoff is content (the logged note, the answer, the picked star) keeps the
+   * page and its tick, and the rail's button turns to Next.
+   */
+  autoAdvance?: true;
   /** The word the rail shows while the predicate is unmet, and the tick's label once met. */
   doneLabel?: { pending: string; done: string };
   /**
@@ -141,6 +148,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     tryThis: `Type “${priya.firstName}” in the search box.`,
     chip: "Search here",
     doneWhen: "contacts.searched",
+    autoAdvance: true,
     doneLabel: { pending: "Done when you search", done: "Found" },
     surfaceKey: "page.contacts",
     focusAnchor: true,
@@ -158,6 +166,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     missingHint: `${priya.firstName} isn’t in this list. Clear the search to find her.`,
     chip: `Open ${priya.firstName}`,
     doneWhen: "contacts.opened-example",
+    autoAdvance: true,
     doneLabel: { pending: `Done when you open ${priya.firstName}`, done: "Opened" },
     surfaceKey: "page.contacts",
     seconds: 12,
@@ -189,6 +198,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     missingHint: "Switch to the Messy Notes tab, or finish the capture on screen first.",
     chip: "Press Extract",
     doneWhen: "capture.extracted",
+    // The cards it made are the next stop, on this same page.
+    autoAdvance: true,
     doneLabel: { pending: "Done when Orbit extracts", done: "Extracted" },
     requires: "ai_key",
     surfaceKey: "page.capture",
@@ -203,7 +214,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     anchor: "capture.keep",
     title: "Review, then keep",
     body: "Every person Orbit found is a card you confirm. Keep the ones that matter; the note, the follow-up and the reminder are written for you.",
-    tryThis: "Press the round tick to keep them. With more than one card, press Save at the end.",
+    tryThis: "Press the round tick to keep them, then press Save.",
     missingHint: "The cards appear once Orbit has read the note.",
     requiresDone: "capture.extract",
     chip: "Keep this person",
@@ -358,6 +369,9 @@ export function stopPath(stop: TourStop): string {
 /** True when `pathname` is the page the stop lives on. */
 export function stopMatchesPath(stop: TourStop, pathname: string): boolean {
   if (stop.route === "/contacts/:id") return isContactDetailPath(pathname);
+  // Someone who resumes "Open a person" already on a profile has done it: that page is not
+  // a detour to send them back from.
+  if (stop.id === "contacts.open" && isContactDetailPath(pathname)) return true;
   // A route may pick a tab with a query (`/capture?mode=imports`); the page is its path.
   return pathname === stopPath(stop);
 }
