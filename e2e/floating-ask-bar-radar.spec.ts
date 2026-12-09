@@ -12,8 +12,15 @@ async function radarOff(page: Page) {
   // Whichever screen renders first says which state Radar is in.
   await expect(turnOn.or(settings).first()).toBeVisible({ timeout: 90_000 });
   if (await turnOn.isVisible()) return;
-  await settings.click();
-  await page.getByRole("switch", { name: "Radar on" }).click();
+  // Settings is server-rendered and opens its sheet from a React onClick, so a click that lands
+  // before hydration does nothing. Keep clicking (each click bounded) until the sheet is open,
+  // but never while it is open: its overlay would intercept the click.
+  const radarSwitch = page.getByRole("switch", { name: "Radar on" });
+  await expect(async () => {
+    if (!(await radarSwitch.isVisible())) await settings.click({ timeout: 5_000 });
+    await expect(radarSwitch).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 90_000 });
+  await radarSwitch.click();
   // Switching off re-renders the page back to the Turn on screen.
   await expect(turnOn).toBeVisible({ timeout: 90_000 });
 }
