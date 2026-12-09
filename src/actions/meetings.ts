@@ -32,6 +32,7 @@ import {
   discardMeetingSessionRow,
   endMeetingSessionRow,
   getMeetingTranscript,
+  relabelSpeaker,
   loadMeetingSelf,
   resumeMeetingSessionRow,
   setMeetingUserNotes,
@@ -43,7 +44,8 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { speechAllowance } from "@/lib/speech-quota";
 import { actionFailure } from "@/lib/action-failure";
 import { parseInput } from "@/lib/action";
-import { analyzeMeetingSessionSchema, createMeetingSessionSchema } from "@/lib/meeting-input";
+import { analyzeMeetingSessionSchema, createMeetingSessionSchema, relabelMeetingSpeakerSchema } from "@/lib/meeting-input";
+import { cleanSpeakerName } from "@/lib/speaker-display";
 
 /**
  * Meeting capture's session lifecycle. The audio itself never passes through here — chunks
@@ -209,6 +211,34 @@ export type MeetingTranscriptView = {
 };
 
 /** The stored transcript, for the live list after a resume and for the results page. */
+/**
+ * Say who a voice is: `to` is a typed name, or "you" for Me. Returns the lines it changed,
+ * which an Undo sends back as `seqs` with `from` and `to` swapped.
+ */
+export async function relabelMeetingSpeaker(
+  id: string,
+  from: string,
+  to: string,
+  seqs?: number[],
+): Promise<{ ok: true; seqs: number[]; to: string } | Fail> {
+  try {
+    const userId = await requireUserId();
+    const parsed = parseInput(relabelMeetingSpeakerSchema, { id, from, to, seqs }, "meetings.relabel-speaker");
+    if (!parsed.ok) return parsed;
+    const input = parsed.value;
+    const name = input.to === "you" || /^speaker-\d{1,4}$/.test(input.to) ? input.to : cleanSpeakerName(input.to);
+    // Back to a recorder label only as an Undo, which names its lines.
+    if (!name || (name !== "you" && name.startsWith("speaker-") && !input.seqs)) {
+      return { ok: false, error: "Give the voice a name" };
+    }
+    const changed = await relabelSpeaker(userId, input.id, { from: input.from, to: name, seqs: input.seqs });
+    if (!changed) return { ok: false, error: "That meeting no longer exists" };
+    return { ok: true, seqs: changed, to: name };
+  } catch (err) {
+    return { ok: false, error: await actionFailure(err, "Couldn’t name that voice", "meetings.relabel-speaker") };
+  }
+}
+
 export async function loadMeetingTranscript(
   id: string
 ): Promise<{ ok: true; transcript: MeetingTranscriptView } | Fail> {
@@ -336,8 +366,15 @@ export async function analyzeMeetingSession(
     // otherwise be their address.
     const invited = event?.guestsHidden ? [] : (event?.attendees ?? []).map((a) => a.name).filter(Boolean);
 
+    // Through one microphone, with no voice marked as the user's: the lone voice of a "1:1"
+    // may be the user themself, so it is never named after the other attendee.
+    const micOnly = t.session.captureSurface === "mic";
+    const youKnown = t.segments.some((s) => s.speaker === "you");
     // A 1:1's other voice is the other person; the transcript then reads "Priya:" not "Speaker 1:".
-    const voices = speakerDisplayNames(t.segments, invited.length ? invited : (t.session.attendees ?? []).map((a) => a.name));
+    const voices = speakerDisplayNames(
+      t.segments,
+      micOnly && !youKnown ? [] : invited.length ? invited : (t.session.attendees ?? []).map((a) => a.name)
+    );
     const groupedParagraphs = groupSegmentsIntoParagraphs(t.segments, voices);
     const paragraphs = groupedParagraphs
       .filter((p) => p.text.trim())
@@ -345,7 +382,9 @@ export async function analyzeMeetingSession(
     if (!paragraphs.length) {
       return {
         ok: false,
-        error: "Nothing was transcribed in that meeting — check that call audio was shared",
+        error: micOnly
+          ? "Nothing was transcribed in that meeting — check that the microphone could hear the room"
+          : "Nothing was transcribed in that meeting — check that call audio was shared",
       };
     }
 
@@ -378,6 +417,7 @@ export async function analyzeMeetingSession(
             userNotes: notes || undefined,
             invite: event ? { attendees: invited, agenda: event.agenda } : undefined,
             lastTime: lastOpen.length ? { date: ymdInZone(last!.startedAt, timeZone), actionItems: lastOpen } : undefined,
+            micOnly,
           },
           { complete: completeJson, parseJson: parseAiJson }
         );
