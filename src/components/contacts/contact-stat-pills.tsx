@@ -82,7 +82,8 @@ export function ContactStatPills({
               Closeness decays over time when out of touch. Log touches to keep this connection in your inner orbit.
             </p>
             <p className="border-t pt-2 text-muted-foreground">
-              Inner, Mid, and Outer orbit show where this relationship sits in your network.
+              Health, next to it, is how the conversation itself is going: reply speed, who
+              writes, and recency.
             </p>
           </>
         }

@@ -86,10 +86,11 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
       </div>
       <div className="space-y-3 px-6 py-6 text-center">
         <h2 id="radar-activation-title" className="font-heading text-xl text-ink">
-          Get a weekly follow-up plan
+          Radar watches your network so you don’t have to
         </h2>
         <p className="mx-auto max-w-md text-sm text-muted-foreground">
-          Radar uses your Orbit notes and changes in your network to suggest who to contact each week and why.
+          Turn it on and Radar reads your Orbit notes, checks who’s moved, and builds a short plan each week of who to
+          reach out to and why.
           {small && " Radar gets sharper as you add people."}
         </p>
         <p className="mx-auto max-w-md text-xs text-muted-foreground">
