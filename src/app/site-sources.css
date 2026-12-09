@@ -182,6 +182,7 @@
 @source "../lib/contact-profile.ts";
 @source "../lib/contact-resolve.ts";
 @source "../lib/contact-search-rank.ts";
+@source "../lib/contact-tag-names.ts";
 @source "../lib/contact-writes.ts";
 @source "../lib/create-external-store.ts";
 @source "../lib/credits/grants.ts";
