@@ -201,6 +201,7 @@ export function MicrosoftAccountPage({
       account={account}
       loading={connection.loading}
       failed={connection.failed}
+      justConnected={connection.justConnected}
       onRetry={connection.retry}
       onConnect={() => connection.connect()}
       status={syncStatusLine({

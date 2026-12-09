@@ -286,6 +286,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-contacts-file": "pure",
   "smoke-disconnect-categories": "pure",
   "smoke-provider-themes": "pure",
+  "smoke-setup-progress": "pure",
   "smoke-dashboard-search": "pure",
   "smoke-date-commitments": "pure",
   "smoke-deepgram-params": "pure",

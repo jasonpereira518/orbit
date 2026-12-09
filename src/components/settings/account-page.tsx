@@ -86,9 +86,12 @@ export function AccountPageShell({
   menuItems = [],
   disconnect,
   signedOutText,
+  justConnected = false,
   children,
 }: {
   name: string;
+  /** Back from a successful sign-in: a gold ring closes around the logo and the page rises in. */
+  justConnected?: boolean;
   /** The provider's logo, drawn in the header's white tile. */
   mark: React.ReactNode;
   theme: ProviderTheme;
@@ -158,10 +161,11 @@ export function AccountPageShell({
   const signedOut = account.state === "needs_reauth";
 
   return frame(
-    <div className="space-y-4">
+    <div className={cn("space-y-4", justConnected && "account-arrive")}>
       <AccountHeader
         name={name}
         mark={mark}
+        justConnected={justConnected}
         accountLine={account.email}
         status={status}
         primaryAction={signedOut ? undefined : primaryAction}
@@ -407,9 +411,11 @@ export function AccountHeader({
   primaryAction,
   menuItems,
   disconnect,
+  justConnected = false,
 }: {
   name: string;
   mark: React.ReactNode;
+  justConnected?: boolean;
   accountLine: string | null;
   status?: HeaderStatus;
   primaryAction?: HeaderAction;
@@ -422,7 +428,7 @@ export function AccountHeader({
   return (
     // Wraps on a phone: the actions drop to their own line rather than squeezing the name.
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <MarkTile mark={mark} />
+      <MarkTile mark={mark} ring={justConnected} />
       <div className="min-w-0 flex-1 basis-40">
         <h2 className="text-sm font-medium text-ink">{name}</h2>
         {accountLine ? <p className="truncate text-sm text-muted-foreground">{accountLine}</p> : null}
@@ -492,10 +498,16 @@ export function AccountHeader({
 }
 
 /** The logo in a white rounded tile, the same size on every account page. */
-function MarkTile({ mark }: { mark: React.ReactNode }) {
+function MarkTile({ mark, ring = false }: { mark: React.ReactNode; ring?: boolean }) {
   return (
-    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-border/60 [&>*]:size-6">
+    <span className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-border/60 [&>*]:size-6">
       {mark}
+      {/* Drawn once around the tile on the return from sign-in, then fades (`.mark-ring`). */}
+      {ring && (
+        <svg aria-hidden viewBox="0 0 52 52" className="mark-ring">
+          <rect x="1" y="1" width="50" height="50" rx="17" pathLength={1} />
+        </svg>
+      )}
     </span>
   );
 }
