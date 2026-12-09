@@ -215,7 +215,6 @@ export default async function AppLayout({
       hidden={[...visibility.hidden]}
       hiddenForUsers={[...visibility.hiddenForUsers]}
       comingSoon={[...visibility.comingSoonMarked]}
-      closed={[...visibility.comingSoon]}
       navOrder={visibility.navOrder}
       // An exempt operator sees every tier rule (they can open the page, but should see
       // who cannot); anyone else sees only the pages their own plan is locked out of.

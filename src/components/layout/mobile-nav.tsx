@@ -30,9 +30,9 @@ import {
   FEEDBACK_SURFACE_KEY,
   isHrefComingSoon,
   isHrefHidden,
+  orderNavItems,
   surfaceKeyForHref,
   tierTagPlan,
-  visibleNavItems,
 } from "@/lib/surfaces";
 import { PLAN_SHORT_LABELS, type Plan } from "@/lib/plans/plan-config";
 import { NavPendingDot } from "@/components/layout/nav-pending-dot";
@@ -79,7 +79,6 @@ export function MobileNav({
   demoMode,
   hidden,
   comingSoon,
-  closed,
   navOrder,
   tierTags,
 }: {
@@ -89,8 +88,6 @@ export function MobileNav({
   hidden: ReadonlySet<string>;
   /** Pages marked coming soon, whether or not this viewer is previewing them. */
   comingSoon: ReadonlySet<string>;
-  /** Pages this viewer would get the coming-soon screen for: no row until they open. */
-  closed: ReadonlySet<string>;
   /** Operator-chosen order, as surface keys. */
   navOrder: readonly string[];
   /** Tier-limited pages → the plans that may open them. */
@@ -134,8 +131,8 @@ export function MobileNav({
    */
   const moreNav = useMemo(
     () => {
-      const ordered = visibleNavItems(
-        MOBILE_MORE_NAV, navOrder, hidden, closed
+      const ordered = orderNavItems(MOBILE_MORE_NAV, navOrder).filter(
+        (item) => !isHrefHidden(item.href, hidden)
       );
       // Coming-soon pages sink to the bottom, matching the desktop sidebar.
       return [
@@ -143,7 +140,7 @@ export function MobileNav({
         ...ordered.filter((item) => isHrefComingSoon(item.href, comingSoon)),
       ];
     },
-    [hidden, comingSoon, closed, navOrder]
+    [hidden, comingSoon, navOrder]
   );
   const bottomNav = useMemo(
     () =>

@@ -13,7 +13,6 @@ import {
   PartyPopper,
   Radar,
   AudioLines,
-  Briefcase,
 } from "lucide-react";
 
 export type AppNavItem = {
@@ -52,12 +51,6 @@ const CONTACTS: AppNavItem = {
   label: "Contacts",
   icon: Users,
   prefetchFull: true,
-};
-/** Recruiter tracking. The page calls itself Recruiters; the nav names what it is for. */
-const JOB_SEARCH: AppNavItem = {
-  href: "/recruiters",
-  label: "Job search",
-  icon: Briefcase,
 };
 const CAPTURE: AppNavItem = {
   href: "/capture",
@@ -108,30 +101,33 @@ const KNOWLEDGE: AppNavItem = {
   icon: BookOpen,
 };
 
-/**
- * Sidebar destinations in the code's default order. One flat list: `AppSidebar` applies the
- * operator's order and drops what the viewer cannot open (`visibleNavItems`), with no group
- * headings.
- */
+/** Primary sidebar destinations, in the code's default order (the operator's order and the "Coming soon" divider are applied in `AppSidebar`). */
 export const APP_NAV_CORE: AppNavItem[] = [
   DASHBOARD,
   RADAR,
   CONTACTS,
-  JOB_SEARCH,
   CAPTURE,
   MEETINGS,
-  EVENTS,
   REMINDERS,
   CHAT,
   CONSTELLATION,
   KNOWLEDGE,
+  EVENTS,
 ];
 
 /**
- * Destinations that ship closed (coming soon), after the core list. A closed page has no nav
- * entry until it opens; Settings is rendered separately.
+ * Destinations after the core list (Settings is rendered separately). It has no group of its
+ * own in the sidebar: `AppSidebar` merges core and extras, applies the operator's order, groups
+ * `APP_NAV_SPECIAL_HREFS` under "Special features", and puts whatever is currently marked
+ * coming soon below the divider.
  */
 export const APP_NAV_EXTRAS: AppNavItem[] = [OUTREACH];
+
+/**
+ * Pages the sidebar groups under "Special features", in default order. A page marked coming
+ * soon overrides this and sits under the "Coming soon" divider instead.
+ */
+export const APP_NAV_SPECIAL_HREFS: readonly string[] = ["/events", "/outreach"];
 
 export const APP_NAV_SETTINGS: AppNavItem = {
   href: "/settings",
@@ -164,7 +160,6 @@ export const MOBILE_BOTTOM_NAV: Array<
 export const MOBILE_MORE_NAV = [
   REMINDERS,
   RADAR,
-  JOB_SEARCH,
   CONSTELLATION,
   MEETINGS,
   EVENTS,
@@ -183,5 +178,13 @@ export function fullPrefetch(item: AppNavItem, active: boolean): true | undefine
 }
 
 export function isNavActive(pathname: string, href: string) {
+  if (href === "/contacts") {
+    return (
+      pathname === "/contacts" ||
+      pathname.startsWith("/contacts/") ||
+      pathname === "/recruiters" ||
+      pathname.startsWith("/recruiters/")
+    );
+  }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

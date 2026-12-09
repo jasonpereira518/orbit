@@ -72,7 +72,6 @@ export function AppShell({
   hidden,
   hiddenForUsers,
   comingSoon,
-  closed,
   navOrder,
   tierTags,
   viewingAsUser,
@@ -94,8 +93,6 @@ export function AppShell({
   hiddenForUsers: string[];
   /** Page keys marked coming soon, for the nav's "Soon" tags. */
   comingSoon: string[];
-  /** Page keys THIS viewer gets the coming-soon screen for: left out of the nav until they open. */
-  closed: string[];
   /** Operator-chosen sidebar order, as surface keys. */
   navOrder: string[];
   /** Tier-limited pages to tag in the nav → the plans that may open them. */
@@ -130,7 +127,6 @@ export function AppShell({
   // once here rather than in each consumer on every render.
   const hiddenSet = useMemo(() => new Set(hidden), [hidden]);
   const comingSoonSet = useMemo(() => new Set(comingSoon), [comingSoon]);
-  const closedSet = useMemo(() => new Set(closed), [closed]);
   const hiddenForUsersSet = useMemo(
     () => new Set(hiddenForUsers),
     [hiddenForUsers]
@@ -231,7 +227,6 @@ export function AppShell({
               hidden={hiddenSet}
               hiddenForUsers={hiddenForUsersSet}
               comingSoon={comingSoonSet}
-              closed={closedSet}
               navOrder={navOrder}
               tierTags={tierTags}
             />
@@ -377,7 +372,6 @@ export function AppShell({
               demoMode={demoMode}
               hidden={hiddenSet}
               comingSoon={comingSoonSet}
-              closed={closedSet}
               navOrder={navOrder}
               tierTags={tierTags}
             />

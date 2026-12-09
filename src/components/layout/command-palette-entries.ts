@@ -289,7 +289,7 @@ const PAGE_KEYWORDS: Readonly<Record<string, string>> = {
   "/events": "conferences meetups attended debrief",
   "/outreach": "campaigns cold email sequences prospects",
   "/find": "research discover new people prospects outside network brief",
-  "/recruiters": "recruiters recruiting hiring jobs headhunters",
+  "/recruiters": "recruiting hiring jobs headhunters",
   "/settings": "preferences account configure",
 };
 
@@ -301,7 +301,15 @@ export const PAGES: Command[] = [
     icon: item.icon,
     keywords: `go open page ${PAGE_KEYWORDS[item.href] ?? ""}`.trim(),
   })),
-  // A page the sidebar does not list: Find people is reached from Radar and Chat.
+  // Pages the sidebar does not list: Recruiters lives under Contacts there, and Find people
+  // is reached from Radar and Chat rather than the nav.
+  {
+    id: "page:/recruiters",
+    label: "Recruiters",
+    href: "/recruiters",
+    icon: Briefcase,
+    keywords: `go open page ${PAGE_KEYWORDS["/recruiters"]}`,
+  },
   {
     // `/find` only redirects here now ("Find people is now unified under Outreach"), so this
     // goes straight to the tab. It is still the `page.find` surface that hides or tags it.
