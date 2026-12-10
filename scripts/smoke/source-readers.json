@@ -347,6 +347,7 @@
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
     "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/brand/planet-mark-sprite.tsx",
     "src/components/capture/capture-flow.tsx",
     "src/components/dashboard/dashboard-sections.tsx",
     "src/components/onboarding/highlights/chapters.ts",
