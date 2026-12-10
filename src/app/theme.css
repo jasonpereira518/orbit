@@ -4079,3 +4079,96 @@ summary.list-none::-webkit-details-marker {
     transform: scaleX(0);
   }
 }
+
+/* ── Radar week cleared (radar-view.tsx EmptyState `justCleared`) ──
+ * One sweep around a small dish, then the drawn check lands in it (its delay is on the
+ * SuccessCheck, 1250ms, just after the sweep ends). */
+.radar-sweep {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+.radar-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, color-mix(in oklab, var(--primary) 30%, transparent), transparent 28%);
+  opacity: 0;
+  animation: radar-sweep 1100ms cubic-bezier(0.77, 0, 0.175, 1) 200ms both;
+}
+@keyframes radar-sweep {
+  0% {
+    opacity: 1;
+    transform: rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Account connected (account-page.tsx `justConnected`) ──
+ * Back from the provider's sign-in: a gold ring closes around the logo tile and fades, and the
+ * header, brand strip and feature rows rise in a beat apart. Width/height beat the tile's
+ * `[&>*]:size-6` because this file is unlayered. */
+.mark-ring {
+  /* An absolute SVG doesn't stretch to `inset` like a box does: size it outright. */
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  overflow: visible;
+  pointer-events: none;
+}
+.mark-ring rect {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  animation: mark-ring 1700ms var(--ease-house) 150ms both;
+}
+@keyframes mark-ring {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  40%,
+  75% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+.account-arrive > * {
+  animation: reveal-rise var(--transition-duration-slow) var(--ease-house) both;
+}
+.account-arrive > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.account-arrive > :nth-child(n + 3) {
+  animation-delay: 120ms;
+}
+
+/* ── Setup checklist finished (setup-checklist-card.tsx) ──
+ * "You're set up" holds long enough to read, then folds like a settled duplicate pair. */
+.setup-done {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: pair-fold 280ms var(--ease-house) 2200ms both;
+}
+.setup-done > div {
+  min-height: 0;
+  overflow: hidden;
+}

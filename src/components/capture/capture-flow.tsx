@@ -21,6 +21,7 @@ import {
   recordCaptureChoices,
   recordCaptureDecision,
   recordCaptureDecisionsBulk,
+  restoreCaptureJob,
   saveCaptureJob,
 } from "@/actions/capture-jobs";
 import { analyzeMeetingSession, type MeetingAnalysis } from "@/actions/meetings";
@@ -46,18 +47,20 @@ import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
 import { ContactQuotaNotice } from "@/components/contacts/contact-quota-notice";
 import type { CaptureJobView } from "@/lib/capture-jobs";
 import { clearCaptureJob, refreshCaptureJob, seedCaptureJob, useCaptureJob } from "@/lib/capture/job-store";
-import { acceptedPeople, captureJobText, choicesFromOpportunities, firstPendingIndex, initialPhaseFor, prefillJobFor, type CapturePhase } from "@/lib/capture/review-reducer";
-import type { CaptureDecision, CaptureDecisions, CaptureJobSource } from "@/lib/capture/types";
+import { acceptedPeople, captureJobText, choicesFromOpportunities, clearVerdict, firstPendingIndex, initialPhaseFor, prefillJobFor, type CapturePhase } from "@/lib/capture/review-reducer";
+import type { CaptureDecision, CaptureDecisions, CaptureJobSource, CapturePendingCard } from "@/lib/capture/types";
 import { useCaptureIngest } from "@/lib/capture/use-capture-ingest";
 import { captureDraftKey, clearCaptureDraft } from "@/lib/capture-draft";
 import { activePicks, type MentionPick } from "@/lib/mentions/mention-picks";
 import { aiDenialFromMessage } from "@/lib/ai-access-copy";
-import { MISSING_AI_API_KEY_MESSAGE, isMissingAiApiKeyError } from "@/lib/errors";
+import { reportRequestError } from "@/lib/connectivity-store";
+import { MISSING_AI_API_KEY_MESSAGE, UserFacingError, friendlyError, isMissingAiApiKeyError } from "@/lib/errors";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
+import type { NoteTool } from "@/components/capture/meeting-capture-panel";
 import { DUR, DUR_MS, EASE_HOUSE } from "@/lib/motion";
-import { toast } from "@/lib/toast";
+import { runToastAction, toast } from "@/lib/toast";
 
 const SOURCE_LABEL: Record<CaptureJobSource, string> = {
   messy: "your notes",
@@ -83,6 +86,7 @@ export function CaptureFlow({
   canUseMeetings = false,
   meetingsDeniedMessage = "",
   resumableMeeting = null,
+  noteTool = null,
   ignoredCount = 0,
   quota,
   userId = null,
@@ -120,6 +124,8 @@ export function CaptureFlow({
   /** `featureDenial("meetings", effective config)`, read on the server — this file is a client component and cannot import `@/lib/entitlements` (it reaches the database). */
   meetingsDeniedMessage?: string;
   resumableMeeting?: ResumableMeeting | null;
+  /** /meetings: a connected note-taking app that can start a meeting. */
+  noteTool?: NoteTool | null;
   ignoredCount?: number;
   quota?: { used: number; limit: number | null } | null;
   /** For the notes box's localStorage draft key. */
@@ -372,7 +378,18 @@ export function CaptureFlow({
         // link a note to somebody they took back out on purpose.
         mentionPicks: activePicks(input.text, input.mentionPicks ?? []),
         force: input.force,
+      }).catch((err: unknown) => {
+        // The request never reached Orbit (no network, or it dropped on the way). Nothing was
+        // queued, so the reading screen must not stay up claiming the job "keeps going":
+        // back to the notes, which are still in the box.
+        if (stoppedAttemptRef.current !== attempt) {
+          setPendingStart(false);
+          const copy = "Couldn’t reach Orbit — your note is safe. Try again";
+          toast.error(reportRequestError(err) ? copy : friendlyError(err, copy));
+        }
+        return null;
       });
+      if (!res) return;
       if (stoppedAttemptRef.current === attempt) {
         // Stopped before the job had an id. It has one now; discard it, and say nothing —
         // the page already went back to the notes when Stop was pressed.
@@ -471,11 +488,9 @@ export function CaptureFlow({
   }, []);
 
   const applyDecision = useCallback(
-    (key: string, decision: CaptureDecision | null) => {
+    (key: string, decision: CaptureDecision | CapturePendingCard) => {
       if (!job) return;
-      const people = { ...(job.decisions.people ?? {}) };
-      if (decision) people[key] = decision;
-      else delete people[key];
+      const people = { ...(job.decisions.people ?? {}), [key]: decision };
       const decisions: CaptureDecisions = { ...job.decisions, people };
       seedCaptureJob({ ...job, decisions, status: "reviewing", updatedAt: new Date().toISOString() }, { force: true });
       void recordCaptureDecision(job.id, key, decision).then((res) => {
@@ -511,16 +526,63 @@ export function CaptureFlow({
     [job]
   );
 
+  /**
+   * Back, on a card or from the summary: the card is pending again, and everything edited
+   * on it stays (`clearVerdict`). Removing the entry, as this used to, threw the edits away
+   * with the verdict — and the next Keep then saved the AI's original values.
+   */
+  const reopen = useCallback(
+    (key: string) => {
+      const card = job?.decisions.people?.[key];
+      if (card) applyDecision(key, clearVerdict(card));
+    },
+    [job, applyDecision]
+  );
+
+  /**
+   * A card edited but not decided, written to the job so a reload brings the edits back.
+   * Quiet on purpose: it is a background save, the deck holds the live copy, and a refusal
+   * (the capture was saved or discarded meanwhile) needs no answer.
+   */
+  const jobId = job?.id;
+  const saveDraft = useCallback(
+    (key: string, card: CapturePendingCard) => {
+      if (jobId) void recordCaptureDecision(jobId, key, card).catch(() => null);
+    },
+    [jobId]
+  );
+
   const startOver = useCallback(async () => {
-    const id = job?.id;
+    const discarded = job;
     clearCaptureJob();
     setReviewOpened(false);
     setMeetingAnalysis(null);
     messy.reset();
     voice.reset();
-    if (id) await discardCaptureJob(id);
-    router.refresh();
-  }, [job?.id, messy, voice, router]);
+    // A capture that was read and is still waiting on you took a parse and your edits to
+    // get here, so it leaves with an Undo. Anything else — "Capture more" after a save —
+    // has nothing to bring back.
+    if (!discarded?.result || !["ready", "reviewing", "failed"].includes(discarded.status)) {
+      if (discarded) await discardCaptureJob(discarded.id);
+      router.refresh();
+      return;
+    }
+    await runToastAction({
+      run: async () => {
+        const res = await discardCaptureJob(discarded.id);
+        if (!res.ok) throw new UserFacingError(res.error);
+      },
+      success: "Capture discarded",
+      failure: "Couldn’t clear that capture — try again?",
+      refresh: () => router.refresh(),
+      undo: () => async () => {
+        const res = await restoreCaptureJob(discarded.id);
+        if (!res.ok) return { restored: false };
+        seedCaptureJob(res.job, { force: true });
+      },
+      undone: "Capture restored",
+    });
+  }, [job, messy, voice, router]);
 
   const onMeetingAnalyzed = useCallback(
     (analysis: MeetingAnalysis, sessionId: string) => {
@@ -650,6 +712,7 @@ export function CaptureFlow({
               <MeetingCaptureTab
                 candidateKey={candidateKey}
                 resumable={resumableMeeting}
+                noteTool={noteTool}
                 hasApiKey={hasApiKey}
                 aiReason={aiReason}
                 canTranscribe={canTranscribe}
@@ -717,7 +780,8 @@ export function CaptureFlow({
               preferredContactId={initialContactId}
               onDecide={applyDecision}
               onDecideBulk={applyDecisionsBulk}
-              onBack={(key) => applyDecision(key, null)}
+              onBack={reopen}
+              onSaveDraft={saveDraft}
               onStartOver={() => void startOver()}
             />
           </motion.div>
@@ -735,7 +799,7 @@ export function CaptureFlow({
             onBack={() => {
               const last = acceptedPeople(items, job.decisions).at(-1) ?? null;
               const lastKey = last?.item.key ?? items.at(-1)?.key ?? null;
-              if (lastKey) applyDecision(lastKey, null);
+              if (lastKey) reopen(lastKey);
             }}
           />
         )}

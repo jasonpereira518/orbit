@@ -39,6 +39,7 @@ import {
   markMeetingSessionSaved,
   missingSeqs,
   recordLiveSegments,
+  relabelSpeaker,
   validYouClaim,
   type LiveSegmentInput,
   resumeMeetingSessionRow,
@@ -241,6 +242,32 @@ async function main() {
     check("a malformed claim is refused by the validator", validYouClaim({ label: "you", fromSeq: 0 }) === null && validYouClaim({ label: "speaker-1", fromSeq: -1 }) === null);
     await discardMeetingSessionRow(USER, talk.id);
   }
+  // ── The person names a voice; Undo reverses exactly what it changed ─────────────────
+  {
+    const talk = await createMeetingSessionRow(USER, { includesMic: true, recorderId: "rec-N" });
+    const seg = (seq: number, speaker: string | null) => ({ seq, startMs: seq * 5_000, endMs: seq * 5_000 + 4_000, speaker, text: `line ${seq}` });
+    await recordLiveSegments(USER, talk.id, {
+      recorderId: "rec-N",
+      segments: [seg(0, "speaker-1"), seg(1, "speaker-2"), seg(2, "speaker-1"), seg(3, "speaker-4")],
+    });
+    const labels = async () => (await getMeetingTranscript(USER, talk.id))!.segments.map((s) => s.speaker).join(",");
+    check("a resumed recording numbers on from the highest voice stored", (await getResumableMeeting(USER))?.speakerOffset === 4);
+    const named = await relabelSpeaker(USER, talk.id, { from: "speaker-1", to: "Priya" });
+    check("naming a voice renames its lines and says which", named?.join() === "0,2" && (await labels()) === "Priya,speaker-2,Priya,speaker-4", await labels());
+    // A later line from the same voice, sent with its name (the live path's rename map).
+    const later = await recordLiveSegments(USER, talk.id, { recorderId: "rec-N", segments: [seg(4, "Priya")] });
+    check("a named line is accepted from the live path", later.ok, JSON.stringify(later));
+    await relabelSpeaker(USER, talk.id, { from: "speaker-2", to: "you" });
+    check("Me is the user's own label", (await labels()) === "Priya,you,Priya,speaker-4,Priya", await labels());
+    await relabelSpeaker(USER, talk.id, { from: "Priya", to: "speaker-1", seqs: named! });
+    check("Undo reverses exactly the lines it named", (await labels()) === "speaker-1,you,speaker-1,speaker-4,Priya", await labels());
+    check("an empty Undo changes nothing", (await relabelSpeaker(USER, talk.id, { from: "Priya", to: "speaker-1", seqs: [] }))?.length === 0);
+    check("another account can't rename it", (await relabelSpeaker(OTHER, talk.id, { from: "speaker-4", to: "Mallory" })) === null);
+    const junk = await recordLiveSegments(USER, talk.id, { recorderId: "rec-N", segments: [seg(5, "x".repeat(500))] });
+    check("a live label that is no name is refused", !junk.ok, JSON.stringify(junk));
+    await discardMeetingSessionRow(USER, talk.id);
+  }
+
   check("a seq that never arrived is reported missing", transcript.missingSeqs.join() === "4");
   check("lastSeq tracks the highest stored", transcript.session.lastSeq === 5);
   check("duration tracks the furthest chunk end", transcript.session.durationMs === 360_000);

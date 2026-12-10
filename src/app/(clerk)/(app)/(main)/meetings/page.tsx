@@ -9,6 +9,11 @@ import { CaptureFlowLazy } from "@/components/capture/capture-flow-lazy";
 import { StaleDraftNotice } from "@/components/capture/capture-resume-notice";
 import { shouldAutoOpenJob } from "@/lib/capture/job-staleness";
 import { MeetingsList } from "@/components/meetings/meetings-list";
+import { GranolaNoteWatch } from "@/components/meetings/granola-note-watch";
+import type { NoteTool } from "@/components/capture/meeting-capture-panel";
+import { integrationHref } from "@/components/settings/sections";
+import { getConnectorConnection } from "@/lib/connectors/connections";
+import { connectorById } from "@/lib/connectors/registry";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,7 +58,7 @@ export default async function MeetingsPage({
   const candidateKey = (rawCandidate ?? "").trim() || null;
   const userId = await requireUserId();
 
-  const [page, settings, plan, { canUseMeetings }, planConfig, resumableMeeting, jobs] = await Promise.all([
+  const [page, settings, plan, { canUseMeetings }, planConfig, resumableMeeting, jobs, granola] = await Promise.all([
     listMeetingsFor(userId, { q, source }),
     getSettings(),
     getPlanOverview(),
@@ -62,15 +67,28 @@ export default async function MeetingsPage({
     // Conveniences; a failure to read either must never take the page down.
     getResumableMeeting(userId).catch(() => null),
     getActiveCaptureJobs().catch(() => []),
+    getConnectorConnection(userId, "granola").catch(() => null),
   ]);
+  const granolaStart = connectorById("granola")?.startMeetingUrl;
+  const noteTool: NoteTool | null =
+    granola && granolaStart
+      ? {
+          id: "granola",
+          label: "Granola",
+          href: granola.status === "needs_reauth" ? integrationHref("granola") : granolaStart,
+          needsReauth: granola.status === "needs_reauth",
+        }
+      : null;
   // The recorder only resumes a meeting's own review; a notes capture stays Capture's.
-  const found = jobs.find((j) => j.sourceKind === "meeting") ?? null;
+  const meetingJobs = jobs.filter((job) => job.sourceKind === "meeting");
+  const requestedJob = meetingJobs.find((job) => job.id === jobParam);
+  const found = requestedJob ?? meetingJobs[0] ?? null;
   // A days-old unsaved draft is offered as a notice instead of taking the page over.
   const stale =
     found &&
     !shouldAutoOpenJob(
       { status: found.status, updatedAt: new Date(found.updatedAt), itemCount: found.result?.items?.length ?? 0 },
-      { explicitJobParam: Boolean(jobParam), now: new Date() },
+      { explicitJobParam: Boolean(requestedJob), now: new Date() },
     )
       ? found
       : null;
@@ -87,7 +105,7 @@ export default async function MeetingsPage({
         </p>
       </div>
 
-      {stale && <StaleDraftNotice jobId={stale.id} kind="meeting" updatedAt={stale.updatedAt} itemCount={stale.result?.items?.length ?? 0} path="/meetings" />}
+      {stale && <StaleDraftNotice key={stale.id} jobId={stale.id} kind="meeting" updatedAt={stale.updatedAt} itemCount={stale.result?.items?.length ?? 0} path="/meetings" />}
 
       <CaptureFlowLazy
         // Resume (`?job=`) remounts the flow so it opens that draft, as on /capture.
@@ -102,6 +120,7 @@ export default async function MeetingsPage({
         canUseMeetings={canUseMeetings}
         meetingsDeniedMessage={featureDenial("meetings", planConfig)}
         resumableMeeting={resumableMeeting}
+        noteTool={noteTool}
         quota={{ used: plan.usage.used, limit: plan.usage.limit }}
         userId={userId}
       />
@@ -151,6 +170,7 @@ export default async function MeetingsPage({
             </Link>
           ))}
         </nav>
+        {noteTool && <GranolaNoteWatch />}
         <MeetingsList key={`${source}:${q}`} initial={page} q={q} source={source} />
       </section>
     </div>

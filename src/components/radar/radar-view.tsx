@@ -23,6 +23,7 @@ import type { RadarColdStart, RadarMomentumStats, RadarPageData, RadarSettingsVi
 import { LANE_OF_KIND, LANE_TITLES, RADAR_LANES, type RadarLane } from "@/lib/radar/types";
 import type { OpportunityView } from "@/lib/radar/opportunity-actions";
 import { OpportunityCard } from "@/components/radar/opportunity-card";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { toast } from "@/lib/toast";
 import { syncTimeZoneCookie } from "@/lib/tz-cookie";
 import { clearRadarNew } from "@/lib/app-pulse-store";
@@ -136,6 +137,11 @@ export function RadarView(props: RadarViewProps) {
   const [chosen, setChosen] = useState<Mode | null>(null);
   const mode = chosen ?? arrival;
   const [index, setIndex] = useState(Math.max(0, linked));
+  // "All clear" earns its sweep only when this visit cleared the week, not when it arrived
+  // empty. Set during render (React's previous-render pattern), so the empty state that the
+  // refresh after the last card swaps in already knows.
+  const [hadCards, setHadCards] = useState(recommendations.length > 0);
+  if (recommendations.length > 0 && !hadCards) setHadCards(true);
 
   // So the Monday email arrives on this person's Monday morning (`captureRadarTimeZone`).
   useEffect(() => syncTimeZoneCookie(), []);
@@ -229,7 +235,7 @@ export function RadarView(props: RadarViewProps) {
       {recommendations.length === 0 && opportunities.length === 0 && lastRunAt === null && hasContacts ? (
         <BuildingFirstPlan />
       ) : recommendations.length === 0 && opportunities.length === 0 ? (
-        <EmptyState hasContacts={hasContacts} ranOnce={lastRunAt !== null} nextRunAt={nextRunAt} />
+        <EmptyState hasContacts={hasContacts} ranOnce={lastRunAt !== null} nextRunAt={nextRunAt} justCleared={hadCards} />
       ) : mode === "focus" && deckItems.length > 0 ? (
         <FocusDeck items={deckItems} index={index} setIndex={setIndex} aiAvailable={aiAvailable} />
       ) : (
@@ -609,10 +615,13 @@ function EmptyState({
   hasContacts,
   ranOnce,
   nextRunAt,
+  justCleared,
 }: {
   hasContacts: boolean;
   ranOnce: boolean;
   nextRunAt: string | null;
+  /** The last card of the week was settled on this visit: one radar sweep lands on a check. */
+  justCleared: boolean;
 }) {
   if (!hasContacts) {
     return (
@@ -629,7 +638,12 @@ function EmptyState({
   }
   const next = nextRunAt ? new Date(nextRunAt) : null;
   return (
-    <div className="rounded-2xl border border-dashed border-border p-8 text-center">
+    <div className={cn("rounded-2xl border border-dashed border-border p-8 text-center", justCleared && "reveal-mount")}>
+      {justCleared && (
+        <span aria-hidden className="radar-sweep mx-auto mb-3">
+          <SuccessCheck className="size-5" delayMs={1250} />
+        </span>
+      )}
       <p className="font-medium text-ink">{ranOnce ? "All clear" : "Nothing yet"}</p>
       <p className="mt-1 text-sm text-muted-foreground" suppressHydrationWarning>
         {ranOnce

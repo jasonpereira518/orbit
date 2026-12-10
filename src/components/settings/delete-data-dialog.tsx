@@ -49,9 +49,8 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   // What the user themselves ticked. The boxes actually rendered as checked are this
   // expanded through `implies` — keeping the two apart is what lets unticking "Contacts"
   // give "Interactions and notes" back rather than stranding it on.
-  const [picked, setPicked] = useState<Set<DataCategory>>(
-    () => new Set(DATA_CATEGORY_IDS)
-  );
+  // Starts empty: on a delete nobody can undo, the user picks what goes, not what stays.
+  const [picked, setPicked] = useState<Set<DataCategory>>(() => new Set());
   const [typed, setTyped] = useState("");
   const [footprint, setFootprint] = useState<Record<
     DataCategory,
@@ -83,8 +82,11 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   const confirmed = typed.trim().toLowerCase() === CONFIRMATION;
   const ready = effective.size > 0 && confirmed && !pending;
 
-  const reset = () => {
-    setPicked(new Set(DATA_CATEGORY_IDS));
+  // Every way out (Cancel, Esc, the backdrop, a finished delete) leaves the dialog blank,
+  // so it never reopens with boxes still ticked or the word still typed.
+  const close = () => {
+    setOpen(false);
+    setPicked(new Set());
     setTyped("");
     setPartial(null);
   };
@@ -121,8 +123,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           router.refresh();
           return;
         }
-        setOpen(false);
-        reset();
+        close();
         toast.success(
           deleted.length === DATA_CATEGORY_IDS.length
             ? "All data deleted"
@@ -138,10 +139,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) reset();
-      }}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <span onClick={() => setOpen(true)}>{trigger}</span>
 
@@ -264,7 +262,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setOpen(false)}
+            onClick={close}
             disabled={pending}
           >
             Cancel
@@ -279,7 +277,9 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
               ? "Deleting…"
               : effective.size === DATA_CATEGORY_IDS.length
                 ? "Delete everything"
-                : `Delete ${effective.size} ${effective.size === 1 ? "category" : "categories"}`}
+                : effective.size === 0
+                  ? "Delete selected"
+                  : `Delete ${effective.size} ${effective.size === 1 ? "category" : "categories"}`}
           </Button>
         </DialogFooter>
       </DialogContent>

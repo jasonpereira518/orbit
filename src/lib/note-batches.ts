@@ -99,11 +99,29 @@ export function captureAttendeeNames(participants: NoteBatchResult["participants
 // Granola header ("Meeting: X"). "the meeting" is the seed's stand-in for an untitled event.
 const NAMED_FIRST_LINE = /^(?:Notes from “(.+?)”|Meeting: (.+))/;
 
+// "Met Dana Whitlock at the UNC career fair today, …" → "UNC career fair". Only "met <names> at"
+// earns a place, and the place ends where the sentence moves on, so "at 3pm" and "talked at
+// length" never title a note.
+// ponytail: read from the note's wording because the saved batch does not keep the model's
+// `met_at`; store that on the batch snapshot if this misses places people care about.
+const MET_AT =
+  /\b(?:[Mm]et|[Rr]an into|[Bb]umped into)(?:\s+(?:up\s+)?with)?(?:\s+(?:[A-Z][\w'’.-]*|and|&),?)*\s+at\s+(?:the\s+|an?\s+)?([A-Za-z][^.,;:!?\n()—–]*)/;
+const PLACE_END =
+  /\s+(?:who|where|when|and|but|so|because|about|to|on|in|for|with|after|before|during|she|he|they|we|i|today|yesterday|tonight|earlier|last|this)\b.*$/i;
+const PLACE_SCAN_CHARS = 200;
+const PLACE_MAX_CHARS = 40;
+
+function notePlace(head: string): string | null {
+  const place = head.slice(0, PLACE_SCAN_CHARS).match(MET_AT)?.[1].replace(PLACE_END, "").trim();
+  if (!place || place.length < 3 || place.length > PLACE_MAX_CHARS) return null;
+  return place.charAt(0).toUpperCase() + place.slice(1);
+}
+
 /**
  * The line a capture is recognised by in the history: the meeting's own name when it has
- * one, else who it was with ("Chat with A / B +1 more"), else the first reminder for a
- * dates-only note ("Board review 15th of October"), else nothing — the caller shows the
- * method label instead.
+ * one, else where it happened and who it was with ("UNC career fair · A / B +1 more", or
+ * "Note · A" when the note names no place), else the first reminder for a dates-only note
+ * ("Board review 15th of October"), else nothing — the caller shows the method label instead.
  */
 export function captureHistoryTitle(input: {
   meetingTitle?: string | null;
@@ -119,7 +137,7 @@ export function captureHistoryTitle(input: {
   const { names } = input;
   if (names.length) {
     const shown = names.slice(0, 2).join(" / ");
-    return `Chat with ${shown}${names.length > 2 ? ` +${names.length - 2} more` : ""}`;
+    return `${notePlace(input.head) ?? "Note"} · ${shown}${names.length > 2 ? ` +${names.length - 2} more` : ""}`;
   }
   return input.reminders[0]?.title.trim() || null;
 }
@@ -316,6 +334,36 @@ function reminderTitleKey(title: string): string {
 export function isNearDuplicateReminder(existingTitle: string, newTitle: string): boolean {
   const key = reminderTitleKey(newTitle);
   return key !== "" && key === reminderTitleKey(existingTitle);
+}
+
+/**
+ * One follow-up drafted twice within a capture: the dates pass and the promises pass read the
+ * same sentence, and their overlap check is substring-only. Same person, same day, the same
+ * date phrase quoted from the note, and titles that say the same thing (`titlesNearDuplicate`)
+ * keep only the first. The title test is what lets "send my resume by Friday" and "intro her
+ * to the design team by Friday" both stand. A row with no phrase (an implied step) is never
+ * dropped here.
+ */
+export function dropSamePhraseRepeats<T extends { title: string; rawDatePhrase: string | null }>(
+  rows: readonly T[],
+  contactOf: (row: T) => string | null,
+  dayOf: (row: T) => string
+): T[] {
+  const kept: T[] = [];
+  for (const row of rows) {
+    const phrase = normalizeTitle(row.rawDatePhrase ?? "");
+    const repeat =
+      phrase !== "" &&
+      kept.some(
+        (k) =>
+          normalizeTitle(k.rawDatePhrase ?? "") === phrase &&
+          dayOf(k) === dayOf(row) &&
+          contactOf(k) === contactOf(row) &&
+          titlesNearDuplicate(k.title, row.title)
+      );
+    if (!repeat) kept.push(row);
+  }
+  return kept;
 }
 
 /** How far after a window reminder's default date a dated commitment may land and still replace it. */

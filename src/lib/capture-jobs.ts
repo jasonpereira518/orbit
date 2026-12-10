@@ -8,7 +8,7 @@
  * runner's; the `claim_token` is what makes the second statement safe — only the holder's
  * outcome lands, the other runner's UPDATE matches zero rows.
  */
-import { and, arrayOverlaps, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, arrayOverlaps, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { CAPTURE_INPUT_MAX_CHARS } from "@/lib/capture/limits";
 import { combineCaptureResults } from "@/lib/capture/combine-results";
 import { randomBytes } from "node:crypto";
@@ -24,6 +24,7 @@ import {
   type CaptureJobResult,
   type CaptureJobStatus,
   type CaptureOpportunityChoices,
+  type CapturePendingCard,
   type CaptureReminderChoices,
   type CaptureJobSource,
 } from "@/lib/capture/types";
@@ -686,7 +687,8 @@ export async function settleCaptureJob(
 // Decisions
 
 /**
- * One card decided (or, with `decision: null`, un-decided by Back). Atomic and
+ * One card decided — or stored with no verdict (`CapturePendingCard`: Back, or edits made
+ * before deciding), or, with `decision: null`, removed altogether. Atomic and
  * idempotent: the people map is merged in SQL, so two tabs deciding different cards both
  * land, and the same card decided twice is last-writer-wins. Refused unless the job is
  * open for review.
@@ -695,7 +697,7 @@ export async function recordCaptureDecisionRow(
   userId: string,
   id: string,
   personKey: string,
-  decision: CaptureDecision | null
+  decision: CaptureDecision | CapturePendingCard | null
 ): Promise<CaptureJobRow | null> {
   const db = await getDb();
   const people = decision
@@ -829,6 +831,29 @@ export async function discardCaptureJobRow(
       .onConflictDoNothing({ target: captureJobs.id });
   }
   return false;
+}
+
+/**
+ * Undo of Start over: a discarded capture that had already been read comes back for review,
+ * with its decisions as they were. Only a row that holds a result — a job stopped mid-read,
+ * or a Stop's tombstone, has nothing to review and stays discarded. `reviewing` rather than
+ * `ready`, so the page opens on the cards (or the summary) instead of asking again.
+ */
+export async function restoreCaptureJobRow(userId: string, id: string): Promise<CaptureJobRow | null> {
+  const db = await getDb();
+  const [row] = await db
+    .update(captureJobs)
+    .set({ status: "reviewing", error: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(captureJobs.id, id),
+        eq(captureJobs.userId, userId),
+        eq(captureJobs.status, "discarded"),
+        isNotNull(captureJobs.result)
+      )
+    )
+    .returning();
+  return row ?? null;
 }
 
 // ---------------------------------------------------------------------------------------

@@ -419,6 +419,13 @@ async function main() {
     prompts.length = 0;
     await analyzeMeetingTranscript("u", base, { complete: capture, parseJson: JSON.parse });
     check("notes: absent means no notes section and no notes rule", !/MY NOTES/.test(prompts[0].user) && !/typed their own notes/.test(prompts[0].system));
+
+    // A mic-only recording is not a video call, and its numbered voices may be the user.
+    check("mic: a shared call is still a video call", /video call/.test(prompts[0].system));
+    prompts.length = 0;
+    await analyzeMeetingTranscript("u", { ...base, micOnly: true }, { complete: capture, parseJson: JSON.parse });
+    check("mic: never called a video call", !/video call/.test(prompts[0].system));
+    check("mic: a numbered voice may be the user", /the user is one of them/.test(prompts[0].system));
   }
 
   console.log("\nsmoke-meeting-digest: all checks passed");

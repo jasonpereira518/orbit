@@ -21,7 +21,9 @@
  */
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Info, Loader2 } from "lucide-react";
+import { useConnectivity } from "@/lib/connectivity-store";
 import { findCapturedFiles } from "@/actions/capture-jobs";
 import { hashFilesSequentially } from "@/lib/capture/file-hash";
 import { toast } from "@/lib/toast";
@@ -108,6 +110,13 @@ export function MessyNotesCapture({
   // has to stay available when there is no AI key, which is exactly when it matters most.
   const pastedProfiles = extractLinkedInProfileRefs(notes);
   const linkedInOnly = pastedProfiles.length > 0 && isLinkedInOnlyPaste(notes);
+  // Extract with no network used to spin forever. The shell's banner already says why;
+  // the button says it too, and nothing is sent.
+  const offline = useConnectivity().status !== "online";
+  const canExtract = !busy && !offline && Boolean(notes.trim()) && (ingest.hasApiKey || linkedInOnly);
+  // From a person's page the note is about them, so the box asks about them by first name.
+  const firstName = preferredContactName?.trim().split(/\s+/)[0];
+  const placeholder = firstName ? `What happened with ${firstName}?` : "Who did you meet? Jot it down messy.";
   const [restored, setRestored] = useState(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const mod = useModKeyLabel();
@@ -339,7 +348,10 @@ export function MessyNotesCapture({
       )}
       {preferredContactName && (
         <p className="rounded-xl bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
-          Logging with <span className="font-medium text-foreground">{preferredContactName}</span> preferred for merge when they appear in the notes.
+          Logging with <span className="font-medium text-foreground">{preferredContactName}</span> ·{" "}
+          <Link href="/capture" className="underline underline-offset-2 hover:text-foreground">
+            change
+          </Link>
         </p>
       )}
       <div>
@@ -386,11 +398,16 @@ export function MessyNotesCapture({
             id="capture-notes"
             // Short native placeholder for screen readers only; the visible one is the centered
             // overlay below (a native placeholder can't be vertically centered).
-            placeholder="Who did you meet? Jot it down messy."
+            placeholder={placeholder}
             // pr-10 keeps the first line clear of the tips button; same box feeds the highlights.
             boxClassName="py-2 pl-2.5 pr-10 text-base md:text-sm"
             textareaClassName={cn("min-h-[220px] placeholder:text-transparent", FIELD_BARE)}
             disabled={extracting}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+              e.preventDefault();
+              if (canExtract) onExtract();
+            }}
           />
           {!ingest.notes && (
             <p
@@ -398,7 +415,7 @@ export function MessyNotesCapture({
               // Gone the moment the box is focused, not only once text arrives.
               className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center px-10 text-center text-sm text-muted-foreground transition-opacity duration-fast group-has-[textarea:focus]/notes:opacity-0"
             >
-              Who did you meet? Jot it down messy.
+              {placeholder}
             </p>
           )}
           <Popover>
@@ -474,19 +491,27 @@ export function MessyNotesCapture({
 
       <Button
         {...tourAnchor("capture.extract")}
-        disabled={busy || !ingest.notes.trim() || (!ingest.hasApiKey && !linkedInOnly)}
+        disabled={!canExtract}
+        aria-keyshortcuts="Meta+Enter Control+Enter"
         className="w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto"
         onClick={onExtract}
       >
-        {linkedInOnly
-          ? extracting
-            ? "Looking up…"
-            : pastedProfiles.length === 1
-              ? "Look up profile"
-              : `Look up ${pastedProfiles.length} profiles`
-          : extracting
-            ? "Reading…"
-            : "Extract people"}
+        {offline
+          ? "Offline"
+          : linkedInOnly
+            ? extracting
+              ? "Looking up…"
+              : pastedProfiles.length === 1
+                ? "Look up profile"
+                : `Look up ${pastedProfiles.length} profiles`
+            : extracting
+              ? "Reading…"
+              : "Extract people"}
+        {canExtract && (
+          <span aria-hidden className="ml-1 hidden text-xs opacity-70 md:inline">
+            {mod === "⌘" ? "⌘↵" : "Ctrl ↵"}
+          </span>
+        )}
       </Button>
 
       <UploadFilesDialog
