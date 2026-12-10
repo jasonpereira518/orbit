@@ -158,6 +158,21 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
     Boolean(call && slot && !handingOff) ||
     // `orb` off (feature.cosmo hidden): no idle orb, but a Chat call still docks here off Chat.
     (!call && (!orb || !state?.enabled));
+  // Moment 17: a call that ends while its bar is showing folds the bar into the corner, then
+  // the orb springs back where it went. Ending from Chat (no bar here) just shows the orb.
+  const barShown = Boolean(call) && !(slot && !handingOff);
+  const [barWas, setBarWas] = useState(barShown);
+  const [lastCallState, setLastCallState] = useState<VoicePublicState | null>(call?.state ?? null);
+  const [ending, setEnding] = useState(false);
+  const [orbBack, setOrbBack] = useState(false);
+  if (call && call.state !== lastCallState) setLastCallState(call.state);
+  if (barShown !== barWas) {
+    setBarWas(barShown);
+    if (barShown) {
+      setOrbBack(false);
+      setEnding(false);
+    } else if (!call && lastCallState) setEnding(true);
+  }
   /** Where Cosmo was just before it moves, so it glides from there (FLIP) instead of jumping. */
   const from = useRef<DOMRect | null>(null);
   const capture = useCallback(() => {
@@ -244,6 +259,7 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
         // live regions, so this keeps Cosmo reachable while a dialog is open.
         aria-live="off"
         data-cosmo-slot={place.slot}
+        data-side={side}
         drag
         dragMomentum={false}
         dragElastic={0}
@@ -325,8 +341,17 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
       >
         {call ? (
           <CosmoLive state={call.state} handoff={handingOff} />
+        ) : ending && lastCallState ? (
+          <CosmoLive
+            state={lastCallState}
+            ending
+            onEnded={() => {
+              setEnding(false);
+              setOrbBack(true);
+            }}
+          />
         ) : (
-          <div className={cn("flex items-center gap-2", side === "left" && "flex-row-reverse")}>
+          <div className={cn("flex items-center gap-2", side === "left" && "flex-row-reverse", orbBack && "cosmo-orb-back")}>
             {nudge && (
               <div className="cosmo-chip pointer-events-auto flex items-center rounded-full border bg-popover text-popover-foreground shadow-md">
                 <button
@@ -377,7 +402,18 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
   );
 }
 
-function CosmoLive({ state, handoff = false }: { state: VoicePublicState; handoff?: boolean }) {
+function CosmoLive({
+  state,
+  handoff = false,
+  ending = false,
+  onEnded,
+}: {
+  state: VoicePublicState;
+  handoff?: boolean;
+  /** The call is over: the bar folds into the corner, then `onEnded` brings the orb back. */
+  ending?: boolean;
+  onEnded?: () => void;
+}) {
   const { provider, active, mode, busy, muted, error, failed, cards, saveError, closing, endsAt, endsEarly } = useVoiceCall();
   const connected = active && mode !== "connecting" && mode !== "disconnected";
   const captions = useCaptions();
@@ -398,9 +434,13 @@ function CosmoLive({ state, handoff = false }: { state: VoicePublicState; handof
     <section
       aria-label="Cosmo"
       data-handoff={handoff || undefined}
-      // Leaving for Chat's stage, which has the same controls: only something to see now.
-      inert={handoff || undefined}
-      aria-hidden={handoff || undefined}
+      data-ending={ending || undefined}
+      // Leaving for Chat's stage, or folding away after the call: only something to see now.
+      inert={handoff || ending || undefined}
+      aria-hidden={handoff || ending || undefined}
+      onAnimationEnd={(event) => {
+        if (ending && event.target === event.currentTarget) onEnded?.();
+      }}
       className="cosmo-live flex w-full flex-col items-end gap-2"
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented) void voiceActions.close();

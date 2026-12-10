@@ -178,7 +178,8 @@ function PanelBody({
   // ── Finishing / analyzing ──────────────────────────────────────────────────────────
   if (s.phase === "finishing" || s.phase === "analyzing" || s.phase === "pausing") {
     return (
-      <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      // `recorder-swap`: on Stop, the live bar settles into this card rather than being swapped out.
+      <div className="recorder-swap space-y-4 rounded-2xl border border-border/70 bg-card p-6">
         {s.analysisError ? (
           <div role="alert" className="space-y-3">
             <p className="flex items-center gap-2 font-medium text-foreground">
@@ -243,11 +244,12 @@ function PanelBody({
   if (s.phase === "live") {
     const nearCap = MAX_MEETING_MS - s.totalMs < 5 * 60_000;
     return (
-      <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      // The start button gives way to this bar, and the red dot pops in before it pulses.
+      <div className="recorder-swap space-y-4 rounded-2xl border border-border/70 bg-card p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="flex items-center gap-2 font-medium text-foreground">
-              <span className="relative flex size-2.5">
+              <span className="recorder-dot relative flex size-2.5">
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-60 motion-reduce:animate-none" />
                 <span className="relative inline-flex size-2.5 rounded-full bg-red-500" />
               </span>

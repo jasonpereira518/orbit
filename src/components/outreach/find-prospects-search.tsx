@@ -40,6 +40,7 @@ import type { BrightDataCandidate, PeopleSearchCriteria } from "@/lib/brightdata
 import type { OutreachSuggestion } from "@/lib/outreach-suggestions";
 import { BrightDataIntegrationGuide } from "@/components/outreach/brightdata-integration-guide";
 import { IntroRequestDialog } from "@/components/outreach/intro-request-dialog";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { cn } from "@/lib/utils";
 
 type SearchMode = "description" | "company" | "fields";
@@ -129,6 +130,8 @@ export function FindProspectsSearch({
   }));
   const [hasSearched, setHasSearched] = useState(false);
   const [savingContactId, setSavingContactId] = useState<string | null>(null);
+  // Saved this visit: the button becomes a drawn check and "Saved" (moment 14).
+  const [savedIds, setSavedIds] = useState<Set<string>>(() => new Set());
   const [introCandidate, setIntroCandidate] = useState<BrightDataCandidate | null>(null);
   const [introDialogOpen, setIntroDialogOpen] = useState(false);
 
@@ -257,6 +260,7 @@ export function FindProspectsSearch({
         linkedinUrl: candidate.linkedinUrl,
       });
       toast.success(`Saved ${candidate.fullName} to your contacts`);
+      setSavedIds((prev) => new Set(prev).add(candidate.id));
     } catch {
       toast.error("Couldn’t save contact");
     } finally {
@@ -651,16 +655,19 @@ export function FindProspectsSearch({
 
           {/* Candidates Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {candidates.map((candidate) => {
+            {candidates.map((candidate, i) => {
               const isSelected = selectedCandidates.has(candidate.id);
               const isSaving = savingContactId === candidate.id;
+              const isSaved = savedIds.has(candidate.id);
 
               return (
                 <div
                   key={candidate.id}
                   onClick={() => toggleCandidateSelection(candidate.id)}
+                  // Results rise in 40ms apart (moment 14), capped so a long list isn't a wait.
+                  style={{ "--reveal-delay": `${Math.min(i, 6) * 40}ms` } as React.CSSProperties}
                   className={cn(
-                    "rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 text-left",
+                    "reveal-mount rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 text-left",
                     isSelected
                       ? "border-primary bg-primary/[0.02] ring-1 ring-primary shadow-xs"
                       : "border-border/70 bg-card hover:border-border hover:shadow-xs"
@@ -825,16 +832,18 @@ export function FindProspectsSearch({
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={isSaving}
+                        disabled={isSaving || isSaved}
                         onClick={() => handleSaveContact(candidate)}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-ink gap-1"
+                        className="h-7 min-w-[7.5rem] justify-center px-2 text-xs text-muted-foreground hover:text-ink gap-1 disabled:opacity-100"
                       >
-                        {isSaving ? (
+                        {isSaved ? (
+                          <SuccessCheck className="size-3" />
+                        ) : isSaving ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
                           <UserPlus className="h-3 w-3" />
                         )}
-                        Save Contact
+                        {isSaved ? "Saved" : "Save Contact"}
                       </Button>
                     </div>
                   </div>
