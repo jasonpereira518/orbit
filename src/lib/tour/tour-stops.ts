@@ -44,13 +44,6 @@ export type TourStop = {
   /** The ≤5-word desktop chip beside the cutout. */
   chip?: string;
   doneWhen: TourPredicateId | null;
-  /**
-   * Move on by itself once the predicate is met. Only for stops whose point is getting
-   * somewhere (a search, opening a person) or whose result shows on the next stop's page.
-   * A stop whose payoff is content (the logged note, the answer, the picked star) keeps the
-   * page and its tick, and the rail's button turns to Next.
-   */
-  autoAdvance?: true;
   /** The word the rail shows while the predicate is unmet, and the tick's label once met. */
   doneLabel?: { pending: string; done: string };
   /**
@@ -148,7 +141,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     tryThis: `Type “${priya.firstName}” in the search box.`,
     chip: "Search here",
     doneWhen: "contacts.searched",
-    autoAdvance: true,
     doneLabel: { pending: "Done when you search", done: "Found" },
     surfaceKey: "page.contacts",
     focusAnchor: true,
@@ -166,7 +158,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     missingHint: `${priya.firstName} isn’t in this list. Clear the search to find her.`,
     chip: `Open ${priya.firstName}`,
     doneWhen: "contacts.opened-example",
-    autoAdvance: true,
     doneLabel: { pending: `Done when you open ${priya.firstName}`, done: "Opened" },
     surfaceKey: "page.contacts",
     seconds: 12,
@@ -198,8 +189,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     missingHint: "Switch to the Messy Notes tab, or finish the capture on screen first.",
     chip: "Press Extract",
     doneWhen: "capture.extracted",
-    // The cards it made are the next stop, on this same page.
-    autoAdvance: true,
     doneLabel: { pending: "Done when Orbit extracts", done: "Extracted" },
     requires: "ai_key",
     surfaceKey: "page.capture",

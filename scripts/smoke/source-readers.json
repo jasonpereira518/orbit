@@ -368,7 +368,6 @@
     "src/components/onboarding/orbit-scene.tsx"
   ],
   "smoke-onboarding-steps.ts": [
-    "src/actions/onboarding.ts",
     "src/components/onboarding/onboarding-flow.tsx"
   ],
   "smoke-origin-checks.ts": [

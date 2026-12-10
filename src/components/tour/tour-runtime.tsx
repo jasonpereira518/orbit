@@ -41,11 +41,7 @@ export type TourSeed = {
   linkedinRequested: boolean;
 };
 
-/**
- * The pause between a tick and the next stop, for the stops that move on by themselves
- * (`autoAdvance`: a search, opening a person). Every other stop keeps its page and waits for
- * Next, so the answer, the logged note or the picked star stays readable.
- */
+/** The pause between a tick appearing and the next stop, so the person sees what they did. */
 const DONE_BEAT_MS = 1100;
 /** Pages whose background is dark whatever the theme: the rail drops its glass there. */
 const DARK_ROUTES = ["/graph", "/meetings"];
@@ -318,13 +314,12 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
     return () => window.clearTimeout(t);
   }, [alreadyDone, captureId, captureStatus, done, events.last?.name, events.seq, go, pathname, stop, stops]);
 
-  // Once done, a navigation stop advances after the beat (instantly under reduced motion).
-  // The rest hold: their button already reads Next.
+  // Once done, advance after the beat (instantly under reduced motion).
   useEffect(() => {
-    if (!done || !stop.autoAdvance) return;
+    if (!done) return;
     const t = window.setTimeout(next, reduced ? 0 : DONE_BEAT_MS);
     return () => window.clearTimeout(t);
-  }, [done, next, reduced, stop.autoAdvance]);
+  }, [done, next, reduced]);
 
   // ---- the spotlight --------------------------------------------------------------------
   useEffect(() => {
