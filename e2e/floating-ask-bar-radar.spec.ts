@@ -12,8 +12,16 @@ async function radarOff(page: Page) {
   // Whichever screen renders first says which state Radar is in.
   await expect(turnOn.or(settings).first()).toBeVisible({ timeout: 90_000 });
   if (await turnOn.isVisible()) return;
-  await settings.click();
-  await page.getByRole("switch", { name: "Radar on" }).click();
+  // Under `next dev`, `domcontentloaded` can resolve before client hydration attaches `onClick`.
+  // Retry clicking Settings until the sheet opens so an early pre-hydration click never hangs.
+  const radarSwitch = page.getByRole("switch", { name: "Radar on" });
+  await expect(async () => {
+    if (!(await radarSwitch.isVisible())) {
+      await settings.click();
+    }
+    await expect(radarSwitch).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await radarSwitch.click();
   // Switching off re-renders the page back to the Turn on screen.
   await expect(turnOn).toBeVisible({ timeout: 90_000 });
 }
