@@ -2,10 +2,16 @@
  * A window reminder (an action item or fallback follow-up, dated by Orbit's default) yields
  * to a dated commitment for the same person that says the same thing. Fixture: the
  * 2026-09-15 audit, where "Follow up with Priya next week about the PM role" became two
- * reminders, Sep 21 (from "next week") and Sep 29 (the action item). Pure.
+ * reminders, Sep 21 (from "next week") and Sep 29 (the action item). Also the 2026-11-27
+ * audit's pair: one follow-up drafted twice from the same phrase, and the review row it is
+ * shown in. Pure.
  * Run: npx tsx scripts/smoke-reminder-dedupe.ts
  */
-import { dropSupersededWindowDrafts, titlesNearDuplicate } from "../src/lib/note-batches";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { SuggestionReviewItem } from "../src/components/chat/bulk-notes-panel";
+import { SuggestedRemindersReview } from "../src/components/capture/suggested-reminders-review";
+import { dropSamePhraseRepeats, dropSupersededWindowDrafts, planNameKey, titlesNearDuplicate } from "../src/lib/note-batches";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -61,6 +67,77 @@ check(
       { contact: "dev", title: "Book kickoff", dueDate: noon(9, 15), dateBasis: "window" },
     ])
   ) === JSON.stringify(["Kickoff"])
+);
+
+// The 2026-11-27 audit (CAPTURE-4): "follow up in two weeks about the APM program" reached the
+// review twice, once from the dates pass and once from the promises pass.
+console.log("\ndropSamePhraseRepeats…");
+type Row = { title: string; rawDatePhrase: string | null; personName: string | null; dueDateIso: string };
+const shown = (rows: Row[]) =>
+  dropSamePhraseRepeats(rows, (r) => planNameKey(r.personName), (r) => r.dueDateIso).map((r) => r.title);
+const apmDated: Row = { title: "Follow up on APM program", rawDatePhrase: "in two weeks", personName: "Dana Whitlock", dueDateIso: "2026-12-11" };
+const apmPromise: Row = { ...apmDated, title: "Follow up about the APM program" };
+check(
+  "same person, day and phrase: the audit pair shows once, first one kept",
+  JSON.stringify(shown([apmDated, apmPromise])) === JSON.stringify([apmDated.title]),
+  JSON.stringify(shown([apmDated, apmPromise]))
+);
+check(
+  "the phrase and the name are compared without case or spacing",
+  shown([apmDated, { ...apmPromise, rawDatePhrase: " In  two weeks", personName: "dana whitlock " }]).length === 1
+);
+check("same person and day, a different phrase: both stay", shown([apmDated, { ...apmPromise, rawDatePhrase: "by Dec 11" }]).length === 2);
+check("a different person: both stay", shown([apmDated, { ...apmPromise, personName: "Leo Marquez" }]).length === 2);
+check("a different day: both stay", shown([apmDated, { ...apmPromise, dueDateIso: "2026-12-12" }]).length === 2);
+check(
+  "two different things due by the same phrase both stay",
+  shown([
+    { ...apmDated, title: "Send Dana my resume", rawDatePhrase: "by Friday" },
+    { ...apmDated, title: "Intro Dana to the design team", rawDatePhrase: "by Friday" },
+  ]).length === 2
+);
+check(
+  "rows with no phrase (implied steps) are never merged",
+  shown([{ ...apmDated, rawDatePhrase: null }, { ...apmPromise, rawDatePhrase: null }]).length === 2
+);
+check(
+  "nobody named counts as one person",
+  shown([{ ...apmDated, personName: null }, { ...apmPromise, personName: null }]).length === 1
+);
+
+// The row the review draws for it: the note's own words, not the engine's reasoning.
+console.log("\nthe review row…");
+const reviewItem = (over: Partial<SuggestionReviewItem> = {}): SuggestionReviewItem => ({
+  key: "0-in two weeks", title: apmDated.title, description: null, rawDatePhrase: "in two weeks", dueDateIso: "2026-12-11",
+  yearInferred: false, personName: "Dana Whitlock", actionKind: "follow_up", confidenceScore: 80,
+  sourceExcerpt: "Follow up in two weeks about the APM program.", dateBasis: "relative", anchorIso: "2026-11-27",
+  origin: "explicit", rationale: null, priority: "high", category: "action_item", importanceReason: "Direct deliverable",
+  timingRationale: "Verbatim date stated in note: “in two weeks”", checked: true, personNameOverride: null,
+  ...over,
+});
+const rendered = (item: SuggestionReviewItem) =>
+  renderToStaticMarkup(
+    React.createElement(SuggestedRemindersReview, {
+      items: [item],
+      people: [{ key: "0", name: "Dana Whitlock" }, { key: "1", name: "Leo Marquez" }],
+      onChange: () => {},
+    })
+  );
+const rowHtml = rendered(reviewItem());
+check("the engine's timing note is not shown", !rowHtml.includes("Verbatim"));
+check("the phrase from the note still is", rowHtml.includes("from “in two weeks”"));
+check("a relative date names the day it was counted from", rowHtml.includes("counted from Fri, Nov 27"), rowHtml.match(/counted from[^<]*/)?.[0]);
+check(
+  "the person is shown by name alone, once",
+  !rowHtml.includes("Match by name") && rowHtml.split(">Dana Whitlock</option>").length === 2 && rowHtml.includes(">Leo Marquez</option>")
+);
+check("nobody named still reads No contact", rendered(reviewItem({ personName: null })).includes(">No contact</option>"));
+check("a high-priority row carries no tag", !rowHtml.includes("High Priority"));
+check("a critical row does", rendered(reviewItem({ priority: "critical" })).includes("Critical"));
+check(
+  "a row with no date in the notes says so instead of quoting nothing",
+  rendered(reviewItem({ rawDatePhrase: null, dateBasis: "vague" })).includes("no date given, so Orbit picked one") &&
+    !rendered(reviewItem({ rawDatePhrase: null, dateBasis: "vague" })).includes("from “”")
 );
 
 if (failures) {

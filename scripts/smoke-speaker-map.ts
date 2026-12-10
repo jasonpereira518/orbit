@@ -3,7 +3,7 @@
  * Run: npx tsx scripts/smoke-speaker-map.ts
  */
 import { LoudnessTimeline, claimedYou, labelSpeakers } from "../src/lib/speaker-map";
-import { speakerDisplayNames } from "../src/lib/speaker-display";
+import { cleanSpeakerName, speakerDisplayNames } from "../src/lib/speaker-display";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -96,6 +96,17 @@ console.log("\nin-person (mic only)");
   for (let ms = 0; ms < 20_000; ms += 32) alone.push({ atMs: ms, mic: 0.6, call: 0 });
   const aloneWords = Array.from({ length: 25 }, (_, i) => word("me", i * 700, 0));
   check("one voice alone is not compared with anything, so not claimed", labelSpeakers(aloneWords, alone).get(0) === "speaker-1");
+
+  // What the recorder REALLY pushes in mic-only mode: the microphone is wired as the call
+  // source, so it arrives as `call` with `mic: 0`. Orbit then claims no voice as "You" — the
+  // user names their own voice instead — and the unlabelled-sentence fallback never says
+  // "microphone", so no sentence becomes "you" by default either.
+  const real = new LoudnessTimeline();
+  for (let ms = 0; ms < 20_000; ms += 32) real.push({ atMs: ms, mic: 0, call: 0.6 });
+  for (let ms = 20_000; ms < 40_000; ms += 32) real.push({ atMs: ms, mic: 0, call: 0.2 });
+  const realWords = words.map((w) => ({ ...w }));
+  check("a real mic-only recording claims nobody as you", ![...labelSpeakers(realWords, real).values()].includes("you"));
+  check("…and never reads a stretch as the user's microphone", real.audioSource(0, 39_000) !== "microphone");
 }
 
 console.log("\nwhat a person reads");
@@ -107,6 +118,15 @@ console.log("\nwhat a person reads");
   check("the other voices are numbered 1, 2 by first appearance", names.get("speaker-2") === "Speaker 1" && names.get("speaker-5") === "Speaker 2");
   const oneOnOne = speakerDisplayNames([{ speaker: "you" }, { speaker: "speaker-2" }], ["Priya Raman"]);
   check("a 1:1's other voice is the other person", oneOnOne.get("speaker-2") === "Priya Raman");
+
+  const named = speakerDisplayNames([{ speaker: "speaker-1" }, { speaker: "Priya" }, { speaker: "speaker-3" }]);
+  check("a voice the person named reads as its name", named.get("Priya") === "Priya");
+  check("and keeps its number, so the next voice doesn't shift", named.get("speaker-1") === "Speaker 1" && named.get("speaker-3") === "Speaker 3");
+  const namedOneOnOne = speakerDisplayNames([{ speaker: "you" }, { speaker: "Sam" }], ["Priya Raman"]);
+  check("a named voice in a 1:1 keeps the name it was given", namedOneOnOne.get("Sam") === "Sam");
+  check("a typed name is trimmed and its spaces collapsed", cleanSpeakerName("  Ana   Fox ") === "Ana Fox");
+  check("names can't pose as the recorder's labels", [" you ", "Speaker-2", "", 7].every((n) => cleanSpeakerName(n) === null));
+  check("a long name is capped", cleanSpeakerName("a".repeat(200))?.length === 60);
 }
 
 /**

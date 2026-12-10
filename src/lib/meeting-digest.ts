@@ -396,6 +396,11 @@ export type AnalyzeInput = {
   invite?: { attendees: string[]; agenda: string | null };
   /** For a recurring meeting, what last time's summary left open — checked off against this call. */
   lastTime?: { date: string; actionItems: string[] };
+  /**
+   * Recorded through one microphone — in person, or a call on speaker — not a shared call.
+   * Every voice came through the same mic, so "Speaker N" may be the user.
+   */
+  micOnly?: boolean;
 };
 
 export const MAX_USER_NOTES_CHARS = 20_000;
@@ -460,8 +465,12 @@ const SHAPE = `{
 function systemPrompt(input: AnalyzeInput, part: { index: number; total: number } | null): string {
   const who = input.userName ? `${input.userName} (called "the user" below)` : "the user";
   return [
-    `You are reading the transcript of a video call (Zoom or Google Meet) that ${who} recorded for their personal networking CRM.`,
-    `How the transcript was made — this matters: it is machine speech-to-text of the meeting's audio, organized by speaker turns and conversational paragraphs. Lines may be prefixed with a speaker: "You:" is the user sitting at the microphone; "Speaker 1:", "Speaker 2:" and named participants are other people on the call, identified by voice, and the same person may be renumbered after a line saying the recording reconnected. Unprefixed lines come from a stretch where speakers were not identified. Names may be misspelled.`,
+    input.micOnly
+      ? `You are reading the transcript of a meeting — in person, or a phone call on speaker — that ${who} recorded through one microphone for their personal networking CRM.`
+      : `You are reading the transcript of a video call (Zoom or Google Meet) that ${who} recorded for their personal networking CRM.`,
+    input.micOnly
+      ? `How the transcript was made — this matters: it is machine speech-to-text of what one microphone heard, organized by speaker turns and conversational paragraphs. Lines may be prefixed with a speaker, told apart by voice alone: "You:" is the user; "Speaker 1:", "Speaker 2:" are voices nobody has named, and when there is no "You:" line the user is one of them, so never assume a "Speaker N" line is someone other than the user. A prefix that is a person's name was named by the user, so it is that person. The same person may be renumbered after a line saying the recording reconnected. Unprefixed lines come from a stretch where speakers were not identified. Names may be misspelled.`
+      : `How the transcript was made — this matters: it is machine speech-to-text of the meeting's audio, organized by speaker turns and conversational paragraphs. Lines may be prefixed with a speaker: "You:" is the user sitting at the microphone; "Speaker 1:", "Speaker 2:" and named participants are other people on the call, identified by voice, and the same person may be renumbered after a line saying the recording reconnected. A named prefix is a participant the user named themselves or one matched from the invite, so it is that person. Unprefixed lines come from a stretch where speakers were not identified. Names may be misspelled.`,
     part
       ? `This is part ${part.index} of ${part.total} of the transcript. Extract only what is in this part.`
       : "",
@@ -528,7 +537,7 @@ export function meetingUserPrompt(input: AnalyzeInput, transcript: string): stri
 
 function reducePrompt(input: AnalyzeInput) {
   return [
-    `You are merging partial analyses of one long video call, each made from a consecutive part of its transcript, into a single analysis of the whole call.`,
+    `You are merging partial analyses of one long ${input.micOnly ? "meeting" : "video call"}, each made from a consecutive part of its transcript, into a single analysis of the whole call.`,
     input.userName ? `The user who recorded it is ${input.userName}.` : "",
     "Return JSON of exactly this shape:",
     SHAPE,

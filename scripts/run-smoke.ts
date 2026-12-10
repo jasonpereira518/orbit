@@ -72,6 +72,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-school-name": "pure",
   "smoke-onboarding-examples-cast": "pure",
   "smoke-onboarding-gate": "pure",
+  "smoke-onboarding-finish": "pure",
   "smoke-onboarding-copy": "pure",
   "smoke-tour-stops": "pure",
   "smoke-chat-parsers": "pure",

@@ -361,6 +361,12 @@
     "src/components/onboarding/steps/welcome-step.tsx",
     "src/components/settings/goals-settings.tsx"
   ],
+  "smoke-onboarding-finish.ts": [
+    "src/actions/onboarding.ts",
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/onboarding/orbit-scene.tsx"
+  ],
   "smoke-onboarding-steps.ts": [
     "src/components/onboarding/onboarding-flow.tsx"
   ],

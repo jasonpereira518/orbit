@@ -21,7 +21,9 @@ import { motion, useTransform, type MotionValue } from "motion/react";
 import { AudioLines, CalendarClock, Headphones, Loader2, Mic, MicOff, MonitorUp, Pause, Play, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { GranolaMark } from "@/components/settings/provider-marks";
+import { startGranolaWatch } from "@/lib/granola-watch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +41,7 @@ import {
 import { MeetingCalendarSuggestions } from "@/components/capture/meeting-calendar-suggestions";
 import { MeetingSaveStatus } from "@/components/capture/meeting-save-status";
 import { SideNotes } from "@/components/capture/meeting-side-notes";
+import { SpeakerVoices } from "@/components/meetings/speaker-voices";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
 import { AiKeyNotice } from "@/components/ai-key-notice";
@@ -68,6 +71,12 @@ const ERROR_COPY: Record<MeetingRecorderErrorCode, { title: string; detail: stri
   },
 };
 
+/** A mic-only start that never got the mic: there was no share picker to close. */
+const MIC_CANCELLED = {
+  title: "Orbit can't use your microphone",
+  detail: "Microphone access was blocked or the prompt was closed. Allow it from the address bar, then start again.",
+};
+
 const SURFACE_LABEL: Record<Exclude<MeetingSurface, null>, string> = {
   browser: "Listening to a browser tab",
   window: "Listening to a window",
@@ -95,7 +104,12 @@ type PanelProps = {
    * the room).
    */
   micSupported?: boolean;
+  /** A connected note-taking app that can start a meeting (Granola): "Start in …" beside the record buttons. */
+  noteTool?: NoteTool | null;
 };
+
+/** `href` is the app's start link, or its settings page when it needs signing in again. */
+export type NoteTool = { id: string; label: string; href: string; needsReauth: boolean };
 
 export function MeetingCapturePanel(props: PanelProps) {
   const session = useMeetingSession();
@@ -114,8 +128,12 @@ function PanelBody({
   canTranscribe,
   captureSupported,
   micSupported = false,
+  noteTool = null,
 }: PanelProps & { session: MeetingSession; flow: MeetingFlow }) {
   const { recorder } = s;
+  // Who the voices are, as the transcript shows them; the people listed are offered as names.
+  const voiceNames = useMemo(() => speakerDisplayNames(s.segments), [s.segments]);
+  const people = useMemo(() => s.attendeesText.split(/[,;\n]/).map((p) => p.trim()).filter(Boolean), [s.attendeesText]);
   // The calendar says the meeting is over and the call has gone quiet: offer to wrap up.
   const now = useNow(30_000, Boolean(s.calendarEndIso));
   const callSoundsOver =
@@ -160,20 +178,27 @@ function PanelBody({
   const blocked = !canTranscribe || !hasApiKey;
   const canRecord = captureSupported || micSupported;
   const source = captureSupported ? "display" : "mic";
+  // Known from the click on (the recorder sets it before asking), and kept through a pause.
+  const micMode = recorder.surface === "mic";
 
-  const errorNotice =
-    recorder.state === "error" && recorder.error ? (
-      <div
-        role="alert"
-        className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] p-3"
-      >
-        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground">{ERROR_COPY[recorder.error].title}</p>
-          <p className="text-xs text-muted-foreground">{ERROR_COPY[recorder.error].detail}</p>
-        </div>
+  const errorCopy =
+    recorder.state === "error" && recorder.error
+      ? micMode && recorder.error === "cancelled"
+        ? MIC_CANCELLED
+        : ERROR_COPY[recorder.error]
+      : null;
+  const errorNotice = errorCopy ? (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] p-3"
+    >
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-foreground">{errorCopy.title}</p>
+        <p className="text-xs text-muted-foreground">{errorCopy.detail}</p>
       </div>
-    ) : null;
+    </div>
+  ) : null;
 
   // ── Finishing / analyzing ──────────────────────────────────────────────────────────
   if (s.phase === "finishing" || s.phase === "analyzing" || s.phase === "pausing") {
@@ -234,7 +259,10 @@ function PanelBody({
     return (
       <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
         <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
-          <Loader2 className="size-4 animate-spin" /> Pick your call&apos;s tab or screen, and turn on its audio…
+          <Loader2 className="size-4 animate-spin" />{" "}
+          {micMode
+            ? "Allow Orbit to use your microphone…"
+            : <>Pick your call&apos;s tab or screen, and turn on its audio…</>}
         </p>
       </div>
     );
@@ -288,6 +316,9 @@ function PanelBody({
           </div>
         </div>
 
+        {micMode ? (
+          <Meter label="Your microphone" icon={Mic} level={recorder.micLevel} />
+        ) : (
         <div className="grid gap-2 sm:grid-cols-2">
           <Meter label="Call audio" icon={AudioLines} level={recorder.callLevel} />
           <div className="flex items-stretch gap-2">
@@ -315,6 +346,7 @@ function PanelBody({
             )}
           </div>
         </div>
+        )}
         {recorder.micMuted && (
           <p className="text-xs text-muted-foreground" role="status">
             Your microphone is muted — the call is still being recorded, but nothing you say is.
@@ -339,7 +371,13 @@ function PanelBody({
             uploading the slower way.
           </p>
         )}
-        {s.heardNothing && (
+        {s.heardNothing && micMode && (
+          <p className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-foreground">
+            Orbit hasn&apos;t heard anything yet. Check that the right microphone is allowed for this
+            site, and that a call is on speaker, not headphones.
+          </p>
+        )}
+        {s.heardNothing && !micMode && (
           <p className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-foreground">
             Orbit hasn&apos;t heard anything yet. If the call is in progress, the shared tab or screen
             may not be the one playing it.{" "}
@@ -395,6 +433,7 @@ function PanelBody({
 
         {s.fatal && <FatalNotice message={s.fatal} />}
 
+        <SpeakerVoices names={voiceNames} people={people} onRename={s.relabelSpeaker} />
         <TranscriptDisclosure count={s.segments.length} failed={s.failedCount}>
           {s.segments.length > 0 || s.liveInterim ? (
             <TranscriptList
@@ -427,9 +466,13 @@ function PanelBody({
               <span className="font-mono text-sm tabular-nums text-muted-foreground">{formatElapsed(s.totalMs)}</span>
             </p>
             <p className="text-xs text-muted-foreground">
-              {s.shareKept
-                ? "Nothing is being recorded, but Chrome still shows you're sharing and your mic is on. Resume picks up right where you left off."
-                : "Nothing is being recorded. Resume asks you to pick the tab again and carries on in the same transcript."}{" "}
+              {micMode
+                ? s.shareKept
+                  ? "Nothing is being recorded, but your browser still shows the microphone is on. Resume picks up right where you left off."
+                  : "Nothing is being recorded. Resume asks for the microphone again and carries on in the same transcript."
+                : s.shareKept
+                  ? "Nothing is being recorded, but Chrome still shows you're sharing and your mic is on. Resume picks up right where you left off."
+                  : "Nothing is being recorded. Resume asks you to pick the tab again and carries on in the same transcript."}{" "}
               Orbit won&apos;t summarize the meeting until you finish it.
             </p>
             <MeetingSaveStatus pending={s.pendingCount} failed={s.failedCount} onRetry={s.retryFailedParts} className="pt-0.5" />
@@ -452,7 +495,7 @@ function PanelBody({
                 disabled={s.busyAction !== null}
                 onClick={() => s.pause({ release: true })}
               >
-                Stop sharing
+                {micMode ? "Turn off microphone" : "Stop sharing"}
               </Button>
             )}
             <Button
@@ -487,6 +530,12 @@ function PanelBody({
         )}
 
         <SideNotes value={s.sideNotes} onChange={s.setSideNotes} />
+        <SpeakerVoices
+          names={voiceNames}
+          people={people}
+          onRename={s.relabelSpeaker}
+          hint="Name the voices before you finish and the summary uses the names."
+        />
         {s.segments.length > 0 && (
           <TranscriptDisclosure count={s.segments.length} failed={s.failedCount}>
             <TranscriptList
@@ -540,8 +589,14 @@ function PanelBody({
               onClick={() =>
                 resumePoint &&
                 s.startRecording(
-                  { id: resumable.id, startSeq: resumePoint.startSeq, offsetMs: resumePoint.offsetMs, reload: true },
-                  source
+                  {
+                    id: resumable.id,
+                    startSeq: resumePoint.startSeq,
+                    offsetMs: resumePoint.offsetMs,
+                    reload: true,
+                    speakerOffset: resumable.speakerOffset,
+                  },
+                  resumable.micOnly ? "mic" : source
                 )
               }
             >
@@ -603,7 +658,7 @@ function PanelBody({
             onUse={s.applyCalendarMeeting}
             onStart={(meeting) => {
               s.applyCalendarMeeting(meeting);
-              s.startRecording(null, "display");
+              s.startRecording(null, source);
             }}
           />
         )}
@@ -674,7 +729,7 @@ function PanelBody({
         {s.fatal && <FatalNotice message={s.fatal} />}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          {captureSupported ? (
+          {captureSupported && (
             <Button
               size="lg"
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
@@ -684,7 +739,19 @@ function PanelBody({
             >
               <AudioLines className="size-4" /> Start listening
             </Button>
-          ) : (
+          )}
+          {captureSupported && micSupported && (
+            <Button
+              size="lg"
+              variant="outline"
+              className="gap-2"
+              disabled={blocked || !s.ready || s.busyAction !== null}
+              onClick={() => s.startRecording(null, "mic")}
+            >
+              <Mic className="size-4" /> Just my microphone
+            </Button>
+          )}
+          {!captureSupported && (
             <Button
               size="lg"
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
@@ -694,6 +761,17 @@ function PanelBody({
             >
               <Mic className="size-4" /> Record with my microphone
             </Button>
+          )}
+          {noteTool && (
+            // A plain link: the app opens it. Desktop only — the start link is documented for desktop apps.
+            <a
+              href={noteTool.href}
+              onClick={noteTool.needsReauth ? undefined : startGranolaWatch}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "hidden gap-2 md:inline-flex")}
+            >
+              {noteTool.id === "granola" && <GranolaMark className="size-4" />}
+              {noteTool.needsReauth ? `Reconnect ${noteTool.label}` : `Start in ${noteTool.label}`}
+            </a>
           )}
           <p className="text-xs text-muted-foreground">
             Let everyone know you&apos;re taking notes — some places require consent. Orbit keeps the

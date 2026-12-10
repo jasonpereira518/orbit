@@ -90,6 +90,17 @@ export function MeetingsList({
 }) {
   const [items, setItems] = useState<MeetingListItem[]>(initial.items);
   const [cursor, setCursor] = useState<string | null>(initial.nextCursor);
+  // A refresh (a Granola note arriving) brings a new first page: put it on top and keep every
+  // row already shown, so the one it pushes off the first page isn't lost before the cursor.
+  // State adjusted during render, React's pattern for a prop that changes.
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setItems((prev) => {
+      const fresh = new Set(initial.items.map((m) => m.id));
+      return [...initial.items, ...prev.filter((m) => !fresh.has(m.id))];
+    });
+  }
   const [pending, start] = useTransition();
 
   const loadMore = () =>

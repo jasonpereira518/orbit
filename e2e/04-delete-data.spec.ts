@@ -19,6 +19,24 @@ test("Settings → Delete data empties the account", async ({ page }) => {
     () => expect(dialog).toBeVisible({ timeout: 5_000 })
   );
   await expect(dialog.getByText(RECORD_COUNT).first()).toBeVisible();
+
+  // Opens with nothing chosen: no box ticked, and nothing to press even with the word typed.
+  await expect(dialog.getByText(/^0 of \d+ selected$/)).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  const nothingChosen = dialog.getByRole("button", { name: "Delete selected" });
+  await dialog.getByPlaceholder("delete").fill("delete");
+  await expect(nothingChosen).toBeDisabled();
+  // The label counts what will go.
+  await dialog.getByRole("checkbox", { name: "Chat history" }).click();
+  await expect(dialog.getByRole("button", { name: "Delete 1 category" })).toBeEnabled();
+  // Cancel forgets the tick and the typed word, so the dialog never reopens armed.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Delete data…" }).click();
+  await expect(dialog.getByText(/^0 of \d+ selected$/)).toBeVisible();
+  await expect(dialog.getByPlaceholder("delete")).toHaveValue("");
+
+  await dialog.getByRole("button", { name: "Select all" }).click();
   const confirm = dialog.getByRole("button", { name: "Delete everything" });
   await fillUntilEnabled(dialog.getByPlaceholder("delete"), "delete", confirm);
   await confirm.click();
