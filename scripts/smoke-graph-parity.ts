@@ -119,6 +119,29 @@ async function seed() {
   await settleDeferredCohortWork();
 }
 
+/**
+ * The legacy loader, read in heap order. Its scan has no ORDER BY, so its row order is
+ * whatever plan the planner picks: a seq scan (heap order, which the new loader keeps with
+ * `ORDER BY ctid`) on a small table, but an index scan on `contacts(user_id)` once the table
+ * holds other accounts' rows — as it does when this smoke shares a PGlite directory with the
+ * rest of its CI shard. Index order follows each row's root TID, which HOT updates leave
+ * behind, so the two orders part ways. Index scans off pins the legacy read to heap order, so
+ * the comparison stays byte-for-byte.
+ */
+async function loadLegacyInHeapOrder(...args: Parameters<typeof loadGraphDataLegacy>) {
+  const db = await getDb();
+  await db.execute(sql`SET enable_indexscan = off`);
+  await db.execute(sql`SET enable_bitmapscan = off`);
+  await db.execute(sql`SET enable_indexonlyscan = off`);
+  try {
+    return await loadGraphDataLegacy(...args);
+  } finally {
+    await db.execute(sql`RESET enable_indexscan`);
+    await db.execute(sql`RESET enable_bitmapscan`);
+    await db.execute(sql`RESET enable_indexonlyscan`);
+  }
+}
+
 async function compare(label: string, scope: GraphScope | undefined, prepare?: () => Promise<void>) {
   // The new loader first, so any repair it makes on the way (a rescore, a cold build) is its
   // own work, and the legacy loader then reads the network it left — which the old one would
@@ -126,7 +149,7 @@ async function compare(label: string, scope: GraphScope | undefined, prepare?: (
   await prepare?.();
   const fresh = JSON.stringify(await loadGraphData(USER, { profile: null, scope }));
   await settleDeferredCohortWork();
-  const legacy = JSON.stringify(await loadGraphDataLegacy(USER, { profile: null, scope }));
+  const legacy = JSON.stringify(await loadLegacyInHeapOrder(USER, { profile: null, scope }));
   await settleDeferredCohortWork();
   check(label, fresh === legacy, fresh === legacy ? `${fresh.length} bytes` : firstDiff(legacy, fresh));
   return JSON.parse(fresh) as Awaited<ReturnType<typeof loadGraphData>>;
