@@ -107,6 +107,9 @@ const GRAPH_REFETCH_MIN_MS = 60_000;
 /** How long typing must pause before the camera flies to what the search matches. */
 const SEARCH_REFRAME_DELAY_MS = 260;
 /** Matches past the draw cap listed under the search box: enough to find someone, not a page. */
+/** The chart's always-dark overlay surfaces: controls float over the night sky in either theme. */
+const CHART_GLASS = "bg-[#080b12]/92";
+const CHART_MENU = "bg-[#0a0e16]/95";
 const OFF_CHART_HITS_MAX = 8;
 /** When scoring was left to the background, look again once after this long. */
 const SCORES_PENDING_REFETCH_MS = 15_000;
@@ -994,7 +997,7 @@ export function NetworkGraph({
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                    `rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`
                   )}
                 >
                   <Sparkles className="mr-1.5 h-3.5 w-3.5" />
@@ -1078,10 +1081,10 @@ export function NetworkGraph({
                   }}
                   placeholder="Search name, role, school, keywords…"
                   aria-label="Search your network"
-                  className="h-9 border-white/15 bg-[#080b12]/92 pl-9 text-white placeholder:text-white/35"
+                  className={`h-9 border-white/15 ${CHART_GLASS} pl-9 text-white placeholder:text-white/35`}
                 />
                 {offChartHits.length > 0 && (
-                  <div className="absolute inset-x-0 top-full mt-1.5 rounded-xl border border-white/10 bg-[#0a0e16]/95 p-1.5 text-white shadow-lg">
+                  <div className={`absolute inset-x-0 top-full mt-1.5 rounded-xl border border-white/10 ${CHART_MENU} p-1.5 text-white shadow-lg`}>
                     <p id="graph-off-chart-label" className="px-2 pb-1 pt-0.5 text-2xs uppercase tracking-wide text-white/45">
                       Not on the chart
                     </p>
@@ -1110,7 +1113,7 @@ export function NetworkGraph({
                   aria-label="Filters"
                   className={cn(
                     buttonVariants({ size: "sm", variant: "outline" }),
-                    "h-9 shrink-0 rounded-full border-white/15 bg-[#080b12]/92 text-white"
+                    `h-9 shrink-0 rounded-full border-white/15 ${CHART_GLASS} text-white`
                   )}
                 >
                   <Filter className="h-3.5 w-3.5" />
@@ -1339,7 +1342,7 @@ export function NetworkGraph({
                 size="sm"
                 disabled={refreshing}
                 onClick={() => void runRefresh()}
-                className="rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 {refreshing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin sm:mr-1.5" />
@@ -1377,7 +1380,7 @@ export function NetworkGraph({
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "rounded-full border border-white/15 bg-[#080b12]/92 text-white"
+                    `rounded-full border border-white/15 ${CHART_GLASS} text-white`
                   )}
                 >
                   <KeyRound className="mr-1.5 h-3.5 w-3.5" />
@@ -1429,7 +1432,7 @@ export function NetworkGraph({
             {(scoresPending || constellationFilter?.capped) && (
               <div
                 role="status"
-                className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-14rem)] -translate-x-1/2 flex-col items-center gap-0.5 rounded-2xl border border-white/15 bg-[#080b12]/92 px-3 py-1.5 text-center text-xs text-white/70"
+                className={`pointer-events-none absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-14rem)] -translate-x-1/2 flex-col items-center gap-0.5 rounded-2xl border border-white/15 ${CHART_GLASS} px-3 py-1.5 text-center text-xs text-white/70`}
               >
                 {scoresPending && <span>Closeness scores are still calculating — the chart will update shortly.</span>}
                 {constellationFilter?.capped && (
@@ -1452,7 +1455,7 @@ export function NetworkGraph({
                 }
                 title={fullscreenActive ? "Exit full screen" : "Full screen"}
                 onClick={() => void toggleFullscreen()}
-                className="h-9 w-9 rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`h-9 w-9 rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 {fullscreenActive ? (
                   <Minimize2 className="h-4 w-4" />
@@ -1466,7 +1469,7 @@ export function NetworkGraph({
                 aria-label="Reset map to home"
                 title="Reset map"
                 onClick={goHome}
-                className="h-9 w-9 rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`h-9 w-9 rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 <Home className="h-4 w-4" />
               </Button>
