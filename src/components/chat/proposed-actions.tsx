@@ -34,6 +34,7 @@ import { addMeetingToCalendar, commitProposedAction, dismissProposedAction, undo
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
 import { Button } from "@/components/ui/button";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
@@ -132,6 +133,9 @@ export function ProposedActionsCard({
   onSettled: (next: StoredProposedAction) => void;
 }) {
   const [busyAction, setBusy] = useState(false);
+  // Moment 16: only a card that saw its action go through plays the done line's arrival;
+  // one that mounts already done (chat history) just shows it.
+  const [sawPending] = useState(action.status !== "done");
   const busy = busyAction || pending;
   const [sending, setSending] = useState(false);
   const draft = draftOf(action);
@@ -286,8 +290,12 @@ export function ProposedActionsCard({
             </span>
           )}
           {action.status === "done" && (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Check className="size-3.5 text-primary" aria-hidden />
+            <span className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", sawPending && "action-done-in")}>
+              {sawPending ? (
+                <SuccessCheck className="size-3.5" delayMs={40} />
+              ) : (
+                <Check className="size-3.5 text-primary" aria-hidden />
+              )}
               {action.autoApplied ? "Done for you" : "Done"}
               {resultHref && (
                 <>

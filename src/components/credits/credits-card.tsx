@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { confirmCheckoutSession, startPlanSwitch } from "@/actions/billing";
@@ -20,6 +20,7 @@ import { formatAllowanceReset, allowancePercentUsed, FREE_LOW_CREDITS } from "@/
 import { useViewerPlan } from "@/components/viewer-plan";
 import { CREDIT_PACK_CREDITS, CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
 import { toast } from "@/lib/toast";
+import { prefersReducedMotion } from "@/lib/motion-preference";
 
 const MICROS_PER_CREDIT = 10_000;
 const credits = (micros: number) => Math.floor(Math.max(0, micros) / MICROS_PER_CREDIT);
@@ -46,6 +47,8 @@ function equivalentsLine(items: CreditsOverview["equivalents"]): string | null {
 function useCreditsOverview() {
   const [overview, setOverview] = useState<CreditsOverview | null | undefined>(undefined);
   const [nudgeOpen, setNudgeOpen] = useState(false);
+  // Back from buying a pack and granted: the meter plays its arrival once (moment 10).
+  const [justAdded, setJustAdded] = useState(false);
   const params = useSearchParams();
   const router = useRouter();
 
@@ -69,7 +72,10 @@ function useCreditsOverview() {
     void (async () => {
       const result = confirm ? await confirm : null;
       if (!live) return;
-      if (result?.status === "granted") toast.success(`${CREDIT_PACK_CREDITS} credits added`);
+      if (result?.status === "granted") {
+        toast.success(`${CREDIT_PACK_CREDITS} credits added`);
+        setJustAdded(true);
+      }
       else if (result?.status === "processing") toast.info("Your payment is still clearing — the credits arrive the moment it does");
       await load();
       if (confirm) router.replace("/settings#settings-plan", { scroll: false });
@@ -81,7 +87,7 @@ function useCreditsOverview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { overview, nudge: <MaxNudgeDialog open={nudgeOpen} onOpenChange={setNudgeOpen} /> };
+  return { overview, justAdded, nudge: <MaxNudgeDialog open={nudgeOpen} onOpenChange={setNudgeOpen} /> };
 }
 
 function facts(overview: CreditsOverview, planConfig: ReturnType<typeof useViewerPlan>["planConfig"]) {
@@ -110,13 +116,25 @@ function facts(overview: CreditsOverview, planConfig: ReturnType<typeof useViewe
  */
 export function CreditsUsage({ meterClassName }: { meterClassName: string }) {
   const { planConfig } = useViewerPlan();
-  const { overview, nudge } = useCreditsOverview();
+  const { overview, justAdded, nudge } = useCreditsOverview();
   if (overview === null) return null;
   const f = overview ? facts(overview, planConfig) : null;
   return (
     <UsageTile
       label="AI credits"
-      value={f ? `${fmt(f.spendableLeft)} left` : "…"}
+      value={
+        f && justAdded ? (
+          <>
+            <span className="credits-plus">+{fmt(CREDIT_PACK_CREDITS)}</span>{" "}
+            <CountUp from={Math.max(0, f.spendableLeft - CREDIT_PACK_CREDITS)} to={f.spendableLeft} /> left
+          </>
+        ) : f ? (
+          `${fmt(f.spendableLeft)} left`
+        ) : (
+          "…"
+        )
+      }
+      glint={justAdded}
       segments={f?.allowance ? [{ percent: f.used, className: meterClassName }] : undefined}
       // Not "of N": what's left can include starter and pack credits on top of the month's.
       foot={f?.allowance ? `${fmt(f.monthlyCredits)} a month · resets ${f.resets}` : null}
@@ -281,4 +299,30 @@ function MaxNudgeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * A number that counts from `from` up to `to` once, over 700ms after a 300ms beat, easing out.
+ * It writes the text directly, so React only ever renders the final value.
+ */
+function CountUp({ from, to }: { from: number; to: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || from === to || prefersReducedMotion()) return;
+    el.textContent = fmt(from);
+    const start = performance.now() + 300;
+    let frame = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, Math.max(0, (now - start) / 700));
+      el.textContent = fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 4))));
+      if (p < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.textContent = fmt(to);
+    };
+  }, [from, to]);
+  return <span ref={ref}>{fmt(to)}</span>;
 }

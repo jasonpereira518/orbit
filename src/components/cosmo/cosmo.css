@@ -194,6 +194,39 @@
   }
 }
 
+/* The call over (moment 17): the bar folds into the corner the orb lives in, faster than it
+   arrived and easing in, then the orb springs back there. Under reduced motion the global clamp
+   makes both instant; the fold must still run (not `none`) so its animationend brings the orb. */
+.cosmo-live[data-ending] {
+  transform-origin: 100% 100%;
+  animation: cosmo-bar-fold 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.cosmo-root[data-side="left"] .cosmo-live[data-ending] {
+  transform-origin: 0 100%;
+}
+@keyframes cosmo-bar-fold {
+  60% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.12);
+    opacity: 0;
+  }
+}
+.cosmo-orb-back {
+  transform-origin: 100% 100%;
+  animation: cosmo-orb-back 320ms cubic-bezier(0.34, 1.35, 0.64, 1) both;
+}
+.cosmo-root[data-side="left"] .cosmo-orb-back {
+  transform-origin: 0 100%;
+}
+@keyframes cosmo-orb-back {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
 /*
  * Cosmo's buddy cursor (cosmo-buddy.tsx). Its position, turn and size are written per frame by
  * the component; everything here is how it looks. `data-state`: follow | fly | hold. `data-mode`

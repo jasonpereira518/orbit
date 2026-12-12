@@ -55,6 +55,7 @@ import { TOAST_COPY } from "@/lib/toast-copy";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import type { ContactPickerOption } from "@/lib/contacts-page";
 import { cn } from "@/lib/utils";
+import { switchTheme } from "@/lib/theme-wipe";
 
 /** How the palette can hand a question over, decided by the shell — see `CommandPalette`. */
 export type PaletteAskMode = "bar" | "chat" | null;
@@ -399,7 +400,8 @@ export function CommandPaletteDialog({
         ...commandRow("Actions", c),
         run: () => {
           const next = isDark ? "light" : "dark";
-          setTheme(next);
+          // The palette closes as it switches, so the wipe opens from the middle of the screen.
+          switchTheme(next, setTheme, { x: innerWidth / 2, y: innerHeight / 2 });
           startThemeSave(async () => {
             await saveThemePreference(next).catch(() => {});
           });
