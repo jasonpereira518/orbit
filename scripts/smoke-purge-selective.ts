@@ -415,7 +415,15 @@ async function main() {
     watermarkInteractionId,
   });
   await db.insert(schema.relationshipRuns).values({ userId: USER, status: "done" });
+  // Cosmo's name guesses: the contact's and the user's own (no ElevenLabs dictionary stored, so no request).
+  const guess = { name: adaContact!.fullName, ipa: "ˈeɪdə", at: new Date().toISOString() };
+  await db.update(schema.contacts).set({ namePronunciation: guess }).where(eq(schema.contacts.id, adaContact!.id));
+  await db.update(schema.userSettings).set({ careerProfile: { namePronunciation: guess, city: "Austin" } }).where(eq(schema.userSettings.userId, USER));
   await purgeUserData(USER, { only: ["insights"] });
+  const unsaid = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, adaContact!.id) });
+  const profile = await db.query.userSettings.findFirst({ where: eq(schema.userSettings.userId, USER) });
+  check("insights forgets how Cosmo says names, keeps the contact", unsaid?.namePronunciation === null);
+  check("...and the user's own, keeping the rest of the profile", profile?.careerProfile?.namePronunciation === undefined && profile?.careerProfile?.city === "Austin", JSON.stringify(profile?.careerProfile));
   const keptDigest = await db.query.relationshipDigests.findFirst({ where: eq(schema.relationshipDigests.userId, USER) });
   check(
     "insights clears digest text but keeps the row and its watermark",

@@ -140,6 +140,7 @@ console.log("\nDerived lists");
         "capture.parse.excerpt-retry.bg",
         "capture.parse.identify.bg",
         "contact.name_guess",
+        "contact.name_pronounce",
         "contact.work_history",
         "contact.work_history.recheck.gate",
         "contact.work_history.verify.gate",

@@ -1,16 +1,27 @@
 /**
  * The handle-name sweep (`src/lib/contact-name-sweep.ts`) against a throwaway PGlite: renames,
  * what it stores, that it looks at a contact once, that a person's edit settles a guess, that
- * it stays inside one account, and that the model cap holds.
+ * it stays inside one account, and that the model cap holds. Then the pronunciation pass: it
+ * stamps every candidate, asks the model only about names a voice might get wrong (and the
+ * user's own), and a rename, a merge or its undo drops a guess. The model is a stub throughout.
  */
 import "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts } from "../src/db/schema";
+import { contactMerges, contacts, userSettings } from "../src/db/schema";
 import { isHandle } from "../src/lib/contact-name-guess";
-import { NAME_SWEEP_AI_CAP, runNameSweep, type NameSweepDeps } from "../src/lib/contact-name-sweep";
+import {
+  NAME_SWEEP_AI_CAP,
+  PRONOUNCE_AI_CAP,
+  PRONOUNCE_BATCH,
+  needsPronunciation,
+  runNameSweep,
+  usersWithNameCandidates,
+  type NameSweepDeps,
+} from "../src/lib/contact-name-sweep";
+import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import { updateContactForUser } from "../src/lib/contact-writes";
 import { checker } from "./smoke/check";
 
@@ -37,7 +48,10 @@ async function main() {
   };
 
   let aiCalls = 0;
+  // Every name said fine: this half is about handles.
+  const silent: NameSweepDeps["pronounce"] = async (_u, names) => new Map(names.map((n) => [n.id, null]));
   const deps: Partial<NameSweepDeps> = {
+    pronounce: silent,
     providerIndex: async () => new Map([["jsmith42@acme.com", { first: "Jane", last: "Smithers", full: "Jane Smithers" }]]),
     askAi: async (_u, c) => {
       aiCalls++;
@@ -76,18 +90,94 @@ async function main() {
   const probe = ["a.b", "x_y", "abc123", "", "me@x.com", "Ann Lee", "Cher", "Anne-Marie"];
   const probeUser = `smoke-names-probe-${randomUUID()}`;
   for (const n of probe) await add(probeUser, n, null);
-  const probeStats = await runNameSweep(probeUser, { deps: { providerIndex: async () => new Map(), askAi: async () => null } });
+  const probeStats = await runNameSweep(probeUser, { deps: { providerIndex: async () => new Map(), askAi: async () => null, pronounce: silent } });
   t.check("SQL candidates match isHandle", probeStats.checked === probe.filter((n) => isHandle(n)).length, JSON.stringify(probeStats));
 
   // The model cap: more unreadable handles than calls, and the rest wait for the next pass.
   const capUser = `smoke-names-cap-${randomUUID()}`;
   for (let i = 0; i < NAME_SWEEP_AI_CAP + 5; i++) await add(capUser, `zz${i}x`, null);
   let capCalls = 0;
-  const capStats = await runNameSweep(capUser, { deps: { providerIndex: async () => new Map(), askAi: async () => (capCalls++, null) } });
+  const capStats = await runNameSweep(capUser, { deps: { providerIndex: async () => new Map(), askAi: async () => (capCalls++, null), pronounce: silent } });
   t.check("model calls stop at the cap", capCalls === NAME_SWEEP_AI_CAP, `called ${capCalls}`);
   t.check("the rest are left for the next pass", capStats.checked === NAME_SWEEP_AI_CAP && capStats.more, JSON.stringify(capStats));
 
-  for (const u of [USER, OTHER, probeUser, capUser]) await db.delete(contacts).where(eq(contacts.userId, u));
+  // ---- How Cosmo says names ----
+  t.check("a hard name needs a guess", needsPronunciation("Siobhan Nguyen"));
+  t.check("common English given names don't", !needsPronunciation("Mike") && !needsPronunciation("Chris Thomas") && !needsPronunciation("J. Mike"));
+  t.check("a common first name with a hard surname still does", needsPronunciation("Mike Nguyen"));
+  t.check("a company isn't a person's name", !needsPronunciation("Acme Corp Inc"));
+
+  const sayUser = `smoke-names-say-${randomUUID()}`;
+  await db.insert(userSettings).values({ userId: sayUser, firstName: "Jason", lastName: "Pereira" });
+  const say = {
+    hard: await add(sayUser, "Siobhan Nguyen", null),
+    mike: await add(sayUser, "Mike", null),
+    org: await add(sayUser, "Acme Corp Inc", null),
+    bad: await add(sayUser, "Xochitl Zyx", null),
+  };
+  t.check("the user is a candidate before any pass", (await usersWithNameCandidates(1000)).includes(sayUser));
+  const asked: string[][] = [];
+  const guesses: Record<string, string> = {
+    "Siobhan Nguyen": "ʃɪˈvɔn ˈwɪn",
+    "Jason Pereira": "ˈʤeɪsən pəˈrɛrə",
+    // Far longer than the name: fails say-as's cap, so it is stored as "said fine".
+    "Xochitl Zyx": `${"a".repeat(200)} b`,
+  };
+  const pronounce: NameSweepDeps["pronounce"] = async (_u, names) => {
+    asked.push(names.map((n) => n.name));
+    return new Map(names.map((n) => [n.id, guesses[n.name] ?? null]));
+  };
+  const sayDeps = { providerIndex: async () => new Map(), askAi: async () => null, pronounce };
+  const sayStats = await runNameSweep(sayUser, { deps: sayDeps });
+  const hard = await row(say.hard);
+  t.check("a hard name gets its IPA, stamped with the name", hard.namePronunciation?.ipa === "ʃɪˈvɔn ˈwɪn" && hard.namePronunciation.name === "Siobhan Nguyen", JSON.stringify(hard.namePronunciation));
+  t.check("a common name is stamped 'said fine'", (await row(say.mike)).namePronunciation?.ipa === null);
+  t.check("so is a company name", (await row(say.org)).namePronunciation?.ipa === null);
+  t.check("a guess over the cap is stored as 'said fine'", (await row(say.bad)).namePronunciation?.ipa === null);
+  t.check("one model call, only for the user and the names a voice might miss",
+    asked.length === 1 && asked[0][0] === "Jason Pereira" && asked[0].length === 3 && !asked[0].includes("Mike"), JSON.stringify(asked));
+  const [mine] = await db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, sayUser));
+  t.check("the user's own guess is kept on their profile", mine.career?.namePronunciation?.ipa === "ˈʤeɪsən pəˈrɛrə");
+  t.check("every candidate stamped", sayStats.pronounced === 4, JSON.stringify(sayStats));
+  t.check("the user has nothing left to look at", !(await usersWithNameCandidates(1000)).includes(sayUser));
+  const sayAgain = await runNameSweep(sayUser, { deps: sayDeps });
+  t.check("a second pass asks nothing", asked.length === 1 && sayAgain.pronounced === 0, JSON.stringify(sayAgain));
+
+  const quiet = { skipRevalidate: true, skipSummary: true, skipCloseness: true, skipEmbedding: true };
+  await updateContactForUser(sayUser, say.hard, { fullName: "Siobhan Nguyen", title: "CTO" }, quiet);
+  t.check("saving the same name keeps the guess", (await row(say.hard)).namePronunciation?.ipa === "ʃɪˈvɔn ˈwɪn");
+  await updateContactForUser(sayUser, say.hard, { fullName: "Siobhan Nguyen-Ray" }, quiet);
+  t.check("a rename drops the guess", (await row(say.hard)).namePronunciation === null);
+  await runNameSweep(sayUser, { deps: sayDeps });
+  t.check("and the next pass guesses the new name", (await row(say.hard)).namePronunciation?.name === "Siobhan Nguyen-Ray" && asked.length === 2);
+
+  // A merge that gives the survivor the other contact's name brings that name's guess along;
+  // undo puts the survivor's own name back without a guess for it.
+  const handle = await add(sayUser, "snguyen42", null);
+  await db.update(contacts).set({ namePronunciation: { name: "snguyen42", ipa: null, at: new Date().toISOString() } }).where(eq(contacts.id, handle));
+  await mergeContacts(sayUser, handle, say.hard, { reason: "smoke" });
+  const merged = await row(handle);
+  t.check("a merge carries the taken name's guess", merged.fullName === "Siobhan Nguyen-Ray" && merged.namePronunciation?.name === "Siobhan Nguyen-Ray", JSON.stringify(merged.namePronunciation));
+  const [m] = await db.select({ id: contactMerges.id }).from(contactMerges).where(and(eq(contactMerges.userId, sayUser), eq(contactMerges.winnerContactId, handle)));
+  await unmergeContacts(sayUser, m!.id);
+  const undone = await row(handle);
+  t.check("undo drops it with the name", undone.fullName === "snguyen42" && undone.namePronunciation === null, JSON.stringify(undone.namePronunciation));
+
+  // The cap: four calls of 25 per pass, the rest wait.
+  const capSay = `smoke-names-saycap-${randomUUID()}`;
+  const tag = (i: number) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26));
+  for (let i = 0; i < PRONOUNCE_AI_CAP * PRONOUNCE_BATCH + 5; i++) await add(capSay, `Xiomara Ng${tag(i)}`, null);
+  let sayCalls = 0;
+  const capSayStats = await runNameSweep(capSay, { deps: { ...sayDeps, pronounce: async (u, n) => (sayCalls++, silent(u, n)) } });
+  t.check("pronunciation calls stop at the cap", sayCalls === PRONOUNCE_AI_CAP && capSayStats.more, `called ${sayCalls}`);
+  // No AI at all: nothing is stamped "said fine" by mistake.
+  const noAi = `smoke-names-sayoff-${randomUUID()}`;
+  const off = await add(noAi, "Siobhan Nguyen", null);
+  await runNameSweep(noAi, { deps: { ...sayDeps, pronounce: async () => null } });
+  t.check("a failed call leaves the name for a later pass", (await row(off)).namePronunciation === null);
+
+  await db.delete(userSettings).where(eq(userSettings.userId, sayUser));
+  for (const u of [USER, OTHER, probeUser, capUser, sayUser, capSay, noAi]) await db.delete(contacts).where(eq(contacts.userId, u));
   t.done("contact name sweep smoke tests");
 }
 

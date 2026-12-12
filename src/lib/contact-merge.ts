@@ -251,7 +251,7 @@ export async function mergeContacts(
                location             = COALESCE(w.location, l.location),
                school               = COALESCE(w.school, l.school),
                ${takeLoserName
-                 ? sql`full_name = l.full_name, name_guess = l.name_guess,
+                 ? sql`full_name = l.full_name, name_guess = l.name_guess, name_pronunciation = l.name_pronunciation,
                first_name           = COALESCE(l.first_name, w.first_name),
                last_name            = COALESCE(l.last_name, w.last_name),`
                  : sql`first_name           = COALESCE(w.first_name, l.first_name),
@@ -949,6 +949,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
           UPDATE contacts
              SET full_name = ${fullName}, first_name = NULLIF(${firstName}, ''),
                  last_name = NULLIF(${lastName}, ''), name_guess = NULLIF(${guess}::jsonb, 'null'::jsonb),
+                 name_pronunciation = NULL,
                  embedding_stale_at = now(), updated_at = now()
            WHERE id = ${winnerId}::uuid AND user_id = ${userId} AND full_name = ${snapshot.full_name}
         `)
