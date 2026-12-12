@@ -222,7 +222,7 @@ export async function SetupChecklistSection() {
       action: "remove-examples",
     });
   }
-  if (items.length === 0) return null;
+  // Rendered even when empty: the card plays "You're set up" once on a device that saw it open.
   return <SetupChecklistCard items={items} />;
 }
 

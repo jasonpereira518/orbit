@@ -23,6 +23,7 @@ import {
   recordCaptureChoicesRow,
   recordCaptureDecisionRow,
   recordCaptureDecisionsBulkRow,
+  restoreCaptureJobRow,
   mergeCaptureBatchRows,
   toCaptureJobView,
   type CaptureJobView,
@@ -37,6 +38,7 @@ import type {
   CaptureDecision,
   CaptureDecisions,
   CaptureOpportunityChoices,
+  CapturePendingCard,
   CaptureReminderChoices,
   CaptureJobSource,
 } from "@/lib/capture/types";
@@ -328,11 +330,14 @@ export async function queueCaptureJob(input: {
   }
 }
 
-/** One card decided; `null` is Back. Idempotent per (job, person). */
+/**
+ * One card decided — or, as a `CapturePendingCard`, stored with no verdict: Back, and edits
+ * made before deciding. Idempotent per (job, person).
+ */
 export async function recordCaptureDecision(
   jobId: string,
   personKey: string,
-  decision: CaptureDecision | null
+  decision: CaptureDecision | CapturePendingCard | null
 ): Promise<Ok | Fail> {
   try {
     const userId = await requireUserId();
@@ -444,6 +449,19 @@ export async function discardCaptureJob(jobId: string, opts?: { stopping?: boole
     return { ok: true };
   } catch (err) {
     return { ok: false, error: await actionFailure(err, "Couldn’t clear that capture — try again?", "capture-jobs.discard-capture-job") };
+  }
+}
+
+/** Undo on Start over's "Capture discarded": the capture comes back for review as it was left. */
+export async function restoreCaptureJob(jobId: string): Promise<Ok | Fail> {
+  try {
+    const userId = await requireUserId();
+    const row = typeof jobId === "string" && JOB_ID.test(jobId) ? await restoreCaptureJobRow(userId, jobId) : null;
+    if (!row) return { ok: false, error: "That capture is no longer here" };
+    revalidatePath("/capture");
+    return { ok: true, job: toCaptureJobView(row) };
+  } catch (err) {
+    return { ok: false, error: await actionFailure(err, "Couldn’t bring that capture back — try again?", "capture-jobs.restore-capture-job") };
   }
 }
 

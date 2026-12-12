@@ -8,7 +8,8 @@
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { motion } from "motion/react";
-import { ArrowUpRight, Check, Sparkles } from "lucide-react";
+import { ArrowUpRight, Sparkles } from "lucide-react";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PlanetBadge } from "@/components/capture/review/planet-badge";
@@ -46,9 +47,14 @@ export function CaptureSaved({
       className="space-y-4 rounded-2xl border border-primary/30 bg-primary/[0.04] p-5 sm:p-6"
     >
       <div className="flex items-start gap-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
-          <Check className="size-5" />
-        </span>
+        <motion.span
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: DUR.base, ease: EASE_HOUSE }}
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-primary"
+        >
+          <SuccessCheck className="size-5" color="var(--primary-foreground)" delayMs={120} />
+        </motion.span>
         <div className="min-w-0 flex-1">
           <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">
             {single
@@ -78,11 +84,16 @@ export function CaptureSaved({
 
       {accepted.length > 1 && saved && (
         <ul className="space-y-1.5">
-          {accepted.map(({ item, decision, index }) => {
+          {accepted.map(({ item, decision, index }, i) => {
             const id = saved.contactIdByKey[item.key];
             const name = decision.edits?.name || item.parsed.name || "Unnamed";
             return (
-              <li key={item.key} className="flex items-center gap-3 rounded-xl bg-card px-3 py-1.5 text-sm">
+              <li
+                key={item.key}
+                className="reveal-mount flex items-center gap-3 rounded-xl bg-card px-3 py-1.5 text-sm"
+                // 40ms apart, capped so a long list still lands within ~240ms.
+                style={{ "--reveal-delay": `${Math.min(i, 6) * 40}ms` } as React.CSSProperties}
+              >
                 <PlanetBadge index={index} closeness={decision.relationshipScore} size="xs" />
                 {id ? (
                   <IntentLink href={`/contacts/${id}`} className="min-w-0 flex-1 truncate font-medium text-primary hover:underline">
