@@ -347,6 +347,7 @@
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
     "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/brand/planet-mark-sprite.tsx",
     "src/components/capture/capture-flow.tsx",
     "src/components/dashboard/dashboard-sections.tsx",
     "src/components/onboarding/highlights/chapters.ts",
@@ -360,6 +361,12 @@
     "src/components/onboarding/steps/people-step.tsx",
     "src/components/onboarding/steps/welcome-step.tsx",
     "src/components/settings/goals-settings.tsx"
+  ],
+  "smoke-onboarding-finish.ts": [
+    "src/actions/onboarding.ts",
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/onboarding/orbit-scene.tsx"
   ],
   "smoke-onboarding-steps.ts": [
     "src/components/onboarding/onboarding-flow.tsx"

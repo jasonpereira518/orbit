@@ -659,6 +659,9 @@ async function loadInteractionHistorySummary(
  */
 export async function getContactForProfile(id: string) {
   const userId = await requireUserId();
+  // Postgres throws on a non-uuid (22P02) rather than finding nothing; to a caller, a
+  // malformed id and an unknown one are the same "no such person".
+  if (!isUuid(id)) return null;
   // One extra row says whether there is more without counting anything.
   const contact = await loadContactWithHistory(userId, id, PROFILE_INTERACTION_PAGE + 1);
   if (!contact) return null;

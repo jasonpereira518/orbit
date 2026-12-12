@@ -179,7 +179,9 @@ export function ReminderCard({
           {contactId && contactName && (
             <IntentLink
               href={`/contacts/${contactId}`}
-              className="mt-0.5 block text-xs text-primary hover:underline"
+              // 6px under the chips: the "From notes" chip above is a link too, and two small
+              // tap targets need 24px between their centres (WCAG 2.5.8, axe target-size).
+              className="mt-1.5 block text-xs text-primary hover:underline"
             >
               {contactName}
             </IntentLink>

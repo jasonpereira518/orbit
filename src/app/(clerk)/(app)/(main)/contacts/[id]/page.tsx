@@ -52,6 +52,7 @@ import { getSettings } from "@/actions/settings";
 import { isLoggedTouch, latestLoggedTouch } from "@/lib/interaction-provenance";
 import { notFound, redirect } from "next/navigation";
 import { resolveContactId } from "@/lib/contact-merge";
+import { isUuid } from "@/lib/ids";
 import { avatarRouteUrl } from "@/lib/contact-avatar-url";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { RenderStamp } from "@/components/layout/render-stamp";
@@ -89,6 +90,9 @@ export default async function ContactDetailPage({
   if (gate) return gate;
 
   const { id } = await params;
+  // A cut-off or mistyped link. Stopped here, before the dozen reads below each send
+  // Postgres an id it rejects.
+  if (!isUuid(id)) notFound();
 
   // Every side query needs only the route param — start them all before the
   // first await so nothing serializes behind getContactForProfile. The .catch wrappers
