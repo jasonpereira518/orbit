@@ -692,6 +692,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-dashboard-aggregates": "pglite",
   "smoke-due-counts": "pglite",
   "smoke-dashboard-parity": "pglite",
+  "smoke-graph-parity": "pglite",
   "smoke-migration-guards": "pglite", // the pure half is here too: both guards belong in one place
   "smoke-outreach-guards": "pglite",
   "smoke-implied-steps": "pure",

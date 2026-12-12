@@ -1,0 +1,177 @@
+/**
+ * The constellation payload, answered from the stored scores with eligibility decided in SQL
+ * (`src/lib/graph-data.ts`), must be byte-for-byte the payload the in-memory loader produced
+ * from the whole closeness cohort and a whole-network scan (frozen in
+ * `scripts/lib/graph-data-legacy.ts`).
+ *
+ * The network is built to exercise everything the payload reads: pins both ways, notes and
+ * whitespace-only notes, every kind of touch (AI-derived ones that must not count), user,
+ * import-source and empty-named tags (several per contact, so their order matters), stated
+ * closeness, priority, follow-ups both due and not, year-quiet contacts (comets), industries,
+ * inline and remote avatars, and contacts the cohort holds no score for.
+ *
+ * Compared in both scopes, with other thresholds, with the operator's filter off, after a
+ * few contacts lost their scores (the rescore-on-read path) and with no distribution at all
+ * (the inline cold build).
+ *
+ * Runs against a throwaway PGlite. Run: npx tsx scripts/smoke-graph-parity.ts
+ */
+import "./smoke/_env";
+import { run } from "./smoke/_env";
+
+import { eq, sql } from "drizzle-orm";
+import { getDb, rowsOf } from "../src/db";
+import { closenessCohorts, contacts, contactTags, interactions, tags } from "../src/db/schema";
+import { recalibrateCloseness, settleDeferredCohortWork } from "../src/lib/closeness-cohort";
+import { setConstellationConfig } from "../src/lib/constellation-config";
+import { IMPORT_SOURCE_TAGS } from "../src/lib/constellation-eligibility";
+import { loadGraphData, type GraphScope } from "../src/lib/graph-data";
+import { ensureUserSettings } from "../src/lib/user-settings";
+import { loadGraphDataLegacy } from "./lib/graph-data-legacy";
+import { scaleContactRows } from "./lib/scale-fixture";
+
+const USER = "smoke-graph-parity-user";
+const ADMIN = "smoke-graph-parity-admin";
+const N = 600;
+
+let failures = 0;
+function check(label: string, ok: boolean, detail = "") {
+  console.log(`  ${ok ? "ok  " : "FAIL"}  ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!ok) failures++;
+}
+
+/** Where two JSON strings first differ, with some context either side. */
+function firstDiff(a: string, b: string): string {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return `at ${i}: legacy …${a.slice(Math.max(0, i - 80), i + 80)}… vs new …${b.slice(Math.max(0, i - 80), i + 80)}…`;
+}
+
+async function seed() {
+  const db = await getDb();
+  await db.delete(tags).where(eq(tags.userId, USER));
+  await db.delete(contacts).where(eq(contacts.userId, USER));
+  await ensureUserSettings(USER);
+  const rows = scaleContactRows(USER, N, { inlineAvatarShare: 0.1, dueFollowUpRows: [3, 50, 51] });
+  for (let start = 0; start < rows.length; start += 300) await db.insert(contacts).values(rows.slice(start, start + 300));
+
+  await db.execute(sql`
+    WITH numbered AS (SELECT id, row_number() OVER (ORDER BY full_name, id) AS n FROM contacts WHERE user_id = ${USER})
+    UPDATE contacts c SET
+      industry = CASE n % 7 WHEN 0 THEN 'Public Health' WHEN 1 THEN 'public  health' WHEN 2 THEN ' ' ELSE NULL END,
+      constellation_pin = CASE WHEN n % 31 = 0 THEN 'in' WHEN n % 37 = 0 THEN 'out' ELSE NULL END,
+      notes = CASE WHEN n % 29 = 0 THEN 'met at the summit' WHEN n % 41 = 0 THEN '   ' ELSE c.notes END,
+      stated_closeness = CASE WHEN n % 43 = 0 THEN 4 ELSE NULL END,
+      priority_level = CASE WHEN n % 47 = 0 THEN 2 ELSE 0 END,
+      next_follow_up_at = CASE WHEN n % 53 = 0 THEN now() + interval '3 days'
+                               WHEN n % 59 = 0 THEN now() - interval '2 days' ELSE c.next_follow_up_at END,
+      last_interaction_at = CASE WHEN n % 13 = 0 THEN now() - interval '500 days' ELSE c.last_interaction_at END,
+      ai_summary = CASE WHEN n % 17 = 0 THEN 'Works on payments; met at a conference.' ELSE c.ai_summary END,
+      key_facts = CASE WHEN n % 19 = 0 THEN '["climbs", "two kids"]'::jsonb ELSE c.key_facts END
+    FROM numbered WHERE c.id = numbered.id
+  `);
+
+  // Touches of every kind the predicate reads, and AI-derived ones that must not count.
+  await db.execute(sql`
+    WITH numbered AS (SELECT id, row_number() OVER (ORDER BY full_name, id) AS n FROM contacts WHERE user_id = ${USER}),
+    plan AS (
+      SELECT id, n, k FROM numbered, generate_series(1, 6) AS k WHERE n % 3 = 0 AND k <= 1 + n % 6
+    )
+    INSERT INTO ${interactions} (user_id, contact_id, interaction_type, interaction_date, direction, source)
+    SELECT ${USER}, id,
+      CASE (n + k) % 6 WHEN 0 THEN 'note' WHEN 1 THEN 'meeting' WHEN 2 THEN 'email' WHEN 3 THEN 'linkedin_message' WHEN 4 THEN 'message' ELSE 'call' END,
+      now() - (k || ' days')::interval,
+      CASE (n + k) % 3 WHEN 0 THEN 'in' WHEN 1 THEN 'out' ELSE NULL END,
+      CASE WHEN n % 9 = 0 THEN 'ai_derived' ELSE NULL END
+    FROM plan
+  `);
+
+  // Message-only exchanges that clear looser thresholds (1 in, 2 out) but not the default 3/3.
+  await db.execute(sql`
+    WITH numbered AS (SELECT id, row_number() OVER (ORDER BY full_name, id) AS n FROM contacts WHERE user_id = ${USER}),
+    picked AS (SELECT id FROM numbered WHERE n % 3 <> 0 AND n % 10 = 1)
+    INSERT INTO ${interactions} (user_id, contact_id, interaction_type, interaction_date, direction)
+    SELECT ${USER}, id, 'email', now() - (d || ' days')::interval, dir
+      FROM picked, (VALUES (1, 'in'), (2, 'out'), (3, 'out')) AS m(d, dir)
+  `);
+
+  // Several tags per contact, added in a known order, so the per-contact order is tested.
+  const made = await db
+    .insert(tags)
+    .values([
+      { userId: USER, name: "investor" },
+      { userId: USER, name: "climbing" },
+      { userId: USER, name: ` ${IMPORT_SOURCE_TAGS[0].toUpperCase()} ` },
+      { userId: USER, name: "" },
+    ])
+    .returning();
+  const [investor, climbing, source, empty] = made;
+  const ids = rowsOf<{ id: string; n: number }>(await db.execute(sql`SELECT id, row_number() OVER (ORDER BY full_name, id)::int AS n FROM contacts WHERE user_id = ${USER}`));
+  const links = ids.flatMap(({ id, n }) => [
+    ...(n % 4 === 0 ? [{ contactId: id, tagId: source.id }] : []),
+    ...(n % 11 === 0 ? [{ contactId: id, tagId: climbing.id }] : []),
+    ...(n % 7 === 0 ? [{ contactId: id, tagId: investor.id }] : []),
+    ...(n % 23 === 0 ? [{ contactId: id, tagId: empty.id }] : []),
+  ]);
+  for (let start = 0; start < links.length; start += 300) await db.insert(contactTags).values(links.slice(start, start + 300));
+
+  await recalibrateCloseness(USER);
+  await settleDeferredCohortWork();
+}
+
+async function compare(label: string, scope: GraphScope | undefined, prepare?: () => Promise<void>) {
+  // The new loader first, so any repair it makes on the way (a rescore, a cold build) is its
+  // own work, and the legacy loader then reads the network it left — which the old one would
+  // have repaired to the same values.
+  await prepare?.();
+  const fresh = JSON.stringify(await loadGraphData(USER, { profile: null, scope }));
+  await settleDeferredCohortWork();
+  const legacy = JSON.stringify(await loadGraphDataLegacy(USER, { profile: null, scope }));
+  await settleDeferredCohortWork();
+  check(label, fresh === legacy, fresh === legacy ? `${fresh.length} bytes` : firstDiff(legacy, fresh));
+  return JSON.parse(fresh) as Awaited<ReturnType<typeof loadGraphData>>;
+}
+
+run(async () => {
+  await seed();
+  const db = await getDb();
+  await setConstellationConfig(ADMIN, { enabled: true, minInbound: 3, minOutbound: 3 });
+
+  console.log("\nDefault thresholds, filter on");
+  const engaged = await compare("engaged scope: identical payload", undefined);
+  check(
+    "the filter leaves some out, and the fixture reaches every branch",
+    engaged.contacts.length > 0 &&
+      engaged.contacts.length < N &&
+      engaged.summary.overdueCount > 0 &&
+      engaged.summary.dormantCount > 0 &&
+      engaged.contacts.some((c) => c.tags.length > 1) &&
+      engaged.contacts.some((c) => c.profileImageUrl),
+    JSON.stringify({ shown: engaged.contacts.length, overdue: engaged.summary.overdueCount, comets: engaged.summary.dormantCount })
+  );
+  const all = await compare("show-all scope: identical payload", "all");
+  check("show all draws everyone", all.contacts.length === N, String(all.contacts.length));
+
+  console.log("\nThresholds 1 and 2");
+  await setConstellationConfig(ADMIN, { minInbound: 1, minOutbound: 2 });
+  const looser = await compare("engaged scope: identical payload", undefined);
+  check("the looser thresholds draw more people", looser.contacts.length > engaged.contacts.length,
+    `${looser.contacts.length} vs ${engaged.contacts.length}`);
+
+  console.log("\nOperator filter off");
+  await setConstellationConfig(ADMIN, { enabled: false, minInbound: 3, minOutbound: 3 });
+  await compare("engaged scope: identical payload", undefined);
+  await setConstellationConfig(ADMIN, { enabled: true });
+
+  console.log("\nRepairs on the way");
+  await compare("a few contacts lost their scores (rescored on read)", undefined, async () => {
+    await db.execute(sql`UPDATE contacts SET closeness_breakdown = NULL WHERE id IN (SELECT id FROM contacts WHERE user_id = ${USER} ORDER BY id LIMIT 4)`);
+  });
+  await compare("no distribution at all (built inline)", undefined, async () => {
+    await db.delete(closenessCohorts).where(eq(closenessCohorts.userId, USER));
+    await db.execute(sql`UPDATE contacts SET closeness_breakdown = NULL WHERE user_id = ${USER}`);
+  });
+
+  if (failures) throw new Error(`${failures} check(s) failed`);
+  console.log("\nGraph parity checks passed.");
+});

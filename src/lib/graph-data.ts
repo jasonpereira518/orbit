@@ -1,21 +1,21 @@
-import { desc, eq } from "drizzle-orm";
-import { getDb } from "@/db";
-import { contacts, userGoals } from "@/db/schema";
+import { desc, eq, sql } from "drizzle-orm";
+import { getDb, rowsOf } from "@/db";
+import { contactTags, contactTouchCounts, contacts, tags as tagsTable, userGoals } from "@/db/schema";
 import type { UserProfile } from "@/lib/auth";
-import { closenessTier } from "@/lib/closeness";
-import { getClosenessCohort } from "@/lib/closeness-cohort";
+import { ABSOLUTE_TIER_CUTOFFS } from "@/lib/closeness";
+import type { ClosenessBreakdown } from "@/lib/closeness";
+import { ensureStoredScoresCurrent } from "@/lib/closeness-cohort";
 import { isCometContact, pickClusterComets } from "@/lib/comet";
 import {
   buildConstellationClusters,
   toNamedGraphClusters,
 } from "@/lib/constellation-clusters";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
-import { contactHasNotesSql } from "@/lib/contact-notes-sql";
 import { getConstellationConfig } from "@/lib/constellation-config";
-import { constellationEligibility, userTagCount } from "@/lib/constellation-eligibility";
+import type { ConstellationThresholds } from "@/lib/constellation-eligibility";
+import { contactsWithNotes, eligibleSql, scalar, userTagPredicate } from "@/lib/constellation-sql";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { notePhaseMs, phaseTimesActive, timePhase } from "@/lib/phase-timer";
-import { asContactTags, loadTagNamesByContact } from "@/lib/contact-tag-names";
 
 /**
  * The constellation payload, as a plain function of `userId`.
@@ -63,65 +63,37 @@ export async function loadGraphData(
   }
 ) {
   const db = await getDb();
+  // Memoised per instance for a few seconds, so most renders skip its one-row read. Awaited
+  // first because both reads below are shaped by it: the thresholds decide who is drawable,
+  // and the filter decides whether the drawn read keeps only them.
+  const constellationConfig = await getConstellationConfig();
+  const filterActive = constellationConfig.enabled && options.scope !== "all";
+  // One instant for "overdue", taken before the reads, as the dashboard does.
+  const now = new Date();
 
-  // `timePhase` (an async function) pins a single execution: a drizzle query builder is a
-  // lazy thenable that re-runs on every await, so handing the bare builder to the
-  // cohort would quietly issue the same scan twice.
-  const scanPromise = timePhase("graph.scan", () =>
-    db.query.contacts.findMany({
-      where: eq(contacts.userId, userId),
-      columns: {
-        id: true,
-        fullName: true,
-        preferredName: true,
-        company: true,
-        school: true,
-        title: true,
-        relationshipScore: true,
-        statedCloseness: true,
-        // Constellation eligibility inputs. `priorityLevel` and `constellationPin` are the
-        // only additions; the rest were already here.
-        priorityLevel: true,
-        constellationPin: true,
-        lastInteractionAt: true,
-        firstInteractionAt: true,
-        nextFollowUpAt: true,
-        aiSummary: true,
-        keyFacts: true,
-        howMet: true,
-        metContext: true,
-        dateMet: true,
-        // Omit notes (heavy) from graph payload
-        notes: false,
-        sharedInterests: true,
-        email: true,
-        phone: true,
-        linkedinUrl: true,
-        website: true,
-        // Never the column itself — base64 up to 120 KB per row. See contact-avatar-sql.ts.
-        profileImageUrl: false,
-        createdAt: true,
-        industry: true,
-      },
-      extras: {
-        avatarUrl: clientAvatarUrlSql.as("avatar_url"),
-        // Computed, never the column: `notes` is multi-KB per row and deliberately excluded
-        // above, and `smoke-page-budgets` asserts it never appears bare in this scan.
-        hasNotes: contactHasNotesSql.as("has_notes"),
-      },
-    })
-  );
-  // Tag names for every contact as one grouped read beside the scan, merged back into the
-  // `contactTags` shape the scan used to carry (and that the cohort donation below expects).
-  // See contact-tag-names.ts for why this is not a `with` on the scan.
-  const tagNamesPromise = timePhase("graph.tags", () => loadTagNamesByContact(userId));
-  const contactRowsPromise = Promise.all([scanPromise, tagNamesPromise]).then(
-    ([scanned, tagNames]) =>
-      scanned.map((c) => ({ ...c, contactTags: asContactTags(tagNames.get(c.id)) }))
-  );
+  /*
+   * The chart is answered from the STORED scores, the way the dashboard answers its preview:
+   * Postgres decides who is drawable (`eligibleSql`, the SQL form of `constellationEligibility`)
+   * and counts the whole network, and only the contacts the chart draws cross the wire.
+   *
+   * This used to load every contact, every contact's tags and the whole closeness cohort
+   * (every breakdown, every touch tally) into memory and decide eligibility in JS — at 20k
+   * contacts, 20k rows read three times over to draw a few hundred. The stored scores first
+   * have to be what the cohort read would have made them (`ensureStoredScoresCurrent`); that
+   * check runs alongside the reads, and on the rare load where it rescored anyone the two
+   * score-dependent reads are simply taken again. `scripts/smoke-graph-parity.ts` holds the
+   * payload to what the in-memory version produced.
+   */
+  const reads = () =>
+    Promise.all([
+      timePhase("graph.rows", () => loadDrawnRows(userId, constellationConfig.thresholds, filterActive)),
+      timePhase("graph.totals", () => loadNetworkTotals(userId, constellationConfig.thresholds, now)),
+    ]);
+  const firstReads = reads();
+  firstReads.catch(() => {});
 
-  const [rows, goals, settings, closenessCohort, constellationConfig] = await Promise.all([
-    contactRowsPromise,
+  const [rescored, goals, settings] = await Promise.all([
+    timePhase("graph.check", () => ensureStoredScoresCurrent(userId)),
     db.query.userGoals.findMany({
       where: eq(userGoals.userId, userId),
       orderBy: [desc(userGoals.createdAt)],
@@ -130,56 +102,42 @@ export async function loadGraphData(
     // round trip saved there. In the Server Action refetches `cache()` is a pass-through and
     // this is the same single read the old `findFirst` was.
     ensureUserSettings(userId),
-    // Donates the scan above rather than repeating it.
-    timePhase("graph.cohort", () => getClosenessCohort(userId, contactRowsPromise)),
-    // The one statement this feature adds — a one-row select on a singleton table, and the
-    // reason `smoke-page-budgets` allows the graph 9 statements rather than 8. Memoised per
-    // instance for a few seconds, so most renders skip it.
-    getConstellationConfig(),
   ]);
+  const [rows, totals] = rescored ? await reads() : await firstReads;
 
   const assembleStart = phaseTimesActive() ? performance.now() : 0;
-  const graphContacts = rows.map((c) => {
-    const tags = c.contactTags.map((ct) => ct.tag.name);
-    const breakdown = closenessCohort.byId.get(c.id);
-    const dormant = isCometContact(c.lastInteractionAt);
+  // The keys, and their order, are the payload's: the wire encoding and the behaviour golden
+  // both see them.
+  const visibleContacts = rows.map((c) => {
+    const tags = c.tags ?? [];
+    const dormant = isCometContact(c.last_interaction_at);
     return {
       id: c.id,
-      fullName: c.fullName,
-      preferredName: c.preferredName,
+      fullName: c.full_name,
+      preferredName: c.preferred_name,
       company: c.company,
       school: c.school,
       // Only when set: it feeds the industry constellation tier, and most contacts have none.
       ...(c.industry?.trim() ? { industry: c.industry } : {}),
       title: c.title,
-      relationshipScore: c.relationshipScore,
-      closeness: breakdown?.closeness ?? 0,
-      closenessTier: breakdown?.tier ?? ("outer" as const),
-      orbitScore: breakdown?.orbitScore ?? 1,
-      lastInteractionAt: c.lastInteractionAt,
-      hasLoggedInteraction: closenessCohort.interactedIds.has(c.id),
-      nextFollowUpAt: c.nextFollowUpAt,
+      relationshipScore: Number(c.relationship_score),
+      // An unscored contact reads as the cohort read left it: closeness 0, the outer ring.
+      closeness: c.scored ? (c.closeness ?? 0) : 0,
+      closenessTier: c.scored ? (c.tier ?? "outer") : "outer",
+      orbitScore: c.scored ? (c.orbit_score ?? 1) : 1,
+      lastInteractionAt: c.last_interaction_at,
+      hasLoggedInteraction: Boolean(c.interacted),
+      nextFollowUpAt: c.next_follow_up_at,
       tags,
       // The summary and facts stay: the keyword filter and instant search read them for
       // everyone. How you met, contact details and interests are only ever shown for the one
       // star the inspect panel opens, so they are fetched then (`getGraphContactDetail`)
       // rather than shipped for every contact — ~210 of the ~690 bytes a contact cost.
-      aiSummary: c.aiSummary,
-      keyFacts: c.keyFacts,
-      profileImageUrl: c.avatarUrl,
+      aiSummary: c.ai_summary,
+      keyFacts: c.key_facts,
+      profileImageUrl: c.avatar_url,
       dormant,
-      substantive: constellationEligibility(
-        closenessCohort.constellationSignals.get(c.id),
-        {
-          pin: c.constellationPin,
-          hasNotesText: Boolean(c.hasNotes),
-          statedCloseness: c.statedCloseness,
-          priorityLevel: c.priorityLevel,
-          nextFollowUpAt: c.nextFollowUpAt,
-          userTagCount: userTagCount(tags),
-        },
-        constellationConfig.thresholds
-      ).eligible,
+      substantive: Boolean(c.eligible),
     };
   });
 
@@ -189,22 +147,16 @@ export async function loadGraphData(
    * An earlier cut shipped everyone and filtered in the browser, which kept a few things
    * trivially consistent but meant every visit paid the full weight of the unfiltered view —
    * ~2.1 MB at 3,000 contacts — to render a fraction of it. The option to see everything is
-   * not allowed to tax the default, so the split happens here and `scope: "all"` is fetched
-   * only when someone actually asks for it.
+   * not allowed to tax the default, so the split happens in the drawn read and `scope: "all"`
+   * is fetched only when someone actually asks for it.
    *
    * What that costs, and why each is fine:
-   *   - `summary.total` and `scoreCounts`: computed over ALL rows below, not the visible set,
-   *     so the numbers keep describing the network rather than the picture.
-   *   - The comet list: now scoped to people you have actually engaged with, which is what
+   *   - `summary.total` and `scoreCounts`: counted over ALL rows (`loadNetworkTotals`), not the
+   *     visible set, so the numbers keep describing the network rather than the picture.
+   *   - The comet list: scoped to people you have actually engaged with, which is what
    *     "re-engage" was always meant to mean — 400 LinkedIn connections you never spoke to
    *     were never really "drifting".
    */
-  const eligibleCount = graphContacts.filter((c) => c.substantive).length;
-  const filterActive = constellationConfig.enabled && options.scope !== "all";
-  const visibleContacts = filterActive
-    ? graphContacts.filter((c) => c.substantive)
-    : graphContacts;
-
   const { clusters: built } = buildConstellationClusters(visibleContacts);
   const clusters: GraphCluster[] = toNamedGraphClusters(built);
 
@@ -229,27 +181,10 @@ export async function loadGraphData(
 
   const tags = [...new Set(visibleContacts.flatMap((c) => c.tags))];
 
-  const scoreCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  const dormantCount = comets.size;
-  let overdueCount = 0;
-  // Counted from the absolute score, not from the rings above: rings are quota
-  // shares, so ring 4 + ring 5 is a fixed 22% of any network and would report
-  // the same "strong ties" number however warm or cold things actually are.
-  let strongTies = 0;
-  for (const c of graphContacts) {
-    const s = Math.min(5, Math.max(1, (c.orbitScore ?? c.relationshipScore) || 2));
-    scoreCounts[s] = (scoreCounts[s] || 0) + 1;
-    const raw = closenessCohort.byId.get(c.id)?.raw;
-    if (raw != null && closenessTier(raw) !== "outer") strongTies += 1;
-    if (c.nextFollowUpAt && new Date(c.nextFollowUpAt).getTime() < Date.now()) {
-      overdueCount += 1;
-    }
-  }
-
   notePhaseMs("graph.assemble", assembleStart);
 
   const socialLinks = (settings?.socialLinks || {});
-  // Awaited last so the Clerk profile round trip overlaps the scan, not precedes it.
+  // Awaited last so the Clerk profile round trip overlaps the reads, not precedes them.
   const profile = await options.profile;
 
   return {
@@ -260,12 +195,12 @@ export async function loadGraphData(
     clusters,
     userId,
     summary: {
-      total: rows.length,
+      total: totals.total,
       companyCount: companies.length,
-      scoreCounts,
-      strongTies,
-      dormantCount,
-      overdueCount,
+      scoreCounts: totals.scoreCounts,
+      strongTies: totals.strongTies,
+      dormantCount: comets.size,
+      overdueCount: totals.overdue,
       /**
        * What the chart is currently showing, and what it would show the other way.
        *
@@ -278,8 +213,8 @@ export async function loadGraphData(
         enabled: constellationConfig.enabled,
         scope: (options.scope ?? "engaged"),
         shown: visibleContacts.length,
-        engaged: eligibleCount,
-        available: graphContacts.length,
+        engaged: totals.eligible,
+        available: totals.total,
       },
       userName: profile?.name || "You",
       userImageUrl: profile?.imageUrl || null,
@@ -292,3 +227,144 @@ export async function loadGraphData(
   };
 }
 
+/**
+ * The FROM both reads share: each contact with its touch tallies (`contact_touch_counts`,
+ * kept by triggers — the cohort's `constellationSignals` and `interactedIds`), its user-tag
+ * count (`userTagCount`, over import source tags excluded) and whether it has notes, read
+ * from `contacts_with_notes_idx` rather than from the notes. `eligible` is
+ * `constellationEligibility` over them.
+ */
+function constellationSource(userId: string, thresholds: ConstellationThresholds) {
+  const ctes = sql`
+      with tagn as (
+        select ${contactTags.contactId} as contact_id, count(*)::int as n
+          from ${contactTags}
+          join ${contacts} on ${contacts.id} = ${contactTags.contactId}
+          join ${tagsTable} on ${tagsTable.id} = ${contactTags.tagId}
+         where ${contacts.userId} = ${userId}
+           and ${userTagPredicate()}
+         group by ${contactTags.contactId}
+      )`;
+  const from = sql`${contacts}
+        left join ${contactTouchCounts} as touch on touch.contact_id = contacts.id
+        left join tagn on tagn.contact_id = contacts.id
+        left join ${contactsWithNotes(userId)} as noted on noted.id = contacts.id`;
+  return { ctes, from, eligible: eligibleSql(thresholds, sql`(noted.id is not null)`) };
+}
+
+type DrawnRow = {
+  id: string;
+  full_name: string;
+  preferred_name: string | null;
+  company: string | null;
+  school: string | null;
+  industry: string | null;
+  title: string | null;
+  relationship_score: number;
+  closeness: number | null;
+  tier: ClosenessBreakdown["tier"] | null;
+  orbit_score: number | null;
+  scored: boolean;
+  last_interaction_at: Date | null;
+  next_follow_up_at: Date | null;
+  interacted: boolean;
+  eligible: boolean;
+  tags: string[] | null;
+  ai_summary: string | null;
+  key_facts: string[] | null;
+  avatar_url: string | null;
+};
+
+/** A timestamp as the Drizzle column read it: drivers hand raw SQL either a Date or text. */
+function asDate(value: unknown): Date | null {
+  if (value == null) return null;
+  return value instanceof Date ? value : new Date(String(value));
+}
+
+/**
+ * The contacts the chart draws — the drawable ones when the filter is on, everyone when it
+ * is off — with exactly what the payload ships for each. Tag names come from a per-row
+ * lookup (`contact_tags_contact_idx`), in the order they were added, so only drawn contacts
+ * pay for them, as they alone pay for the avatar expression. Heap order, as the scan was.
+ */
+async function loadDrawnRows(
+  userId: string,
+  thresholds: ConstellationThresholds,
+  filterActive: boolean
+): Promise<DrawnRow[]> {
+  const db = await getDb();
+  const { ctes, from, eligible } = constellationSource(userId, thresholds);
+  const rows = rowsOf<DrawnRow>(
+    await db.execute(sql`
+      ${ctes}
+      select contacts.id, contacts.full_name, contacts.preferred_name, contacts.company,
+             contacts.school, contacts.industry, contacts.title, contacts.relationship_score,
+             ${scalar("closeness")} as closeness, (contacts.closeness_breakdown->>'tier') as tier,
+             ${scalar("orbitScore")} as orbit_score, (contacts.closeness_breakdown is not null) as scored,
+             contacts.last_interaction_at, contacts.next_follow_up_at,
+             coalesce(touch.total, 0) > 0 as interacted, ${eligible} as eligible,
+             (select jsonb_agg(${tagsTable.name} order by ${contactTags}.ctid)
+                from ${contactTags} join ${tagsTable} on ${tagsTable.id} = ${contactTags.tagId}
+               where ${contactTags.contactId} = contacts.id) as tags,
+             contacts.ai_summary, contacts.key_facts, ${clientAvatarUrlSql} as avatar_url
+        from ${from}
+       where contacts.user_id = ${userId}
+         ${filterActive ? sql`and ${eligible}` : sql``}
+       order by contacts.ctid
+    `)
+  );
+  for (const r of rows) {
+    r.last_interaction_at = asDate(r.last_interaction_at);
+    r.next_follow_up_at = asDate(r.next_follow_up_at);
+  }
+  return rows;
+}
+
+type NetworkTotals = {
+  total: number;
+  eligible: number;
+  strongTies: number;
+  overdue: number;
+  scoreCounts: Record<number, number>;
+};
+
+/**
+ * The whole-network figures the summary reports, over every contact rather than the drawn
+ * ones: how many there are and how many are drawable, the orbit-score histogram (an unscored
+ * contact counting as 1, as the chart draws it), strong ties by ABSOLUTE closeness (a stored
+ * raw score at or above the mid cutoff — rings are quota shares, so ring 4 + 5 would read a
+ * fixed 22% of any network) and follow-ups already due at `now`.
+ */
+async function loadNetworkTotals(
+  userId: string,
+  thresholds: ConstellationThresholds,
+  now: Date
+): Promise<NetworkTotals> {
+  const db = await getDb();
+  const { ctes, from, eligible } = constellationSource(userId, thresholds);
+  const rows = rowsOf<{ s: number; n: number; eligible: number; strong: number; overdue: number }>(
+    await db.execute(sql`
+      ${ctes}
+      select least(5, greatest(1, coalesce(nullif(coalesce(${scalar("orbitScore")}, 1), 0), 2)))::float8 as s,
+             count(*)::int as n,
+             (count(*) filter (where ${eligible}))::int as eligible,
+             (count(*) filter (where ${scalar("raw")} >= ${ABSOLUTE_TIER_CUTOFFS.mid}::float8))::int as strong,
+             (count(*) filter (where contacts.next_follow_up_at < ${now.toISOString()}::timestamptz))::int as overdue
+        from ${from}
+       where contacts.user_id = ${userId}
+       group by 1
+       order by 1
+    `)
+  );
+  const totals: NetworkTotals = { total: 0, eligible: 0, strongTies: 0, overdue: 0, scoreCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } };
+  for (const r of rows) {
+    const n = Number(r.n);
+    totals.total += n;
+    totals.eligible += Number(r.eligible);
+    totals.strongTies += Number(r.strong);
+    totals.overdue += Number(r.overdue);
+    const s = Number(r.s);
+    totals.scoreCounts[s] = (totals.scoreCounts[s] || 0) + n;
+  }
+  return totals;
+}
