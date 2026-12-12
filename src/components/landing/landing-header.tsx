@@ -73,7 +73,11 @@ export function LandingHeader({
           reduced || !enteringNav ? false : { y: -12, scale: 0.985 }
         }
         animate={{
-          width: pastHero ? "min(calc(100% - 1.5rem), 72rem)" : "100%",
+          // The hero state used to be full-bleed, which put the logo ~40px
+          // from the edge of a 2560 screen while the copy started ~700px in.
+          // 77rem is the 72rem content column plus its md:px-10 gutters, so
+          // the logo lines up with the copy at every width.
+          width: pastHero ? "min(calc(100% - 1.5rem), 72rem)" : "min(100%, 77rem)",
           marginTop: pastHero ? 12 : 0,
           borderRadius: pastHero ? 22 : 0,
           y: 0,

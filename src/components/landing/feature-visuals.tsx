@@ -54,11 +54,12 @@ export function ContactsVisual() {
   return (
     // Percentage geometry below md so the three cards keep their gaps at any
     // phone width (at fixed px they overlapped by 5px at 375 and 60px at 320),
-    // plus a max-width so they don't scatter across a 669px frame at 767.
-    // Every md: value repeats the old base value, so 768-1023 is unchanged.
+    // plus a max-width so they don't scatter across a wide frame. The cap
+    // holds through md too (the md: px widths fit it with ~40px gaps); only
+    // lg's bigger cards need the whole column.
     <div
       ref={ref}
-      className="relative mx-auto h-[195px] w-full max-w-[320px] md:max-w-none lg:h-[200px]"
+      className="relative mx-auto h-[195px] w-full max-w-[320px] lg:h-[200px] lg:max-w-none"
       aria-hidden
     >
       <motion.div
