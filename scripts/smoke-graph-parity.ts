@@ -163,7 +163,7 @@ async function compare(label: string, scope: GraphScope | undefined, prepare?: (
  */
 async function cappedChecks(scope: GraphScope | undefined) {
   const db = await getDb();
-  const full = await loadGraphDataLegacy(USER, { profile: null, scope });
+  const full = await loadLegacyInHeapOrder(USER, { profile: null, scope });
   setGraphDrawMaxForTests(100);
   const capped = await loadGraphData(USER, { profile: null, scope });
   setGraphDrawMaxForTests();
