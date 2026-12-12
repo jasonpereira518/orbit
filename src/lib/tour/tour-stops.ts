@@ -203,7 +203,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     anchor: "capture.keep",
     title: "Review, then keep",
     body: "Every person Orbit found is a card you confirm. Keep the ones that matter; the note, the follow-up and the reminder are written for you.",
-    tryThis: "Press the round tick to keep them. With more than one card, press Save at the end.",
+    tryThis: "Press the round tick to keep them, then press Save.",
     missingHint: "The cards appear once Orbit has read the note.",
     requiresDone: "capture.extract",
     chip: "Keep this person",
@@ -358,6 +358,9 @@ export function stopPath(stop: TourStop): string {
 /** True when `pathname` is the page the stop lives on. */
 export function stopMatchesPath(stop: TourStop, pathname: string): boolean {
   if (stop.route === "/contacts/:id") return isContactDetailPath(pathname);
+  // Someone who resumes "Open a person" already on a profile has done it: that page is not
+  // a detour to send them back from.
+  if (stop.id === "contacts.open" && isContactDetailPath(pathname)) return true;
   // A route may pick a tab with a query (`/capture?mode=imports`); the page is its path.
   return pathname === stopPath(stop);
 }

@@ -12,14 +12,19 @@ test("an empty account goes through quick setup and lands on the empty dashboard
   await expect(page).toHaveURL(/\/onboarding/);
   await expect(page.getByRole("heading", { name: "Welcome to Orbit" })).toBeVisible();
 
-  // No Clerk here, so no recorded consent: the checkbox gates both path buttons.
+  // No Clerk here, so no recorded consent. The path buttons stay live: pressing one before
+  // ticking says so and moves focus to the box instead of starting (ONBOARD-12).
   const consent = page.getByRole("checkbox", { name: /Terms of Service/ });
   const quick = page.getByRole("button", { name: "Set up quickly" });
-  await expect(quick).toBeDisabled();
   await untilHydrated(
-    () => consent.click(),
-    () => expect(quick).toBeEnabled({ timeout: 2_000 })
+    () => quick.click(),
+    () => expect(page.getByText("Tick to agree first")).toBeVisible({ timeout: 2_000 })
   );
+  await expect(consent).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Welcome to Orbit" })).toBeVisible();
+  // Only the words "I agree" tick it; the Terms and Privacy links sit outside the label.
+  await page.getByText("I agree", { exact: true }).click();
+  await expect(consent).toBeChecked();
   await quick.click();
 
   await skipAboutStep(page);

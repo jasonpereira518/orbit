@@ -1,12 +1,15 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, gte, isNull, ne, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
-import { userSettings } from "@/db/schema";
+import { chatThreads, interactions, reminders, userSettings } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
+import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 import { removeTourExamples } from "@/lib/onboarding-examples/remove";
 import { seedTourExamples } from "@/lib/onboarding-examples/seed";
+import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
+import { getSurface } from "@/lib/surfaces";
 import { isTourStopId } from "@/lib/tour/tour-stops";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { trackTourStopAdvance } from "@/lib/onboarding-events";
@@ -93,6 +96,63 @@ export async function exitTour() {
   await removeTourExamples(userId, { since: settings.tourStartedAt });
   revalidateToured();
   return { ok: true as const };
+}
+
+/** The pages the finish card may call "Soon", in the order it names them. */
+const AHEAD_PAGES = ["page.outreach", "page.events"] as const;
+
+/**
+ * What the finish card ticks, read from saved rows rather than from the stops this tab saw:
+ * a tour worked one stop per visit still finishes with its ticks. Since the tour started,
+ * an interaction the person logged (not a seeded one), a reminder they completed, and a chat
+ * they started. `ahead` is the pages the sidebar tags "Soon", from the same set it reads.
+ */
+export async function getTourRecap() {
+  const userId = await requireUserId();
+  const settings = await ensureUserSettings(userId);
+  const since = settings.tourStartedAt;
+  const db = await getDb();
+  const any = async (rows: Promise<unknown[]>) => (await rows).length > 0;
+  const [visibility, logged, cleared, asked] = await Promise.all([
+    resolveSurfaceVisibility(userId),
+    since
+      ? any(
+          db
+            .select({ id: interactions.id })
+            .from(interactions)
+            .where(
+              and(
+                eq(interactions.userId, userId),
+                gte(interactions.createdAt, since),
+                or(isNull(interactions.source), ne(interactions.source, TOUR_EXAMPLE_SOURCE)),
+              ),
+            )
+            .limit(1),
+        )
+      : false,
+    since
+      ? any(
+          db
+            .select({ id: reminders.id })
+            .from(reminders)
+            .where(and(eq(reminders.userId, userId), gte(reminders.completedAt, since)))
+            .limit(1),
+        )
+      : false,
+    since
+      ? any(
+          db
+            .select({ id: chatThreads.id })
+            .from(chatThreads)
+            .where(and(eq(chatThreads.userId, userId), gte(chatThreads.createdAt, since)))
+            .limit(1),
+        )
+      : false,
+  ]);
+  const ahead = AHEAD_PAGES.filter((key) => visibility.comingSoonMarked.has(key) && !visibility.hidden.has(key)).map(
+    (key) => getSurface(key)?.label ?? key,
+  );
+  return { logged, cleared, asked, ahead };
 }
 
 /** Pick the tour back up at the saved stop, with the example people planted again. */

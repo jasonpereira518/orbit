@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, Check, Minus } from "lucide-react";
 import { getGmailConnectionStatus } from "@/actions/gmail";
 import { getOutlookConnectionStatus } from "@/actions/outlook";
+import { getTourRecap } from "@/actions/tour";
 import { SoonTag } from "@/components/onboarding/onboarding-ui";
 import { Button } from "@/components/ui/button";
 import { EXTENSION_PUBLISHED } from "@/lib/plan-copy";
@@ -20,6 +21,10 @@ export type TourFinishFacts = {
  * The last stop. What the stage set up, what the tour did, and one card for what is still
  * in dry dock. Finishing removes the example people: that is said plainly, along with the
  * fact that anything logged on them goes too.
+ *
+ * The ticks are this tab's stops OR the saved rows (`getTourRecap`): someone who logged on
+ * Monday and finished on Tuesday did both. "What's ahead" names only pages the sidebar
+ * itself tags Soon.
  */
 export function TourFinishCard({
   facts,
@@ -31,6 +36,7 @@ export function TourFinishCard({
   onFinish: () => void;
 }) {
   const [connected, setConnected] = useState<boolean | null>(null);
+  const [recap, setRecap] = useState<Awaited<ReturnType<typeof getTourRecap>> | null>(null);
   useEffect(() => {
     let cancelled = false;
     Promise.all([getGmailConnectionStatus(), getOutlookConnectionStatus()])
@@ -40,6 +46,12 @@ export function TourFinishCard({
       .catch(() => {
         if (!cancelled) setConnected(false);
       });
+    // A failed read leaves the ticks this tab saw, which is what the card showed before.
+    getTourRecap()
+      .then((r) => {
+        if (!cancelled) setRecap(r);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -48,11 +60,14 @@ export function TourFinishCard({
   const rows: Array<{ label: string; done: boolean | null }> = [
     { label: "AI ready", done: facts.hasApiKey },
     { label: "Google or Microsoft connected", done: connected },
-    { label: "Logged an interaction", done: facts.completed.has("contact.log") },
-    { label: "Cleared a reminder", done: facts.completed.has("reminders.done") },
+    { label: "Logged an interaction", done: facts.completed.has("contact.log") || Boolean(recap?.logged) },
+    { label: "Cleared a reminder", done: facts.completed.has("reminders.done") || Boolean(recap?.cleared) },
     // Only a tour with a key has the ask stop; without one this row could never tick.
-    ...(facts.hasApiKey ? [{ label: "Asked your network", done: facts.completed.has("chat.ask") }] : []),
+    ...(facts.hasApiKey
+      ? [{ label: "Asked your network", done: facts.completed.has("chat.ask") || Boolean(recap?.asked) }]
+      : []),
   ];
+  const ahead = [...(recap?.ahead ?? []), ...(EXTENSION_PUBLISHED ? [] : ["a Chrome extension"])];
 
   return (
     <div className="flex flex-col gap-3">
@@ -82,15 +97,16 @@ export function TourFinishCard({
           </li>
         ))}
       </ul>
-      <div className="rounded-xl border border-border/70 bg-card/70 p-3 text-xs text-muted-foreground">
-        <p className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
-          What’s ahead <SoonTag />
-        </p>
-        {/* Recruiters is live on Pro, so it is not in this list: "Soon" would be untrue. */}
-        <p className="mt-1">
-          Outreach campaigns and Events{EXTENSION_PUBLISHED ? "" : ", plus a Chrome extension"}.
-        </p>
-      </div>
+      {/* Only what the sidebar also tags Soon; a page that is live is not "ahead". Waits for
+          the recap so a live page never flashes in the list. */}
+      {recap && ahead.length > 0 && (
+        <div className="rounded-xl border border-border/70 bg-card/70 p-3 text-xs text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+            What’s ahead <SoonTag />
+          </p>
+          <p className="mt-1">{listJoin(ahead)}.</p>
+        </div>
+      )}
       <Button type="button" disabled={pending} onClick={onFinish}>
         {pending ? "Finishing…" : "Go to your dashboard"}
         {!pending && <ArrowRight className="size-4" aria-hidden />}
@@ -100,4 +116,10 @@ export function TourFinishCard({
       </p>
     </div>
   );
+}
+
+/** "A", "A and B", "A, B and C". */
+function listJoin(items: string[]): string {
+  const text = items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

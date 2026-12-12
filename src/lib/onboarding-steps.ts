@@ -126,6 +126,17 @@ export function mainLine(path: OnboardingPath, facts: StepFacts): OnboardingStag
   return (PATH_STAGES[path] as readonly OnboardingStage[]).filter((step) => step !== "connect" || facts.connectConfigured);
 }
 
+/**
+ * A welcome card's one-line promise, from the same main line the progress bar shows: no
+ * "connect your accounts" where the connect step is switched off.
+ */
+export function pathSummary(path: OnboardingPath, facts: StepFacts): string {
+  const connect = mainLine(path, facts).includes("connect");
+  return path === "tour"
+    ? `About you${connect ? ", connect your accounts" : ""}, then a three-minute tour of the real pages.`
+    : `About you, your people${connect ? ", your accounts" : ""}, then a quick look at what Orbit does.`;
+}
+
 /** The first step after welcome on this path's main line. */
 export function firstStep(path: OnboardingPath, facts: StepFacts): OnboardingStage {
   return nextStep("welcome", path, facts) ?? "welcome";

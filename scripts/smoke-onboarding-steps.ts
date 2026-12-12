@@ -20,6 +20,7 @@ import {
   isOnboardingStep,
   mainLine,
   nextStep,
+  pathSummary,
   prevStep,
   resumeStep,
   stageOf,
@@ -97,6 +98,13 @@ function main() {
   check("a stored tour import resumes on the tour's first step", resumeStep("import", "tour", ALL) === "about");
   check("a stored quick import still resumes as itself", resumeStep("import", "quick", ALL) === "import");
   check("STAGE_LABELS covers exactly the stages", Object.keys(STAGE_LABELS).sort().join(",") === "about,connect,launch,overview,people,welcome");
+
+
+  console.log("\nthe welcome cards promise only what the progress bar shows (ONBOARD-14)");
+  for (const path of ONBOARDING_PATHS) {
+    check(`${path}: names accounts when connect is on`, /account/.test(pathSummary(path, ALL)));
+    check(`${path}: no accounts promised when connect is off`, !/account/.test(pathSummary(path, BARE)));
+  }
 
   console.log("\nAll onboarding step checks passed.");
 }

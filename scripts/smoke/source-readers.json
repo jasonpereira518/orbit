@@ -541,7 +541,11 @@
     "src/lib/toast-copy.ts"
   ],
   "smoke-tour-stops.ts": [
-    "src/app/(clerk)/(app)/(main)"
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/(main)",
+    "src/components/tour/coach-rail.tsx",
+    "src/components/tour/tour-finish-card.tsx",
+    "src/components/tour/tour-runtime.tsx"
   ],
   "smoke-unsubscribe-guard.ts": [
     "src/app/api/credits/email/unsubscribe/route.ts",
