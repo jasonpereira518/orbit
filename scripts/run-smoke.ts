@@ -333,6 +333,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-recurrence": "pure",
   "smoke-graph-scope": "pure",
   "smoke-graph-wire": "pure",
+  "smoke-graph-scope-label": "pure",
   "smoke-ics-feed": "pure",
   "smoke-icon-button-names": "pure",
   "smoke-chat-handoff": "pure",

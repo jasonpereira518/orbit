@@ -16,6 +16,7 @@ import { contacts, interactions } from "../src/db/schema";
 import { scaleContactRows } from "../scripts/lib/scale-fixture";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { loadGraphData } from "../src/lib/graph-data";
+import { GRAPH_DRAW_MAX } from "../src/lib/graph/draw-cap";
 import { getDashboardData } from "../src/lib/reminders";
 import { searchKnowledgeContent } from "../src/lib/knowledge-search";
 import { listContactsPage } from "../src/lib/contacts-page-query";
@@ -74,6 +75,21 @@ run(async () => {
 
   const graph = await timed("loadGraphData (warm: distribution exists)", () => loadGraphData(USER, { profile: null }));
   finding("SCALE-GRAPH", "constellation load stays under 5 s at 20k contacts", graph.ms < 5000, `${graph.ms} ms`);
+  check("the cold visit said its scores were still calculating, the warm one does not",
+    graphCold.value.summary.scoresPending === true && graph.value.summary.scoresPending === undefined);
+
+  // Everyone, the heaviest view: the chart draws the closest GRAPH_DRAW_MAX and says so.
+  const graphAll = await timed("loadGraphData (show all)", () => loadGraphData(USER, { profile: null, scope: "all" }));
+  const wireBytes = JSON.stringify(graphAll.value).length;
+  finding(
+    "SCALE-GRAPH-WIRE",
+    `"show all" draws at most ${GRAPH_DRAW_MAX} stars, says it is capped, and stays under 3 MB and 5 s at 20k contacts`,
+    graphAll.value.contacts.length === GRAPH_DRAW_MAX &&
+      graphAll.value.summary.constellationFilter.capped === true &&
+      wireBytes < 3_000_000 &&
+      graphAll.ms < 5000,
+    `${graphAll.value.contacts.length} stars, ${(wireBytes / 1048576).toFixed(2)} MB, ${graphAll.ms} ms`
+  );
 
   const dash = await timed("getDashboardData", () => getDashboardData(USER));
   finding("SCALE-DASH", "dashboard stays under 5 s at 20k contacts", dash.ms < 5000, `${dash.ms} ms`);

@@ -22,10 +22,10 @@ import { run } from "./smoke/_env";
 import { eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { closenessCohorts, contacts, contactTags, interactions, tags } from "../src/db/schema";
-import { recalibrateCloseness, settleDeferredCohortWork } from "../src/lib/closeness-cohort";
+import { recalibrateCloseness, setCohortBuildPolicy, settleDeferredCohortWork } from "../src/lib/closeness-cohort";
 import { setConstellationConfig } from "../src/lib/constellation-config";
 import { IMPORT_SOURCE_TAGS } from "../src/lib/constellation-eligibility";
-import { loadGraphData, type GraphScope } from "../src/lib/graph-data";
+import { loadGraphData, setGraphDrawMaxForTests, type GraphScope } from "../src/lib/graph-data";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { loadGraphDataLegacy } from "./lib/graph-data-legacy";
 import { scaleContactRows } from "./lib/scale-fixture";
@@ -132,6 +132,50 @@ async function compare(label: string, scope: GraphScope | undefined, prepare?: (
   return JSON.parse(fresh) as Awaited<ReturnType<typeof loadGraphData>>;
 }
 
+/**
+ * With the cap lowered to 100: the chart draws exactly 100, says it is capped, and draws the
+ * RIGHT 100 — pinned-in first, then the highest stored closeness, then the most recent touch,
+ * then id — each exactly as the uncapped payload has it (but `dormant`: comets are picked
+ * among the drawn), in the same relative order. Totals still describe everyone.
+ */
+async function cappedChecks(scope: GraphScope | undefined) {
+  const db = await getDb();
+  const full = await loadGraphDataLegacy(USER, { profile: null, scope });
+  setGraphDrawMaxForTests(100);
+  const capped = await loadGraphData(USER, { profile: null, scope });
+  setGraphDrawMaxForTests();
+  const label = scope === "all" ? "show all" : "engaged";
+  const f = capped.summary.constellationFilter;
+  check(`${label}: draws 100 and says it is capped`, capped.contacts.length === 100 && f.capped === true && f.limit === 100 && f.shown === 100,
+    JSON.stringify({ n: capped.contacts.length, capped: f.capped, limit: f.limit }));
+  check(`${label}: the counts still describe the whole network`,
+    f.engaged === full.summary.constellationFilter.engaged && f.available === full.summary.constellationFilter.available &&
+      JSON.stringify(capped.summary.scoreCounts) === JSON.stringify(full.summary.scoreCounts) &&
+      capped.summary.total === full.summary.total && capped.summary.strongTies === full.summary.strongTies &&
+      capped.summary.overdueCount === full.summary.overdueCount);
+
+  // The expected 100, ranked independently of the loader's SQL.
+  const meta = new Map(rowsOf<{ id: string; pin: string | null; raw: number | null; last: Date | string | null }>(await db.execute(sql`
+    SELECT id, constellation_pin AS pin, (closeness_breakdown->>'raw')::float8 AS raw, last_interaction_at AS last
+      FROM contacts WHERE user_id = ${USER}`)).map((r) => [r.id, r]));
+  const t = (v: Date | string | null) => (v == null ? -Infinity : new Date(v).getTime());
+  const ranked = [...full.contacts].sort((a, b) => {
+    const x = meta.get(a.id)!, y = meta.get(b.id)!;
+    return (Number(y.pin === "in") - Number(x.pin === "in")) ||
+      ((y.raw ?? -Infinity) - (x.raw ?? -Infinity)) ||
+      (t(y.last) - t(x.last)) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+  const want = new Set(ranked.slice(0, 100).map((c) => c.id));
+  check(`${label}: the closest 100, pinned first`, capped.contacts.every((c) => want.has(c.id)));
+  const byId = new Map(full.contacts.map((c) => [c.id, c]));
+  const strip = (c: Record<string, unknown>) => JSON.stringify({ ...c, dormant: null });
+  check(`${label}: each drawn contact exactly as the uncapped payload has it`,
+    capped.contacts.every((c) => strip(c) === strip(byId.get(c.id) as Record<string, unknown>)));
+  const order = full.contacts.map((c) => c.id).filter((id) => want.has(id));
+  check(`${label}: in the same relative order`, JSON.stringify(capped.contacts.map((c) => c.id)) === JSON.stringify(order));
+}
+
 run(async () => {
   await seed();
   const db = await getDb();
@@ -171,6 +215,24 @@ run(async () => {
     await db.delete(closenessCohorts).where(eq(closenessCohorts.userId, USER));
     await db.execute(sql`UPDATE contacts SET closeness_breakdown = NULL WHERE user_id = ${USER}`);
   });
+
+  console.log("\nThe draw cap");
+  await cappedChecks(undefined);
+  await cappedChecks("all");
+
+  console.log("\nScoring left to the background");
+  await recalibrateCloseness(USER);
+  await db.delete(closenessCohorts).where(eq(closenessCohorts.userId, USER));
+  await db.execute(sql`UPDATE contacts SET closeness_breakdown = NULL WHERE user_id = ${USER}`);
+  setCohortBuildPolicy("request", { inlineMax: 50 });
+  const provisional = await loadGraphData(USER, { profile: null });
+  setCohortBuildPolicy("auto");
+  check("a large never-scored network answers provisionally and says so",
+    provisional.summary.scoresPending === true && provisional.contacts.every((c) => c.closeness === 0 && c.closenessTier === "outer"));
+  await settleDeferredCohortWork();
+  const settled = await loadGraphData(USER, { profile: null });
+  check("once the background build lands, the flag is gone and scores are back",
+    settled.summary.scoresPending === undefined && settled.contacts.some((c) => c.closeness > 0));
 
   if (failures) throw new Error(`${failures} check(s) failed`);
   console.log("\nGraph parity checks passed.");
