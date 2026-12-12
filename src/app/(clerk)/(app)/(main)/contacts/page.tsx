@@ -19,6 +19,7 @@ import { PeopleListShell } from "@/components/contacts/people-list-shell";
 import { RefreshContactsButton } from "@/components/contacts/refresh-contacts-button";
 import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { RememberBackHref } from "@/components/layout/back-link";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 
 export const metadata = { title: "Contacts" };
@@ -126,6 +127,8 @@ export default async function ContactsPage({
       }
     >
       <RenderStamp />
+      {/* So a profile's back link can return to this list as it was searched and sorted. */}
+      <RememberBackHref />
       <div className="space-y-6">
         <ContactQuotaNotice
           used={planOverview.usage.used}

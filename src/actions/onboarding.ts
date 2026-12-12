@@ -86,7 +86,12 @@ export async function completeOnboarding(opts: { finished?: boolean } = {}) {
       .where(eq(userSettings.userId, userId));
   }
   await persistOnboardingComplete(userId);
-  revalidateOnboarding();
+  // No revalidatePath here, on purpose (as in `startInAppTour`). The stage leaves with a full
+  // page load, so there is no client cache to refresh; and a revalidating action re-renders
+  // the page it was posted to, which is /onboarding, which now redirects to the dashboard.
+  // The caller awaits this inside a transition it holds open through "Enter orbit", so React
+  // kept that redirect back until the transition ended, the same tick as the full load. The
+  // router then fetched the dashboard twice more and the document was served behind them.
   return { ok: true as const, redirectTo: "/dashboard" as const };
 }
 

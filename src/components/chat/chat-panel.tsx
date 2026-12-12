@@ -2057,7 +2057,12 @@ export function ChatPanel({
           <div
             ref={listRef}
             onScroll={onListScroll}
-            className="min-h-0 flex-1 basis-0 overflow-y-auto overscroll-y-contain px-3 py-4 touch-pan-y sm:px-4"
+            // Focusable, so the conversation can be scrolled from the keyboard even when it
+            // holds nothing focusable yet (an empty thread under wrapped suggestions on a phone).
+            tabIndex={0}
+            role="region"
+            aria-label="Conversation"
+            className="min-h-0 flex-1 basis-0 overflow-y-auto overscroll-y-contain px-3 py-4 touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
           >
             <div
               className={cn(

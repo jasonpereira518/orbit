@@ -83,8 +83,10 @@ const launch = readFileSync("src/components/onboarding/steps/launch-step.tsx", "
 check("onboarding uses OnboardingMark, not OrbitLogo",
   [flow, welcome, launch].every((src) => src.includes("<OnboardingMark") && !src.includes("OrbitLogo")));
 const mark = readFileSync("src/components/onboarding/onboarding-mark.tsx", "utf8");
-check("the mark's moon is a CSS rotation, not SMIL", !/<animate/.test(mark) && /animate-\[spin_5s_linear_infinite\]/.test(mark));
-check("the mark is decorative", /aria-hidden/.test(mark));
+const sprite = readFileSync("src/components/brand/planet-mark-sprite.tsx", "utf8");
+check("the mark's moon laps by CSS (the rendered strip), not SMIL",
+  !/<animate/.test(mark) && /<PlanetMarkSprite[\s\S]{0,120}lapSeconds=\{5\}/.test(mark) && /planet-mark-lap/.test(sprite));
+check("the mark is decorative", /aria-hidden/.test(sprite));
 check("the goals chapter comes first", /HIGHLIGHT_CHAPTERS: HighlightChapter\[\] = \[[\s\S]{0,300}id: "goals"/.test(chapters));
 const dashboard = readFileSync("src/components/dashboard/dashboard-sections.tsx", "utf8");
 check("the setup checklist asks for a goal when none is set", /id: "about",\s*label: "Tell Orbit what you’re going for"/.test(dashboard));
