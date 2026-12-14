@@ -19,6 +19,18 @@
   }
 }
 
+/* The desktop sidebar's wide form: the window is 64rem or wider AND the person has not closed
+ * the sidebar to its icon rail (`data-collapsed` on `[data-app-sidebar]`, app-shell.tsx).
+ * app-sidebar.tsx writes the rail's styles as the base and the wide ones under this variant,
+ * so the form is decided in CSS and is right on the first paint. */
+@custom-variant sidebar-open {
+  @media (min-width: 64rem) {
+    &:where([data-app-sidebar]:not([data-collapsed]), [data-app-sidebar]:not([data-collapsed]) *) {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -669,6 +681,17 @@
 .liquid-glass > * {
   position: relative;
   z-index: 1;
+}
+
+/* The app sidebar also eases its width between the wide panel and the icon rail. A rule
+ * here rather than a utility on the element: `.liquid-glass` sets `transition` outside any
+ * layer, and a layered utility cannot override that. The blur is still not transitioned. */
+[data-app-sidebar] > .liquid-glass {
+  transition:
+    width var(--transition-duration-slow) var(--ease-house),
+    background var(--transition-duration-base) ease,
+    border-color var(--transition-duration-base) ease,
+    box-shadow var(--transition-duration-base) ease;
 }
 
 /* The five rules below are gated on hover capability.
