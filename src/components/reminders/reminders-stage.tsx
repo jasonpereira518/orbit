@@ -62,6 +62,7 @@ import type {
 import { UserFacingError } from "@/lib/errors";
 import { isQueuedOffline } from "@/lib/offline-queue-store";
 import { runToastAction } from "@/lib/toast";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import type { TriageCommand } from "@/lib/triage-keys";
 import { cn } from "@/lib/utils";
 
@@ -915,15 +916,11 @@ export function RemindersStage({
                 )}
                 {showLoadMore && (
                   <div ref={sentinelRef} className="flex justify-center py-4">
-                    {loadError ? (
-                      <Button variant="outline" size="sm" onClick={() => { setLoadError(false); void loadMore(); }}>
-                        Couldn’t load more — retry
-                      </Button>
-                    ) : (
-                      <Button variant="ghost" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-                        {loadingMore ? "Loading…" : "Load more"}
-                      </Button>
-                    )}
+                    <LoadMoreButton
+                      pending={loadingMore}
+                      failed={loadError}
+                      onClick={() => { setLoadError(false); void loadMore(); }}
+                    />
                   </div>
                 )}
               </div>

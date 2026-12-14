@@ -19,6 +19,8 @@ import { addRecommendedEvent } from "@/actions/events";
 import type { RecommendedEvent } from "@/lib/events/recommendations";
 import { eventGradient, eventThemeVars } from "@/lib/events/theme";
 import { friendlyError } from "@/lib/errors";
+import { CARD_HOVER } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 function formatDate(iso: string): string {
   const date = new Date(iso);
@@ -173,7 +175,7 @@ export function RecommendedEventsTab({
           return (
             <div
               key={event.id}
-              className="event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card transition-all hover:border-[var(--event-accent)] hover:shadow-lg"
+              className={cn("event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, "hover:border-[var(--event-accent)]")}
               style={themeVars as React.CSSProperties}
             >
               {/* Event Cover Image / Gradient */}

@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { CAPTURE_METHOD_META } from "@/components/capture/capture-source-meta";
 import { NOTE_SOURCE_LABEL, NoteSourceMark, type NoteSource } from "@/components/capture/note-source-mark";
 import { cn } from "@/lib/utils";
+import { CARD_HOVER_WITHIN } from "@/lib/interaction";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
@@ -38,7 +40,7 @@ const POLL_MS = 2500;
 /**
  * Captures from a re-read first page that were saved after everything already shown. Only
  * newer ones: the re-read page can be longer than what is on screen, and its older rows
- * belong to "See more", not the top of the list.
+ * belong to "Load more", not the top of the list.
  */
 function newerThan(shown: CaptureHistoryItem[], page: CaptureHistoryItem[]): CaptureHistoryItem[] {
   const seen = new Set(shown.map((i) => i.id));
@@ -52,7 +54,7 @@ const pendingBusy = (p: CaptureHistoryPending) => (p.kind === "drop" ? p.files.s
 /**
  * The capture queue and history in one list: what still needs you on top (notes being read,
  * reviews waiting, files that failed — a multi-file drop as one card), then every capture
- * you have saved, newest first, with a "See more" that pages further back.
+ * you have saved, newest first, with a "Load more" that pages further back.
  *
  * The first page arrives rendered from the server; later pages come from
  * `listCaptureHistory` with the cursor the previous page handed back. Pages are merged by
@@ -135,6 +137,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
     toast.success("Discarded");
   }
 
+  const [loadError, setLoadError] = useState(false);
   function loadMore() {
     if (!cursor) return;
     start(async () => {
@@ -145,8 +148,9 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
           return [...prev, ...page.items.filter((i) => !seen.has(i.id))];
         });
         setCursor(page.nextCursor);
-      } catch (err) {
-        toast.error(friendlyError(err, "Couldn’t load older captures — try again?"));
+        setLoadError(false);
+      } catch {
+        setLoadError(true);
       }
     });
   }
@@ -200,9 +204,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
       )}
 
       {cursor && (
-        <Button variant="outline" size="sm" disabled={pending} onClick={loadMore}>
-          {pending ? "Loading…" : "See more"}
-        </Button>
+        <LoadMoreButton pending={pending} failed={loadError} onClick={loadMore} />
       )}
     </section>
   );
@@ -245,7 +247,7 @@ function CreatedAt({ iso }: { iso: string }) {
 function PendingCaptureRow({ item }: { item: Extract<CaptureHistoryPending, { kind: "job" }> }) {
   const meta = CAPTURE_METHOD_META[item.method];
   return (
-    <li className="rounded-xl border border-dashed border-primary/40 bg-card transition-colors has-[a:hover]:border-primary/60 has-[a:focus-visible]:border-ring">
+    <li className={cn("rounded-xl border border-dashed border-primary/40 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN, "has-[a:hover]:border-primary/60")}>
       <Link
         href={item.href}
         className="group flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -422,7 +424,7 @@ function CaptureHistoryRow({
   const description = item.summary ?? item.excerpt;
 
   return (
-    <li className="rounded-xl border border-border/60 bg-card transition-colors has-[a:hover]:border-primary/40 has-[a:focus-visible]:border-ring">
+    <li className={cn("rounded-xl border border-border/60 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN)}>
       {/* The delete button sits beside the link, not inside it: a button nested in an
           anchor is invalid and unreachable by keyboard. */}
       <div className="flex items-center">

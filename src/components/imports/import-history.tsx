@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import {
   Sheet,
   SheetContent,
@@ -821,16 +822,12 @@ function ImportPeopleList({
       )}
 
       {page?.hasMore ? (
-        <Button
-          type="button"
+        <LoadMoreButton
           variant="ghost"
-          size="sm"
           className="mt-1.5"
-          disabled={loading}
+          pending={loading}
           onClick={() => fetchMore(outcome, page.people.length)}
-        >
-          {loading ? "Loading…" : "Show more"}
-        </Button>
+        />
       ) : null}
     </div>
   );

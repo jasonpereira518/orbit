@@ -9,15 +9,16 @@
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { CalendarDays, Clock, Loader2, Monitor, Users, Video } from "lucide-react";
+import { CalendarDays, Clock, Monitor, Users, Video } from "lucide-react";
 import { listMeetingsPage } from "@/actions/meetings";
 import { NOTE_SOURCE_LABEL, NoteSourceMark } from "@/components/capture/note-source-mark";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { Button } from "@/components/ui/button";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { formatElapsed } from "@/lib/format-elapsed";
 import type { MeetingListItem, MeetingSourceFilter, MeetingsPage } from "@/lib/meetings-list";
-import { toast } from "@/lib/toast";
+import { CARD_HOVER, PRESS } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 function whenLabel(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -102,14 +103,14 @@ export function MeetingsList({
     });
   }
   const [pending, start] = useTransition();
+  const [loadError, setLoadError] = useState(false);
 
   const loadMore = () =>
     start(async () => {
-      const res = await listMeetingsPage(q || null, cursor, source);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
+      // A thrown action (offline) and a refused one both leave the retry on the button.
+      const res = await listMeetingsPage(q || null, cursor, source).catch(() => null);
+      setLoadError(!res?.ok);
+      if (!res?.ok) return;
       setItems((prev) => {
         const have = new Set(prev.map((m) => m.id));
         return [...prev, ...res.items.filter((m) => !have.has(m.id))];
@@ -145,7 +146,7 @@ export function MeetingsList({
             <Link
               {...tourAnchor("meetings.row")}
               href={meetingHref(m, q)}
-              className="flex gap-3 rounded-2xl border border-border/70 bg-card p-4 transition-colors hover:border-primary/40 hover:bg-primary/[0.02]"
+              className={cn("flex gap-3 rounded-2xl border border-border/70 bg-card p-4", CARD_HOVER, PRESS)}
             >
               <MeetingKind m={m} />
               <div className="min-w-0 flex-1">
@@ -190,10 +191,7 @@ export function MeetingsList({
       </ul>
       {cursor && (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" disabled={pending} onClick={loadMore}>
-            {pending ? <Loader2 className="size-4 animate-spin" /> : null}
-            Load more
-          </Button>
+          <LoadMoreButton pending={pending} failed={loadError} onClick={loadMore} />
         </div>
       )}
     </div>

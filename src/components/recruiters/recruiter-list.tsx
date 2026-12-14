@@ -2,14 +2,11 @@
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useTransition } from "react";
-import { Lock, Mail, ExternalLink, Search } from "lucide-react";
+import { Lock, Mail, ExternalLink } from "lucide-react";
 import type { PublicRecruiter } from "@/lib/recruiters";
 import { CompanyChip } from "@/components/recruiters/company-chip";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { LiveSearch } from "@/components/ui/live-search";
 
 function formatAvg(avgRating: number) {
   if (!avgRating) return "—";
@@ -23,37 +20,13 @@ export function RecruiterSearch({
   initialQ: string;
   className?: string;
 }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-
   return (
-    <form
-      className={cn("relative", className)}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        const q = String(fd.get("q") || "").trim();
-        const params = new URLSearchParams();
-        if (q) params.set("q", q);
-        const tab = new URLSearchParams(window.location.search).get("tab");
-        if (tab) params.set("tab", tab);
-        start(() => {
-          router.push(
-            `/recruiters${params.toString() ? `?${params}` : ""}`
-          );
-        });
-      }}
-    >
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-      <Input
-        name="q"
-        defaultValue={initialQ}
-        placeholder="Search name, firm, specialty…"
-        aria-label="Search recruiters"
-        className="pl-9"
-        disabled={pending}
-      />
-    </form>
+    <LiveSearch
+      initialQ={initialQ}
+      label="Search recruiters"
+      placeholder="Search name, firm, specialty…"
+      className={className}
+    />
   );
 }
 
