@@ -234,6 +234,7 @@
 @source "../lib/idle-gate.ts";
 @source "../lib/imports/export-upload.ts";
 @source "../lib/imports/linkedin-export-files.ts";
+@source "../lib/input/ids.ts";
 @source "../lib/input/text.ts";
 @source "../lib/interaction-date.ts";
 @source "../lib/interaction-provenance.ts";

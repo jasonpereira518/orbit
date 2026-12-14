@@ -477,6 +477,23 @@ export async function generateContactFollowUpDraft(
 }
 
 /**
+ * The action boundary for `draftContactFollowUp` (`parseInput` in `@/lib/action`). Only the
+ * four choices a person makes in the draft sheet. The other options this module takes —
+ * `access`, `operation`, `meter`, `signal`, `writingInstructions` — are server-side contracts
+ * (who pays, which gate, which voice), and the action used to spread whatever was posted
+ * straight into them.
+ */
+export const followUpDraftOptionsSchema = z
+  .object({
+    channel: z.enum(["email", "linkedin", "sms"]).optional(),
+    intent: z.string().max(100_000).optional(),
+    purpose: z.string().max(100_000).optional(),
+    reuse: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
+
+/**
  * `generateContactFollowUpDraft`, with an AI-gate refusal returned as data. Thrown, it is
  * digested in production and the person only sees a generic failure.
  */
