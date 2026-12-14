@@ -4,7 +4,7 @@ import { contactTags, contactTouchCounts, contacts, tags as tagsTable, userGoals
 import type { UserProfile } from "@/lib/auth";
 import { ABSOLUTE_TIER_CUTOFFS } from "@/lib/closeness";
 import type { ClosenessBreakdown } from "@/lib/closeness";
-import { ensureStoredScoresCurrent } from "@/lib/closeness-cohort";
+import { ensureStoredScoresState } from "@/lib/closeness-cohort";
 import { isCometContact, pickClusterComets } from "@/lib/comet";
 import {
   buildConstellationClusters,
@@ -14,6 +14,7 @@ import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { getConstellationConfig } from "@/lib/constellation-config";
 import type { ConstellationThresholds } from "@/lib/constellation-eligibility";
 import { contactsWithNotes, eligibleSql, scalar, userTagPredicate } from "@/lib/constellation-sql";
+import { GRAPH_DRAW_MAX } from "@/lib/graph/draw-cap";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { notePhaseMs, phaseTimesActive, timePhase } from "@/lib/phase-timer";
 
@@ -55,6 +56,14 @@ export type UserSocialLinks = {
  */
 export type GraphScope = "engaged" | "all";
 
+/** `GRAPH_DRAW_MAX`, unless a smoke lowered it so it need not seed thousands of contacts. */
+let drawMax = GRAPH_DRAW_MAX;
+
+/** Tests only: draw at most `max` stars (omit to restore `GRAPH_DRAW_MAX`). */
+export function setGraphDrawMaxForTests(max?: number) {
+  drawMax = max ?? GRAPH_DRAW_MAX;
+}
+
 export async function loadGraphData(
   userId: string,
   options: {
@@ -84,16 +93,17 @@ export async function loadGraphData(
    * score-dependent reads are simply taken again. `scripts/smoke-graph-parity.ts` holds the
    * payload to what the in-memory version produced.
    */
+  const limit = drawMax;
   const reads = () =>
     Promise.all([
-      timePhase("graph.rows", () => loadDrawnRows(userId, constellationConfig.thresholds, filterActive)),
+      timePhase("graph.rows", () => loadDrawnRows(userId, constellationConfig.thresholds, filterActive, limit)),
       timePhase("graph.totals", () => loadNetworkTotals(userId, constellationConfig.thresholds, now)),
     ]);
   const firstReads = reads();
   firstReads.catch(() => {});
 
-  const [rescored, goals, settings] = await Promise.all([
-    timePhase("graph.check", () => ensureStoredScoresCurrent(userId)),
+  const [scores, goals, settings] = await Promise.all([
+    timePhase("graph.check", () => ensureStoredScoresState(userId)),
     db.query.userGoals.findMany({
       where: eq(userGoals.userId, userId),
       orderBy: [desc(userGoals.createdAt)],
@@ -103,7 +113,9 @@ export async function loadGraphData(
     // this is the same single read the old `findFirst` was.
     ensureUserSettings(userId),
   ]);
-  const [rows, totals] = rescored ? await reads() : await firstReads;
+  const [rows, totals] = scores.changed ? await reads() : await firstReads;
+  // More drawable contacts than the chart draws: the drawn read kept the closest `limit`.
+  const capped = (filterActive ? totals.eligible : totals.total) > limit;
 
   const assembleStart = phaseTimesActive() ? performance.now() : 0;
   // The keys, and their order, are the payload's: the wire encoding and the behaviour golden
@@ -215,6 +227,8 @@ export async function loadGraphData(
         shown: visibleContacts.length,
         engaged: totals.eligible,
         available: totals.total,
+        // Only when it applies, so a network under the cap ships exactly what it always did.
+        ...(capped ? { capped: true as const, limit } : {}),
       },
       userName: profile?.name || "You",
       userImageUrl: profile?.imageUrl || null,
@@ -223,6 +237,9 @@ export async function loadGraphData(
       goals: goals
         .filter((g) => g.active === 1)
         .map((g) => ({ id: g.id, text: g.text })),
+      // Scoring was left to a background recalibration, so some or all of these contacts read
+      // as unscored for now. The chart says so and fetches again shortly.
+      ...(scores.pending ? { scoresPending: true as const } : {}),
     },
   };
 }
@@ -283,20 +300,36 @@ function asDate(value: unknown): Date | null {
 
 /**
  * The contacts the chart draws — the drawable ones when the filter is on, everyone when it
- * is off — with exactly what the payload ships for each. Tag names come from a per-row
- * lookup (`contact_tags_contact_idx`), in the order they were added, so only drawn contacts
- * pay for them, as they alone pay for the avatar expression. Heap order, as the scan was.
+ * is off — with exactly what the payload ships for each, in heap order, as the scan was.
+ *
+ * At most `limit` of them (`GRAPH_DRAW_MAX`): when there are more, the ones that matter
+ * most — pinned in, then the highest stored closeness, then the most recently in touch, then
+ * by id so the cut is stable. The cut is taken over ids first and only those rows are then
+ * read in full, so tag names (a per-row lookup on `contact_tags_contact_idx`, in the order
+ * they were added) and the avatar expression are paid for by drawn contacts alone.
  */
 async function loadDrawnRows(
   userId: string,
   thresholds: ConstellationThresholds,
-  filterActive: boolean
+  filterActive: boolean,
+  limit: number
 ): Promise<DrawnRow[]> {
   const db = await getDb();
   const { ctes, from, eligible } = constellationSource(userId, thresholds);
   const rows = rowsOf<DrawnRow>(
     await db.execute(sql`
-      ${ctes}
+      ${ctes},
+      drawn as (
+        select contacts.id, contacts.ctid as row_order
+          from ${from}
+         where contacts.user_id = ${userId}
+           ${filterActive ? sql`and ${eligible}` : sql``}
+         order by coalesce(contacts.constellation_pin = 'in', false) desc,
+                  ${scalar("raw")} desc nulls last,
+                  contacts.last_interaction_at desc nulls last,
+                  contacts.id
+         limit ${limit}
+      )
       select contacts.id, contacts.full_name, contacts.preferred_name, contacts.company,
              contacts.school, contacts.industry, contacts.title, contacts.relationship_score,
              ${scalar("closeness")} as closeness, (contacts.closeness_breakdown->>'tier') as tier,
@@ -307,10 +340,9 @@ async function loadDrawnRows(
                 from ${contactTags} join ${tagsTable} on ${tagsTable.id} = ${contactTags.tagId}
                where ${contactTags.contactId} = contacts.id) as tags,
              contacts.ai_summary, contacts.key_facts, ${clientAvatarUrlSql} as avatar_url
-        from ${from}
-       where contacts.user_id = ${userId}
-         ${filterActive ? sql`and ${eligible}` : sql``}
-       order by contacts.ctid
+        from drawn
+        join (${from}) on contacts.id = drawn.id
+       order by drawn.row_order
     `)
   );
   for (const r of rows) {

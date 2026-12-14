@@ -232,6 +232,17 @@ export async function storedScoresAreCurrent(userId: string): Promise<boolean> {
  * the cohort. True when it changed stored scores, so reads taken alongside it are stale.
  */
 export async function ensureStoredScoresCurrent(userId: string): Promise<boolean> {
+  return (await ensureStoredScoresState(userId)).changed;
+}
+
+/**
+ * `ensureStoredScoresCurrent`, also saying whether scoring was left to a background
+ * recalibration (`pending`): the network has no distribution yet and is too large to build
+ * inside a request, or too many contacts arrived unscored to rescore one by one. Some or all
+ * contacts then read as unscored until it finishes — which a reader can say out loud rather
+ * than leave the user wondering why everyone sits on the outer ring.
+ */
+export async function ensureStoredScoresState(userId: string): Promise<{ changed: boolean; pending: boolean }> {
   const [cohortRow, unscored] = await timePhase("cohort.check", () =>
     Promise.all([
       readCohortRow(userId),
@@ -239,20 +250,20 @@ export async function ensureStoredScoresCurrent(userId: string): Promise<boolean
     ])
   );
   if (cohortRow && isUsableSnapshot(cohortRow.snapshot)) {
-    if (unscored.length === 0) return false;
+    if (unscored.length === 0) return { changed: false, pending: false };
     if (unscored.length <= RESCORE_ON_READ_MAX) {
       await Promise.all(unscored.map((id) => rescoreContact(userId, id).catch(() => false)));
-      return true;
+      return { changed: true, pending: false };
     }
     scheduleRecalibration(userId);
-    return false;
+    return { changed: false, pending: true };
   }
   // No usable distribution: only the full build can score anyone, and it persists every score.
   // A large network gets it in the background instead; nothing stored changed, so the
   // caller's reads are current.
-  if (await deferColdBuild(userId)) return false;
+  if (await deferColdBuild(userId)) return { changed: false, pending: true };
   await getClosenessCohortSlim(userId);
-  return true;
+  return { changed: true, pending: false };
 }
 
 /**
