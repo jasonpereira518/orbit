@@ -333,6 +333,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-recurrence": "pure",
   "smoke-graph-scope": "pure",
   "smoke-graph-wire": "pure",
+  "smoke-graph-scope-label": "pure",
   "smoke-ics-feed": "pure",
   "smoke-icon-button-names": "pure",
   "smoke-chat-handoff": "pure",
@@ -692,6 +693,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-dashboard-aggregates": "pglite",
   "smoke-due-counts": "pglite",
   "smoke-dashboard-parity": "pglite",
+  "smoke-graph-parity": "pglite",
   "smoke-migration-guards": "pglite", // the pure half is here too: both guards belong in one place
   "smoke-outreach-guards": "pglite",
   "smoke-implied-steps": "pure",
@@ -758,6 +760,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-admin-feature-adoption": "pglite",
   "smoke-page-load-timing": "pglite",
   "smoke-contact-closeness": "pglite",
+  "smoke-closeness-lease": "pglite",
   "smoke-growth-trends": "pglite",
   "smoke-page-budgets": "pglite",
   "smoke-pgvector-local": "pglite",

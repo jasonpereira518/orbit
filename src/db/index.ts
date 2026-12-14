@@ -3251,7 +3251,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 250 = the Recruiting board: recruiting_overrides (a company hidden as "Not a job", or a stage set
 // by hand), keyed by user and company. Built as 241; renumbered to 250 on Nov 23 2026 when main
 // reached 249. Scanned every remote ref that day: none above 249.
-export const SCHEMA_VERSION = 250;
+// 255 = closeness_cohorts.dirty_seq, recalc_claim and recalc_lease_until: a recalibration clears
+// dirty_at only if no write marked the cohort dirty while it ran (dirty_seq), and a lease keeps
+// two background recalibrations of one user from running at once. Scanned every remote ref on
+// Dec 9 2026: main holds 250, the highest branch 254.
+export const SCHEMA_VERSION = 255;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3637,6 +3641,12 @@ export const SCALE_DDL: string[] = [
      computed_at timestamptz NOT NULL DEFAULT now(),
      dirty_at timestamptz
    )`,
+  // `dirty_seq` counts dirty marks, so a recalibration can clear `dirty_at` only when no write
+  // landed while it ran (`dirty_at` alone cannot say: markCohortDirty coalesces it). The claim
+  // and lease stop two background recalibrations of one user from overlapping.
+  `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS dirty_seq bigint NOT NULL DEFAULT 0`,
+  `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS recalc_claim text`,
+  `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS recalc_lease_until timestamptz`,
 
   ...TOUCH_COUNT_DDL,
 

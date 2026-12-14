@@ -1,9 +1,10 @@
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, contactTags, contactTouchCounts, tags } from "@/db/schema";
 import { ABSOLUTE_TIER_CUTOFFS } from "@/lib/closeness";
 import type { ClosenessScalars } from "@/lib/closeness-cohort";
-import { IMPORT_SOURCE_TAGS, type ConstellationThresholds } from "@/lib/constellation-eligibility";
+import type { ConstellationThresholds } from "@/lib/constellation-eligibility";
+import { contactsWithNotes, eligibleSql, scalar, userTagPredicate } from "@/lib/constellation-sql";
 import { METRICS_MAX_CONTACTS } from "@/lib/network-metrics";
 import { alertableContactSql } from "@/lib/met-contact";
 
@@ -21,13 +22,6 @@ import { alertableContactSql } from "@/lib/met-contact";
  * "Stored" means `ensureStoredScoresCurrent` has run: a contact the cohort read would have
  * left unscored has no breakdown here either, and reads as unscored the same way.
  */
-
-/** A stored breakdown number, or null when absent (or not a number). */
-function scalar(key: "raw" | "closeness" | "orbitScore"): SQL {
-  return sql.raw(
-    `(case when jsonb_typeof(contacts.closeness_breakdown->'${key}') = 'number' then (contacts.closeness_breakdown->>'${key}')::float8 end)`
-  );
-}
 
 /** The four `ClosenessScalars`, and whether the contact has a stored breakdown at all. */
 export const closenessScalarColumns = sql`
@@ -81,44 +75,6 @@ export type ChartGroup = {
 type ChartOptions = { filterActive: boolean; thresholds: ConstellationThresholds };
 
 /**
- * One user's contacts that have notes, as `contacts_with_notes_idx` covers them: the same
- * predicate as `contactHasNotesSql`, spelled exactly as the index's so the planner uses it,
- * which answers "has notes" without reading the notes themselves.
- */
-function contactsWithNotes(userId: string): SQL {
-  return sql`(select id from ${contacts} where user_id = ${userId} and notes is not null and btrim(notes) <> '')`;
-}
-
-/** The import source tags, which never count as a user's own (`userTagCount`). */
-function importSourceTagList(): SQL {
-  return sql.join(IMPORT_SOURCE_TAGS.map((t) => sql`${t}`), sql`, `);
-}
-
-/**
- * `constellationEligibility`, in SQL, over a row of `contacts` joined to its tallies as
- * `touch` (a `contact_touch_counts` row, null when it has none) and its user-tag count as
- * `tagn.n`. `hasNotes` is how the caller knows the contact has notes.
- */
-function eligibleSql({ minInbound, minOutbound }: ConstellationThresholds, hasNotes: SQL): SQL {
-  const n = (column: string) => sql.raw(`coalesce(touch.${column}, 0)`);
-  return sql`(case
-      when contacts.constellation_pin = 'out' then false
-      when contacts.constellation_pin = 'in' then true
-      else (
-        ${hasNotes}
-        or ${n("note_interactions")} > 0
-        or ${n("meeting_interactions")} > 0
-        or (case when ${n("message_inbound")} > 0 or ${n("message_outbound")} > 0
-                 then ${n("message_inbound")} >= ${minInbound}::int and ${n("message_outbound")} >= ${minOutbound}::int
-                 else ${n("message_undirected")} > 0 and ${n("message_undirected")} >= ${minInbound + minOutbound}::int end)
-        or contacts.stated_closeness is not null
-        or contacts.priority_level >= 1
-        or contacts.next_follow_up_at is not null
-        or coalesce(tagn.n, 0) > 0
-      ) end)`;
-}
-
-/**
  * The FROM and the eligibility predicate for the whole network: `contacts` with each
  * contact's touch tallies (`contact_touch_counts`: `constellationSignalAggregates` under
  * `countsAsTouch`, kept by triggers) and user-tag count (import source tags excluded, as the
@@ -133,7 +89,7 @@ function chartSource(userId: string, { thresholds }: ChartOptions) {
           join ${contacts} on ${contacts.id} = ${contactTags.contactId}
           join ${tags} on ${tags.id} = ${contactTags.tagId}
          where ${contacts.userId} = ${userId}
-           and lower(trim(${tags.name})) not in (${importSourceTagList()})
+           and ${userTagPredicate()}
          group by ${contactTags.contactId}
       )`;
   // The touch tallies are stored (`contact_touch_counts`, kept by triggers): aggregating
@@ -227,7 +183,7 @@ export async function loadChartContacts(
             from ${contactTags}
             join ${tags} on ${tags.id} = ${contactTags.tagId}
            where ${contactTags.contactId} = contacts.id
-             and lower(trim(${tags.name})) not in (${importSourceTagList()})
+             and ${userTagPredicate()}
         ) as tagn on true
        ${opts.filterActive ? sql`where ${eligible}` : sql``}
        order by ${order}
