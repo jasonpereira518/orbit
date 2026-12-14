@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, React 19, `motion` v12, 2D canvas, Tailwind v4, `tsx` smoke scripts.
 
-**Spec:** [`docs/superpowers/specs/2026-08-27-upgrade-time-warp-design.md`](../specs/2026-08-27-upgrade-time-warp-design.md)
+**Spec:** [`docs/archive/superpowers/specs/2026-08-27-upgrade-time-warp-design.md`](../specs/2026-08-27-upgrade-time-warp-design.md)
 
 ## Global Constraints
 

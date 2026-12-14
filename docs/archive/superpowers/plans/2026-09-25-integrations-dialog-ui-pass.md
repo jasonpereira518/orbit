@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router, React 19, TypeScript (strict), Tailwind v4, Base UI, `tsx` smoke scripts, the TypeScript compiler API for source-level guards.
 
-**Spec:** `docs/superpowers/specs/2026-09-25-integrations-dialog-ui-pass-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-25-integrations-dialog-ui-pass-design.md`
 
 **Branch:** `claude/integrations-ui-pass`, cut from `29af8e65` on `claude/integrations-p3-ai` (PR #299), which is itself stacked on `claude/settings-popup-redesign-0ed30d` (PR #257).
 

@@ -335,11 +335,6 @@ export async function markCloudNotesNotified(ids: string[]): Promise<void> {
     .where(and(eq(cloudNoteFiles.userId, userId), inArray(cloudNoteFiles.id, clean), isNull(cloudNoteFiles.notifiedAt)));
 }
 
-export async function getFoundCloudNotes(): Promise<FoundCloudNote[]> {
-  const userId = await requireCloudNotesUser();
-  return loadFound(userId);
-}
-
 export async function saveCloudNotesAutoExtract(enabled: boolean): Promise<ActionResult<{ enabled: boolean }>> {
   const userId = await requireCloudNotesUser();
   return asActionResult(async () => {

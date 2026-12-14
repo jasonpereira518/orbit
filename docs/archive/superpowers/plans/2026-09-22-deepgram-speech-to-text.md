@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js App Router (server actions + route handlers), Drizzle ORM on Postgres/Neon (PGlite locally), React 19 client components, Web Audio (`AudioWorklet`) capture, `tsx` smoke scripts as the test suite.
 
-**Spec:** `docs/superpowers/specs/2026-09-22-deepgram-speech-to-text-design.md` — read it before Task 1. Every task below argues from it.
+**Spec:** `docs/archive/superpowers/specs/2026-09-22-deepgram-speech-to-text-design.md` — read it before Task 1. Every task below argues from it.
 
 ## Global Constraints
 
@@ -65,7 +65,7 @@ Everything else assumes three unknowns are resolved. Answer them first, with cod
 
 **Files:**
 - Create (temporary): `scripts/dev/deepgram-spike.ts`, `public/dev-deepgram-spike.html`
-- Modify: `docs/superpowers/specs/2026-09-22-deepgram-speech-to-text-design.md` (replace "Open questions" with the answers)
+- Modify: `docs/archive/superpowers/specs/2026-09-22-deepgram-speech-to-text-design.md` (replace "Open questions" with the answers)
 
 **Interfaces:**
 - Consumes: nothing.
@@ -141,7 +141,7 @@ Replace the spec's "Open questions" section with a "Spike findings (2026-xx-xx)"
 
 ```bash
 rm scripts/dev/deepgram-spike.ts public/dev-deepgram-spike.html
-git add docs/superpowers/specs/2026-09-22-deepgram-speech-to-text-design.md
+git add docs/archive/superpowers/specs/2026-09-22-deepgram-speech-to-text-design.md
 git commit -m "docs: record Deepgram spike findings"
 ```
 

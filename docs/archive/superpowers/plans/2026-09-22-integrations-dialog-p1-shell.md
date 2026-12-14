@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router (client components), React 19, TypeScript, Tailwind v4, Base UI dialog, lucide-react 1.x, date-fns, Drizzle + PGlite (smoke tier), `tsx` smoke scripts.
 
-**Spec:** `docs/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` (this plan is phase P1 of its phasing table).
+**Spec:** `docs/archive/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` (this plan is phase P1 of its phasing table).
 
 ## Global Constraints
 
@@ -2706,7 +2706,7 @@ Write the PR body to the session scratchpad (any temp path outside the repo), fi
 cat > "$SCRATCH/p1-pr-body.md" <<'EOF'
 ## What changes
 
-The Settings → Integrations dialog is organised by account instead of by technology (phase P1 of `docs/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md`).
+The Settings → Integrations dialog is organised by account instead of by technology (phase P1 of `docs/archive/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md`).
 
 - Opens on an **Overview**: anything that needs fixing, then one card per account with one button.
 - Nav: Your accounts (Google, Microsoft, LinkedIn) · AI and calendar (AI, Claude and ChatGPT, Reminders in calendar) · a collapsed **Advanced** (API keys, Webhooks, Outreach keys).

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js App Router, Drizzle ORM (neon-http prod / PGlite dev), pgvector + pg_trgm, raw vendor AI SDKs (`@anthropic-ai/sdk`, `@google/genai`, `openai`) via `completeJson`, tsx smoke scripts (no test framework).
 
-**Spec:** `docs/superpowers/specs/2026-08-26-contact-search-optimization-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-08-26-contact-search-optimization-design.md`
 
 ## Global Constraints
 

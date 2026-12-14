@@ -6,7 +6,7 @@
 **Architecture:** Alert state is written before Slack is tried, and seven new conditions join the pure catalogue in `src/lib/ops-alerts.ts`, fed by `loadOpsSnapshot` in `src/lib/ops-sweep.ts`. Migration hardening stays inside `src/db/index.ts` (expression guard, DDL fingerprint beside the version, a runtime lease cap) plus a guard in `drizzle.config.ts`. Sync runs four connections at a time, `/admin` reuses its whole-table aggregates for ten minutes, and Playwright drives `next dev` in demo mode with a local Gemini stub.
 **Tech Stack:** Next.js 16 App Router, TypeScript, Drizzle over Neon (neon-http) / PGlite, Clerk, Stripe, tsx smoke scripts
 **Spec:** docs/production-readiness-audit-2026-09-15.md (items: B6, B7 (a)–(d), B11 rest (env docs, stale comments and docs), B13 (sync concurrency, admin aggregates, Playwright, 60-day rule), C6 health-token 401, B8 duplicate process-stalled schedule, the Phase 3a "Handoff to 3b" conditions, and `backup.stale` deferred from Phase 0's A1)
-**Roadmap:** docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
+**Roadmap:** docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
 
 ## Global Constraints
 

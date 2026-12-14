@@ -86,8 +86,6 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "`AVATAR_UPGRADE_COOLDOWN_DAYS` is a numeric module constant.",
   "src/lib/closeness-deep-inputs.ts :: sqlList(EXCHANGE_TOUCH_TYPES)":
     "quoted from the constant EXCHANGE_TOUCH_TYPES list.",
-  "src/lib/import-revert.ts :: col":
-    "`col` comes from the literal column list `later` in the same function.",
   "src/lib/met-contact.ts :: sqlList(ENCOUNTER_TYPES)":
     "quoted from the constant ENCOUNTER_TYPES list.",
   "src/lib/work-history-sweep.ts :: `${c}linkedin_url IS NOT NULL`":

@@ -26,7 +26,7 @@ import { saveDraftBlockEdit, saveDraftEdit } from "@/lib/chat-draft-save";
 import { addMemory, deleteMemory, listMemories, type ChatMemory } from "@/lib/chat-memory";
 import { UserFacingError } from "@/lib/errors";
 import { PINNED_THREADS_MAX, pinThread, renameThread, searchThreads, type ThreadSearchHit } from "@/lib/chat-threads";
-import { discardCountAfter, loadVersions, switchVersion } from "@/lib/chat-versions";
+import { loadVersions, switchVersion } from "@/lib/chat-versions";
 import { isRefineKind, refineDraft } from "@/lib/chat-refine";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import { loadEmailEventSnippet } from "@/lib/chat-evidence-snippet";
@@ -351,19 +351,6 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     date: row.interactionDate.toISOString().slice(0, 10),
     snippet: (row.aiSummary || row.rawNotes || "").trim().slice(0, 600),
   };
-}
-
-/** How many messages editing `assistantMessageId` would discard — for the confirm dialog. */
-export async function previewEditDiscard(assistantMessageId: string) {
-  const userId = await requireUserForSurface("page.chat");
-  const db = await getDb();
-  const message = await db.query.chatMessages.findFirst({
-    where: and(eq(chatMessages.id, assistantMessageId), eq(chatMessages.userId, userId), eq(chatMessages.role, "assistant")),
-    columns: { threadId: true },
-  });
-  if (!message) throw new Error("Answer not found");
-  const discardCount = await discardCountAfter(db, userId, message.threadId, assistantMessageId);
-  return { discardCount };
 }
 
 /** Show a different version of the last turn — the `‹ 2/3 ›` switcher. */

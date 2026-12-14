@@ -13,7 +13,7 @@
 
 **Tech Stack:** Next.js App Router (see `AGENTS.md` — read `node_modules/next/dist/docs/` before writing route code), TypeScript, Drizzle ORM over `neon-http` in production and PGlite locally, zod for API bodies, smoke scripts (`scripts/smoke-*.ts`, run by `scripts/run-smoke.ts`) as the test system. There is no jest/vitest in this repo.
 
-**Spec:** `docs/superpowers/specs/2026-09-19-integrations-strategy-design.md` (section "Foundation work (Phase 0)"). Its companion `docs/superpowers/specs/2026-09-19-integrations-ui-design.md` consumes the registry this plan builds but is a separate plan.
+**Spec:** `docs/archive/superpowers/specs/2026-09-19-integrations-strategy-design.md` (section "Foundation work (Phase 0)"). Its companion `docs/archive/superpowers/specs/2026-09-19-integrations-ui-design.md` consumes the registry this plan builds but is a separate plan.
 
 ## Global Constraints
 
@@ -3250,6 +3250,6 @@ Three items the spec lists under P0 are deliberately **not** in this plan, with 
 ## Notes for the executor
 
 - **Do not touch** `gmail_connections`, `outlook_connections`, `src/lib/gmail.ts` or `src/lib/outlook.ts`. P0 adds a parallel path; migrating the legacy tables is explicitly rejected in `provider-connections.ts`'s header and is not in scope.
-- **Do not wire the Integrations dialog's layout** (Home view, detail pane, Request button). That is the UI plan, built on `docs/superpowers/specs/2026-09-19-integrations-ui-design.md`. Task 9 only moves the status action onto the registry.
+- **Do not wire the Integrations dialog's layout** (Home view, detail pane, Request button). That is the UI plan, built on `docs/archive/superpowers/specs/2026-09-19-integrations-ui-design.md`. Task 9 only moves the status action onto the registry.
 - **No connector is implemented here.** The registry's `sync` functions stay undefined for every entry; Task 4's smoke test proves the scheduler handles that case rather than throwing.
 - If a task reveals that a signature in this plan does not match the code, fix the plan's assumption to match the file and say so in the commit message — the file is the truth.

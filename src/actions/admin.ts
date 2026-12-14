@@ -66,12 +66,7 @@ import {
   type FeedbackThread,
 } from "@/lib/feedback-thread";
 import { sendSiteInviteEmail } from "@/lib/site-invite-email";
-import {
-  getGlobalUpkeepMetrics,
-  triggerAdminContactUpkeepJob,
-  type GlobalUpkeepMetrics,
-  type GlobalUpkeepStats,
-} from "@/lib/admin-contact-upkeep";
+import { triggerAdminContactUpkeepJob, type GlobalUpkeepStats } from "@/lib/admin-contact-upkeep";
 import { hasBlobStorage } from "@/lib/contact-avatar";
 import { startLinkedInPhotoQueue, stopLinkedInPhotoQueue } from "@/lib/linkedin-photo-queue";
 import { findRefreshJob, resolveRefreshTarget, runRefreshJobForAll } from "@/lib/admin-refresh-jobs";
@@ -1391,12 +1386,6 @@ export async function unblockSharedAvatarAction(input: { slug: string; reason: s
 }
 
 /* ------------------------------------------------- Global contact upkeep & queue ------- */
-
-/** Fetch candidate counts and status for global contact upkeep. */
-export async function getGlobalContactUpkeepMetricsAction(): Promise<GlobalUpkeepMetrics> {
-  await requireAdminUserId();
-  return getGlobalUpkeepMetrics();
-}
 
 /**
  * Trigger global network upkeep: name repair and photos from the shared pool, address books

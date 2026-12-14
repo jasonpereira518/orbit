@@ -97,9 +97,10 @@ Leave `DATABASE_URL` unset to use on-disk PGlite (`.data/pglite`). Schema change
 | `/chat` | Ask who in your network can help |
 | `/graph` | Constellation — interactive network map |
 | `/knowledge` | Searchable knowledge base built from notes, imports, and summaries |
-| `/outreach` | Prospect search (Apollo) + tracked email/SMS campaigns |
+| `/outreach` | Prospect search (Bright Data, then AI web research) + tracked email/SMS campaigns (coming soon) |
 | `/reminders` | Follow-up reminders |
-| `/radar` | Who to reach out to this week, and why, rebuilt nightly (coming soon) |
+| `/radar` | Who to reach out to this week, and why, rebuilt nightly |
+| `/events` | Events you went to, who you met there, and events Radar found near you |
 | `/settings` | BYOK, export, delete data |
 
 ## Demo path

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js App Router (see `node_modules/next/dist/docs/` before writing route or page code — this Next.js differs from training data), Drizzle ORM, Postgres (Neon) / PGlite, zod, React 19 Server Components, Vite + TypeScript for the extension.
 
-**Spec:** `docs/superpowers/specs/2026-09-03-linkedin-experience-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-03-linkedin-experience-design.md`
 
 ## Global Constraints
 

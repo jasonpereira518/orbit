@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router (client components + server actions), React 19, TypeScript, Tailwind v4, Base UI dialog, lucide-react 1.x, `tsx` smoke scripts.
 
-**Spec:** `docs/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` — this is the second half of its P2 row. P2a (`…-p2a-connect-model.md`) built the server model this consumes.
+**Spec:** `docs/archive/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` — this is the second half of its P2 row. P2a (`…-p2a-connect-model.md`) built the server model this consumes.
 
 ## Global Constraints
 

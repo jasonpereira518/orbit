@@ -2,7 +2,7 @@
 
 Five pages of the Settings → Integrations dialog, simplified for someone who does not know
 what an API key is. Supersedes the "AI page" section of
-`docs/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` (P1's spec)
+`docs/archive/superpowers/specs/2026-09-22-integrations-dialog-simplification-design.md` (P1's spec)
 and replaces P3's Tasks 6 and 7, which were never built.
 
 **Branch:** `claude/integrations-ui-pass`, cut from `29af8e65` on `claude/integrations-p3-ai`

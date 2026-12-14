@@ -211,14 +211,14 @@ Monday email. (Its news sweep and Bluesky/Mastodon polling were removed in Nov 2
   not beating the ones it demoted after two weeks.
 - **All of Radar:** hide `page.radar` in `/admin/product`. The daily pass and the Monday email
   both stand down, and no AI key is spent.
-- **Coming soon or released:** Radar ships coming soon (`comingSoon: true` on `page.radar` in
-  `src/lib/surfaces.ts`). Either way round can be flipped without a deploy from the coming-soon
-  toggle in `/admin/product` (a `live:page.radar` or `soon:page.radar` row, which wins over the
-  code), or in code by deleting or restoring that line. While it is coming soon, the scheduled
-  pass and the Monday email both stand down; "Refresh now" still builds a list for an admin
-  previewing it. Once released, the pass claims every account active in the last
-  60 days and the email goes to active accounts with a pending card. It was released on Sep 30
-  2026 (#380) and put back behind coming soon the same day.
+- **Coming soon or released:** Radar is released (Nov 17 2026, `d1f249e87`, for Google's
+  verification review): `page.radar` has no `comingSoon` in `src/lib/surfaces.ts`. It is still
+  off for each account until its owner presses "Turn on Radar" (`radar_enabled_at`), and the
+  nightly pass, the Monday email and the dashboard briefing follow that per-account switch.
+  To put it back behind coming soon without a deploy, add a `soon:page.radar` row from the
+  coming-soon toggle in `/admin/product` (it wins over the code), or restore `comingSoon: true`
+  on that line. While it is coming soon, the scheduled pass and the Monday email both stand
+  down; "Refresh now" still builds a list for an admin previewing it.
 
 ## Email insights: switches
 
