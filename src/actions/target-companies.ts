@@ -32,10 +32,12 @@ export async function getSchools(): Promise<string[]> {
 
 export async function saveTargetCompany(
   name: string,
-  priority: TargetPriority = 2
+  priority: TargetPriority = 2,
+  /** Only the Undo of a removal passes this, to put the row back as it was. */
+  note?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
   const userId = await requireUserId();
-  const result = await addTargetCompany(userId, name, priority);
+  const result = await addTargetCompany(userId, name, priority, typeof note === "string" ? note : null);
   if (result.ok) {
     refreshRadarAfterResponse(userId);
   }

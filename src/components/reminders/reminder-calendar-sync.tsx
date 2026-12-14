@@ -11,6 +11,7 @@ import {
   type CalendarFeedStatus,
 } from "@/actions/calendar-feed";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
@@ -155,26 +156,6 @@ export function ReminderCalendarSync({ initial }: { initial: CalendarSyncSummary
           >
             {pending ? "Creating…" : "Create calendar link"}
           </Button>
-        ) : confirmingNew ? (
-          <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3">
-            <p className="text-xs">
-              This makes a new link. Calendars using the current one will stop updating until
-              you add the new one to them.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button size="sm" variant="outline" className="h-8" onClick={() => setConfirmingNew(false)} disabled={pending}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                className="h-8"
-                disabled={pending}
-                onClick={() => mint(regenerateCalendarFeedToken, "New calendar link created")}
-              >
-                {pending ? "Creating…" : "Make a new link"}
-              </Button>
-            </div>
-          </div>
         ) : (
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">
@@ -185,6 +166,14 @@ export function ReminderCalendarSync({ initial }: { initial: CalendarSyncSummary
             <Button size="sm" variant="outline" className="w-full" onClick={() => setConfirmingNew(true)}>
               Add to another calendar
             </Button>
+            <ConfirmDialog
+              open={confirmingNew}
+              onOpenChange={setConfirmingNew}
+              title="Replace the calendar link?"
+              description="The old link stops working. Calendars using it stop updating until you add the new one to them."
+              confirmLabel="Make a new link"
+              onConfirm={() => mint(regenerateCalendarFeedToken, "New calendar link created")}
+            />
           </div>
         )}
 

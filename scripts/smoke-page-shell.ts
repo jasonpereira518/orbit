@@ -134,6 +134,37 @@ for (const [file, was] of Object.entries(baseline)) {
   if (KINDS.some((kind) => now[kind] < (was[kind] ?? 0))) improved += 1;
 }
 
+// The delete rule (docs/brand.md): a question is asked in ConfirmDialog, never in the
+// browser's own confirm box. None are allowed, so this needs no baseline.
+for (const root of ROOTS) {
+  for (const file of walk(root)) {
+    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    // A bare confirm() is the browser's unless the file has its own `confirm`. Judged per
+    // file, not per scope: enough to tell a local helper from the global.
+    let own = false;
+    let bare = 0;
+    let onWindow = 0;
+    const visit = (node: ts.Node) => {
+      if (
+        (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node) || ts.isParameter(node) ||
+          ts.isBindingElement(node) || ts.isImportSpecifier(node)) &&
+        node.name && ts.isIdentifier(node.name) && node.name.text === "confirm"
+      ) own = true;
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression.getText(sf);
+        if (callee === "confirm") bare += 1;
+        else if (callee === "window.confirm" || callee === "globalThis.confirm") onWindow += 1;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    if (onWindow + (own ? 0 : bare) > 0) {
+      failures += 1;
+      console.error(`  FAIL ${file}: browser confirm box (use ConfirmDialog)`);
+    }
+  }
+}
+
 console.log(`page shell — ${summary}`);
 if (failures > 0) {
   console.error(

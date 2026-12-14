@@ -33,6 +33,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - Gold is ambient only (glows, icons, dots). It is never a control.
 - No per-page accent hues. Colour comes from tokens (`primary`, `success`, `warning`, `destructive`, `tier-*`, `muted-foreground`), not from stock Tailwind hues or hex values.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
+- Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
 - The dashboard alone gets the large title.
 
 ## The drift guard
