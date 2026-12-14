@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -29,16 +30,10 @@ import { ContactAvatarPreview } from "@/components/contacts/contact-preview-card
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ClearContactFiltersContext } from "@/components/contacts/contacts-filters";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
 import { FollowUpDraftSheetLazy } from "@/components/follow-up/follow-up-draft-sheet-lazy";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Popover,
   PopoverContent,
@@ -67,6 +62,7 @@ import {
   useImportPeopleSeen,
 } from "@/lib/import-highlight-seen";
 import { CONTACT_DELETE_EXPLAINER } from "@/lib/contact-delete-copy";
+import { TOAST_COPY } from "@/lib/toast-copy";
 import {
   AVATARS_UPDATED_EVENT,
   type AvatarsUpdatedDetail,
@@ -182,6 +178,23 @@ export type ContactsListFilters = {
 };
 
 /** Whether anything narrows the list. `letter` and `sort` don't: they only move or reorder it. */
+/**
+ * Its own component so that only this button reads the filters' context: read in the list
+ * itself, every keystroke in the search box would re-render all the rows.
+ */
+function ClearFiltersAction() {
+  const clearFilters = useContext(ClearContactFiltersContext);
+  return clearFilters ? (
+    <Button variant="outline" size="sm" onClick={clearFilters}>
+      Clear filters
+    </Button>
+  ) : (
+    <Link href="/contacts" className={buttonVariants({ variant: "outline", size: "sm" })}>
+      Clear filters
+    </Link>
+  );
+}
+
 function hasActiveFilters(f: ContactsListFilters) {
   return Boolean(
     f.q?.trim() ||
@@ -425,7 +438,7 @@ export function ContactsList({
           toast.success(`${name} deleted`);
           router.refresh();
         } catch {
-          toast.error("Couldn’t delete that contact — try again?");
+          toast.error(TOAST_COPY.deleteFailed);
           setContacts(restore);
           router.refresh();
         }
@@ -458,17 +471,11 @@ export function ContactsList({
 
   if (contacts.length === 0) {
     return (
-      <div className="p-10 text-center text-muted-foreground">
-        No contacts match these filters. Clear search to see everyone, or{" "}
-        <Link href="/capture" className="text-primary underline">
-          capture notes
-        </Link>{" "}
-        /{" "}
-        <Link href="/imports" className="text-primary underline">
-          import LinkedIn
-        </Link>
-        .
-      </div>
+      <EmptyState
+        title="No contacts match"
+        description="Try a different search, or clear the filters."
+        action={<ClearFiltersAction />}
+      />
     );
   }
 
@@ -573,46 +580,22 @@ export function ContactsList({
         />
         )}
 
-        <Dialog
+        <ConfirmDialog
           open={confirmId !== null}
           onOpenChange={(open) => {
             if (!open) setConfirmId(null);
           }}
-        >
-          <DialogContent showCloseButton={false} className="sm:max-w-md">
-            <DialogHeader>
-              {/* Clamped: the name is interpolated straight into the title, and a
-                  10,000-character one pushed this dialog's own Cancel and Delete buttons
-                  to x=116,705px — the record became undeletable through the UI, and the
-                  only way out was to rename it shorter first. Phase 0 caps new input at
-                  200 characters, but rows written before that still have to render. */}
-              <DialogTitle className="line-clamp-2 break-words">
-                Delete {confirmContact?.fullName}?
-              </DialogTitle>
-              <DialogDescription>
-                {CONTACT_DELETE_EXPLAINER}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter className="gap-2 sm:gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setConfirmId(null)}
-                disabled={pending}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                className="delete-confirm-btn"
-                onClick={confirmDelete}
-                disabled={pending}
-              >
-                <Trash2 className="size-3.5" />
-                Delete contact
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          title={<>Delete {confirmContact?.fullName ?? "this contact"}?</>}
+          description={CONTACT_DELETE_EXPLAINER}
+          confirmLabel={
+            <>
+              <Trash2 className="size-3.5" />
+              Delete contact
+            </>
+          }
+          destructive
+          onConfirm={confirmDelete}
+        />
       </>
     </TooltipProvider>
   );

@@ -31,6 +31,7 @@ import {
 } from "@/actions/reminders";
 import type { SuggestedReminderRow } from "@/actions/suggested-reminders";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ReminderBulkBar } from "@/components/reminders/reminder-bulk-bar";
 import { ReminderCreateForm } from "@/components/reminders/reminder-create-form";
@@ -168,7 +169,13 @@ export function RemindersStage({
   const [syncedFrom, setSyncedFrom] = useState(page);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // Rows that appeared in a refresh of the same view (you just added them, or undid their
+  // exit) open in place with a brief highlight (moment 13). More than a handful is a reload.
+  const [arrived, setArrived] = useState<Set<string>>(() => new Set());
   if (syncedFrom !== page) {
+    const before = new Set(items.map((i) => i.id));
+    const fresh = page.items.filter((i) => !before.has(i.id)).map((i) => i.id);
+    setArrived(new Set(fresh.length <= 5 ? fresh : []));
     setSyncedFrom(page);
     setItems(page.items);
     setCursor(page.nextCursor);
@@ -230,6 +237,8 @@ export function RemindersStage({
     setFocusedId(null);
     setDetailId(null);
     setExiting(new Set());
+    // A different view's rows are not arrivals; queued after the re-sync above, so it wins.
+    setArrived(new Set());
   }
 
   const isTodayView = target.kind === "view" && target.view === "today";
@@ -821,25 +830,25 @@ export function RemindersStage({
                 )}
               >
                 {items.length === 0 ? (
-                  <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 px-6 text-center">
-                    <p className="font-medium">{filtered ? "No reminders match" : empty.title}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {filtered ? "Try a different search, or clear the filters." : empty.body}
-                    </p>
-                    {filtered && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        onClick={() => {
-                          setQDraft("");
-                          changeFilters({ q: "", kinds: [], sources: [], contact: null });
-                        }}
-                      >
-                        Clear filters
-                      </Button>
-                    )}
-                  </div>
+                  <EmptyState
+                    className="h-full min-h-48 justify-center"
+                    title={filtered ? "No reminders match" : empty.title}
+                    description={filtered ? "Try a different search, or clear the filters." : empty.body}
+                    action={
+                      filtered ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setQDraft("");
+                            changeFilters({ q: "", kinds: [], sources: [], contact: null });
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   groups.map((group, groupIndex) => (
                     <div key={group.bucket ?? "all"}>
@@ -902,6 +911,7 @@ export function RemindersStage({
                               focused={focusedId ? focusedId === item.id : item.id === visible[0]?.id}
                               active={detailId === item.id}
                               exiting={exiting.has(item.id)}
+                              arrived={arrived.has(item.id)}
                               snoozeOpen={snoozeFor === item.id}
                               moreOpen={moreFor === item.id}
                               handlers={handlers}

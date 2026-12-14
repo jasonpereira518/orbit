@@ -275,7 +275,7 @@ function SendPanel({
       )}
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
         {ctx && ctx !== "unavailable" && !ctx.identity.canSend ? (

@@ -789,7 +789,6 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   };
 
   const discard = async (id: string): Promise<boolean> => {
-    if (!confirm("Discard this meeting? Its transcript is deleted and can't be recovered.")) return false;
     setBusyAction("discard");
     try {
       if (recorder.recording || recorder.state === "paused") {

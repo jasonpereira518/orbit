@@ -8,6 +8,8 @@ import { Lock, Mail, ExternalLink, Search, Star } from "lucide-react";
 import type { PublicRecruiter } from "@/lib/recruiters";
 import { CompanyChip } from "@/components/recruiters/company-chip";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -60,15 +62,27 @@ export function RecruiterSearch({
 export function RecruiterList({
   recruiters,
   emptyMessage,
+  clearHref,
 }: {
   recruiters: PublicRecruiter[];
   emptyMessage: string;
+  /** Set when a search is what emptied the list: where "Clear search" goes. */
+  clearHref?: string;
 }) {
   if (!recruiters.length) {
-    return (
-      <p className="px-5 py-10 text-center text-sm text-muted-foreground">
-        {emptyMessage}
-      </p>
+    return clearHref ? (
+      <EmptyState
+        headingLevel={3}
+        title="No recruiters match"
+        description="Try a different search, or clear it."
+        action={
+          <Link href={clearHref} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Clear search
+          </Link>
+        }
+      />
+    ) : (
+      <EmptyState headingLevel={3} description={emptyMessage} />
     );
   }
 

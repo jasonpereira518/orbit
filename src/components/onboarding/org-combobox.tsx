@@ -8,7 +8,8 @@ import { companyBrandColor } from "@/lib/company-brand";
 import type { OrgKind, OrgSuggestion } from "@/lib/org-suggest";
 import { cn } from "@/lib/utils";
 
-export type PickedOrg = { name: string; domain: string | null };
+/** `kind` is null for typed free text: the caller decides what that reads as. */
+export type PickedOrg = { name: string; domain: string | null; kind: OrgKind | null };
 
 const KIND_LABELS: Record<OrgKind, string> = { company: "Company", school: "School", org: "Organization" };
 const DEBOUNCE_MS = 200;
@@ -54,6 +55,11 @@ type Row = (OrgSuggestion & { add?: false }) | { add: true; name: string };
  * The text field for picking an organization: suggestions with logos as the person types,
  * plus an "Add …" row so free text is never blocked. The list is a portaled popover, so it
  * never pushes the page's layout. Keyboard and ARIA come from Base UI's Autocomplete.
+ *
+ * Enter picks the highlighted row, and the first row is highlighted as you type, so "Goog" +
+ * Enter is Google, not a "Goog" chip (audit ONBOARD-6). Free text is added by Enter only when
+ * it is the only row, or with the Add button. Enter pressed before the suggestions for what
+ * was typed have landed waits for them (`enterPending`) rather than adding the half-word.
  */
 export function OrgCombobox({
   id,
@@ -73,6 +79,8 @@ export function OrgCombobox({
   const highlighted = useRef<Row | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef<AbortController | null>(null);
+  const enterPending = useRef(false);
+  const typedRef = useRef("");
 
   useEffect(
     () => () => {
@@ -82,35 +90,57 @@ export function OrgCombobox({
     [],
   );
 
+  function searching() {
+    return timer.current !== null || inflight.current !== null;
+  }
+
+  /** Suggestions for the typed text have landed (or failed): settle an Enter that waited. */
+  function landed(found: OrgSuggestion[]) {
+    if (!enterPending.current) return;
+    enterPending.current = false;
+    const first = found[0];
+    pick(first ? { name: first.name, domain: first.domain, kind: first.kind } : { name: typedRef.current, domain: null, kind: null });
+  }
+
   function search(q: string) {
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
     inflight.current?.abort();
+    inflight.current = null;
     if (q.trim().length < 2) {
       setSuggestions([]);
       return;
     }
     timer.current = setTimeout(() => {
+      timer.current = null;
       const controller = new AbortController();
       inflight.current = controller;
+      const settle = (found: OrgSuggestion[]) => {
+        if (controller.signal.aborted) return;
+        inflight.current = null;
+        setSuggestions(found);
+        landed(found);
+      };
       fetch(`/api/orgs/suggest?q=${encodeURIComponent(q.trim())}`, { signal: controller.signal })
         .then((r) => (r.ok ? (r.json() as Promise<{ suggestions?: OrgSuggestion[] }>) : null))
-        .then((res) => {
-          if (!controller.signal.aborted) setSuggestions(res?.suggestions ?? []);
-        })
-        .catch(() => {
-          // Aborted by the next keystroke, or offline: the "Add" row still works.
-        });
+        .then((res) => settle(res?.suggestions ?? []))
+        // Offline or failed: the "Add" row still works, and a waiting Enter adds the text.
+        .catch(() => settle([]));
     }, DEBOUNCE_MS);
   }
 
   function pick(org: PickedOrg) {
     const name = org.name.trim();
+    enterPending.current = false;
     if (!name) return;
-    onPick({ name, domain: org.domain });
+    onPick({ name, domain: org.domain, kind: org.kind });
     setText("");
+    typedRef.current = "";
     setSuggestions([]);
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
     inflight.current?.abort();
+    inflight.current = null;
   }
 
   const typed = text.trim();
@@ -121,6 +151,7 @@ export function OrgCombobox({
     <Autocomplete.Root
       items={rows}
       value={text}
+      autoHighlight
       mode="list"
       filter={null}
       disabled={disabled}
@@ -138,6 +169,8 @@ export function OrgCombobox({
           return;
         }
         setText(next);
+        typedRef.current = next;
+        enterPending.current = false;
         search(next);
       }}
     >
@@ -154,10 +187,19 @@ export function OrgCombobox({
           enterKeyHint="done"
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
           onKeyDown={(e) => {
-            // Enter with nothing highlighted adds the typed text; a highlighted row picks itself.
-            if (e.key === "Enter" && !highlighted.current) {
+            if (e.key !== "Enter") return;
+            // The rows on screen are for an older query: wait for this one's suggestions.
+            if (text.trim().length >= 2 && searching()) {
               e.preventDefault();
-              pick({ name: text, domain: null });
+              e.preventBaseUIHandler();
+              enterPending.current = true;
+              return;
+            }
+            // Nothing highlighted (the list is closed): add the typed text. A highlighted row
+            // picks itself.
+            if (!highlighted.current) {
+              e.preventDefault();
+              pick({ name: text, domain: null, kind: null });
             }
           }}
         />
@@ -167,7 +209,7 @@ export function OrgCombobox({
           size="sm"
           className="h-8 rounded-full px-3"
           disabled={disabled || !text.trim()}
-          onClick={() => pick({ name: text, domain: null })}
+          onClick={() => pick({ name: text, domain: null, kind: null })}
         >
           Add
         </Button>
@@ -181,7 +223,7 @@ export function OrgCombobox({
                 <Autocomplete.Item
                   key={row.add ? `add:${row.name}` : `${row.source}:${row.name}`}
                   value={row}
-                  onClick={() => pick({ name: row.name, domain: row.add ? null : row.domain })}
+                  onClick={() => pick({ name: row.name, domain: row.add ? null : row.domain, kind: row.add ? null : row.kind })}
                   className="flex cursor-default items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
                 >
                   {row.add ? (

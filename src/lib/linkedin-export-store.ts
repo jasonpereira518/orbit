@@ -1,10 +1,11 @@
 import { consumeDailyCap } from "@/lib/rate-limit";
+import { z } from "zod";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { gunzipSync } from "node:zlib";
 import { getDb } from "@/db";
 import { importFiles, imports, type ImportStats } from "@/db/schema";
 import { UserFacingError } from "@/lib/errors";
-import { MAX_EXPORT_FILE_GZ_CHARS } from "@/lib/imports/export-upload";
+import { MAX_EXPORT_APPEND_CHARS, MAX_EXPORT_FILE_GZ_CHARS } from "@/lib/imports/export-upload";
 import { linkedInExportRole } from "@/lib/imports/linkedin-export-files";
 import { LINKEDIN_EXPORT_IMPORT_TYPE } from "@/lib/linkedin-export-type";
 
@@ -27,6 +28,28 @@ export const MAX_EXPORT_TOTAL_BYTES = 256 * 1024 * 1024;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 export type ExportFileUpload = { path: string; byteSize: number; gz: string };
+
+/**
+ * The action boundary (`appendLinkedInExportFiles`, `startLinkedInExport`): the right keys and
+ * types, strict, so a key the runner never sends is refused (the audit H-01 lesson). The value
+ * rules below still run and keep their behaviour: a file whose path, role or gzip is not one
+ * Orbit keeps is skipped, not refused, and the counts are clamped. So the bounds here sit above
+ * those — the gzip at one append's size, the path well past 300 — and only stop a crafted call.
+ */
+export const appendExportFilesInputSchema = z
+  .array(
+    z.strictObject({
+      path: z.string().max(2_000),
+      byteSize: z.number(),
+      gz: z.string().max(MAX_EXPORT_APPEND_CHARS),
+    }),
+  )
+  .max(MAX_EXPORT_FILES);
+
+export const exportUploadCountsInputSchema = z.strictObject({
+  tooLarge: z.number(),
+  private: z.number(),
+});
 
 async function ownStagingExport(userId: string, importId: string) {
   const db = await getDb();

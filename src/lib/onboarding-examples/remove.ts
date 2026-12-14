@@ -2,13 +2,18 @@ import { and, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   aiSuggestions,
+  chatMessages,
+  chatThreads,
   companies,
   contactMerges,
   contacts,
+  noteBatches,
+  reminders,
   suggestedReminders,
 } from "@/db/schema";
 import { markCohortDirty } from "@/lib/closeness-materialize";
 import { normalizeCompanyKey } from "@/lib/company-name";
+import { deleteNoteBatchForUser } from "@/lib/note-batch-save";
 import { EXAMPLE_COMPANY_NAMES, EXAMPLE_FULL_NAMES } from "@/lib/onboarding-examples/cast";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 
@@ -29,6 +34,13 @@ import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
  *
  * Rows that reference a deleted contact through a `set null` key (suggested reminders,
  * pending AI suggestions) are deleted first rather than left as headless tombstones.
+ *
+ * The tour also leaves things that no key ties to a contact (audit ONBOARD-8):
+ *  - A capture about the examples (the Capture stop's note). A note batch whose every
+ *    participant is an example goes, with its "From notes" reminders that carry no person; a
+ *    batch that also saved a real person is the person's history and stays.
+ *  - The Chat stop's conversation. A thread started during the tour (`since`) whose questions
+ *    name an example person or company goes; without `since` no thread is touched.
  */
 export async function removeTourExamples(
   userId: string,
@@ -79,6 +91,27 @@ export async function removeTourExamples(
     for (const t of twins) if (!ids.includes(t.id)) ids.push(t.id);
   }
 
+  // Read before the contacts go: the batch result is a snapshot, but the ids are what match.
+  const tourBatches = ids.length
+    ? await db
+        .select({ id: noteBatches.id })
+        .from(noteBatches)
+        .where(
+          and(
+            eq(noteBatches.userId, userId),
+            since ? gte(noteBatches.createdAt, since) : undefined,
+            sql`jsonb_array_length(coalesce(${noteBatches.result} -> 'participants', '[]'::jsonb)) > 0`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(${noteBatches.result} -> 'participants') p
+              WHERE coalesce(p ->> 'contactId', '') <> ALL(ARRAY[${sql.join(
+                ids.map((id) => sql`${id}`),
+                sql`, `,
+              )}]::text[])
+            )`,
+          ),
+        )
+    : [];
+
   if (ids.length) {
     await db
       .delete(suggestedReminders)
@@ -94,6 +127,33 @@ export async function removeTourExamples(
       ),
     );
     await db.delete(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)));
+  }
+
+  if (tourBatches.length) {
+    const batchIds = tourBatches.map((b) => b.id);
+    // The example's own reminders cascaded with it; these are the ones saved with no person.
+    await db
+      .delete(reminders)
+      .where(and(eq(reminders.userId, userId), inArray(reminders.noteBatchId, batchIds), isNull(reminders.contactId)));
+    for (const id of batchIds) await deleteNoteBatchForUser(userId, id);
+  }
+
+  if (since) {
+    const names = [...EXAMPLE_FULL_NAMES, ...EXAMPLE_COMPANY_NAMES].map((n) => `%${n}%`);
+    await db.delete(chatThreads).where(
+      and(
+        eq(chatThreads.userId, userId),
+        gte(chatThreads.createdAt, since),
+        sql`EXISTS (
+          SELECT 1 FROM ${chatMessages} m
+          WHERE m.thread_id = ${chatThreads.id} AND m.user_id = ${userId} AND m.role = 'user'
+            AND m.content ILIKE ANY(ARRAY[${sql.join(
+              names.map((n) => sql`${n}`),
+              sql`, `,
+            )}]::text[])
+        )`,
+      ),
+    );
   }
 
   // The cast's companies, once nobody is left at them.

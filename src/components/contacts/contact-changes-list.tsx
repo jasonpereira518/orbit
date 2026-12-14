@@ -1,15 +1,17 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { IntentLink } from "@/components/ui/intent-link";
 import { resolveContactChange } from "@/actions/duplicates";
 import type { ContactChangeRow } from "@/lib/contact-changes";
 import type { FieldKey } from "@/lib/contact-fields";
 import { friendlyError } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 
 const FIELD_LABEL: Record<FieldKey, string> = {
   company: "Company",
@@ -86,24 +88,49 @@ export function ContactChangesList({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  // An answered suggestion folds away like a done next step: Update draws its check first
+  // and holds (`.step-leave`), Keep mine just folds (`.notice-leave`). Then it is hidden
+  // until the refresh drops it; a failure puts it back.
+  const [answered, setAnswered] = useState<ReadonlyMap<string, "accept" | "dismiss">>(() => new Map());
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const open = suggestions.filter((row) => !hidden.has(row.id));
+  const allAnswered = open.length > 0 && open.every((row) => answered.has(row.id));
 
-  const answer = (id: string, action: "undo" | "accept" | "dismiss") =>
+  const answer = (id: string, action: "undo" | "accept" | "dismiss") => {
+    if (action !== "undo") setAnswered((prev) => new Map(prev).set(id, action));
     startTransition(async () => {
       try {
         await resolveContactChange(id, action);
         toast.success(action === "undo" ? "Change undone" : action === "accept" ? "Updated" : "Dismissed");
         router.refresh();
       } catch (err) {
+        setAnswered((prev) => {
+          const next = new Map(prev);
+          next.delete(id);
+          return next;
+        });
+        setHidden((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
         toast.error(friendlyError(err, "Couldn’t save that — try again?"));
       }
     });
+  };
+  const foldClass = (how: "accept" | "dismiss" | undefined) =>
+    how === "accept" ? "step-leave" : how === "dismiss" ? "notice-leave" : undefined;
 
-  if (!suggestions.length && !applied.length) return null;
+  if (!open.length && !applied.length) return null;
 
   return (
-    <div className="space-y-8">
-      {suggestions.length > 0 ? (
-        <section className="space-y-3" aria-labelledby="contact-updates-heading">
+    <div>
+      {open.length > 0 ? (
+        // The heading folds with the last row rather than snapping away after it.
+        <div className={cn("grid grid-rows-[1fr]", allAnswered && foldClass(open.some((r) => answered.get(r.id) === "accept") ? "accept" : "dismiss"))}>
+        <div className="min-h-0 overflow-hidden">
+        {/* Its gap to the next section is padding inside the fold, so it closes with it. */}
+        <section className={cn("space-y-3", applied.length > 0 && "pb-8")} aria-labelledby="contact-updates-heading">
           <div>
             <h2 id="contact-updates-heading" className="font-heading text-lg">
               Updates to check
@@ -114,23 +141,41 @@ export function ContactChangesList({
             </p>
           </div>
           <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
-            {suggestions.map((row) => (
-              <li key={row.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3">
-                <Change row={row} />
-                <div className="flex shrink-0 gap-1">
-                  <Button size="sm" onClick={() => answer(row.id, "accept")} disabled={pending}>
-                    <Check className="h-4 w-4" aria-hidden />
-                    Update
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => answer(row.id, "dismiss")} disabled={pending}>
-                    <X className="h-4 w-4" aria-hidden />
-                    Keep mine
-                  </Button>
+            {open.map((row) => (
+              <li
+                key={row.id}
+                className={cn("grid grid-rows-[1fr]", foldClass(answered.get(row.id)))}
+                onAnimationEnd={(e) => {
+                  if (e.target === e.currentTarget && e.animationName === "pair-fold") {
+                    setHidden((prev) => new Set(prev).add(row.id));
+                  }
+                }}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3">
+                    <Change row={row} />
+                    <div className="flex shrink-0 gap-1">
+                      <Button size="sm" onClick={() => answer(row.id, "accept")} disabled={pending || answered.has(row.id)}>
+                        {answered.get(row.id) === "accept" ? (
+                          <SuccessCheck color="var(--primary-foreground)" />
+                        ) : (
+                          <Check className="h-4 w-4" aria-hidden />
+                        )}
+                        Update
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => answer(row.id, "dismiss")} disabled={pending || answered.has(row.id)}>
+                        <X className="h-4 w-4" aria-hidden />
+                        Keep mine
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               </li>
             ))}
           </ul>
         </section>
+        </div>
+        </div>
       ) : null}
 
       {applied.length > 0 ? (

@@ -20,6 +20,13 @@ import { loadOwnWritingInstructions, saveWritingInstructionsFor } from "@/lib/wr
 import { STYLE_PROFILE_MAX, buildStyleProfile } from "@/lib/writing-style-profile";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import {
+  aiSettingsInputSchema,
+  outreachSettingsInputSchema,
+  socialLinksInputSchema,
+  themePreferenceSchema,
+} from "@/lib/settings-input";
 import { z } from "zod";
 import { deferEditLearning } from "@/lib/style-profile-defer";
 import { EDIT_LESSONS_MAX } from "@/lib/writing-instructions";
@@ -239,6 +246,9 @@ export async function saveCity(input: string) {
 
 export async function saveThemePreference(theme: ThemePreference) {
   const userId = await requireUserId();
+  const parsed = parseInput(themePreferenceSchema, theme, "settings.save-theme-preference");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  theme = parsed.value;
   const db = await getDb();
 
   await db
@@ -276,6 +286,9 @@ export async function saveAiSettings(input: {
   apiKey?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(aiSettingsInputSchema, input, "settings.save-ai-settings");
+  if (!parsed.ok) return parsed;
+  input = parsed.value;
 
   const provider = resolveAiProvider(input.provider);
   // Only a NEWLY entered key is checked; saving a model change with the key left blank
@@ -535,6 +548,9 @@ export async function saveOutreachSettings(input: {
   twilioFromNumber?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(outreachSettingsInputSchema, input, "settings.save-outreach-settings");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const db = await getDb();
   const existing = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
@@ -584,9 +600,11 @@ export async function saveSocialLinks(input: {
   website?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(socialLinksInputSchema, input, "settings.save-social-links");
+  if (!parsed.ok) return parsed;
   // Checked here, not only in the field: the stored value becomes a link on the sun's
   // inspect panel, and a Server Action is reachable without this form.
-  const normalized = normalizeSocialLinks(input);
+  const normalized = normalizeSocialLinks(parsed.value);
   if (!normalized.ok) return normalized;
   const socialLinks = normalized.links;
   const db = await getDb();
