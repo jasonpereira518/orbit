@@ -1825,31 +1825,101 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   }
 }
 
-/* The planet mark (`planet-mark-sprite.tsx`): a Blender-rendered strip of frames, slid one frame
- * per step. Only the strip for the active theme downloads (background images load on use). */
+/* The planet mark (`planet-mark-sprite.tsx`): a rendered planet image with the moon's image
+ * carried round it. The plane is the orbit as the render's camera sees it (20 degrees above the
+ * ring, rolled 22): the arm spinning inside it is the moon's lap, and the moon undoes the spin
+ * and the plane's squash, so it stays round and upright. The far copy sits under the planet and
+ * shows the back half of the lap; the near copy sits over it and shows the front half. The far
+ * clip runs 3px past the middle so no seam shows where the halves meet. The transforms outside
+ * the keyframes are the rest position, moon front-right. --pm-orbit and --pm-moon are printed by
+ * scripts/brand/pack-planet-mark.ts. Only the images for the active theme download. */
+.planet-mark-lg {
+  --pm-orbit: 46.32%;
+  --pm-moon: 8.34%;
+  --pm-from: 0deg;
+  --pm-ease: linear;
+}
+.planet-mark-sm {
+  --pm-orbit: 44.63%;
+  --pm-moon: 12.97%;
+  --pm-from: -90deg;
+  --pm-ease: cubic-bezier(0.45, 0, 0.55, 1);
+}
+.planet-mark-plane,
+.planet-mark-arm,
+.planet-mark-body {
+  position: absolute;
+  inset: 0;
+}
+.planet-mark-plane {
+  transform: rotate(-22deg) scaleY(0.342);
+}
+.planet-mark-far {
+  clip-path: inset(-100% -100% calc(50% - 3px) -100%);
+}
+.planet-mark-near {
+  clip-path: inset(50% -100% -100% -100%);
+}
+.planet-mark-arm {
+  transform: rotate(35deg);
+  animation: planet-mark-lap var(--pm-lap) var(--pm-ease) infinite;
+}
+.planet-mark-moon {
+  position: absolute;
+  left: calc(50% + var(--pm-orbit) - var(--pm-moon) / 2);
+  top: calc(50% - var(--pm-moon) / 2);
+  width: var(--pm-moon);
+  height: var(--pm-moon);
+  transform: rotate(-35deg) scaleY(2.924) rotate(22deg);
+  animation: planet-mark-unlap var(--pm-lap) var(--pm-ease) infinite;
+}
+.planet-mark-paused :is(.planet-mark-arm, .planet-mark-moon) {
+  animation: none;
+}
 @keyframes planet-mark-lap {
   from {
-    transform: translateX(0);
+    transform: rotate(var(--pm-from));
   }
   to {
-    transform: translateX(-100%);
+    transform: rotate(calc(var(--pm-from) + 360deg));
   }
 }
-.planet-mark-strip {
+@keyframes planet-mark-unlap {
+  from {
+    transform: rotate(calc(-1 * var(--pm-from))) scaleY(2.924) rotate(22deg);
+  }
+  to {
+    transform: rotate(calc(-1 * var(--pm-from) - 360deg)) scaleY(2.924) rotate(22deg);
+  }
+}
+.planet-mark-body,
+.planet-mark-moon {
   background-size: 100% 100%;
   background-repeat: no-repeat;
 }
-.planet-mark-strip-lg {
-  background-image: url("/brand/planet-mark-light-lg.webp");
+.planet-mark-lg .planet-mark-body {
+  background-image: url("/brand/planet-mark-body-light-lg.webp");
 }
-.planet-mark-strip-sm {
-  background-image: url("/brand/planet-mark-light-sm.webp");
+.planet-mark-lg .planet-mark-moon {
+  background-image: url("/brand/planet-mark-moon-light-lg.webp");
 }
-.dark .planet-mark-strip-lg {
-  background-image: url("/brand/planet-mark-dark-lg.webp");
+.planet-mark-sm .planet-mark-body {
+  background-image: url("/brand/planet-mark-body-light-sm.webp");
 }
-.dark .planet-mark-strip-sm {
-  background-image: url("/brand/planet-mark-dark-sm.webp");
+.planet-mark-sm .planet-mark-moon {
+  background-image: url("/brand/planet-mark-moon-light-sm.webp");
+}
+.dark .planet-mark-lg .planet-mark-body {
+  background-image: url("/brand/planet-mark-body-dark-lg.webp");
+}
+.dark .planet-mark-lg .planet-mark-moon {
+  background-image: url("/brand/planet-mark-moon-dark-lg.webp");
+}
+.dark .planet-mark-sm .planet-mark-body {
+  background-image: url("/brand/planet-mark-body-dark-sm.webp");
+}
+.dark .planet-mark-sm .planet-mark-moon {
+  background-image: url("/brand/planet-mark-moon-dark-sm.webp");
 }
 
 /* The send button's flat planet (`orbit-mark.tsx`, tone="current"): one moon lap. It starts at the back of the orbit and
