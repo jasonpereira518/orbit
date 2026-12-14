@@ -4455,3 +4455,64 @@ html [data-sonner-toaster] {
   --reveal-rise: 4px;
   animation: reveal-rise var(--transition-duration-slow) var(--ease-house) both;
 }
+
+/* ── Details filled in from LinkedIn (contact-form.tsx) ──
+ * Each field the lookup changed gets the same gold wash a new reminder gets, fading over
+ * 1.4s; fields the user had already typed into are left alone, so the wash shows which
+ * ones Orbit touched. Background only: focus rings and typing are untouched. Two names so
+ * a second lookup replays it. Under reduced motion it is a still tint until focused. */
+.fill-wash {
+  animation: reminder-wash 1400ms ease-out;
+}
+.fill-wash-alt {
+  animation: fill-wash-alt 1400ms ease-out;
+}
+@keyframes fill-wash-alt {
+  from {
+    background-color: color-mix(in oklab, var(--gold) 22%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  input:is(.fill-wash, .fill-wash-alt) {
+    animation: none;
+    background-color: color-mix(in oklab, var(--gold) 12%, transparent);
+  }
+}
+html[data-motion="reduce"] input:is(.fill-wash, .fill-wash-alt) {
+  animation: none;
+  background-color: color-mix(in oklab, var(--gold) 12%, transparent);
+}
+
+/* ── Filters reshape the sky (graph-canvas-flow.tsx `reflowing`) ──
+ * A filter or scope change: the people leaving shrink out (the mirror of
+ * `constellation-planet-enter`), the people staying glide to their new places while
+ * `.constellation-reflowing` is on the pane, and arrivals enter a beat later, alongside the
+ * camera's own 450ms glide home. Figure lines are drawn at the new places at once, so they
+ * fade out for the reshuffle and back in once the stars have landed. Only small skies, where
+ * every star is a DOM node, ever get the class. */
+.constellation-planet-leave {
+  animation: constellation-planet-leave var(--transition-duration-fast) ease-in forwards;
+  pointer-events: none;
+}
+@keyframes constellation-planet-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.constellation-reflowing .react-flow__node {
+  transition: transform 450ms var(--ease-house);
+}
+.constellation-reflowing .constellation-planet-enter {
+  animation-delay: 80ms;
+}
+.constellation-stage .react-flow__edges {
+  transition: opacity var(--transition-duration-base) var(--ease-house);
+}
+.constellation-reflowing .react-flow__edges {
+  opacity: 0;
+  transition: opacity var(--transition-duration-fast) ease-in;
+}
