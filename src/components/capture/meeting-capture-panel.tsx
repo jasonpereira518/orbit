@@ -22,6 +22,7 @@ import { AudioLines, CalendarClock, Headphones, Loader2, Mic, MicOff, MonitorUp,
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { GranolaMark } from "@/components/settings/provider-marks";
 import { startGranolaWatch } from "@/lib/granola-watch";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -144,6 +145,7 @@ function PanelBody({
   useEffect(() => registerInlineView(), [registerInlineView]);
 
   const [resumable, setResumable] = useState<ResumableMeeting | null>(resumableProp);
+  const [discardId, setDiscardId] = useState<string | null>(null);
   // A fresh server answer (after `router.refresh()`) replaces the local one. Adjusted
   // during render, React's pattern for state derived from a changing prop.
   const [resumableSource, setResumableSource] = useState(resumableProp);
@@ -200,6 +202,21 @@ function PanelBody({
     </div>
   ) : null;
 
+  // Every phase below has a Discard button, so every phase renders this.
+  const discardConfirm = (
+    <ConfirmDialog
+      open={discardId !== null}
+      onOpenChange={(open) => {
+        if (!open) setDiscardId(null);
+      }}
+      title="Discard this meeting?"
+      description="Its transcript is deleted and can’t be recovered."
+      confirmLabel="Discard meeting"
+      destructive
+      onConfirm={() => discardId && void s.discard(discardId).then((ok) => ok && setResumable(null))}
+    />
+  );
+
   // ── Finishing / analyzing ──────────────────────────────────────────────────────────
   if (s.phase === "finishing" || s.phase === "analyzing" || s.phase === "pausing") {
     return (
@@ -215,7 +232,7 @@ function PanelBody({
               <Button onClick={() => s.summarize(true)}>Try again</Button>
               <Button
                 variant="ghost"
-                onClick={() => s.sessionId && void s.discard(s.sessionId).then((ok) => ok && setResumable(null))}
+                onClick={() => s.sessionId && setDiscardId(s.sessionId)}
               >
                 Discard meeting
               </Button>
@@ -249,6 +266,7 @@ function PanelBody({
                 : "Summarizing the meeting and pulling out people, next steps, blockers and questions…"}
           </div>
         )}
+        {discardConfirm}
       </div>
     );
   }
@@ -303,7 +321,7 @@ function PanelBody({
               size="sm"
               className="text-muted-foreground"
               disabled={!s.sessionId || s.busyAction !== null}
-              onClick={() => s.sessionId && void s.discard(s.sessionId).then((ok) => ok && setResumable(null))}
+              onClick={() => s.sessionId && setDiscardId(s.sessionId)}
             >
               Discard
             </Button>
@@ -448,6 +466,7 @@ function PanelBody({
             </p>
           )}
         </TranscriptDisclosure>
+        {discardConfirm}
       </div>
     );
   }
@@ -481,7 +500,7 @@ function PanelBody({
               size="sm"
               className="text-muted-foreground"
               disabled={!s.sessionId || s.busyAction !== null}
-              onClick={() => s.sessionId && void s.discard(s.sessionId).then((ok) => ok && setResumable(null))}
+              onClick={() => s.sessionId && setDiscardId(s.sessionId)}
             >
               Discard
             </Button>
@@ -543,6 +562,7 @@ function PanelBody({
             />
           </TranscriptDisclosure>
         )}
+        {discardConfirm}
       </div>
     );
   }
@@ -604,7 +624,7 @@ function PanelBody({
               variant="ghost"
               className="text-muted-foreground"
               disabled={s.busyAction !== null}
-              onClick={() => void s.discard(resumable.id).then((ok) => ok && setResumable(null))}
+              onClick={() => setDiscardId(resumable.id)}
             >
               Discard
             </Button>
@@ -777,6 +797,7 @@ function PanelBody({
           </p>
         </div>
       </div>
+      {discardConfirm}
     </div>
   );
 }

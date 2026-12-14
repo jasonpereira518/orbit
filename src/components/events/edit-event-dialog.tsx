@@ -26,6 +26,7 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -221,31 +222,27 @@ export function EditEventDialog({
           </div>
         </div>
 
-        {confirmingDelete ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-            <p className="text-sm text-ink">Delete this event?</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              The guest list goes with it. Anyone you already added stays in your contacts, and
-              this event stays on their timeline.
-            </p>
-            <div className="mt-2 flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)} disabled={pending}>
-                Keep it
-              </Button>
-              <Button variant="destructive" size="sm" onClick={remove} disabled={pending}>
-                {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                Delete event
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <ConfirmDialog
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+          title="Delete this event?"
+          description="The guest list goes with it. Anyone you already added stays in your contacts, and this event stays on their timeline."
+          confirmLabel={
+            <>
+              <Trash2 className="size-3.5" />
+              Delete event
+            </>
+          }
+          destructive
+          onConfirm={remove}
+        />
 
         <DialogFooter className="sm:justify-between">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setConfirmingDelete(true)}
-            disabled={pending || confirmingDelete}
+            disabled={pending}
             className="text-muted-foreground hover:text-destructive"
           >
             <Trash2 className="size-4" aria-hidden />

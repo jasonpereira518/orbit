@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { discardStaleDraft } from "@/actions/capture-jobs";
 import { clearCaptureJob, useCaptureJob } from "@/lib/capture/job-store";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
@@ -120,32 +121,28 @@ export function StaleDraftNotice({
         {itemCount > 0 ? ` · ${itemCount} ${itemCount === 1 ? "person" : "people"}` : ""}
       </p>
       <div className="flex gap-2">
-        {confirming ? (
-          <>
-            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void discard()}>
-              Yes, discard
-            </Button>
-            <Button size="sm" variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setConfirming(false)}>
-              Keep it
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button size="sm" disabled={busy} onClick={() => router.push(`${path}?job=${jobId}`)}>
-              Resume
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-muted-foreground"
-              disabled={busy}
-              onClick={() => setConfirming(true)}
-            >
-              Discard
-            </Button>
-          </>
-        )}
+        <Button size="sm" disabled={busy} onClick={() => router.push(`${path}?job=${jobId}`)}>
+          Resume
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-muted-foreground"
+          disabled={busy}
+          onClick={() => setConfirming(true)}
+        >
+          Discard
+        </Button>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Discard this draft?"
+        description="It is deleted and can’t be recovered."
+        confirmLabel="Discard draft"
+        destructive
+        onConfirm={() => void discard()}
+      />
     </div>
   );
 }

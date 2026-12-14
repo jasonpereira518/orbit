@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 /** False during SSR and the hydrating render, true afterwards. */
 function useHydrated() {
@@ -71,7 +71,6 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
   const [pending, start] = useTransition();
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleting, startDelete] = useTransition();
-  const focus = useConfirmFocus(confirming);
   const busy = queue.some(pendingBusy);
 
   // A server refresh (an upload just queued, a save revalidated the page) hands down a new
@@ -187,17 +186,24 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
             <CaptureHistoryRow
               key={item.id}
               item={item}
-              confirming={confirming === item.id}
-              deleting={deleting && confirming === item.id}
+              deleting={deleting}
               onAskDelete={() => setConfirming(item.id)}
-              onCancelDelete={() => setConfirming(null)}
-              onDelete={() => onDelete(item.id)}
-              triggerRef={focus.triggerRef(item.id)}
-              confirmRef={focus.confirmRef(item.id)}
             />
           ))}
         </ul>
       )}
+
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title="Delete this capture?"
+        description="Its photos go with it. The people and notes it saved stay."
+        confirmLabel="Delete capture"
+        destructive
+        onConfirm={() => confirming && onDelete(confirming)}
+      />
 
       {cursor && (
         <Button variant="outline" size="sm" disabled={pending} onClick={loadMore}>
@@ -394,22 +400,12 @@ function PendingDropCard({
 
 function CaptureHistoryRow({
   item,
-  confirming,
   deleting,
   onAskDelete,
-  onCancelDelete,
-  onDelete,
-  triggerRef,
-  confirmRef,
 }: {
   item: CaptureHistoryItem;
-  confirming: boolean;
   deleting: boolean;
   onAskDelete: () => void;
-  onCancelDelete: () => void;
-  onDelete: () => void;
-  triggerRef: (el: HTMLElement | null) => void;
-  confirmRef: (el: HTMLElement | null) => void;
 }) {
   const hydrated = useHydrated();
   const primary = CAPTURE_METHOD_META[item.method];
@@ -501,32 +497,17 @@ function CaptureHistoryRow({
             aria-hidden
           />
         </Link>
-        {!confirming && (
-          <Button
-            ref={triggerRef}
-            size="icon-sm"
-            variant="ghost"
-            className="mr-2 shrink-0 text-muted-foreground hover:text-destructive"
-            aria-label={`Delete capture: ${item.title ?? primary.label}`}
-            onClick={onAskDelete}
-          >
-            <Trash2 className="size-4" aria-hidden />
-          </Button>
-        )}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="mr-2 shrink-0 text-muted-foreground hover:text-destructive"
+          aria-label={`Delete capture: ${item.title ?? primary.label}`}
+          disabled={deleting}
+          onClick={onAskDelete}
+        >
+          <Trash2 className="size-4" aria-hidden />
+        </Button>
       </div>
-      {confirming && (
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 px-3 py-2">
-          <span role="status" className="mr-auto text-xs text-muted-foreground">
-            Delete this capture and its photos? The people and notes it saved stay.
-          </span>
-          <Button ref={confirmRef} size="sm" variant="destructive" disabled={deleting} onClick={onDelete}>
-            {deleting ? "Deleting…" : "Delete"}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={deleting} onClick={onCancelDelete}>
-            Cancel
-          </Button>
-        </div>
-      )}
     </li>
   );
 }
