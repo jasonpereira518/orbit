@@ -295,12 +295,13 @@ Each row names the exact input or condition, expected vs. actual, and the respon
 | INJ-CSV | roster name `=HYPERLINK(...)` | quoted/escaped | verbatim | `api/admin/export/route.ts:90` |
 | INJ-DOCX-BOMB | 120 KB `.docx`, 120 MB `document.xml` | refused | fully inflated, +358 MB heap | `cloud-files.ts:260-295` |
 | SCALE-GRAPH | 20,000 contacts, constellation load | bounded | 10.6 s on PGlite, every row + tags loaded into memory. **Fixed** (#798 → #806): about 0.5 s, at most 5,000 stars drawn, "show all" 2.6 MB | `graph-data.ts:69` |
+| SCALE-CLOSENESS | 20,000 contacts, recalibrate after +1,000 more | off the request path, bounded | 13.0 s in-request, every row rewritten on every run. **Fixed** (#799, #800, #801): background only, about 9–14 s against a 30 s background budget; a run with nothing changed writes 0 rows, under 3 s | `closeness-cohort.ts`, `closeness-materialize.ts` |
 | SCALE-LIKE / -KB | search `q="%"` | 0 rows | full page / 400 entries | `contact-search-rank.ts:59`, `knowledge-base.ts:85` |
 | M-15 (code) | model output truncated at `max_tokens` inside `people[]` | error / retry | tail dropped, success reported | `ai.ts:494-516` |
 | L-25 (code) | tab closed mid-stream | partial answer kept or resumable | question and answer deleted, credits spent | `api/chat/route.ts:387-397` |
 | L-17 (code) | 7 pm PT meeting rendered on a UTC server | 7:00 PM | next-day 02:00 | `meetings/[id]/page.tsx:94` and three others |
 
-Scale numbers at 20,000 contacts / 40,000 interactions on PGlite (production Neon is slower per statement, faster per row): dashboard 2.1 s, knowledge search 0.4 s, notification panel 22 ms, full closeness recalibration 8.8 s (runs in-request after bulk writes), name-sort pagination walks 100 pages at 50 ms/page with every contact seen exactly once, export 71 MB in 10.9 s. The constellation is the one loader whose cost is linear in network size.
+Scale numbers at 20,000 contacts / 40,000 interactions on PGlite (production Neon is slower per statement, faster per row): dashboard 2.1 s, knowledge search 0.4 s, notification panel 22 ms, a full closeness recalibration after an import about 9–14 s (background only since #800), name-sort pagination walks 100 pages at 50 ms/page with every contact seen exactly once, export 71 MB in 10.9 s. The constellation, once the one loader whose cost was linear in network size, now reads the stored scores and draws at most 5,000 stars (about 0.5 s).
 
 Cold start, empty DB and concurrent bootstrap: solid (lease row, 20 s wait then serve, version recorded only on a clean sweep). Timezone handling for reminders, due buckets, radar's Monday window and recurrence across DST: solid (`reminder-due-bucket.ts`, `radar/digest.ts`, `recurrence.ts`; REC-1/REC-2 held).
 
