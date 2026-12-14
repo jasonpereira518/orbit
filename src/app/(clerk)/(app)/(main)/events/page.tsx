@@ -54,7 +54,7 @@ async function HiddenList() {
   return (
     <details className="rounded-xl border border-border/70 bg-card px-4 py-3">
       <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-ink">
-        Hidden &amp; Filtered Events ({hidden.length})
+        Hidden and filtered events ({hidden.length})
       </summary>
       <p className="mt-2 text-xs text-muted-foreground">
         Non-professional parties and events you’ve hidden are kept here. Click &ldquo;Add back&rdquo; on any card to restore it to your schedule.
@@ -166,7 +166,7 @@ export default async function EventsPage() {
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Calendar className="size-3.5 text-primary" aria-hidden />
-            <span>Events Tracked</span>
+            <span>Events tracked</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">
             {past.length + upcoming.length}
@@ -176,7 +176,7 @@ export default async function EventsPage() {
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Users className="size-3.5 text-indigo-500" aria-hidden />
-            <span>People In Rooms</span>
+            <span>People in rooms</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">{totalMet}</p>
         </div>
@@ -184,7 +184,7 @@ export default async function EventsPage() {
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2 className="size-3.5 text-emerald-500" aria-hidden />
-            <span>Network Added</span>
+            <span>Network added</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">{totalConnected}</p>
         </div>

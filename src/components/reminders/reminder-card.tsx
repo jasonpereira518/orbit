@@ -227,7 +227,7 @@ export function ReminderCard({
                 ) : (
                   <NotebookPen className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                {actionKind === "meet" ? "Log meeting" : "Log"}
+                {actionKind === "meet" ? "Log meeting" : "Log a note"}
               </Link>
             )}
             {actionKind === "call" && contactPhone && (

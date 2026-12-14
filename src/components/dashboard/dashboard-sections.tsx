@@ -261,7 +261,7 @@ export async function StatsSection({ bundle }: { bundle: DashboardBundle }) {
               href="/contacts/new"
               className={cn(buttonVariants({ variant: "ghost" }))}
             >
-              Add a contact
+              Add contact
             </Link>
           </div>
         </div>

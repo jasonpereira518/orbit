@@ -24,6 +24,29 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-frames
 ```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
+## Names and wording
+
+One name for each thing. A page or sheet title uses the same words as the button that opens it.
+
+| Thing | Say | Not |
+|---|---|---|
+| Adding a person: every button, link and the palette | Add contact | Add a contact, Create contact, Add to Orbit, Add as contact |
+| The toast after adding | Added to your orbit (`TOAST_COPY.contactAdded`). With a name: "Added Ada to your orbit", "Already in your orbit — updated Ada" | to your contacts, to your network |
+| Adding a recruiter | Log recruiter | Add a recruiter, Log a recruiter |
+| The chat page | Chat | Orbit AI, Orbit AI Chat |
+| The ask bar and the chat box | Ask your network (placeholder "Ask your network…") | Ask about your network |
+| Voice | Cosmo, as in "Talk to Cosmo" | Talk with Cosmo |
+| The knowledge page | Knowledge | Knowledge Base |
+| Capture's tab for many files | Notes library | Notes Library |
+| The list of past captures | Recent captures | Capture history |
+| The sheet on a profile | Log interaction | Log an interaction |
+| A link to Capture for one person | Log a note ("Log meeting" on a meeting reminder) | Log, Log interaction |
+| Radar's card for a person | Save person (the privacy page quotes it) | |
+
+- Sentence case for every label, tab, title and stat. Product names keep their capitals.
+- "…", never three full stops.
+- No "!" in a toast. `scripts/smoke-toast-copy.ts` fails on one.
+
 ## First impressions
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.

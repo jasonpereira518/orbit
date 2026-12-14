@@ -55,7 +55,7 @@ export async function ensureOnboarded(page: Page): Promise<void> {
 export async function createContact(page: Page, fullName: string): Promise<void> {
   await page.goto("/contacts/new");
   const name = page.getByLabel("Full name");
-  const create = page.getByRole("button", { name: "Create contact" });
+  const create = page.getByRole("button", { name: "Add contact", exact: true });
   await untilHydrated(
     async () => {
       await name.fill(fullName);
@@ -63,7 +63,7 @@ export async function createContact(page: Page, fullName: string): Promise<void>
     },
     () =>
       // 45 s, not 10: on a cold `next dev` the first /contacts/[id] compile can take longer than
-      // that, and a failed check makes untilHydrated fill and click "Create contact" AGAIN while
+      // that, and a failed check makes untilHydrated fill and click "Add contact" AGAIN while
       // the first request is still in flight. The wait ends as soon as the URL matches.
       expect(page).toHaveURL((url) => /^\/contacts\/[^/]+$/.test(url.pathname) && !url.pathname.endsWith("/new"), {
         timeout: 45_000,

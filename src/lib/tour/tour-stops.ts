@@ -186,7 +186,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: "Capture from messy notes",
     body: `Paste anything after a coffee chat or a career fair and Orbit works out who you met and what to do next. A note about ${priya.firstName} is already in the box.`,
     tryThis: "Press Extract people under the note.",
-    missingHint: "Switch to the Messy Notes tab, or finish the capture on screen first.",
+    missingHint: "Switch to the Messy notes tab, or finish the capture on screen first.",
     chip: "Press Extract",
     doneWhen: "capture.extracted",
     doneLabel: { pending: "Done when Orbit extracts", done: "Extracted" },

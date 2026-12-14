@@ -9,7 +9,7 @@ test("logging an interaction on a contact puts it on the timeline", async ({ pag
   const sheet = page.getByRole("dialog");
   await untilHydrated(
     () => page.getByRole("button", { name: "Log interaction", exact: true }).first().click(),
-    () => expect(sheet.getByText("Log an interaction")).toBeVisible({ timeout: 5_000 })
+    () => expect(sheet.getByRole("heading", { name: "Log interaction" })).toBeVisible({ timeout: 5_000 })
   );
   // The sheet opened, so React is attached: a plain fill is heard.
   await sheet.getByLabel("Notes").fill("Grace Hopper walked me through compilers over coffee; she will send the COBOL paper.");

@@ -96,7 +96,7 @@ export function RecommendedEventsTab({
         toast.success(
           result.value.existing
             ? "Already in your events list"
-            : `Added "${rec.title}" to your upcoming events!`
+            : `Added "${rec.title}" to your upcoming events`
         );
         router.refresh();
       } catch (err) {

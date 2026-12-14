@@ -879,7 +879,7 @@ function ContactPanelBody({
               <Globe className="size-4" />
             </IconAction>
           )}
-          <IconAction href={`/capture?contactId=${id}`} label="Log interaction">
+          <IconAction href={`/capture?contactId=${id}`} label="Log a note">
             <PenLine className="size-4" />
           </IconAction>
           <IconAction

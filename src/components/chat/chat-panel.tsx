@@ -2343,7 +2343,7 @@ export function ChatPanel({
                   onCompositionChange={setComposing}
                   rows={1}
                   maxLength={CHAT_QUESTION_MAX_CHARS}
-                  placeholder={busy ? "Add a follow-up…" : "Ask about your network…"}
+                  placeholder={busy ? "Add a follow-up…" : "Ask your network…"}
                   // The placeholder vanishes once there's text, so it can't be the name.
                   aria-label="Message Orbit"
                   data-dictating={dictation.listening || undefined}
