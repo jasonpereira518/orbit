@@ -758,6 +758,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-admin-feature-adoption": "pglite",
   "smoke-page-load-timing": "pglite",
   "smoke-contact-closeness": "pglite",
+  "smoke-closeness-lease": "pglite",
   "smoke-growth-trends": "pglite",
   "smoke-page-budgets": "pglite",
   "smoke-pgvector-local": "pglite",

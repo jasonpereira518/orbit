@@ -1,5 +1,5 @@
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, rowsOf } from "@/db";
 import { closenessCohorts, contacts, interactions, userGoals } from "@/db/schema";
 import { countsAsTouch } from "@/lib/interaction-provenance";
 import type {
@@ -203,29 +203,82 @@ export async function persistClosenessScores(
   }
 }
 
+/**
+ * Store a freshly computed distribution and, if nothing has marked the cohort dirty since the
+ * computation started, clear `dirty_at`.
+ *
+ * `seenSeq` is the cohort's `dirty_seq` read BEFORE the computation read any contact data. A
+ * write that lands mid-run bumps it, so the cohort stays dirty and the next pass picks the
+ * write up. Clearing `dirty_at` unconditionally — what this did before — silently dropped
+ * such a write until some later write happened to mark the cohort again.
+ *
+ * `claimToken`, when given, releases that recalibration lease (and only that one: a lease
+ * that expired and was taken over belongs to someone else now).
+ */
 export async function saveCohortSnapshot(
   userId: string,
-  snapshot: ClosenessCohortSnapshot
-) {
+  snapshot: ClosenessCohortSnapshot,
+  opts: { seenSeq: number; claimToken?: string | null }
+): Promise<{ stillDirty: boolean }> {
   const db = await getDb();
-  await db
-    .insert(closenessCohorts)
-    .values({
-      userId,
-      snapshot,
-      contactCount: snapshot.n,
-      computedAt: new Date(),
-      dirtyAt: null,
-    })
-    .onConflictDoUpdate({
-      target: closenessCohorts.userId,
-      set: {
-        snapshot,
-        contactCount: snapshot.n,
-        computedAt: new Date(),
-        dirtyAt: null,
-      },
-    });
+  const token = opts.claimToken ?? null;
+  const rows = rowsOf<{ still_dirty: boolean }>(
+    await db.execute(sql`
+      INSERT INTO closeness_cohorts (user_id, snapshot, contact_count, computed_at, dirty_at)
+      VALUES (${userId}, ${JSON.stringify(snapshot)}::jsonb, ${snapshot.n}, now(), NULL)
+      ON CONFLICT (user_id) DO UPDATE SET
+        snapshot = excluded.snapshot,
+        contact_count = excluded.contact_count,
+        computed_at = excluded.computed_at,
+        dirty_at = CASE WHEN closeness_cohorts.dirty_seq = ${opts.seenSeq}
+                        THEN NULL ELSE closeness_cohorts.dirty_at END,
+        recalc_claim = CASE WHEN closeness_cohorts.recalc_claim = ${token}
+                            THEN NULL ELSE closeness_cohorts.recalc_claim END,
+        recalc_lease_until = CASE WHEN closeness_cohorts.recalc_claim = ${token}
+                                  THEN NULL ELSE closeness_cohorts.recalc_lease_until END
+      RETURNING dirty_at IS NOT NULL AS still_dirty
+    `)
+  );
+  return { stillDirty: Boolean(rows[0]?.still_dirty) };
+}
+
+/** Give up a lease without storing anything (the run failed); the cohort stays dirty. */
+export async function releaseRecalibration(userId: string, token: string) {
+  const db = await getDb();
+  await db.execute(sql`
+    UPDATE closeness_cohorts SET recalc_claim = NULL, recalc_lease_until = NULL
+    WHERE user_id = ${userId} AND recalc_claim = ${token}
+  `);
+}
+
+/** How long a background recalibration may hold a user before another may take over. */
+export const RECALC_LEASE_MS = 6 * 60_000;
+
+/**
+ * Claim this user's recalibration. Returns the cohort's `dirty_seq` at claim time (to hand
+ * to `saveCohortSnapshot`), or null when another recalibration holds an unexpired lease —
+ * that one will see any newer dirty mark and run again itself.
+ *
+ * Creates the placeholder row when there is none (same placeholder as `markCohortDirty`;
+ * `isUsableSnapshot` rejects it). The lease outlasts the route's `maxDuration`, so a holder
+ * that died is replaced on the next attempt rather than blocking the user forever.
+ */
+export async function claimRecalibration(userId: string, token: string): Promise<number | null> {
+  const db = await getDb();
+  const rows = rowsOf<{ dirty_seq: number | string }>(
+    await db.execute(sql`
+      INSERT INTO closeness_cohorts (user_id, snapshot, contact_count, recalc_claim, recalc_lease_until)
+      VALUES (${userId}, ${JSON.stringify(EMPTY_SNAPSHOT)}::jsonb, 0, ${token},
+              now() + ${`${RECALC_LEASE_MS} milliseconds`}::interval)
+      ON CONFLICT (user_id) DO UPDATE SET
+        recalc_claim = excluded.recalc_claim,
+        recalc_lease_until = excluded.recalc_lease_until
+      WHERE closeness_cohorts.recalc_lease_until IS NULL
+         OR closeness_cohorts.recalc_lease_until < now()
+      RETURNING dirty_seq
+    `)
+  );
+  return rows.length ? Number(rows[0].dirty_seq) : null;
 }
 
 export async function readCohortRow(userId: string) {
@@ -254,10 +307,16 @@ export async function markCohortDirty(userId: string) {
       snapshot: EMPTY_SNAPSHOT,
       contactCount: 0,
       dirtyAt: new Date(),
+      dirtySeq: 1,
     })
     .onConflictDoUpdate({
       target: closenessCohorts.userId,
-      set: { dirtyAt: sql`coalesce(${closenessCohorts.dirtyAt}, now())` },
+      set: {
+        dirtyAt: sql`coalesce(${closenessCohorts.dirtyAt}, now())`,
+        // Every mark counts, even when `dirty_at` is already set: that is how a running
+        // recalibration learns a write landed after it started (see saveCohortSnapshot).
+        dirtySeq: sql`${closenessCohorts.dirtySeq} + 1`,
+      },
     });
 }
 

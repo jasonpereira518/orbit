@@ -113,6 +113,7 @@ async function main() {
     "/api/work-history/research",
     "/api/work-history/sweep",
     "/api/contacts/name-sweep",
+    "/api/closeness/recalibrate",
     "/api/linkedin/timeline-events/backfill",
     "/api/cron/tick",
     "/api/ops/sweep",
