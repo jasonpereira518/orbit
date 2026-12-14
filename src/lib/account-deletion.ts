@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { cancelChargeableSubscriptions } from "@/lib/billing-cancel";
 import { userSettings } from "@/db/schema";
 import { isAdminUser } from "@/lib/admin";
 import { ledgerMrrCents, monthlyValueCents, recordBillingEventStrict } from "@/lib/billing-events";
@@ -33,25 +34,11 @@ export type AccountDeletionDeps = {
   deleteLogin: (userId: string) => Promise<void>;
 };
 
-/** Stripe statuses that can still charge. */
-const CHARGEABLE = new Set(["active", "trialing", "past_due", "unpaid", "incomplete"]);
-
 export const defaultAccountDeletionDeps: AccountDeletionDeps = {
-  async cancelSubscriptions(stripeCustomerId) {
-    if (!process.env.STRIPE_SECRET_KEY) return;
-    const { getStripe } = await import("@/lib/stripe");
-    const stripe = getStripe();
-    const subscriptions = await stripe.subscriptions.list({
-      customer: stripeCustomerId,
-      status: "all",
-      limit: 100,
-    });
-    for (const subscription of subscriptions.data) {
-      if (CHARGEABLE.has(subscription.status)) {
-        await stripe.subscriptions.cancel(subscription.id);
-      }
-    }
-  },
+  // Here a person is waiting, so a Stripe failure can still stop everything and say so. The
+  // purge's own cancel (`cancelOrQueue`, in the full purge's billing step) then finds nothing
+  // chargeable; it exists for the paths that start elsewhere and cannot refuse.
+  cancelSubscriptions: cancelChargeableSubscriptions,
   async deleteLogin(userId) {
     if (!isClerkConfigured() || isDemoMode()) return;
     const { clerkClient } = await import("@clerk/nextjs/server");
