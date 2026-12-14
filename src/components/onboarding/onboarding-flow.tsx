@@ -48,6 +48,8 @@ import {
 } from "@/lib/onboarding-steps";
 
 export type OnboardingFlowProps = {
+  /** Scopes the About-you step's local draft to this account. */
+  userId: string;
   initialStepId: string | null;
   initialPath: string | null;
   /** Clerk recorded no consent for this account: the welcome shows the checkbox. */
@@ -92,6 +94,7 @@ const TRIAGE_MIN = 8;
  * card that resizes between steps, so nothing reflows mid-transition.
  */
 export function OnboardingFlow({
+  userId,
   initialStepId,
   initialPath,
   needsTerms,
@@ -362,6 +365,7 @@ export function OnboardingFlow({
 
             {step === "about" && (
               <AboutStep
+                userId={userId}
                 initialUrl={linkedinUrl}
                 pending={pending}
                 onNext={() => advance("about")}
