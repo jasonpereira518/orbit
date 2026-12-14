@@ -44,7 +44,7 @@ import type {
 } from "@/lib/capture/types";
 import { actionFailure } from "@/lib/action-failure";
 import { parseInput } from "@/lib/action";
-import { discardCaptureJobSchema, queueCaptureJobSchema, recordCaptureChoicesSchema, recordCaptureDecisionsBulkSchema } from "@/lib/capture/job-input";
+import { discardCaptureJobSchema, queueCaptureJobSchema, recordCaptureChoicesSchema, recordCaptureDecisionSchema, recordCaptureDecisionsBulkSchema } from "@/lib/capture/job-input";
 import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 import { assertEventOwnedBy } from "@/lib/events/store";
 
@@ -339,9 +339,20 @@ export async function recordCaptureDecision(
   personKey: string,
   decision: CaptureDecision | CapturePendingCard | null
 ): Promise<Ok | Fail> {
+  const parsed = parseInput(
+    recordCaptureDecisionSchema,
+    { jobId, personKey, decision },
+    "capture-jobs.record-capture-decision"
+  );
+  if (!parsed.ok) return parsed;
   try {
     const userId = await requireUserId();
-    const row = await recordCaptureDecisionRow(userId, jobId, personKey, decision);
+    const row = await recordCaptureDecisionRow(
+      userId,
+      parsed.value.jobId,
+      parsed.value.personKey,
+      parsed.value.decision as CaptureDecision | CapturePendingCard | null
+    );
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
