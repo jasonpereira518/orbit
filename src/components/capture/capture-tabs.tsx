@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { Cloud, Library, Mic, NotebookPen, Upload, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
@@ -148,6 +149,7 @@ function ModeTab({
 }) {
   return (
     <button
+      {...(id === captureTabId("voice") ? tourAnchor("capture.voice") : {})}
       type="button"
       role="tab"
       id={id}

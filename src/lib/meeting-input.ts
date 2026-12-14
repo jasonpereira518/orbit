@@ -29,3 +29,11 @@ export const analyzeMeetingSessionSchema = z.object({
     })
     .default({}),
 });
+
+export const relabelMeetingSpeakerSchema = z.object({
+  id: z.string().max(64),
+  from: z.string().min(1).max(80),
+  to: z.string().min(1).max(200),
+  /** Undo: exactly the lines the rename changed. */
+  seqs: z.array(z.number().int().min(0).max(10_000)).max(10_000).optional(),
+});

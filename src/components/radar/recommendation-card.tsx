@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { CalendarPlus, Clock, Copy, MoreHorizontal, PenLine, Sparkles } from "lucide-react";
@@ -265,6 +266,7 @@ export function RecommendationCard({
                   type="button"
                   size="sm"
                   variant={rec.suggestedCalendarInvite ? "outline" : "default"}
+                  {...tourAnchor("radar.draft")}
                   className="h-8"
                   disabled={pending}
                   onPointerEnter={preloadFollowUpDraftSheet}

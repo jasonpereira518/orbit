@@ -52,6 +52,8 @@ export type ResumeTarget = {
   offsetMs: number;
   /** Load the stored transcript first — a meeting this tab never recorded. */
   reload: boolean;
+  /** The highest "speaker-N" the meeting stored (`ResumableMeeting.speakerOffset`). */
+  speakerOffset?: number;
 };
 
 export type PendingAnalysis = { analysis: MeetingAnalysis; sessionId: string };
@@ -112,6 +114,11 @@ export type MeetingEngineSlice = {
   summarize: (force?: boolean) => void;
   retryUpload: () => void;
   retryFailedParts: () => void;
+  /**
+   * Say who a voice is: `to` is a name, or "you" for Me. Renames its lines on screen, on the
+   * server and in what the live path sends next; resolves with an Undo, or null on failure.
+   */
+  relabelSpeaker: (from: string, to: string) => Promise<(() => Promise<void>) | null>;
 };
 
 export type MeetingSession = MeetingEngineSlice & {
@@ -251,6 +258,7 @@ const IDLE_SLICE: MeetingEngineSlice = {
   summarize: noop,
   retryUpload: noop,
   retryFailedParts: noop,
+  relabelSpeaker: async () => null,
 };
 
 export function MeetingSessionProvider({

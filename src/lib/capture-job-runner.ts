@@ -189,6 +189,8 @@ async function runExtraction(id: string, deps: CaptureRunnerDeps): Promise<Captu
         // Stored on the job rather than folded into `inputHints`, because a contact id is
         // not a parse hint — and anything on an AI-facing type eventually ends up in a prompt.
         mentionPicks: row.mentionPicks ?? [],
+        // Logged from a person's page: the note is about them even when it only says "she".
+        seedContactId: row.seedContactId,
         now: deps.now,
         // Keep the claim alive between the parse's model calls: a long two-pass parse used
         // to outlast CAPTURE_CLAIM_STALE_MS in silence and get re-claimed — and re-billed —

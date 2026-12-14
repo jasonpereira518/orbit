@@ -46,6 +46,7 @@ import {
   webhookEndpoints,
 } from "../src/db/schema";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
+import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, type ToolSurface } from "../src/lib/tools/registry";
 import { createAgentSendRequest } from "../src/lib/agent-sends";
@@ -269,7 +270,7 @@ run(async () => {
     // The catalog writes MCP gained in Phase 4 (`MCP_CHAT_WRITE_TOOLS`).
     refused("add_tags", await call("add_tags", { contactId: vContact.id, tags: ["pwned"] }), "gone");
     control("add_tags", await call("add_tags", { contactId: aContact.id, tags: ["own-tag"] }), (r) => (r as { done: boolean }).done);
-    refused("reschedule_reminder", await call("reschedule_reminder", { reminderId: vReminder.id, due_date: "2026-12-01" }), "gone");
+    refused("reschedule_reminder", await call("reschedule_reminder", { reminderId: vReminder.id, due_date: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) }), "gone");
     refused("mark_spoke_to", await call("mark_spoke_to", { eventId: vOrbitEvent.id, attendeeIds: [vAttendee.id] }), "gone");
     // A's event, B's attendee: the event check passes, and the write still touches only A's rows.
     await call("mark_spoke_to", { eventId: aOrbitEvent.id, attendeeIds: [vAttendee.id] });
@@ -311,8 +312,9 @@ run(async () => {
         isToolError(await call("update_recruiter_link", { recruiterId: aRecruiter.id, status: "archived" }))
       );
     } finally {
-      await setSurfaceComingSoon("smoke-tenant-isolation", "page.radar", true);
-      await setSurfaceComingSoon("smoke-tenant-isolation", "page.outreach", true);
+      // Back to the shipped defaults, so no override is left behind for later smokes.
+      await setSurfaceComingSoon("smoke-tenant-isolation", "page.radar", DEFAULT_COMING_SOON_KEYS.has("page.radar"));
+      await setSurfaceComingSoon("smoke-tenant-isolation", "page.outreach", DEFAULT_COMING_SOON_KEYS.has("page.outreach"));
     }
     const [vOppAfter, vRecAfter, vCampaignAfter, vLinkAfter] = await Promise.all([
       db.query.contactOpportunities.findFirst({ where: eq(contactOpportunities.id, vOpportunity.id) }),

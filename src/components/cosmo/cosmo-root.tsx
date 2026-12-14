@@ -93,6 +93,8 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
       /* Private mode: dismissed for this page view only. */
     }
   };
+  // The orb and the chip both come through here. One click starts the call, with no question
+  // first (Jason, Nov 27): the browser's own microphone prompt is the only ask.
   const talk = () => state && openVoice(dayThread(), state, "cosmo", nudge?.id);
 
   useEffect(() => {

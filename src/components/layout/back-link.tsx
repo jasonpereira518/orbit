@@ -1,0 +1,117 @@
+"use client";
+
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
+/**
+ * The "← Contacts" link on a page opened from a list, going back the way the browser's own
+ * Back button does.
+ *
+ * A hard link to the list drops the search and filters someone narrowed it with, and opens
+ * it at the top. So when the list is the entry right behind this page, a click is
+ * `router.back()`: the list's query string returns and `scroll-restore.ts` puts the scroll
+ * back. When it is not (a profile opened by URL, from the dashboard, from another profile),
+ * this is an ordinary link to the list as it was last left, or to the plain list if it has
+ * not been opened in this tab.
+ *
+ * `pricing/back-control.tsx` is the public site's version of the same idea. It is tied to
+ * the page-transition provider there, which the signed-in app does not load.
+ */
+
+const storageKey = (listPath: string) => `orbit:back:${listPath}`;
+
+/** `href` when it is the list itself, with or without a query; never any other address. */
+function asListHref(href: string | null | undefined, listPath: string) {
+  return href === listPath || href?.startsWith(`${listPath}?`) ? href : null;
+}
+
+// The Navigation API is in every current browser, but not yet in TypeScript's DOM types.
+type NavigationHistory = {
+  currentEntry: { index: number } | null;
+  entries(): { url: string | null }[];
+};
+
+/**
+ * The list's address when it is the history entry right behind this one, else null.
+ * A browser without the Navigation API answers null, and the link falls back to the
+ * remembered address: the filters still return, the scroll position does not.
+ */
+function previousListHref(listPath: string) {
+  const history = (window as unknown as { navigation?: NavigationHistory }).navigation;
+  const index = history?.currentEntry?.index ?? 0;
+  const previous = index > 0 ? history?.entries()[index - 1]?.url : null;
+  if (!previous) return null;
+  const url = new URL(previous);
+  return asListHref(url.pathname + url.search, listPath);
+}
+
+function rememberedListHref(listPath: string) {
+  try {
+    return asListHref(window.sessionStorage.getItem(storageKey(listPath)), listPath);
+  } catch {
+    return null; // storage is blocked: the plain list is still a fine place to land
+  }
+}
+
+/** Rendered by a list page so {@link BackLink} can return to it as it was last left. */
+export function RememberBackHref() {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(storageKey(pathname), search ? `${pathname}?${search}` : pathname);
+    } catch {
+      // Storage is blocked. Back still works through history.
+    }
+  }, [pathname, search]);
+  return null;
+}
+
+const neverChanges = () => () => {};
+
+export function BackLink({
+  fallbackHref,
+  label,
+  filteredLabel = label,
+  viewParams = [],
+  className,
+}: {
+  /** The list's own path, e.g. `/contacts`. */
+  fallbackHref: string;
+  label: ReactNode;
+  /** Shown instead of `label` when the list being returned to was searched or filtered. */
+  filteredLabel?: ReactNode;
+  /** Query params that arrange the list without narrowing it (a sort, a jump-to letter). */
+  viewParams?: readonly string[];
+  className?: string;
+}) {
+  const router = useRouter();
+  // The server cannot see history or storage, so it draws the plain list; the real target
+  // arrives with hydration, with no mismatch.
+  const href = useSyncExternalStore(
+    neverChanges,
+    () => previousListHref(fallbackHref) ?? rememberedListHref(fallbackHref) ?? fallbackHref,
+    () => fallbackHref
+  );
+  const filtered = [...new URLSearchParams(href.split("?")[1] ?? "").keys()].some(
+    (key) => !viewParams.includes(key)
+  );
+
+  return (
+    <Link
+      href={href}
+      className={className}
+      onClick={(e) => {
+        // A modified click opens a tab, which has no history to go back through. History
+        // is read now, not at render: the page may have pushed entries of its own since.
+        const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+        if (!plain || !previousListHref(fallbackHref)) return;
+        e.preventDefault();
+        router.back();
+      }}
+    >
+      {filtered ? filteredLabel : label}
+    </Link>
+  );
+}

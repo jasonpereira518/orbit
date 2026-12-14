@@ -51,6 +51,7 @@ import {
   discardMeetingSession,
   endMeetingSession,
   loadMeetingTranscript,
+  relabelMeetingSpeaker,
   resumeMeetingSession,
   saveMeetingNotes,
 } from "@/actions/meetings";
@@ -60,6 +61,7 @@ import { formatElapsed } from "@/lib/format-elapsed";
 import { MAX_MEETING_MS } from "@/lib/meeting-chunking";
 import { MeetingUploadQueue, type QueueFatal } from "@/lib/meeting-upload-queue";
 import {
+  isMeetingCaptureSupported,
   useMeetingRecorder,
   type MeetingRecorderEndReason,
   type MeetingRecorderHandle,
@@ -342,7 +344,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   });
   // Stable across renders, unlike the handle object itself — so the callbacks below can
   // depend on them honestly.
-  const { close: liveClose, finish: liveFinish, reset: liveReset, start: liveStart } = live;
+  const { close: liveClose, finish: liveFinish, reset: liveReset, start: liveStart, relabel: liveRelabel } = live;
 
   const stopForFatal = useRef<() => void>(() => {});
 
@@ -373,7 +375,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     setSegments((prev) => {
       const next = { ...prev };
       for (const s of res.transcript.segments) {
-        next[s.seq] = { seq: s.seq, startMs: s.startMs, text: s.text, silent: !s.text, status: "done" };
+        next[s.seq] = { seq: s.seq, startMs: s.startMs, text: s.text, silent: !s.text, status: "done", speaker: s.speaker };
       }
       return next;
     });
@@ -523,9 +525,16 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       // The share ended while paused with it kept — "Stop sharing" in Chrome's bar, or the
       // Stop sharing button. The meeting is already flushed and marked ended; all that changes is
       // that Resume must ask for the share again.
+      const micOnly = sourceRef.current === "mic";
       if (shareKeptRef.current && (phaseRef.current === "paused" || phaseRef.current === "pausing")) {
         setShareKept(false);
-        if (reason === "share-ended") toast.info("Sharing stopped — you’ll pick the tab again when you resume");
+        if (reason === "share-ended") {
+          toast.info(
+            micOnly
+              ? "Microphone stopped — Orbit will ask for it again when you resume"
+              : "Sharing stopped — you’ll pick the tab again when you resume"
+          );
+        }
         return;
       }
       const total = offsetRef.current + elapsedMs;
@@ -539,7 +548,9 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         setPhase("setup");
         return;
       }
-      if (reason === "share-ended") toast.info("Sharing stopped — your recording is paused, not lost");
+      if (reason === "share-ended") {
+        toast.info(micOnly ? "Microphone stopped — your recording is paused, not lost" : "Sharing stopped — your recording is paused, not lost");
+      }
       if (reason === "cap") toast.info(`Stopped at ${formatMeetingDuration(MAX_MEETING_MS)} — your recording was kept`);
       const intent = endIntentRef.current;
       endIntentRef.current = "pause";
@@ -617,7 +628,8 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     []
   );
 
-  const startRecording = (target: ResumeTarget | null, source: "display" | "mic" = "display") => {
+  // No source given (the nudge, a calendar suggestion): share where this browser can, else the mic.
+  const startRecording = (target: ResumeTarget | null, source: "display" | "mic" = isMeetingCaptureSupported() ? "display" : "mic") => {
     resumeRef.current = target;
     sourceRef.current = source;
     endIntentRef.current = "pause";
@@ -649,7 +661,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     recorder.reset();
     // Zero the live path's audio clock and start buffering frames now, so the seconds spent
     // creating the session and minting a token are still streamed rather than skipped.
-    liveReset();
+    liveReset(target ? { speakerOffset: target.speakerOffset ?? 0 } : undefined);
     // Synchronous from the click all the way to `getDisplayMedia` — see the hook.
     recorder.start({
       includeMic,
@@ -704,7 +716,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     // are still in the IndexedDB outbox and come back with `restore`.
     queueRef.current?.dispose();
     queueRef.current = null;
-    liveReset();
+    liveReset({ speakerOffset: 0 });
     recorder.resume({ startSeq: seqRef.current, startOffsetMs: offsetRef.current });
     setPhase("live");
     setShareKept(false);
@@ -817,6 +829,43 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
 
   const retryFailedParts = () => queueRef.current?.retryFailed();
 
+  const relabelSpeaker = async (from: string, to: string) => {
+    const id = sessionIdRef.current;
+    if (!id) return null;
+    const res = await relabelMeetingSpeaker(id, from, to);
+    if (!res.ok) {
+      toast.error(res.error);
+      return null;
+    }
+    const name = res.to;
+    // Every line of that voice on screen, sent or not; the live path renames what it sends next.
+    const onScreen = new Set<number>();
+    setSegments((prev) => {
+      const next = { ...prev };
+      for (const seg of Object.values(prev)) {
+        if (seg.speaker !== from) continue;
+        onScreen.add(seg.seq);
+        next[seg.seq] = { ...seg, speaker: name };
+      }
+      return next;
+    });
+    liveRelabel(from, name);
+    return async () => {
+      const seqs = new Set([...res.seqs, ...onScreen]);
+      const back = await relabelMeetingSpeaker(id, name, from, [...seqs]);
+      if (!back.ok) {
+        toast.error(back.error);
+        return;
+      }
+      setSegments((prev) => {
+        const next = { ...prev };
+        for (const seq of seqs) if (next[seq]?.speaker === name) next[seq] = { ...next[seq], speaker: from };
+        return next;
+      });
+      liveRelabel(name, from, seqs);
+    };
+  };
+
   const retryUpload = () => {
     setDrainStuck(null);
     queueRef.current?.retryFailed();
@@ -895,6 +944,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     summarize,
     retryUpload,
     retryFailedParts,
+    relabelSpeaker,
   };
 
   // Every render: the slice is rebuilt on each tick and interim revision, and the shell's

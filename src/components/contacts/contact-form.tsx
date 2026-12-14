@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
 import {
-  createContact,
+  createContactDetailed,
   getContactFieldSuggestions,
   lookupLinkedInProfile,
   updateContact,
@@ -184,11 +184,17 @@ export function ContactForm({
     lastLookupUrl.current = trimmed;
     setLookingUp(true);
     try {
-      const profile = await lookupLinkedInProfile({
+      const result = await lookupLinkedInProfile({
         linkedinUrl: trimmed,
         fullName: form.fullName,
         email: form.email,
       });
+      if (!result.ok) {
+        lastLookupUrl.current = "";
+        toast.error(result.error);
+        return;
+      }
+      const profile = result.value;
       if (!profile) {
         toast.message("Couldn’t find a matching LinkedIn profile");
         return;
@@ -277,9 +283,11 @@ export function ContactForm({
               onSuccess?.({ id: contactId });
               if (redirectOnSuccess) router.push(`/contacts/${contactId}`);
             } else {
-              const c = await createContact(payload, { typedName: true });
+              // The detailed action says whether this made a new person or landed on one
+              // already here, so the toast can tell the truth about which happened.
+              const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
               await queueWorkHistory(c.id, payload.linkedinUrl);
-              toast.success("Added to your orbit");
+              toast.success(outcome === "created" ? "Added to your orbit" : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);
             }
@@ -304,7 +312,7 @@ export function ContactForm({
                 required
                 value={form.fullName}
                 onChange={(e) => set("fullName", e.target.value)}
-                placeholder="Jason Pereira"
+                placeholder="Full name"
               />
             </Field>
             <Field label="LinkedIn URL" description={lookingUp ? "Looking up profile…" : "Paste a profile URL to autofill role"}>
@@ -330,7 +338,7 @@ export function ContactForm({
                 autoComplete="off"
                 value={form.company}
                 onChange={(e) => set("company", e.target.value)}
-                placeholder="Amazon Web Services (AWS)"
+                placeholder="Company"
               />
             </Field>
             <Field label="Role">
@@ -338,7 +346,7 @@ export function ContactForm({
                 autoComplete="off"
                 value={form.title}
                 onChange={(e) => set("title", e.target.value)}
-                placeholder="Solutions Architect intern"
+                placeholder="Role"
               />
             </Field>
           </div>
@@ -360,7 +368,7 @@ export function ContactForm({
               required
               value={form.fullName}
               onChange={(e) => set("fullName", e.target.value)}
-              placeholder="Jason Pereira"
+              placeholder="Full name"
             />
           </Field>
           <Field label="Preferred name">
@@ -368,7 +376,7 @@ export function ContactForm({
               autoComplete="off"
               value={form.preferredName}
               onChange={(e) => set("preferredName", e.target.value)}
-              placeholder="Jason"
+              placeholder="Preferred name"
             />
           </Field>
         </div>
@@ -434,7 +442,7 @@ export function ContactForm({
               autoComplete="off"
               value={form.company}
               onChange={(e) => set("company", e.target.value)}
-              placeholder="Amazon Web Services (AWS)"
+              placeholder="Company"
             />
           </Field>
           <Field label="Role" description="Autofills from LinkedIn when available">
@@ -442,7 +450,7 @@ export function ContactForm({
               autoComplete="off"
               value={form.title}
               onChange={(e) => set("title", e.target.value)}
-              placeholder="Solutions Architect intern"
+              placeholder="Role"
             />
           </Field>
         </div>
@@ -462,7 +470,7 @@ export function ContactForm({
               onChange={(v) => set("school", v)}
               onSelect={selectSchool}
               suggestions={suggestions.schools}
-              placeholder="Columbia University"
+              placeholder="School"
             />
           </Field>
         </div>

@@ -60,6 +60,7 @@ import { ContactName } from "@/components/contacts/contact-name";
 import { openNameGuess } from "@/lib/contact-name-guess";
 import { isTourExampleSource } from "@/lib/onboarding-examples/marker";
 import { cn } from "@/lib/utils";
+import { relativeLabel } from "@/lib/relative-date";
 import { LIST_INTENT_DELAY_MS, useIntentPrefetchHandlers } from "@/lib/intent-prefetch";
 import {
   markImportPersonSeen,
@@ -143,9 +144,7 @@ function lastTouchLabel(lastInteractionAt?: string | Date | null) {
   if (!lastInteractionAt) return null;
   const d = new Date(lastInteractionAt);
   if (Number.isNaN(d.getTime())) return null;
-  const days = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
-  if (days <= 0) return "Last touch today";
-  return `Last touch ${days}d ago`;
+  return `Last in touch ${relativeLabel(d, new Date(), "long")}`;
 }
 
 function overdueFollowUpLabel(nextFollowUpAt?: string | Date | null) {
@@ -786,7 +785,10 @@ const ContactRow = memo(function ContactRow({
                   seeMarked();
                   intent.onFocus();
                 }}
-                className="outline-none after:absolute after:inset-0"
+                // `py-0.5`: the stretched ::after takes the clicks, but axe measures the link's
+                // own box, and inline text alone is 20px. Padding makes it 24px (WCAG 2.5.8)
+                // without moving anything: an inline box's padding fits inside the 24px line.
+                className="py-0.5 outline-none after:absolute after:inset-0"
               >
                 <bdi>{c.preferredName || c.fullName}</bdi>
               </Link>
@@ -874,6 +876,7 @@ const ContactRow = memo(function ContactRow({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Open ${c.fullName} on LinkedIn`}
+                  title={`Open ${c.fullName} on LinkedIn`}
                   className="tap-target relative shrink-0 text-muted-foreground"
                   onClick={(e: MouseEvent<HTMLButtonElement>) => {
                     e.preventDefault();
@@ -1156,7 +1159,7 @@ function ClosenessChip({
 }) {
   const label =
     typeof closeness === "number"
-      ? `${Math.round(closeness * 100)}%`
+      ? `Closeness ${Math.round(closeness * 100)}%`
       : `Score ${relationshipScore}`;
 
   const chipClass =
@@ -1171,7 +1174,7 @@ function ClosenessChip({
   // and a speech-input user says what they see.
   const accessibleLabel =
     typeof closeness === "number"
-      ? `${label} closeness${tierHint}. Show what this means.`
+      ? `${label}${tierHint}. Show what this means.`
       : `${label}, relationship strength${tierHint}. Show what this means.`;
 
   return (
@@ -1192,9 +1195,8 @@ function ClosenessChip({
         {label}
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[240px] text-left leading-snug">
-        Closeness combines relationship strength, how recently you’ve
-        interacted, how often you’re in touch, and fit with your goals — scored
-        relative to everyone else in your orbit{tierHint}.
+        Closeness: how close Orbit thinks you are, from how recently and how often
+        you talk, plus relationship strength and fit with your goals{tierHint}.
       </TooltipContent>
     </Tooltip>
   );
@@ -1307,6 +1309,7 @@ function DeleteRowButton({
       size="icon-sm"
       disabled={disabled}
       aria-label={`Delete ${name}`}
+      title={`Delete ${name}`}
       onClick={(e: MouseEvent<HTMLButtonElement>) => {
         e.preventDefault();
         e.stopPropagation();

@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
@@ -393,6 +394,7 @@ export function LogInteractionSheet({
                 a menu hanging above a nine-row field is the first thing to go off the top. */}
             <div className="relative">
               <MentionComposer
+                {...tourAnchor("contact.note")}
                 className={FIELD_SHELL}
                 textareaRef={notesRef}
                 value={notes}
@@ -420,6 +422,7 @@ export function LogInteractionSheet({
           </div>
 
           <Button
+            {...tourAnchor("contact.log-save")}
             ref={submitRef}
             type="button"
             className="w-full"

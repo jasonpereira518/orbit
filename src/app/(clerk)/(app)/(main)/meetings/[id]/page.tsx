@@ -10,6 +10,7 @@ import { requireUserId } from "@/lib/auth";
 import { formatElapsed } from "@/lib/format-elapsed";
 import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
 import { speakerDisplayNames } from "@/lib/speaker-display";
+import { MeetingVoices } from "@/components/meetings/speaker-voices";
 import { getMeetingTranscript } from "@/lib/meeting-sessions";
 import { MeetingRecapButton } from "@/components/meetings/meeting-recap-button";
 import { isSurfaceLive } from "@/lib/surface-visibility";
@@ -226,6 +227,7 @@ export default async function MeetingDetailPage({
           </span>
         </summary>
         <div className="mt-2 space-y-2">
+        <MeetingVoices sessionId={session.id} voices={[...voices]} people={guests} />
         {missingSeqs.length > 0 && (
           <p className="text-xs text-amber-700 dark:text-warning">
             {missingSeqs.length} part{missingSeqs.length === 1 ? "" : "s"} of this transcript never reached Orbit, so

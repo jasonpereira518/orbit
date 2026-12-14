@@ -130,6 +130,8 @@ export function CommandPaletteDialog({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [people, setPeople] = useState<ContactPickerOption[]>([]);
+  // The query `people` answers. The rows for the last one stay up while the next loads.
+  const [peopleTerm, setPeopleTerm] = useState("");
   const [searching, setSearching] = useState(false);
   const [lastQuery, setLastQuery] = useState(query);
 
@@ -170,7 +172,10 @@ export function CommandPaletteDialog({
             "recent",
             "command_palette"
           );
-          if (request === requestRef.current) setPeople(rows);
+          if (request === requestRef.current) {
+            setPeople(rows);
+            setPeopleTerm(term);
+          }
         } catch {
           if (request === requestRef.current) setPeople([]);
         } finally {
@@ -350,11 +355,21 @@ export function CommandPaletteDialog({
       }));
     }
 
+    // The server also returns people whose notes, tags or email matched. Listed straight
+    // under a name match with nothing to say why, they read as broken search ("sarah" →
+    // Sarah Chen, then three strangers), so they go under their own heading. A row counts as
+    // explained when the name or company it shows contains what was typed. With no such row
+    // at all (a typo, a topic) there is nothing to set them apart from, so they stay "People".
+    // Only once the rows answer this query: the last query's rows are not "mentions" of it.
+    const explained = (p: ContactPickerOption) =>
+      scoreEntry(term, { label: p.preferredName || p.fullName, keywords: `${p.fullName} ${p.company ?? ""}` }) > 0;
+    const split = Boolean(term) && peopleTerm === term && people.some(explained);
+    const listed = split ? [...people.filter(explained), ...people.filter((p) => !explained(p))] : people;
     const personRows: Row[] =
       contactsVisible
-        ? people.map((p) => ({
+        ? listed.map((p) => ({
             id: `contact:${p.id}`,
-            group: term ? "People" : "Recent",
+            group: !term ? "Recent" : split && !explained(p) ? "Mentioned" : "People",
             label: p.preferredName || p.fullName,
             hint: p.company ?? undefined,
             hintAlways: true,
@@ -440,7 +455,7 @@ export function CommandPaletteDialog({
     return out;
     // `go`/`close` only close over stable setters and the router.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, people, hidden, comingSoon, askMode, pathname, isDark, contactsVisible, captureVisible, remindersVisible, emailTerm, feedbackAvailable]);
+  }, [query, people, peopleTerm, hidden, comingSoon, askMode, pathname, isDark, contactsVisible, captureVisible, remindersVisible, emailTerm, feedbackAvailable]);
 
   const active = rows[Math.min(activeIndex, Math.max(rows.length - 1, 0))];
 

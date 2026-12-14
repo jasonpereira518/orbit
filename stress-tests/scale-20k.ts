@@ -55,7 +55,7 @@ run(async () => {
   const heapBefore = process.memoryUsage().heapUsed;
   const graph = await timed("loadGraphData (constellation; findMany with no limit + tags join)", () => loadGraphData(USER, { profile: null }));
   const heapAfter = process.memoryUsage().heapUsed;
-  check(`graph returned ${(graph.value as { nodes?: unknown[] }).nodes?.length ?? "?"} nodes, heap +${Math.round((heapAfter - heapBefore) / 1048576)} MB`, true);
+  check(`graph returned ${graph.value.contacts.length} contacts, heap +${Math.round((heapAfter - heapBefore) / 1048576)} MB`, true);
   finding("SCALE-GRAPH", "constellation load stays under 5 s at 20k contacts (cost tracks network size: every row + tags is loaded then filtered in JS)", graph.ms < 5000, `${graph.ms} ms`);
 
   const dash = await timed("getDashboardData", () => getDashboardData(USER));

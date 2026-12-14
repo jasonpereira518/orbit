@@ -3,8 +3,9 @@
  * ordering) and JS (hybrid search). No `@/db` import: schema and drizzle only.
  *
  * Tier 0: the query is the whole name or a whole word of it ("priya" in "Priya Raman").
- * Tier 1: a word of the name starts with it ("priya" in "Priyanka Das").
- * Tier 2: it matched somewhere else — company, tags, notes.
+ * Tier 1: the name starts with it ("priya" in "Priyanka Das").
+ * Tier 2: a later word of the name starts with it ("don" in "Maya Donovan").
+ * Tier 3: it matched somewhere else — company, tags, notes.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { contacts } from "@/db/schema";
@@ -17,29 +18,70 @@ export function normalizeSearchQuery(q: string): string {
   return q.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-export function nameMatchTier(fullName: string, preferredName: string | null | undefined, query: string): 0 | 1 | 2 {
-  const q = normalizeSearchQuery(query);
-  if (!q) return 2;
-  let tier: 0 | 1 | 2 = 2;
-  for (const raw of [fullName, preferredName ?? ""]) {
-    const n = raw.trim().toLowerCase();
-    if (!n) continue;
-    if (n === q || n.startsWith(`${q} `) || n.endsWith(` ${q}`) || n.includes(` ${q} `)) return 0;
-    if (n.startsWith(q) || n.includes(` ${q}`)) tier = 1;
-  }
-  return tier;
+type NameMatchTier = 0 | 1 | 2 | 3;
+const NO_NAME_MATCH = 3;
+
+/**
+ * What separates the words of a name: "Mary-Jane", "Briana (Simmons) Medley", "O’Malley".
+ * Spelled out rather than `\W` or `\m`, whose idea of a letter follows the database's
+ * locale: under a plain C locale "é" is not one, and "ez" would start a word in "Núñez".
+ * The same text is a JS and a Postgres bracket expression, so the two cannot disagree.
+ */
+const SEP = `[ '’()"“”/.,-]`;
+const SEP_RUN = new RegExp(`${SEP}+`);
+
+/** The query's words, each escaped so every character the user typed is literal in a regex. */
+function queryWords(query: string): string[] {
+  return normalizeSearchQuery(query)
+    .split(SEP_RUN)
+    .filter(Boolean)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+}
+
+/**
+ * One regex per tier, for a lowercased name. Used as-is by JS (`RegExp`) and by Postgres
+ * (`~`). Words are joined by "any separators", so "mary j" finds "Mary-Jane" and "o'mal"
+ * finds "O’Malley". Null when the query has no word in it at all ("(" or "-").
+ */
+function namePatterns(query: string) {
+  const words = queryWords(query);
+  if (!words.length) return null;
+  const body = words.join(`${SEP}+`);
+  return {
+    whole: `(^|${SEP})${body}(${SEP}|$)`,
+    prefix: `^${SEP}*${body}`,
+    wordStart: `${SEP}${body}`,
+    /** The name or any later word of it starts with the query: what the search itself matches. */
+    anyStart: `(^|${SEP})${body}`,
+  };
+}
+
+export function nameMatchTier(fullName: string, preferredName: string | null | undefined, query: string): NameMatchTier {
+  const p = namePatterns(query);
+  if (!p) return NO_NAME_MATCH;
+  const names = [fullName, preferredName ?? ""].map((n) => n.toLowerCase());
+  const tier = [p.whole, p.prefix, p.wordStart].findIndex((re) => names.some((n) => new RegExp(re).test(n)));
+  return tier < 0 ? NO_NAME_MATCH : (tier as NameMatchTier);
 }
 
 /** The same tiers as a SQL expression. Must agree with `nameMatchTier` (the smoke checks). */
 export function nameMatchTierSql(query: string): SQL<number> {
-  const q = normalizeSearchQuery(query);
-  const e = escapeLike(q);
-  const name = sql`lower(btrim(${contacts.fullName}))`;
-  const pref = sql`lower(btrim(coalesce(${contacts.preferredName}, '')))`;
-  const whole = (col: SQL) =>
-    sql`(${col} = ${q} or ${col} like ${`${e} %`} or ${col} like ${`% ${e}`} or ${col} like ${`% ${e} %`})`;
-  const prefix = (col: SQL) => sql`(${col} like ${`${e}%`} or ${col} like ${`% ${e}%`})`;
-  return sql<number>`(case when ${whole(name)} or ${whole(pref)} then 0 when ${prefix(name)} or ${prefix(pref)} then 1 else 2 end)`;
+  const p = namePatterns(query);
+  // Not a bare `3`: this is used in ORDER BY, where an integer literal is a column position.
+  if (!p) return sql<number>`(case when false then 0 else ${NO_NAME_MATCH} end)`;
+  const name = sql`lower(${contacts.fullName})`;
+  const pref = sql`lower(coalesce(${contacts.preferredName}, ''))`;
+  const either = (re: string) => sql`(${name} ~ ${re} or ${pref} ~ ${re})`;
+  return sql<number>`(case when ${either(p.whole)} then 0 when ${either(p.prefix)} then 1 when ${either(p.wordStart)} then 2 else ${NO_NAME_MATCH} end)`;
+}
+
+/**
+ * `lower(full_name) ~ this` when the name, or any later word of it, starts with the query.
+ * From two characters: one letter would list everyone who has a word starting with it.
+ */
+function wordStartPattern(query: string): string | null {
+  const letters = normalizeSearchQuery(query).split(SEP_RUN).join("").length;
+  return letters >= 2 ? (namePatterns(query)?.anyStart ?? null) : null;
 }
 
 /**
@@ -47,9 +89,11 @@ export function nameMatchTierSql(query: string): SQL<number> {
  * Moved unchanged from `searchCondition` in src/actions/contacts.ts (a "use server" file
  * cannot export it), so the contacts list, the picker and the smoke share one condition.
  *
- * Four branches because they answer different questions. `search_tsv` is whole-word and
+ * Five branches because they answer different questions. `search_tsv` is whole-word and
  * ranked, and covers everything on the contact row. The `%` prefix match is kept for the
- * partial-word case a user typing into a filter box expects. Trigram similarity finds a
+ * partial-word case a user typing into a filter box expects. The word-start regex is the
+ * same for a surname: "don" finds every Donovan, which the prefix (it only sees the start
+ * of the whole name) and `search_tsv` (whole words) both miss. Trigram similarity finds a
  * name spelled one character off; it is index-backed via `contacts_name_trgm`, so it is
  * only added for queries long enough to produce meaningful trigrams. Tags live in their
  * own table, so they are an EXISTS. `search_tsv` is a bare identifier because Drizzle has
@@ -58,7 +102,8 @@ export function nameMatchTierSql(query: string): SQL<number> {
 export function contactSearchCondition(q: string, userId?: string) {
   const like = `${escapeLike(q.toLowerCase())}%`;
   const lowered = q.toLowerCase();
-  if (userId) return contactSearchIdsCondition(q, userId, like, lowered);
+  const wordStart = wordStartPattern(q);
+  if (userId) return contactSearchIdsCondition(q, userId, like, lowered, wordStart);
   const fuzzy =
     lowered.length >= 4
       ? sql` or lower(${contacts.fullName}) % ${lowered} or lower(coalesce(${contacts.company}, '')) % ${lowered}`
@@ -66,6 +111,7 @@ export function contactSearchCondition(q: string, userId?: string) {
   return sql`(
     contacts.search_tsv @@ websearch_to_tsquery('simple', ${q})
     or lower(${contacts.fullName}) like ${like}
+    ${wordStart ? sql`or lower(${contacts.fullName}) ~ ${wordStart}` : sql``}
     or lower(coalesce(${contacts.company}, '')) like ${like}
     or lower(coalesce(${contacts.email}, '')) like ${like}
     ${fuzzy}
@@ -87,8 +133,12 @@ export function contactSearchCondition(q: string, userId?: string) {
  * `contacts_search_gin`, `contacts_name_trgm`, `contacts_user_email_prefix_idx`, and tags
  * by `user_id` — and the same count takes 41 ms. Every arm repeats `user_id` so none of
  * them can read another tenant's rows.
+ *
+ * The word-start regex is an arm of its own for the same reason: `contacts_name_trgm` serves
+ * a regex on `lower(full_name)` from three characters, but not from inside an OR. At two
+ * characters there is no trigram to look up, so that arm reads the user's own rows.
  */
-function contactSearchIdsCondition(q: string, userId: string, like: string, lowered: string) {
+function contactSearchIdsCondition(q: string, userId: string, like: string, lowered: string, wordStart: string | null) {
   const fuzzy =
     lowered.length >= 4
       ? sql` or lower(c.full_name) % ${lowered} or lower(coalesce(c.company, '')) % ${lowered}`
@@ -100,6 +150,7 @@ function contactSearchIdsCondition(q: string, userId: string, like: string, lowe
     select c.id from contacts c
      where c.user_id = ${userId}
        and (lower(c.full_name) like ${like} or lower(coalesce(c.company, '')) like ${like}${fuzzy})
+    ${wordStart ? sql`union select c.id from contacts c where c.user_id = ${userId} and lower(c.full_name) ~ ${wordStart}` : sql``}
     union
     select c.id from contacts c
      where c.user_id = ${userId} and lower(coalesce(c.email, '')) like ${like}
@@ -136,7 +187,7 @@ function proseOnly(row: NamePolicyRow, q: string): boolean {
 }
 
 /**
- * For a single-token query: name matches first (tier 0, then 1, each in fused order),
+ * For a single-token query: name matches first (tier 0, then 1, then 2, each in fused order),
  * everything else after; and when at least one name matched, rows whose only evidence is
  * prose are dropped — a name lookup is not a notes search. With no name match nothing is
  * dropped, so "Durham" still finds whoever's notes say Durham. Multi-token queries pass
@@ -146,9 +197,9 @@ export function applyNameMatchPolicy<T extends NamePolicyRow>(rows: T[], query: 
   const q = normalizeSearchQuery(query);
   if (!q || q.includes(" ")) return rows;
   const tiered = rows.map((row, i) => ({ row, i, tier: nameMatchTier(row.fullName, row.preferredName, q) }));
-  const anyName = tiered.some((t) => t.tier < 2);
+  const anyName = tiered.some((t) => t.tier < NO_NAME_MATCH);
   return tiered
-    .filter((t) => !anyName || t.tier < 2 || !proseOnly(t.row, q))
+    .filter((t) => !anyName || t.tier < NO_NAME_MATCH || !proseOnly(t.row, q))
     .sort((a, b) => a.tier - b.tier || a.i - b.i)
     .map((t) => t.row);
 }

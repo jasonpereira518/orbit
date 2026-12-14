@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, ViewTransition } from "react";
 import { motion } from "motion/react";
@@ -36,6 +37,7 @@ function PeopleViewToggle({
         return (
           <IntentLink
             key={opt.key}
+            {...(opt.key === "recruiters" ? tourAnchor("contacts.recruiters") : {})}
             href={opt.href}
             role="tab"
             aria-selected={selected}

@@ -238,6 +238,7 @@ export function ContactsFilters({
       <div className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-center gap-2">
         <DropdownMenu>
           <DropdownMenuTrigger
+            {...tourAnchor("contacts.sort")}
             render={
               <Button
                 type="button"
@@ -413,6 +414,7 @@ function SearchPill({
 
       <Popover open={companyOpen} onOpenChange={onCompanyOpenChange}>
         <PopoverTrigger
+          {...tourAnchor("contacts.company")}
           type="button"
           className={cn(
             "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors sm:px-2.5",

@@ -95,6 +95,15 @@
   --color-night-pro: #599de7;
   --color-night-max: #f2c14e;
   --color-night-lifetime: #c9d1db;
+  /* The always-dark canvases' own palette (landing, waitlist, pricing, sign-in): fixed values
+     that never follow the theme. `night-gold` is the bright gold that reads on navy; in-app
+     gold stays `--gold`. */
+  --color-night-sky: #03050c;
+  --color-night-surface: #05070f;
+  --color-night-ink: #e8f3f1;
+  --color-night-muted: #9aada8;
+  --color-night-subtle: #6d807c;
+  --color-night-gold: #f2c14e;
   --color-ink: var(--ink);
   --color-gold: var(--gold);
   --color-gold-ink: var(--gold-ink);
@@ -131,6 +140,25 @@
    * interaction tier in one place. */
   --default-transition-duration: 120ms;
   --default-transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+
+  /* Elevation: Tailwind's seven shadow steps drawn as three, so every `shadow-*` call site
+   * lands on one scale without being edited. Resting (2xs/xs/sm), raised (md/lg), floating
+   * (xl/2xl). Tinted by `--shadow-color` and deepened in dark by `--shadow-strength`. */
+  --shadow-2xs: 0 1px 2px 0 hsl(var(--shadow-color) / calc(0.07 * var(--shadow-strength)));
+  --shadow-xs: 0 1px 2px 0 hsl(var(--shadow-color) / calc(0.07 * var(--shadow-strength)));
+  --shadow-sm: 0 1px 2px 0 hsl(var(--shadow-color) / calc(0.07 * var(--shadow-strength)));
+  --shadow-md:
+    0 2px 4px -1px hsl(var(--shadow-color) / calc(0.06 * var(--shadow-strength))),
+    0 8px 20px -6px hsl(var(--shadow-color) / calc(0.1 * var(--shadow-strength)));
+  --shadow-lg:
+    0 2px 4px -1px hsl(var(--shadow-color) / calc(0.06 * var(--shadow-strength))),
+    0 8px 20px -6px hsl(var(--shadow-color) / calc(0.1 * var(--shadow-strength)));
+  --shadow-xl:
+    0 4px 10px -2px hsl(var(--shadow-color) / calc(0.07 * var(--shadow-strength))),
+    0 24px 48px -12px hsl(var(--shadow-color) / calc(0.18 * var(--shadow-strength)));
+  --shadow-2xl:
+    0 4px 10px -2px hsl(var(--shadow-color) / calc(0.07 * var(--shadow-strength))),
+    0 24px 48px -12px hsl(var(--shadow-color) / calc(0.18 * var(--shadow-strength)));
 }
 
 :root {
@@ -248,6 +276,10 @@
   /* Admin nav hover wash. Carries its own alpha rather than being tinted at the call
      site, because the hover span uses `opacity` for its fade-in — the two would fight. */
   --admin-nav-hover: rgb(15 61 62 / 0.10);
+  /* Shadows carry a trace of the teal ink rather than neutral black, so they sit in the
+     warm off-white instead of greying it. */
+  --shadow-color: 170deg 18% 12%;
+  --shadow-strength: 1;
   --radius: 0.625rem;
   --sidebar: #f7f8f6;
   --sidebar-foreground: #1a1c1a;
@@ -373,6 +405,7 @@
   /* Shadows on a dark ground want to be deeper than the surface, not neutral
      black — a pure-black shadow over a tinted ground reads as a dead hole. */
   --shadow-color: 215deg 20% 3%;
+  --shadow-strength: 3.5;
   --sidebar: #0c0d0e;
   --sidebar-foreground: #e7ecf1;
   --sidebar-primary: #7cc3e2;
@@ -522,6 +555,15 @@
      No `.dark .yc-theme` counterpart: the admin console is always light
      (`src/components/theme-provider.tsx` forces it on /admin). */
   --admin-nav-hover: rgb(255 178 127 / 0.45);
+}
+
+/* The app's one bordered surface and its one small-caps label, named so pages stop
+ * hand-writing them. `Card` draws the same panel. */
+@utility panel {
+  @apply rounded-2xl border border-border/70 bg-card;
+}
+@utility eyebrow {
+  @apply text-xs font-medium tracking-wide uppercase;
 }
 
 @layer base {
@@ -1783,7 +1825,34 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   }
 }
 
-/* Chat's loading planet (`orbit-mark.tsx`): one moon lap. It starts at the back of the orbit and
+/* The planet mark (`planet-mark-sprite.tsx`): a Blender-rendered strip of frames, slid one frame
+ * per step. Only the strip for the active theme downloads (background images load on use). */
+@keyframes planet-mark-lap {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+.planet-mark-strip {
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+.planet-mark-strip-lg {
+  background-image: url("/brand/planet-mark-light-lg.webp");
+}
+.planet-mark-strip-sm {
+  background-image: url("/brand/planet-mark-light-sm.webp");
+}
+.dark .planet-mark-strip-lg {
+  background-image: url("/brand/planet-mark-dark-lg.webp");
+}
+.dark .planet-mark-strip-sm {
+  background-image: url("/brand/planet-mark-dark-sm.webp");
+}
+
+/* The send button's flat planet (`orbit-mark.tsx`, tone="current"): one moon lap. It starts at the back of the orbit and
  * eases in and out, so it drifts behind the planet and is quickest swinging past the front, the
  * way a real orbit speeds up near its planet. `unlap` is the exact inverse, spun on the moon itself
  * so the squashed orbit never stretches it. Reduced motion never mounts these: the component
@@ -3695,4 +3764,438 @@ input::-webkit-date-and-time-value {
 /* Safari still draws a disclosure triangle on `<summary class="list-none">`. */
 summary.list-none::-webkit-details-marker {
   display: none;
+}
+
+/* ── Enter orbit (orbit-scene.tsx) ──
+ * The end of onboarding, in two halves across a page load. `enter` plays on the onboarding
+ * page and ends on a still frame; `arrive` is that same frame server-rendered over the
+ * dashboard, pushed through on first paint. The static rules below ARE the last frame, so
+ * `arrive` only has to animate away from them. Deep space stays navy in both themes, like
+ * the Constellation. */
+.orbit-scene {
+  --orb: min(60vmin, 26rem);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5rem;
+  text-align: center;
+  background:
+    radial-gradient(1px 1px at 12% 22%, #ffffff99, transparent),
+    radial-gradient(1px 1px at 84% 14%, #ffffff88, transparent),
+    radial-gradient(1.5px 1.5px at 70% 80%, #ffffff77, transparent),
+    radial-gradient(1px 1px at 26% 76%, #ffffff88, transparent),
+    radial-gradient(1px 1px at 92% 58%, #ffffff66, transparent),
+    radial-gradient(1px 1px at 6% 54%, #ffffff66, transparent),
+    radial-gradient(1px 1px at 48% 8%, #ffffff77, transparent),
+    radial-gradient(120% 90% at 50% 40%, #13233b 0%, #080d18 62%);
+}
+.orbit-scene-orb {
+  position: relative;
+  width: var(--orb);
+  height: var(--orb);
+}
+.orbit-scene-ring {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.orbit-scene-ring circle {
+  fill: none;
+  stroke: rgb(236 212 154 / 0.7);
+  /* viewBox units (the orb is 100 across): non-scaling-stroke would put the dash pattern in
+   * screen space and break the pathLength-based draw. */
+  stroke-width: 0.35;
+  stroke-dasharray: 1;
+}
+.orbit-scene-arm {
+  position: absolute;
+  inset: 0;
+}
+.orbit-scene-slot {
+  --planet: calc(var(--orb) * 0.17);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--planet);
+  height: var(--planet);
+  margin: calc(var(--planet) / -2) 0 0 calc(var(--planet) / -2);
+  transform: translateX(calc(var(--orb) / 2));
+}
+.orbit-scene-planet {
+  width: 100%;
+  height: 100%;
+}
+
+.orbit-scene[data-phase="enter"] {
+  animation: orbit-scene-in 320ms var(--ease-house) both;
+}
+.orbit-scene[data-phase="enter"] .orbit-scene-planet {
+  animation: orbit-planet-in 450ms var(--ease-house) 200ms both;
+}
+.orbit-scene[data-phase="enter"] .orbit-scene-slot {
+  animation: orbit-slot-out 650ms var(--ease-house) 450ms both;
+}
+.orbit-scene[data-phase="enter"] .orbit-scene-ring circle {
+  animation: orbit-ring-draw 900ms var(--ease-house) 550ms both;
+}
+/* One lap, and the planet turns the other way as it goes so its lit side stays lit. */
+.orbit-scene[data-phase="enter"] .orbit-scene-arm {
+  animation: orbit-lap 1250ms cubic-bezier(0.77, 0, 0.175, 1) 1050ms both;
+}
+.orbit-scene[data-phase="enter"] .orbit-scene-planet > * {
+  animation: orbit-lap 1250ms cubic-bezier(0.77, 0, 0.175, 1) 1050ms both reverse;
+}
+.orbit-scene[data-phase="enter"] .orbit-scene-words {
+  animation: orbit-words-in 500ms var(--ease-house) 1350ms both;
+}
+
+.orbit-scene[data-phase="arrive"] {
+  pointer-events: none;
+  animation: orbit-scene-out 700ms cubic-bezier(0.77, 0, 0.175, 1) 120ms both;
+}
+.orbit-scene[data-phase="arrive"] .orbit-scene-orb,
+.orbit-scene[data-phase="arrive"] .orbit-scene-words {
+  animation: orbit-push 700ms cubic-bezier(0.77, 0, 0.175, 1) 120ms both;
+}
+
+@keyframes orbit-scene-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes orbit-scene-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes orbit-planet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes orbit-slot-out {
+  from {
+    transform: translateX(0);
+  }
+}
+@keyframes orbit-ring-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes orbit-lap {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes orbit-words-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes orbit-push {
+  to {
+    transform: scale(2.2);
+  }
+}
+
+/* ── Offer supernova (offer-supernova.tsx) ──
+ * A company reaching Offer. Navy deep space in both themes, a gold burst from where the card
+ * landed (`--ox`/`--oy`), the company's name as a headline, then gone: about three seconds.
+ * z-index sits under sonner's toaster so the move's Undo stays clickable. */
+.supernova {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  cursor: pointer;
+  overflow: hidden;
+  background: radial-gradient(90% 80% at var(--ox) var(--oy), #1c2e4a, #080d18 70%);
+  animation: supernova-life 3000ms linear both;
+}
+.supernova-ring,
+.supernova-spark {
+  position: absolute;
+  left: var(--ox);
+  top: var(--oy);
+  pointer-events: none;
+}
+/* Drawn at its final size and scaled UP from small, so the stroke is never thicker than it is
+ * at rest (scaling a small ring up would thicken it with the burst). */
+.supernova-ring {
+  width: 110vmax;
+  height: 110vmax;
+  margin: -55vmax 0 0 -55vmax;
+  overflow: visible;
+  animation: supernova-burst 1100ms var(--ease-house) 280ms both;
+}
+.supernova-ring circle {
+  fill: none;
+  stroke: #ecd49a;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.supernova-ring--late {
+  animation-delay: 450ms;
+}
+.supernova-spark {
+  width: 3px;
+  height: 3px;
+  margin: -1.5px;
+  border-radius: 50%;
+  background: #ecd49a;
+  animation: supernova-spark 1000ms var(--ease-house) 320ms both;
+}
+.supernova-words {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 1.5rem;
+  text-align: center;
+  animation: supernova-words 2100ms linear 550ms both;
+}
+@keyframes supernova-life {
+  0% {
+    opacity: 0;
+  }
+  10%,
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes supernova-burst {
+  from {
+    opacity: 0.9;
+    transform: scale(0.04);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+@keyframes supernova-spark {
+  from {
+    opacity: 1;
+    transform: rotate(var(--a)) translateX(10px);
+  }
+  to {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(var(--r));
+  }
+}
+@keyframes supernova-words {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+    animation-timing-function: var(--ease-house);
+  }
+  18%,
+  82% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ── Duplicate pair exit (duplicate-review-list.tsx) ──
+ * Merge: the dropped record slides into the kept one and fades, the kept one gives a small
+ * nod, "Merged into …" draws its check, then the card folds so the next pair glides up
+ * (about a second in all). Dismiss: just the fold. `data-drop` says which side goes. */
+.pair-leave {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.pair-leave[data-leaving] > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.pair-leave[data-leaving="merged"] {
+  animation: pair-fold 280ms var(--ease-house) 700ms both;
+}
+.pair-leave[data-leaving="dismissed"] {
+  animation: pair-fold 280ms var(--ease-house) both;
+}
+.pair-leave[data-leaving="merged"] .pair-fuse > :nth-child(2) {
+  animation: pair-fade-out 150ms linear both;
+}
+.pair-leave[data-leaving="merged"] .pair-fuse[data-drop="second"] > :nth-child(3) {
+  --fuse-to: translateY(-55%);
+  animation: pair-fuse 320ms var(--ease-house) both;
+}
+.pair-leave[data-leaving="merged"] .pair-fuse[data-drop="first"] > :nth-child(1) {
+  --fuse-to: translateY(55%);
+  animation: pair-fuse 320ms var(--ease-house) both;
+}
+@media (min-width: 40rem) {
+  .pair-leave[data-leaving="merged"] .pair-fuse[data-drop="second"] > :nth-child(3) {
+    --fuse-to: translateX(-55%);
+  }
+  .pair-leave[data-leaving="merged"] .pair-fuse[data-drop="first"] > :nth-child(1) {
+    --fuse-to: translateX(55%);
+  }
+}
+.pair-leave[data-leaving="merged"] .pair-fuse[data-drop="second"] > :nth-child(1),
+.pair-leave[data-leaving="merged"] .pair-fuse[data-drop="first"] > :nth-child(3) {
+  animation: pair-nod 360ms var(--ease-house) 160ms both;
+}
+.pair-merged {
+  animation: pair-fade-in 200ms var(--ease-house) 220ms both;
+}
+@keyframes pair-fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@keyframes pair-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pair-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pair-fuse {
+  to {
+    opacity: 0;
+    transform: var(--fuse-to) scale(0.95);
+  }
+}
+@keyframes pair-nod {
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+/* ── Undo-send window (undo-send-toast.tsx) ──
+ * A line along the toast's foot drains over the real undo window: wall clock, so it doesn't
+ * pause with sonner's hover-pause, because the server's window doesn't either. */
+.undo-window::after {
+  content: "";
+  position: absolute;
+  left: 0.875rem;
+  right: 0.875rem;
+  bottom: 0.375rem;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--gold);
+  transform-origin: left;
+  animation: undo-drain var(--undo-ms) linear both;
+}
+@keyframes undo-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ── Radar week cleared (radar-view.tsx EmptyState `justCleared`) ──
+ * One sweep around a small dish, then the drawn check lands in it (its delay is on the
+ * SuccessCheck, 1250ms, just after the sweep ends). */
+.radar-sweep {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+.radar-sweep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, color-mix(in oklab, var(--primary) 30%, transparent), transparent 28%);
+  opacity: 0;
+  animation: radar-sweep 1100ms cubic-bezier(0.77, 0, 0.175, 1) 200ms both;
+}
+@keyframes radar-sweep {
+  0% {
+    opacity: 1;
+    transform: rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Account connected (account-page.tsx `justConnected`) ──
+ * Back from the provider's sign-in: a gold ring closes around the logo tile and fades, and the
+ * header, brand strip and feature rows rise in a beat apart. Width/height beat the tile's
+ * `[&>*]:size-6` because this file is unlayered. */
+.mark-ring {
+  /* An absolute SVG doesn't stretch to `inset` like a box does: size it outright. */
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  overflow: visible;
+  pointer-events: none;
+}
+.mark-ring rect {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  animation: mark-ring 1700ms var(--ease-house) 150ms both;
+}
+@keyframes mark-ring {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  40%,
+  75% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+.account-arrive > * {
+  animation: reveal-rise var(--transition-duration-slow) var(--ease-house) both;
+}
+.account-arrive > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.account-arrive > :nth-child(n + 3) {
+  animation-delay: 120ms;
+}
+
+/* ── Setup checklist finished (setup-checklist-card.tsx) ──
+ * "You're set up" holds long enough to read, then folds like a settled duplicate pair. */
+.setup-done {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: pair-fold 280ms var(--ease-house) 2200ms both;
+}
+.setup-done > div {
+  min-height: 0;
+  overflow: hidden;
 }

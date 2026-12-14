@@ -14,14 +14,50 @@ Deepgram-managed OpenAI model thinks) and **ElevenLabs as an alternative**. Desi
 - **Nudge chip:** when something is worth a word (a meeting soon, things due, a meeting with no
   note, new on Radar; `src/lib/cosmo/nudge.ts`) the orb glows and shows one chip, dismissable
   for the day. A call started from it opens with that topic, worded by the server.
+- **What's due, out loud:** Cosmo names only the important things due, at most three, and says
+  the rest as a number. Important means a critical or high reminder, a reminder the person wrote
+  themselves, or a follow-up with someone in the inner circle or marked high priority (`IMPORTANT_TIER` in `src/lib/due-counts.ts`). The
+  due chip counts only those, so a pile of small things never opens a call; the bell still counts
+  everything.
 - **A call:** clicking the orb starts one in the day's Cosmo thread (remembered per device).
   Chat's mic button starts one in the open thread. The call survives navigation: off Chat it
   is the docked bar with cards, errors and optional captions; on Chat, in the call's thread,
   the orb flies into the big stage (`VoicePanel`) and back out when you leave.
 - **Seeing and pointing:** Cosmo is told the page, the open record's id and the registered
   controls on screen (`src/lib/cosmo/screen.ts`, labels from `tour-anchors`) — never page text
-  or screenshots. On desktop `point_at` flies its labelled cursor to a control and walks the
+  or screenshots. On desktop `point_at` flies Cosmo's buddy cursor to a control and walks the
   steps on your clicks (`src/lib/cosmo/pointing.ts`).
+- **Showing vs doing** (Jason, Nov 28): "show me how / where / walk me through" is `point_at` with every
+  step, fields and the final Save included; the walk adds the menu link and the control that opens a form
+  (`OPENED_BY` in `pointing.ts`), and waits for the person at each step. The bubble says what to do and how
+  far along ("Type here · Reminder title field · 3 of 4"); a field counts as done once it has text and the
+  person leaves it (Tab, Enter, a click elsewhere), and clicking a later step's control jumps ahead. "Do it /
+  set it up for me" is `click` and `type_into`, which walk the same way with Cosmo pressing each step after
+  its name has typed into the bubble; it still only points at Save or Send.
+- **Changing page** (`open_page`, Jason, Nov 28): on a computer the buddy flies to the page in the sidebar,
+  focuses it (the sidebar's own cue to load the page ahead) and clicks it, so the dark highlight slides as on a
+  person's click; a record or filtered path is pushed after the press. On a phone the bottom bar's link is
+  clicked when it is the page itself; More-sheet pages, Recruiters, reduced motion and same-section moves are a
+  plain push (`openPage` in `voice-engine.tsx`).
+- **What it can point at:** 64 registered controls (`TOUR_ANCHORS` in `src/lib/tour/tour-anchors.ts`): each
+  page's main buttons, tabs and fields. Adding one takes an id, a label, an action class and a home page
+  (`ANCHOR_PAGES`, null when a plain visit doesn't show it), plus `{...tourAnchor("id")}` on the element, written
+  out literally (`smoke-tour-stops` searches for it). Anything that saves, sends, starts paid AI work or changes
+  a setting is `confirm`: Cosmo points, you click. The prompt carries the list as short as it can be said,
+  grouped and marked, e.g. `reminders: new* title~ save!` (`pointingCatalog()`; `*` click, `~` type, `!` point
+  only): about 11 characters a control, because Deepgram cuts the prompt past 25,000 and it sits near 23,200.
+  `smoke-orbit-voice` fails if Cosmo's instructions outgrow the budget. Recruiters has no menu link, so its
+  controls are opened with `open_page`, not walked to.
+- **The buddy cursor** (Jason, Nov 27; `src/components/cosmo/cosmo-buddy.tsx`): a small violet
+  arrow of Cosmo's own, on screen for the whole call on desktop. It pops out of the orb, trails
+  the mouse just below and right of it, flies an arc to whatever Cosmo points at (tip first,
+  swelling halfway), types the control's name in a small bubble, and flies back when the walk
+  ends, on Escape, or after 30 seconds on a control nobody clicks. It shows the call's state
+  too: a turning arc while thinking, a beating glow while speaking. The motion numbers are in
+  `src/lib/cosmo/buddy-motion.ts` (they follow Clicky's open-source overlay) and can be tuned on
+  the bench page `/bench/cosmo-buddy` (`ORBIT_BENCH=1`, launch config `orbit-bench-dev`). With
+  reduced motion it waits beside the orb and jumps to the control. Not on phones, not during the
+  guided tour (which has its own cursor, `TourCursor`), and never with no call.
 - **Acting:** small changes you ask for apply at once with Undo (`chat-auto-apply` gates, five
   a call, off for the rest of a call once a lookup looks like an injection). Anything outward
   or destructive is a card: on Deepgram Orbit reads it back in its own words and listens for
@@ -72,17 +108,28 @@ with nothing waiting, off-topic questions, other languages, "are you recording m
 you do?", bulk requests, relative dates and goodbyes.
 
 **Clicking and hovering:**
-- Clicking the idle orb starts a call.
+- Clicking the idle orb (or its chip) starts a call, every time: there is no question first
+  (Jason, Nov 27). The browser's own microphone prompt is the only ask.
 - Clicking the live orb, docked or on Chat's stage, ends it (the canvas lets the click through to
   a button).
-- Hovering the idle orb brings up a halo, faster breathing, a few pixels' lean toward the pointer
-  (not with reduced motion), and loads the call's code ahead of time. Nothing is started.
+- Hovering the idle orb speeds its breathing and leans the lights inside it toward the pointer
+  (not with reduced motion); the orb itself stays put, with no halo. It also loads the call's
+  code ahead of time. Nothing is started.
 
 ## Driving the screen, lookups and dates (Nov 13 revision)
 
 - **Clicking and typing:** `click(target)` and `type_into(target, text)` act only on registered controls
   (`TOUR_ANCHOR_ACTIONS` in `src/lib/tour/tour-anchors.ts`: click / type / confirm / view). Cosmo's cursor flies
   there first on desktop. Typing goes through the native value setter, so React sees it; nothing is ever submitted.
+  It is written out a character at a time at a human pace, with a beat after punctuation, and is always done within
+  seven seconds (`src/lib/cosmo/typing.ts`); all at once with reduced motion. A key or a click in the field from
+  the person lands the rest at once. Writing longer than about a second answers the tool while it is still typing
+  ("Cosmo is writing…"), so Cosmo keeps talking, and the end arrives as an app event. Clicks, writing and pointing
+  walks take turns (`inTurn` in `voice-engine.tsx`), so nothing lands mid-sentence.
+- **Writing an email:** `write_email(contactId, body, subject?)` opens the composer (`openCompose` with `fresh`, so a
+  saved draft doesn't land on top) and types the subject and body in. It never sends: Send is `confirm`, so Cosmo
+  points at it. Desktop only; a phone is told to use `draft_email`, and so is a composer that doesn't open. A draft
+  written this way is sent by clicking Send: the spoken "send it" path belongs to `draft_email` cards.
   `confirm` controls (Save, Send, Keep, Done) are never pressed: Cosmo points at them. The cap is 30 of each per
   call, and a tainted call loses both (`src/lib/cosmo/actions.ts`).
 - **Lookups:** `orbit_tool` input may arrive as a JSON string, an object, double-encoded or empty

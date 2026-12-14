@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
@@ -110,6 +111,7 @@ export function EventNotesPanel({
 
       <div className="mt-3">
         <textarea
+          {...tourAnchor("event.notes")}
           value={notes}
           onChange={(e) => handleNotesChange(e.target.value)}
           placeholder="Take notes: who you spoke to, what you learned, follow-up promises, interesting ideas... (Orbit AI can answer questions about these notes in Chat)"

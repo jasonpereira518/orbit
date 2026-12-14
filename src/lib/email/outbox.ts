@@ -9,6 +9,7 @@ import {
   type EmailProviderId,
   type EmailAttachmentRef,
   type EmailSendRecord,
+  type EmailSendStatus,
 } from "@/db/schema";
 import { logInteractionForUser } from "@/lib/contact-writes";
 import {
@@ -247,6 +248,16 @@ const EMAIL_FAILED_KIND = {
   recruiter: "outreach",
 } as const satisfies Record<EmailOrigin, "outreach" | "followup">;
 
+/** Where one of this user's sends stands, for the undo toast's "Sent" confirmation. */
+export async function getEmailSendStatus(userId: string, id: string): Promise<EmailSendStatus | null> {
+  const db = await getDb();
+  const row = await db.query.emailSends.findFirst({
+    where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
+    columns: { status: true },
+  });
+  return row?.status ?? null;
+}
+
 export type DispatchOutcome = "sent" | "retry" | "failed" | "not_due" | "not_claimable";
 
 /** Claim → (Sent check on retries) → send → settle. See the file header for the rules. */
@@ -437,6 +448,21 @@ async function settleRetry(
     .where(and(eq(emailSends.id, send.id), eq(emailSends.claimedBy, worker)))
     .returning();
   return settled.length ? "retry" : "not_claimable";
+}
+
+/** Whether `drainEmailSends` would find a row: the same predicate, one cheap read. */
+export async function hasDueEmailSends(): Promise<boolean> {
+  const db = await getDb();
+  return (
+    rowsOf(
+      await db.execute(sql`
+        SELECT 1 FROM email_sends
+         WHERE send_at <= now()
+           AND (status = 'queued' OR (status = 'sending' AND lease_until < now()))
+         LIMIT 1
+      `)
+    ).length > 0
+  );
 }
 
 /**

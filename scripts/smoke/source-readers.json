@@ -347,6 +347,7 @@
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
     "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/brand/planet-mark-sprite.tsx",
     "src/components/capture/capture-flow.tsx",
     "src/components/dashboard/dashboard-sections.tsx",
     "src/components/onboarding/highlights/chapters.ts",
@@ -361,11 +362,22 @@
     "src/components/onboarding/steps/welcome-step.tsx",
     "src/components/settings/goals-settings.tsx"
   ],
+  "smoke-onboarding-finish.ts": [
+    "src/actions/onboarding.ts",
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/onboarding/orbit-scene.tsx"
+  ],
   "smoke-onboarding-steps.ts": [
     "src/components/onboarding/onboarding-flow.tsx"
   ],
   "smoke-origin-checks.ts": [
     "src/app/api"
+  ],
+  "smoke-page-shell.ts": [
+    "scripts/smoke-page-shell.baseline.json",
+    "src/app/(clerk)/(app)",
+    "src/components"
   ],
   "smoke-pcm-worklet.ts": [
     "public/orbit-pcm-worklet.js"
@@ -424,6 +436,9 @@
     "src/lib/recruiter-drafts.ts",
     "src/lib/reminder-writes.ts"
   ],
+  "smoke-relationship-apply.ts": [
+    "src/actions/contacts.ts"
+  ],
   "smoke-report-error.ts": [
     "src/app/global-error.tsx",
     "src/components/error-fallback.tsx",
@@ -435,7 +450,12 @@
   "smoke-schedules.ts": [
     "docs/RUNBOOK.md",
     "scripts/qstash-schedules.ts",
+    "src/app/api/cloud-notes/run/route.ts",
+    "src/app/api/connectors/outbox/drain/route.ts",
+    "src/app/api/credits/notices/route.ts",
+    "src/app/api/email/drain/route.ts",
     "src/app/api/imports/process-stalled/route.ts",
+    "src/app/api/webhooks/outbound/drain/route.ts",
     "src/lib/public-routes.ts",
     "src/lib/schedules.ts"
   ],
@@ -444,6 +464,11 @@
   ],
   "smoke-security-headers.ts": [
     "src/lib/security-headers.ts"
+  ],
+  "smoke-security-lint.ts": [
+    "src/actions/",
+    "src/actions/x.ts",
+    "src/lib/csv-export.ts"
   ],
   "smoke-server-graph.ts": [
     "src/app/(clerk)/(app)",
@@ -523,6 +548,12 @@
     "src/app/api/interest-list/unsubscribe/route.ts",
     "src/app/api/radar/digest/unsubscribe/route.ts",
     "src/lib/unsubscribe-guard.ts"
+  ],
+  "smoke-ux-copy.ts": [
+    "src/components/contacts/contact-form.tsx",
+    "src/components/contacts/contacts-list.tsx",
+    "src/components/recruiters/gmail-import-panel.tsx",
+    "src/components/recruiters/outlook-import-panel.tsx"
   ],
   "smoke-vercel-ignore-build.ts": [
     "docs/RUNBOOK.md",

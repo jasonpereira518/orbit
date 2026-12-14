@@ -62,6 +62,8 @@ export const POINT_AT_TOOL = "point_at";
 /** Cosmo pressing one of Orbit's own controls, or filling one of its text fields (src/lib/cosmo/actions.ts). */
 export const CLICK_TOOL = "click";
 export const TYPE_INTO_TOOL = "type_into";
+/** Cosmo opening the email composer and typing the email in while the user watches; it never sends. */
+export const WRITE_EMAIL_TOOL = "write_email";
 export const VOICE_THEMES = ["light", "dark", "system"] as const;
 
 /**

@@ -6,6 +6,7 @@
  * repeat one. The page keys this on the search and source, so it never shows stale rows.
  */
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { CalendarDays, Clock, Loader2, Monitor, Users, Video } from "lucide-react";
@@ -89,6 +90,17 @@ export function MeetingsList({
 }) {
   const [items, setItems] = useState<MeetingListItem[]>(initial.items);
   const [cursor, setCursor] = useState<string | null>(initial.nextCursor);
+  // A refresh (a Granola note arriving) brings a new first page: put it on top and keep every
+  // row already shown, so the one it pushes off the first page isn't lost before the cursor.
+  // State adjusted during render, React's pattern for a prop that changes.
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setItems((prev) => {
+      const fresh = new Set(initial.items.map((m) => m.id));
+      return [...initial.items, ...prev.filter((m) => !fresh.has(m.id))];
+    });
+  }
   const [pending, start] = useTransition();
 
   const loadMore = () =>
@@ -131,6 +143,7 @@ export function MeetingsList({
         {items.map((m) => (
           <li key={m.id}>
             <Link
+              {...tourAnchor("meetings.row")}
               href={meetingHref(m, q)}
               className="flex gap-3 rounded-2xl border border-border/70 bg-card p-4 transition-colors hover:border-primary/40 hover:bg-primary/[0.02]"
             >

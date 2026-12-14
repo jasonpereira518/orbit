@@ -11,6 +11,7 @@
  * The date is sent only for a bare name or when the user changed it: a link's page knows the
  * real date, and today's default must not overwrite it. Attendee lists are never fetched.
  */
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus } from "lucide-react";
@@ -92,7 +93,7 @@ export function AddEventDialog() {
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>
+      <Button {...tourAnchor("events.add")} onClick={() => setOpen(true)}>
         <Plus className="size-4" aria-hidden />
         Add event
       </Button>

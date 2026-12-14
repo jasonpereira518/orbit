@@ -15,7 +15,7 @@
  * microseconds, and a millisecond-truncated cursor skips rows created in the same
  * millisecond as a page's last row.
  */
-import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { getDb } from "@/db";
 import {
   contacts,
@@ -90,7 +90,7 @@ function escapeLike(q: string) {
   return q.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-function sourceCondition(source: ReminderSource): SQL | undefined {
+export function sourceCondition(source: ReminderSource): SQL | undefined {
   switch (source) {
     case "manual":
       return and(eq(reminders.reminderType, "manual"), isNull(reminders.noteBatchId));
@@ -183,13 +183,16 @@ export async function queryRemindersPage(
 
   const conds = filterConditions(userId, filters, opts.inboxId, today);
   const cursor = decodeCursor(filters.cursor, done);
+  const todayFirst = !filters.listId && filters.view === "today";
+  const todayRank = sql`case when ${dueDay} = ${today}::date then 0 else 1 end`;
   const withCursor = [...conds];
   if (cursor?.v === "a") {
     withCursor.push(sql`(
+      ${todayFirst ? sql`${todayRank},` : sql.empty()}
       coalesce(${dueDay}, ${INFINITE_DAY}),
       coalesce(${reminders.dueDate}, ${INFINITE_TS}),
       ${reminders.id}
-    ) > (${cursor.d}::date, ${cursor.t}::timestamptz, ${cursor.id}::uuid)`);
+    ) > (${todayFirst ? sql`${cursor.d === today ? 0 : 1}::int,` : sql.empty()}${cursor.d}::date, ${cursor.t}::timestamptz, ${cursor.id}::uuid)`);
   } else if (cursor?.v === "d") {
     withCursor.push(
       sql`(${reminders.createdAt}, ${reminders.id}) < (${cursor.c}::timestamptz, ${cursor.id}::uuid)`
@@ -199,6 +202,7 @@ export async function queryRemindersPage(
   const orderBy = done
     ? [sql`${reminders.createdAt} desc`, sql`${reminders.id} desc`]
     : [
+        ...(todayFirst ? [todayRank] : []),
         sql`coalesce(${dueDay}, ${INFINITE_DAY}) asc`,
         sql`coalesce(${reminders.dueDate}, ${INFINITE_TS}) asc`,
         sql`${reminders.id} asc`,
@@ -331,6 +335,7 @@ export async function queryReminderRailCounts(
         upcoming: sql<number>`count(*) filter (where ${pending} and ${dueDay} > ${today}::date)::int`,
         anytime: sql<number>`count(*) filter (where ${pending} and ${reminders.dueDate} is null)::int`,
         done: sql<number>`count(*) filter (where ${inArray(reminders.status, DONE_STATUSES)})::int`,
+        overdueFromNotes: sql<number>`count(*) filter (where ${overdueFromNotesWhere(userId, opts.tz, today)})::int`,
       })
       .from(reminders)
       .where(eq(reminders.userId, userId)),
@@ -364,7 +369,29 @@ export async function queryReminderRailCounts(
       anytime: Number(v?.anytime ?? 0),
       done: Number(v?.done ?? 0),
       suggested: Number(suggestedRows[0]?.n ?? 0),
+      overdueFromNotes: Number(v?.overdueFromNotes ?? 0),
     },
     pendingByList,
   };
+}
+
+/**
+ * The backlog the "snooze them all" cleanup acts on: pending, overdue by the bucket rule
+ * (`dueDaySql`), from notes (the same predicate as the "From notes" filter), and not
+ * critical or high. One WHERE shared by the page's banner count and the action, so the
+ * number the banner promises is the number the button moves.
+ */
+export function overdueFromNotesWhere(userId: string, tz: string, today: string): SQL {
+  return and(
+    eq(reminders.userId, userId),
+    eq(reminders.status, "pending"),
+    sql`${dueDaySql(tz)} < ${today}::date`,
+    sourceCondition("notes"),
+    // "From your notes" has to be honest: calendar-made and meeting reminders are not notes,
+    // and anything the person typed themselves is never swept.
+    notInArray(reminders.reminderType, ["pre_meeting", "post_meeting"]),
+    ne(reminders.createdBy, "calendar_sync"),
+    ne(reminders.createdBy, "user"),
+    inArray(reminders.priority, ["normal", "low"])
+  ) as SQL;
 }

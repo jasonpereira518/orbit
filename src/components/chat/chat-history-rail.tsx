@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { memo, useEffect, useMemo, useState, useRef } from "react";
 import { motion } from "motion/react";
 import { MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, Plus, Search, X } from "lucide-react";
@@ -274,6 +275,8 @@ function ChatHistoryRailImpl<T extends RailThread>({
         >
           <div className="flex shrink-0 items-center gap-1.5 p-3">
             <Button
+              // Both panels stay mounted (one faded out), so only the one showing is pointable.
+              {...(open ? tourAnchor("chat.new") : {})}
               type="button"
               variant="outline"
               size="sm"
@@ -303,6 +306,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
             <div className="relative shrink-0 px-3 pb-2">
               <Search className="pointer-events-none absolute left-5 top-2 size-3.5 text-muted-foreground" />
               <input
+                {...(open ? tourAnchor("chat.search") : {})}
                 type="search"
                 aria-label="Search chats"
                 placeholder="Search chats"
@@ -408,6 +412,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
             <PanelLeftOpen className="size-4" />
           </Button>
           <Button
+            {...(open ? {} : tourAnchor("chat.new"))}
             type="button"
             variant="ghost"
             size="icon-sm"

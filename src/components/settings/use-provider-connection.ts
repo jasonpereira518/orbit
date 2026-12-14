@@ -93,6 +93,8 @@ type ConnectionBase<Status> = {
   /** Resolves once the toast, `router.refresh()` and re-read are all done; rejects (without
    *  any of that) if the disconnect action itself failed. */
   disconnect: (opts: { alsoDelete: boolean }) => Promise<void>;
+  /** This mount is the return from a successful sign-in (read before the params are stripped). */
+  justConnected: boolean;
 };
 
 export type GoogleConnection = ConnectionBase<GmailConnectionStatus> & {
@@ -204,6 +206,12 @@ function useConnection<Status extends { emailAddress: string | null }, Purpose e
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(enabled);
   const [failed, setFailed] = useState(false);
+  // Read once at mount, before effect 2 strips the param: the connected header plays its
+  // arrival (`AccountPageShell`'s `justConnected`). Never in the first paint, which is the
+  // skeleton on both server and client, so the server's `false` can't mismatch.
+  const [justConnected] = useState(
+    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get(oauthParam) === "connected"
+  );
   // 4. Connect — the primitive above, so this page's Connect and the Overview's run the
   // same code.
   const { connect, connecting } = useOAuthConnect<Purpose>({ returnTo, defaultPurposes, startOAuth });
@@ -321,7 +329,7 @@ function useConnection<Status extends { emailAddress: string | null }, Purpose e
     [disconnectAction, deletedDataSuffix, label, router, refreshStatus]
   );
 
-  return { status, loading, failed, busy, retry, refresh, connect, disconnect };
+  return { status, loading, failed, busy, retry, refresh, connect, disconnect, justConnected };
 }
 
 export function useGoogleConnection(opts: {

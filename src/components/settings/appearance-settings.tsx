@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useSyncExternalStore, useTransition } from "react";
 import { Monitor, Moon, Pause, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -114,6 +115,7 @@ function ReduceMotionSetting() {
             key={label}
             type="button"
             role="radio"
+            {...(value === true ? tourAnchor("settings.motion") : {})}
             aria-checked={on === value}
             variant={on === value ? "default" : "outline"}
             size="sm"

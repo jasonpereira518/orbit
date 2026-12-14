@@ -7,6 +7,7 @@
  * shows. Switching is therefore instant and needs no round trip, and the inactive panel keeps
  * its place rather than being thrown away.
  */
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useId, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Sparkles } from "lucide-react";
@@ -77,6 +78,7 @@ export function EventsTabs({
               ref={(node) => {
                 refs.current[t.key] = node;
               }}
+              {...(t.key === "past" ? tourAnchor("events.past") : {})}
               type="button"
               role="tab"
               id={`${id}-tab-${t.key}`}
