@@ -252,7 +252,7 @@ export const config = {
     // needs none. Only `robots.ts` and `sitemap.ts` serve such paths, and neither reads the
     // session or `x-pathname`. API routes are unaffected: the `/(api|trpc)` entry below
     // matches them whatever their extension (`/api/v1/openapi.json` still runs the proxy).
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)|[^?]*\\.(?:txt|xml|json)$).*)",
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|mp4|vtt|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)|[^?]*\\.(?:txt|xml|json)$).*)",
     "/(api|trpc)(.*)",
     "/__clerk/:path*",
   ],
