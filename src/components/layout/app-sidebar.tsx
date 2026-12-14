@@ -353,12 +353,13 @@ export function AppSidebar({
             render={
               <button
                 type="button"
-                aria-label={`Search (${shortcut})`}
+                // Named by its own text ("Search ⌘K"), which stays in the tree on the rail.
+                // An aria-label that words it differently fails label-content-name-mismatch.
                 onClick={openPalette}
                 className="flex h-10 w-full items-center gap-2 overflow-hidden rounded-full border border-border/70 bg-white/50 pl-[0.6875rem] pr-2 text-sm text-muted-foreground outline-none transition-colors hover:text-ink focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-white/[0.06] sidebar-open:h-9"
               >
                 <Search className="size-4 shrink-0" />
-                <span className={LABEL}>Search</span>
+                <span className={LABEL}>Search</span>{" "}
                 <kbd className={cn(LABEL, "ml-auto rounded-md border border-border/70 px-1.5 py-px font-sans text-2xs")}>
                   {shortcut}
                 </kbd>
