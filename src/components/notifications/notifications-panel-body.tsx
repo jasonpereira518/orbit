@@ -50,7 +50,6 @@ import {
   type BackgroundJob,
 } from "@/lib/background-jobs";
 import {
-  clearKeptNotifications,
   dismissKeptNotification,
   hasLiveAction,
   runKeptAction,
@@ -77,6 +76,49 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   const [showAllDue, setShowAllDue] = useState(false);
   const jobs = useBackgroundJobs();
   const kept = useKeptNotifications();
+  // A handled row folds shut (`Fold`, `.notice-leave`) and is dismissed when the fold ends.
+  // `leaving` maps a row's key to its stagger delay. `hidden` holds due rows that have
+  // folded but whose refresh hasn't dropped them yet. `returning` rows reopen after a
+  // failure or an Undo put them back.
+  const [leaving, setLeaving] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const [returning, setReturning] = useState<ReadonlySet<string>>(() => new Set());
+  // "All caught up" rises only when it was reached here, not when the panel opens empty.
+  const [emptiedHere, setEmptiedHere] = useState(false);
+  const fold = (keys: string[], staggerMs = 0) => {
+    setEmptiedHere(true);
+    setLeaving((prev) => {
+      const next = new Map(prev);
+      // Top-down, capped so a long list still clears in about a quarter second.
+      keys.forEach((key, i) => next.set(key, Math.min(i, 8) * staggerMs));
+      return next;
+    });
+  };
+  const bringBack = (key: string) => {
+    setLeaving((prev) => {
+      const next = new Map(prev);
+      next.delete(key);
+      return next;
+    });
+    setHidden((prev) => withoutKey(prev, key));
+    setReturning((prev) => new Set(prev).add(key));
+  };
+  const foldRow = (key: string, onGone: () => void, row: React.ReactNode) => (
+    <Fold
+      key={key}
+      delayMs={leaving.get(key)}
+      returning={returning.has(key)}
+      onGone={onGone}
+      onBack={() => setReturning((prev) => withoutKey(prev, key))}
+    >
+      {row}
+    </Fold>
+  );
+  /** A section whose every row is leaving folds with them, so its heading doesn't snap away after. */
+  const sectionFold = (keys: string[]) =>
+    keys.length > 0 && keys.every((k) => leaving.has(k) || hidden.has(k))
+      ? Math.max(0, ...keys.map((k) => leaving.get(k) ?? 0))
+      : undefined;
   // Re-renders when a row is cleared; `isDismissed` itself reads the device's list.
   const dismissedVersion = panelDismissals.useVersion();
   const dueItems = useMemo(
@@ -106,8 +148,9 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   // Account alerts deliberately do NOT count here. They live in the pinned footer, so an
   // alert-only account should still see the scroll area say there is nothing due rather
   // than render an empty region with no explanation.
+  const shownDue = dueItems.filter((i) => !hidden.has(i.id));
   const hasAnything =
-    dueItems.length > 0 ||
+    shownDue.length > 0 ||
     captureItems.length > 0 ||
     radar !== null ||
     jobs.length > 0 ||
@@ -121,42 +164,64 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   // mean marking it done), running jobs, and account alerts.
   const finishedJobs = jobs.filter((j) => j.status !== "running");
   const clearable = kept.length + finishedJobs.length + captureItems.length + (radar ? 1 : 0) > 0;
+  // Each row clears itself when its fold ends (see the rows below), in render order.
   function clearAll() {
-    clearKeptNotifications();
-    for (const j of finishedJobs) dismissBackgroundJob(j.id);
-    for (const i of captureItems) panelDismissals.dismiss(panelItemKey(i));
-    if (radar) panelDismissals.dismiss(radarKey(radar));
+    fold(
+      [
+        ...captureItems.map((i) => i.id),
+        ...(radar ? [RADAR_KEY] : []),
+        ...finishedJobs.map((j) => jobKey(j.id)),
+        ...kept.map((k) => keptKey(k.id)),
+      ],
+      30
+    );
   }
 
-  function markDone(reminderId: string) {
+  function markDone(itemId: string, reminderId: string) {
+    fold([itemId]);
     start(() =>
       runToastAction({
         run: () => markReminderDone(reminderId),
         success: "Marked done",
         failure: "Couldn’t mark that done — try again?",
         refresh,
-        undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
+        undo: (snap) =>
+          snap
+            ? () => {
+                bringBack(itemId);
+                return reopenReminderAction(snap);
+              }
+            : null,
         offline: { kind: "reminder.done", args: [reminderId], subject: reminderId },
-      }).then(() => undefined)
+        // Failed, or queued while offline: the row comes back until the change lands.
+      }).then((res) => (res === undefined ? bringBack(itemId) : undefined))
     );
   }
 
-  function snooze(reminderId: string) {
+  function snooze(itemId: string, reminderId: string) {
+    fold([itemId]);
     start(() =>
       runToastAction({
         run: () => snoozeReminderAction(reminderId, 7),
         success: "Snoozed for a week",
         failure: "Couldn’t snooze that — try again?",
         refresh,
-        undo: (snap) => (snap ? () => unsnoozeReminderAction(snap) : null),
+        undo: (snap) =>
+          snap
+            ? () => {
+                bringBack(itemId);
+                return unsnoozeReminderAction(snap);
+              }
+            : null,
         offline: { kind: "reminder.snooze", args: [reminderId, 7], subject: reminderId },
-      }).then(() => undefined)
+      }).then((res) => (res === undefined ? bringBack(itemId) : undefined))
     );
   }
 
   // Undo puts back the contact's clock and every reminder this closed, each behind its own
   // staleness guard — the snapshot names them, where the bare count could not.
-  function clearFollowUp(contactId: string) {
+  function clearFollowUp(itemId: string, contactId: string) {
+    fold([itemId]);
     start(() =>
       runToastAction({
         run: () => clearContactFollowUp(contactId),
@@ -166,8 +231,11 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
             : "Follow-up cleared",
         failure: "Couldn’t clear that follow-up — try again?",
         refresh,
-        undo: (res) => () => undoClearContactFollowUpAction(res.snapshot),
-      }).then(() => undefined)
+        undo: (res) => () => {
+          bringBack(itemId);
+          return undoClearContactFollowUpAction(res.snapshot);
+        },
+      }).then((res) => (res === undefined ? bringBack(itemId) : undefined))
     );
   }
 
@@ -191,7 +259,12 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
       {loading && !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !hasAnything ? (
-        <div className="rounded-2xl border border-dashed border-border/70 px-4 py-10 text-center">
+        <div
+          className={cn(
+            "rounded-2xl border border-dashed border-border/70 px-4 py-10 text-center",
+            emptiedHere && "reveal-mount"
+          )}
+        >
           <Bell className="mx-auto h-5 w-5 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium text-ink">
             {alerts.length > 0 ? "Nothing due" : "You're all caught up"}
@@ -201,32 +274,40 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
-          <Section title="Due now" count={dueItems.length}>
-            {(showAllDue ? dueItems : dueItems.slice(0, DUE_VISIBLE)).map((item) => (
-              <NotificationRow
-                key={item.id}
-                item={item}
-                pending={pending}
-                onDone={() => {
-                  if (item.kind === "reminder" && item.reminderId) {
-                    markDone(item.reminderId);
-                  } else if (
-                    item.kind === "follow_up" &&
-                    item.contactId
-                  ) {
-                    clearFollowUp(item.contactId);
-                  }
-                }}
-                onSnooze={() => {
-                  if (item.kind === "reminder" && item.reminderId) {
-                    snooze(item.reminderId);
-                  }
-                }}
-                onNavigate={onClose}
-              />
-            ))}
-            {dueItems.length > DUE_VISIBLE && (
+        <div className="-mb-4">
+          <Section
+            title="Due now"
+            count={shownDue.length}
+            foldDelayMs={sectionFold(shownDue.map((i) => i.id))}
+          >
+            {(showAllDue ? shownDue : shownDue.slice(0, DUE_VISIBLE)).map((item) =>
+              foldRow(
+                item.id,
+                () => setHidden((prev) => new Set(prev).add(item.id)),
+                <NotificationRow
+                  item={item}
+                  pending={pending}
+                  onDone={() => {
+                    if (item.kind === "reminder" && item.reminderId) {
+                      markDone(item.id, item.reminderId);
+                    } else if (
+                      item.kind === "follow_up" &&
+                      item.contactId
+                    ) {
+                      clearFollowUp(item.id, item.contactId);
+                    }
+                  }}
+                  onSnooze={() => {
+                    if (item.kind === "reminder" && item.reminderId) {
+                      snooze(item.id, item.reminderId);
+                    }
+                  }}
+                  onNavigate={onClose}
+                />
+              )
+            )}
+            {shownDue.length > DUE_VISIBLE && (
+              <div className="pb-2">
               <button
                 type="button"
                 className="px-0.5 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
@@ -235,57 +316,84 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
               >
                 {showAllDue
                   ? "See less"
-                  : `See ${dueItems.length - DUE_VISIBLE} more`}
+                  : `See ${shownDue.length - DUE_VISIBLE} more`}
               </button>
+              </div>
             )}
           </Section>
 
-          <Section title="Waiting on you" count={captureItems.length}>
-            {captureItems.map((item) => (
-              <NotificationRow
-                key={item.id}
-                item={item}
-                pending={pending}
-                onNavigate={onClose}
-              />
-            ))}
+          <Section
+            title="Waiting on you"
+            count={captureItems.length}
+            foldDelayMs={sectionFold(captureItems.map((i) => i.id))}
+          >
+            {captureItems.map((item) =>
+              foldRow(
+                item.id,
+                () => panelDismissals.dismiss(panelItemKey(item)),
+                <NotificationRow item={item} pending={pending} onNavigate={onClose} />
+              )
+            )}
           </Section>
 
-          <Section title="Radar" count={radar ? 1 : 0}>
-            {radar && (
-              <RadarRow
-                count={radar.count}
-                drafts={radar.drafts}
-                names={radar.names}
-                today={radar.today ?? 0}
-                todayNames={radar.todayNames ?? []}
-                onNavigate={onClose}
-              />
-            )}
+          <Section
+            title="Radar"
+            count={radar ? 1 : 0}
+            foldDelayMs={sectionFold(radar ? [RADAR_KEY] : [])}
+          >
+            {radar &&
+              foldRow(
+                RADAR_KEY,
+                () => panelDismissals.dismiss(radarKey(radar)),
+                <RadarRow
+                  count={radar.count}
+                  drafts={radar.drafts}
+                  names={radar.names}
+                  today={radar.today ?? 0}
+                  todayNames={radar.todayNames ?? []}
+                  onNavigate={onClose}
+                />
+              )}
           </Section>
 
           {/* Background work, below the things the user is actually being asked to
               do. Named for what it is — these are imports and backfills, not tasks. */}
-          <Section title="In progress" count={jobs.length}>
-            {jobs.map((job) => (
-              <JobRow key={job.id} job={job} />
-            ))}
+          <Section
+            title="In progress"
+            count={jobs.length}
+            foldDelayMs={sectionFold(jobs.map((j) => jobKey(j.id)))}
+          >
+            {jobs.map((job) =>
+              foldRow(
+                jobKey(job.id),
+                () => dismissBackgroundJob(job.id),
+                <JobRow job={job} onDismiss={() => fold([jobKey(job.id)])} />
+              )
+            )}
           </Section>
 
           {/* Last, under everything the user is being asked to do: these are
               things that already happened and were missed, not work outstanding. */}
-          <Section title="Missed" count={kept.length}>
-            {kept.map((entry) => (
-              <KeptRow
-                key={entry.id}
-                entry={entry}
-                onAct={() => {
-                  runKeptAction(entry.id);
-                  dismissKeptNotification(entry.id);
-                  onClose();
-                }}
-              />
-            ))}
+          <Section
+            title="Missed"
+            count={kept.length}
+            foldDelayMs={sectionFold(kept.map((k) => keptKey(k.id)))}
+          >
+            {kept.map((entry) =>
+              foldRow(
+                keptKey(entry.id),
+                () => dismissKeptNotification(entry.id),
+                <KeptRow
+                  entry={entry}
+                  onDismiss={() => fold([keptKey(entry.id)])}
+                  onAct={() => {
+                    runKeptAction(entry.id);
+                    dismissKeptNotification(entry.id);
+                    onClose();
+                  }}
+                />
+              )
+            )}
           </Section>
         </div>
       )}
@@ -343,14 +451,18 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
 function Section({
   title,
   count,
+  foldDelayMs,
   children,
 }: {
   title: string;
   count: number;
+  /** Set while every row in it is folding out: the section folds with them. */
+  foldDelayMs?: number;
   children: React.ReactNode;
 }) {
   if (count === 0) return null;
   return (
+    <Fold delayMs={foldDelayMs} gap="pb-4">
     <section className="space-y-2">
       <div className="flex items-center justify-between px-0.5">
         <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -358,8 +470,57 @@ function Section({
         </h3>
         <span className="text-xs text-muted-foreground">{count}</span>
       </div>
-      <div className="space-y-2">{children}</div>
+      <div className="-mb-2">{children}</div>
     </section>
+    </Fold>
+  );
+}
+
+const RADAR_KEY = "radar";
+const jobKey = (id: string) => `job:${id}`;
+const keptKey = (id: string) => `kept:${id}`;
+const withoutKey = (set: ReadonlySet<string>, key: string) => {
+  const next = new Set(set);
+  next.delete(key);
+  return next;
+};
+
+/**
+ * A panel row (or a whole section) that folds shut when it is handled: `delayMs` set means
+ * leaving, and `onGone` runs when the fold ends, which is when the row is actually
+ * dismissed. The global reduced-motion clamp shortens the fold to 0.01ms, so `animationend`
+ * still comes. The gap below is padding inside the fold so it closes with the row.
+ */
+function Fold({
+  delayMs,
+  returning = false,
+  onGone,
+  onBack,
+  gap = "pb-2",
+  children,
+}: {
+  delayMs?: number;
+  returning?: boolean;
+  onGone?: () => void;
+  onBack?: () => void;
+  gap?: "pb-2" | "pb-4";
+  children: React.ReactNode;
+}) {
+  const leaving = delayMs !== undefined;
+  return (
+    <div
+      className={cn("grid grid-rows-[1fr]", leaving ? "notice-leave" : returning && "notice-back")}
+      style={leaving ? ({ "--leave-delay": `${delayMs}ms` } as React.CSSProperties) : undefined}
+      onAnimationEnd={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.animationName === "pair-fold") onGone?.();
+        else if (e.animationName === "reminder-open") onBack?.();
+      }}
+    >
+      <div className="min-h-0 overflow-hidden">
+        <div className={gap}>{children}</div>
+      </div>
+    </div>
   );
 }
 
@@ -390,9 +551,11 @@ const ICON_BTN = "size-7 shrink-0 text-muted-foreground";
 function KeptRow({
   entry,
   onAct,
+  onDismiss,
 }: {
   entry: KeptNotification;
   onAct: () => void;
+  onDismiss: () => void;
 }) {
   const actionable = !!entry.actionLabel && hasLiveAction(entry.id);
   const detail = `${formatDistanceToNow(entry.at, { addSuffix: true })}${entry.description ? ` · ${entry.description}` : ""}`;
@@ -427,7 +590,7 @@ function KeptRow({
         variant="ghost"
         className={ICON_BTN}
         aria-label={`Dismiss notification: ${entry.title}`}
-        onClick={() => dismissKeptNotification(entry.id)}
+        onClick={onDismiss}
       >
         <X className="h-3.5 w-3.5" />
       </Button>
@@ -435,7 +598,7 @@ function KeptRow({
   );
 }
 
-function JobRow({ job }: { job: BackgroundJob }) {
+function JobRow({ job, onDismiss }: { job: BackgroundJob; onDismiss: () => void }) {
   const determinate = job.total > 0;
   const pct = determinate ? Math.min(100, Math.round((job.done / job.total) * 100)) : null;
   const running = job.status === "running";
@@ -501,7 +664,7 @@ function JobRow({ job }: { job: BackgroundJob }) {
           variant="ghost"
           className={ICON_BTN}
           aria-label={`Dismiss: ${job.label}`}
-          onClick={() => dismissBackgroundJob(job.id)}
+          onClick={onDismiss}
         >
           <X className="h-3.5 w-3.5" />
         </Button>

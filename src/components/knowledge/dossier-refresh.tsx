@@ -53,6 +53,8 @@ export function DossierRefresh({
 }) {
   const router = useRouter();
   const [working, setWorking] = useState(false);
+  // After a Refresh here, the new "Updated …" stamp fades in rather than swapping.
+  const [refreshed, setRefreshed] = useState(false);
 
   async function refresh() {
     setWorking(true);
@@ -63,12 +65,21 @@ export function DossierRefresh({
       return;
     }
     toast.success("Brief updated");
+    setRefreshed(true);
     if (new URL(window.location.href).searchParams.get("p") === contactId) router.refresh();
   }
 
   return (
     <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span aria-live="polite">{working ? "Updating…" : updatedLabel}</span>
+      {/* `data-refreshing` dims the brief beside it (`.fresh-scope`, motion/fresh-text.tsx). */}
+      <span
+        key={updatedLabel ?? ""}
+        aria-live="polite"
+        data-refreshing={working || undefined}
+        className={refreshed && !working ? "action-done-in" : undefined}
+      >
+        {working ? "Updating…" : updatedLabel}
+      </span>
       <Button
         type="button"
         variant="ghost"
