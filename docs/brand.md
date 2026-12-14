@@ -13,6 +13,15 @@ Decisions settled on 2026-11-09. Change this page in the same PR that changes a 
 
 - **Logo:** the current logo (`public/orbit-logo.png`, drawn by `src/components/orbit-logo.tsx`) stays exactly as it is. It is the only logo, used everywhere a logo sits, including onboarding and sign-in.
 - **Loading:** the planet with its moon is Orbit's one loading animation.
+- **Planet mark** (onboarding's motif and chat's loader, 2026-12-09): a Blender-rendered gas giant. It has teal cloud belts (sky blue on dark pages), a Saturn-style ring of gold dust with a gap, and a small golden moon orbiting outside the ring, lit by one sun from the upper left. The frames are pre-rendered and the moon's lap plays as a CSS-stepped WebP strip (`src/components/brand/planet-mark-sprite.tsx`). Marks of 28px and under use a bolder small render. The send button keeps a flat one-colour planet (`OrbitMark tone="current"`). To re-render it, render all four loops into one folder, then pack them:
+
+```bash
+for t in light dark; do for v in lg sm; do /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/brand/render-planet-mark.py -- --theme $t --variant $v --out /tmp/planet-frames; done; done
+```
+
+```bash
+npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-frames
+```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
 ## First impressions

@@ -81,6 +81,7 @@
 @source "../components/landing/landing-scenes.tsx";
 @source "../components/landing/landing-section-nav.tsx";
 @source "../components/landing/landing-sections.ts";
+@source "../components/landing/landing-trailer.tsx";
 @source "../components/landing/landing-visuals.tsx";
 @source "../components/landing/scene-features.tsx";
 @source "../components/landing/starfield.tsx";
@@ -103,6 +104,7 @@
 @source "../components/settings/sections.ts";
 @source "../components/theme-provider.tsx";
 @source "../components/ui/button.tsx";
+@source "../components/ui/dialog.tsx";
 @source "../components/ui/loading-region.tsx";
 @source "../components/ui/scroll-region.tsx";
 @source "../components/ui/skeleton.tsx";
@@ -182,6 +184,7 @@
 @source "../lib/contact-profile.ts";
 @source "../lib/contact-resolve.ts";
 @source "../lib/contact-search-rank.ts";
+@source "../lib/contact-tag-names.ts";
 @source "../lib/contact-writes.ts";
 @source "../lib/create-external-store.ts";
 @source "../lib/credits/grants.ts";
@@ -278,6 +281,7 @@
 @source "../lib/pass-invites.ts";
 @source "../lib/pass-seen.ts";
 @source "../lib/pgvector.ts";
+@source "../lib/phase-timer.ts";
 @source "../lib/plain-text.ts";
 @source "../lib/plan-limits.ts";
 @source "../lib/plan-upgrade-events.ts";
