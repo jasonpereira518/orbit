@@ -5,6 +5,7 @@
  * actions. Its own module so the bell in the app shell (`notifications-panel.tsx`) can load
  * it when the panel first opens rather than in every signed-in page's first load.
  */
+import { PriorityChip } from "@/components/reminders/priority-chip";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import type { AppPulse } from "@/lib/app-pulse";
 import Link from "next/link";
@@ -769,16 +770,7 @@ function NotificationRow({
         render={<Link href={item.url} onClick={(e) => openItem(e)} className="min-w-0 flex-1 hover:underline" />}
       >
         <span className="flex items-center gap-1.5 truncate text-sm font-medium text-ink">
-          {item.priority === "critical" && (
-            <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.2 text-2xs font-semibold text-rose-700 dark:text-rose-300">
-              Critical
-            </span>
-          )}
-          {item.priority === "high" && (
-            <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.2 text-2xs font-semibold text-amber-700 dark:text-amber-300">
-              High
-            </span>
-          )}
+          <PriorityChip priority={item.priority} />
           <span className="truncate">{item.title}</span>
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">

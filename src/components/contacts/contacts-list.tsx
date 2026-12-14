@@ -816,7 +816,7 @@ const ContactRow = memo(function ContactRow({
                         <span className="mx-1.5">·</span>
                       </>
                     )}
-                    <span className="font-medium text-amber-700 dark:text-warning">
+                    <span className="font-medium text-warning">
                       {overdueText}
                     </span>
                     {lastTouch && (
@@ -1226,7 +1226,7 @@ function FollowUpRowButton({
           className={cn(
             buttonVariants({ variant: "ghost", size: "icon-sm" }),
             "tap-target relative shrink-0 text-muted-foreground",
-            overdue && "text-chart-4 hover:text-chart-4"
+            overdue && "text-warning hover:text-warning"
           )}
           onClick={(e) => {
             e.stopPropagation();
@@ -1236,7 +1236,7 @@ function FollowUpRowButton({
           {overdue && (
             <span
               aria-hidden
-              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-chart-4 ring-2 ring-card"
+              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning ring-2 ring-card"
             />
           )}
         </PopoverTrigger>
@@ -1252,7 +1252,7 @@ function FollowUpRowButton({
               <p
                 className={cn(
                   "text-xs",
-                  overdue ? "font-medium text-chart-4" : "text-muted-foreground"
+                  overdue ? "font-medium text-warning" : "text-muted-foreground"
                 )}
               >
                 {overdue ? "Overdue" : "Due"} {scheduledLabel}

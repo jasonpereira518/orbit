@@ -229,7 +229,7 @@ export function FollowUpsPreview() {
             <p
               className={cn(
                 "text-3xs",
-                r.overdue ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+                r.overdue ? "font-medium text-warning" : "text-muted-foreground",
               )}
             >
               {r.due}

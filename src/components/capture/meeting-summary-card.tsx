@@ -141,7 +141,7 @@ export function MeetingSummaryCard({
                 <span
                   className={cn(
                     "size-1.5 rounded-full shrink-0",
-                    a.covered ? "bg-emerald-500" : "bg-muted-foreground/40"
+                    a.covered ? "bg-success" : "bg-muted-foreground/40"
                   )}
                 />
                 <span className={cn(a.covered ? "text-foreground font-medium" : "text-muted-foreground line-through")}>

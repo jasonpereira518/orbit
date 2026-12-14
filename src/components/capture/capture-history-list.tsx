@@ -296,7 +296,7 @@ function PendingCaptureRow({ item }: { item: Extract<CaptureHistoryPending, { ki
 function FileStatusIcon({ status }: { status: PendingStatus }) {
   if (status === "failed") return <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />;
   if (isBusy(status)) return <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden />;
-  return <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />;
+  return <Check className="size-3.5 shrink-0 text-success" aria-hidden />;
 }
 
 /**

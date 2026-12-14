@@ -1,5 +1,6 @@
 "use client";
 
+import { genderAvatarSrc, guessGenderFromFirstName } from "@/lib/guess-gender";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gift } from "lucide-react";
 import { ThanksGift } from "@/components/feedback/thanks-gift";
@@ -136,13 +137,15 @@ function useNow(): number {
 /** The round avatar beside the other side's messages. */
 export function ThreadAvatar({ label, size = 22 }: { label: string; size?: number }) {
   return (
-    <span
+    // eslint-disable-next-line @next/next/no-img-element -- static public avatar
+    <img
+      src={genderAvatarSrc(guessGenderFromFirstName(null, label))}
+      alt=""
       aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-full bg-primary/10 font-medium text-primary"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.45) }}
-    >
-      {label.slice(0, 1).toUpperCase()}
-    </span>
+      draggable={false}
+      className="shrink-0 rounded-full bg-muted object-cover"
+      style={{ width: size, height: size }}
+    />
   );
 }
 

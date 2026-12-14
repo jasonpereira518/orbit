@@ -4,7 +4,7 @@ import { emitTourEvent } from "@/lib/tour/tour-events";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useRouter } from "next/navigation";
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Building2, ChevronDown, GraduationCap, X } from "lucide-react";
+import { Building2, Check, ChevronDown, GraduationCap, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -524,7 +524,7 @@ function SearchPill({
             >
               {opt.label}
               {minScore === opt.value ? (
-                <span className="ml-auto text-xs text-muted-foreground">✓</span>
+                <Check aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
               ) : null}
             </DropdownMenuItem>
           ))}

@@ -121,7 +121,7 @@ export function EasyFollowUp({
             <p
               className={cn(
                 "text-xs",
-                overdue ? "font-medium text-chart-4" : "text-muted-foreground"
+                overdue ? "font-medium text-warning" : "text-muted-foreground"
               )}
             >
               {overdue ? "Overdue" : "Due"} {dueLabel}
