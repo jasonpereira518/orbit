@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CalendarDays,
@@ -15,8 +16,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/lib/toast";
-import { addRecommendedEvent } from "@/actions/events";
-import type { RecommendedEvent } from "@/lib/events/recommendations";
+import { addRecommendedEvent, dismissRecommendedEvent, restoreRecommendedEvent } from "@/actions/events";
+import type { RecommendedEvent, RecommendedEventsStatus } from "@/lib/events/recommendations";
 import { eventGradient, eventThemeVars } from "@/lib/events/theme";
 import { friendlyError } from "@/lib/errors";
 
@@ -40,8 +41,11 @@ const PLATFORM_LABELS: Record<RecommendedEvent["platform"], string> = {
 
 export function RecommendedEventsTab({
   recommendations,
+  status,
 }: {
   recommendations: RecommendedEvent[];
+  /** Radar's state, for an empty tab that says why it is empty. Null when it could not be read. */
+  status?: RecommendedEventsStatus | null;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -50,35 +54,45 @@ export function RecommendedEventsTab({
     new Set(recommendations.filter((r) => r.alreadyAdded).map((r) => r.id))
   );
   const [hiddenRecIds, setHiddenRecIds] = useState<Set<string>>(new Set());
-  const [filterCity, setFilterCity] = useState<string>("all");
 
-  const cities = Array.from(
-    new Set(
-      recommendations
-        .map((r) => r.city)
-        .filter((c): c is string => Boolean(c && c.trim()))
-    )
-  );
+  // No city or online filter: Radar only looks for in-person events in the one city the account
+  // set (`@/lib/events/recommendations`), so neither could ever narrow this list.
+  const shown = recommendations.filter((r) => !hiddenRecIds.has(r.id));
 
-  const filtered = recommendations.filter((r) => {
-    if (hiddenRecIds.has(r.id)) return false;
-    if (filterCity === "all") return true;
-    if (filterCity === "online") return r.attendanceMode === "online";
-    return r.city?.toLowerCase() === filterCity.toLowerCase();
-  });
+  function setHidden(id: string, hidden: boolean) {
+    setHiddenRecIds((prev) => {
+      const next = new Set(prev);
+      if (hidden) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
-  function handleDismiss(rec: RecommendedEvent) {
-    setHiddenRecIds((prev) => new Set([...prev, rec.id]));
+  async function undoDismiss(rec: RecommendedEvent) {
+    const undone = await restoreRecommendedEvent(rec.id).catch((err: unknown) => ({
+      ok: false as const,
+      error: friendlyError(err, "Couldn’t bring it back"),
+    }));
+    if (!undone.ok) {
+      toast.error(undone.error);
+      return;
+    }
+    setHidden(rec.id, false);
+  }
+
+  // Saved on the Radar row, so a dismissed suggestion stays gone after a reload (and on Radar).
+  async function handleDismiss(rec: RecommendedEvent) {
+    setHidden(rec.id, true);
+    const result = await dismissRecommendedEvent(rec.id).catch((err: unknown) => ({ ok: false as const, error: friendlyError(err, "Couldn’t hide that suggestion") }));
+    if (!result.ok) {
+      setHidden(rec.id, false);
+      toast.error(result.error);
+      return;
+    }
     toast.success(`Removed “${rec.title}” from recommendations`, {
       action: {
         label: "Undo",
-        onClick: () => {
-          setHiddenRecIds((prev) => {
-            const next = new Set(prev);
-            next.delete(rec.id);
-            return next;
-          });
-        },
+        onClick: () => void undoDismiss(rec),
       },
     });
   }
@@ -107,65 +121,24 @@ export function RecommendedEventsTab({
     });
   }
 
-  if (recommendations.length === 0) {
-    return (
-      <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center">
-        <Sparkles className="mx-auto size-8 text-muted-foreground" aria-hidden />
-        <h3 className="mt-3 text-base font-medium text-ink">Event suggestions are coming soon</h3>
-        <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-          Orbit will suggest real upcoming events near you that fit your goals, and show who you
-          know there.
-        </p>
-      </div>
-    );
+  if (shown.length === 0) {
+    return <RecommendedEmpty status={status ?? null} dismissedAll={recommendations.length > 0} />;
   }
 
   return (
     <div className="space-y-4">
-      {/* City Filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Filter:</span>
-        <button
-          type="button"
-          onClick={() => setFilterCity("all")}
-          className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-            filterCity === "all"
-              ? "bg-primary text-primary-foreground"
-              : "border border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-ink"
-          }`}
-        >
-          All Locations
-        </button>
-        {cities.map((city) => (
-          <button
-            key={city}
-            type="button"
-            onClick={() => setFilterCity(city)}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-              filterCity === city
-                ? "bg-primary text-primary-foreground"
-                : "border border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-ink"
-            }`}
-          >
-            {city}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setFilterCity("online")}
-          className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-            filterCity === "online"
-              ? "bg-primary text-primary-foreground"
-              : "border border-border/70 bg-card text-muted-foreground hover:bg-muted hover:text-ink"
-          }`}
-        >
-          Virtual / Online
-        </button>
-      </div>
+      {status?.city ? (
+        <p className="text-xs text-muted-foreground">
+          In-person events Radar found in and around {status.city}.{" "}
+          <Link href="/settings#settings-profile" className="underline underline-offset-2 hover:text-ink">
+            Change city
+          </Link>
+        </p>
+      ) : null}
 
       {/* Grid of Recommended Events */}
       <div className="grid gap-5 sm:grid-cols-2">
-        {filtered.map((event) => {
+        {shown.map((event) => {
           const isAdded = addedIds.has(event.id);
           const isBusy = addingId === event.id && pending;
           const themeVars = eventThemeVars(event.themeColor);
@@ -206,7 +179,7 @@ export function RecommendedEventsTab({
                 {/* Hide Button */}
                 <button
                   type="button"
-                  onClick={() => handleDismiss(event)}
+                  onClick={() => void handleDismiss(event)}
                   className="absolute right-2.5 top-2.5 z-10 flex size-6 items-center justify-center rounded-full bg-black/60 text-white/90 shadow-sm backdrop-blur-md transition-transform hover:scale-110 hover:bg-black/80 hover:text-white"
                   aria-label={`Hide ${event.title}`}
                   title="Hide recommendation"
@@ -259,8 +232,8 @@ export function RecommendedEventsTab({
                     <MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                     <span className="truncate">
                       {event.attendanceMode === "online"
-                        ? "Virtual / Online"
-                        : [event.venue, event.city].filter(Boolean).join(", ") || "Location TBA"}
+                        ? "Online"
+                        : [event.venue, event.city].filter(Boolean).join(", ") || "Location on the event page"}
                     </span>
                   </div>
                 </div>
@@ -278,7 +251,7 @@ export function RecommendedEventsTab({
                   </a>
 
                   {isAdded ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                       <Check className="size-3.5" aria-hidden />
                       Added to Events
                     </span>
@@ -303,6 +276,46 @@ export function RecommendedEventsTab({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Says why the tab is empty and what would fill it, instead of a "coming soon" that wasn't true. */
+function RecommendedEmpty({ status, dismissedAll }: { status: RecommendedEventsStatus | null; dismissedAll: boolean }) {
+  const [title, body, link] = dismissedAll
+    ? ["You’ve cleared every suggestion", "Radar looks for new events each week; new ones show up here.", null]
+    : status && !status.radarOn
+      ? [
+          "Turn on Radar for event suggestions",
+          "Each week Radar looks for in-person events near you that fit your goals, and shows them here.",
+          { href: "/radar", label: "Open Radar" },
+        ]
+      : status && !status.city
+        ? [
+            "Add your city to get event suggestions",
+            "Radar looks for in-person events in one city. Tell it which one.",
+            { href: "/settings#settings-profile", label: "Set your city" },
+          ]
+        : [
+            "No upcoming events found yet",
+            status?.city
+              ? `Radar looks for in-person events in ${status.city} once a week. New finds show up here.`
+              : "Radar looks for in-person events near you once a week. New finds show up here.",
+            null,
+          ];
+  return (
+    <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center">
+      <Sparkles className="mx-auto size-8 text-muted-foreground" aria-hidden />
+      <h3 className="mt-3 text-base font-medium text-ink">{title}</h3>
+      <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">{body}</p>
+      {link ? (
+        <Link
+          href={link.href}
+          className="mt-4 inline-flex items-center rounded-full border border-border/70 px-3 py-1.5 text-xs font-medium text-ink hover:bg-muted"
+        >
+          {link.label}
+        </Link>
+      ) : null}
     </div>
   );
 }
