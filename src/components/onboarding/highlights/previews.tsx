@@ -269,7 +269,7 @@ export function AskPreview() {
       </StaggerItem>
       <StaggerItem className="mt-auto flex items-center gap-2 rounded-xl border border-border/70 bg-muted/40 px-3 py-2">
         <Sparkles className="size-3.5 text-primary" aria-hidden />
-        <span className="flex-1 text-2xs text-muted-foreground">Ask about your network…</span>
+        <span className="flex-1 text-2xs text-muted-foreground">Ask your network…</span>
         <span className="flex items-center gap-0.5 rounded-md border border-border/70 bg-card px-1.5 py-0.5 text-3xs text-muted-foreground">
           <Command className="size-2.5" aria-hidden />K
         </span>

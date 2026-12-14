@@ -410,7 +410,7 @@ export function EventConnectionsCard({
         ) : showEventbriteField ? (
           <div className="space-y-2 rounded-xl border border-border/60 p-3">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-ink">Eventbrite Private Token</p>
+              <p className="text-sm font-medium text-ink">Eventbrite private token</p>
               <button
                 type="button"
                 onClick={() => setShowEventbriteField(false)}
@@ -427,9 +427,9 @@ export function EventConnectionsCard({
               <Input
                 value={eventbriteKey}
                 onChange={(e) => setEventbriteKey(e.target.value)}
-                placeholder="Eventbrite Private Token"
+                placeholder="Eventbrite private token"
                 type="password"
-                aria-label="Eventbrite Private Token"
+                aria-label="Eventbrite private token"
                 className="flex-1 min-w-[200px]"
               />
               <Button onClick={saveEventbriteKey} disabled={pending || !eventbriteKey.trim()}>

@@ -201,7 +201,7 @@ function ContactSection({ item }: { item: ReminderRow }) {
         <div className="mt-3 flex flex-wrap gap-1.5">
           <Link href={`/capture?contactId=${item.contactId}`} className={action}>
             {item.actionKind === "meet" ? <Coffee className="size-3.5" /> : <NotebookPen className="size-3.5" />}
-            {item.actionKind === "meet" ? "Log meeting" : "Log"}
+            {item.actionKind === "meet" ? "Log meeting" : "Log a note"}
           </Link>
           {item.contactPhone && (
             <a href={`tel:${item.contactPhone}`} className={action}>

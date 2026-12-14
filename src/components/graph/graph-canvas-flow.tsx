@@ -2566,7 +2566,7 @@ function GraphCanvasInner({
                   href="/contacts/new"
                   className="mt-4 inline-flex h-8 items-center rounded-lg bg-white/10 px-3 text-sm font-medium text-white hover:bg-white/15"
                 >
-                  Add a contact
+                  Add contact
                 </Link>
               </>
             ) : constellationFilterOn && data.contacts.length === 0 ? (

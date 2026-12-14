@@ -345,7 +345,7 @@ export function NoteBatchResultView({
                   <span className="ml-2 text-xs text-muted-foreground">Not in your contacts yet</span>
                 </span>
                 <Link href="/contacts/new" className="shrink-0 text-xs font-medium text-primary hover:underline">
-                  Add as contact
+                  Add contact
                 </Link>
               </li>
             ))}

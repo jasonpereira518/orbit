@@ -542,6 +542,7 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
+    "src/components/outreach/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",
     "src/lib/toast-copy.ts"
