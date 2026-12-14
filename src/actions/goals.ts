@@ -9,6 +9,7 @@ import {
   addGoalForUser,
   deleteGoalForUser,
   listActiveGoalTextsForUser,
+  goalSnapshotSchema,
   restoreGoalForUser,
   updateGoalProgressForUser,
   MAX_GOAL_CATEGORY_CHARS,
@@ -97,8 +98,12 @@ export async function deleteGoal(id: string) {
  * that already exists is left alone rather than overwritten.
  */
 export async function restoreGoal(snapshot: GoalSnapshot) {
+  // A malformed snapshot is answered the way the restore has always answered one it can't
+  // use: nothing restored (the toast's Undo then says so), before any auth or write.
+  const parsed = parseInput(goalSnapshotSchema, snapshot, "goals.restoreGoal");
+  if (!parsed.ok) return { restored: false };
   const userId = await requireUserId();
-  const result = await restoreGoalForUser(userId, snapshot);
+  const result = await restoreGoalForUser(userId, parsed.value);
   refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
   return result;

@@ -106,6 +106,30 @@ export const followUpTouchOptionsSchema = z
   })
   .optional();
 
+/**
+ * `confirmSuggestedReminder` (`src/actions/suggested-reminders.ts`): the edits made to a
+ * suggestion before accepting it. Every key optional, as a plain confirm sends none. The action
+ * still validates the contact and list as the person's own and the day as a real one.
+ */
+export const suggestedReminderPatchSchema = z
+  .strictObject({
+    title: z.string().max(ceiling(TEXT_LIMITS.title)).optional(),
+    description: z.string().max(ceiling(TEXT_LIMITS.description)).nullable().optional(),
+    dueDate: clientDate.optional(),
+    contactId: id.nullable().optional(),
+    listId: id.nullable().optional(),
+    actionKind: actionKind.optional(),
+  })
+  .optional();
+
+/** `listSuggestedReminders`: which suggestions, and how many (the action clamps it to 1–200). */
+export const suggestedReminderListOptionsSchema = z
+  .strictObject({
+    status: z.enum(["pending", "all"]).optional(),
+    limit: z.number().optional(),
+  })
+  .optional();
+
 // ── Undo snapshots. They come back from the client, so they are input like any other. ──
 
 export const snoozeSnapshotSchema = z.strictObject({
