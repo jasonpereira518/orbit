@@ -2,13 +2,12 @@
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
-import { Lock, Mail, ExternalLink, Search, Star } from "lucide-react";
+import { Lock, Mail, ExternalLink, Star } from "lucide-react";
 import type { PublicRecruiter } from "@/lib/recruiters";
 import { CompanyChip } from "@/components/recruiters/company-chip";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Lock, Mail, ExternalLink } from "lucide-react";
 import { LiveSearch } from "@/components/ui/live-search";
 
 function formatAvg(avgRating: number) {
