@@ -36,6 +36,7 @@ import {
   unsnoozeReminderAction,
 } from "@/actions/reminders";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
 import { companyBrandText } from "@/lib/company-brand";
 import { playDing } from "@/lib/ding";
@@ -191,15 +192,12 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
       {loading && !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !hasAnything ? (
-        <div className="rounded-2xl border border-dashed border-border/70 px-4 py-10 text-center">
-          <Bell className="mx-auto h-5 w-5 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium text-ink">
-            {alerts.length > 0 ? "Nothing due" : "You're all caught up"}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            New reminders and follow-ups will show up here.
-          </p>
-        </div>
+        <EmptyState
+          icon={Bell}
+          headingLevel={3}
+          title={alerts.length > 0 ? "Nothing due" : "You're all caught up"}
+          description="New reminders and follow-ups will show up here."
+        />
       ) : (
         <div className="space-y-4">
           <Section title="Due now" count={dueItems.length}>

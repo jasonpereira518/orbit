@@ -30,6 +30,7 @@ import { useRouter } from "next/navigation";
 import { IntentLink } from "@/components/ui/intent-link";
 import { Check, ExternalLink, Loader2, MoreHorizontal, NotebookPen, Pencil, Search, Sparkles, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
@@ -446,7 +447,17 @@ export function AttendeeRoster({
       </ul>
 
       {visible.length === 0 ? (
-        <p className="text-center text-sm text-muted-foreground">No one matches that search.</p>
+        <EmptyState
+          headingLevel={3}
+          className="py-6"
+          title="No one matches"
+          description="Try a different name, or clear the search."
+          action={
+            <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+              Clear search
+            </Button>
+          }
+        />
       ) : null}
 
       {actionable.length > 0 ? (

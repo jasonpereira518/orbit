@@ -37,7 +37,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 ## The drift guard
 
-`scripts/smoke-page-shell.ts` counts three things per file under `src/app/(clerk)/(app)` and `src/components`: stock Tailwind palette classes, hex colour classes, and the long arbitrary-value spelling of the display font. The counts on record are in `scripts/smoke-page-shell.baseline.json`. The guard fails when a file's count goes above its baseline, or when a file with no baseline has any. It runs as part of `npm test`.
+`scripts/smoke-page-shell.ts` counts four things per file under `src/app/(clerk)/(app)` and `src/components`: stock Tailwind palette classes, hex colour classes, the long arbitrary-value spelling of the display font, and dashed borders (an empty list is drawn by `EmptyState`, not a hand-made dashed box). The counts on record are in `scripts/smoke-page-shell.baseline.json`. The guard fails when a file's count goes above its baseline, or when a file with no baseline has any. It runs as part of `npm test`.
 
 The marketing folders (`landing`, `interest`, `marketing`, `pricing`) and `*brand-colors.ts` files are not counted.
 

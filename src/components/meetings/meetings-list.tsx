@@ -13,7 +13,8 @@ import { CalendarDays, Clock, Loader2, Monitor, Users, Video } from "lucide-reac
 import { listMeetingsPage } from "@/actions/meetings";
 import { NOTE_SOURCE_LABEL, NoteSourceMark } from "@/components/capture/note-source-mark";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { formatElapsed } from "@/lib/format-elapsed";
 import type { MeetingListItem, MeetingSourceFilter, MeetingsPage } from "@/lib/meetings-list";
@@ -118,22 +119,42 @@ export function MeetingsList({
     });
 
   if (items.length === 0) {
+    if (q) {
+      return (
+        <EmptyState
+          headingLevel={3}
+          title="No meetings match"
+          description={<>Nothing mentions “{q}”. Try a different word or a name.</>}
+          action={
+            <Link
+              href={source === "all" ? "/meetings" : `/meetings?source=${source}`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Clear search
+            </Link>
+          }
+        />
+      );
+    }
     return (
-      <div className="rounded-2xl border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
-        {q ? (
-          <>No meeting mentions “{q}”.</>
-        ) : source === "granola" ? (
-          <>
-            No Granola meetings yet. Connect Granola in{" "}
-            <Link href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
-              Settings
-            </Link>{" "}
-            and its notes land here.
-          </>
-        ) : (
-          <>No meetings yet. Record one above and it will be kept here.</>
-        )}
-      </div>
+      <EmptyState
+        icon={Video}
+        headingLevel={3}
+        title={source === "granola" ? "No Granola meetings yet" : "No meetings yet"}
+        description={
+          source === "granola" ? (
+            <>
+              Connect Granola in{" "}
+              <Link href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
+                Settings
+              </Link>{" "}
+              and its notes land here.
+            </>
+          ) : (
+            "Record one above and it will be kept here."
+          )
+        }
+      />
     );
   }
 
