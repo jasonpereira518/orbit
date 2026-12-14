@@ -9,15 +9,28 @@
  *
  * Its sibling, `EventNoteCard`, is the morning after an event (`unloggedEvent`, 36 hours):
  * "How was it? Log who you met". The pulse never sends both for the same event.
+ *
+ * Either card is shown in full once: for the page it first appears on, or `FULL_CARD_MS`,
+ * whichever ends first. After that it is one small line in the corner until it is used or
+ * dismissed, because the full card sat over page content (a Save button on a phone) on every
+ * page. Neither form shows on an error or not-found page (`data-page-fault`).
  */
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { NotebookPen } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { NotebookPen, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAppPulse } from "@/lib/app-pulse-store";
 import { createDismissStore } from "@/lib/dismissed-ids";
+import { cn } from "@/lib/utils";
 
 const noteDismissals = createDismissStore("orbit:meeting-note-dismissed:v1");
+/** Cards already shown in full on this device: from then on, the one-line form. */
+const noteSeen = createDismissStore("orbit:meeting-note-seen:v1");
+const FULL_CARD_MS = 10_000;
+/** An error or not-found page is not the moment to ask how a meeting went. */
+const NOT_ON_FAULT_PAGES = "[html:has([data-page-fault])_&]:hidden";
 
 type Pulse = NonNullable<ReturnType<typeof useAppPulse>["pulse"]>;
 export type NoteOffer = NonNullable<Pulse["unloggedMeeting"]>;
@@ -53,9 +66,55 @@ function NoteCardShell({
   href: string;
   cta: string;
 }) {
+  const pathname = usePathname();
+  const [shownOn] = useState(pathname);
+  const [folded, setFolded] = useState(() => noteSeen.isDismissed(dismissId));
+  // Leaving the page it appeared on folds it at once; staying folds it after a short read.
+  if (!folded && pathname !== shownOn) setFolded(true);
+  useEffect(() => {
+    if (folded) return;
+    noteSeen.dismiss(dismissId);
+    const timer = setTimeout(() => setFolded(true), FULL_CARD_MS);
+    return () => clearTimeout(timer);
+  }, [folded, dismissId]);
+
+  if (folded) {
+    return (
+      <div
+        data-note-card="line"
+        className={cn(
+          "flex items-center gap-1 self-end rounded-full border border-border/70 bg-card/95 py-0.5 pl-3 pr-1 text-xs shadow-md backdrop-blur-md",
+          NOT_ON_FAULT_PAGES
+        )}
+      >
+        <Link
+          href={href}
+          title={heading}
+          onClick={() => noteDismissals.dismiss(dismissId)}
+          className="inline-flex min-h-6 items-center gap-1.5 font-medium text-ink hover:underline"
+        >
+          <NotebookPen aria-hidden className="size-3.5 shrink-0 text-primary" />
+          {cta}
+        </Link>
+        <button
+          type="button"
+          aria-label={`Dismiss: ${heading}`}
+          onClick={() => noteDismissals.dismiss(dismissId)}
+          className="inline-flex size-6 items-center justify-center rounded-full text-muted-foreground hover:text-ink"
+        >
+          <X aria-hidden className="size-3.5" />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="flex flex-col gap-2 rounded-xl border border-primary/30 bg-card/95 p-3 shadow-lg backdrop-blur-md"
+      data-note-card="full"
+      className={cn(
+        "flex flex-col gap-2 rounded-xl border border-primary/30 bg-card/95 p-3 shadow-lg backdrop-blur-md",
+        NOT_ON_FAULT_PAGES
+      )}
       role="status"
       aria-live="polite"
     >
@@ -87,6 +146,7 @@ function NoteCardShell({
 export function MeetingNoteCard({ offer }: { offer: NoteOffer }) {
   return (
     <NoteCardShell
+      key={offer.eventId}
       dismissId={offer.eventId}
       heading={`How did ${offer.title || "your meeting"} go?`}
       detail={offer.people.length > 0 ? `with ${offer.people.join(", ")}` : null}
@@ -99,6 +159,7 @@ export function MeetingNoteCard({ offer }: { offer: NoteOffer }) {
 export function EventNoteCard({ offer }: { offer: EventNoteOffer }) {
   return (
     <NoteCardShell
+      key={offer.eventId}
       dismissId={offer.eventId}
       heading={`How was ${offer.title || "the event"}?`}
       detail="Log who you met while you remember"

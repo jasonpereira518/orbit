@@ -116,6 +116,10 @@ Ship these first, in this order. Each is independent except where noted.
 ### 2.10 SCALE-GRAPH Bound the constellation payload
 - **Approach:** page or pre-aggregate `loadGraphData` (`graph-data.ts:69`): cap at the eligible set (`constellation-eligibility.ts` already decides who is drawn), select only the columns the renderer uses, and move tag joins to a second query over the kept ids. Same review for the other unbounded `findMany` sites the audit lists (`import-engine.ts:574`, `ingest/events.ts:282`, `capture-parse.ts:248`, `reminders.ts:407`).
 - **Effort:** M–L · **Risk:** Medium (rendering changes). **Verify:** `stress-tests/scale-20k.ts` SCALE-GRAPH under 5 s on PGlite. **Test:** raise `scripts/smoke-page-budgets.ts` to 20k with a time budget.
+- **Status (2026-12):** done in the closeness/graph stack (jasonpereira518/orbit#798 → #801, #805, #806).
+  - **Graph.** The constellation answers from the stored scores, with eligibility in SQL (6 statements), and draws at most 5,000 stars (decision 12). At 20k contacts on PGlite it loads in about 0.5 s, against 10.6 s before, and "show all" is 2.6 MB. `smoke-graph-parity` holds the payload to the old loader's.
+  - **Background scoring.** Full builds left the request path: scoring runs in the background behind a lease, and the lost-update race is fixed.
+  - **Open:** SCALE-CLOSENESS after a 1,000-contact import is about 9–13 s depending on the machine, now off the request path. See D4 in the plan.
 
 ---
 
@@ -193,3 +197,4 @@ Ship these first, in this order. Each is independent except where noted.
 10. **New dependencies / services:** `eslint-plugin-security` and `gitleaks` in CI; GitHub secret scanning + push protection; a Neon branch per preview (removes M-06 structurally). None are required for Phases 1–2.
 11. **Breaking behaviour to confirm:** `createContactsBulk` stops being a server action (becomes lib-only); chat proposals lose `email`; scope-less MCP tokens lose write; the deprecated `/api/mcp/[token]` route gets a retirement date.
 12. **Scale:** whether the constellation should cap the drawn set at a fixed number (e.g. 5,000 most relevant) or paginate, which is a product decision more than an engineering one.
+    - **Decided (2026-12):** cap at 5,000 (`GRAPH_DRAW_MAX`): pinned in, then the highest stored closeness, then the most recent touch. Totals still count everyone, the chart says "your closest 5,000 of N", and constellation search lists matches past the cap as "Not on the chart" (jasonpereira518/orbit#806).

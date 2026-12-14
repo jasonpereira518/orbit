@@ -294,7 +294,7 @@ Each row names the exact input or condition, expected vs. actual, and the respon
 | DI-WEBHOOK-DOUBLE | two overlapping `drainDueDeliveries` | 1 attempt | both drains attempted the same row | `webhooks/dispatch.ts:419-450` |
 | INJ-CSV | roster name `=HYPERLINK(...)` | quoted/escaped | verbatim | `api/admin/export/route.ts:90` |
 | INJ-DOCX-BOMB | 120 KB `.docx`, 120 MB `document.xml` | refused | fully inflated, +358 MB heap | `cloud-files.ts:260-295` |
-| SCALE-GRAPH | 20,000 contacts, constellation load | bounded | 10.6 s on PGlite, every row + tags loaded into memory | `graph-data.ts:69` |
+| SCALE-GRAPH | 20,000 contacts, constellation load | bounded | 10.6 s on PGlite, every row + tags loaded into memory. **Fixed** (#798 → #806): about 0.5 s, at most 5,000 stars drawn, "show all" 2.6 MB | `graph-data.ts:69` |
 | SCALE-LIKE / -KB | search `q="%"` | 0 rows | full page / 400 entries | `contact-search-rank.ts:59`, `knowledge-base.ts:85` |
 | M-15 (code) | model output truncated at `max_tokens` inside `people[]` | error / retry | tail dropped, success reported | `ai.ts:494-516` |
 | L-25 (code) | tab closed mid-stream | partial answer kept or resumable | question and answer deleted, credits spent | `api/chat/route.ts:387-397` |
