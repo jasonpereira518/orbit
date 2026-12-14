@@ -139,7 +139,7 @@ export type InspectNeighbour = { id: string; data: GraphNodeData };
  * stock light glass went muddy grey there) while the sky still blurs through.
  */
 export function ContactInspectPanel({
-  selection,
+  selection: selectionProp,
   onClose,
   onContactPatch,
   cluster,
@@ -158,8 +158,13 @@ export function ContactInspectPanel({
   const router = useRouter();
   const [pending, start] = useTransition();
   const cardRef = useRef<HTMLElement>(null);
-  const open = selection !== null;
+  const open = selectionProp !== null;
   const titleId = useId();
+  // Moment 17: on close the card keeps the last star while it slides back out, then goes.
+  const [held, setHeld] = useState<InspectSelection>(selectionProp);
+  if (selectionProp !== null && selectionProp !== held) setHeld(selectionProp);
+  const closing = selectionProp === null && held !== null;
+  const selection = selectionProp ?? held;
 
   // Focus moves into the card when it opens and back to whatever opened it (the canvas)
   // when it closes — but swapping stars keeps focus where it is.
@@ -198,9 +203,14 @@ export function ContactInspectPanel({
           e.stopPropagation();
           onClose();
         }}
+        onAnimationEnd={(e) => {
+          if (closing && e.target === e.currentTarget) setHeld(null);
+        }}
         className={cn(
-          "liquid-glass liquid-glass-sky pointer-events-auto flex max-h-full w-full flex-col rounded-2xl text-foreground outline-none",
-          "animate-in fade-in-0 slide-in-from-bottom-3 duration-base ease-house lg:slide-in-from-bottom-0 lg:slide-in-from-right-4",
+          "liquid-glass liquid-glass-sky flex max-h-full w-full flex-col rounded-2xl text-foreground outline-none",
+          closing
+            ? "pointer-events-none animate-out fade-out-0 slide-out-to-bottom-3 duration-fast ease-in fill-mode-forwards lg:slide-out-to-bottom-0 lg:slide-out-to-right-4"
+            : "pointer-events-auto animate-in fade-in-0 slide-in-from-bottom-3 duration-base ease-house lg:slide-in-from-bottom-0 lg:slide-in-from-right-4",
         )}
       >
         {/* `.liquid-glass > *` pins its children to `position: relative` (unlayered, so it

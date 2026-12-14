@@ -223,6 +223,7 @@ export default async function AppLayout({
       linkedinReminder={{ ...linkedinReminder, email: settings.email ?? null }}
       creditsIntroDue={creditsIntroDue}
       arrivalCookie={arrivalCookie}
+      sidebarCollapsed={cookieJar.get("orbit_sidebar")?.value === "closed"}
       radarOn={radarIsOnFromSettings(settings.radarEnabledAt, settings.radarPaused)}
       tour={{
         active: tourRailVisible(settings),

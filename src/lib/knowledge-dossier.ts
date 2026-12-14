@@ -6,6 +6,7 @@ import {
   getContactBrief,
   goalFitOutOfDate,
   isBriefStale,
+  resolveGoalFits,
   type RecentDiscussion,
 } from "@/lib/contact-brief";
 import { getCareerLines } from "@/lib/contact-profile";
@@ -132,12 +133,8 @@ export async function loadKnowledgeDossier(
     getRecentMoveLines(userId, [contactId]).catch(() => new Map<string, string>()),
   ]);
 
-  const goalById = new Map(goals.map((g) => [g.id, g.text]));
   // Items for a goal that has since been deleted are dropped here, not by a regeneration.
-  const fits: DossierGoalFit[] = (brief?.goalFit?.items ?? []).flatMap((item) => {
-    const goalText = goalById.get(item.goalId);
-    return goalText ? [{ goalId: item.goalId, goalText, why: item.why }] : [];
-  });
+  const fits: DossierGoalFit[] = resolveGoalFits(brief?.goalFit, goals);
 
   return {
     contact: {

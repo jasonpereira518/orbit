@@ -1,25 +1,38 @@
 "use server";
 
+import { parseInput } from "@/lib/action";
+import { messageRefusal } from "@/lib/message-refusal";
 import { clientIpFrom } from "@/lib/client-ip";
 import { cookies, headers } from "next/headers";
 import { ATTRIBUTION_COOKIE, parseAttribution } from "@/lib/attribution-parse";
 import type { InterestListResult, InterestNameResult } from "@/lib/interest-list";
-import type { InterestListInput, InterestNameInput } from "@/lib/interest-list-schema";
+import {
+  joinInterestListInputSchema,
+  saveInterestNameInputSchema,
+  type InterestListInput,
+  type InterestNameInput,
+} from "@/lib/interest-list-schema";
 import { SHARE_TOKEN_MAX } from "@/lib/interest-list";
 import { joinInterestListCore, plausibleTicket, saveInterestListNameCore } from "@/lib/interest-list-join";
 import { isBotRequest, recordBotBlocked } from "@/lib/bot-check";
 import { recordPassCheck } from "@/lib/interest-list-ticket";
 import { reportError } from "@/lib/report-error";
-import { recordWaitlistShareCore } from "@/lib/waitlist-share";
+import { recordWaitlistShareCore, waitlistShareInputSchema } from "@/lib/waitlist-share";
 
 /**
  * The request-reading half of the join. Everything that decides what happens lives in
  * `lib/interest-list-join.ts`, which the smoke test drives without a request.
+ *
+ * The shape is checked before anything else, so a malformed post never reaches BotID, the
+ * limiter or the database. The value rules and the honeypot are still the core's.
  */
 export async function joinInterestList(
   input: InterestListInput
 ): Promise<InterestListResult> {
-  // BotID first. A bot gets what a rate-limited caller gets: a ticket that resolves to nothing.
+  const parsed = parseInput(joinInterestListInputSchema, input, "interest-list.joinInterestList");
+  if (!parsed.ok) return messageRefusal(parsed.error);
+
+  // BotID next. A bot gets what a rate-limited caller gets: a ticket that resolves to nothing.
   if (await isBotRequest()) {
     await recordBotBlocked();
     return { ok: true, ticket: await plausibleTicket(), returning: false };
@@ -31,19 +44,21 @@ export async function joinInterestList(
   const cookieStore = await cookies();
   const attribution = parseAttribution(cookieStore.get(ATTRIBUTION_COOKIE)?.value ?? null);
 
-  return joinInterestListCore(input, { ip, attribution });
+  return joinInterestListCore(parsed.value, { ip, attribution });
 }
 
 /** The join's second step: the name for the pass. */
 export async function saveInterestListName(
   input: InterestNameInput
 ): Promise<InterestNameResult> {
+  const parsed = parseInput(saveInterestNameInputSchema, input, "interest-list.saveInterestListName");
+  if (!parsed.ok) return messageRefusal(parsed.error);
   if (await isBotRequest()) {
     await recordBotBlocked();
     return { ok: true };
   }
   const ip = clientIpFrom(await headers());
-  return saveInterestListNameCore(input, { ip });
+  return saveInterestListNameCore(parsed.value, { ip });
 }
 
 /**
@@ -71,9 +86,12 @@ export async function recordWaitlistShare(input: {
   channel: string;
 }): Promise<void> {
   try {
+    // Refused quietly like every other miss here: the caller learns nothing either way.
+    const parsed = parseInput(waitlistShareInputSchema, input, "interest-list.recordWaitlistShare");
+    if (!parsed.ok) return;
     if (await isBotRequest()) return;
     const ip = clientIpFrom(await headers());
-    await recordWaitlistShareCore({ shareToken: input?.shareToken, channel: input?.channel, ip });
+    await recordWaitlistShareCore({ shareToken: parsed.value.shareToken, channel: parsed.value.channel, ip });
   } catch {
     // A share must never fail on account of its own counter.
   }
