@@ -674,6 +674,8 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-action-input-public-account": "pglite",
   "smoke-action-input-sending": "pglite",
   "smoke-action-input-misc": "pglite",
+  "smoke-action-input-admin": "pglite",
+  "smoke-action-input-admin-misc": "pglite",
   "smoke-due-follow-ups-parity": "pglite",
   "smoke-avatar-backfill-route": "pglite",
   "smoke-avatar-route-cache": "pglite",

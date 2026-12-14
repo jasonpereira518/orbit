@@ -9,6 +9,7 @@ import { regenerateContactSummary } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ContactNextSteps, type OpenActionItem } from "@/components/contacts/contact-next-steps";
+import { FreshText } from "@/components/motion/fresh-text";
 import { flashSection } from "@/components/layout/section-flash";
 import { requestInteractionReveal } from "@/components/contacts/reveal-interaction";
 import type { RecentDiscussion } from "@/lib/contact-brief";
@@ -45,11 +46,12 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
-    <Card className="border-border/70 shadow-none">
+    <Card className="fresh-scope border-border/70 shadow-none">
       <CardHeader className="border-b border-border/50">
         <CardTitle as="h2">Where things stand</CardTitle>
         <CardAction>
           <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 text-xs text-muted-foreground" disabled={pending}
+            data-refreshing={pending || undefined}
             onClick={() => start(async () => {
               try {
                 const res = await regenerateContactSummary(contactId);
@@ -68,9 +70,10 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
           column's minimum width and pushes the card past a phone's edge. */}
       <CardContent className="grid grid-cols-1 gap-5 pt-4 wrap-anywhere lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
-          <p className="text-sm leading-relaxed text-ink">
-            {standing ?? "Log an interaction below, then Refresh, and Orbit will write this from your notes."}
-          </p>
+          <FreshText
+            text={standing ?? "Log an interaction below, then Refresh, and Orbit will write this from your notes."}
+            className="text-sm leading-relaxed text-ink"
+          />
           {/* Opening the page never rebuilds the brief (AI only on request), so an out-of-date
               one says so and leaves the rebuild to Refresh. */}
           {stale && standing ? (

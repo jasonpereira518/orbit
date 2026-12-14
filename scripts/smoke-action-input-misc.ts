@@ -374,7 +374,11 @@ async function main() {
   {
     const ymd = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
     const confirmed = await confirmSuggestedReminder(suggestion.id, { title: "Send Ada the new deck", dueDate: ymd });
-    const [made] = await db.select().from(reminders).where(eq(reminders.userId, USER));
+    // The row the action made, by its id: in a CI shard other smokes leave reminders for this
+    // user in the same database, so "the user's first reminder" is not necessarily this one.
+    const [made] = confirmed
+      ? await db.select().from(reminders).where(eq(reminders.id, confirmed.reminderId))
+      : [];
     check(
       "confirmSuggestedReminder: the panel's edit (title + day) confirms into a reminder",
       Boolean(confirmed) && made?.title === "Send Ada the new deck",

@@ -6,6 +6,7 @@ import { listRelatedContacts } from "@/actions/contacts";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { DossierRefresh } from "@/components/knowledge/dossier-refresh";
+import { FreshText } from "@/components/motion/fresh-text";
 import { DossierTimeline } from "@/components/knowledge/dossier-timeline";
 import { TimelineSkeleton } from "@/components/knowledge/knowledge-skeletons";
 import { Badge } from "@/components/ui/badge";
@@ -133,7 +134,7 @@ export async function DossierPane({ contactId }: { contactId: string }) {
 
       {/* Snapshot: one surface, sections divided by hairlines instead of a card each. */}
       <div className="divide-y divide-border/50 rounded-2xl border border-border/60 bg-card/40">
-        <section className="space-y-3 p-4" aria-labelledby="dossier-about">
+        <section className="fresh-scope space-y-3 p-4" aria-labelledby="dossier-about">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h3 id="dossier-about" className="text-sm font-medium text-ink">
               About {name}
@@ -148,7 +149,7 @@ export async function DossierPane({ contactId }: { contactId: string }) {
             />
           </div>
           {contact.aiSummary ? (
-            <p className="text-sm leading-relaxed text-ink">{contact.aiSummary}</p>
+            <FreshText text={contact.aiSummary} className="text-sm leading-relaxed text-ink" />
           ) : hasFacts || contact.lastInteractionAt ? (
             <p className="text-sm text-muted-foreground">
               Orbit hasn’t written a summary for {name} yet. Press Refresh and it will.
@@ -171,7 +172,7 @@ export async function DossierPane({ contactId }: { contactId: string }) {
             </div>
           )}
           {standing ? (
-            <p className="text-sm leading-relaxed text-foreground/90">{standing}</p>
+            <FreshText text={standing} className="text-sm leading-relaxed text-foreground/90" />
           ) : null}
           {brief?.nextStep ? (
             <p className="text-sm text-foreground/90">

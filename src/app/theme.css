@@ -4406,3 +4406,113 @@ summary.list-none::-webkit-details-marker {
     filter: blur(2px);
   }
 }
+
+/* ── A notification is handled (notifications-panel-body.tsx `Fold`) ──
+ * The row folds shut on Done, Snooze or dismiss: quicker than the Reminders page's 320ms
+ * because this happens many times a day, and no translate or check. The rows' gaps are
+ * padding inside the fold, not `space-y` margins, so they close with the row instead of
+ * snapping after it. A row put back by a failure or an Undo reopens like a new reminder. */
+.notice-leave {
+  animation: pair-fold var(--transition-duration-base) var(--ease-house)
+    var(--leave-delay, 0ms) forwards;
+  pointer-events: none;
+}
+.notice-back {
+  animation: reminder-open 260ms var(--ease-house) both;
+}
+
+/* ── A background job finishes and leaves (global-job-progress-bar.tsx) ──
+ * The progress block folds away when the job ends (the check and the label's fade are
+ * `SuccessCheck` and `action-done-in`), and the toast column and the job stack glide when the
+ * stack grows or shrinks or a floating window pushes them aside, rather than jumping. */
+.job-fold {
+  animation: pair-fold var(--transition-duration-base) var(--ease-house) forwards;
+}
+html [data-sonner-toaster] {
+  transition:
+    bottom var(--transition-duration-slow) var(--ease-house),
+    right var(--transition-duration-slow) var(--ease-house);
+}
+
+/* ── A next step is done (contact-next-steps.tsx, contact-changes-list.tsx) ──
+ * The box fills and its check draws (`SuccessCheck`) while the text strikes through; the row
+ * holds for a beat, then folds like a merged duplicate pair (same 700ms + 280ms). */
+.step-leave {
+  animation: pair-fold 280ms var(--ease-house) 700ms both;
+}
+
+/* ── A fresh brief lands (motion/fresh-text.tsx) ──
+ * While its Refresh runs (`data-refreshing` anywhere in the `.fresh-scope`), the old text
+ * dims so it reads as stale; the new text rises 4px into place. Translate and opacity only:
+ * no blur on a paragraph. */
+.fresh-text {
+  transition: opacity var(--transition-duration-base) var(--ease-house);
+}
+.fresh-scope:has([data-refreshing]) .fresh-text {
+  opacity: 0.55;
+}
+.brief-in {
+  --reveal-rise: 4px;
+  animation: reveal-rise var(--transition-duration-slow) var(--ease-house) both;
+}
+
+/* ── Details filled in from LinkedIn (contact-form.tsx) ──
+ * Each field the lookup changed gets the same gold wash a new reminder gets, fading over
+ * 1.4s; fields the user had already typed into are left alone, so the wash shows which
+ * ones Orbit touched. Background only: focus rings and typing are untouched. Two names so
+ * a second lookup replays it. Under reduced motion it is a still tint until focused. */
+.fill-wash {
+  animation: reminder-wash 1400ms ease-out;
+}
+.fill-wash-alt {
+  animation: fill-wash-alt 1400ms ease-out;
+}
+@keyframes fill-wash-alt {
+  from {
+    background-color: color-mix(in oklab, var(--gold) 22%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  input:is(.fill-wash, .fill-wash-alt) {
+    animation: none;
+    background-color: color-mix(in oklab, var(--gold) 12%, transparent);
+  }
+}
+html[data-motion="reduce"] input:is(.fill-wash, .fill-wash-alt) {
+  animation: none;
+  background-color: color-mix(in oklab, var(--gold) 12%, transparent);
+}
+
+/* ── Filters reshape the sky (graph-canvas-flow.tsx `reflowing`) ──
+ * A filter or scope change: the people leaving shrink out (the mirror of
+ * `constellation-planet-enter`), the people staying glide to their new places while
+ * `.constellation-reflowing` is on the pane, and arrivals enter a beat later, alongside the
+ * camera's own 450ms glide home. Figure lines are drawn at the new places at once, so they
+ * fade out for the reshuffle and back in once the stars have landed. Only small skies, where
+ * every star is a DOM node, ever get the class. */
+.constellation-planet-leave {
+  animation: constellation-planet-leave var(--transition-duration-fast) ease-in forwards;
+  pointer-events: none;
+}
+@keyframes constellation-planet-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.constellation-reflowing .react-flow__node {
+  transition: transform 450ms var(--ease-house);
+}
+.constellation-reflowing .constellation-planet-enter {
+  animation-delay: 80ms;
+}
+.constellation-stage .react-flow__edges {
+  transition: opacity var(--transition-duration-base) var(--ease-house);
+}
+.constellation-reflowing .react-flow__edges {
+  opacity: 0;
+  transition: opacity var(--transition-duration-fast) ease-in;
+}
