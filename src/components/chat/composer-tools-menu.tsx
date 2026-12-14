@@ -13,6 +13,7 @@
  * of truth; delete it from the box and the attachment goes with it.
  */
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CalendarDays, Plus, Search, User } from "lucide-react";
 
@@ -66,13 +67,7 @@ export type ComposerInsert =
 const SEARCH_DEBOUNCE_MS = 180;
 
 function formatEventDate(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  return formatDay(iso);
 }
 
 export function ComposerToolsMenu({

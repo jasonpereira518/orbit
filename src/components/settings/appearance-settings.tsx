@@ -1,7 +1,8 @@
 "use client";
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
-import { useSyncExternalStore, useTransition } from "react";
+import { useTransition } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Monitor, Moon, Pause, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { saveThemePreference } from "@/actions/settings";
@@ -22,15 +23,6 @@ const OPTIONS: Array<{
   { value: "dark", label: "Dark", icon: Moon },
   { value: "system", label: "System", icon: Monitor },
 ];
-
-/** False during SSR and the hydrating render, true afterwards. */
-function useHydrated() {
-  return useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
-}
 
 export function AppearanceSettings({
   initialTheme,

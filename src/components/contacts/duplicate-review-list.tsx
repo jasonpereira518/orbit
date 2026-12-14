@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
@@ -365,10 +366,7 @@ export function DuplicateReviewList({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {merge.reason ? `${merge.reason} · ` : ""}
-                    {new Date(merge.mergedAt).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                    })}
+                    {formatDay(merge.mergedAt)}
                   </p>
                 </div>
                 <Button

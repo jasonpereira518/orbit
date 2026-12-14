@@ -7,6 +7,7 @@
  * something else. `StaleDraftNotice` (bottom of the file) is the opposite: a slim banner for
  * a draft left for days, shown above the normal input UI.
  */
+import { formatDay } from "@/lib/dates";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -90,7 +91,7 @@ export function StaleDraftNotice({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const date = new Date(updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = formatDay(updatedAt);
   // The app-wide job store may still hold this draft from another page; it must not bring
   // the old review back over the input form.
   const { job: stored } = useCaptureJob();

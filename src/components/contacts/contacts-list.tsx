@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { examplePerson } from "@/lib/onboarding-examples/cast";
@@ -55,7 +56,7 @@ import { ContactName } from "@/components/contacts/contact-name";
 import { openNameGuess } from "@/lib/contact-name-guess";
 import { isTourExampleSource } from "@/lib/onboarding-examples/marker";
 import { cn } from "@/lib/utils";
-import { relativeLabel } from "@/lib/relative-date";
+import { lastInTouchLabel } from "@/lib/relative-date";
 import { LIST_INTENT_DELAY_MS, useIntentPrefetchHandlers } from "@/lib/intent-prefetch";
 import {
   markImportPersonSeen,
@@ -127,10 +128,7 @@ function isOverdue(nextFollowUpAt?: string | Date | null) {
 function dueLabel(nextFollowUpAt?: string | Date | null) {
   if (!nextFollowUpAt) return null;
   try {
-    return new Date(nextFollowUpAt).toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-    });
+    return formatDay(nextFollowUpAt);
   } catch {
     return null;
   }
@@ -140,7 +138,7 @@ function lastTouchLabel(lastInteractionAt?: string | Date | null) {
   if (!lastInteractionAt) return null;
   const d = new Date(lastInteractionAt);
   if (Number.isNaN(d.getTime())) return null;
-  return `Last in touch ${relativeLabel(d, new Date(), "long")}`;
+  return lastInTouchLabel(d);
 }
 
 function overdueFollowUpLabel(nextFollowUpAt?: string | Date | null) {

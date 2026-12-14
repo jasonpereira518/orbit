@@ -12,6 +12,7 @@
  * page. See that file for the phases and for why nothing extracts until Finish is confirmed.
  */
 
+import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { speakerDisplayNames } from "@/lib/speaker-display";
 import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
@@ -580,11 +581,7 @@ function PanelBody({
             </p>
             <p className="text-sm text-muted-foreground">
               {formatMeetingDuration(resumable.durationMs)} recorded ·{" "}
-              {new Date(resumable.startedAtIso).toLocaleString(undefined, {
-                weekday: "short",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
+              {formatDayTime(resumable.startedAtIso)}
               {resumePoint && resumePoint.unsent > 0
                 ? ` · ${resumePoint.unsent} part${resumePoint.unsent === 1 ? "" : "s"} still to upload`
                 : ""}

@@ -19,6 +19,7 @@
  * A single file is checked against what was already captured (by content hash) before it
  * is read, and Reading… carries a Stop.
  */
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -213,7 +214,7 @@ export function MessyNotesCapture({
         const res = await findCapturedFiles(fileHashes).catch(() => null);
         const match = res?.ok ? res.matches[0] : null;
         if (match) {
-          const when = new Date(match.capturedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+          const when = formatDay(match.capturedAt);
           toast.message(
             files.length === 1 ? `You already captured ${files[0].name} on ${when}` : `You already captured these on ${when}`,
             {

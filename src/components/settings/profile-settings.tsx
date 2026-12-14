@@ -3,6 +3,7 @@
 import { genderAvatarSrc, guessGenderFromFirstName } from "@/lib/guess-gender";
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
+import { formatDay } from "@/lib/dates";
 import { SignOutButton, UserButton } from "@clerk/nextjs";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import Link from "next/link";
@@ -325,7 +326,7 @@ export function AboutYouSettings({
               <p className="min-w-0 flex-1 text-sm font-medium text-ink">Your LinkedIn profile</p>
               <p className="shrink-0 text-xs text-muted-foreground">
                 {career.importedAt
-                  ? `Imported ${new Date(career.importedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+                  ? `Imported ${formatDay(career.importedAt)}`
                   : "From setup"}
               </p>
             </div>

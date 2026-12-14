@@ -44,7 +44,7 @@ export type ContactSort =
 export const CONTACT_SORTS: { value: ContactSort; label: string }[] = [
   { value: "name", label: "Name" },
   { value: "closeness", label: "Closeness" },
-  { value: "last_touch", label: "Last spoken" },
+  { value: "last_touch", label: "Last in touch" },
   { value: "recent", label: "Recently updated" },
 ];
 

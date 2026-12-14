@@ -56,3 +56,15 @@ npx tsx scripts/smoke-page-shell.ts --update
 ```
 
 If two branches both change the baseline and it conflicts, take either side and run `--update` again.
+
+## Dates and times
+
+One format for each kind, from `src/lib/dates.ts`. Never numeric (`11/2/2026`), and the month always comes before the day.
+
+- A day: `formatDay` gives "Mon, Nov 2". The year is added when it is not this year.
+- A day and time: `formatDayTime` gives "Mon, Nov 2, 8:50 AM".
+- A time alone: `formatTime` gives "8:50 AM".
+- When you last spoke to someone: `lastInTouchLabel` gives "Last in touch about 2 months ago". Not "Last touch", "Last spoken" or "Last interaction".
+- When a reminder is due: `dueLabelFor` ("Today", "Overdue 3 days", "Fri, Sep 26"), on the Reminders page and in notifications alike.
+
+The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` in a signed-in page.

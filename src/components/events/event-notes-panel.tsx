@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -40,7 +41,7 @@ export function EventNotesPanel({
           return;
         }
         setSyncStatus("synced");
-        setLastSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        setLastSavedAt(formatTime(new Date()));
       } catch (err) {
         setSyncStatus("dirty");
         toast.error(friendlyError(err, "Couldn’t save notes"));

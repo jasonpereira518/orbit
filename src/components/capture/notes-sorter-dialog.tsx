@@ -35,6 +35,7 @@
  * `src/lib/capture/bins.ts`. Nothing here reaches into the arrays directly.
  */
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderPlus, Layers, Loader2, Scissors, Trash2, X } from "lucide-react";
 import { findCapturedFiles } from "@/actions/capture-jobs";
@@ -110,7 +111,7 @@ function capturedOn(iso: string) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? "earlier"
-    : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+    : formatDay(d);
 }
 
 /** What the dialog knows about a file captured before, by staged file id. */

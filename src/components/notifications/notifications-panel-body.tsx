@@ -8,6 +8,7 @@
 import { PriorityChip } from "@/components/reminders/priority-chip";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import type { AppPulse } from "@/lib/app-pulse";
+import { dueDayOf, dueLabelFor, ymdInZone } from "@/lib/reminder-due-bucket";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { formatDistanceToNow } from "date-fns";
@@ -747,8 +748,13 @@ function NotificationRow({
               ? Gift
               : MessageSquareText
             : Bell;
+  // A reply shows how long ago it came. Anything with a due day uses the Reminders page's
+  // own words ("Today", "Overdue 3 days", "Fri, Sep 26").
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = item.dueAt
-    ? formatDistanceToNow(new Date(item.dueAt), { addSuffix: true })
+    ? item.kind === "feedback_reply"
+      ? formatDistanceToNow(new Date(item.dueAt), { addSuffix: true })
+      : (dueLabelFor(dueDayOf(item.dueAt, tz), ymdInZone(new Date(), tz))?.text ?? "No due date")
     : item.kind === "capture_review" || item.kind === "cloud_notes"
       ? "Waiting on you"
       : "No due date";

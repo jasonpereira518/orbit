@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useMemo, useState, useTransition } from "react";
 import { CalendarClock, ChevronDown, CircleHelp, Construction, ListTodo } from "lucide-react";
 import { loadMeetingTranscript, type MeetingTranscriptView } from "@/actions/meetings";
@@ -60,7 +61,7 @@ export function MeetingSummaryCard({
   const date = new Date(meeting.startedAtIso);
   const dateLabel = Number.isNaN(date.getTime())
     ? null
-    : date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    : formatDay(date);
   const selectable = Boolean(items && onItemsChange);
 
   const list = (kind: MeetingItemKind) =>

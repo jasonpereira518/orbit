@@ -6,6 +6,7 @@
  * repeat one. The page keys this on the search and source, so it never shows stale rows.
  */
 
+import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
@@ -21,13 +22,7 @@ import type { MeetingListItem, MeetingSourceFilter, MeetingsPage } from "@/lib/m
 import { toast } from "@/lib/toast";
 
 function whenLabel(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDayTime(iso);
 }
 
 function guestsLabel(names: string[]): string {

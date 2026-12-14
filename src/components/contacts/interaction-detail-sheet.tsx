@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -281,7 +282,7 @@ export function InteractionDetailSheet({
                   the year off the end. */}
               <SheetDescription>
                 {header
-                  ? `${format(new Date(header.interactionDate), "EEE, MMM d, yyyy")} · ${longRelativeLabel(new Date(header.interactionDate))}`
+                  ? `${formatDay(header.interactionDate)} · ${longRelativeLabel(new Date(header.interactionDate))}`
                   : "Loading…"}
               </SheetDescription>
             </div>

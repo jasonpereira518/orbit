@@ -42,6 +42,7 @@
  * meeting" banner on the next visit.
  */
 
+import { formatDay } from "@/lib/dates";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
@@ -298,10 +299,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   /** The month's meeting minutes, and the day they come back. */
   const quotaResetLabel = useMemo(
     () =>
-      monthWindow(new Date()).resetsAt.toLocaleDateString(undefined, {
-        month: "long",
-        day: "numeric",
-      }),
+      formatDay(monthWindow(new Date()).resetsAt),
     []
   );
 
