@@ -89,6 +89,7 @@ import {
   MANAGED_DEFAULT_MODELS,
   MANAGED_MODELS,
   MANAGED_PROVIDER_ORDER,
+  CHATGPT_PLAN_DEFAULT_MODEL,
   chooseCompletionKey,
   WEB_SEARCH_MANAGED_EXCLUDED,
   chooseEmbeddingKey,
@@ -424,6 +425,23 @@ function purePolicy() {
   check("Pro + no key + no managed key → managed_unavailable", pick(facts({ eligibility: "plan", managed: { gemini: false, openai: false, anthropic: false, openrouter: false } })) === "refused:managed_unavailable");
   check("a demo account with no key anywhere is told to add one — it was never promised Orbit's AI",
     pick(facts({ eligibility: "demo", managed: { gemini: false, openai: false, anthropic: false, openrouter: false } })) === "refused:key_required");
+
+  console.log("\nA ChatGPT plan (Sign in with ChatGPT, flagged)");
+  const planOn = { chatgpt: true, fallback: false };
+  check("chose the plan + connected → the plan, on OpenAI, never credits",
+    pick(facts({ eligibility: "plan", preference: "chatgpt_plan", plan: planOn, managed: allManaged })) === `plan:openai:${CHATGPT_PLAN_DEFAULT_MODEL}`);
+  check("…at their own model when OpenAI is what they selected",
+    pick(facts({ eligibility: "plan", preference: "chatgpt_plan", plan: planOn, selectedProvider: "openai", selectedModel: "gpt-4.1" })) === "plan:openai:gpt-4.1");
+  check("plan resting (cap) and no fallback → refused, their money does not move without asking",
+    pick(facts({ eligibility: "plan", preference: "chatgpt_plan", plan: { chatgpt: false, fallback: false }, managed: allManaged })) === "refused:key_required");
+  check("plan resting with fallback on → the usual rule (their key first)",
+    pick(facts({ eligibility: "plan", preference: "chatgpt_plan", plan: { chatgpt: false, fallback: true }, personal: own })) === "personal:gemini:gemini-3.5-flash");
+  check("plan resting with fallback on and no key → Orbit's included AI",
+    pick(facts({ eligibility: "plan", preference: "chatgpt_plan", plan: { chatgpt: false, fallback: true }, managed: allManaged })) === "managed:anthropic:claude-haiku-5-5");
+  check("a connected plan the person did not choose changes nothing",
+    pick(facts({ eligibility: "plan", plan: planOn, personal: own })) === "personal:gemini:gemini-3.5-flash");
+  check("embeddings never run on the plan",
+    (() => { const c = chooseEmbeddingKey(facts({ eligibility: "plan", preference: "chatgpt_plan", plan: planOn, managed: allManaged })); return c.ok && c.source !== "plan"; })());
 
   console.log("\nManaged keys run managed models");
   // The allowlist protects Orbit's money; with managed AI off the only key behind that path

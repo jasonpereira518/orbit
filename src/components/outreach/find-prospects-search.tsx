@@ -18,6 +18,7 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
+import { ContinueInAssistant } from "@/components/assistant/continue-in-assistant";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -821,7 +822,20 @@ export function FindProspectsSearch({
                       <span className="text-muted-foreground text-2xs">Public web profile</span>
                     )}
 
-                    <div onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      {/* Their own assistant researches them on its plan, with its web search,
+                          and checks Orbit for a warm path — no Orbit credits spent. */}
+                      <ContinueInAssistant
+                        size="xs"
+                        variant="ghost"
+                        compact
+                        className="text-muted-foreground"
+                        input={{
+                          kind: "research",
+                          name: candidate.fullName.slice(0, 100),
+                          ...(candidate.company ? { company: candidate.company.slice(0, 100) } : {}),
+                        }}
+                      />
                       <Button
                         variant="ghost"
                         size="sm"

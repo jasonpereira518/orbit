@@ -14,6 +14,7 @@ import { isClerkConfigured } from "@/lib/demo-account";
 import { sweepAbandonedMeetingSessions } from "@/lib/meeting-sessions";
 import { sweepAbandonedStaging } from "@/lib/chat-import-preview";
 import { sweepExpiredHandoffs } from "@/lib/scan-handoff";
+import { sweepExpiredAssistantHandoffs } from "@/lib/assistant-handoffs";
 import { clerkClient } from "@clerk/nextjs/server";
 import { kickCaptureJob, resumeStalledCaptureJobs } from "@/lib/capture-jobs";
 import { pruneUnattachedCapturePhotos } from "@/lib/capture-photos";
@@ -156,6 +157,7 @@ export async function GET(request: Request) {
     meetingSessionsSwept: 0,
     /** Phone-scan grants past their expiry. */
     handoffsSwept: 0,
+    assistantHandoffsSwept: 0,
     /** Chat uploads whose last chunk never arrived, deleted after 24 h in `staging`. */
     chatStagingSwept: 0,
     creditHoldsSwept: 0,
@@ -290,6 +292,8 @@ export async function GET(request: Request) {
       stats.meetingSessionsSwept = await sweepAbandonedMeetingSessions();
       // Expired scan grants. Minting sweeps too, but only when someone mints.
       stats.handoffsSwept = await sweepExpiredHandoffs();
+      // "Continue in Claude / ChatGPT" codes past their day.
+      stats.assistantHandoffsSwept = await sweepExpiredAssistantHandoffs();
       // Credit holds whose call died without settling. They stopped counting when they
       // expired; this only keeps the table small.
       stats.creditHoldsSwept = await sweepExpiredHolds();

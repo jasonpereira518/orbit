@@ -13,6 +13,7 @@ import {
 } from "@/actions/contacts";
 import { completeFollowUpWithTouch } from "@/actions/reminders";
 import { Button } from "@/components/ui/button";
+import { ContinueInAssistant } from "@/components/assistant/continue-in-assistant";
 import {
   Sheet,
   SheetContent,
@@ -259,16 +260,30 @@ export function FollowUpDraftSheet({
                 </Button>
               ))}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => regenerate()}
-            >
-              <RefreshCw className={`size-3.5 ${pending ? "animate-spin" : ""}`} />
-              {pending ? "Drafting…" : draft ? "Regenerate" : "Generate"}
-            </Button>
+            <div className="flex items-center gap-1.5">
+              {/* Their own assistant can read the latest email thread and write in their voice;
+                  the draft it stages comes back here as an approval card. */}
+              <ContinueInAssistant
+                size="sm"
+                variant="ghost"
+                compact
+                input={() => ({
+                  kind: "follow_up",
+                  contactId,
+                  ...(draft.trim() ? { draft: draft.slice(0, 4000) } : {}),
+                })}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                onClick={() => regenerate()}
+              >
+                <RefreshCw className={`size-3.5 ${pending ? "animate-spin" : ""}`} />
+                {pending ? "Drafting…" : draft ? "Regenerate" : "Generate"}
+              </Button>
+            </div>
           </div>
           {aiError && <AiKeyNotice feature="draft" reason={aiDenialFromMessage(aiError)} compact />}
           {pickedPurpose ? (

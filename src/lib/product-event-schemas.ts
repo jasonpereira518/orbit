@@ -40,6 +40,8 @@ export const IMPORT_PROVIDERS = [
 export const FOLLOWUP_ORIGINS = ["manual", "suggestion", "capture", "extension", "mcp"] as const;
 export const FOLLOWUP_VIA = ["list", "dashboard", "touch", "bulk", "extension", "mcp"] as const;
 export const MCP_CLIENTS = ["claude", "chatgpt", "other"] as const;
+/** What a "Continue in Claude / ChatGPT" hand-off is about — see `src/lib/assistant-handoffs.ts`. */
+export const HANDOFF_KINDS = ["ask", "contact", "follow_up", "meeting", "research"] as const;
 export const PLANS = ["free", "orbit", "max", "lifetime"] as const;
 export const INTERVALS = ["month", "year", "once"] as const;
 export const GATES = [
@@ -105,6 +107,9 @@ export const eventSchemas = {
   }),
   notification_shown: z.object({ kind: z.enum(NOTIFICATION_KINDS) }),
   notification_clicked: z.object({ kind: z.enum(NOTIFICATION_KINDS) }),
+  mcp_prompt_used: z.object({ prompt: z.string().regex(/^[a-z_]{1,32}$/), client: z.enum(MCP_CLIENTS) }),
+  assistant_handoff_created: z.object({ kind: z.enum(HANDOFF_KINDS), assistant: z.enum(["claude", "chatgpt"]), connected: z.boolean() }),
+  assistant_handoff_opened: z.object({ kind: z.enum(HANDOFF_KINDS), client: z.enum(MCP_CLIENTS) }),
   extension_installed: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/), browser: z.enum(["chrome", "edge", "brave", "arc", "other"]) }),
   extension_action: z.object({ action: z.enum(["save_person", "log_interaction", "open_profile", "event_roster", "log_connections", "starters", "schedule_follow_up", "save_activity", "scan_activity"]), site: z.enum(["linkedin", "gmail", "luma", "partiful", "other"]), ok: z.boolean() }),
   extension_uninstalled: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }),

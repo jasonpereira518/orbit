@@ -1,5 +1,9 @@
 {
   "access": {
+    "chatgptPlanState": {
+      "enabled": false,
+      "usable": false
+    },
     "decisionKey": null,
     "eligibility": "plan",
     "managed": {},
@@ -23,6 +27,12 @@
       "careerProfile": null,
       "chatAutoApply": 0,
       "chatSelfNames": [],
+      "chatgptPlanConnectedAt": null,
+      "chatgptPlanExhaustedUntil": null,
+      "chatgptPlanExpiresAt": null,
+      "chatgptPlanFallback": 0,
+      "chatgptPlanRefreshEncrypted": null,
+      "chatgptPlanTokenEncrypted": null,
       "clerkUserUpdatedAt": null,
       "cloudNotesAutoExtract": 0,
       "compedAt": null,

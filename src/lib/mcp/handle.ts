@@ -31,12 +31,13 @@ import { PLAN_CONFIG } from "@/lib/plans/plan-config";
 import type { ApiKeyScope } from "@/lib/api/keys";
 import { buildOrbitMcpServer } from "@/lib/mcp/server";
 import { releaseCheckFor } from "@/lib/tools/released";
-import { resourceMetadataUrl, verifyOAuthCaller } from "@/lib/mcp/oauth";
+import { resourceBaseUrl, resourceMetadataUrl, verifyOAuthCaller } from "@/lib/mcp/oauth";
 import { RATE_LIMITS, RateLimitedError, consumeBucket } from "@/lib/rate-limit";
 import { recordAiSecurityEvent } from "@/lib/ai-security";
 import { readBodyCapped } from "@/lib/net-guard";
 import { initializeClientName, mcpClientFrom } from "@/lib/mcp/client";
 import { trackMcpConnected } from "@/lib/mcp/events";
+import { recordAssistantSeen } from "@/lib/assistant-connections";
 
 /**
  * JSON-RPC messages one HTTP request may carry.
@@ -250,6 +251,10 @@ export async function handleMcpRequest(
     userAgent: request.headers.get("user-agent"),
   });
   trackMcpConnected({ userId: caller.userId, client, via: caller.via });
+  {
+    const { userId, via } = caller;
+    deferTelemetry(() => recordAssistantSeen({ userId, client, via, toolCalls }));
+  }
 
   const keyId = caller.keyId;
   if (keyId) deferTelemetry(() => touchApiKeyLastUsed(keyId));
@@ -264,6 +269,7 @@ export async function handleMcpRequest(
     scopes: caller.scopes,
     client,
     isReleased: await releaseCheckFor(caller.userId),
+    baseUrl: resourceBaseUrl(request),
   });
   await server.connect(transport);
   const options = peeked.json ? { parsedBody: peeked.json } : undefined;

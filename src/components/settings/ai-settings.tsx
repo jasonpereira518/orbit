@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatGptPlanCard } from "@/components/settings/chatgpt-plan-card";
 import { useState, useTransition } from "react";
 import { toast } from "@/lib/toast";
 import {
@@ -193,6 +194,8 @@ export function AiSettings({
         </button>
       </p>
 
+      <ChatGptPlanCard />
+
       {onIncluded && hasAnyPersonalKey && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink">Run AI on</p>
@@ -203,7 +206,8 @@ export function AiSettings({
               { value: "own" as const, label: "My key" },
             ]}
             // Unset means the pre-v2 rule: a saved key wins.
-            value={ai.preference ?? "own"}
+            // "chatgpt_plan" is shown by the ChatGPT plan card above; here it reads as the saved-key rule.
+            value={ai.preference === "included" ? "included" : "own"}
             disabled={pending}
             onChange={(next) =>
               start(async () => {

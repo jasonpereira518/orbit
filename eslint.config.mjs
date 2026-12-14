@@ -176,6 +176,8 @@ const eslintConfig = defineConfig([
       "src/lib/env.ts",
       "src/lib/app-url.ts",
       "src/lib/ai-access.ts",
+      // Owns the Sign in with ChatGPT variables (ORBIT_SIWC, OPENAI_SIWC_*).
+      "src/lib/chatgpt-plan-oauth.ts",
       "src/lib/crypto.ts",
       "src/lib/deepgram.ts",
       "src/lib/internal-auth.ts",

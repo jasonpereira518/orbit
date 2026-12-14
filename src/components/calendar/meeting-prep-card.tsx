@@ -14,6 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Lightbulb, Loader2, Search, UserPlus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ContinueInAssistant } from "@/components/assistant/continue-in-assistant";
 import { addGuestFromBrief, getMeetingPrep, getTalkingPoints, lookUpGuest, type MeetingPrep } from "@/actions/calendar-prep";
 import type { TalkingPointsResult } from "@/lib/meeting-talking-points";
 import { useAppPulse } from "@/lib/app-pulse-store";
@@ -96,6 +97,7 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
         <Link href={ask} className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
           Ask chat
         </Link>
+        <ContinueInAssistant size="sm" variant="ghost" compact input={{ kind: "meeting", eventId: offer.eventId }} />
         <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => prepDismissals.dismiss(offer.eventId)}>
           Not now
         </Button>

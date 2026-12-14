@@ -543,7 +543,7 @@ export const userSettings = pgTable("user_settings", {
    * metered in credits) or `own` (the user's saved key, never metered). Null = the pre-v2
    * rule, where a saved personal key wins.
    */
-  aiKeyPreference: text("ai_key_preference").$type<"included" | "own">(),
+  aiKeyPreference: text("ai_key_preference").$type<"included" | "own" | "chatgpt_plan">(),
   /** The one-time "two packs plus Pro is about the price of Max" prompt, once shown. */
   maxNudgeSeenAt: timestamp("max_nudge_seen_at", { withTimezone: true }),
   /** The emails at 80% and 100% of the monthly credits. 1 = on (the default). */
@@ -643,6 +643,20 @@ export const userSettings = pgTable("user_settings", {
    * Read by `linkedInRefreshLevel`; set on the LinkedIn integration page.
    */
   linkedinRefreshIntervalDays: integer("linkedin_refresh_interval_days"),
+  /**
+   * Sign in with ChatGPT (`src/lib/chatgpt-plan-oauth.ts`, behind `ORBIT_SIWC`): the OAuth
+   * tokens that let Orbit's own AI run on the person's ChatGPT plan instead of credits.
+   * Encrypted like the BYOK keys; revoked and cleared on disconnect and account deletion.
+   * Unlike a pasted API key these are a grant to an account, so they never outlive it.
+   */
+  chatgptPlanTokenEncrypted: text("chatgpt_plan_token_encrypted"),
+  chatgptPlanRefreshEncrypted: text("chatgpt_plan_refresh_encrypted"),
+  chatgptPlanExpiresAt: timestamp("chatgpt_plan_expires_at", { withTimezone: true }),
+  chatgptPlanConnectedAt: timestamp("chatgpt_plan_connected_at", { withTimezone: true }),
+  /** 1 = when the plan's weekly cap is hit, carry on with credits or the saved key. 0/1 per this table. */
+  chatgptPlanFallback: integer("chatgpt_plan_fallback").default(0).notNull(),
+  /** Set when OpenAI reports the plan's cap; the plan is skipped until then. */
+  chatgptPlanExhaustedUntil: timestamp("chatgpt_plan_exhausted_until", { withTimezone: true }),
   /**
    * 1 = chat may make its small, reversible changes itself (a note, a tag, a reminder, a
    * snooze, ticking something off) instead of asking first; each one lands as a done card
@@ -4580,6 +4594,55 @@ export const agentSendRequests = pgTable(
   (t) => [
     index("agent_send_requests_user_status_idx").on(t.userId, t.status, t.createdAt),
     index("agent_send_requests_contact_idx").on(t.contactId),
+  ]
+);
+
+/**
+ * Which outside assistant has called Orbit's MCP server, and when — one row per (user,
+ * client). Written by `recordAssistantSeen` (throttled, off the request path) so Settings can
+ * say "Connected · last used 2h ago" and "Continue in Claude" knows whether the connector is
+ * there to pick the task up. Holds no token: Clerk owns the OAuth grant.
+ */
+export const assistantConnections = pgTable(
+  "assistant_connections",
+  {
+    userId: text("user_id").notNull(),
+    client: text("client").$type<"claude" | "chatgpt" | "other">().notNull(),
+    via: text("via").$type<"oauth" | "api_key">().notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    /** Last request that carried a tool call — "used", as opposed to merely listed tools. */
+    lastToolAt: timestamp("last_tool_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.client] })]
+);
+
+/**
+ * "Continue in Claude / ChatGPT": a task the user started in Orbit, waiting for their own
+ * assistant to pick it up through the connector (`open_handoff`).
+ *
+ * The link Orbit opens carries only a code; the task lives here. The code is stored as a
+ * sha256 hash, matched together with the caller's user id, and lasts a day. `payload` holds
+ * record ids and the user's own words — never Orbit's generated text — see
+ * `src/lib/assistant-handoffs.ts`.
+ */
+export const assistantHandoffs = pgTable(
+  "assistant_handoffs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    kind: text("kind").$type<"ask" | "contact" | "follow_up" | "meeting" | "research">().notNull(),
+    assistant: text("assistant").$type<"claude" | "chatgpt">().notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().default({}).notNull(),
+    openCount: integer("open_count").default(0).notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("assistant_handoffs_token_uidx").on(t.tokenHash),
+    index("assistant_handoffs_expires_idx").on(t.expiresAt),
   ]
 );
 

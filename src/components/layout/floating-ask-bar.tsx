@@ -1,5 +1,6 @@
 "use client";
 
+import { ContinueInAssistant } from "@/components/assistant/continue-in-assistant";
 import { peopleIdsIn, type ChatBlocks } from "@/lib/chat-directives";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import Link from "next/link";
@@ -807,13 +808,14 @@ export function FloatingAskBar() {
 
                 {messages.length > 0 && (
                   <div className="space-y-3 px-4 pt-1 pb-4">
-                    {messages.map((msg) =>
+                    {messages.map((msg, i) =>
                       msg.role === "user" ? (
                         <UserBubble key={msg.id} msg={msg} />
                       ) : (
                         <AssistantBubble
                           key={msg.id}
                           msg={msg}
+                          question={questionBefore(messages, i)}
                           onNavigate={setOpen}
                         />
                       )
@@ -1034,11 +1036,23 @@ const UserBubble = memo(function UserBubble({ msg }: { msg: UserMessage }) {
   );
 });
 
+/** The user's question an assistant turn answers: the nearest user message before it. */
+function questionBefore(messages: readonly (UserMessage | AssistantMessage)[], index: number): string | undefined {
+  for (let j = index - 1; j >= 0; j--) {
+    const m = messages[j];
+    if (m.role === "user") return m.content;
+  }
+  return undefined;
+}
+
 const AssistantBubble = memo(function AssistantBubble({
   msg,
+  question,
   onNavigate,
 }: {
   msg: AssistantMessage;
+  /** The question this answers, for "Continue in Claude". */
+  question?: string;
   onNavigate: (open: boolean) => void;
 }) {
   const steps = msg.steps ?? [];
@@ -1102,6 +1116,23 @@ const AssistantBubble = memo(function AssistantBubble({
             ))}
           </div>
         )}
+      {/* The question and who it touched, never the answer text — see assistant-handoffs.ts. */}
+      {!msg.streaming && msg.answer && question && (
+        <ContinueInAssistant
+          size="xs"
+          variant="ghost"
+          input={{
+            kind: "ask",
+            question: question.slice(0, 500),
+            contactIds: [
+              ...new Set([
+                ...msg.retrieved.map((c) => c.id),
+                ...msg.recommendations.map((r) => r.contact_id).filter((id): id is string => Boolean(id)),
+              ]),
+            ].slice(0, 10),
+          }}
+        />
+      )}
     </div>
   );
 });

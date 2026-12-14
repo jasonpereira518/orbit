@@ -130,6 +130,12 @@ CREATE TABLE IF NOT EXISTS user_settings (
   email_intel_cursor_at timestamptz,
   email_intel_next_at timestamptz,
   linkedin_refresh_interval_days integer,
+  chatgpt_plan_token_encrypted text,
+  chatgpt_plan_refresh_encrypted text,
+  chatgpt_plan_expires_at timestamptz,
+  chatgpt_plan_connected_at timestamptz,
+  chatgpt_plan_fallback integer NOT NULL DEFAULT 0,
+  chatgpt_plan_exhausted_until timestamptz,
   chat_auto_apply integer NOT NULL DEFAULT 0,
   relationship_engine_enabled integer NOT NULL DEFAULT 1,
   chat_self_names jsonb NOT NULL DEFAULT '[]',
@@ -2242,6 +2248,29 @@ CREATE TABLE IF NOT EXISTS recruiting_overrides (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, company_key)
 );
+CREATE TABLE IF NOT EXISTS assistant_connections (
+  user_id text NOT NULL,
+  client text NOT NULL,
+  via text NOT NULL,
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_tool_at timestamptz,
+  PRIMARY KEY (user_id, client)
+);
+CREATE TABLE IF NOT EXISTS assistant_handoffs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL,
+  token_hash text NOT NULL,
+  kind text NOT NULL,
+  assistant text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  open_count integer NOT NULL DEFAULT 0,
+  opened_at timestamptz,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS assistant_handoffs_token_uidx ON assistant_handoffs(token_hash);
+CREATE INDEX IF NOT EXISTS assistant_handoffs_expires_idx ON assistant_handoffs(expires_at);
 CREATE TABLE IF NOT EXISTS ignored_people (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3251,7 +3280,15 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 250 = the Recruiting board: recruiting_overrides (a company hidden as "Not a job", or a stage set
 // by hand), keyed by user and company. Built as 241; renumbered to 250 on Nov 23 2026 when main
 // reached 249. Scanned every remote ref that day: none above 249.
-export const SCHEMA_VERSION = 250;
+// 254 = Orbit in the user's own assistant: assistant_connections (which assistant has called
+// the MCP server and when, so Settings can say "Connected · last used 2h ago") and
+// assistant_handoffs ("Continue in Claude / ChatGPT": a task stored server-side behind a hashed
+// one-day code, so the link carries no personal data). Plus user_settings.chatgpt_plan_*: the
+// encrypted Sign in with ChatGPT tokens, the opt-in fallback and the weekly-cap marker, all
+// unused until ORBIT_SIWC is on. Built as 190 on Nov 5 2026; renumbered to 254 on Dec 8 2026
+// when porting onto main at 250. Scanned every remote ref, local branch and worktree that day:
+// 253 (claude/cosmo-name-pronunciation) was the highest claimed anywhere.
+export const SCHEMA_VERSION = 254;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -4634,6 +4671,12 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "user_settings", "email_intel_cursor_at", "timestamptz");
   await ensureColumn(client, "user_settings", "email_intel_next_at", "timestamptz");
   await ensureColumn(client, "user_settings", "linkedin_refresh_interval_days", "integer");
+  await ensureColumn(client, "user_settings", "chatgpt_plan_token_encrypted", "text");
+  await ensureColumn(client, "user_settings", "chatgpt_plan_refresh_encrypted", "text");
+  await ensureColumn(client, "user_settings", "chatgpt_plan_expires_at", "timestamptz");
+  await ensureColumn(client, "user_settings", "chatgpt_plan_connected_at", "timestamptz");
+  await ensureColumn(client, "user_settings", "chatgpt_plan_fallback", "integer NOT NULL DEFAULT 0");
+  await ensureColumn(client, "user_settings", "chatgpt_plan_exhausted_until", "timestamptz");
   await ensureColumn(client, "user_settings", "relationship_engine_enabled", "integer NOT NULL DEFAULT 1");
   await ensureColumn(client, "user_settings", "chat_self_names", "jsonb NOT NULL DEFAULT '[]'");
   await ensureColumn(client, "action_items", "owed_by", "text");
@@ -5660,6 +5703,13 @@ const alters = [
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS email_intel_cursor_at timestamptz`,
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS email_intel_next_at timestamptz`,
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS linkedin_refresh_interval_days integer`,
+  // Schema v254: Sign in with ChatGPT (behind ORBIT_SIWC) — the plan's OAuth tokens, encrypted.
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS chatgpt_plan_token_encrypted text`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS chatgpt_plan_refresh_encrypted text`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS chatgpt_plan_expires_at timestamptz`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS chatgpt_plan_connected_at timestamptz`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS chatgpt_plan_fallback integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS chatgpt_plan_exhausted_until timestamptz`,
   // Schema v133: Radar's nightly schedule, lease and pause flag for each account.
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_next_at timestamptz`,
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_lease_until timestamptz`,

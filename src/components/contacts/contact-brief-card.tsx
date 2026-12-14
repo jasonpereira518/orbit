@@ -7,6 +7,7 @@ import { useTransition } from "react";
 import { toast } from "@/lib/toast";
 import { regenerateContactSummary } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
+import { ContinueInAssistant } from "@/components/assistant/continue-in-assistant";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ContactNextSteps, type OpenActionItem } from "@/components/contacts/contact-next-steps";
 import { flashSection } from "@/components/layout/section-flash";
@@ -41,7 +42,14 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
     <Card className="border-border/70 shadow-none">
       <CardHeader className="border-b border-border/50">
         <CardTitle as="h2">Where things stand</CardTitle>
-        <CardAction>
+        <CardAction className="flex items-center gap-1">
+          <ContinueInAssistant
+            size="xs"
+            variant="ghost"
+            compact
+            className="text-muted-foreground"
+            input={{ kind: "contact", contactId, intent: "brief" }}
+          />
           <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 text-xs text-muted-foreground" disabled={pending}
             onClick={() => start(async () => {
               try {

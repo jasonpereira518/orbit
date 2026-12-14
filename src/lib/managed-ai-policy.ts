@@ -23,7 +23,12 @@ import { PLAN_CONFIG, type Plan, type PlanConfig } from "@/lib/plans/plan-config
  * module that ENFORCES it is `src/lib/ai-access.ts`, the only file allowed to hold a key.
  */
 
-export type AiKeySource = "personal" | "managed";
+/**
+ * Whose key a call runs on. `plan` is the person's ChatGPT plan through Sign in with ChatGPT
+ * (`src/lib/chatgpt-plan-oauth.ts`, off unless `ORBIT_SIWC` is on): their usage, like
+ * `personal`, so it never touches credits.
+ */
+export type AiKeySource = "personal" | "managed" | "plan";
 
 /**
  * MANAGED AI IS ON (pricing v2). A code constant rather than an env var, so no deployment
@@ -118,7 +123,7 @@ export function managedEligibility(
 }
 
 /** Which key runs by default when an eligible account has both. Null = the saved key wins. */
-export type AiKeyPreference = "included" | "own" | null;
+export type AiKeyPreference = "included" | "own" | "chatgpt_plan" | null;
 
 /**
  * The order Orbit spends its own keys in, whatever provider the account picked: the expiring
@@ -263,6 +268,12 @@ export type KeyFacts = {
   personal: Record<AiProvider, boolean>;
   /** Which managed keys this deployment holds. All false when the kill switch is on. */
   managed: Record<AiProvider, boolean>;
+  /**
+   * The ChatGPT plan connection, when Sign in with ChatGPT is on. `chatgpt` is false while
+   * it is disconnected or its cap was reported; `fallback` is the person's opt-in to carry on
+   * with the usual keys then.
+   */
+  plan?: { chatgpt: boolean; fallback: boolean };
 };
 
 export type KeyChoice<P extends string = AiProvider> =
@@ -310,6 +321,18 @@ export function chooseCompletionKey(
   facts: KeyFacts,
   opts: { skipManaged?: ReadonlySet<AiProvider> } = {},
 ): KeyChoice {
+  if (facts.preference === "chatgpt_plan") {
+    if (facts.plan?.chatgpt) {
+      // OpenAI's model at the account's chosen model when OpenAI is what they picked;
+      // otherwise OpenAI's default — the plan only runs OpenAI models.
+      const model = facts.selectedProvider === "openai" ? facts.selectedModel : CHATGPT_PLAN_DEFAULT_MODEL;
+      return { ok: true, provider: "openai", source: "plan", model };
+    }
+    // The plan is chosen but unusable right now (cap reached, or disconnected). Only carry on
+    // with the usual keys if the person said so — otherwise their money moves without asking.
+    if (!facts.plan?.fallback) return { ok: false, reason: "key_required" };
+    return chooseCompletionKey({ ...facts, preference: null }, opts);
+  }
   const selected = facts.selectedProvider;
   const skip = opts.skipManaged;
   const includedFirst = facts.preference === "included" && Boolean(facts.eligibility) && anyManaged(facts, skip);
@@ -342,6 +365,9 @@ const EMBEDDING_ORDER: readonly EmbeddingBackend[] = ["openai", "gemini", "openr
  * `included` preference deliberately does NOT apply here: stored vectors are tied to their
  * backend, and moving them means deleting and re-embedding the whole index.
  */
+/** The model a ChatGPT-plan call uses when the account's selected provider is not OpenAI. */
+export const CHATGPT_PLAN_DEFAULT_MODEL = "gpt-4.1-mini";
+
 export function chooseEmbeddingKey(facts: KeyFacts): KeyChoice<EmbeddingBackend> {
   const selected = facts.selectedProvider;
   // Anthropic has no embeddings API at all, and OpenRouter must not displace an existing
