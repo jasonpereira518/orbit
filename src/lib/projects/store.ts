@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
+import { markRadarDirty } from "@/lib/radar/triggers";
 
 export type { UserProject };
 
@@ -94,6 +95,7 @@ export async function upsertProjectForUser(
       .where(and(eq(userProjects.id, matched.id), eq(userProjects.userId, userId)))
       .returning();
 
+    await markRadarDirty(userId);
     return updated;
   }
 
@@ -112,6 +114,7 @@ export async function upsertProjectForUser(
     })
     .returning();
 
+  await markRadarDirty(userId);
   return inserted;
 }
 

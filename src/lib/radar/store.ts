@@ -7,7 +7,7 @@
  */
 import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { getDb, rowsOf, runAtomicWrite, type AtomicStatement } from "@/db";
-import { radarOpportunities, radarRuns, recommendationFeedback, recommendations } from "@/db/schema";
+import { contacts, radarOpportunities, radarRuns, recommendationFeedback, recommendations } from "@/db/schema";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { AI_DERIVED_SOURCE } from "@/lib/interaction-provenance";
 import { RADAR_WINDOWS, type RadarPick, type RadarSuppression } from "@/lib/radar/score";
@@ -45,7 +45,10 @@ export type LiveRecommendation = {
   status: RecommendationStatus;
   snoozedUntil: Date | null;
   pinnedUntil: Date | null;
+  firstSeenAt: Date | null;
+  createdAt: Date;
   inputsHash: string;
+  dossierHash: string | null;
   aiNote: RadarAiNote | null;
 };
 
@@ -62,7 +65,10 @@ export async function loadLiveRecommendations(userId: string): Promise<LiveRecom
       status: recommendations.status,
       snoozedUntil: recommendations.snoozedUntil,
       pinnedUntil: recommendations.pinnedUntil,
+      firstSeenAt: recommendations.firstSeenAt,
+      createdAt: recommendations.createdAt,
       inputsHash: recommendations.inputsHash,
+      dossierHash: recommendations.dossierHash,
       aiNote: recommendations.aiNote,
     })
     .from(recommendations)
@@ -127,7 +133,7 @@ export async function loadSuppressions(
   return out;
 }
 
-export type NewRecommendation = RadarPick & { inputsHash: string; pinnedUntil?: Date | null };
+export type NewRecommendation = RadarPick & { inputsHash: string; dossierHash?: string | null; pinnedUntil?: Date | null };
 
 export type WriteCounts = { inserted: number; updated: number; expired: number };
 
@@ -295,6 +301,7 @@ export async function writeRunResult(
               expiresAt: r.expiresAt,
               runId,
               inputsHash: r.inputsHash,
+              dossierHash: r.dossierHash ?? null,
               aiNote: r.aiNote ?? null,
               suggestedCalendarInvite: r.suggestedCalendarInvite ?? null,
               secondaryContactId: r.secondaryContactId ?? null,
@@ -334,6 +341,7 @@ export async function writeRunResult(
               // and keeps the old note only while the facts it was written from are unchanged.
               aiNote: sql`case when excluded.ai_note is not null then excluded.ai_note when ${recommendations.inputsHash} = excluded.inputs_hash then ${recommendations.aiNote} else null end`,
               inputsHash: sql`excluded.inputs_hash`,
+              dossierHash: sql`coalesce(excluded.dossier_hash, ${recommendations.dossierHash})`,
               updatedAt: sql`excluded.updated_at`,
               ...(daily ? { createdAt: sql`excluded.created_at`, firstSeenAt: null } : {}),
             },
@@ -560,36 +568,37 @@ export async function loadModelTallies(userId: string, now: Date): Promise<Radar
   const db = await getDb();
   const since = new Date(now.getTime() - RADAR_MODEL_HISTORY_DAYS * DAY_MS).toISOString();
   const V = RADAR_MODEL_VOTES;
-  const rows = rowsOf<{ scope: "kind" | "reason"; key: string; a: number | string; d: number | string }>(
+  const rows = rowsOf<{ scope: RadarModelTallyRow["scope"]; key: string; a: number | string; d: number | string }>(
     await db.execute(sql`
       WITH votes AS (
-        SELECT kind, reasons,
+        SELECT r.kind, r.reasons, c.closeness_tier AS tier,
                CASE
-                 WHEN status IN ('accepted', 'auto_applied') AND outcome_at IS NOT NULL THEN ${V.converted}::numeric
+                 WHEN r.status IN ('accepted', 'auto_applied') AND r.outcome_at IS NOT NULL THEN ${V.converted}::numeric
                  -- Autopilot's action is not the person's vote; only what followed it counts.
-                 WHEN status = 'accepted' AND NOT EXISTS (
+                 WHEN r.status = 'accepted' AND NOT EXISTS (
                    SELECT 1 FROM recommendation_feedback f
-                    WHERE f.recommendation_id = recommendations.id AND f.reason = 'autopilot'
+                    WHERE f.recommendation_id = r.id AND f.reason = 'autopilot'
                  ) THEN ${V.accepted}::numeric
                  ELSE 0
                END AS a,
                CASE
                  -- "Wrong person" and "already handled" say nothing about the kind or its reasons.
-                 WHEN status = 'dismissed' AND NOT EXISTS (
+                 WHEN r.status = 'dismissed' AND NOT EXISTS (
                    SELECT 1 FROM recommendation_feedback f
-                    WHERE f.recommendation_id = recommendations.id AND f.action = 'dismissed'
+                    WHERE f.recommendation_id = r.id AND f.action = 'dismissed'
                       AND f.reason IN ('wrong_person', 'already_handled')
                  ) THEN ${V.dismissed}::numeric
                  -- Ignored only when it ran its course. A daily pass retires a card early when its
                  -- reason is gone (the person already wrote to them): that is not a vote.
-                 WHEN status = 'expired' AND acted_at IS NULL AND seen_count >= ${RADAR_IGNORED_MIN_SEEN}
-                      AND resolved_at >= expires_at THEN ${V.ignored}::numeric
+                 WHEN r.status = 'expired' AND r.acted_at IS NULL AND r.seen_count >= ${RADAR_IGNORED_MIN_SEEN}
+                      AND r.resolved_at >= r.expires_at THEN ${V.ignored}::numeric
                  ELSE 0
                END AS d
-          FROM recommendations
-         WHERE user_id = ${userId}
-           AND updated_at >= ${since}::timestamptz
-           AND status IN ('accepted', 'auto_applied', 'dismissed', 'expired')
+          FROM recommendations r
+          LEFT JOIN ${contacts} c ON c.id = r.contact_id AND c.user_id = r.user_id
+         WHERE r.user_id = ${userId}
+           AND r.updated_at >= ${since}::timestamptz
+           AND r.status IN ('accepted', 'auto_applied', 'dismissed', 'expired')
       )
       SELECT 'kind' AS scope, kind AS key, sum(a) AS a, sum(d) AS d
         FROM (
@@ -613,6 +622,18 @@ export async function loadModelTallies(userId: string, now: Date): Promise<Radar
         FROM votes v, jsonb_array_elements(v.reasons) AS e
        WHERE (e ->> 'points')::numeric > 0
        GROUP BY e ->> 'code'
+      UNION ALL
+      SELECT 'kind_tier' AS scope, (v.kind || ':' || v.tier) AS key, sum(v.a) AS a, sum(v.d) AS d
+        FROM votes v
+       WHERE v.tier IN ('inner', 'mid', 'outer')
+       GROUP BY v.kind, v.tier
+      UNION ALL
+      SELECT 'dismiss_reason' AS scope, coalesce(f.reason, 'unspecified') AS key, 0::numeric AS a, count(*)::numeric AS d
+        FROM recommendation_feedback f
+       WHERE f.user_id = ${userId}
+         AND f.action = 'dismissed'
+         AND f.created_at >= ${since}::timestamptz
+       GROUP BY coalesce(f.reason, 'unspecified')
     `)
   );
   return rows.map((r) => ({ scope: r.scope, key: r.key, a: Number(r.a ?? 0), d: Number(r.d ?? 0) }));
@@ -742,7 +763,7 @@ export async function detectRadarOutcomes(userId: string, now: Date): Promise<nu
 export async function loadLastRun(userId: string) {
   const db = await getDb();
   const [row] = await db
-    .select({ finishedAt: radarRuns.finishedAt, status: radarRuns.status, stats: radarRuns.stats })
+    .select({ finishedAt: radarRuns.finishedAt, status: radarRuns.status, stats: radarRuns.stats, trigger: radarRuns.trigger })
     .from(radarRuns)
     .where(and(eq(radarRuns.userId, userId), inArray(radarRuns.status, ["ok", "partial"])))
     .orderBy(desc(radarRuns.startedAt))

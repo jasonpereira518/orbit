@@ -4,6 +4,7 @@ import { userGoals } from "@/db/schema";
 import { z } from "zod";
 import { UserFacingError } from "@/lib/errors";
 import { isUuid } from "@/lib/input/ids";
+import { markRadarDirty } from "@/lib/radar/triggers";
 
 /**
  * The user's active goal texts, used to weight closeness and to steer AI
@@ -93,6 +94,7 @@ export async function addGoalForUser(
       active: 1,
     })
     .returning();
+  if (row) await markRadarDirty(userId);
   return row;
 }
 
@@ -115,6 +117,7 @@ export async function updateGoalProgressForUser(
     })
     .where(and(eq(userGoals.id, id), eq(userGoals.userId, userId)))
     .returning();
+  if (row) await markRadarDirty(userId);
   return row ?? null;
 }
 
@@ -125,6 +128,7 @@ export async function deleteGoalForUser(userId: string, id: string): Promise<Goa
     .delete(userGoals)
     .where(and(eq(userGoals.id, id), eq(userGoals.userId, userId)))
     .returning();
+  if (deleted) await markRadarDirty(userId);
   return deleted
     ? {
         id: deleted.id,
@@ -185,5 +189,6 @@ export async function restoreGoalForUser(userId: string, snapshot: GoalSnapshot)
     })
     .onConflictDoNothing()
     .returning();
+  if (inserted.length > 0) await markRadarDirty(userId);
   return { restored: inserted.length > 0 };
 }

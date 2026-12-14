@@ -46,7 +46,7 @@ import {
   type RecommendationBucket,
   type RecommendationKind,
 } from "@/lib/radar/types";
-import { isLearnableReason, kindMultiplier, reasonMultiplier } from "@/lib/radar/model";
+import { isLearnableReason, kindMultiplier, kindTierMultiplier, reasonMultiplier } from "@/lib/radar/model";
 import {
   DORMANT_DAYS,
   LINKEDIN_QUIET_MAX_DAYS,
@@ -192,6 +192,8 @@ export type RadarContact = {
   focusFit?: number;
   /** Score and title from matching user's active projects. */
   projectFit?: { score: number; projectTitle: string };
+  /** Observed median interaction gap for adaptive personal cadence. */
+  personalCadence?: { medianDays: number; gapCount: number } | null;
   /** 0..1 semantic similarity across embeddings, memory chunks, and relationship digests. */
   semanticFit?: number;
   /** 0..1 match against user's explicit radar_steering topics/roles/orgs. */
@@ -678,17 +680,24 @@ export function scoreContactKinds(
   const idle = daysSince(contact.lastInteractionAt, now);
   const silenceMatters = contact.cadenceDays !== null || (contact.tier === "inner" && contact.hasEvidence);
   if (idle !== null && silenceMatters) {
-    const window = idleThresholdFor(contact.cadenceDays, DORMANT_DAYS);
+    const adaptiveDefault =
+      contact.cadenceDays === null && contact.personalCadence && contact.personalCadence.gapCount >= 3
+        ? Math.max(14, Math.min(90, Math.round(contact.personalCadence.medianDays * 1.35)))
+        : DORMANT_DAYS;
+    const window = idleThresholdFor(contact.cadenceDays, adaptiveDefault);
     if (idle >= window) {
       const overdue = Math.min(W.dormantOverdueCap, Math.round(W.dormantOverdueStep * (idle / window - 1)));
+      const silenceLabel = contact.cadencePhrase
+        ? `You said “${contact.cadencePhrase}”, and it’s been ${plural(idle, "day")}`
+        : contact.cadenceDays === null && contact.personalCadence && contact.personalCadence.gapCount >= 3
+        ? `${plural(idle, "day")} since you last spoke (usually every ~${contact.personalCadence.medianDays}d)`
+        : `${plural(idle, "day")} since you last spoke`;
       add(
         drafts,
         "reconnect",
         {
           code: "dormant",
-          label: contact.cadencePhrase
-            ? `You said “${contact.cadencePhrase}”, and it’s been ${plural(idle, "day")}`
-            : `${plural(idle, "day")} since you last spoke`,
+          label: silenceLabel,
           points: W.dormantBase + overdue,
         },
         { label: "Last touch", at: iso(contact.lastInteractionAt), proof: { type: "record", table: "contacts", id: contact.id } }
@@ -758,7 +767,7 @@ export function scoreContactKinds(
     if (scheduled) reasons.push({ code: "already_scheduled", label: "A follow-up is already set", points: W.scheduledPenalty });
 
     const baseScore = clampScore(reasons.reduce((sum, r) => sum + r.points, 0));
-    const score = learnedScore(reasons, kind, model);
+    const score = learnedScore(reasons, kind, contact.tier, model);
     reasons.sort((a, b) => b.points - a.points || a.code.localeCompare(b.code));
     out.push({
       kind,
@@ -789,13 +798,24 @@ function clampScore(n: number): number {
  * base score. Reason `points` stay the scorer's own, so the card, the "also" line and the AI
  * note key never move with it.
  */
-function learnedScore(reasons: readonly RadarReason[], kind: RecommendationKind, model: RadarModel | null): number {
+function learnedScore(
+  reasons: readonly RadarReason[],
+  kind: RecommendationKind,
+  tier: RadarTier | null,
+  model: RadarModel | null
+): number {
   if (!model) return clampScore(reasons.reduce((sum, r) => sum + r.points, 0));
   const k = kindMultiplier(model, kind);
+  const kt = kindTierMultiplier(model, kind, tier);
+  const hasKindTier = Boolean(model.kindTiers && Object.keys(model.kindTiers).length > 0);
   let total = 0;
   for (const r of reasons) {
-    if (r.points > 0 && isLearnableReason(r.code)) total += r.points * Math.sqrt(k * reasonMultiplier(model, r.code));
-    else total += r.points;
+    if (r.points > 0 && isLearnableReason(r.code)) {
+      const rm = reasonMultiplier(model, r.code);
+      total += r.points * (hasKindTier ? Math.cbrt(k * rm * kt) : Math.sqrt(k * rm));
+    } else {
+      total += r.points;
+    }
   }
   return clampScore(total);
 }

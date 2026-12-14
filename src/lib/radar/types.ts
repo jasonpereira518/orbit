@@ -327,10 +327,18 @@ export type RadarDraft = {
   generatedAt: string;
 };
 
+/** One candidate slot offered in the card's invite picker. */
+export type RadarCalendarSlot = {
+  startTime: string;
+  endTime: string;
+  label: string;
+};
+
 /** A suggested calendar invite, prepared ahead of time so the user can send/confirm in 1 click. */
 export type RadarCalendarInvite = {
   title: string;
   proposedStartTime: string;
+  proposedSlots?: RadarCalendarSlot[];
   durationMinutes: number;
   agenda: string;
   attendeeEmail?: string;
@@ -349,6 +357,10 @@ export type RadarModelTally = { a: number; d: number };
 export type RadarModel = {
   kinds: Partial<Record<RecommendationKind, RadarModelTally>>;
   reasons: Record<string, RadarModelTally>;
+  /** Contextual tallies per `kind:tier` (e.g. `reconnect:inner`, `reach_out:mid`). */
+  kindTiers?: Record<string, RadarModelTally>;
+  /** Dismiss-reason tallies so we calibrate signal fatigue vs timing mismatch. */
+  dismissReasons?: Record<string, number>;
   updatedAt: string;
 };
 
@@ -425,7 +437,7 @@ export function isRadarDismissReason(v: unknown): v is RadarDismissReason {
 /** What a person did with a recommendation, recorded so the next run respects it. */
 export type RadarFeedbackAction = "accepted" | "dismissed" | "snoozed" | "never";
 
-export type RadarRunTrigger = "schedule" | "page" | "manual" | "first_visit";
+export type RadarRunTrigger = "schedule" | "page" | "manual" | "first_visit" | "event_dirty";
 export type RadarRunStatus = "running" | "ok" | "partial" | "failed";
 
 /**

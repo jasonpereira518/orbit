@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { format, formatDistanceToNow, startOfWeek } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { ChevronLeft, ChevronRight, Circle, CircleCheck, Clock, Focus, LayoutList, Wand2 } from "lucide-react";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,10 @@ export type RadarViewProps = {
   momentum: RadarMomentumStats;
   /** Context chips shown in the steering bar. */
   steeringContext: RadarPageData["steeringContext"];
+  /** True when an async batch (`radar.analyst` / `radar.draft`) is enriching cards. */
+  enrichingBatch?: boolean;
+  /** How the latest run was triggered. */
+  lastTrigger?: string | null;
 };
 
 type DeckItem =
@@ -105,6 +109,8 @@ export function RadarView(props: RadarViewProps) {
     coldStart,
     momentum,
     steeringContext,
+    enrichingBatch,
+    lastTrigger,
   } = props;
   // Today first, then the three lanes: the order both layouts and the focus deck walk.
   const recommendations = useMemo(() => planOrder(props.recommendations), [props.recommendations]);
@@ -199,15 +205,26 @@ export function RadarView(props: RadarViewProps) {
         <p suppressHydrationWarning>
           {refreshing
             ? [run.snap?.label ?? "Starting", run.snap?.detail].filter(Boolean).join(" · ") + "…"
-            : weekBuiltAt
-              ? weekLine(new Date(weekBuiltAt), recommendations.length + opportunities.length)
-              : lastRunAt
-                ? `Updated ${formatDistanceToNow(new Date(lastRunAt), { addSuffix: true })}`
+            : lastRunAt
+              ? `Updated ${formatDistanceToNow(new Date(lastRunAt), { addSuffix: true })}${lastTrigger === "event_dirty" ? " (auto-refreshed)" : ""}`
+              : weekBuiltAt
+                ? `Updated ${formatDistanceToNow(new Date(weekBuiltAt), { addSuffix: true })}`
                 : "Building your first plan…"}
-          {!refreshing && !weekBuiltAt && signalsThisWeek > 0 && (
+          {!refreshing && enrichingBatch && (
+            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              Enriching in background…
+            </span>
+          )}
+          {!refreshing && signalsThisWeek > 0 && (
             <span>
               {" · "}
               {signalsThisWeek} new {signalsThisWeek === 1 ? "signal" : "signals"} this week
+            </span>
+          )}
+          {!refreshing && recommendations.length + opportunities.length > 0 && (
+            <span>
+              {" · "}
+              {recommendations.length + opportunities.length} open
             </span>
           )}
         </p>
@@ -451,11 +468,6 @@ function planOrder(recs: readonly RecommendationCardData[]): RecommendationCardD
   // The run already caps Today at the plan's size (`composeWeek`), so the bucket is the whole rule.
   const today = recs.filter((r) => r.bucket === "today");
   return [...today, ...RADAR_LANES.flatMap((lane) => recs.filter((r) => r.bucket !== "today" && LANE_OF_KIND[r.kind] === lane))];
-}
-
-function weekLine(builtAt: Date, open: number) {
-  const monday = startOfWeek(builtAt, { weekStartsOn: 1 });
-  return `Week of ${format(monday, "MMM d")} · built ${format(builtAt, "EEEE h:mmaaa")} · ${open} open`;
 }
 
 type ListFilter = "all" | "today" | RadarLane;
