@@ -295,6 +295,7 @@
 @source "../lib/product-events.ts";
 @source "../lib/provider-connections.ts";
 @source "../lib/query-counter.ts";
+@source "../lib/radar/triggers.ts";
 @source "../lib/rate-limit.ts";
 @source "../lib/recruiters.ts";
 @source "../lib/related-contacts.ts";

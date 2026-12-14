@@ -272,6 +272,10 @@ async function main() {
   await malformed("sendFeedbackMessage(screenshot wrong type)", "message", () =>
     sendFeedbackMessage(reportId, "hi", [{ dataUrl: 7 }])
   );
+  if (reportId) {
+    const db = await getDb();
+    await db.execute(sql`DELETE FROM feedback WHERE id = ${reportId}`);
+  }
 
   console.log("\ndeleteMyAccount (malformed only)");
   // The right shape with the wrong words still gets the action's own message: past the schema.
