@@ -351,7 +351,7 @@ export async function recordCaptureDecision(
       userId,
       parsed.value.jobId,
       parsed.value.personKey,
-      parsed.value.decision as CaptureDecision | CapturePendingCard | null
+      parsed.value.decision
     );
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
     return { ok: true, job: toCaptureJobView(row) };
