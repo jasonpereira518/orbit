@@ -1,6 +1,6 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { contacts, contactTags, tags as tagsTable, userGoals } from "@/db/schema";
+import { contacts, userGoals } from "@/db/schema";
 import type { UserProfile } from "@/lib/auth";
 import { closenessTier } from "@/lib/closeness";
 import { getClosenessCohort } from "@/lib/closeness-cohort";
@@ -15,6 +15,7 @@ import { getConstellationConfig } from "@/lib/constellation-config";
 import { constellationEligibility, userTagCount } from "@/lib/constellation-eligibility";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { notePhaseMs, phaseTimesActive, timePhase } from "@/lib/phase-timer";
+import { asContactTags, loadTagNamesByContact } from "@/lib/contact-tag-names";
 
 /**
  * The constellation payload, as a plain function of `userId`.
@@ -112,31 +113,11 @@ export async function loadGraphData(
   );
   // Tag names for every contact as one grouped read beside the scan, merged back into the
   // `contactTags` shape the scan used to carry (and that the cohort donation below expects).
-  // Joined into the scan through Drizzle's `with`, they were a correlated aggregate per
-  // contact: 100,000 subplan loops and 2.6 s of a 2.7 s statement at 100k contacts.
-  // Within a contact, in the order the tags were added: the order the per-contact lookup
-  // returned on small networks (the plan picked there; at 100k it switched to tag_id order).
-  // contact_tags rows are inserted and deleted, never updated, so physical order is
-  // insertion order.
-  const tagRowsPromise = timePhase("graph.tags", () =>
-    db
-      .select({ contactId: contactTags.contactId, name: tagsTable.name })
-      .from(contactTags)
-      .innerJoin(contacts, eq(contacts.id, contactTags.contactId))
-      .innerJoin(tagsTable, eq(tagsTable.id, contactTags.tagId))
-      .where(eq(contacts.userId, userId))
-      .orderBy(asc(contactTags.contactId), sql`contact_tags.ctid`)
-  );
-  const contactRowsPromise = Promise.all([scanPromise, tagRowsPromise]).then(
-    ([scanned, tagRows]) => {
-      const tagsByContact = new Map<string, Array<{ tag: { name: string } }>>();
-      for (const t of tagRows) {
-        const list = tagsByContact.get(t.contactId);
-        if (list) list.push({ tag: { name: t.name } });
-        else tagsByContact.set(t.contactId, [{ tag: { name: t.name } }]);
-      }
-      return scanned.map((c) => ({ ...c, contactTags: tagsByContact.get(c.id) ?? [] }));
-    }
+  // See contact-tag-names.ts for why this is not a `with` on the scan.
+  const tagNamesPromise = timePhase("graph.tags", () => loadTagNamesByContact(userId));
+  const contactRowsPromise = Promise.all([scanPromise, tagNamesPromise]).then(
+    ([scanned, tagNames]) =>
+      scanned.map((c) => ({ ...c, contactTags: asContactTags(tagNames.get(c.id)) }))
   );
 
   const [rows, goals, settings, closenessCohort, constellationConfig] = await Promise.all([

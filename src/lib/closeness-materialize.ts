@@ -154,6 +154,15 @@ export function isUsableSnapshot(
  * is the whole point: on `neon-http` there are no connections and no transactions, just one
  * HTTPS request per statement, so a per-row loop over a 5,000-contact network would be 5,000
  * sequential round trips.
+ *
+ * Rows whose stored scores already equal the new ones are skipped, not rewritten. Every
+ * score column is indexed, so each rewritten row is a new tuple version that inserts into
+ * every index on `contacts` — three GINs among them, one trigramming the notes. At 20k
+ * contacts that was ~7 s to rewrite scores that had not changed; the guarded no-op is ~60 ms
+ * (`scripts/dev/perf/closeness-write-attribution.ts`). The comparison covers every column,
+ * not just the breakdown, so a scalar column that drifted from its breakdown is repaired.
+ * `closeness_computed_at` therefore means "first scored, or last changed"; it is only ever
+ * tested for NULL (unscored), and a never-scored row always fails the guard and is written.
  */
 export async function persistClosenessScores(
   userId: string,
@@ -183,6 +192,13 @@ export async function persistClosenessScores(
       FROM (VALUES ${sql.join(tuples, sql`, `)})
         AS v(id, raw, closeness, tier, orbit_score, evidence, prior, breakdown)
       WHERE c.id = v.id AND c.user_id = ${userId}
+        AND (
+          c.closeness_computed_at IS NULL
+          OR (c.closeness_raw, c.closeness, c.closeness_tier, c.orbit_score,
+              c.closeness_evidence, c.closeness_prior, c.closeness_breakdown)
+             IS DISTINCT FROM
+             (v.raw, v.closeness, v.tier, v.orbit_score, v.evidence, v.prior, v.breakdown)
+        )
     `);
   }
 }
