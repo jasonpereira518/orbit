@@ -85,6 +85,7 @@ export const ReminderRow = memo(function ReminderRow({
   focused,
   active,
   exiting,
+  arrived = false,
   snoozeOpen,
   moreOpen,
   handlers,
@@ -98,6 +99,8 @@ export const ReminderRow = memo(function ReminderRow({
   /** Its details are open in the pane. */
   active: boolean;
   exiting: boolean;
+  /** It just appeared in this view: it opens in place, the mirror of the exit fold. */
+  arrived?: boolean;
   snoozeOpen: boolean;
   moreOpen: boolean;
   handlers: ReminderRowHandlers;
@@ -153,7 +156,8 @@ export const ReminderRow = memo(function ReminderRow({
         "group/row grid cursor-pointer [contain-intrinsic-size:auto_60px] [content-visibility:auto]",
         "transition-[grid-template-rows,opacity] duration-slow ease-house",
         "outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
-        exiting ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
+        exiting ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
+        arrived && !exiting && "reminder-arrive"
       )}
     >
       <div role="gridcell" className="overflow-hidden">

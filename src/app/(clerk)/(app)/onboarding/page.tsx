@@ -54,6 +54,7 @@ export default async function OnboardingPage() {
 
   return (
     <OnboardingFlowLazy
+      userId={userId}
       initialStepId={settings.onboardingStep}
       initialPath={settings.onboardingPath}
       needsTerms={needsTermsAcceptance(settings.termsVersion)}

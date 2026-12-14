@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { BackLink } from "@/components/layout/back-link";
 import { listRelatedContacts } from "@/actions/contacts";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
@@ -13,7 +14,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { IntentLink } from "@/components/ui/intent-link";
 import { getAiAccessStatus } from "@/lib/ai-access";
 import { closenessTierChipClass } from "@/lib/closeness";
-import { shouldAutoRefreshBrief } from "@/lib/contact-brief";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import { loadKnowledgeTimeline } from "@/lib/knowledge-timeline";
 import { requireUserForSurface } from "@/lib/plan-guards";
@@ -66,13 +66,9 @@ export async function DossierPane({ contactId }: { contactId: string }) {
   const name = contact.preferredName?.trim() || contact.fullName;
   const firstName = contact.firstName?.trim() || name;
   const role = [contact.title, contact.company].filter(Boolean).join(" at ");
-  const auto = shouldAutoRefreshBrief({
-    stale: dossier.stale,
-    goalsUnjudged: dossier.goalsUnjudged,
-    aiReady,
-    modelWritten: dossier.brief?.model != null,
-  });
-  const goalFitPending = dossier.goalsUnjudged && aiReady;
+  // Opening a person spends nothing: an out-of-date brief or an unjudged goal fit says so,
+  // and Refresh is what rebuilds it (KNOW-1).
+  const goalFitUnchecked = dossier.goalsUnjudged && aiReady;
   const tier = contact.closenessTier;
   const standing =
     brief?.standing && (!contact.aiSummary || !sameThought(brief.standing, contact.aiSummary))
@@ -145,17 +141,34 @@ export async function DossierPane({ contactId }: { contactId: string }) {
             <DossierRefresh
               contactId={contact.id}
               updatedLabel={
-                brief ? `Updated ${formatDistanceToNowStrict(brief.generatedAt, { addSuffix: true })}` : null
+                brief
+                  ? `Updated ${formatDistanceToNowStrict(brief.generatedAt, { addSuffix: true })}${dossier.stale ? ", before your latest conversation" : ""}`
+                  : null
               }
-              auto={auto}
             />
           </div>
           {contact.aiSummary ? (
             <p className="text-sm leading-relaxed text-ink">{contact.aiSummary}</p>
-          ) : (
+          ) : hasFacts || contact.lastInteractionAt ? (
             <p className="text-sm text-muted-foreground">
-              Orbit hasn’t written a summary for {name} yet. Log a note or an interaction and it will.
+              Orbit hasn’t written a summary for {name} yet. Press Refresh and it will.
             </p>
+          ) : (
+            // Nothing on file to write from, so Refresh would spend a model call to say so
+            // (KNOW-10). Point at what would help instead.
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Add how you met or log a note and Orbit will write this.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <IntentLink href={`/contacts/${contact.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  Add how you met
+                </IntentLink>
+                <IntentLink href="/capture" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  Log a note
+                </IntentLink>
+              </div>
+            </div>
           )}
           {standing ? (
             <p className="text-sm leading-relaxed text-foreground/90">{standing}</p>
@@ -188,8 +201,10 @@ export async function DossierPane({ contactId }: { contactId: string }) {
                 </li>
               ))}
             </ul>
-          ) : goalFitPending ? (
-            <p className="text-sm text-muted-foreground">Checking {name} against your goals…</p>
+          ) : goalFitUnchecked ? (
+            <p className="text-sm text-muted-foreground">
+              Not checked against your goals yet. Refresh above to check.
+            </p>
           ) : goals.judged ? (
             <p className="text-sm text-muted-foreground">
               Nothing about {name} maps to your goals yet. That can change as you learn more.
@@ -202,9 +217,18 @@ export async function DossierPane({ contactId }: { contactId: string }) {
         </section>
 
         <section className="space-y-4 p-4" aria-labelledby="dossier-facts">
-          <h3 id="dossier-facts" className="text-sm font-medium text-ink">
-            What Orbit knows
-          </h3>
+          {/* Knowledge only reads; corrections happen on the person's own page. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h3 id="dossier-facts" className="text-sm font-medium text-ink">
+              What Orbit knows
+            </h3>
+            <IntentLink
+              href={`/contacts/${contact.id}`}
+              className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Edit on their page
+            </IntentLink>
+          </div>
           {!hasFacts ? (
             <p className="text-sm text-muted-foreground">Nothing recorded about {name} yet beyond their name.</p>
           ) : null}
@@ -313,15 +337,23 @@ async function Timeline({ userId, contactId, name }: { userId: string; contactId
   return <DossierTimeline items={timeline.items} truncated={timeline.truncated} name={name} />;
 }
 
-/** Below `lg` the list and the dossier are two screens, and this is the way back. */
+/**
+ * Below `lg` the list and the dossier are two screens, and this is the way back. When the
+ * list is the entry right behind, it goes back through history, so browser Back does not
+ * then return to this person (KNOW-4). A person reached from "Connected to" is not the list.
+ */
 function BackToPeople() {
   return (
-    <IntentLink
-      href="/knowledge"
+    <BackLink
+      fallbackHref="/knowledge"
+      notListParam="p"
+      label={
+        <>
+          <ArrowLeft className="size-4" aria-hidden /> All people
+        </>
+      }
       className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-foreground hover:text-primary lg:hidden"
-    >
-      <ArrowLeft className="size-4" aria-hidden /> All people
-    </IntentLink>
+    />
   );
 }
 

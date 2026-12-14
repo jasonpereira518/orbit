@@ -209,25 +209,23 @@ export function isBriefStale(
   return generated < last;
 }
 
+/** What a Refresh on a person with nothing on file says, in place of a model call. */
+export const NOTHING_TO_WRITE_FROM =
+  "Nothing to write from yet — add how you met or log a note first";
+
 /**
- * Whether a page open may start a brief refresh on its own. An explicit Refresh click is not
- * gated by this: it runs, and shows the refusal.
- *
- * With AI available, a stale brief or unjudged goals are worth a refresh. Without it, only a
- * template brief (or none) gains: the deterministic rebuild is free and clears the staleness.
- * A refused refresh keeps a model-written brief untouched and still stale, so starting one
- * would just be refused again on every open.
+ * The brief's goal fits, each with its goal's text, for goals that are still active, in the
+ * brief's order. A fit for a goal deleted since is dropped here, not by a regeneration.
  */
-export function shouldAutoRefreshBrief(input: {
-  stale: boolean;
-  goalsUnjudged: boolean;
-  /** `getAiAccessStatus(...).ready`, which counts Free's credits. */
-  aiReady: boolean;
-  /** The brief on file has `model` set. */
-  modelWritten: boolean;
-}): boolean {
-  if (input.aiReady) return input.stale || input.goalsUnjudged;
-  return input.stale && !input.modelWritten;
+export function resolveGoalFits(
+  goalFit: ContactBrief["goalFit"] | null | undefined,
+  goals: { id: string; text: string }[]
+): { goalId: string; goalText: string; why: string }[] {
+  const goalById = new Map(goals.map((g) => [g.id, g.text]));
+  return (goalFit?.items ?? []).flatMap((item) => {
+    const goalText = goalById.get(item.goalId);
+    return goalText ? [{ goalId: item.goalId, goalText, why: item.why }] : [];
+  });
 }
 
 export async function getContactBrief(
@@ -468,11 +466,18 @@ export async function generateAndStoreContactBrief(
     Boolean(contact.metContext) ||
     Boolean(contact.notes?.trim()) ||
     Boolean(contact.title || contact.company || career) ||
+    Boolean(contact.keyFacts?.length) ||
     hasDigest ||
     interactionSnippets.length > 0;
 
-  if (!hasSignal && !options?.force) {
-    return { summary: contact.aiSummary, standing: null, aiError: null };
+  // A name and nothing else: the model could only restate the empty profile, so it is not
+  // asked, not even by a Refresh click (KNOW-10). The click is told what would help instead.
+  if (!hasSignal) {
+    return {
+      summary: contact.aiSummary,
+      standing: null,
+      aiError: options?.force ? NOTHING_TO_WRITE_FROM : null,
+    };
   }
 
   const profileBlock = [

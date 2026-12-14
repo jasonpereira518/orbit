@@ -93,49 +93,22 @@ export function FollowUpDraftSheet({
     setChannel(null);
     setDraftSubject("");
 
-    start(async () => {
-      // Two independent reads, each shown as soon as it lands. They used to share one
-      // `Promise.all`, so the quick send-options read waited on the model call behind the
-      // draft, and a draft that failed (no AI key, a provider error) left "Loading send
-      // options…" on screen for good — with the send buttons it gates. Server Actions go out
-      // one at a time anyway, so asking for the options first costs the draft nothing.
-      let reported = false;
-      const report = (err: unknown) => {
-        if (session !== sessionRef.current || reported) return;
-        reported = true;
-        toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
-      };
-      const optionsRead = getContactFollowUpSendOptions(contactId).then(
-        (options) => {
-          if (session === sessionRef.current) setSendOptions(options);
-        },
-        report
-      );
-      // Opening the sheet shows the draft already written for this context; only
-      // Regenerate below pays for a new one. A draft handed in (Radar's) needs no read at all.
-      const handed = initialDraft?.trim();
-      if (handed) {
-        setDraft(handed);
-        setAiDraft(handed);
+    // Opening the sheet spends nothing (RADAR-9): it reads where this can be sent and shows a
+    // draft already written for it (Radar's), and a model writes one only when Generate or a
+    // channel is pressed. Not in the `pending` transition, so Generate is not "Drafting…" meanwhile.
+    getContactFollowUpSendOptions(contactId).then(
+      (options) => {
+        if (session === sessionRef.current) setSendOptions(options);
+      },
+      (err) => {
+        if (session === sessionRef.current) toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
       }
-      const draftRead = handed
-        ? Promise.resolve()
-        : draftContactFollowUp(contactId, { reuse: true, intent }).then(
-            (result) => {
-              if (session !== sessionRef.current) return;
-              if (!result.ok) return setAiError(result.error);
-              setAiError(null);
-              setDraft(result.body);
-              setAiDraft(result.body);
-              setPurpose(result.purpose);
-              setPickedPurpose(result.purpose);
-              setChannel(result.channel === "sms" ? null : result.channel);
-              setDraftSubject(result.subject);
-            },
-            report
-          );
-      await Promise.all([optionsRead, draftRead]);
-    });
+    );
+    const handed = initialDraft?.trim();
+    if (handed) {
+      setDraft(handed);
+      setAiDraft(handed);
+    }
     // `initialDraft` is read when the sheet opens, not tracked: a draft arriving while the
     // sheet is open must not overwrite what the person is editing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,6 +119,9 @@ export function FollowUpDraftSheet({
     start(async () => {
       try {
         const result = await draftContactFollowUp(contactId, {
+          // The first draft asked for in this context may already be on file (an earlier
+          // open of this sheet wrote it): that one costs nothing. Regenerate always asks anew.
+          reuse: !draft.trim() && !to,
           intent,
           purpose: editedPurpose(purpose, purposeOverridden),
           channel: to ?? channel ?? undefined,
