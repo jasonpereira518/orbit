@@ -267,7 +267,9 @@ async function main() {
   const sub = {
     endpoint: "https://fcm.googleapis.com/fcm/send/smoke-endpoint",
     expirationTime: null,
-    keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQ", auth: "tBHItJI5svbpez7KI4CCXg" },
+    // Shaped like a real subscription (87-char P-256 key, 22-char auth) but built here, so no
+    // credential-shaped literal lives in the file (the same fixture smoke-radar-reach uses).
+    keys: { p256dh: `B${"A".repeat(86)}`, auth: "a".repeat(22) },
   };
   await wellFormed("saveRadarPushSubscription", () => saveRadarPushSubscription(sub), (r) => r.ok === true);
   await malformed("saveRadarPushSubscription(extra key)", () => saveRadarPushSubscription({ ...sub, userId: "x" }));
