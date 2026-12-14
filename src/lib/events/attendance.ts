@@ -26,14 +26,6 @@
  */
 import type { DiscoverySource, RsvpStatus } from "@/lib/events/discovery/types";
 
-/** Every RSVP state that means "not in the room". */
-export const NOT_ATTENDING_RSVPS: readonly RsvpStatus[] = [
-  "maybe",
-  "waitlist",
-  "invited",
-  "cancelled",
-];
-
 export function isAttendingReport(report: {
   source: DiscoverySource;
   roleHint: "hosted" | "attended" | null;

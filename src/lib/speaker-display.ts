@@ -19,11 +19,6 @@ export function cleanSpeakerName(raw: unknown): string | null {
   return name;
 }
 
-/** A label the person gave a voice, rather than one the recorder wrote. */
-export function isNamedSpeaker(label: string | null | undefined): label is string {
-  return !!label && label !== "you" && !NUMBERED.test(label);
-}
-
 /**
  * Names for the anonymous voices, when the call itself settles who they are. Today that is the
  * one unambiguous case: a 1:1 — exactly one other person invited, and exactly one voice besides

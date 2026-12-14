@@ -25,7 +25,6 @@ import { DRIVE_MIME } from "@/lib/imports/drive-triage";
 import { readBodyCapped } from "@/lib/net-guard";
 
 export type CloudProvider = "google" | "microsoft";
-export const CLOUD_PROVIDERS: readonly CloudProvider[] = ["google", "microsoft"];
 
 export function isCloudProvider(value: unknown): value is CloudProvider {
   return value === "google" || value === "microsoft";
