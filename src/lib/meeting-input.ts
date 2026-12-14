@@ -37,3 +37,16 @@ export const relabelMeetingSpeakerSchema = z.object({
   /** Undo: exactly the lines the rename changed. */
   seqs: z.array(z.number().int().min(0).max(10_000)).max(10_000).optional(),
 });
+
+/**
+ * `saveMeetingDetails`: a rename and the attendee list. Strict (a key the action never reads is
+ * refused) and bounded well past what `updateMeetingDetails` keeps, which still trims a title to
+ * 200 characters, a name to 120, an email to 254 and the list to 50 people.
+ */
+export const meetingDetailsSchema = z.strictObject({
+  title: z.string().max(2_000).nullish(),
+  attendees: z
+    .array(z.strictObject({ name: z.string().max(1_000), email: z.string().max(1_000).nullish() }))
+    .max(500)
+    .optional(),
+});

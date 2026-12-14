@@ -160,6 +160,11 @@ export function formatLastTouch(at: Date, now: Date = new Date()): string {
   return formatDistance(at, now, { addSuffix: true });
 }
 
+/** "Last in touch about 2 months ago": the one wording for when you last spoke to someone. */
+export function lastInTouchLabel(at: Date | string, now: Date = new Date()): string {
+  return `Last in touch ${formatLastTouch(new Date(at), now)}`;
+}
+
 // ---------------------------------------------------------------------------------------
 // Relative LABELS ("3d", "11 minutes ago"): the one place the wording is decided.
 //

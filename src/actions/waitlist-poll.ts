@@ -3,12 +3,13 @@
 import { cookies, headers } from "next/headers";
 import { clientIpFrom } from "@/lib/client-ip";
 import {
-  POLL_ERROR,
   POLL_VOTER_COOKIE,
   type PollResults,
   type StarAllocation,
 } from "@/lib/waitlist-poll";
-import { setStarsCore } from "@/lib/waitlist-poll-votes";
+import { parseInput } from "@/lib/action";
+import { messageRefusal } from "@/lib/message-refusal";
+import { setPollStarsInputSchema, setStarsCore } from "@/lib/waitlist-poll-votes";
 
 /**
  * The request-reading half of a poll write. Everything that decides what happens lives in
@@ -32,17 +33,17 @@ export async function setPollStars(input: {
   | { ok: true; allocation: StarAllocation; budget: number; results: PollResults }
   | { ok: false; message: string }
 > {
-  // A server action is a public POST endpoint: the types above are not enforced at runtime.
-  const raw: unknown = input;
-  if (raw === null || typeof raw !== "object") return { ok: false, message: POLL_ERROR };
-  const { allocation, me } = raw as { allocation?: unknown; me?: unknown };
-  if (allocation === null || typeof allocation !== "object") return { ok: false, message: POLL_ERROR };
+  // A server action is a public POST endpoint: the types above are not enforced at runtime, so
+  // the shape is checked before the limiter, the cookie or the database.
+  const parsed = parseInput(setPollStarsInputSchema, input, "waitlist-poll.setPollStars");
+  if (!parsed.ok) return messageRefusal(parsed.error);
+  const { allocation, me } = parsed.value;
 
   const ip = clientIpFrom(await headers());
   const jar = await cookies();
   const voterId = jar.get(POLL_VOTER_COOKIE)?.value ?? null;
 
-  const result = await setStarsCore({ allocation, me: typeof me === "string" ? me : null, voterId }, { ip });
+  const result = await setStarsCore({ allocation, me: me ?? null, voterId }, { ip });
   if (!result.ok) return result;
 
   if (result.newVoterId) {

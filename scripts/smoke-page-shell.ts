@@ -1,12 +1,14 @@
 /**
  * A ratchet on design drift in the signed-in app (docs/brand.md has the decisions it protects).
  *
- * Three things are counted per file, and none of the counts may go up:
+ * Four things are counted per file, and none of the counts may go up:
  *   palette — a colour class that names a stock Tailwind hue and a numeric step, instead of
  *             a token (`primary`, `warning`, `muted-foreground`, …).
  *   hex     — a colour class with a hex value in square brackets.
  *   font    — the long arbitrary-value spelling of the display font (`font-heading` is the
  *             short one).
+ *   dashed  — a dashed border. An empty list is drawn by `EmptyState`, not a hand-made
+ *             dashed box; what is left on record is drop zones and placeholders.
  *
  * The counts as of the day this landed are in smoke-page-shell.baseline.json. A file fails
  * when any count is above its baseline; a file that is not in the baseline starts at zero.
@@ -34,6 +36,28 @@ const SKIP = [
 ];
 const BASELINE = "scripts/smoke-page-shell.baseline.json";
 
+// Dates (docs/brand.md): a date becomes words in src/lib/dates.ts, never inline. None are
+// allowed, so this needs no baseline. Admin keeps its own look; Outreach is swept later.
+{
+  const DATE_SKIP = [...SKIP, /\/admin\//, /^src\/components\/outreach\//];
+  let inline = 0;
+  for (const root of ROOTS) {
+    for (const file of walk(root)) {
+      if (DATE_SKIP.some((re) => re.test(file))) continue;
+      const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node) => {
+        if (ts.isPropertyAccessExpression(node) && /^toLocale(Date|Time)String$/.test(node.name.text)) {
+          inline += 1;
+          console.error(`  FAIL ${file}: ${node.name.text} (use formatDay, formatDayTime or formatTime from src/lib/dates.ts)`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  if (inline > 0) process.exit(1);
+}
+
 const HUES = [
   "slate", "gray", "zinc", "neutral", "stone", "red", "orange", "amber", "yellow", "lime", "green",
   "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",
@@ -41,9 +65,10 @@ const HUES = [
 const PALETTE = new RegExp(`-(?:${HUES.join("|")})-(?:50|[1-9]00|950)(?![\\w-])`, "g");
 const HEX = new RegExp(["-", "\\[", "#", "[0-9a-fA-F]{3,8}", "\\]"].join(""), "g");
 const FONT = new RegExp(["font-", "\\[", "family-name:", "var\\(--font-display\\)", "\\]"].join(""), "g");
+const DASHED = new RegExp(["border", "dashed"].join("-") + "(?![\\w-])", "g");
 
-type Counts = { palette: number; hex: number; font: number };
-const KINDS = ["palette", "hex", "font"] as const;
+type Counts = { palette: number; hex: number; font: number; dashed: number };
+const KINDS = ["palette", "hex", "font", "dashed"] as const;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -57,11 +82,12 @@ function walk(dir: string, out: string[] = []): string[] {
 function count(file: string, text: string): Counts {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
-  const counts: Counts = { palette: 0, hex: 0, font: 0 };
+  const counts: Counts = { palette: 0, hex: 0, font: 0, dashed: 0 };
   const add = (s: string) => {
     counts.palette += s.match(PALETTE)?.length ?? 0;
     counts.hex += s.match(HEX)?.length ?? 0;
     counts.font += s.match(FONT)?.length ?? 0;
+    counts.dashed += s.match(DASHED)?.length ?? 0;
   };
   const visit = (node: ts.Node) => {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) add(node.text);
@@ -80,12 +106,13 @@ function count(file: string, text: string): Counts {
   const hue = ["bg", "amber", "500"].join("-");
   const hex = ["text-", "[", "#0a0b0c", "]"].join("");
   const font = ["font-", "[", "family-name:var(--font-display)", "]"].join("");
+  const dashed = ["border", "dashed"].join("-");
   const got = count(
     "fixture.tsx",
-    `// ${hue}\nexport default () => <p className={cn("${hue}/20 hover:${hue} ${hex}", on && \`${font} \${x}\`)}>bg-primary</p>;`
+    `// ${hue}\nexport default () => <p className={cn("${hue}/20 hover:${hue} ${hex} ${dashed}", on && \`${font} \${x}\`)}>bg-primary</p>;`
   );
-  if (got.palette !== 2 || got.hex !== 1 || got.font !== 1) {
-    console.error(`FAIL self-check: expected 2/1/1, counted ${got.palette}/${got.hex}/${got.font}`);
+  if (got.palette !== 2 || got.hex !== 1 || got.font !== 1 || got.dashed !== 1) {
+    console.error(`FAIL self-check: expected 2/1/1/1, counted ${got.palette}/${got.hex}/${got.font}/${got.dashed}`);
     process.exit(1);
   }
 }
@@ -95,7 +122,7 @@ for (const root of ROOTS) {
   for (const file of walk(root).sort()) {
     if (SKIP.some((re) => re.test(file))) continue;
     const counts = count(file, readFileSync(file, "utf8"));
-    if (counts.palette + counts.hex + counts.font > 0) current[file] = counts;
+    if (KINDS.some((kind) => counts[kind] > 0)) current[file] = counts;
   }
 }
 
@@ -110,28 +137,60 @@ if (process.argv.includes("--update")) {
   process.exit(0);
 }
 
-const baseline: Record<string, Counts> = JSON.parse(readFileSync(BASELINE, "utf8"));
-const zero: Counts = { palette: 0, hex: 0, font: 0 };
+// An entry written before a kind existed has no number for it: that reads as zero.
+const baseline: Record<string, Partial<Counts>> = JSON.parse(readFileSync(BASELINE, "utf8"));
+const zero: Counts = { palette: 0, hex: 0, font: 0, dashed: 0 };
 let failures = 0;
 let improved = 0;
 for (const [file, counts] of Object.entries(current)) {
   const was = baseline[file] ?? zero;
   for (const kind of KINDS) {
-    if (counts[kind] > was[kind]) {
+    if (counts[kind] > (was[kind] ?? 0)) {
       failures += 1;
-      console.error(`  FAIL ${file}: ${kind} ${was[kind]} → ${counts[kind]}`);
+      console.error(`  FAIL ${file}: ${kind} ${was[kind] ?? 0} → ${counts[kind]}`);
     }
   }
 }
 for (const [file, was] of Object.entries(baseline)) {
   const now = current[file] ?? zero;
-  if (KINDS.some((kind) => now[kind] < was[kind])) improved += 1;
+  if (KINDS.some((kind) => now[kind] < (was[kind] ?? 0))) improved += 1;
+}
+
+// The delete rule (docs/brand.md): a question is asked in ConfirmDialog, never in the
+// browser's own confirm box. None are allowed, so this needs no baseline.
+for (const root of ROOTS) {
+  for (const file of walk(root)) {
+    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    // A bare confirm() is the browser's unless the file has its own `confirm`. Judged per
+    // file, not per scope: enough to tell a local helper from the global.
+    let own = false;
+    let bare = 0;
+    let onWindow = 0;
+    const visit = (node: ts.Node) => {
+      if (
+        (ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node) || ts.isParameter(node) ||
+          ts.isBindingElement(node) || ts.isImportSpecifier(node)) &&
+        node.name && ts.isIdentifier(node.name) && node.name.text === "confirm"
+      ) own = true;
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression.getText(sf);
+        if (callee === "confirm") bare += 1;
+        else if (callee === "window.confirm" || callee === "globalThis.confirm") onWindow += 1;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    if (onWindow + (own ? 0 : bare) > 0) {
+      failures += 1;
+      console.error(`  FAIL ${file}: browser confirm box (use ConfirmDialog)`);
+    }
+  }
 }
 
 console.log(`page shell — ${summary}`);
 if (failures > 0) {
   console.error(
-    `\n${failures} count(s) went up. Use a token instead (see docs/brand.md). If the new class is` +
+    `\n${failures} count(s) went up. Use a token or the shared component instead (see docs/brand.md). If the new class is` +
       ` deliberate, run: npx tsx scripts/smoke-page-shell.ts --update`
   );
   process.exit(1);

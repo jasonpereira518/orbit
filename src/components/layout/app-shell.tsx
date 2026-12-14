@@ -37,7 +37,7 @@ import { ThemeSync } from "@/components/theme-sync";
 import { FEEDBACK_SURFACE_KEY } from "@/lib/surfaces";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Plan } from "@/lib/plan-limits";
 import type { ThemePreference } from "@/lib/theme";
 
@@ -80,6 +80,7 @@ export function AppShell({
   arrivalCookie,
   tour,
   radarOn,
+  sidebarCollapsed: sidebarCollapsedSeed,
 }: {
   children: React.ReactNode;
   userId: string;
@@ -111,9 +112,37 @@ export function AppShell({
   tour: { active: boolean; stop: string | null; hasApiKey: boolean; linkedinRequested: boolean };
   /** Radar is turned on (and not paused): until then /radar shows its Turn on screen without the Ask bar. */
   radarOn: boolean;
+  /** The `orbit_sidebar` cookie says "closed": the desktop sidebar starts as its icon rail. */
+  sidebarCollapsed: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  // Closed means the icon rail, never gone. Seeded from the cookie on the server so the first
+  // paint is already in the right form; the form itself is CSS (`sidebar-open:` in theme.css).
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(sidebarCollapsedSeed);
+  const toggleSidebar = useCallback(() => setSidebarCollapsed((was) => !was), []);
+  // Remembered per browser. Also runs on mount, which only rewrites the value it was seeded from.
+  useEffect(() => {
+    document.cookie = `orbit_sidebar=${sidebarCollapsed ? "closed" : "open"}; path=/; max-age=31536000; samesite=lax`;
+  }, [sidebarCollapsed]);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (e.key.toLowerCase() !== "b") return;
+      // ⌘B is bold in the composer, and means nothing to a text field we should take over.
+      const target = e.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest("input, textarea, select")) return;
+      // Below this width the rail is the only form, so there is nothing to toggle.
+      if (!window.matchMedia("(min-width: 64rem)").matches) return;
+      e.preventDefault();
+      toggleSidebar();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleSidebar]);
+  // Only gates the rail's hover tooltips, which render nothing until hovered, so reading the
+  // width in JS here cannot cause a hydration mismatch the way a layout switch would.
+  const lgUp = useMediaQuery("(min-width: 1024px)");
   // One nav tree per viewport after hydrate. Until the match is known, keep both (SSR +
   // first paint) so desktop does not flash an empty rail and phones keep the bottom bar.
   const mdUp = useMediaQuery("(min-width: 768px)");
@@ -216,10 +245,14 @@ export function AppShell({
           {showDesktopNav && (
           <div
             data-app-sidebar
-            className="hidden h-full shrink-0 p-3 md:block lg:p-4"
+            data-collapsed={sidebarCollapsed ? "" : undefined}
+            className="hidden h-full shrink-0 p-3 transition-[padding] duration-slow ease-house md:block sidebar-open:p-4"
             style={{ viewTransitionName: "app-sidebar" }}
           >
             <AppSidebar
+              collapsed={sidebarCollapsed}
+              rail={sidebarCollapsed || !lgUp}
+              onToggle={toggleSidebar}
               pathname={pathname}
               clerkOn={clerkOn}
               demoMode={demoMode}

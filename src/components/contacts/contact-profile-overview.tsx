@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useGuardedTransition } from "@/lib/single-flight";
 
-import { formatDistanceToNow } from "date-fns";
+import { formatLastTouch } from "@/lib/relative-date";
 import { Handshake, Orbit, RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { regenerateContactSummary, removeContactRelationshipKind } from "@/actions/contacts";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/card";
 import { EditableFactList } from "@/components/contacts/editable-fact-list";
 import type { ClosenessBreakdown } from "@/lib/closeness";
+import { FreshText } from "@/components/motion/fresh-text";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
@@ -66,7 +67,7 @@ export function ContactProfileOverview({
   const [pending, start] = useGuardedTransition();
 
   const recencyLabel = lastTouchAt
-    ? formatDistanceToNow(new Date(lastTouchAt), { addSuffix: true })
+    ? formatLastTouch(new Date(lastTouchAt))
     : "Never";
 
   return (
@@ -74,7 +75,7 @@ export function ContactProfileOverview({
     // summary and the facts quote names and URLs verbatim, and one long unbroken word in an
     // auto track pushed every card past a phone's edge.
     <div className="grid grid-cols-1 gap-4 wrap-anywhere lg:grid-cols-2">
-      <Card className="border-border/70 shadow-none lg:col-span-2">
+      <Card className="fresh-scope border-border/70 shadow-none lg:col-span-2">
         <CardHeader className="border-b border-border/50">
           <CardTitle as="h2">Who they are</CardTitle>
           <CardAction>
@@ -84,6 +85,7 @@ export function ContactProfileOverview({
               size="sm"
               className="h-7 gap-1.5 text-xs text-muted-foreground"
               disabled={pending}
+              data-refreshing={pending || undefined}
               onClick={() =>
                 start(async () => {
                   try {
@@ -106,9 +108,10 @@ export function ContactProfileOverview({
         </CardHeader>
         <CardContent>
           {aiSummary?.trim() ? (
-            <p className="max-w-3xl text-[15px] leading-relaxed text-primary/90">
-              {aiSummary}
-            </p>
+            <FreshText
+              text={aiSummary}
+              className="max-w-3xl text-[15px] leading-relaxed text-primary/90"
+            />
           ) : (
             <p className="text-sm text-muted-foreground">
               No summary yet. Add how you met or log an interaction, then
@@ -194,7 +197,7 @@ export function ContactProfileOverview({
                   {hasLoggedInteraction ? (
                     <>
                       <p className="mt-0.5 text-sm text-ink">
-                        Last interaction {recencyLabel}
+                        Last in touch {recencyLabel}
                       </p>
                       <p className="mt-0.5 text-sm text-muted-foreground">
                         Frequency · {frequencyLabel}

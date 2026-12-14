@@ -129,15 +129,18 @@ test("the player offers manual playback and recovers from a failed media request
 test.describe("touch", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test("touch users can open the full player with the separate play button", async ({ page }) => {
+  test("touch users open the full player by tapping the Orbit logo, with no play button", async ({ page }) => {
     await page.goto("/", { waitUntil: "networkidle" });
-    const trailerButton = page.getByRole("button", { name: "Watch the Orbit trailer" });
-    await trailerButton.tap();
+    await expect(page.getByRole("button", { name: "Watch the Orbit trailer" })).toHaveCount(0);
+    const logo = page.getByRole("link", { name: "Watch the Orbit trailer" });
+    await expect(logo).toContainText("Orbit");
+    await logo.tap();
     const dialog = page.getByRole("dialog", { name: "Orbit Trailer", exact: true });
     await expect(dialog).toBeVisible();
     await expect(page.getByRole("button", { name: "Play the full Orbit trailer" })).toBeHidden();
     await dialog.getByRole("button", { name: "Close" }).tap();
     await expect(dialog).toBeHidden();
-    await expect(trailerButton).toBeFocused();
+    await expect(logo).toBeFocused();
+    expect(await page.evaluate(() => location.pathname)).toBe("/");
   });
 });

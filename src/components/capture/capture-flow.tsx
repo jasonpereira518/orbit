@@ -10,6 +10,7 @@
  * click, before the server has a row) and "the resume notice was dismissed". Everything
  * a reload must restore lives on the job; everything else is decoration.
  */
+import { formatDay } from "@/lib/dates";
 import type { CaptureParseHints } from "@/lib/ai";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -398,7 +399,7 @@ export function CaptureFlow({
       }
       if (!res.ok && "duplicate" in res) {
         setPendingStart(false);
-        const when = new Date(res.duplicate.capturedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        const when = formatDay(res.duplicate.capturedAt);
         toast.message(res.error, {
           description: `First extracted on ${when}`,
           action: { label: "Extract again", onClick: () => void startExtractionRef.current?.({ ...input, force: true }) },

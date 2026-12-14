@@ -29,6 +29,8 @@ export type PanelState = {
   me: MeResponse | null;
   resolved: ResolveResponse | null;
   resolving: boolean;
+  /** A quiet re-read after a save: the body stays and dims instead of going to skeletons. */
+  settling: boolean;
   starters: ConversationStarter[];
   /** Fields a model read from the page; fills rows the adapter left empty. */
   parsed: ParseResponse | null;
@@ -51,6 +53,7 @@ const INITIAL: PanelState = {
   me: null,
   resolved: null,
   resolving: true,
+  settling: false,
   starters: [],
   parsed: null,
   parsing: false,
@@ -280,16 +283,20 @@ export function usePanel() {
     };
   }, [session.isLoaded, run]);
 
-  /** Re-run resolve after a write, so the panel reflects the new state. */
-  const refresh = useCallback(async () => {
+  /**
+   * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
+   * keeps the body on screen, dimmed, rather than dropping it to skeletons.
+   */
+  const refresh = useCallback(async (options?: { quiet?: boolean }) => {
     if (!state.page) return;
-    setState((s) => ({ ...s, resolving: true }));
+    const flag = options?.quiet ? "settling" : "resolving";
+    setState((s) => ({ ...s, [flag]: true }));
     try {
       const resolved = await api.resolve(state.page);
       lastResolvedRef.current = { url: state.page.url, resolved };
-      setState((s) => ({ ...s, resolved, resolving: false }));
+      setState((s) => ({ ...s, resolved, [flag]: false }));
     } catch {
-      setState((s) => ({ ...s, resolving: false }));
+      setState((s) => ({ ...s, [flag]: false }));
     }
   }, [api, state.page]);
 

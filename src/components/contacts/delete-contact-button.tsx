@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 import { CONTACT_DELETE_EXPLAINER } from "@/lib/contact-delete-copy";
+import { TOAST_COPY } from "@/lib/toast-copy";
 
 export function DeleteContactButton({
   id,
@@ -37,7 +38,7 @@ export function DeleteContactButton({
           router.refresh();
         } catch {
           setLeaving(false);
-          toast.error("Couldn’t delete that contact — try again?");
+          toast.error(TOAST_COPY.deleteFailed);
         }
       });
     }, 280);

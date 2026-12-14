@@ -4,7 +4,10 @@ import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
+import { parseInput } from "@/lib/action";
 import { requireUserId } from "@/lib/auth";
+import { UserFacingError } from "@/lib/errors";
+import { completeOnboardingInputSchema, resetOnboardingInputSchema } from "@/lib/onboarding-input";
 import { TERMS_VERSION } from "@/lib/legal";
 import { persistOnboardingComplete } from "@/lib/onboarding";
 import { removeTourExamples } from "@/lib/onboarding-examples/remove";
@@ -75,7 +78,10 @@ export async function saveOnboardingStep(step: string) {
  * stamps `wizard_completed_at`, which the admin funnel reads as "Finished setup". The tour
  * path never calls this: its handoff is `startInAppTour` and its finish is `finishTour`.
  */
-export async function completeOnboarding(opts: { finished?: boolean } = {}) {
+export async function completeOnboarding(rawOpts: { finished?: boolean } = {}) {
+  const parsed = parseInput(completeOnboardingInputSchema, rawOpts, "onboarding.completeOnboarding");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const opts = parsed.value;
   const userId = await requireUserId();
   if (opts.finished) {
     const db = await getDb();
@@ -101,7 +107,10 @@ export async function completeOnboarding(opts: { finished?: boolean } = {}) {
  * what lets a populated account (whose gate backfill re-stamps the flag) walk the stage
  * again. In-app tour state is cleared too, so a replayed tour starts from its first stop.
  */
-export async function resetOnboarding(opts: { path?: OnboardingPath } = {}) {
+export async function resetOnboarding(rawOpts: { path?: OnboardingPath } = {}) {
+  const parsed = parseInput(resetOnboardingInputSchema, rawOpts, "onboarding.resetOnboarding");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const opts = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
   const settings = await ensureUserSettings(userId);

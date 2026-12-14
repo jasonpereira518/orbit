@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import {
   useEffect,
   useId,
@@ -9,7 +10,7 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
-import { format, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -55,6 +56,7 @@ import { TOAST_COPY } from "@/lib/toast-copy";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import type { ContactPickerOption } from "@/lib/contacts-page";
 import { cn } from "@/lib/utils";
+import { switchTheme } from "@/lib/theme-wipe";
 
 /** How the palette can hand a question over, decided by the shell — see `CommandPalette`. */
 export type PaletteAskMode = "bar" | "chat" | null;
@@ -287,7 +289,7 @@ export function CommandPaletteDialog({
     // (title, and the day when it names one) and says so in a toast with an Undo. Shift+Enter is
     // the slower reading: the New reminder form, already filled in, for notes or a list first.
     const reminder = remindersVisible && term ? parseReminderPhrase(term) : null;
-    const dueText = reminder?.due ? format(parseISO(reminder.due), "EEE, MMM d") : null;
+    const dueText = reminder?.due ? formatDay(parseISO(reminder.due)) : null;
     const reminderRow: Row | null = reminder
       ? {
           id: "reminder-this",
@@ -399,7 +401,8 @@ export function CommandPaletteDialog({
         ...commandRow("Actions", c),
         run: () => {
           const next = isDark ? "light" : "dark";
-          setTheme(next);
+          // The palette closes as it switches, so the wipe opens from the middle of the screen.
+          switchTheme(next, setTheme, { x: innerWidth / 2, y: innerHeight / 2 });
           startThemeSave(async () => {
             await saveThemePreference(next).catch(() => {});
           });
