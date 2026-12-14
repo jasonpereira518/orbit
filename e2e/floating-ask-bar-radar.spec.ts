@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ensureOnboarded } from "./helpers";
+import { ensureOnboarded, untilHydrated } from "./helpers";
 
 /**
  * Turn Radar off for the shared e2e account if it is on, so the test starts from the
@@ -12,16 +12,15 @@ async function radarOff(page: Page) {
   // Whichever screen renders first says which state Radar is in.
   await expect(turnOn.or(settings).first()).toBeVisible({ timeout: 90_000 });
   if (await turnOn.isVisible()) return;
-  // Under `next dev`, `domcontentloaded` can resolve before client hydration attaches `onClick`.
-  // Retry clicking Settings until the sheet opens so an early pre-hydration click never hangs.
-  const radarSwitch = page.getByRole("switch", { name: "Radar on" });
-  await expect(async () => {
-    if (!(await radarSwitch.isVisible())) {
-      await settings.click();
-    }
-    await expect(radarSwitch).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 60_000 });
-  await radarSwitch.click();
+  // A click before React attaches does nothing (CI saw Settings focused, sheet never open).
+  const radarOn = page.getByRole("switch", { name: "Radar on" });
+  await untilHydrated(
+    async () => {
+      if (!(await radarOn.isVisible())) await settings.click({ timeout: 5_000 });
+    },
+    () => expect(radarOn).toBeVisible({ timeout: 5_000 })
+  );
+  await radarOn.click();
   // Switching off re-renders the page back to the Turn on screen.
   await expect(turnOn).toBeVisible({ timeout: 90_000 });
 }

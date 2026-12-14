@@ -95,7 +95,7 @@
   "src/components/graph/contact-inspect-panel.tsx": {"palette":0,"hex":19,"font":3},
   "src/components/graph/graph-canvas-flow.tsx": {"palette":0,"hex":1,"font":3},
   "src/components/graph/graph-nodes.tsx": {"palette":0,"hex":4,"font":0},
-  "src/components/graph/network-graph.tsx": {"palette":0,"hex":27,"font":0},
+  "src/components/graph/network-graph.tsx": {"palette":0,"hex":22,"font":0},
   "src/components/imports/chat-messages-import.tsx": {"palette":2,"hex":0,"font":0},
   "src/components/imports/folder-triage-card.tsx": {"palette":36,"hex":0,"font":0},
   "src/components/imports/import-finish-card.tsx": {"palette":0,"hex":0,"font":1},

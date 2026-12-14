@@ -1825,7 +1825,34 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   }
 }
 
-/* Chat's loading planet (`orbit-mark.tsx`): one moon lap. It starts at the back of the orbit and
+/* The planet mark (`planet-mark-sprite.tsx`): a Blender-rendered strip of frames, slid one frame
+ * per step. Only the strip for the active theme downloads (background images load on use). */
+@keyframes planet-mark-lap {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+.planet-mark-strip {
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+.planet-mark-strip-lg {
+  background-image: url("/brand/planet-mark-light-lg.webp");
+}
+.planet-mark-strip-sm {
+  background-image: url("/brand/planet-mark-light-sm.webp");
+}
+.dark .planet-mark-strip-lg {
+  background-image: url("/brand/planet-mark-dark-lg.webp");
+}
+.dark .planet-mark-strip-sm {
+  background-image: url("/brand/planet-mark-dark-sm.webp");
+}
+
+/* The send button's flat planet (`orbit-mark.tsx`, tone="current"): one moon lap. It starts at the back of the orbit and
  * eases in and out, so it drifts behind the planet and is quickest swinging past the front, the
  * way a real orbit speeds up near its planet. `unlap` is the exact inverse, spun on the moon itself
  * so the squashed orbit never stretches it. Reduced motion never mounts these: the component
