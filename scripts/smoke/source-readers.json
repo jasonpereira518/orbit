@@ -347,6 +347,7 @@
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
     "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/brand/planet-mark-sprite.tsx",
     "src/components/capture/capture-flow.tsx",
     "src/components/dashboard/dashboard-sections.tsx",
     "src/components/onboarding/highlights/chapters.ts",
@@ -540,7 +541,11 @@
     "src/lib/toast-copy.ts"
   ],
   "smoke-tour-stops.ts": [
-    "src/app/(clerk)/(app)/(main)"
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/(main)",
+    "src/components/tour/coach-rail.tsx",
+    "src/components/tour/tour-finish-card.tsx",
+    "src/components/tour/tour-runtime.tsx"
   ],
   "smoke-unsubscribe-guard.ts": [
     "src/app/api/credits/email/unsubscribe/route.ts",

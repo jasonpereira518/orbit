@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, Compass, Zap, type LucideIcon } from "lucide-react";
 import { OnboardingMark } from "@/components/onboarding/onboarding-mark";
@@ -13,7 +13,7 @@ import {
   Stagger,
   StaggerItem,
 } from "@/components/onboarding/onboarding-ui";
-import type { OnboardingPath } from "@/lib/onboarding-steps";
+import { pathSummary, type OnboardingPath, type StepFacts } from "@/lib/onboarding-steps";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,18 +21,32 @@ import { cn } from "@/lib/utils";
  * record one. The guided tour is the primary card on purpose — it is the one that teaches the
  * real pages — and quick setup is the honest short route beside it. Each card says how long
  * it takes: the tour itself is three minutes, plus About you and accounts.
+ *
+ * Consent sits above the cards and the buttons stay live: pressing one before ticking says
+ * so and moves focus to the box, rather than a greyed button that says nothing.
  */
 export function WelcomeStep({
   needsTerms,
   pending,
+  facts,
   onChoose,
 }: {
   needsTerms: boolean;
   pending: boolean;
+  facts: StepFacts;
   onChoose: (path: OnboardingPath) => void;
 }) {
   const [agreed, setAgreed] = useState(false);
-  const blocked = pending || (needsTerms && !agreed);
+  const [nudged, setNudged] = useState(false);
+  const consentRef = useRef<HTMLElement>(null);
+  const choose = (path: OnboardingPath) => {
+    if (needsTerms && !agreed) {
+      setNudged(true);
+      consentRef.current?.focus();
+      return;
+    }
+    onChoose(path);
+  };
 
   return (
     <Stagger className="mx-auto flex w-full max-w-3xl flex-col items-center text-center">
@@ -52,42 +66,27 @@ export function WelcomeStep({
         </p>
       </StaggerItem>
 
-      <Stagger as="ul" className="mt-6 grid w-full gap-3 text-left sm:grid-cols-2">
-        <StaggerItem as="li">
-          <PathCard
-            primary
-            icon={Compass}
-            title="Guided tour"
-            body="About you, connect your accounts, then a three-minute tour of the real pages."
-            time="About 5 minutes."
-            action="Start the tour"
-            disabled={blocked}
-            onClick={() => onChoose("tour")}
-          />
-        </StaggerItem>
-        <StaggerItem as="li">
-          <PathCard
-            icon={Zap}
-            title="Quick setup"
-            body="About you, your people, your accounts, then a quick look at what Orbit does."
-            time="About 2 minutes."
-            action="Set up quickly"
-            disabled={blocked}
-            onClick={() => onChoose("quick")}
-          />
-        </StaggerItem>
-      </Stagger>
-
       {needsTerms && (
-        <StaggerItem className="mt-4 w-full max-w-lg">
-          <label className="flex min-h-9 cursor-pointer items-center justify-center gap-2.5 text-left text-[0.8125rem] text-muted-foreground">
-            <Checkbox
-              checked={agreed}
-              onCheckedChange={(checked) => setAgreed(checked === true)}
-              aria-label="I agree to the Terms of Service and Privacy Policy"
-            />
+        <StaggerItem className="mt-5 w-full max-w-lg">
+          {/* Only "I agree" is the label: the links beside it open the documents, and a click
+              on the sentence around them should not land on one by accident. */}
+          <p className="flex min-h-9 flex-wrap items-center justify-center gap-x-1.5 text-[0.8125rem] text-muted-foreground">
+            <label className="inline-flex cursor-pointer items-center gap-2.5 text-foreground">
+              <Checkbox
+                ref={consentRef}
+                checked={agreed}
+                onCheckedChange={(checked) => {
+                  setAgreed(checked === true);
+                  if (checked === true) setNudged(false);
+                }}
+                aria-label="I agree to the Terms of Service and Privacy Policy"
+                aria-invalid={nudged || undefined}
+                aria-describedby={nudged ? "welcome-consent-nudge" : undefined}
+              />
+              I agree
+            </label>
             <span>
-              I agree to Orbit’s{" "}
+              to Orbit’s{" "}
               <Link href="/terms" target="_blank" className="text-primary underline underline-offset-4">
                 Terms of Service
               </Link>{" "}
@@ -97,9 +96,38 @@ export function WelcomeStep({
               </Link>
               .
             </span>
-          </label>
+          </p>
+          <p id="welcome-consent-nudge" aria-live="polite" className="min-h-5 text-xs text-destructive">
+            {nudged ? "Tick to agree first" : ""}
+          </p>
         </StaggerItem>
       )}
+
+      <Stagger as="ul" className="mt-4 grid w-full gap-3 text-left sm:grid-cols-2">
+        <StaggerItem as="li">
+          <PathCard
+            primary
+            icon={Compass}
+            title="Guided tour"
+            time="About 5 minutes."
+            body={pathSummary("tour", facts)}
+            action="Start the tour"
+            disabled={pending}
+            onClick={() => choose("tour")}
+          />
+        </StaggerItem>
+        <StaggerItem as="li">
+          <PathCard
+            icon={Zap}
+            title="Quick setup"
+            time="About 2 minutes."
+            body={pathSummary("quick", facts)}
+            action="Set up quickly"
+            disabled={pending}
+            onClick={() => choose("quick")}
+          />
+        </StaggerItem>
+      </Stagger>
     </Stagger>
   );
 }

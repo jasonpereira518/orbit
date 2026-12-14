@@ -66,6 +66,8 @@ export function ErrorFallback({
   return (
     <div
       role="alert"
+      // Quiet page: the "How was …?" prompt stays away (`meeting-note-card.tsx`).
+      data-page-fault
       className="mx-auto flex min-h-[50dvh] max-w-lg flex-col items-center justify-center gap-4 px-6 py-16 text-center"
     >
       <p className="text-sm font-medium text-ink">
