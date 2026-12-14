@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMotionValue } from "motion/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { Lock, MessageSquarePlus, Sparkles } from "lucide-react";
+import { Lock, MessageCircleQuestionMark, MessageSquarePlus } from "lucide-react";
 import { UserButton } from "@clerk/nextjs";
 import {
   type APP_NAV,
@@ -667,7 +667,7 @@ export function MobileNav({
               }}
               className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
             >
-              <Sparkles className="h-5 w-5 shrink-0" />
+              <MessageCircleQuestionMark className="h-5 w-5 shrink-0" />
               Ask your network
             </button>
             {/* A labelled row in the list of destinations, alongside the fast path in the

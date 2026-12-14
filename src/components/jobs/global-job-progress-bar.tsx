@@ -80,7 +80,9 @@ export function GlobalJobProgressBar() {
   return (
     <div
       ref={stackRef}
-      className="fixed bottom-(--orbit-stack-bottom) right-(--orbit-toast-right) z-40 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2"
+      // Only the cards take presses: the column is as wide as its widest card could be, and a
+      // folded note is a small pill at its right edge with the page showing beside it.
+      className="pointer-events-none fixed bottom-(--orbit-stack-bottom) right-(--orbit-toast-right) z-40 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 *:pointer-events-auto"
       role="status"
       aria-live="polite"
     >
