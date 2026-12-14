@@ -11,6 +11,7 @@ import type { CaptureHistoryItem, CaptureHistoryPage, CaptureHistoryPending, Pen
 import { timelineDayLabel } from "@/lib/timeline-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { CAPTURE_METHOD_META } from "@/components/capture/capture-source-meta";
 import { NOTE_SOURCE_LABEL, NoteSourceMark, type NoteSource } from "@/components/capture/note-source-mark";
 import { cn } from "@/lib/utils";
@@ -177,10 +178,12 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
       )}
 
       {items.length === 0 && queue.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border/70 px-4 py-5 text-sm text-muted-foreground">
-          Nothing captured yet. Every capture you save lands here, with the notes and
-          photos it came from, so you can always go back to the original.
-        </p>
+        <EmptyState
+          icon={History}
+          headingLevel={3}
+          title="Nothing captured yet"
+          description="Every capture you save lands here, with the notes and photos it came from, so you can always go back to the original."
+        />
       ) : (
         <ul className="space-y-2">
           {items.map((item) => (

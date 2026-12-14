@@ -17,6 +17,7 @@ import {
   listHiddenEvents,
 } from "@/actions/events";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Calendar, CheckCircle2, Sparkles, Users } from "lucide-react";
 
 export const metadata = { title: "Events" };
@@ -70,19 +71,17 @@ async function HiddenList() {
 
 function EventGrid({
   events,
+  emptyTitle,
   empty,
   past = false,
 }: {
   events: EventListRow[];
-  empty: React.ReactNode;
+  emptyTitle: string;
+  empty?: React.ReactNode;
   past?: boolean;
 }) {
   if (events.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      </div>
-    );
+    return <EmptyState icon={Calendar} title={emptyTitle} description={empty} />;
   }
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -103,10 +102,11 @@ async function EventsList() {
     return (
       <EventGrid
         events={[]}
+        emptyTitle="No events yet"
         empty={
           <>
-            No events yet. Events on your calendar show up here on their own — or add one by
-            name or link, and log who you met there.
+            Events on your calendar show up here on their own. You can also add one by name
+            or link, and log who you met there.
           </>
         }
       />
@@ -121,16 +121,17 @@ async function EventsList() {
       upcoming={
         <EventGrid
           events={upcoming}
+          emptyTitle="Nothing coming up yet"
           empty={
             <>
-              Nothing coming up yet. Add an event by link, or check the{" "}
+              Add an event by link, or check the{" "}
               <strong>Recommended For You</strong> tab to find upcoming events matching your
               history.
             </>
           }
         />
       }
-      past={<EventGrid events={past} empty="No past events yet." past />}
+      past={<EventGrid events={past} emptyTitle="No past events yet" past />}
       recommended={<RecommendedEventsTab recommendations={recommended} />}
     />
   );

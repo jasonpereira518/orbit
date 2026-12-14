@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -29,6 +30,7 @@ import { ContactAvatarPreview } from "@/components/contacts/contact-preview-card
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ClearContactFiltersContext } from "@/components/contacts/contacts-filters";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
 import { FollowUpDraftSheetLazy } from "@/components/follow-up/follow-up-draft-sheet-lazy";
 import {
@@ -182,6 +184,23 @@ export type ContactsListFilters = {
 };
 
 /** Whether anything narrows the list. `letter` and `sort` don't: they only move or reorder it. */
+/**
+ * Its own component so that only this button reads the filters' context: read in the list
+ * itself, every keystroke in the search box would re-render all the rows.
+ */
+function ClearFiltersAction() {
+  const clearFilters = useContext(ClearContactFiltersContext);
+  return clearFilters ? (
+    <Button variant="outline" size="sm" onClick={clearFilters}>
+      Clear filters
+    </Button>
+  ) : (
+    <Link href="/contacts" className={buttonVariants({ variant: "outline", size: "sm" })}>
+      Clear filters
+    </Link>
+  );
+}
+
 function hasActiveFilters(f: ContactsListFilters) {
   return Boolean(
     f.q?.trim() ||
@@ -458,17 +477,11 @@ export function ContactsList({
 
   if (contacts.length === 0) {
     return (
-      <div className="p-10 text-center text-muted-foreground">
-        No contacts match these filters. Clear search to see everyone, or{" "}
-        <Link href="/capture" className="text-primary underline">
-          capture notes
-        </Link>{" "}
-        /{" "}
-        <Link href="/imports" className="text-primary underline">
-          import LinkedIn
-        </Link>
-        .
-      </div>
+      <EmptyState
+        title="No contacts match"
+        description="Try a different search, or clear the filters."
+        action={<ClearFiltersAction />}
+      />
     );
   }
 

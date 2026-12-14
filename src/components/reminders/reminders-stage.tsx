@@ -31,6 +31,7 @@ import {
 } from "@/actions/reminders";
 import type { SuggestedReminderRow } from "@/actions/suggested-reminders";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ReminderBulkBar } from "@/components/reminders/reminder-bulk-bar";
 import { ReminderCreateForm } from "@/components/reminders/reminder-create-form";
@@ -829,25 +830,25 @@ export function RemindersStage({
                 )}
               >
                 {items.length === 0 ? (
-                  <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 px-6 text-center">
-                    <p className="font-medium">{filtered ? "No reminders match" : empty.title}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {filtered ? "Try a different search, or clear the filters." : empty.body}
-                    </p>
-                    {filtered && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        onClick={() => {
-                          setQDraft("");
-                          changeFilters({ q: "", kinds: [], sources: [], contact: null });
-                        }}
-                      >
-                        Clear filters
-                      </Button>
-                    )}
-                  </div>
+                  <EmptyState
+                    className="h-full min-h-48 justify-center"
+                    title={filtered ? "No reminders match" : empty.title}
+                    description={filtered ? "Try a different search, or clear the filters." : empty.body}
+                    action={
+                      filtered ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setQDraft("");
+                            changeFilters({ q: "", kinds: [], sources: [], contact: null });
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   groups.map((group, groupIndex) => (
                     <div key={group.bucket ?? "all"}>
