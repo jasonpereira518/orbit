@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -170,7 +171,7 @@ export function CalendarSubscribePanel({
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">
                     {s.lastSyncedAt
-                      ? `Last sync ${new Date(s.lastSyncedAt).toLocaleString()}`
+                      ? `Last sync ${formatDayTime(s.lastSyncedAt)}`
                       : "Not synced yet"}
                     {s.lastSyncStats
                       ? ` · ${s.lastSyncStats.scanned ?? 0} scanned · ${s.lastSyncStats.matched ?? 0} networking · ${s.lastSyncStats.contactsCreated ?? 0} contacts · ${s.lastSyncStats.created ?? 0} new meetings`

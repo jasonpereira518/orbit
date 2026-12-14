@@ -34,14 +34,23 @@ import {
 
 const text = (max: number) => z.string().max(max);
 
-const matchRowSchema: z.ZodType<ConnectionMatchRow> = z.object({
+const matchRowShape = {
   index: z.number().int().min(0),
   fullName: text(500),
   email: text(500),
   url: text(2_000),
   company: text(500),
   position: text(500),
-});
+};
+const matchRowSchema: z.ZodType<ConnectionMatchRow> = z.object(matchRowShape);
+
+/**
+ * `matchLinkedInConnections`' boundary: the same rows, strict, so a key the browser's parser
+ * never builds is refused before the rate limit or the database (the audit H-01 lesson).
+ */
+export const connectionsMatchInputSchema = z
+  .array(z.strictObject(matchRowShape))
+  .max(CONNECTIONS_MATCH_MAX_ROWS);
 
 /**
  * The rows that look like someone already in the network, exactly as `previewLinkedInCsv`
@@ -77,7 +86,7 @@ export async function matchConnections(userId: string, rows: unknown): Promise<C
   return matches;
 }
 
-const stagedRowSchema: z.ZodType<StagedConnectionRow> = z.object({
+const stagedRowShape = {
   index: z.number().int().min(0),
   firstName: text(500),
   lastName: text(500),
@@ -86,7 +95,14 @@ const stagedRowSchema: z.ZodType<StagedConnectionRow> = z.object({
   position: text(500),
   connectedOn: text(200),
   url: text(2_000),
-});
+};
+const stagedRowSchema: z.ZodType<StagedConnectionRow> = z.object(stagedRowShape);
+
+/** `appendLinkedInConnections`' boundary: one chunk of staged rows, strict. */
+export const connectionsAppendInputSchema = z
+  .array(z.strictObject(stagedRowShape))
+  .min(1)
+  .max(CONNECTIONS_APPEND_MAX_ROWS);
 
 export async function beginConnectionsStaging(userId: string, fileName: string): Promise<{ importId: string }> {
   const db = await getDb();

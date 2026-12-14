@@ -2,12 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { toast } from "@/lib/toast";
 import { setActionItemStatus } from "@/actions/action-items";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { friendlyError } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 
 export type OpenActionItem = {
   id: string;
@@ -17,25 +19,37 @@ export type OpenActionItem = {
   reminderId: string | null;
 };
 
+const without = (set: ReadonlySet<string>, id: string) => {
+  const next = new Set(set);
+  next.delete(id);
+  return next;
+};
+
+/**
+ * Checking one off: the box fills, its check draws, the text strikes through, and after a
+ * beat the row folds away (`.step-leave`), then it is hidden until the refresh drops it.
+ * The global reduced-motion clamp makes the fold 0.01ms, so `animationend` still comes.
+ */
 export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
+  // "Nothing open" rises only when the last one was checked off here.
+  const [emptiedHere, setEmptiedHere] = useState(false);
 
   const visible = items.filter((item) => !hiddenIds.has(item.id));
 
   function checkItem(id: string) {
-    setHiddenIds((prev) => new Set(prev).add(id));
+    setDoneIds((prev) => new Set(prev).add(id));
+    setEmptiedHere(true);
     start(async () => {
       try {
         await setActionItemStatus(id, "done");
         router.refresh();
       } catch (err) {
-        setHiddenIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
+        setDoneIds((prev) => without(prev, id));
+        setHiddenIds((prev) => without(prev, id));
         toast.error(
           friendlyError(err, "Couldn’t update that action item — try again?")
         );
@@ -45,41 +59,72 @@ export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
 
   if (visible.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className={cn("text-sm text-muted-foreground", emptiedHere && "reveal-mount")}>
         Nothing open — everything from your notes is done.
       </p>
     );
   }
 
   return (
-    <div className="space-y-2">
-      {visible.map((item) => (
-        <label
-          key={item.id}
-          className="group flex items-start gap-3 rounded-xl border border-border/60 p-3"
-        >
-          <Checkbox
-            className="mt-0.5"
-            disabled={pending}
-            checked={false}
-            onCheckedChange={() => checkItem(item.id)}
-            aria-label={`Mark "${item.text}" done`}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm text-ink">{item.text}</p>
-            <div className="mt-1 flex items-center gap-2">
-              <p className="text-xs text-muted-foreground">
-                {format(new Date(item.interactionDate), "MMM d")}
-              </p>
-              {item.reminderId ? (
-                <Badge variant="outline" className="text-3xs">
-                  reminder set
-                </Badge>
-              ) : null}
+    // The gap is padding inside each row's fold, so it closes with the row.
+    <div className="-mb-2">
+      {visible.map((item) => {
+        const done = doneIds.has(item.id);
+        return (
+          <div
+            key={item.id}
+            className={cn("grid grid-rows-[1fr]", done && "step-leave")}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget && e.animationName === "pair-fold") {
+                setHiddenIds((prev) => new Set(prev).add(item.id));
+              }
+            }}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <div className="pb-2">
+                <label className="group flex items-start gap-3 rounded-xl border border-border/60 p-3">
+                  <span className="relative mt-0.5 flex">
+                    <Checkbox
+                      // The drawn check below stands in for the box's own static one.
+                      className="[&>[data-slot=checkbox-indicator]]:invisible"
+                      disabled={pending || done}
+                      checked={done}
+                      onCheckedChange={() => checkItem(item.id)}
+                      aria-label={`Mark "${item.text}" done`}
+                    />
+                    {done ? (
+                      <SuccessCheck
+                        color="var(--primary-foreground)"
+                        className="pointer-events-none absolute inset-0 m-auto size-3"
+                      />
+                    ) : null}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        "text-sm text-ink line-through decoration-transparent transition-[color,text-decoration-color] duration-base ease-house",
+                        done && "text-muted-foreground decoration-current"
+                      )}
+                    >
+                      {item.text}
+                    </p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        {formatDay(item.interactionDate)}
+                      </p>
+                      {item.reminderId ? (
+                        <Badge variant="outline" className="text-3xs">
+                          reminder set
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                </label>
+              </div>
             </div>
           </div>
-        </label>
-      ))}
+        );
+      })}
     </div>
   );
 }

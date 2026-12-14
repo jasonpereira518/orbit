@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 const TRAILER = "/landing/trailer/orbit-trailer-1080p.mp4";
 const PREVIEW = "/landing/trailer/orbit-trailer-preview.mp4";
@@ -36,6 +37,9 @@ export function LandingTrailer({
   const [overlayVisible, setOverlayVisible] = useState(false);
   const [mediaActive, setMediaActive] = useState(false);
   const [playbackIssue, setPlaybackIssue] = useState<"blocked" | "failed" | null>(null);
+  // Phones and tablets have no hover preview, so the logo and wordmark open the trailer
+  // themselves. The exact opposite of the desktop query below; false on the server.
+  const touch = useMediaQuery("not all and (hover: hover) and (pointer: fine)");
 
   useEffect(() => () => {
     clearTimeout(hoverTimer.current);
@@ -132,29 +136,38 @@ export function LandingTrailer({
         <Link
           ref={logoRef}
           href="/"
-          aria-label="Orbit, back to top"
+          aria-label={touch ? "Watch the Orbit trailer" : "Orbit, back to top"}
+          aria-haspopup={touch ? "dialog" : undefined}
           className="flex items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#e8f3f1] sm:gap-2.5"
           onPointerEnter={enterPreview}
           onPointerLeave={leavePreview}
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
+            if (touch) {
+              openPlayer(logoRef.current);
+              return;
+            }
             hidePreview();
             window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
           }}
         >
           {children}
         </Link>
-        <button
-          ref={trailerButtonRef}
-          type="button"
-          aria-label="Watch the Orbit trailer"
-          aria-haspopup="dialog"
-          className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[#e8f3f1] ring-1 ring-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 [@media(hover:hover)_and_(pointer:fine)]:sr-only [@media(hover:hover)_and_(pointer:fine)]:focus-visible:not-sr-only [@media(hover:hover)_and_(pointer:fine)]:focus-visible:size-8"
-          onClick={() => openPlayer(trailerButtonRef.current)}
-        >
-          <Play aria-hidden size={14} fill="currentColor" />
-        </button>
+        {/* Keyboard users on a desktop: the logo link scrolls to the top, so the trailer gets
+            its own stop, shown only while focused. Touch screens open it from the logo. */}
+        {!touch && (
+          <button
+            ref={trailerButtonRef}
+            type="button"
+            aria-label="Watch the Orbit trailer"
+            aria-haspopup="dialog"
+            className="sr-only grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-[#e8f3f1] ring-1 ring-white/20 focus-visible:not-sr-only focus-visible:size-8 focus-visible:outline-2 focus-visible:outline-offset-2"
+            onClick={() => openPlayer(trailerButtonRef.current)}
+          >
+            <Play aria-hidden size={14} fill="currentColor" />
+          </button>
+        )}
       </div>
 
       <Popover.Root

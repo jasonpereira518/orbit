@@ -32,12 +32,14 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 - Gold is ambient only (glows, icons, dots). It is never a control.
 - No per-page accent hues. Colour comes from tokens (`primary`, `success`, `warning`, `destructive`, `tier-*`, `muted-foreground`), not from stock Tailwind hues or hex values.
+- One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
+- Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
 - The dashboard alone gets the large title.
 
 ## The drift guard
 
-`scripts/smoke-page-shell.ts` counts three things per file under `src/app/(clerk)/(app)` and `src/components`: stock Tailwind palette classes, hex colour classes, and the long arbitrary-value spelling of the display font. The counts on record are in `scripts/smoke-page-shell.baseline.json`. The guard fails when a file's count goes above its baseline, or when a file with no baseline has any. It runs as part of `npm test`.
+`scripts/smoke-page-shell.ts` counts four things per file under `src/app/(clerk)/(app)` and `src/components`: stock Tailwind palette classes, hex colour classes, the long arbitrary-value spelling of the display font, and dashed borders (an empty list is drawn by `EmptyState`, not a hand-made dashed box). The counts on record are in `scripts/smoke-page-shell.baseline.json`. The guard fails when a file's count goes above its baseline, or when a file with no baseline has any. It runs as part of `npm test`.
 
 The marketing folders (`landing`, `interest`, `marketing`, `pricing`) and `*brand-colors.ts` files are not counted.
 
@@ -54,3 +56,15 @@ npx tsx scripts/smoke-page-shell.ts --update
 ```
 
 If two branches both change the baseline and it conflicts, take either side and run `--update` again.
+
+## Dates and times
+
+One format for each kind, from `src/lib/dates.ts`. Never numeric (`11/2/2026`), and the month always comes before the day.
+
+- A day: `formatDay` gives "Mon, Nov 2". The year is added when it is not this year.
+- A day and time: `formatDayTime` gives "Mon, Nov 2, 8:50 AM".
+- A time alone: `formatTime` gives "8:50 AM".
+- When you last spoke to someone: `lastInTouchLabel` gives "Last in touch about 2 months ago". Not "Last touch", "Last spoken" or "Last interaction".
+- When a reminder is due: `dueLabelFor` ("Today", "Overdue 3 days", "Fri, Sep 26"), on the Reminders page and in notifications alike.
+
+The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` in a signed-in page.

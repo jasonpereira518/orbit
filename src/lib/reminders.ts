@@ -290,8 +290,8 @@ async function buildOutreachSuggestions(userId: string) {
       // Quoting the person back to themselves is the whole point of storing the phrase: "you
       // said check in monthly" is a reason, where "gone quiet" is just an observation.
       description: c.cadencePhrase
-        ? `You said "${c.cadencePhrase}" — last touch ${idle} day${idle === 1 ? "" : "s"} ago`
-        : `Gone quiet — last touch ${idle} day${idle === 1 ? "" : "s"} ago`,
+        ? `You said "${c.cadencePhrase}" — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`
+        : `Gone quiet — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`,
       relatedContactIds: [c.id],
       confidenceScore: 80,
     });

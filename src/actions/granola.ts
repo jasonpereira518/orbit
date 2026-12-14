@@ -34,6 +34,8 @@ import { safeReturnPath } from "@/lib/safe-return-path";
 import { kickSyncPass } from "@/lib/sync-kick";
 import { reportError } from "@/lib/report-error";
 import { asActionResult, UserFacingError, type ActionResult } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import { queueGranolaCaptureInputSchema } from "@/lib/connectors/action-input";
 
 const FLOW_COOKIE = "orbit_granola_oauth";
 
@@ -251,13 +253,16 @@ const BATCH_ID = /^[\w-]{8,64}$/;
  * people already in Orbit straight away and leaves the new ones for review
  * (`saveConfidentGranolaPeople`); every save of it is logged as Granola's, at the real time.
  */
-export async function queueGranolaCapture(input: {
+export async function queueGranolaCapture(rawInput: {
   noteId: string;
   batchGroupId: string;
 }): Promise<ActionResult<{ status: "queued" | "duplicate"; jobId: string | null }>> {
+  const parsed = parseInput(queueGranolaCaptureInputSchema, rawInput, "granola.queueGranolaCapture");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   const userId = await requireSyncUser();
   return asActionResult(async () => {
-    if (!NOTE_ID.test(input?.noteId ?? "")) throw new UserFacingError("Pick a Granola note to extract");
+    if (!NOTE_ID.test(input.noteId)) throw new UserFacingError("Pick a Granola note to extract");
     if (typeof input.batchGroupId !== "string" || !BATCH_ID.test(input.batchGroupId)) {
       throw new UserFacingError("Couldn’t start that — try picking the notes again");
     }

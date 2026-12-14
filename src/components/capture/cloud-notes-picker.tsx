@@ -1,6 +1,7 @@
 "use client";
 
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDay } from "@/lib/dates";
+import { formatDistanceToNow } from "date-fns";
 import { Check, Eye, FileText, LayoutGrid, List, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -560,7 +561,7 @@ function metaLine(f: Item): string {
   if (f.done) return "Already extracted";
   if (f.hint) return f.hint;
   if (!f.modifiedTime) return "";
-  if (f.provider === "microsoft") return `Modified ${format(new Date(f.modifiedTime), "MMM d")}`;
+  if (f.provider === "microsoft") return `Modified ${formatDay(f.modifiedTime)}`;
   return `${f.owner === "You" ? "You edited" : "Edited"} ${formatDistanceToNow(new Date(f.modifiedTime), { addSuffix: true })}`;
 }
 
@@ -725,7 +726,7 @@ function DocList({ items, selected, onToggle, onPeek }: SectionProps) {
     : "grid grid-cols-[minmax(0,1fr)_auto_1.75rem] items-center gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_8rem_1.75rem]";
   const owner = (f: Item) => <span className="hidden truncate text-sm text-muted-foreground sm:block">{f.owner ?? "—"}</span>;
   const modified = (f: Item) => (
-    <span className="text-sm text-muted-foreground">{f.modifiedTime ? format(new Date(f.modifiedTime), "MMM d, yyyy") : "—"}</span>
+    <span className="text-sm text-muted-foreground">{f.modifiedTime ? formatDay(f.modifiedTime) : "—"}</span>
   );
   return (
     <div className={ms ? "" : "rounded-xl border"}>

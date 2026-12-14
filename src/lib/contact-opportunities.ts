@@ -8,8 +8,9 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { sha256Hex } from "@/lib/crypto";
 import { getDb } from "@/db";
-import { contactOpportunities, contacts, type ContactOpportunity } from "@/db/schema";
+import { contactOpportunities, contacts, interactions, noteBatches, type ContactOpportunity } from "@/db/schema";
 import { UserFacingError } from "@/lib/errors";
+import { isUuid } from "@/lib/input/ids";
 import {
   OPEN_OPPORTUNITY_STATUSES,
   looksLikeReferral,
@@ -407,8 +408,36 @@ export async function deleteOpportunityForUser(userId: string, id: string): Prom
  * Undo for the delete: re-inserted under a NEW id, without the original `itemHash` — keeping
  * it would let a restored row block a legitimate re-paste of the note it came from.
  */
-export async function restoreOpportunityForUser(userId: string, row: ContactOpportunity): Promise<ContactOpportunity> {
+export async function restoreOpportunityForUser(
+  userId: string,
+  // The kind, status and direction are normalised below, so any string is accepted here.
+  row: Pick<
+    ContactOpportunity,
+    "contactId" | "label" | "sourceInteractionId" | "noteBatchId" | "sourceExcerpt" | "rawDatePhrase"
+    | "confidenceScore" | "createdBy"
+  > & { kind: string; status: string; direction: string | null; dueDate: Date | string | null }
+): Promise<ContactOpportunity> {
   if (!row || typeof row.contactId !== "string") throw new UserFacingError("Nothing to restore");
+  // The row comes back from the client (the Undo snapshot, or chat's undo record), so its links
+  // are claims, not facts: keep a source interaction or note batch only when it is this
+  // user's own. Anything else would tie their opportunity to a row in another account.
+  const db = await getDb();
+  const [ownInteraction, ownBatch] = await Promise.all([
+    typeof row.sourceInteractionId === "string" && isUuid(row.sourceInteractionId)
+      ? db
+          .select({ id: interactions.id })
+          .from(interactions)
+          .where(and(eq(interactions.id, row.sourceInteractionId), eq(interactions.userId, userId)))
+          .limit(1)
+      : Promise.resolve([]),
+    typeof row.noteBatchId === "string" && isUuid(row.noteBatchId)
+      ? db
+          .select({ id: noteBatches.id })
+          .from(noteBatches)
+          .where(and(eq(noteBatches.id, row.noteBatchId), eq(noteBatches.userId, userId)))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
   const [restored] = await insertOpportunities(userId, [
     {
       contactId: row.contactId,
@@ -416,8 +445,8 @@ export async function restoreOpportunityForUser(userId: string, row: ContactOppo
       label: normalizeOpportunityLabel(row.label),
       status: normalizeOpportunityStatus(row.status),
       direction: normalizeOpportunityDirection(row.direction),
-      sourceInteractionId: row.sourceInteractionId,
-      noteBatchId: row.noteBatchId,
+      sourceInteractionId: ownInteraction.length ? row.sourceInteractionId : null,
+      noteBatchId: ownBatch.length ? row.noteBatchId : null,
       sourceExcerpt: row.sourceExcerpt,
       dueDate: row.dueDate ? new Date(row.dueDate) : null,
       rawDatePhrase: row.rawDatePhrase,

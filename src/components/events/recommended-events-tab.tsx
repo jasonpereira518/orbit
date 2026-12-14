@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -21,14 +22,7 @@ import { eventGradient, eventThemeVars } from "@/lib/events/theme";
 import { friendlyError } from "@/lib/errors";
 
 function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return date.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDayTime(iso);
 }
 
 const PLATFORM_LABELS: Record<RecommendedEvent["platform"], string> = {
@@ -278,7 +272,7 @@ export function RecommendedEventsTab({
                   </a>
 
                   {isAdded ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                       <Check className="size-3.5" aria-hidden />
                       Added to Events
                     </span>

@@ -42,7 +42,7 @@ export function ContactStatPills({
   const lastLabel = !since
     ? "No interactions yet"
     : hasLoggedInteraction
-      ? `Last touch ${since}`
+      ? `Last in touch ${since}`
       : `Connected ${since}`;
 
   return (

@@ -80,7 +80,7 @@ import { STAR_HIT_PAD, starSize, starSubtitle, starVisual, zoomRelief } from "@/
 import { markGraphViewportReady } from "@/lib/graph/intro-signal";
 import { markOpenStage } from "@/lib/graph/open-marks";
 import { markFirstPaintThenInteractive } from "@/lib/graph/open-marks-paint";
-import { CAMERA_MS } from "@/lib/motion";
+import { CAMERA_MS, DUR_MS } from "@/lib/motion";
 
 /**
  * Read at flight time rather than from `usePrefersReducedMotion`: that hook reports false on
@@ -241,6 +241,7 @@ const DEFAULT_EDGE_OPTIONS: DefaultEdgeOptions = {
   focusable: false,
 };
 const NO_EDGES: Edge[] = [];
+const NO_NODES: Node[] = [];
 
 /**
  * The zoomed-out summary view.
@@ -349,6 +350,11 @@ const MOVE_SETTLE_MS = 120;
 const ENTRANCE_MAX = 400;
 /** How long a newly arrived star keeps its entrance class (the animation is 450ms). */
 const ENTRANCE_CLEAR_MS = 700;
+/**
+ * How long `.constellation-reflowing` stays on the pane after a filter reshapes the sky: the
+ * staying stars' 450ms glide (the camera's own `CAMERA_MS.move`) plus a frame or two.
+ */
+const REFLOW_MS = 500;
 
 const STAR_DUST_ID = "star-dust";
 const NEBULA_WASH_ID = "nebula-wash";
@@ -732,6 +738,10 @@ type SkyState = {
   nodes: Node[];
   /** Contacts that just arrived and should play the entrance once. */
   entering: ReadonlySet<string>;
+  /** Stars a filter just took out, kept for their 120ms exit (`.constellation-planet-leave`). */
+  leaving: Node[];
+  /** A filter just reshaped the sky: staying stars glide (see `.constellation-reflowing`). */
+  reflowing: boolean;
 };
 
 function contactIds(nodes: LayoutNodes) {
@@ -818,6 +828,8 @@ function GraphCanvasInner({
       epoch: 0,
       nodes: buildStructuralNodes(layout.nodes, null, measured),
       entering: ids.length <= ENTRANCE_MAX ? new Set(ids) : NO_IDS,
+      leaving: NO_NODES,
+      reflowing: false,
     };
   });
 
@@ -825,14 +837,39 @@ function GraphCanvasInner({
   // handed a frame of the old sky alongside the new chrome.
   if (sky.layout !== layout) {
     const before = new Set(contactIds(sky.layout.nodes));
-    const added = contactIds(layout.nodes).filter((id) => !before.has(id));
+    const afterIds = contactIds(layout.nodes);
+    const after = new Set(afterIds);
+    const added = afterIds.filter((id) => !before.has(id));
+    const removed = [...before].filter((id) => !after.has(id));
+    const reshaped = sky.layoutKey !== layoutKey;
+    // A filter or scope change reshapes the sky: leavers shrink out, stayers glide, arrivals
+    // enter a beat later, alongside the camera's glide home. Only while every star is a DOM
+    // node (no summary dust or worker canvas, so at most SUMMARY_MIN_CONTACTS on both sides),
+    // only for a change small enough to animate, and never under reduced motion.
+    const reflow =
+      reshaped &&
+      before.size <= SUMMARY_MIN_CONTACTS &&
+      after.size <= SUMMARY_MIN_CONTACTS &&
+      added.length + removed.length <= ENTRANCE_MAX &&
+      !reducedMotionNow();
+    const gone = new Set(removed);
     setSky({
       layout,
       layoutKey,
-      epoch: sky.layoutKey === layoutKey ? sky.epoch : sky.epoch + 1,
+      epoch: reshaped ? sky.epoch + 1 : sky.epoch,
       nodes: buildStructuralNodes(layout.nodes, sky.nodes, measured),
       entering:
         added.length > 0 && added.length <= ENTRANCE_MAX ? new Set(added) : NO_IDS,
+      leaving: reflow
+        ? sky.nodes
+            .filter((n) => gone.has(n.id))
+            .map((n) => ({
+              ...n,
+              selected: false,
+              data: { ...n.data, leaving: true, labelHidden: true, entering: false },
+            }))
+        : NO_NODES,
+      reflowing: reflow || (sky.reflowing && !reshaped),
     });
   }
   const orbitNodes = sky.nodes;
@@ -873,6 +910,22 @@ function GraphCanvasInner({
     }, ENTRANCE_CLEAR_MS);
     return () => window.clearTimeout(t);
   }, [sky.entering, viewportReady]);
+
+  // Leavers go after their 120ms exit; the glide class after the stars land.
+  useEffect(() => {
+    if (!sky.reflowing) return;
+    const leaving = sky.leaving;
+    const out = window.setTimeout(() => {
+      setSky((s) => (s.leaving === leaving && leaving.length > 0 ? { ...s, leaving: NO_NODES } : s));
+    }, DUR_MS.fast);
+    const landed = window.setTimeout(() => {
+      setSky((s) => (s.reflowing ? { ...s, reflowing: false, leaving: NO_NODES } : s));
+    }, REFLOW_MS);
+    return () => {
+      window.clearTimeout(out);
+      window.clearTimeout(landed);
+    };
+  }, [sky.reflowing, sky.leaving]);
 
   /** Summary view (see SUMMARY_ENTER_ZOOM): on for large skies until the camera says otherwise. */
   const summaryAllowed = !compact && filteredContacts.length > SUMMARY_MIN_CONTACTS;
@@ -2385,8 +2438,15 @@ function GraphCanvasInner({
     [measured]
   );
 
-  // ReactFlow calls these with (event, viewport); both are ignored, as before.
-  const onMoveStart = useCallback(() => setMoving(true), [setMoving]);
+  // ReactFlow calls these with (event, viewport). A move the reader starts (an event; the
+  // camera's own glide has none) ends a reflow, so a pan never fights the stars' transition.
+  const onMoveStart = useCallback(
+    (event: unknown) => {
+      setMoving(true);
+      if (event) setSky((s) => (s.reflowing ? { ...s, reflowing: false, leaving: NO_NODES } : s));
+    },
+    [setMoving]
+  );
   const onMoveEnd = useCallback(() => setMoving(false), [setMoving]);
   // The starfield trails the camera (camera-motion.ts); written outside React, like the flag above.
   const onMove = useCallback(
@@ -2398,7 +2458,11 @@ function GraphCanvasInner({
   );
 
   const isEmpty = filteredContacts.length === 0;
-  const flowNodes = useHiddenBeforeRemoved(useSameArrayIfUnchanged(nodes));
+  const withLeaving = useMemo(
+    () => (sky.leaving.length > 0 ? [...nodes, ...sky.leaving] : nodes),
+    [nodes, sky.leaving]
+  );
+  const flowNodes = useHiddenBeforeRemoved(useSameArrayIfUnchanged(withLeaving));
   const flowEdges = useSameArrayIfUnchanged(isEmpty ? NO_EDGES : edges);
 
   return (
@@ -2453,7 +2517,8 @@ function GraphCanvasInner({
         onMove={onMove}
         className={cn(
           "constellation-stage select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]",
-          compact ? "touch-pan-y" : "touch-none overscroll-none"
+          compact ? "touch-pan-y" : "touch-none overscroll-none",
+          sky.reflowing && "constellation-reflowing"
         )}
       >
         <DefaultViewFitter
