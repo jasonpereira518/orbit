@@ -8,6 +8,8 @@
  *   - Two background recalibrations of one user never run at once: the second is skipped.
  *   - A lease whose holder died (expired) is taken over.
  *   - `scheduleRecalibration` outside a request runs locally, and settles.
+ *   - A request that finds no distribution on a large network answers provisionally and
+ *     rebuilds in the background; a small one still builds inline.
  *
  * Run: npx tsx scripts/smoke-closeness-lease.ts
  */
@@ -24,9 +26,12 @@ import {
   saveCohortSnapshot,
 } from "../src/lib/closeness-materialize";
 import {
+  ensureStoredScoresCurrent,
+  getClosenessCohort,
   recalibrateCloseness,
   runLeasedRecalibration,
   scheduleRecalibration,
+  setCohortBuildPolicy,
   settleDeferredCohortWork,
 } from "../src/lib/closeness-cohort";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -98,6 +103,41 @@ run(async () => {
   scheduleRecalibration(USER); // a burst of reads queues one
   await settleDeferredCohortWork();
   check("a scheduled recalibration runs and clears the cohort", (await dirty()) === null);
+
+  console.log("\nno distribution yet, inside a request");
+  const scoredCount = async () =>
+    (await db.query.contacts.findMany({ where: eq(contacts.userId, USER), columns: { closenessComputedAt: true } }))
+      .filter((r) => r.closenessComputedAt != null).length;
+  const forget = async () => {
+    await db.delete(closenessCohorts).where(eq(closenessCohorts.userId, USER));
+    await db.execute(sql`update contacts set closeness_breakdown = null, closeness_computed_at = null where user_id = ${USER}`);
+  };
+  try {
+    // 8 contacts against a threshold of 5: "large".
+    setCohortBuildPolicy("request", { inlineMax: 5 });
+    await forget();
+    const provisional = await getClosenessCohort(USER);
+    check("a large network answers provisionally: nobody is scored in-request",
+      provisional.byId.size === 0 && (await scoredCount()) === 0, `byId ${provisional.byId.size}`);
+    check("the provisional answer still carries live touch tallies (eligibility, comets)",
+      provisional.interactedIds.size === 8 && provisional.constellationSignals.size === 8);
+    await settleDeferredCohortWork();
+    check("the background rebuild scores everyone", (await scoredCount()) === 8);
+    check("and leaves a usable, clean distribution", (await readCohortRow(USER))?.snapshot.n === 8 && (await dirty()) === null);
+
+    await forget();
+    check("the dashboard's check defers too, and reports nothing changed", (await ensureStoredScoresCurrent(USER)) === false);
+    await settleDeferredCohortWork();
+    check("and its background rebuild lands", (await scoredCount()) === 8);
+
+    // Same network against a threshold of 100: "small", so built inline as before.
+    setCohortBuildPolicy("request", { inlineMax: 100 });
+    await forget();
+    const inline = await getClosenessCohort(USER);
+    check("a small network still builds inline", inline.byId.size === 8 && (await scoredCount()) === 8);
+  } finally {
+    setCohortBuildPolicy("auto");
+  }
 
   await db.delete(interactions).where(eq(interactions.userId, USER));
   await db.delete(contacts).where(eq(contacts.userId, USER));

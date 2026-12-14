@@ -26,6 +26,7 @@ import {
   buildSnapshot,
   claimRecalibration,
   cohortFromSnapshot,
+  EMPTY_SNAPSHOT,
   isUsableSnapshot,
   listUnscoredContactIds,
   persistClosenessScores,
@@ -247,6 +248,9 @@ export async function ensureStoredScoresCurrent(userId: string): Promise<boolean
     return false;
   }
   // No usable distribution: only the full build can score anyone, and it persists every score.
+  // A large network gets it in the background instead; nothing stored changed, so the
+  // caller's reads are current.
+  if (await deferColdBuild(userId)) return false;
   await getClosenessCohortSlim(userId);
   return true;
 }
@@ -387,6 +391,59 @@ export async function getContactCloseness(
 /** Above this many unscored contacts a read stops scoring them one by one (~5 statements each). */
 const RESCORE_ON_READ_MAX = 5;
 
+/**
+ * Above this many contacts, a request that finds no usable distribution answers from what
+ * is stored (unscored contacts read as unscored: closeness 0, the outer ring) and rebuilds
+ * in the background, instead of rebuilding inside the request. At 20k contacts the inline
+ * build was ~10 s, nearly all of it writing every score for the first time. Below it the
+ * whole build costs about a second, so small and new networks stay correct on first paint.
+ *
+ * Only reached when a network has no distribution at all — a legacy account, or an import
+ * whose finalize failed — since imports and syncs recalibrate as they finish.
+ */
+export const INLINE_BUILD_MAX = 2_000;
+
+type BuildPolicy = { mode: "auto" | "request" | "inline"; inlineMax: number };
+let buildPolicy: BuildPolicy = { mode: "auto", inlineMax: INLINE_BUILD_MAX };
+
+/**
+ * Tests and benchmarks only. "request" behaves as if every call were inside a request (the
+ * scale test and smokes run outside one); "inline" as if none were. `inlineMax` lowers the
+ * threshold so a smoke does not need thousands of contacts.
+ */
+export function setCohortBuildPolicy(mode: BuildPolicy["mode"], opts: { inlineMax?: number } = {}) {
+  buildPolicy = { mode, inlineMax: opts.inlineMax ?? INLINE_BUILD_MAX };
+}
+
+/** True inside a request (where `after()` is available), so a build there would block it. */
+function inRequestScope(): boolean {
+  if (buildPolicy.mode !== "auto") return buildPolicy.mode === "request";
+  try {
+    after(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a missing distribution should be rebuilt in the background rather than inline. When
+ * it says yes it has already scheduled the rebuild. One bounded count, only on the cold path.
+ */
+async function deferColdBuild(userId: string): Promise<boolean> {
+  if (!inRequestScope()) return false;
+  const db = await getDb();
+  const limit = buildPolicy.inlineMax;
+  const [row] = rowsOf<{ n: number }>(
+    await db.execute(
+      sql`select count(*)::int as n from (select 1 from contacts where user_id = ${userId} limit ${limit + 1}) t`
+    )
+  );
+  if (Number(row?.n ?? 0) <= limit) return false;
+  scheduleRecalibration(userId);
+  return true;
+}
+
 /** Users with a recalibration already scheduled by this instance, so a burst of reads queues one. */
 const recalibrating = new Set<string>();
 /** Recalibrations started outside a request, so tests and scripts can wait for them. */
@@ -525,6 +582,11 @@ async function resolveCohortResult(
     return assembleStoredResult(await stored, cohortRow.snapshot);
   }
 
+  if (await deferColdBuild(userId)) {
+    // Provisional: whatever scores are stored (none, or a legacy network's), plus the live
+    // touch tallies, so constellation eligibility and comets are still right.
+    return assembleStoredResult(await stored, cohortRow?.snapshot ?? EMPTY_SNAPSHOT);
+  }
   const seenSeq = Number(cohortRow?.dirtySeq ?? 0);
   const result = await timePhase("cohort.build", () => buildCohortResult(userId, preloadedRows));
   await timePhase("cohort.persist", () => persistCohortResult(userId, result, { seenSeq }));

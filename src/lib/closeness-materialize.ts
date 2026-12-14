@@ -122,7 +122,7 @@ export function cohortFromSnapshot(
   };
 }
 
-const EMPTY_SNAPSHOT: ClosenessCohortSnapshot = {
+export const EMPTY_SNAPSHOT: ClosenessCohortSnapshot = {
   n: 0,
   evidencedN: 0,
   coverage: 0,
