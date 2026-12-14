@@ -1,7 +1,9 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userGoals } from "@/db/schema";
+import { z } from "zod";
 import { UserFacingError } from "@/lib/errors";
+import { isUuid } from "@/lib/input/ids";
 
 /**
  * The user's active goal texts, used to weight closeness and to steer AI
@@ -134,6 +136,30 @@ export async function deleteGoalForUser(userId: string, id: string): Promise<Goa
       }
     : null;
 }
+
+/**
+ * The input boundary of `restoreGoal` (`src/actions/goals.ts`): the Undo snapshot
+ * `deleteGoalForUser` returned, posted back by the browser. A Server Action is a public POST
+ * endpoint, so this is the SHAPE gate `parseInput` runs first: exactly the snapshot's keys
+ * (strict, the audit H-01 lesson), a uuid id (a malformed one used to reach Postgres as a 500),
+ * an `active` flag of 0 or 1, a `createdAt` that parses, and progress and category held to the
+ * same caps `addGoal` enforces. Before this, a restore could store a progress or category of
+ * any size, past the caps every other goal write keeps.
+ *
+ * The text ceiling is above `MAX_GOAL_CHARS` on purpose: `restoreGoalForUser` still answers a
+ * too-long or blank text with `{ restored: false }`, as it always has.
+ */
+export const goalSnapshotSchema = z.strictObject({
+  id: z.string().refine(isUuid, { message: "Not an id" }),
+  text: z.string().max(MAX_GOAL_CHARS * 5),
+  progress: z.string().max(MAX_PROGRESS_CHARS).nullish(),
+  category: z.string().max(MAX_GOAL_CATEGORY_CHARS).nullish(),
+  active: z.number().int().min(0).max(1),
+  createdAt: z
+    .string()
+    .max(64)
+    .refine((v) => !Number.isNaN(Date.parse(v)), { message: "Not a timestamp" }),
+});
 
 /**
  * Undo for `deleteGoalForUser`: the row back with its own id and `createdAt`. The snapshot is

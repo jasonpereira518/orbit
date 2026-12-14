@@ -21,14 +21,14 @@ import {
 } from "@/lib/email/compose";
 import { scheduleDispatch } from "@/lib/email/schedule";
 import { friendlyError } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import { composeSendInputSchema } from "@/lib/email/action-input";
 import { generateContactFollowUpDraft } from "@/lib/follow-up-drafts";
 import { requireUserForReleasedSurface, requireUserForSurface } from "@/lib/plan-guards";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
-
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
 
 export async function getComposeContextAction(contactId: string | null): Promise<ComposeContext | null> {
   const userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
@@ -40,26 +40,31 @@ export async function searchRecipientsAction(q: string): Promise<ComposeRecipien
   return searchRecipients(userId, typeof q === "string" ? q.slice(0, 100) : "");
 }
 
-export async function sendComposedEmail(input: Omit<ComposeInput, "fromName">): Promise<ComposeResult> {
+export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">): Promise<ComposeResult> {
+  // The shape first, before the session, the mailbox or the outbox. The sender's name is never
+  // among the keys: it is the signed-in profile's.
+  const parsed = parseInput(composeSendInputSchema, rawInput, "email-compose.sendComposedEmail");
+  if (!parsed.ok) {
+    // ComposeResult's own failure shape (the dialog shows `message`), not ActionResult.
+    const refused: ComposeResult = { ok: false, reason: "invalid_input", message: parsed.error };
+    return refused;
+  }
+  const input = parsed.value;
   const userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
   const profile = await getCurrentUserProfile().catch(() => null);
   const result = await sendComposed(userId, {
-    to: strings(input?.to),
-    cc: strings(input?.cc),
-    bcc: strings(input?.bcc),
-    subject: typeof input?.subject === "string" ? input.subject : "",
-    body: typeof input?.body === "string" ? input.body : "",
-    contactId: typeof input?.contactId === "string" ? input.contactId : null,
+    to: input.to,
+    cc: input.cc ?? [],
+    bcc: input.bcc ?? [],
+    subject: input.subject ?? "",
+    body: input.body ?? "",
+    contactId: input.contactId ?? null,
     fromName: profile?.name?.trim() || null,
-    provider: input?.provider === "gmail" || input?.provider === "outlook" ? input.provider : undefined,
-    attachments: Array.isArray(input?.attachments)
-      ? input.attachments
-          .slice(0, 11)
-          .filter((a) => a && typeof a.pathname === "string" && typeof a.filename === "string")
-          .map((a) => ({ pathname: a.pathname, filename: a.filename }))
-      : undefined,
-    scheduledFor: typeof input?.scheduledFor === "string" ? input.scheduledFor : undefined,
-    replyTo: typeof input?.replyTo === "string" && input.replyTo.length <= 600 ? input.replyTo : undefined,
+    provider: input.provider,
+    // One past the cap, so more than `MAX_ATTACHMENTS` still gets its own message.
+    attachments: input.attachments?.slice(0, 11),
+    scheduledFor: input.scheduledFor,
+    replyTo: input.replyTo,
   });
   // A scheduled send is the drain's to deliver; after() would sleep until then inside this action.
   if (result.ok && !result.scheduled) scheduleDispatch(result.sendId, new Date(result.sendAt));

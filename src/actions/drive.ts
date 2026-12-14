@@ -12,6 +12,8 @@ import { runDriveImportJob, stageDriveImport } from "@/lib/drive-import-processo
 import { removeDriveFlag } from "@/lib/drive-flags";
 import { driveReadinessReason } from "@/lib/drive-picker-token";
 import type { PickedDriveFile } from "@/lib/imports/drive-triage";
+import { drivePicksInputSchema } from "@/lib/imports/drive-input";
+import { parseInput } from "@/lib/action";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { recordDemoDriveImport } from "@/lib/demo-workspace-actions";
 
@@ -63,8 +65,12 @@ export async function checkDriveReadiness(): Promise<
  * message as data instead of throwing it. Task 8 unwraps the `ActionResult` client-side.
  */
 export async function startDriveImport(
-  files: PickedDriveFile[],
+  rawFiles: PickedDriveFile[],
 ): Promise<ActionResult<{ importId: string; totalRows: number }>> {
+  const parsed = parseInput(drivePicksInputSchema, rawFiles, "drive.startDriveImport");
+  if (!parsed.ok) return parsed;
+  // `validatePicks` (inside `stageDriveImport`) still fills a missing name or time and checks each id.
+  const files = parsed.value as PickedDriveFile[];
   // Outside the wrap: a denied entitlement throws `PaywallError`, not `UserFacingError`, so
   // `asActionResult` would just rethrow it anyway — no point wrapping it.
   const userId = await requireSyncUser();

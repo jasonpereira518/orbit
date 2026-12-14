@@ -168,7 +168,13 @@ export function RemindersStage({
   const [syncedFrom, setSyncedFrom] = useState(page);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // Rows that appeared in a refresh of the same view (you just added them, or undid their
+  // exit) open in place with a brief highlight (moment 13). More than a handful is a reload.
+  const [arrived, setArrived] = useState<Set<string>>(() => new Set());
   if (syncedFrom !== page) {
+    const before = new Set(items.map((i) => i.id));
+    const fresh = page.items.filter((i) => !before.has(i.id)).map((i) => i.id);
+    setArrived(new Set(fresh.length <= 5 ? fresh : []));
     setSyncedFrom(page);
     setItems(page.items);
     setCursor(page.nextCursor);
@@ -230,6 +236,8 @@ export function RemindersStage({
     setFocusedId(null);
     setDetailId(null);
     setExiting(new Set());
+    // A different view's rows are not arrivals; queued after the re-sync above, so it wins.
+    setArrived(new Set());
   }
 
   const isTodayView = target.kind === "view" && target.view === "today";
@@ -902,6 +910,7 @@ export function RemindersStage({
                               focused={focusedId ? focusedId === item.id : item.id === visible[0]?.id}
                               active={detailId === item.id}
                               exiting={exiting.has(item.id)}
+                              arrived={arrived.has(item.id)}
                               snoozeOpen={snoozeFor === item.id}
                               moreOpen={moreFor === item.id}
                               handlers={handlers}

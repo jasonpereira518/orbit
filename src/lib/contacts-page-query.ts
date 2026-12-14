@@ -35,12 +35,40 @@ import { schoolCondition, type RankedContact } from "@/lib/hybrid-search";
 import { listSchools } from "@/lib/events/target-companies";
 import {
   CONTACTS_PAGE_SIZE,
+  isContactSort,
   parseQuietDays,
   SAME_SCHOOL_AS_ME,
   type ContactSort,
   type ContactsPage,
   type ContactsPageFilters,
 } from "@/lib/contacts-page";
+import { z } from "zod";
+
+/**
+ * The action boundary for `listContactsPage` (`parseInput` in `@/lib/action`): the filters the
+ * list's URL and its "load more" can carry. Values are still narrowed below — the limit is
+ * clamped, `quiet` snapped to an offered threshold, the cursor decoded defensively — so this
+ * is the shape gate: known keys, the right types, and a ceiling on every string.
+ */
+/** Every filter can come straight from the URL, so the ceiling is about a URL's, not a field's. */
+const filterText = z.string().max(4_096);
+export const contactsPageFiltersSchema = z
+  .object({
+    q: filterText.optional(),
+    company: filterText.optional(),
+    minScore: z.number().optional(),
+    followUp: z.literal("due").optional(),
+    quiet: z.number().optional(),
+    sort: z.string().refine(isContactSort, { message: "Unknown sort" }).optional(),
+    letter: filterText.optional(),
+    tag: filterText.optional(),
+    school: filterText.optional(),
+    cursor: filterText.optional(),
+    limit: z.number().int().optional(),
+    importId: filterText.optional(),
+  })
+  .strict()
+  .optional();
 
 /**
  * One page of a user's contacts, ordered, filtered and searched in Postgres.
