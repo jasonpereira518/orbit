@@ -17,15 +17,27 @@ import { z } from "zod";
 
 const PICKS_CEILING = 1_000;
 
-export const drivePicksInputSchema = z
-  .array(
-    z
-      .object({
-        id: z.string().max(500),
-        name: z.string().max(2_000).optional(),
-        mimeType: z.string().max(200).optional(),
-        modifiedTime: z.string().max(64).optional(),
-      })
-      .strict()
-  )
-  .max(PICKS_CEILING);
+const drivePick = z
+  .object({
+    id: z.string().max(500),
+    name: z.string().max(2_000).optional(),
+    mimeType: z.string().max(200).optional(),
+    modifiedTime: z.string().max(64).optional(),
+  })
+  .strict();
+
+export const drivePicksInputSchema = z.array(drivePick).max(PICKS_CEILING);
+
+/**
+ * `queueDriveCapture` (`src/actions/capture-drive.ts`): one picked doc, the batch id the browser
+ * minted for the pick, and the "capture it again" flag. The same pick shape as the import; the
+ * action still checks that the id is a Drive id, the type is a Doc or Slides deck and the batch
+ * id is well formed, with its own messages.
+ */
+export const driveCaptureInputSchema = z.strictObject({
+  // The name labels the job and the "is empty" message, so a capture needs one; the Picker
+  // mapping always sends it.
+  file: drivePick.extend({ name: z.string().max(2_000), mimeType: z.string().max(200) }),
+  batchGroupId: z.string().max(200),
+  force: z.boolean().optional(),
+});

@@ -45,6 +45,32 @@ export const interestNameSchema = z.object({
 
 export type InterestNameInput = z.input<typeof interestNameSchema>;
 
+/**
+ * The SHAPE gates `src/actions/interest-list.ts` runs with `parseInput` before the bot check,
+ * the limiter or the database: the keys the waitlist forms send (`.strict()`), the right
+ * types, and ceilings well above the schemas above. The value rules (the address pattern, the
+ * name length, the share-token length) and the honeypot still live in the join core, so a
+ * person still sees the same message and a bot that fills the decoy still gets a ticket. Only
+ * what no form produces gets the generic refusal.
+ */
+export const joinInterestListInputSchema = z
+  .object({
+    email: z.string().max(1_000),
+    website: z.string().max(10_000),
+    elapsedMs: z.number(),
+    ref: z.string().max(1_000).optional(),
+    sessionId: z.string().max(1_000).nullish(),
+  })
+  .strict();
+
+export const saveInterestNameInputSchema = z
+  .object({
+    shareToken: z.string().max(1_000),
+    firstName: z.string().max(1_000),
+    lastName: z.string().max(1_000),
+  })
+  .strict();
+
 export const adminManualInterestListSchema = z.object({
   email: email("That address doesn't look right."),
   firstName: z.string().trim().min(1, "First name is required.").max(NAME_MAX),

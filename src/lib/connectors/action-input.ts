@@ -45,6 +45,9 @@ export const startOutlookOAuthInputSchema = z
   .strict();
 
 /** `disconnectGmail` / `disconnectOutlook`: whether to delete what the connection brought in. */
+/** `startOpenRouterConnect`: where to come back to; `safeReturnPath` reduces it to a same-origin path. */
+export const startOpenRouterConnectInputSchema = z.object({ returnTo: returnTo.optional() }).strict();
+
 export const disconnectInputSchema = z.object({ alsoDelete: z.boolean().optional() }).strict();
 
 /** Every recruiting cycle the scan can start from (`getRecruitingCycleStartDate`). */

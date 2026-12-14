@@ -44,7 +44,12 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { speechAllowance } from "@/lib/speech-quota";
 import { actionFailure } from "@/lib/action-failure";
 import { parseInput } from "@/lib/action";
-import { analyzeMeetingSessionSchema, createMeetingSessionSchema, relabelMeetingSpeakerSchema } from "@/lib/meeting-input";
+import {
+  analyzeMeetingSessionSchema,
+  createMeetingSessionSchema,
+  meetingDetailsSchema,
+  relabelMeetingSpeakerSchema,
+} from "@/lib/meeting-input";
 import { cleanSpeakerName } from "@/lib/speaker-display";
 
 /**
@@ -175,9 +180,11 @@ export async function saveMeetingDetails(
   id: string,
   input: { title?: string | null; attendees?: MeetingAttendee[] }
 ): Promise<{ ok: true } | Fail> {
+  const parsed = parseInput(meetingDetailsSchema, input, "meetings.saveMeetingDetails");
+  if (!parsed.ok) return parsed;
   try {
     const userId = await requireUserId();
-    const row = await updateMeetingDetails(userId, id, input);
+    const row = await updateMeetingDetails(userId, id, parsed.value);
     if (!row) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true };
   } catch (err) {
