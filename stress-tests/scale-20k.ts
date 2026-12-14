@@ -22,15 +22,21 @@ import { listContactsPage } from "../src/lib/contacts-page-query";
 import { collectUserExport } from "../src/lib/data-export";
 import { recalibrateCloseness } from "../src/lib/closeness-cohort";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
+import { startPhaseTimes, stopPhaseTimes } from "../src/lib/phase-timer";
 
 const USER = "stress-scale-20k";
 const N = Number(process.env.SCALE_N ?? 20_000);
 
 async function timed<T>(label: string, fn: () => Promise<T>): Promise<{ ms: number; value: T }> {
+  startPhaseTimes({ serial: process.env.SCALE_SERIAL === "1" });
   const t0 = performance.now();
   const value = await fn();
   const ms = Math.round(performance.now() - t0);
+  const { phases, counters } = stopPhaseTimes();
   console.log(`  ⏱  ${label}: ${ms} ms`);
+  const split = Object.entries(phases).map(([k, v]) => `${k}=${v.ms}${v.calls > 1 ? `×${v.calls}` : ""}`);
+  if (split.length) console.log(`       phases: ${split.join("  ")}`);
+  if (Object.keys(counters).length) console.log(`       counters: ${JSON.stringify(counters)}`);
   return { ms, value };
 }
 
@@ -67,6 +73,14 @@ run(async () => {
 
   const panel = await timed("loadNotificationPanel", () => loadNotificationPanel(USER, new Date(), { withAlerts: false }));
   check(`notification panel ${panel.ms} ms`, true);
+
+  // The graph above was the first loader on a network with no cohort snapshot, so it paid a
+  // full build. Time it again warm, which is what every later visit costs.
+  const graphWarm = await timed("loadGraphData (warm: cohort snapshot exists)", () => loadGraphData(USER, { profile: null }));
+  check(`warm graph ${graphWarm.ms} ms`, true);
+
+  const dry = await timed("recalibrateCloseness dryRun (build only, no writes)", () => recalibrateCloseness(USER, { dryRun: true }));
+  check(`in-memory build ${dry.ms} ms`, true);
 
   const recal = await timed("recalibrateCloseness (full network rescore)", () => recalibrateCloseness(USER));
   finding("SCALE-CLOSENESS", "full closeness recalibration stays under 10 s (runs after bulk writes, in-request)", recal.ms < 10_000, `${recal.ms} ms`);
