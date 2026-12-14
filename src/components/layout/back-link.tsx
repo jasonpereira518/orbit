@@ -21,9 +21,15 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 const storageKey = (listPath: string) => `orbit:back:${listPath}`;
 
-/** `href` when it is the list itself, with or without a query; never any other address. */
-function asListHref(href: string | null | undefined, listPath: string) {
-  return href === listPath || href?.startsWith(`${listPath}?`) ? href : null;
+/**
+ * `href` when it is the list itself, with or without a query; never any other address.
+ * `notListParam` names a query param that turns the list's own path into a detail view
+ * (Knowledge's `?p=`), so an address carrying it is not the list.
+ */
+function asListHref(href: string | null | undefined, listPath: string, notListParam?: string) {
+  if (!(href === listPath || href?.startsWith(`${listPath}?`))) return null;
+  if (notListParam && new URLSearchParams(href.split("?")[1] ?? "").has(notListParam)) return null;
+  return href;
 }
 
 // The Navigation API is in every current browser, but not yet in TypeScript's DOM types.
@@ -37,18 +43,18 @@ type NavigationHistory = {
  * A browser without the Navigation API answers null, and the link falls back to the
  * remembered address: the filters still return, the scroll position does not.
  */
-function previousListHref(listPath: string) {
+function previousListHref(listPath: string, notListParam?: string) {
   const history = (window as unknown as { navigation?: NavigationHistory }).navigation;
   const index = history?.currentEntry?.index ?? 0;
   const previous = index > 0 ? history?.entries()[index - 1]?.url : null;
   if (!previous) return null;
   const url = new URL(previous);
-  return asListHref(url.pathname + url.search, listPath);
+  return asListHref(url.pathname + url.search, listPath, notListParam);
 }
 
-function rememberedListHref(listPath: string) {
+function rememberedListHref(listPath: string, notListParam?: string) {
   try {
-    return asListHref(window.sessionStorage.getItem(storageKey(listPath)), listPath);
+    return asListHref(window.sessionStorage.getItem(storageKey(listPath)), listPath, notListParam);
   } catch {
     return null; // storage is blocked: the plain list is still a fine place to land
   }
@@ -75,6 +81,7 @@ export function BackLink({
   label,
   filteredLabel = label,
   viewParams = [],
+  notListParam,
   className,
 }: {
   /** The list's own path, e.g. `/contacts`. */
@@ -84,6 +91,8 @@ export function BackLink({
   filteredLabel?: ReactNode;
   /** Query params that arrange the list without narrowing it (a sort, a jump-to letter). */
   viewParams?: readonly string[];
+  /** A query param that marks a detail view on the list's own path (Knowledge's `p`). */
+  notListParam?: string;
   className?: string;
 }) {
   const router = useRouter();
@@ -91,7 +100,10 @@ export function BackLink({
   // arrives with hydration, with no mismatch.
   const href = useSyncExternalStore(
     neverChanges,
-    () => previousListHref(fallbackHref) ?? rememberedListHref(fallbackHref) ?? fallbackHref,
+    () =>
+      previousListHref(fallbackHref, notListParam) ??
+      rememberedListHref(fallbackHref, notListParam) ??
+      fallbackHref,
     () => fallbackHref
   );
   const filtered = [...new URLSearchParams(href.split("?")[1] ?? "").keys()].some(
@@ -106,7 +118,7 @@ export function BackLink({
         // A modified click opens a tab, which has no history to go back through. History
         // is read now, not at render: the page may have pushed entries of its own since.
         const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
-        if (!plain || !previousListHref(fallbackHref)) return;
+        if (!plain || !previousListHref(fallbackHref, notListParam)) return;
         e.preventDefault();
         router.back();
       }}

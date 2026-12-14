@@ -32,6 +32,13 @@ function revealInteraction(interactionId: string) {
   flashSection(`interaction-${interactionId}`);
 }
 
+/** "Nov 24" this year, "Nov 24, 2025" before it, so an old call never reads as this week's. */
+function discussionDate(dateIso: string) {
+  // local noon: a date-time string without a zone parses as local time
+  const date = new Date(`${dateIso}T12:00:00`);
+  return format(date, date.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy");
+}
+
 export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussions, nextSteps, stale }: {
   contactId: string; standing: string | null; nextStep: string | null; recentDiscussions: RecentDiscussion[]; nextSteps: OpenActionItem[]; stale: boolean;
 }) {
@@ -47,11 +54,12 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
               try {
                 const res = await regenerateContactSummary(contactId);
                 if (res.aiError) toast.error(res.aiError);
+                else toast.success("Brief updated");
                 router.refresh();
               }
               catch (err) { toast.error(friendlyError(err, "Couldn’t refresh that — try again?")); }
             })}>
-            <RefreshCw className="size-3.5" /> {stale ? "Updating…" : "Refresh"}
+            <RefreshCw className={pending ? "size-3.5 motion-safe:animate-spin" : "size-3.5"} /> {pending ? "Updating…" : "Refresh"}
           </Button>
         </CardAction>
       </CardHeader>
@@ -61,8 +69,15 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
       <CardContent className="grid grid-cols-1 gap-5 pt-4 wrap-anywhere lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
           <p className="text-sm leading-relaxed text-ink">
-            {standing ?? "Log an interaction below and the brief will write itself from your notes."}
+            {standing ?? "Log an interaction below, then Refresh, and Orbit will write this from your notes."}
           </p>
+          {/* Opening the page never rebuilds the brief (AI only on request), so an out-of-date
+              one says so and leaves the rebuild to Refresh. */}
+          {stale && standing ? (
+            <p className="text-xs text-muted-foreground">
+              Written before your latest conversation. Refresh to bring it up to date.
+            </p>
+          ) : null}
           {/* The one thing to do next, written with this contact's open commitments and
               opportunities in front of the model. Null when nothing is open — which is a real
               answer, and better than a generic nudge. */}
@@ -85,8 +100,7 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
                       className="shrink-0 cursor-pointer tabular-nums text-muted-foreground hover:text-primary"
                       onClick={() => revealInteraction(d.interactionId)}
                     >
-                      {/* local noon: a date-time string without a zone parses as local time */}
-                      {format(new Date(`${d.dateIso}T12:00:00`), "MMM d")}
+                      {discussionDate(d.dateIso)}
                     </button>
                     <span className="min-w-0 text-ink">{d.line}</span>
                   </li>
