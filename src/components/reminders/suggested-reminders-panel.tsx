@@ -1,5 +1,6 @@
 "use client";
 
+import { PriorityChip } from "@/components/reminders/priority-chip";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, ChevronUp, Pencil, Sparkles, X } from "lucide-react";
@@ -167,16 +168,7 @@ function SuggestionRow({
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-1.5">
-                {item.priority === "critical" && (
-                  <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
-                    Critical
-                  </span>
-                )}
-                {item.priority === "high" && (
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                    High
-                  </span>
-                )}
+                <PriorityChip priority={item.priority} />
                 <p className="truncate text-sm font-medium text-foreground">
                   {title}
                 </p>
@@ -190,7 +182,7 @@ function SuggestionRow({
           )}
 
           {item.yearInferred && (
-            <p className="text-xs text-amber-700 dark:text-warning">
+            <p className="text-xs text-warning">
               Year not stated in the notes — assumed{" "}
               {new Date(item.dueDate).getFullYear()}
             </p>

@@ -716,7 +716,7 @@ export function RemindersStage({
                 <ListFilter className="size-3.5" />
                 <span className="max-w-28 truncate">{title}</span>
                 {counts.overdue > 0 && (
-                  <span className="size-1.5 rounded-full bg-amber-500" title={`${counts.overdue} overdue`} />
+                  <span className="size-1.5 rounded-full bg-warning" title={`${counts.overdue} overdue`} />
                 )}
               </Button>
               <h2
@@ -868,7 +868,7 @@ export function RemindersStage({
                           id={`bucket-${group.bucket}`}
                           className={cn(
                             "sticky top-0 z-10 flex items-center gap-2 border-b border-border/50 bg-card/95 px-3 py-1.5 text-2xs font-medium uppercase tracking-wide backdrop-blur-sm sm:px-4",
-                            group.bucket === "overdue" ? "text-amber-700 dark:text-warning" : "text-muted-foreground"
+                            group.bucket === "overdue" ? "text-warning" : "text-muted-foreground"
                           )}
                         >
                           {isTodayView && group.bucket === "today" ? "Due today" : DUE_BUCKET_LABELS[group.bucket]}

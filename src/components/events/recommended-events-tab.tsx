@@ -278,7 +278,7 @@ export function RecommendedEventsTab({
                   </a>
 
                   {isAdded ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                       <Check className="size-3.5" aria-hidden />
                       Added to Events
                     </span>

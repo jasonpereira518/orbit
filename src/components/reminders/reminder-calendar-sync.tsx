@@ -104,7 +104,7 @@ export function ReminderCalendarSync({ initial }: { initial: CalendarSyncSummary
           aria-hidden
           className={cn(
             "size-1.5 shrink-0 rounded-full",
-            !summary.enabled ? "bg-border" : lastFetched ? "bg-emerald-500" : "bg-amber-500"
+            !summary.enabled ? "bg-border" : lastFetched ? "bg-success" : "bg-warning"
           )}
         />
       </PopoverTrigger>

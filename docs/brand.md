@@ -32,6 +32,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 - Gold is ambient only (glows, icons, dots). It is never a control.
 - No per-page accent hues. Colour comes from tokens (`primary`, `success`, `warning`, `destructive`, `tier-*`, `muted-foreground`), not from stock Tailwind hues or hex values.
+- One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - The dashboard alone gets the large title.
 

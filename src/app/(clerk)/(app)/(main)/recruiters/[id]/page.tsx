@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { Mail, Phone, ExternalLink } from "lucide-react";
+import { Mail, Phone, ExternalLink, Star } from "lucide-react";
 import { getRecruiter, getRecruiterSharing } from "@/actions/recruiters";
 import { RecruiterLogForm } from "@/components/recruiters/recruiter-log-form";
 import { RecruiterUnlockButton } from "@/components/recruiters/recruiter-unlock-button";
@@ -93,7 +93,9 @@ export default async function RecruiterDetailPage({
           {recruiter.ratingCount > 0 ? (
             <>
               <p className="text-2xl font-medium text-ink">
-                ★ {formatAvg(recruiter.avgRating)}
+                <Star aria-hidden className="mr-1.5 inline size-5 -translate-y-0.5 fill-current" />
+                <span className="sr-only">Rated </span>
+                {formatAvg(recruiter.avgRating)}
               </p>
               <p className="text-xs text-muted-foreground">
                 {recruiter.ratingCount} ratings · {recruiter.logCount} logs

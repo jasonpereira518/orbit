@@ -1,5 +1,6 @@
 "use client";
 
+import { PriorityChip } from "@/components/reminders/priority-chip";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { memo, useCallback, type KeyboardEvent, type MouseEvent } from "react";
@@ -221,18 +222,9 @@ export const ReminderRow = memo(function ReminderRow({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              {item.priority === "critical" && (
-                <span className="shrink-0 rounded px-1.5 py-px text-3xs font-semibold uppercase tracking-wide bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                  Critical
-                </span>
-              )}
-              {item.priority === "high" && (
-                <span className="shrink-0 rounded px-1.5 py-px text-3xs font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                  High
-                </span>
-              )}
+              <PriorityChip priority={item.priority} />
               {item.category === "waiting_on" && (
-                <span className="shrink-0 rounded px-1.5 py-px text-3xs font-medium bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                <span className="shrink-0 rounded-full px-2 py-0.5 text-3xs font-medium bg-sky-500/15 text-sky-700 dark:text-sky-300">
                   Waiting on them
                 </span>
               )}
@@ -250,7 +242,7 @@ export const ReminderRow = memo(function ReminderRow({
                 <span
                   className={cn(
                     "tabular-nums",
-                    due.bucket === "overdue" && "font-medium text-amber-700 dark:text-warning",
+                    due.bucket === "overdue" && "font-medium text-warning",
                     due.bucket === "today" && "font-medium text-primary"
                   )}
                 >

@@ -1,5 +1,6 @@
 "use client";
 
+import { genderAvatarSrc, guessGenderFromFirstName } from "@/lib/guess-gender";
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { SignOutButton, UserButton } from "@clerk/nextjs";
@@ -163,9 +164,12 @@ export function AccountSettings({
               className="h-12 w-12 rounded-full border border-border/60 object-cover"
             />
           ) : (
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-muted text-sm font-medium text-ink">
-              {profile.name.slice(0, 1).toUpperCase()}
-            </div>
+            // eslint-disable-next-line @next/next/no-img-element -- static public avatar
+            <img
+              src={genderAvatarSrc(guessGenderFromFirstName(null, profile.name))}
+              alt=""
+              className="h-12 w-12 rounded-full border border-border/60 bg-muted object-cover"
+            />
           )}
           <div className="min-w-0 flex-1">
             <p className="font-medium text-ink">{profile.name}</p>

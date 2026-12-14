@@ -183,7 +183,7 @@ export default async function EventsPage() {
 
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <CheckCircle2 className="size-3.5 text-emerald-500" aria-hidden />
+            <CheckCircle2 className="size-3.5 text-success" aria-hidden />
             <span>Network Added</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">{totalConnected}</p>

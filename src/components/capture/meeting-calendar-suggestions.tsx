@@ -199,7 +199,7 @@ export function MeetingCalendarSuggestions({
             >
               {usedId === top.id ? (
                 <>
-                  <Check className="size-3.5 text-emerald-600" /> Details applied
+                  <Check className="size-3.5 text-success" /> Details applied
                 </>
               ) : (
                 "Fill details"

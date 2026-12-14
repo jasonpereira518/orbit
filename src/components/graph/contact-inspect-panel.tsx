@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { lookupBrand } from "@/lib/brand-colors";
 import { avatarRouteUrl } from "@/lib/contact-avatar-url";
+import { genderAvatarSrc, guessGenderFromFirstName } from "@/lib/guess-gender";
 import { safeHttpUrl, safeProfileUrl } from "@/lib/safe-links";
 import { formatHowMetSummary } from "@/lib/met-context";
 import {
@@ -469,45 +470,20 @@ function IconAction({
   );
 }
 
-/**
- * Initials on Neptune, for someone with no photo: the landing page's planet art (the same
- * files the capture review cards use), dark enough that white initials read on it, with
- * the review cards' terminator shadow so it sits in the sky rather than on it.
- */
-function PlanetInitials({
-  initials,
-  className,
-}: {
-  initials: string;
-  className?: string;
-}) {
+/** The house silhouette, for someone with no photo: the same fallback `ContactAvatar` draws. */
+function Silhouette({ name, className }: { name: string; className?: string }) {
   return (
-    <span
-      className={cn(
-        "relative isolate flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white",
-        className,
-      )}
-    >
-      <picture className="absolute inset-0 -z-10">
-        <source type="image/avif" srcSet="/landing/planets/neptune.avif" />
-        <source type="image/webp" srcSet="/landing/planets/neptune.webp" />
-        <img
-          src="/landing/planets/neptune.png"
-          alt=""
-          draggable={false}
-          className="size-full rounded-full object-cover select-none"
-        />
-      </picture>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 rounded-full shadow-[inset_-6px_-8px_14px_rgba(0,0,0,0.42)]"
-      />
-      <span className="[text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">{initials}</span>
-    </span>
+    // eslint-disable-next-line @next/next/no-img-element -- static public avatar
+    <img
+      src={genderAvatarSrc(guessGenderFromFirstName(null, name))}
+      alt=""
+      draggable={false}
+      className={cn("shrink-0 rounded-full bg-muted object-cover", className)}
+    />
   );
 }
 
-/** A neighbour's face: their stored photo when there is one, initials otherwise. */
+/** A neighbour's face: their stored photo when there is one, the silhouette otherwise. */
 function NeighbourFace({ id, data }: InspectNeighbour) {
   const [failed, setFailed] = useState(false);
   const src =
@@ -523,7 +499,7 @@ function NeighbourFace({ id, data }: InspectNeighbour) {
       className="size-full rounded-full object-cover"
     />
   ) : (
-    <PlanetInitials initials={data.initials} className="size-full text-3xs" />
+    <Silhouette name={data.fullName || data.label} className="size-full" />
   );
 }
 
@@ -631,9 +607,9 @@ function ContactPanelBody({
               className="size-14 shrink-0 rounded-full border border-foreground/10 object-cover shadow-[0_0_22px_rgba(124,195,226,0.25)]"
             />
           ) : (
-            <PlanetInitials
-              initials={data.initials}
-              className="size-14 text-sm shadow-[0_0_22px_rgba(90,130,230,0.35)]"
+            <Silhouette
+              name={data.fullName || data.label}
+              className="size-14 border border-foreground/10 shadow-[0_0_22px_rgba(124,195,226,0.25)]"
             />
           )}
           <div className="min-w-0">
@@ -769,7 +745,7 @@ function ContactPanelBody({
             <dd
               className={cn(
                 "text-foreground",
-                data.overdue && "text-[#8a5f00] dark:text-[#f2c14e]",
+                data.overdue && "text-warning",
               )}
             >
               {nextTouch || "None"}
