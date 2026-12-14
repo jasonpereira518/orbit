@@ -25,7 +25,7 @@ import { join } from "node:path";
 import ts from "typescript";
 
 /** Unvalidated object-parameter actions today. Lower it as files are migrated; never raise it. */
-const BASELINE = 139;
+const BASELINE = 92;
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
