@@ -10,7 +10,9 @@
  *     first, because input-refusal reports are throttled per action and an earlier refusal
  *     would hide a later one. Most use values the action itself then refuses (a reason under
  *     four characters, an account that does not exist), so nothing global changes in a shard's
- *     shared database;
+ *     shared database. Three are checked at the schema with the console's exact shapes instead
+ *     of run: the global contact upkeep (it visits other accounts' contacts) and the two AI
+ *     kill switches (they store an explicit state later smokes would read);
  *   - a handful are real positive controls (comp and account kind on a test account, a
  *     broadcast draft created and deleted, plan rules set to their defaults, an interest-list
  *     row unsubscribed, resubscribed and deleted);
@@ -53,7 +55,7 @@ import {
 } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { AdminForbiddenError } from "../src/lib/admin";
-import { globalUpkeepOptionsSchema } from "../src/lib/admin-action-input";
+import { globalUpkeepOptionsSchema, pauseSwitchInputSchema } from "../src/lib/admin-action-input";
 import { FEATURE_KEYS, PLAN_CONFIG } from "../src/lib/plans/plan-config";
 import { plansWithFeature } from "../src/lib/plans/plan-overrides";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -176,6 +178,8 @@ type Row = {
   str?: string;
   enumField?: string;
 };
+/** Well-formed calls that would flip a global switch: checked at the schema instead (below). */
+const SCHEMA_ONLY = new Set<string>(["setManagedAiPausedAction", "setWebSearchPausedAction"]);
 const big = (n: number) => "x".repeat(n);
 const FEATURE = FEATURE_KEYS[0];
 
@@ -222,8 +226,8 @@ const rows: Row[] = [
   { name: "setWaitlistDemoAction", ok: { enabled: true }, bad: ["enabled", 1] },
   { name: "inviteToSiteAction", ok: { email: "not-an-address", notify: false }, bad: ["notify", "true"], str: "firstName" },
   { name: "revokeSiteInviteAction", ok: { invitationId: "inv_smoke123", reason: SHORT }, bad: ["invitationId", "../users/x"], str: "reason" },
-  { name: "setManagedAiPausedAction", ok: { paused: false, reason: "smoke check" }, bad: ["paused", "false"], str: "reason" },
-  { name: "setWebSearchPausedAction", ok: { paused: false, reason: "smoke check" }, bad: ["paused", 0], str: "reason" },
+  { name: "setManagedAiPausedAction", ok: { paused: false, reason: SHORT }, bad: ["paused", "false"], str: "reason" },
+  { name: "setWebSearchPausedAction", ok: { paused: false, reason: SHORT }, bad: ["paused", 0], str: "reason" },
   { name: "blockSharedAvatarAction", ok: { slug: "smoke-admin-input", reason: SHORT }, bad: ["slug", 1], str: "slug" },
   { name: "unblockSharedAvatarAction", ok: { slug: "smoke-admin-input", reason: SHORT }, bad: ["reason", false], str: "reason" },
 ];
@@ -240,7 +244,17 @@ async function main() {
 
   console.log("Well-formed input gets past the schema (all 47)");
   check("the table covers all 47 object-taking actions (46 here plus the upkeep trigger)", rows.length + 1 === 47, rows.length + 1);
-  for (const r of rows) await passesSchema(r.name, call(admin[r.name], r.ok));
+  for (const r of rows) {
+    if (SCHEMA_ONLY.has(r.name)) continue;
+    await passesSchema(r.name, call(admin[r.name], r.ok));
+  }
+  // The two AI kill switches store an explicit state that later smokes in a shard would read,
+  // so they are checked at the schema with the console's exact shapes rather than run.
+  check(
+    "setManagedAiPausedAction / setWebSearchPausedAction: the Money page's shapes pass the schema",
+    pauseSwitchInputSchema.safeParse({ paused: true, reason: "Paused from the Money page" }).success &&
+      pauseSwitchInputSchema.safeParse({ paused: false, reason: "" }).success
+  );
   // Upkeep visits other accounts' contacts, so it is checked at the schema with the caller's
   // exact shape (`contact-upkeep-panel.tsx` sends `{ batchSize: 100 }`) rather than run here.
   check(
@@ -272,7 +286,7 @@ async function main() {
     const [row] = await db
       .insert(interestListSignups)
       .values({ email: "smoke-admin-input@example.com" })
-      .returning({ id: interestListSignups.id });
+      .returning();
     const unsub = await admin.unsubscribeInterestListAction({ id: row!.id, reason: "smoke unsubscribe" });
     const resub = await admin.resubscribeInterestListAction({ id: row!.id, reason: "smoke resubscribe" });
     const del = await admin.deleteInterestListAction({
