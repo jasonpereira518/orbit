@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
@@ -65,10 +66,7 @@ export function EasyFollowUp({
   const dueLabel = nextFollowUpAt
     ? (() => {
         try {
-          return new Date(nextFollowUpAt).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          });
+          return formatDay(nextFollowUpAt);
         } catch {
           return null;
         }

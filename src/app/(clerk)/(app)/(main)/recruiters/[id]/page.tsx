@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/dates";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -220,7 +221,7 @@ export default async function RecruiterDetailPage({
             <p className="mt-4 text-xs text-muted-foreground">
               {link.emailCount} email{link.emailCount === 1 ? "" : "s"}
               {link.lastEmailAt
-                ? ` · last on ${new Date(link.lastEmailAt).toLocaleDateString()}`
+                ? ` · last on ${formatDay(link.lastEmailAt)}`
                 : ""}
             </p>
           ) : null}

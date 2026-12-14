@@ -6,6 +6,7 @@
  * (title, attendees, agenda, call link) as context.
  */
 
+import { formatTime } from "@/lib/dates";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, Check, Radio, Video, ChevronDown } from "lucide-react";
@@ -31,15 +32,15 @@ function timeLabel(c: MeetingCandidate, now: number): string {
   const diffMin = Math.round((start - now) / 60_000);
   if (diffMin > 0 && diffMin <= 60) return `Starts in ${diffMin} min`;
   if (diffMin < 0 && Math.abs(diffMin) <= 30) return `Started ${Math.abs(diffMin)} min ago`;
-  return new Date(c.startIso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return formatTime(c.startIso);
 }
 
 function timeRange(c: MeetingCandidate): string {
   const start = new Date(c.startIso);
-  const startStr = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const startStr = formatTime(start);
   if (!c.endIso) return startStr;
   const end = new Date(c.endIso);
-  const endStr = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const endStr = formatTime(end);
   return `${startStr} – ${endStr}`;
 }
 

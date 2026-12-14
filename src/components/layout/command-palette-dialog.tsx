@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import {
   useEffect,
   useId,
@@ -9,7 +10,7 @@ import {
   useTransition,
   type ReactNode,
 } from "react";
-import { format, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -287,7 +288,7 @@ export function CommandPaletteDialog({
     // (title, and the day when it names one) and says so in a toast with an Undo. Shift+Enter is
     // the slower reading: the New reminder form, already filled in, for notes or a list first.
     const reminder = remindersVisible && term ? parseReminderPhrase(term) : null;
-    const dueText = reminder?.due ? format(parseISO(reminder.due), "EEE, MMM d") : null;
+    const dueText = reminder?.due ? formatDay(parseISO(reminder.due)) : null;
     const reminderRow: Row | null = reminder
       ? {
           id: "reminder-this",

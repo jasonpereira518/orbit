@@ -155,6 +155,8 @@ function normalizeString(s: string): string {
     // workspace was seeded, which is the day the suite runs.
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "<date>")
     // The same days written for people ("Jul 25, 2026" in a summary, a reminder's body).
+    // The house day ("Thu, Dec 17", with a year when it is not this one), then the older form.
+    .replace(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:, \d{4})?\b/g, "<day>")
     .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}\b/g, "<day>");
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import Link from "next/link";
 import { ArrowRight, CalendarPlus, PenLine, Radar, X } from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
@@ -185,7 +186,7 @@ function BriefingRow({ rec }: { rec: RecommendationCardData }) {
               className="h-8 shrink-0"
               disabled={actions.pending}
               onClick={() => actions.confirmInvite()}
-              title={`Send calendar invite for ${new Date(rec.suggestedCalendarInvite.proposedStartTime).toLocaleDateString()}`}
+              title={`Send calendar invite for ${formatDay(rec.suggestedCalendarInvite.proposedStartTime)}`}
             >
               <CalendarPlus className="size-3.5" aria-hidden />
               <span className="max-sm:sr-only">Invite</span>

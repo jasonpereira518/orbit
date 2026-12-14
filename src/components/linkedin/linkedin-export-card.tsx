@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import Link from "next/link";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { X } from "lucide-react";
@@ -79,7 +80,7 @@ export function LinkedInExportCard({ requestedAt: initial, where }: { requestedA
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">
           Your export should be ready about{" "}
-          {new Date(state.readyIso).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} —{" "}
+          {formatDay(state.readyIso)} —{" "}
           {where === "imports" ? (
             "drop the ZIP below when the email arrives"
           ) : (

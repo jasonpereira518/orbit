@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay, formatTime } from "@/lib/dates";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -296,7 +297,7 @@ function AutopilotDid({ items }: { items: RadarAutopilotItem[] }) {
               <Link href={`/contacts/${a.contactId}`} className="font-medium text-primary hover:underline">
                 {a.contactName}
               </Link>
-              {a.dueDate ? ` on ${format(new Date(a.dueDate), "EEE d MMM")}` : ""}
+              {a.dueDate ? ` on ${formatDay(a.dueDate)}` : ""}
             </span>
             <Button
               type="button"
@@ -386,7 +387,7 @@ function planOrder(recs: readonly RecommendationCardData[]): RecommendationCardD
 
 function weekLine(builtAt: Date, open: number) {
   const monday = startOfWeek(builtAt, { weekStartsOn: 1 });
-  return `Week of ${format(monday, "MMM d")} · built ${format(builtAt, "EEEE h:mmaaa")} · ${open} open`;
+  return `Week of ${format(monday, "MMM d")} · built ${format(builtAt, "EEEE")} ${formatTime(builtAt)} · ${open} open`;
 }
 
 function ListView({

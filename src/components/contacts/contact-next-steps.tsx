@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { toast } from "@/lib/toast";
 import { setActionItemStatus } from "@/actions/action-items";
 import { Badge } from "@/components/ui/badge";
@@ -69,7 +69,7 @@ export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
             <p className="text-sm text-ink">{item.text}</p>
             <div className="mt-1 flex items-center gap-2">
               <p className="text-xs text-muted-foreground">
-                {format(new Date(item.interactionDate), "MMM d")}
+                {formatDay(item.interactionDate)}
               </p>
               {item.reminderId ? (
                 <Badge variant="outline" className="text-3xs">

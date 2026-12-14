@@ -1,10 +1,11 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import {
   CalendarClock,
   Globe,
@@ -61,11 +62,7 @@ export type InspectSelection =
 
 function formatMaybeDate(value: string | null | undefined) {
   if (!value) return null;
-  try {
-    return format(new Date(value), "MMM d, yyyy");
-  } catch {
-    return null;
-  }
+  return Number.isNaN(new Date(value).getTime()) ? null : formatDay(value);
 }
 
 function formatMaybeRelative(value: string | null | undefined) {
@@ -760,7 +757,7 @@ function ContactPanelBody({
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-xl border border-white/80 bg-white/60 dark:border-white/10 dark:bg-white/[0.04] px-3 py-2">
             <dt className="text-xs text-muted-foreground">
-              {data.hasLoggedInteraction ? "Last touch" : "In your network"}
+              {data.hasLoggedInteraction ? "Last in touch" : "In your network"}
             </dt>
             <dd className="text-foreground">{lastTouch}</dd>
           </div>

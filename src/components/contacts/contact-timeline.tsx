@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -827,7 +828,7 @@ export function ContactTimeline({
                             const hasNotes = Boolean(i.notesPreview?.trim());
                             const selected = openId === i.id;
                             const when = new Date(i.interactionDate);
-                            const absolute = format(when, "MMM d, yyyy");
+                            const absolute = formatDay(when);
                             const delay =
                               rowIndex < STAGGER_LIMIT
                                 ? `${rowIndex * STAGGER_STEP_MS}ms`

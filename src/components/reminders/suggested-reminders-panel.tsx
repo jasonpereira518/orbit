@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { formatDay } from "@/lib/dates";
 import { Check, ChevronDown, ChevronUp, Pencil, Sparkles, X } from "lucide-react";
 import { runToastAction } from "@/lib/toast";
 import {
@@ -22,12 +23,7 @@ function isoDayValue(d: Date) {
 }
 
 function formatDue(d: Date) {
-  return d.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatDay(d);
 }
 
 export function SuggestedRemindersPanel({

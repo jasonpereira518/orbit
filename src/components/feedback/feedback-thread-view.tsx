@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gift } from "lucide-react";
+import { formatDay, formatTime } from "@/lib/dates";
 import { ThanksGift } from "@/components/feedback/thanks-gift";
 import { FEEDBACK_RECIPIENT } from "@/lib/feedback-report";
 import type { FeedbackThread, ThreadMessage } from "@/lib/feedback-thread";
@@ -104,11 +105,11 @@ function dayLabel(iso: string): string {
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
   if (same(d, today)) return "Today";
   if (same(d, yesterday)) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return formatDay(d);
 }
 
 function timeLabel(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return formatTime(iso);
 }
 
 /** "just now", "4 min ago", "3 hr ago", "2 days ago" — alongside the clock time. */

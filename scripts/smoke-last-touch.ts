@@ -4,7 +4,7 @@
  * Pure. Run: npx tsx scripts/smoke-last-touch.ts
  */
 import { clampSameDayToNow } from "../src/lib/interaction-date";
-import { formatLastTouch } from "../src/lib/relative-date";
+import { formatLastTouch, lastInTouchLabel } from "../src/lib/relative-date";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -29,6 +29,7 @@ check("later today reads today", formatLastTouch(at(15, 12), THREE_AM) === "toda
 check("earlier today keeps its distance", formatLastTouch(at(15, 1), THREE_AM) === "about 2 hours ago", formatLastTouch(at(15, 1), THREE_AM));
 check("days ago", formatLastTouch(at(10, 12), THREE_AM) === "5 days ago", formatLastTouch(at(10, 12), THREE_AM));
 check("another day ahead is not hidden", formatLastTouch(at(17, 12), THREE_AM) === "in 2 days", formatLastTouch(at(17, 12), THREE_AM));
+check("the one wording", lastInTouchLabel(at(10, 12), THREE_AM) === "Last in touch 5 days ago", lastInTouchLabel(at(10, 12), THREE_AM));
 
 if (failures) {
   console.error(`\nsmoke-last-touch: ${failures} check(s) failed`);

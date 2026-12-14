@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
@@ -256,7 +257,7 @@ export function RecommendationCard({
                     className="h-8 gap-1.5"
                     disabled={pending}
                     onClick={() => actions.confirmInvite()}
-                    title={`Send calendar invite for ${new Date(rec.suggestedCalendarInvite.proposedStartTime).toLocaleDateString()}`}
+                    title={`Send calendar invite for ${formatDay(rec.suggestedCalendarInvite.proposedStartTime)}`}
                   >
                     <CalendarPlus className="size-3.5" aria-hidden />
                     1-Click Invite

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
@@ -47,7 +48,7 @@ function shown(field: FieldKey, value: string | null) {
 }
 
 function day(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return formatDay(iso);
 }
 
 function Change({ row }: { row: ContactChangeRow }) {

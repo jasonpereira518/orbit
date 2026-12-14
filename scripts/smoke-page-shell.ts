@@ -34,6 +34,28 @@ const SKIP = [
 ];
 const BASELINE = "scripts/smoke-page-shell.baseline.json";
 
+// Dates (docs/brand.md): a date becomes words in src/lib/dates.ts, never inline. None are
+// allowed, so this needs no baseline. Admin keeps its own look; Outreach is swept later.
+{
+  const DATE_SKIP = [...SKIP, /\/admin\//, /^src\/components\/outreach\//];
+  let inline = 0;
+  for (const root of ROOTS) {
+    for (const file of walk(root)) {
+      if (DATE_SKIP.some((re) => re.test(file))) continue;
+      const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node) => {
+        if (ts.isPropertyAccessExpression(node) && /^toLocale(Date|Time)String$/.test(node.name.text)) {
+          inline += 1;
+          console.error(`  FAIL ${file}: ${node.name.text} (use formatDay, formatDayTime or formatTime from src/lib/dates.ts)`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  if (inline > 0) process.exit(1);
+}
+
 const HUES = [
   "slate", "gray", "zinc", "neutral", "stone", "red", "orange", "amber", "yellow", "lime", "green",
   "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",

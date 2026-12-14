@@ -1,4 +1,5 @@
 "use client";
+import { isoDay } from "@/lib/dates";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -24,7 +25,7 @@ import "./cosmo.css";
 
 /** The day's Cosmo thread, per device: one conversation a day, resumed on every click. */
 const THREAD_KEY = "orbit:cosmo-thread";
-const today = () => new Date().toLocaleDateString("en-CA");
+const today = () => isoDay(new Date());
 function dayThread(): string | null {
   try {
     const saved = JSON.parse(localStorage.getItem(THREAD_KEY) ?? "null") as { day?: string; id?: string } | null;

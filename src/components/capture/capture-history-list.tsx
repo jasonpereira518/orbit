@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { Fragment, useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -234,7 +235,7 @@ function CreatedAt({ iso }: { iso: string }) {
   return (
     <>
       <time dateTime={iso} title={format(created, "PPpp")}>
-        {format(created, "EEE, MMM d, h:mm a")} · {timelineDayLabel(created)}
+        {formatDayTime(created)} · {timelineDayLabel(created)}
       </time>
       <span aria-hidden>·</span>
     </>
@@ -475,7 +476,7 @@ function CaptureHistoryRow({
               {hydrated && (
                 <>
                   <time dateTime={item.createdAt} title={format(created, "PPpp")}>
-                    {format(created, "EEE, MMM d, h:mm a")} · {timelineDayLabel(created)}
+                    {formatDayTime(created)} · {timelineDayLabel(created)}
                   </time>
                   <span aria-hidden>·</span>
                 </>

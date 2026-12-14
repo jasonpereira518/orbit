@@ -1,3 +1,4 @@
+import { formatDayTime } from "@/lib/dates";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -135,13 +136,7 @@ export default async function MeetingDetailPage({
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays className="size-4" />
-            {session.startedAt.toLocaleString(undefined, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            })}
+            {formatDayTime(session.startedAt)}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Clock className="size-4" /> {formatMeetingDuration(session.durationMs)}

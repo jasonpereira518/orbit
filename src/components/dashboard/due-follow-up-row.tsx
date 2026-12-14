@@ -1,5 +1,5 @@
 import { IntentLink } from "@/components/ui/intent-link";
-import { longRelativeLabel } from "@/lib/relative-date";
+import { lastInTouchLabel, longRelativeLabel } from "@/lib/relative-date";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { companyBrandText } from "@/lib/company-brand";
@@ -26,9 +26,7 @@ function lastTouchLabel(lastInteractionAt?: Date | string | null) {
   if (!lastInteractionAt) return "No logged touch";
   const d = new Date(lastInteractionAt);
   if (Number.isNaN(d.getTime())) return null;
-  const days = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
-  if (days <= 0) return "Last touch today";
-  return `Last touch ${days}d ago`;
+  return lastInTouchLabel(d);
 }
 
 export function DueFollowUpRow({

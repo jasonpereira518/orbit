@@ -1,6 +1,6 @@
 "use client";
 
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -86,7 +86,7 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
                       onClick={() => revealInteraction(d.interactionId)}
                     >
                       {/* local noon: a date-time string without a zone parses as local time */}
-                      {format(new Date(`${d.dateIso}T12:00:00`), "MMM d")}
+                      {formatDay(`${d.dateIso}T12:00:00`)}
                     </button>
                     <span className="min-w-0 text-ink">{d.line}</span>
                   </li>
