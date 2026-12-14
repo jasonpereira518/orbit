@@ -4,7 +4,6 @@ import type { Metadata } from "next";
 import { listContactPendingSendsAction } from "@/actions/email-compose";
 import { PendingSends } from "@/components/email/pending-sends";
 import type { PendingSend } from "@/lib/email/compose";
-import { after } from "next/server";
 import {
   getContactForProfile,
   getContactFollowUpSendOptions,
@@ -36,11 +35,13 @@ import { getEventsWithContact } from "@/actions/events";
 import { ContactEventsTogether } from "@/components/contacts/contact-events-together";
 import { listOpenActionItems } from "@/lib/action-items";
 import {
-  generateAndStoreContactBrief,
   getContactBrief,
+  goalFitOutOfDate,
   isBriefStale,
-  shouldAutoRefreshBrief,
+  resolveGoalFits,
 } from "@/lib/contact-brief";
+import { listActiveGoalsForUser } from "@/lib/user-goals";
+import { ContactGoalFit } from "@/components/contacts/contact-goal-fit";
 import { listContactMentions } from "@/lib/contact-mentions";
 import { listOpportunitiesForContact } from "@/lib/contact-opportunities";
 import { listJobMatchesForContact } from "@/lib/jobs/contact-matches";
@@ -109,11 +110,7 @@ export default async function ContactDetailPage({
     hasApolloKey: false,
   }));
   const relatedPromise = listRelatedContacts(id, 6).catch(() => []);
-  // Started once and chained from below, rather than each `.then` re-calling
-  // requireUserId(): the `after()` callback for brief regeneration needs the
-  // resolved userId itself (a Server Component's `after` can't call
-  // requireUserId()/auth() there — see the note below), so there needs to be
-  // a single place upstream that resolves it during render.
+  // Started once and chained from below, rather than each `.then` re-calling requireUserId().
   const userIdPromise = requireUserId();
   // Closeness is relative, so a single score needs the orbit's distribution — but only
   // the stored one plus this contact's own row, read in one parallel round. The
@@ -143,6 +140,9 @@ export default async function ContactDetailPage({
   const briefPromise = userIdPromise
     .then((u) => getContactBrief(u, id))
     .catch(() => null);
+  const goalsPromise = userIdPromise
+    .then((u) => listActiveGoalsForUser(u))
+    .catch(() => []);
   const profilePromise = userIdPromise
     .then((u) => getContactProfile(u, id))
     .catch(() => null);
@@ -177,37 +177,10 @@ export default async function ContactDetailPage({
     notFound();
   }
 
-  const brief = await briefPromise;
+  // Opening a person reads the brief on file and never rebuilds it: a model call happens only
+  // when someone presses Refresh (AI on request). A stale brief says so on its card instead.
+  const [brief, goals] = await Promise.all([briefPromise, goalsPromise]);
   const briefStale = isBriefStale(brief, contact.lastInteractionAt);
-  if (briefStale) {
-    // Regenerate off the request path: the page renders the last-known brief
-    // (or the empty state) immediately, and the next visit picks up the
-    // refreshed one. Errors here must never surface to the response.
-    //
-    // The userId is resolved here, during render, and closed over below —
-    // NOT read inside the after() callback. Outside demo mode, requireUserId()
-    // calls Clerk's auth(), which awaits headers(); a Server Component's
-    // after() callback cannot call request-time APIs like headers()/cookies()
-    // (see node_modules/next/dist/docs/.../functions/after.md), so
-    // `after(() => requireUserId().then(...))` would throw there and never
-    // regenerate the brief in production.
-    //
-    // Gated on AI the way the dossier is (`shouldAutoRefreshBrief`): a refused refresh leaves
-    // an AI-written brief stale, so without this every open would fire one more refusal. The
-    // settings promise was started during render, so the callback only waits on it — no
-    // request-time API is called inside after().
-    const userId = await userIdPromise;
-    const modelWritten = brief?.model != null;
-    after(() =>
-      settingsPromise
-        .then((settings) => {
-          const aiReady = "ai" in settings && settings.ai.ready;
-          if (!shouldAutoRefreshBrief({ stale: true, goalsUnjudged: false, aiReady, modelWritten })) return null;
-          return generateAndStoreContactBrief(userId, id);
-        })
-        .catch(() => null)
-    );
-  }
 
   // The contact arrives with its newest page of interactions. `interactionHistory` is null
   // when that page is the whole history — then everything below is derived from the rows,
@@ -439,6 +412,15 @@ export default async function ContactDetailPage({
           frequencyLabel={frequencyLabel}
           howMetSummary={howMetSummary}
           relationship={relationship}
+          goalFit={
+            goals.length > 0 ? (
+              <ContactGoalFit
+                name={displayName}
+                fits={resolveGoalFits(brief?.goalFit, goals)}
+                judged={Boolean(brief?.goalFit) && !goalFitOutOfDate(goals, brief?.goalFit ?? null)}
+              />
+            ) : null
+          }
         />
       </div>
 
