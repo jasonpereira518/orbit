@@ -4199,3 +4199,187 @@ summary.list-none::-webkit-details-marker {
   min-height: 0;
   overflow: hidden;
 }
+
+/* ── Light and dark switch (lib/theme-wipe.ts) ──
+ * The new theme spreads out in a circle from the toggle; theme-wipe.ts animates the clip.
+ * The named chrome joins the root snapshot while it runs, or it would snap ahead of the wipe. */
+.theme-wiping::view-transition-old(root),
+.theme-wiping::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+.theme-wiping [style*="view-transition-name"] {
+  view-transition-name: none !important;
+}
+
+/* ── Credit pack bought (credits-card.tsx) ──
+ * Back from checkout: the balance counts up (CountUp), "+250" shows for two seconds, and one
+ * gold glint runs along the meter after the count has started. */
+.meter-glint {
+  position: relative;
+}
+.meter-glint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--gold) 85%, white), transparent);
+  transform: translateX(-100%);
+  animation: meter-glint 700ms var(--ease-house) 950ms both;
+}
+@keyframes meter-glint {
+  to {
+    transform: translateX(260%);
+  }
+}
+.credits-plus {
+  color: var(--gold-ink);
+  animation:
+    reveal-rise 280ms var(--ease-house) 200ms both,
+    credits-plus-out 400ms var(--ease-house) 2200ms forwards;
+}
+@keyframes credits-plus-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ── Recording starts and stops (meeting-capture-panel.tsx) ──
+ * Each phase is its own card: it settles in from a touch smaller and soft, and on Start the
+ * red dot springs in before its pulse takes over. */
+.recorder-swap {
+  animation: recorder-swap 240ms var(--ease-house) both;
+}
+@keyframes recorder-swap {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+    filter: blur(2px);
+  }
+}
+.recorder-dot {
+  animation: recorder-dot 320ms cubic-bezier(0.34, 1.35, 0.64, 1) 80ms both;
+}
+@keyframes recorder-dot {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* ── Outreach outcome logged (outcome-controls.tsx) ──
+ * The other choices fade, then the chosen one lands as a chip with one gold pulse. */
+.outcome-fade {
+  animation: outcome-fade 180ms var(--ease-house) forwards;
+}
+@keyframes outcome-fade {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.outcome-chip {
+  position: relative;
+  animation: recorder-swap 240ms var(--ease-house) both;
+}
+.outcome-chip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: outcome-pulse 900ms var(--ease-house) 200ms both;
+}
+@keyframes outcome-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--gold) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+/* ── New reminder lands (reminder-row.tsx) ──
+ * The mirror of the exit fold: the row opens in place, and a faint gold wash fades from it.
+ * No fill on the wash, so the row's own hover and selection backgrounds take back over. */
+.reminder-arrive {
+  animation: reminder-open 260ms var(--ease-house) both;
+}
+@keyframes reminder-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.reminder-arrive > [role="gridcell"] > div {
+  animation: reminder-wash 1400ms ease-out;
+}
+@keyframes reminder-wash {
+  from {
+    background-color: color-mix(in oklab, var(--gold) 22%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+/* ── Empty sky (dashboard-graph-preview.tsx) ──
+ * The set's only loop, so it is faint: one ring goes out every six seconds and one star
+ * twinkles. The global clamp stops both under reduced motion. */
+.sky-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8rem;
+  height: 8rem;
+  margin: -4rem 0 0 -4rem;
+  border-radius: 50%;
+  border: 1px solid rgb(233 217 173 / 0.5);
+  opacity: 0;
+  pointer-events: none;
+  animation: sky-ring 6s var(--ease-house) infinite;
+}
+@keyframes sky-ring {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+.sky-twinkle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #e9d9ad;
+  pointer-events: none;
+  animation: sky-twinkle 3.2s ease-in-out infinite;
+}
+@keyframes sky-twinkle {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+/* ── Chat applied a change (proposed-actions.tsx) ──
+ * "Done · View · Undo" fades in over 150ms while its check draws. */
+.action-done-in {
+  animation: action-done-in 150ms var(--ease-house) both;
+}
+@keyframes action-done-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
