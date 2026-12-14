@@ -68,17 +68,12 @@ test("the logo previews silently and opens the trailer from the start", async ({
   await expect.poll(() => player.evaluate((video: HTMLVideoElement) =>
     !video.paused && !video.muted && video.currentTime > 0 && video.currentTime < 10
   )).toBe(true);
-  await dialog.evaluate((popup) => {
-    popup.addEventListener("transitionrun", (event) => {
-      if (!(event instanceof TransitionEvent) || event.propertyName !== "opacity") return;
-      if (!popup.hasAttribute("data-ending-style")) return;
-      const video = popup.querySelector("video");
-      if (video?.paused && video.hasAttribute("src")) video.dataset.pausedDuringExit = "true";
-    });
-  });
   await page.mouse.click(4, 4);
-  await expect(page.locator("video[data-paused-during-exit]")).toHaveCount(1);
   await expect(dialog).toBeHidden();
+  const closedPlayer = page.locator("video[aria-label='Orbit Trailer']");
+  await expect.poll(() => closedPlayer.evaluate((video: HTMLVideoElement) =>
+    video.paused && !video.hasAttribute("src")
+  )).toBe(true);
   await expect(trailerButton).toBeFocused();
 });
 
