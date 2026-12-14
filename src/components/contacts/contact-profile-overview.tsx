@@ -34,6 +34,7 @@ export function ContactProfileOverview({
   howMetSummary,
   relationship = null,
   isRated,
+  goalFit = null,
 }: {
   contactId: string;
   aiSummary: string | null;
@@ -58,6 +59,8 @@ export function ContactProfileOverview({
    * relationship rather than the absence of one.
    */
   isRated: boolean;
+  /** "Fit with your goals", rendered by the page under "Who they are". */
+  goalFit?: React.ReactNode;
 }) {
   const router = useRouter();
   const [pending, start] = useGuardedTransition();
@@ -114,6 +117,8 @@ export function ContactProfileOverview({
           )}
         </CardContent>
       </Card>
+
+      {goalFit ? <div className="lg:col-span-2">{goalFit}</div> : null}
 
       <details open={keyFacts.length + sharedInterests.length > 0 || undefined} className="lg:col-span-2">
         <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring">
