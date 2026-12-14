@@ -32,9 +32,9 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
   "src/lib/dashboard-network.ts :: `${opts.byOrbitScore ? \"sort_key desc, \" : \"\"}updated_at desc, id desc`":
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
-  "src/lib/dashboard-network.ts :: `(case when jsonb_typeof(contacts.closeness_breakdown->'${key}') = 'number' then (contacts.closeness_breakdown->>'${key}')::float8 end)`":
+  "src/lib/constellation-sql.ts :: `(case when jsonb_typeof(contacts.closeness_breakdown->'${key}') = 'number' then (contacts.closeness_breakdown->>'${key}')::float8 end)`":
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
-  "src/lib/dashboard-network.ts :: `coalesce(touch.${column}, 0)`":
+  "src/lib/constellation-sql.ts :: `coalesce(touch.${column}, 0)`":
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
   "src/lib/admin-interest-list.ts :: unit":
     "`unit` is one of two literals picked from the closed `grain` union.",
