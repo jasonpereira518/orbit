@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -29,14 +30,7 @@ import { setActionItemStatus } from "@/actions/action-items";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -288,7 +282,7 @@ export function InteractionDetailSheet({
                   the year off the end. */}
               <SheetDescription>
                 {header
-                  ? `${format(new Date(header.interactionDate), "EEE, MMM d, yyyy")} · ${longRelativeLabel(new Date(header.interactionDate))}`
+                  ? `${formatDay(header.interactionDate)} · ${longRelativeLabel(new Date(header.interactionDate))}`
                   : "Loading…"}
               </SheetDescription>
             </div>
@@ -634,30 +628,20 @@ export function InteractionDetailSheet({
         ) : null}
       </SheetContent>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent showCloseButton={false} className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete this interaction?</DialogTitle>
-            <DialogDescription>
-              Its notes and action items go with it. Reminders it created are
-              kept. This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-2">
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() => setConfirmOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button variant="destructive" disabled={pending} onClick={remove}>
-              <Trash2 className="size-3.5" />
-              Delete interaction
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Delete this interaction?"
+        description="Its notes and action items go with it. Reminders it created are kept. This cannot be undone."
+        confirmLabel={
+          <>
+            <Trash2 className="size-3.5" />
+            Delete interaction
+          </>
+        }
+        destructive
+        onConfirm={remove}
+      />
     </Sheet>
   );
 }

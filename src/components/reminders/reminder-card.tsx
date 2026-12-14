@@ -1,5 +1,6 @@
 "use client";
 
+import { PriorityChip } from "@/components/reminders/priority-chip";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
@@ -135,16 +136,7 @@ export function ReminderCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-medium">{title}</p>
-            {priority === "critical" && (
-              <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
-                Critical
-              </span>
-            )}
-            {priority === "high" && (
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                High
-              </span>
-            )}
+            <PriorityChip priority={priority} />
             {category === "waiting_on" && (
               <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-3xs font-medium text-sky-700 dark:text-sky-300">
                 Waiting on them
@@ -198,7 +190,7 @@ export function ReminderCard({
               className={cn(
                 "mt-1 text-xs",
                 due.overdue
-                  ? "font-medium text-amber-700 dark:text-warning"
+                  ? "font-medium text-warning"
                   : "text-muted-foreground"
               )}
             >

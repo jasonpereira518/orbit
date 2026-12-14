@@ -75,7 +75,9 @@ export async function createContact(page: Page, fullName: string): Promise<void>
 /** The About you step follows the welcome on both paths; the specs that walk past it skip it. */
 export async function skipAboutStep(page: Page) {
   await expect(page.getByRole("heading", { name: "Where can Orbit find you?" })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Skip for now" }).click();
+  // The LinkedIn screen has no skip of its own (ONBOARD-4): go past it, then skip About you.
+  await page.getByRole("button", { name: "I don’t use LinkedIn" }).click();
+  await page.getByRole("button", { name: "Skip About you" }).click();
 }
 
 /**
@@ -87,8 +89,8 @@ export async function skipConnectIfShown(page: Page, next: Locator) {
   const connect = page.getByRole("heading", { name: "Bring in the people you email" });
   await expect(connect.or(next)).toBeVisible({ timeout: 30_000 });
   if (!(await connect.isVisible())) return;
-  // The About step has its own "Skip for now" and stays mounted while it animates out, so an
-  // immediate click can match both and fail strict mode. Wait for the outgoing step to go.
+  // An outgoing step stays mounted while it animates out, so an immediate click can match a
+  // "Skip for now" twice and fail strict mode. Wait for the outgoing step to go.
   const skip = page.getByRole("button", { name: /Skip for now/ });
   await expect(skip).toHaveCount(1, { timeout: 10_000 });
   await skip.click();

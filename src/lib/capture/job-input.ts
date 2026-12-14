@@ -86,6 +86,38 @@ export const captureDecisionSchema = z.object({
   decidedAt: z.string(),
 });
 
+/** One card's edits, as JSON. The edit form's fields are short; this only stops a blob. */
+const DECISION_EDITS_JSON_CEILING = 100_000;
+
+/**
+ * `recordCaptureDecision`: one card decided, or (`decision: null` inside the card) stored with
+ * no verdict, or `null` to forget the card. Strict, unlike the bulk schema above: the card is
+ * written into the job's jsonb as posted, so a key the app never sends would be stored.
+ */
+const singleDecisionShape = {
+  index: z.number(),
+  mergeContactId: z.string().max(64).nullable(),
+  relationshipScore: z.number(),
+  closenessChosen: z.boolean().optional(),
+  tagNames: z.array(z.string().max(1_000)).max(200),
+  edits: z
+    .record(z.string().max(64), z.unknown())
+    .refine((v) => JSON.stringify(v).length <= DECISION_EDITS_JSON_CEILING, { message: "Too large" })
+    .optional(),
+  decidedAt: z.string().max(64),
+};
+
+export const recordCaptureDecisionSchema = z.strictObject({
+  jobId: z.string().max(64),
+  personKey: z.string().max(300),
+  decision: z
+    .union([
+      z.strictObject({ ...singleDecisionShape, decision: z.enum(["accept", "reject", "skip"]) }),
+      z.strictObject({ ...singleDecisionShape, decision: z.null() }),
+    ])
+    .nullable(),
+});
+
 export const recordCaptureDecisionsBulkSchema = z.object({
   jobId: z.string(),
   decisions: z.record(z.string(), captureDecisionSchema),

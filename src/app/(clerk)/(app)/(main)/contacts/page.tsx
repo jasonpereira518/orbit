@@ -56,7 +56,9 @@ export default async function ContactsPage({
   const filters = {
     q: params.q,
     company: params.company,
-    minScore: params.minScore ? Number(params.minScore) : undefined,
+    // A hand-edited `?minScore=abc` is NaN, which the list always ignored; drop it here, since
+    // `listContactsPage` now refuses a non-number at its input boundary.
+    minScore: params.minScore && Number.isFinite(Number(params.minScore)) ? Number(params.minScore) : undefined,
     followUp: params.followUp === "due" ? ("due" as const) : undefined,
     quiet: quiet ?? undefined,
     sort,

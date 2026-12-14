@@ -117,6 +117,7 @@
 @source "../db/schema.ts";
 @source "../lib/account-audit.ts";
 @source "../lib/action-items.ts";
+@source "../lib/action.ts";
 @source "../lib/admin-audit.ts";
 @source "../lib/admin-ids.ts";
 @source "../lib/admin.ts";
@@ -234,6 +235,7 @@
 @source "../lib/idle-gate.ts";
 @source "../lib/imports/export-upload.ts";
 @source "../lib/imports/linkedin-export-files.ts";
+@source "../lib/input/ids.ts";
 @source "../lib/input/text.ts";
 @source "../lib/interaction-date.ts";
 @source "../lib/interaction-provenance.ts";
@@ -261,6 +263,7 @@
 @source "../lib/meeting-chunking.ts";
 @source "../lib/memory-chunks.ts";
 @source "../lib/message-format.ts";
+@source "../lib/message-refusal.ts";
 @source "../lib/met-context.ts";
 @source "../lib/microsoft-scopes.ts";
 @source "../lib/motion-preference.ts";

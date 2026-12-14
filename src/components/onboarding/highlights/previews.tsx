@@ -18,6 +18,7 @@ import {
   Target,
 } from "lucide-react";
 import { Stagger, StaggerItem } from "@/components/onboarding/onboarding-ui";
+import { examplePerson } from "@/lib/onboarding-examples/cast";
 import { cn } from "@/lib/utils";
 import {
   VIRGO_CHAINS as CHAINS,
@@ -55,12 +56,16 @@ function Initials({ name, tone = "primary" }: { name: string; tone?: "primary" |
   );
 }
 
-/** The goals chapter: a goal, and the people Orbit puts first for it. Static, no company names. */
+/**
+ * The goals chapter: a goal, and the people Orbit puts first for it. Static, no company names.
+ * Labelled as an example and cast from the tour's example people, so it never passes for the
+ * person's own goal or collides with a real contact's name (audit ONBOARD-13).
+ */
 export function GoalsPreview() {
   const people = [
-    { name: "Maya Chen", why: "Software engineer · went to your school" },
-    { name: "Daniel Ruiz", why: "Hires interns on the team you want" },
-    { name: "Ama Owusu", why: "Made the same switch two years ago", tone: "gold" as const },
+    { name: examplePerson("priya").fullName, why: "Software engineer · went to your school" },
+    { name: examplePerson("marcus").fullName, why: "Hires interns on the team you want" },
+    { name: examplePerson("elena").fullName, why: "Made the same switch two years ago", tone: "gold" as const },
   ];
   return (
     <Stagger className="flex h-full flex-col gap-2.5">
@@ -68,10 +73,11 @@ export function GoalsPreview() {
         <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Target className="size-4" />
         </span>
-        <div className="min-w-0">
-          <p className="text-3xs font-medium uppercase tracking-wide text-primary">Your goal</p>
+        <div className="min-w-0 flex-1">
+          <p className="text-3xs font-medium uppercase tracking-wide text-primary">A goal like</p>
           <p className="truncate text-sm font-medium text-ink">Land a software internship in the next year</p>
         </div>
+        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-3xs font-medium text-muted-foreground">Example</span>
       </StaggerItem>
       {people.map((p) => (
         <StaggerItem key={p.name} className={cn(card, "flex items-center gap-3 px-3 py-2")}>
@@ -223,7 +229,7 @@ export function FollowUpsPreview() {
             <p
               className={cn(
                 "text-3xs",
-                r.overdue ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+                r.overdue ? "font-medium text-warning" : "text-muted-foreground",
               )}
             >
               {r.due}

@@ -23,6 +23,7 @@
  * so a page has exactly one owner of the OAuth return (`use-provider-connection.ts`).
  */
 
+import { formatDay } from "@/lib/dates";
 import { useId, useState } from "react";
 import { formatDistance } from "date-fns";
 import { Check, Lock, MoreHorizontal } from "lucide-react";
@@ -266,11 +267,7 @@ export function LoadError({
 export function whenLine(at: Date | string | number, now: Date = new Date()): string {
   const date = new Date(at);
   if (now.getTime() - date.getTime() < 7 * 24 * 60 * 60 * 1000) return formatDistance(date, now, { addSuffix: true });
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  return formatDay(date, { now });
 }
 
 /**

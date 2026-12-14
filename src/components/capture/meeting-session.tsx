@@ -109,6 +109,7 @@ export type MeetingEngineSlice = {
   resume: () => void;
   /** The user has confirmed the meeting is done. */
   finish: () => void;
+  /** Deletes the meeting at once. The panel asks first, in its ConfirmDialog. */
   discard: (id: string) => Promise<boolean>;
   adoptForAnalysis: (meeting: ResumableMeeting) => Promise<void>;
   summarize: (force?: boolean) => void;

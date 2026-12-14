@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -40,7 +41,7 @@ export function EventNotesPanel({
           return;
         }
         setSyncStatus("synced");
-        setLastSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        setLastSavedAt(formatTime(new Date()));
       } catch (err) {
         setSyncStatus("dirty");
         toast.error(friendlyError(err, "Couldn’t save notes"));
@@ -89,7 +90,7 @@ export function EventNotesPanel({
             </span>
           )}
           {syncStatus === "synced" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-2xs font-medium text-success">
               <Check className="size-3" /> Synced to Knowledge Context {lastSavedAt ? `(${lastSavedAt})` : ""}
             </span>
           )}

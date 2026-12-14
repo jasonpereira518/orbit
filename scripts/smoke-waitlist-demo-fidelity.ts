@@ -165,7 +165,7 @@ async function mainAsync() {
   const inDemo = (s: string) => demo.some((t) => t.includes(norm(s)));
 
   const WORDS: Record<string, string[]> = {
-    shell: ["Network tracker", "Log interaction", "Account"],
+    shell: ["Network tracker", "Log interaction", "Demo account", "Demo mode"],
     dashboard: [
       "Your network",
       "Stay in orbit",

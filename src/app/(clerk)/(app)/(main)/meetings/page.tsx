@@ -135,6 +135,9 @@ export default async function MeetingsPage({
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               {...tourAnchor("meetings.search")}
+              // Keyed on the search: an uncontrolled field keeps its typed text across a
+              // soft navigation, so "Clear search" left the old words sitting in the box.
+              key={q}
               name="q"
               defaultValue={q}
               maxLength={100}
