@@ -30,6 +30,7 @@ import { CompanyRoleLine } from "@/components/contacts/company-role-line";
 import { ContactAvatarPreview } from "@/components/contacts/contact-preview-card";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClearContactFiltersContext } from "@/components/contacts/contacts-filters";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
@@ -522,19 +523,7 @@ export function ContactsList({
               this is the thing that works without it — for keyboard users, and when the page
               is short enough that the sentinel never leaves the viewport to re-enter it.
             */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loadingMore}
-              onClick={() => void loadMore()}
-            >
-              {loadError
-                ? "Couldn’t load more — retry"
-                : loadingMore
-                  ? "Loading…"
-                  : "Load more"}
-            </Button>
+            <LoadMoreButton pending={loadingMore} failed={loadError} onClick={() => void loadMore()} />
           </div>
         ) : (
           total !== null &&

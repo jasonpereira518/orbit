@@ -51,6 +51,12 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
 
+## Lists
+
+- A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.
+- Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
+- A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
+
 ## Rules for signed-in pages
 
 - Gold is ambient only (glows, icons, dots). It is never a control.

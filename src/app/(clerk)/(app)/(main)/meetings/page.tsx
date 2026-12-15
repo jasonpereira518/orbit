@@ -1,8 +1,6 @@
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
-import Form from "next/form";
 import Link from "next/link";
-import { Search } from "lucide-react";
 import { getActiveCaptureJobs } from "@/actions/capture-jobs";
 import { getPlanOverview, getSettings } from "@/actions/settings";
 import { CaptureFlowLazy } from "@/components/capture/capture-flow-lazy";
@@ -15,8 +13,7 @@ import { integrationHref } from "@/components/settings/sections";
 import { getConnectorConnection } from "@/lib/connectors/connections";
 import { connectorById } from "@/lib/connectors/registry";
 import { RenderStamp } from "@/components/layout/render-stamp";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LiveSearch } from "@/components/ui/live-search";
 import { requireUserId } from "@/lib/auth";
 import { featureDenial, getEntitlements } from "@/lib/entitlements";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
@@ -129,33 +126,13 @@ export default async function MeetingsPage({
         <h2 id="past-meetings" className="font-[family-name:var(--font-display)] text-xl text-ink">
           Past meetings
         </h2>
-        <Form action="/meetings" className="flex gap-2" role="search">
-          {source !== "all" && <input type="hidden" name="source" value={source} />}
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              {...tourAnchor("meetings.search")}
-              // Keyed on the search: an uncontrolled field keeps its typed text across a
-              // soft navigation, so "Clear search" left the old words sitting in the box.
-              key={q}
-              name="q"
-              defaultValue={q}
-              maxLength={100}
-              placeholder="Search meetings — try “pricing” or a name"
-              aria-label="Search meetings"
-              className="pl-9"
-            />
-          </div>
-          <Button type="submit">Search</Button>
-          {q && (
-            <Link
-              href={listHref("", source)}
-              className="inline-flex items-center px-2 text-sm text-muted-foreground hover:text-foreground"
-            >
-              Clear
-            </Link>
-          )}
-        </Form>
+        <LiveSearch
+          {...tourAnchor("meetings.search")}
+          initialQ={q}
+          label="Search meetings"
+          maxLength={100}
+          placeholder="Search meetings — try “pricing” or a name"
+        />
         <nav aria-label="Meeting source" className="flex gap-1.5">
           {SOURCES.map((s) => (
             <Link

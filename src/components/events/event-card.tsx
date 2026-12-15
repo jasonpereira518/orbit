@@ -7,6 +7,8 @@ import { DISCOVERY_LABEL, RSVP_LABEL } from "@/components/events/event-provenanc
 import { DismissEventButton } from "@/components/events/dismiss-event-button";
 import type { EventListRow } from "@/lib/events/store";
 import { offsetMinutes } from "@/lib/events/wall-clock";
+import { CARD_HOVER, PRESS } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 /** The venue's calendar day, by the same shift event-hero uses, so card and page agree. */
 function formatDate(date: Date | null, timezone: string | null): string {
@@ -38,7 +40,7 @@ export function EventCard({
         // Not the cards in the folded-away "hidden events" list.
         {...(hidden ? {} : tourAnchor("events.row"))}
         href={`/events/${event.id}`}
-        className="event-theme group block overflow-hidden rounded-2xl border border-border/70 bg-card transition-all duration-200 hover:border-[var(--event-accent)] hover:shadow-lg"
+        className={cn("event-theme group block overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, PRESS, "hover:border-[var(--event-accent)]")}
         style={themeVars as React.CSSProperties}
       >
         <div
