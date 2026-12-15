@@ -65,21 +65,6 @@ export const KIND_LABELS: Record<RecommendationKind, string> = {
   share: "Share",
 };
 
-/** The section a kind is grouped under below "Today". */
-export const KIND_SECTION_TITLES: Record<RecommendationKind, string> = {
-  prep: "Before you see them",
-  heads_up: "Something changed",
-  follow_up: "Loops to close",
-  warm_path: "Warm paths",
-  opportunity: "Opportunities",
-  event_leverage: "People at your events",
-  reach_out: "Waiting on you",
-  reconnect: "Drifting",
-  introduce: "People to connect",
-  ask: "Who could help",
-  share: "Worth passing on",
-};
-
 /**
  * Radar's three lanes (docs/superpowers/specs/2026-11-10-radar-analyst-design.md). Follow up:
  * people the person has met where something is open. Connect: links between their notes and
@@ -415,8 +400,6 @@ export const RADAR_DISMISS_LABELS: Record<RadarDismissReason, string> = {
   already_handled: "Already handled",
   not_now: "Not now",
 };
-/** Dismissal reasons that are not a vote against the card's kind or reasons. */
-export const NON_VOTING_DISMISS_REASONS = ["wrong_person", "already_handled"] as const satisfies readonly RadarDismissReason[];
 
 export function isRadarDismissReason(v: unknown): v is RadarDismissReason {
   return typeof v === "string" && (RADAR_DISMISS_REASONS as readonly string[]).includes(v);

@@ -25,7 +25,6 @@ import {
   NO_SUPPRESSION,
   RADAR_CAPS,
   pickContactCards,
-  rankPicks,
   scoreContactKinds,
   type RadarContact,
   type RadarPick,
@@ -254,24 +253,6 @@ function toRadarContact(
     steeringFit: computeSteeringFit(row, steering),
     hasEvidence: row.hasEvidence,
   };
-}
-
-/** Score every candidate and keep the run's final list. Pure given its inputs. */
-export function scoreCandidates(
-  candidates: readonly RadarCandidateRow[],
-  signals: readonly RadarSignal[],
-  targetKeys: Map<string, number>,
-  goals: string[],
-  suppressions: Map<string, RadarSuppression>,
-  now: Date,
-  model: RadarModel | null = null,
-  focus: UserFocus | null = null,
-  timeZone = "UTC",
-  projects: readonly UserProject[] = [],
-  steering: RadarSteering | null = null,
-  semanticMatches?: ReadonlyMap<string, SemanticContactHit>
-): NewRecommendation[] {
-  return rankPicks(scorePicks(candidates, signals, targetKeys, goals, suppressions, now, model, focus, timeZone, projects, steering, semanticMatches), RADAR_CAPS);
 }
 
 /** Every person's winning card(s), before the caps: what the rerank chooses its shortlist from. */
@@ -802,15 +783,6 @@ export async function turnOnRadarForUser(userId: string): Promise<void> {
     .update(userSettings)
     .set({ radarPaused: 0, radarEnabledAt: sql`coalesce(${userSettings.radarEnabledAt}, now())` })
     .where(eq(userSettings.userId, userId));
-}
-
-/** Rows of `radar_runs` for one account, newest first. For the page stamp and the smoke. */
-export async function countRadarRuns(userId: string): Promise<number> {
-  const db = await getDb();
-  const [row] = rowsOf<{ n: number }>(
-    await db.execute(sql`SELECT count(*)::int AS n FROM radar_runs WHERE user_id = ${userId}`)
-  );
-  return Number(row?.n ?? 0);
 }
 
 /* ------------------------------------------------------------------ the nightly pass ----- */

@@ -13,13 +13,11 @@
 let active = false;
 let serial = false;
 let totals = new Map<string, { ms: number; calls: number }>();
-let counters = new Map<string, number>();
 
 export function startPhaseTimes(options: { serial?: boolean } = {}) {
   active = true;
   serial = options.serial ?? false;
   totals = new Map();
-  counters = new Map();
 }
 
 export type PhaseReport = {
@@ -32,7 +30,7 @@ export function stopPhaseTimes(): PhaseReport {
   serial = false;
   const phases: PhaseReport["phases"] = {};
   for (const [k, v] of totals) phases[k] = { ms: Math.round(v.ms), calls: v.calls };
-  return { phases, counters: Object.fromEntries(counters) };
+  return { phases, counters: {} };
 }
 
 export function phaseTimesActive() {
@@ -69,12 +67,6 @@ export function timePhaseSync<T>(name: string, fn: () => T): T {
     entry.calls += 1;
     totals.set(name, entry);
   }
-}
-
-/** Add to a named counter (e.g. rows actually written). */
-export function notePhaseCount(name: string, n: number) {
-  if (!active) return;
-  counters.set(name, (counters.get(name) ?? 0) + n);
 }
 
 /**
