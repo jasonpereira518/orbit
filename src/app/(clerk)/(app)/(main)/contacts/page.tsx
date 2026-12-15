@@ -1,9 +1,11 @@
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { Suspense } from "react";
 import Link from "next/link";
-import type { ContactSort } from "@/lib/contacts-page";
+import type { ContactSort, ContactsSearchEnrichment } from "@/lib/contacts-page";
 import { Copy, Plus } from "lucide-react";
-import { listContactLetters, listContactSchoolOptions, listContactsPage } from "@/actions/contacts";
+import { listContactLetters, listContactSchoolOptions } from "@/actions/contacts";
+import { requireUserId } from "@/lib/auth";
+import { enrichContactsSearch, listContactsPage } from "@/lib/contacts-page-query";
 import {
   CONTACTS_PAGE_SIZE,
   isContactSort,
@@ -83,10 +85,37 @@ export default async function ContactsPage({
   // thing in this `Promise.all`, so it decided when the list appeared. The quota notice
   // stays here — it renders a line above the list for every free account, and arriving
   // late it would shove the list down after it had painted.
-  const [page, letters, planOverview, schoolOptions] = await Promise.all([
+  // A search paints from its literal matches (`search: "lexical"`: one statement, no ranking or
+  // count in front of it). The rest of the one-shot search — matches found by meaning and work
+  // history, their labels, the final order and the exact count — is computed beside it and
+  // streams in the same response as a promise: `ContactsList` folds it in when it lands and
+  // the subtitle swaps "Showing matches" for the count. No second request, nothing removed.
+  const userIdPromise = requireUserId();
+  const pagePromise = userIdPromise.then((userId) =>
     // One page, not the whole network. Filtering, searching and ordering all happen in
     // Postgres now, so this costs the same whether the user knows 50 people or 50,000.
-    listContactsPage({ ...filters, limit: CONTACTS_PAGE_SIZE }),
+    listContactsPage(userId, { ...filters, limit: CONTACTS_PAGE_SIZE }, { search: "lexical" })
+  );
+  // Same condition as the page's own `searchPending`: a first page of 3+ characters.
+  const enrichmentPromise: Promise<ContactsSearchEnrichment | null> | null =
+    (params.q?.trim().length ?? 0) >= 3
+      ? userIdPromise
+          .then((userId) =>
+            enrichContactsSearch(
+              userId,
+              { ...filters, limit: CONTACTS_PAGE_SIZE },
+              {
+                // Built from the lexical page rather than re-running the literal search.
+                lexicalPage: pagePromise.then((p) => ({ ids: p.items.map((i) => i.id), overflow: p.lexicalOverflow ?? false })),
+              }
+            )
+          )
+          // A failed enrichment is "no enrichment": `ContactsList` asks the one-shot search.
+          .catch(() => null)
+      : null;
+
+  const [page, letters, planOverview, schoolOptions] = await Promise.all([
+    pagePromise,
     listContactLetters(),
     getPlanOverview(),
     listContactSchoolOptions(),
@@ -97,7 +126,11 @@ export default async function ContactsPage({
       active="contacts"
       title="Contacts"
       subtitle={
-        page.total === null
+        page.searchPending && enrichmentPromise ? (
+          <Suspense fallback="Showing matches">
+            <EnrichedSubtitle enrichmentPromise={enrichmentPromise} />
+          </Suspense>
+        ) : page.total === null
           ? "Your network"
           : // `total` counts what the filters matched, not the network. Calling a filtered
             // count "in your network" told someone with 24 contacts that they had 6 — and
@@ -163,11 +196,24 @@ export default async function ContactsPage({
             filters={filters}
             availableLetters={letters}
             activeLetter={params.letter ?? null}
+            enrichment={page.searchPending ? enrichmentPromise : null}
           />
         </ContactsFilters>
       </div>
     </PeopleListShell>
   );
+}
+
+/** "N people match" once the exact count is in; "Showing matches" if it never comes. */
+async function EnrichedSubtitle({
+  enrichmentPromise,
+}: {
+  enrichmentPromise: Promise<ContactsSearchEnrichment | null>;
+}) {
+  const enrichment = await enrichmentPromise;
+  if (!enrichment) return "Showing matches";
+  const { total } = enrichment;
+  return `${total.toLocaleString()} ${total === 1 ? "person" : "people"} match`;
 }
 
 /** Cheap and capped; decides whether the review entry point appears at all. */
