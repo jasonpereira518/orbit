@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
@@ -515,7 +516,7 @@ export function RecommendationCard({
 function formatSlotShort(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "soon";
-  return d.toLocaleDateString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return formatDayTime(d);
 }
 
 /**
