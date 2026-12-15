@@ -20,21 +20,6 @@ export async function listActiveProjectsForUser(
   });
 }
 
-/**
- * Returns formatted text summaries of active projects for prompt steering and matching.
- */
-export async function listActiveProjectSummariesForUser(
-  userId: string,
-  options: { limit?: number } = {}
-): Promise<string[]> {
-  const projects = await listActiveProjectsForUser(userId, options);
-  return projects.map((p) => {
-    const topicsStr = p.topics?.length ? ` [Topics: ${p.topics.join(", ")}]` : "";
-    const summaryStr = p.summary ? ` - ${p.summary}` : "";
-    return `${p.title}${summaryStr}${topicsStr}`;
-  });
-}
-
 export type UpsertProjectInput = {
   title: string;
   summary?: string | null;

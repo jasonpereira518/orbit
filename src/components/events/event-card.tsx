@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { CalendarDays, MapPin, NotebookPen, Sparkles, Users } from "lucide-react";
@@ -10,12 +11,7 @@ import { offsetMinutes } from "@/lib/events/wall-clock";
 /** The venue's calendar day, by the same shift event-hero uses, so card and page agree. */
 function formatDate(date: Date | null, timezone: string | null): string {
   if (!date) return "Date not set";
-  return new Date(date.getTime() + (offsetMinutes(timezone, date) ?? 0) * 60_000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  return formatDay(new Date(date.getTime() + (offsetMinutes(timezone, date) ?? 0) * 60_000), { timeZone: "UTC" });
 }
 
 export function EventCard({

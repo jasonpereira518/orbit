@@ -1,9 +1,10 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import { ChevronLeft, ChevronRight, Circle, CircleCheck, Clock, Focus, LayoutList, Wand2 } from "lucide-react";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { Button } from "@/components/ui/button";
@@ -345,7 +346,7 @@ function AutopilotDid({ items }: { items: RadarAutopilotItem[] }) {
               <Link href={`/contacts/${a.contactId}`} className="font-medium text-primary hover:underline">
                 {a.contactName}
               </Link>
-              {a.dueDate ? ` on ${format(new Date(a.dueDate), "EEE d MMM")}` : ""}
+              {a.dueDate ? ` on ${formatDay(a.dueDate)}` : ""}
             </span>
             <Button
               type="button"

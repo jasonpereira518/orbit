@@ -1,3 +1,4 @@
+import { lastInTouchLabel } from "@/lib/relative-date";
 import { Suspense } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
@@ -113,10 +114,7 @@ export async function DossierPane({ contactId }: { contactId: string }) {
             ) : null}
             {contact.location ? <span>{contact.location}</span> : null}
             {contact.lastInteractionAt ? (
-              <span>
-                Last in touch{" "}
-                {formatDistanceToNowStrict(contact.lastInteractionAt, { addSuffix: true })}
-              </span>
+              <span>{lastInTouchLabel(contact.lastInteractionAt)}</span>
             ) : (
               <span>No conversations logged yet</span>
             )}

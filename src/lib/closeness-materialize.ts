@@ -336,16 +336,6 @@ export async function findStaleCohorts(limit = 25): Promise<string[]> {
   return rows.map((r) => r.userId);
 }
 
-/** Contacts that have never been scored — a fresh import, or a network predating this. */
-export async function countUnscoredContacts(userId: string): Promise<number> {
-  const db = await getDb();
-  const rows = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(contacts)
-    .where(and(eq(contacts.userId, userId), isNull(contacts.closenessComputedAt)));
-  return Number(rows[0]?.n ?? 0);
-}
-
 /**
  * Up to `limit` never-scored contacts, for callers that only need to know whether there are
  * "a few" or "many". Served by the partial `contacts_unscored_idx`.

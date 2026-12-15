@@ -95,10 +95,10 @@ export function InboxPeople({ people, onAdd, onDismiss, onChanged }: InboxPeople
                 variant="outline"
                 className="h-8 px-2.5 text-xs"
                 disabled={busy !== null}
-                aria-label={`Add ${p.name} to Orbit`}
+                aria-label={`Add ${p.name} as a contact`}
                 onClick={() => run(p.key, () => onAdd(p.key))}
               >
-                Add to Orbit
+                Add contact
               </Button>
               <Button
                 type="button"

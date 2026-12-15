@@ -112,11 +112,11 @@ export const ACTIONS: Command[] = [
   },
   {
     id: "action:capture-history",
-    label: "Capture history",
+    label: "Recent captures",
     hint: "Past captures and what they made",
     href: "/capture?mode=library",
     icon: History,
-    keywords: "library previous notes undo review past",
+    keywords: "history library previous notes undo review past",
   },
   {
     id: "action:import",
@@ -130,7 +130,7 @@ export const ACTIONS: Command[] = [
   // People
   {
     id: "action:add-contact",
-    label: "Add a contact",
+    label: "Add contact",
     featured: true,
     href: "/contacts/new",
     icon: UserPlus,
@@ -226,7 +226,7 @@ export const ACTIONS: Command[] = [
   // Recruiters and outreach
   {
     id: "action:add-recruiter",
-    label: "Add a recruiter",
+    label: "Log recruiter",
     href: "/recruiters/new",
     icon: Briefcase,
     keywords: "recruiting hiring headhunter log",

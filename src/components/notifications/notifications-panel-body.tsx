@@ -5,8 +5,10 @@
  * actions. Its own module so the bell in the app shell (`notifications-panel.tsx`) can load
  * it when the panel first opens rather than in every signed-in page's first load.
  */
+import { PriorityChip } from "@/components/reminders/priority-chip";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import type { AppPulse } from "@/lib/app-pulse";
+import { dueDayOf, dueLabelFor, ymdInZone } from "@/lib/reminder-due-bucket";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { formatDistanceToNow } from "date-fns";
@@ -36,6 +38,7 @@ import {
   unsnoozeReminderAction,
 } from "@/actions/reminders";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
 import { companyBrandText } from "@/lib/company-brand";
 import { playDing } from "@/lib/ding";
@@ -259,20 +262,13 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
       {loading && !data ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !hasAnything ? (
-        <div
-          className={cn(
-            "rounded-2xl border border-dashed border-border/70 px-4 py-10 text-center",
-            emptiedHere && "reveal-mount"
-          )}
-        >
-          <Bell className="mx-auto h-5 w-5 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium text-ink">
-            {alerts.length > 0 ? "Nothing due" : "You're all caught up"}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            New reminders and follow-ups will show up here.
-          </p>
-        </div>
+        <EmptyState
+          icon={Bell}
+          headingLevel={3}
+          title={alerts.length > 0 ? "Nothing due" : "You're all caught up"}
+          description="New reminders and follow-ups will show up here."
+          className={cn(emptiedHere && "reveal-mount")}
+        />
       ) : (
         <div className="-mb-4">
           <Section
@@ -752,8 +748,13 @@ function NotificationRow({
               ? Gift
               : MessageSquareText
             : Bell;
+  // A reply shows how long ago it came. Anything with a due day uses the Reminders page's
+  // own words ("Today", "Overdue 3 days", "Fri, Sep 26").
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = item.dueAt
-    ? formatDistanceToNow(new Date(item.dueAt), { addSuffix: true })
+    ? item.kind === "feedback_reply"
+      ? formatDistanceToNow(new Date(item.dueAt), { addSuffix: true })
+      : (dueLabelFor(dueDayOf(item.dueAt, tz), ymdInZone(new Date(), tz))?.text ?? "No due date")
     : item.kind === "capture_review" || item.kind === "cloud_notes"
       ? "Waiting on you"
       : "No due date";
@@ -775,16 +776,7 @@ function NotificationRow({
         render={<Link href={item.url} onClick={(e) => openItem(e)} className="min-w-0 flex-1 hover:underline" />}
       >
         <span className="flex items-center gap-1.5 truncate text-sm font-medium text-ink">
-          {item.priority === "critical" && (
-            <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.2 text-2xs font-semibold text-rose-700 dark:text-rose-300">
-              Critical
-            </span>
-          )}
-          {item.priority === "high" && (
-            <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.2 text-2xs font-semibold text-amber-700 dark:text-amber-300">
-              High
-            </span>
-          )}
+          <PriorityChip priority={item.priority} />
           <span className="truncate">{item.title}</span>
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">

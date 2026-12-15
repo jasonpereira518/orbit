@@ -19,7 +19,7 @@ export const CAPTURE_MODES: ReadonlyArray<{ id: CaptureTab; label: string; blurb
   {
     id: "messy",
     icon: NotebookPen,
-    label: "Messy Notes",
+    label: "Messy notes",
     blurb:
       "Paste notes about one person or many — typed, photographed, or a PDF. Orbit pulls each person out and you review them one card at a time.",
   },
@@ -33,7 +33,7 @@ export const CAPTURE_MODES: ReadonlyArray<{ id: CaptureTab; label: string; blurb
   {
     id: "library",
     icon: Library,
-    label: "Notes Library",
+    label: "Notes library",
     blurb:
       "Backfilling? Drop a folder of meeting notes and each file becomes its own meeting — its own date, its own people, its own entry on their timeline.",
   },

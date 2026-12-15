@@ -31,6 +31,7 @@ import {
 } from "@/actions/reminders";
 import type { SuggestedReminderRow } from "@/actions/suggested-reminders";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ReminderBulkBar } from "@/components/reminders/reminder-bulk-bar";
 import { ReminderCreateForm } from "@/components/reminders/reminder-create-form";
@@ -724,7 +725,7 @@ export function RemindersStage({
                 <ListFilter className="size-3.5" />
                 <span className="max-w-28 truncate">{title}</span>
                 {counts.overdue > 0 && (
-                  <span className="size-1.5 rounded-full bg-amber-500" title={`${counts.overdue} overdue`} />
+                  <span className="size-1.5 rounded-full bg-warning" title={`${counts.overdue} overdue`} />
                 )}
               </Button>
               <h2
@@ -829,25 +830,25 @@ export function RemindersStage({
                 )}
               >
                 {items.length === 0 ? (
-                  <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 px-6 text-center">
-                    <p className="font-medium">{filtered ? "No reminders match" : empty.title}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {filtered ? "Try a different search, or clear the filters." : empty.body}
-                    </p>
-                    {filtered && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        onClick={() => {
-                          setQDraft("");
-                          changeFilters({ q: "", kinds: [], sources: [], contact: null });
-                        }}
-                      >
-                        Clear filters
-                      </Button>
-                    )}
-                  </div>
+                  <EmptyState
+                    className="h-full min-h-48 justify-center"
+                    title={filtered ? "No reminders match" : empty.title}
+                    description={filtered ? "Try a different search, or clear the filters." : empty.body}
+                    action={
+                      filtered ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setQDraft("");
+                            changeFilters({ q: "", kinds: [], sources: [], contact: null });
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   groups.map((group, groupIndex) => (
                     <div key={group.bucket ?? "all"}>
@@ -876,7 +877,7 @@ export function RemindersStage({
                           id={`bucket-${group.bucket}`}
                           className={cn(
                             "sticky top-0 z-10 flex items-center gap-2 border-b border-border/50 bg-card/95 px-3 py-1.5 text-2xs font-medium uppercase tracking-wide backdrop-blur-sm sm:px-4",
-                            group.bucket === "overdue" ? "text-amber-700 dark:text-warning" : "text-muted-foreground"
+                            group.bucket === "overdue" ? "text-warning" : "text-muted-foreground"
                           )}
                         >
                           {isTodayView && group.bucket === "today" ? "Due today" : DUE_BUCKET_LABELS[group.bucket]}

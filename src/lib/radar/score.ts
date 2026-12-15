@@ -700,7 +700,7 @@ export function scoreContactKinds(
           label: silenceLabel,
           points: W.dormantBase + overdue,
         },
-        { label: "Last touch", at: iso(contact.lastInteractionAt), proof: { type: "record", table: "contacts", id: contact.id } }
+        { label: "Last in touch", at: iso(contact.lastInteractionAt), proof: { type: "record", table: "contacts", id: contact.id } }
       );
     }
   }

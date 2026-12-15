@@ -64,7 +64,7 @@ test("the guided tour walks the real pages with example people, then removes the
   const sheet = page.getByRole("dialog");
   await untilHydrated(
     () => page.getByRole("button", { name: "Log interaction", exact: true }).first().click(),
-    () => expect(sheet.getByText("Log an interaction")).toBeVisible({ timeout: 5_000 })
+    () => expect(sheet.getByRole("heading", { name: "Log interaction" })).toBeVisible({ timeout: 5_000 })
   );
   await sheet.getByLabel("Notes").fill("Coffee — she’s moving to Berlin in March.");
   await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();

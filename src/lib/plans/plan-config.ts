@@ -242,10 +242,6 @@ export function planConfig(plan: Plan): PlanConfig {
   return PLAN_CONFIG[plan];
 }
 
-export function planHasFeature(plan: Plan, feature: FeatureKey): boolean {
-  return PLAN_CONFIG[plan].features[feature];
-}
-
 /**
  * The cheapest plan that unlocks `feature` — what an upgrade prompt should offer, and what
  * `gate_events.unlock_plan` records. Free counts: a feature Free already has (packs, hosted

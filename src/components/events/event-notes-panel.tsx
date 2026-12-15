@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -40,7 +41,7 @@ export function EventNotesPanel({
           return;
         }
         setSyncStatus("synced");
-        setLastSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        setLastSavedAt(formatTime(new Date()));
       } catch (err) {
         setSyncStatus("dirty");
         toast.error(friendlyError(err, "Couldn’t save notes"));
@@ -75,9 +76,9 @@ export function EventNotesPanel({
             <NotebookPen className="size-4" />
           </div>
           <div>
-            <h3 className="font-medium text-ink">Event Notes & Learnings</h3>
+            <h3 className="font-medium text-ink">Event notes and learnings</h3>
             <p className="text-xs text-muted-foreground">
-              Jot down key takeaways, impressions, and action items. Feeds directly into your Orbit Knowledge Base.
+              Jot down key takeaways, impressions, and action items. They show up in Knowledge.
             </p>
           </div>
         </div>
@@ -85,11 +86,11 @@ export function EventNotesPanel({
         <div className="flex items-center gap-2">
           {syncStatus === "saving" && (
             <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" /> Saving...
+              <Loader2 className="size-3 animate-spin" /> Saving…
             </span>
           )}
           {syncStatus === "synced" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-2xs font-medium text-success">
               <Check className="size-3" /> Synced to Knowledge Context {lastSavedAt ? `(${lastSavedAt})` : ""}
             </span>
           )}
@@ -114,7 +115,7 @@ export function EventNotesPanel({
           {...tourAnchor("event.notes")}
           value={notes}
           onChange={(e) => handleNotesChange(e.target.value)}
-          placeholder="Take notes: who you spoke to, what you learned, follow-up promises, interesting ideas... (Orbit AI can answer questions about these notes in Chat)"
+          placeholder="Take notes: who you spoke to, what you learned, follow-up promises, interesting ideas… (you can ask about these notes in Chat)"
           className="min-h-[140px] w-full resize-y rounded-xl border border-border/60 bg-background/50 p-3 text-sm text-ink placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
         />
       </div>
@@ -122,7 +123,7 @@ export function EventNotesPanel({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <Sparkles className="size-3.5 text-primary" />
-          <span>Searchable in <strong>Orbit AI Chat</strong> and listed under <strong>Knowledge Base</strong>.</span>
+          <span>Searchable in <strong>Chat</strong> and listed under <strong>Knowledge</strong>.</span>
         </div>
 
         <Link

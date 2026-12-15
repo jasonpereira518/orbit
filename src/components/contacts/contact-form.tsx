@@ -320,7 +320,7 @@ export function ContactForm({
               // already here, so the toast can tell the truth about which happened.
               const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
               await queueWorkHistory(c.id, payload.linkedinUrl);
-              toast.success(outcome === "created" ? "Added to your orbit" : `Already in your orbit — updated ${c.fullName}`);
+              toast.success(outcome === "created" ? TOAST_COPY.contactAdded : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);
             }
@@ -651,7 +651,7 @@ export function ContactForm({
         disabled={pending || lookingUp}
         className="bg-primary text-primary-foreground hover:bg-primary/90"
       >
-        {pending ? "Saving…" : contactId ? "Save changes" : "Create contact"}
+        {pending ? "Saving…" : contactId ? "Save changes" : "Add contact"}
       </Button>
     </form>
   );

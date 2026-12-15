@@ -175,3 +175,40 @@ export function formatAbsoluteDay(
 export function formatAbsoluteDayUtc(due: Date | string | null | undefined): string | null {
   return formatAbsoluteDay(due, { locale: "en-US", timeZone: "UTC" });
 }
+
+// ---------------------------------------------------------------------------------------
+// House date formats (docs/brand.md): the one place a date becomes "Mon, Nov 2".
+//
+// Pinned to en-US so the month always leads and the words match the rest of the app, on the
+// server and in any browser. `toLocaleString` rather than `Intl.DateTimeFormat#format`
+// because a bad value reads "Invalid Date" instead of throwing. Newer ICU puts a narrow
+// no-break space before AM/PM; it is swapped for a plain one so server and browser agree.
+// ---------------------------------------------------------------------------------------
+
+type DateInput = Date | string | number;
+type HouseOptions = { now?: Date; timeZone?: string };
+
+const DAY = { weekday: "short", month: "short", day: "numeric" } as const;
+const TIME = { hour: "numeric", minute: "2-digit" } as const;
+
+function house(value: DateInput, parts: Intl.DateTimeFormatOptions, { now = new Date(), timeZone }: HouseOptions) {
+  const d = new Date(value);
+  const yearOf = (x: Date) => x.toLocaleDateString("en-US", { year: "numeric", timeZone });
+  const year = parts.month && yearOf(d) !== yearOf(now) ? ({ year: "numeric" } as const) : {};
+  return d.toLocaleString("en-US", { ...parts, ...year, timeZone }).replace(/ /g, " ");
+}
+
+/** "Mon, Nov 2". The year is added when it is not this year: "Mon, Nov 2, 2026". */
+export function formatDay(value: DateInput, options: HouseOptions = {}): string {
+  return house(value, DAY, options);
+}
+
+/** "Mon, Nov 2, 8:50 AM", with the year by the same rule as `formatDay`. */
+export function formatDayTime(value: DateInput, options: HouseOptions = {}): string {
+  return house(value, { ...DAY, ...TIME }, options);
+}
+
+/** "8:50 AM". */
+export function formatTime(value: DateInput, options: Pick<HouseOptions, "timeZone"> = {}): string {
+  return house(value, TIME, options);
+}

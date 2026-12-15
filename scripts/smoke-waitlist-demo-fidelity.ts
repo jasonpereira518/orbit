@@ -202,7 +202,7 @@ async function mainAsync() {
       "Ask who can help, who to follow up with, or who knows what.",
       "Ask your network",
       "Who can help, who to follow up with, or who knows what — try a suggestion below.",
-      "Ask about your network…",
+      "Ask your network…",
       "New chat",
       "Context",
       "Questions about people in your network",

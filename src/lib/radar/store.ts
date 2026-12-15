@@ -5,7 +5,7 @@
  * "old list expired" and "new list inserted" and sees nothing. On neon-http that is one
  * batched request; on PGlite one transaction.
  */
-import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { getDb, rowsOf, runAtomicWrite, type AtomicStatement } from "@/db";
 import { contacts, radarOpportunities, radarRuns, recommendationFeedback, recommendations } from "@/db/schema";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
@@ -759,14 +759,3 @@ export async function detectRadarOutcomes(userId: string, now: Date): Promise<nu
   return rows.length;
 }
 
-/** The latest completed run, for the page's "Updated 6h ago" stamp. */
-export async function loadLastRun(userId: string) {
-  const db = await getDb();
-  const [row] = await db
-    .select({ finishedAt: radarRuns.finishedAt, status: radarRuns.status, stats: radarRuns.stats, trigger: radarRuns.trigger })
-    .from(radarRuns)
-    .where(and(eq(radarRuns.userId, userId), inArray(radarRuns.status, ["ok", "partial"])))
-    .orderBy(desc(radarRuns.startedAt))
-    .limit(1);
-  return row ?? null;
-}

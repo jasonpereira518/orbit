@@ -1,6 +1,6 @@
 "use client";
 
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -31,13 +31,6 @@ function revealInteraction(interactionId: string) {
   const el = document.getElementById(`interaction-${interactionId}`);
   el?.scrollIntoView({ behavior: "smooth", block: "center" });
   flashSection(`interaction-${interactionId}`);
-}
-
-/** "Nov 24" this year, "Nov 24, 2025" before it, so an old call never reads as this week's. */
-function discussionDate(dateIso: string) {
-  // local noon: a date-time string without a zone parses as local time
-  const date = new Date(`${dateIso}T12:00:00`);
-  return format(date, date.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy");
 }
 
 export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussions, nextSteps, stale }: {
@@ -103,7 +96,8 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
                       className="shrink-0 cursor-pointer tabular-nums text-muted-foreground hover:text-primary"
                       onClick={() => revealInteraction(d.interactionId)}
                     >
-                      {discussionDate(d.dateIso)}
+                      {/* local noon: a date-time string without a zone parses as local time */}
+                      {formatDay(`${d.dateIso}T12:00:00`)}
                     </button>
                     <span className="min-w-0 text-ink">{d.line}</span>
                   </li>

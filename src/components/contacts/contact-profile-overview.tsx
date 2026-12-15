@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useGuardedTransition } from "@/lib/single-flight";
 
-import { formatDistanceToNow } from "date-fns";
+import { formatLastTouch } from "@/lib/relative-date";
 import { Handshake, Orbit, RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { regenerateContactSummary, removeContactRelationshipKind } from "@/actions/contacts";
@@ -67,7 +67,7 @@ export function ContactProfileOverview({
   const [pending, start] = useGuardedTransition();
 
   const recencyLabel = lastTouchAt
-    ? formatDistanceToNow(new Date(lastTouchAt), { addSuffix: true })
+    ? formatLastTouch(new Date(lastTouchAt))
     : "Never";
 
   return (
@@ -197,7 +197,7 @@ export function ContactProfileOverview({
                   {hasLoggedInteraction ? (
                     <>
                       <p className="mt-0.5 text-sm text-ink">
-                        Last interaction {recencyLabel}
+                        Last in touch {recencyLabel}
                       </p>
                       <p className="mt-0.5 text-sm text-muted-foreground">
                         Frequency · {frequencyLabel}

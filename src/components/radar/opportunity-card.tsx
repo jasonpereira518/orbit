@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay, formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -123,12 +124,12 @@ export function OpportunityCard({ find }: { find: OpportunityView }) {
               {find.why && <p className="mt-2 text-sm text-ink">{find.why}</p>}
               {starts && (
                 <p className="mt-0.5 text-xs text-muted-foreground" suppressHydrationWarning>
-                  {format(starts, "EEEE d MMMM, h:mmaaa")}
+                  {formatDayTime(starts)}
                 </p>
               )}
               {deadline && daysLeft !== null && (
                 <p className="mt-0.5 text-xs text-muted-foreground" suppressHydrationWarning>
-                  Closes {format(deadline, "d MMM")} · {daysLeft <= 0 ? "today" : `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`}
+                  Closes {formatDay(deadline)} · {daysLeft <= 0 ? "today" : `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`}
                 </p>
               )}
               <ProofChips evidence={find.evidence} />
