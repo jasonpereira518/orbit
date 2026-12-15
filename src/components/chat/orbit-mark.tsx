@@ -16,7 +16,7 @@ const PARK_DEG = 35;
 /**
  * Chat's "the model is working" mark: a planet with one moon on a tilted orbit.
  *
- * The default tone is the rendered gas giant (`PlanetMarkSprite`, small strip, 1.6s lap eased in
+ * The default tone is the rendered gas giant (`PlanetMarkSprite`, small render, 1.6s lap eased in
  * and out). Reduced motion parks its moon front-right; the global clamp lands it there too, so
  * the first render, before `usePrefersReducedMotion` knows, is covered either way.
  *

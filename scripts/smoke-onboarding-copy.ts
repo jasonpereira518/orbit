@@ -115,8 +115,9 @@ check("onboarding uses OnboardingMark, not OrbitLogo",
   [flow, welcome, launch].every((src) => src.includes("<OnboardingMark") && !src.includes("OrbitLogo")));
 const mark = readFileSync("src/components/onboarding/onboarding-mark.tsx", "utf8");
 const sprite = readFileSync("src/components/brand/planet-mark-sprite.tsx", "utf8");
-check("the mark's moon laps by CSS (the rendered strip), not SMIL",
-  !/<animate/.test(mark) && /<PlanetMarkSprite[\s\S]{0,120}lapSeconds=\{5\}/.test(mark) && /planet-mark-lap/.test(sprite));
+check("the mark's moon laps by CSS (under the planet, then over it), not SMIL",
+  !/<animate/.test(mark) && /<PlanetMarkSprite[\s\S]{0,120}lapSeconds=\{5\}/.test(mark) &&
+    /planet-mark-far"[\s\S]+planet-mark-body"[\s\S]+planet-mark-near"/.test(sprite));
 check("the mark is decorative", /aria-hidden/.test(sprite));
 check("the goals chapter comes first", /HIGHLIGHT_CHAPTERS: HighlightChapter\[\] = \[[\s\S]{0,300}id: "goals"/.test(chapters));
 const dashboard = readFileSync("src/components/dashboard/dashboard-sections.tsx", "utf8");

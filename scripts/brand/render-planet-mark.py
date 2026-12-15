@@ -3,17 +3,19 @@
 A banded gas giant: procedural cloud belts, a thin atmosphere that scatters sunlight on the lit limb,
 a Saturn-style ring of gold dust bands, and a small golden moon orbiting just outside it, lit
 by one sun from the upper left (about three quarters of the face lit). Transparent background.
-Renders one lap of the moon as PNG frames; pack them into a strip with
-`scripts/brand/pack-planet-mark.ts`.
+Renders two stills: the planet with its ring (`body-….png`) and the moon alone (`moon-….png`).
+The page carries the moon round the orbit in CSS, under the planet image at the back and over
+it at the front, so the planet is one large image that stays sharp when zoomed. Convert them
+with `scripts/brand/pack-planet-mark.ts`.
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
     -P scripts/brand/render-planet-mark.py -- \
-    --theme light|dark --variant lg|sm --out <dir> \
-    [--frames N] [--px N] [--still] [--samples N]
+    --theme light|dark --variant lg|sm --out <dir> [--px N] [--samples N]
 
-Variants: `lg` (onboarding, > 28px) laps linearly from the ring's right end, like the old SVG.
-`sm` (<= 28px, chat loader) has broader features, a denser ring and a bigger moon, and eases in
-and out from the back (CSS steps() can't ease, so the ease is baked into the frames).
+Variants: `lg` (onboarding, > 28px); `sm` (<= 28px, chat loader) has broader features, a denser
+ring and a bigger moon. One moon image serves the whole lap: the camera is orthographic and the
+sun sits about 57° above the ring plane, too high for the planet to eclipse the moon or for the
+moon to shadow the planet. (The small moon's shadow would graze the ring's edge; that is left out.)
 Units: the planet's radius is 1. Textures are procedural only, so nothing needs licensing.
 """
 
@@ -32,10 +34,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--theme", choices=["light", "dark"], default="light")
 ap.add_argument("--variant", choices=["lg", "sm"], default="lg")
 ap.add_argument("--out", required=True)
-ap.add_argument("--frames", type=int)
 ap.add_argument("--px", type=int)
-ap.add_argument("--samples", type=int, default=160)
-ap.add_argument("--still", action="store_true", help="render one frame (moon front-right) only")
+ap.add_argument("--samples", type=int, default=384)
 args = ap.parse_args(argv)
 
 
@@ -59,12 +59,13 @@ ATMOSPHERE = {"light": "#3aa89c", "dark": "#9ad8f2"}[args.theme]
 GOLD = {"light": "#c4a35a", "dark": "#d4b469"}[args.theme]  # --gold
 
 V = {
-    # ring radii, moon radius + orbit, frame width, px, frames, start deg, eased, texture detail
-    "lg": dict(ring=(1.25, 1.95), moon=0.18, orbit=2.2, frame=4.75, px=192, frames=72, start=0, eased=False, detail=1.0),
-    "sm": dict(ring=(1.3, 2.0), moon=0.28, orbit=2.12, frame=4.75, px=56, frames=40, start=90, eased=True, detail=0.3),
+    # ring radii, moon radius + orbit, frame width, planet image px, moon image px, texture detail.
+    # px is the largest size the mark is shown at (96 / 28 CSS px) x a 2x screen x ~5x zoom.
+    "lg": dict(ring=(1.25, 1.95), moon=0.18, orbit=2.2, frame=4.75, px=1024, moon_px=160, detail=1.0),
+    "sm": dict(ring=(1.3, 2.0), moon=0.28, orbit=2.12, frame=4.75, px=320, moon_px=96, detail=0.3),
 }[args.variant]
-frames = args.frames or V["frames"]
 px = args.px or V["px"]
+MOON_PAD = 1.1  # the moon image's width over the moon's own: room for its antialiased edge
 DETAIL = V["detail"]
 ELEVATION = math.radians(20)  # camera height above the ring plane (old SVG ring: ry/rx ≈ 0.34)
 ROLL = math.radians(-22)  # ring rises to the right, as the old SVG's rotate(-22)
@@ -93,7 +94,6 @@ scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGBA"
 scene.view_settings.view_transform = "Standard"
-scene.frame_start, scene.frame_end = 1, frames
 
 
 # --- node helpers ------------------------------------------------------------------------
@@ -261,24 +261,12 @@ mnt.links.new(tone.outputs["Color"], mbsdf.inputs["Base Color"])
 mnt.links.new(mbump.outputs["Normal"], mbsdf.inputs["Normal"])
 mnt.links.new(mbsdf.outputs["BSDF"], mout.inputs["Surface"])
 
-bpy.ops.object.empty_add()
-pivot = bpy.context.object
+# Front-right of its orbit (toward the camera, -Y), where reduced motion parks it. It only has
+# to be somewhere: the page moves it, clockwise seen from above (right -> front -> left -> back).
+PARK = math.radians(-35)
 moon = sphere("moon", V["moon"], mm, segments=64)
-moon.location = (V["orbit"], 0, 0)
-moon.parent = pivot
-
-# One lap, clockwise seen from above (+Z): right end -> front (toward camera, -Y) -> left -> back.
-start = math.radians(V["start"])
-pivot.rotation_euler.z = start
-pivot.keyframe_insert("rotation_euler", index=2, frame=1)
-pivot.rotation_euler.z = start - 2 * math.pi
-pivot.keyframe_insert("rotation_euler", index=2, frame=frames + 1)
-fc = pivot.animation_data.action.fcurves[0] if hasattr(pivot.animation_data.action, "fcurves") else None
-if fc is None:  # Blender 4.4+ layered actions
-    fc = pivot.animation_data.action.layers[0].strips[0].channelbags[0].fcurves[0]
-for k in fc.keyframe_points:
-    k.interpolation = "BEZIER" if V["eased"] else "LINEAR"
-    k.easing = "EASE_IN_OUT"
+moon.location = (V["orbit"] * math.cos(PARK), V["orbit"] * math.sin(PARK), 0)
+moon.rotation_euler.z = PARK
 
 # --- camera + sun ------------------------------------------------------------------------
 bpy.ops.object.camera_add()
@@ -308,18 +296,22 @@ bg.inputs["Strength"].default_value = 0.35
 # --- render ------------------------------------------------------------------------------
 os.makedirs(args.out, exist_ok=True)
 tag = f"{args.theme}-{args.variant}"
-if args.still:
-    # moon on the front-right of its orbit, clear of the planet's face
-    scene.frame_set(1)
-    pivot.animation_data_clear()
-    pivot.rotation_euler.z = math.radians(-35)
-    scene.render.filepath = os.path.join(args.out, f"still-{tag}.png")
-    bpy.ops.render.render(write_still=True)
-else:
-    # Frame (0-based) whose moon angle is nearest the old reduced-motion park (35° front-right).
-    angles = [math.degrees(fc.evaluate(f + 1)) for f in range(frames)]
-    park = min(range(frames), key=lambda i: abs(((angles[i] + 35 + 180) % 360) - 180))
-    with open(os.path.join(args.out, f"{tag}.json"), "w") as fh:
-        json.dump({"frames": frames, "px": px, "park": park}, fh)
-    scene.render.filepath = os.path.join(args.out, f"{tag}-")
-    bpy.ops.render.render(animation=True)
+with open(os.path.join(args.out, f"{tag}.json"), "w") as fh:
+    # The orbit's radius and the moon image's width, as percentages of the mark's width: the
+    # --pm-orbit and --pm-moon values in theme.css.
+    pct = lambda units: round(100 * units / V["frame"], 2)
+    json.dump({"orbit": pct(V["orbit"]), "moon": pct(2 * V["moon"] * MOON_PAD)}, fh)
+
+moon.hide_render = True
+scene.render.filepath = os.path.join(args.out, f"body-{tag}.png")
+bpy.ops.render.render(write_still=True)
+
+# The moon alone: same sun and camera angle, framed tight.
+moon.hide_render = False
+for name in ("planet", "atmosphere", "ring"):
+    bpy.data.objects[name].hide_render = True
+cam.matrix_world = Matrix.Translation(moon.location) @ cam.matrix_world
+cam.data.ortho_scale = 2 * V["moon"] * MOON_PAD
+scene.render.resolution_x = scene.render.resolution_y = V["moon_px"]
+scene.render.filepath = os.path.join(args.out, f"moon-{tag}.png")
+bpy.ops.render.render(write_still=True)
