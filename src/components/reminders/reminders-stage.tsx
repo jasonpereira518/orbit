@@ -832,6 +832,7 @@ export function RemindersStage({
               >
                 {items.length === 0 ? (
                   <EmptyState
+                    art={filtered ? "telescope" : "moon"}
                     className="h-full min-h-48 justify-center"
                     title={filtered ? "No reminders match" : empty.title}
                     description={filtered ? "Try a different search, or clear the filters." : empty.body}

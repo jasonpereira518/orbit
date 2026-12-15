@@ -70,6 +70,8 @@ export function DossierTimeline({
   if (items.length === 0) {
     return (
       <EmptyState
+        art="moon"
+        artSize={48}
         headingLevel={3}
         title="No history yet"
         description={`Messages, notes and meetings with ${name} will collect here as you log or import them.`}

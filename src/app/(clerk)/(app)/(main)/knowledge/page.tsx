@@ -1,7 +1,7 @@
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { Suspense } from "react";
 import Link from "next/link";
-import { BookOpen, Sparkles } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { getKnowledgePeople } from "@/actions/knowledge";
 import { DossierPane } from "@/components/knowledge/dossier-pane";
 import { DossierSkeleton } from "@/components/knowledge/knowledge-skeletons";
@@ -117,7 +117,7 @@ async function People({ selectedId }: { selectedId: string | null }) {
           </Suspense>
         ) : (
           <EmptyState
-            icon={Sparkles}
+            art="telescope"
             title="Pick someone"
             description="See their summary, how they bear on your goals, who they connect to, and everything you’ve logged with them."
             className="rounded-2xl border border-dashed border-border/70 py-16"

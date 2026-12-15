@@ -263,7 +263,8 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : !hasAnything ? (
         <EmptyState
-          icon={Bell}
+          art="moon"
+          artSize={48}
           headingLevel={3}
           title={alerts.length > 0 ? "Nothing due" : "You're all caught up"}
           description="New reminders and follow-ups will show up here."

@@ -45,6 +45,8 @@ export function RecruiterList({
   if (!recruiters.length) {
     return clearHref ? (
       <EmptyState
+        art="telescope"
+        artSize={48}
         headingLevel={3}
         title="No recruiters match"
         description="Try a different search, or clear it."
@@ -55,7 +57,7 @@ export function RecruiterList({
         }
       />
     ) : (
-      <EmptyState headingLevel={3} description={emptyMessage} />
+      <EmptyState art="cluster" artSize={48} headingLevel={3} description={emptyMessage} />
     );
   }
 

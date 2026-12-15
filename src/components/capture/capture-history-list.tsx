@@ -183,7 +183,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
 
       {items.length === 0 && queue.length === 0 ? (
         <EmptyState
-          icon={History}
+          art="comet"
           headingLevel={3}
           title="Nothing captured yet"
           description="Every capture you save lands here, with the notes and photos it came from, so you can always go back to the original."
