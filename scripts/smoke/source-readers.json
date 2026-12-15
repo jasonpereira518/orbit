@@ -377,6 +377,9 @@
   "smoke-onboarding-steps.ts": [
     "src/components/onboarding/onboarding-flow.tsx"
   ],
+  "smoke-orbit-art.ts": [
+    "src/components/brand/orbit-art.tsx"
+  ],
   "smoke-origin-checks.ts": [
     "src/app/api"
   ],

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef } from "react";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import { buttonVariants } from "@/components/ui/button";
 import { onReconnect, useConnectivity } from "@/lib/connectivity-store";
 import { isNetworkError } from "@/lib/errors";
@@ -70,6 +71,7 @@ export function ErrorFallback({
       data-page-fault
       className="mx-auto flex min-h-[50dvh] max-w-lg flex-col items-center justify-center gap-4 px-6 py-16 text-center"
     >
+      <OrbitArt name={offline ? "satellite" : "asteroid"} size={96} className="mb-1" />
       <p className="text-sm font-medium text-ink">
         {offline ? "No connection" : "Something went wrong"}
       </p>

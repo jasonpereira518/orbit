@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -8,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 export default function ContactNotFound() {
   return (
     <div className="mx-auto flex min-h-[50dvh] max-w-lg flex-col items-center justify-center gap-4 px-6 py-16 text-center">
+      <OrbitArt name="black_hole" size={96} />
       <h1 className="font-heading text-3xl tracking-tight text-ink">
         We couldn’t find that person
       </h1>
