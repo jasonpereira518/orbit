@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   radar_moment_email_enabled integer NOT NULL DEFAULT 1,
   radar_enabled_at timestamptz,
   radar_opened_at timestamptz,
+  radar_dirty_at timestamptz,
+  radar_dirty_contact_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   radar_steering jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_inbound_log_token_uidx ON user_settings(inbound_log_token) WHERE inbound_log_token IS NOT NULL;
@@ -533,6 +535,8 @@ CREATE TABLE IF NOT EXISTS relationship_digests (
   run_id uuid,
   origin jsonb,
   relationship jsonb,
+  needs jsonb NOT NULL DEFAULT '[]'::jsonb,
+  offers jsonb NOT NULL DEFAULT '[]'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS relationship_digests_user_idx ON relationship_digests(user_id);
@@ -631,6 +635,7 @@ CREATE TABLE IF NOT EXISTS recommendations (
   expires_at timestamptz NOT NULL,
   run_id uuid,
   inputs_hash text NOT NULL,
+  dossier_hash text,
   ai_note jsonb,
   base_score integer,
   ai_delta integer,
@@ -3274,7 +3279,9 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // Dec 9 2026: main holds 250, the highest branch 254.
 // 256 = Radar v2 opportunity engine: user_settings.radar_steering, recommendations.secondary_contact_id /
 // play_type / play_state / pinned_until, and radar_opportunities unified scoring/impression/draft/outcome columns.
-export const SCHEMA_VERSION = 256;
+// 257 = Radar v3: user_settings.radar_dirty_at / radar_dirty_contact_ids, relationship_digests.needs / offers,
+// and recommendations.dossier_hash.
+export const SCHEMA_VERSION = 257;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -4840,6 +4847,12 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "radar_opportunities", "seen_count", "integer NOT NULL DEFAULT 0");
   await ensureColumn(client, "radar_opportunities", "acted_at", "timestamptz");
   await ensureColumn(client, "radar_opportunities", "outcome_at", "timestamptz");
+  // v257: Radar v3 dirty triggers, relationship digest needs/offers, and async analyst dossier hash.
+  await ensureColumn(client, "user_settings", "radar_dirty_at", "timestamptz");
+  await ensureColumn(client, "user_settings", "radar_dirty_contact_ids", "jsonb NOT NULL DEFAULT '[]'::jsonb");
+  await ensureColumn(client, "relationship_digests", "needs", "jsonb NOT NULL DEFAULT '[]'::jsonb");
+  await ensureColumn(client, "relationship_digests", "offers", "jsonb NOT NULL DEFAULT '[]'::jsonb");
+  await ensureColumn(client, "recommendations", "dossier_hash", "text");
 
   // Schema v17 note-processing provenance columns (interactions/reminders note_batch_id
   // and friends), and admin console v2's own indexes, are covered by the shared `alters`
@@ -5883,6 +5896,12 @@ const alters = [
   `ALTER TABLE radar_opportunities ADD COLUMN IF NOT EXISTS seen_count integer NOT NULL DEFAULT 0`,
   `ALTER TABLE radar_opportunities ADD COLUMN IF NOT EXISTS acted_at timestamptz`,
   `ALTER TABLE radar_opportunities ADD COLUMN IF NOT EXISTS outcome_at timestamptz`,
+  // Schema v257: Radar v3 dirty triggers, digest needs/offers, and async analyst dossier hash.
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_dirty_at timestamptz`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_dirty_contact_ids jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS needs jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS offers jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS dossier_hash text`,
 ];
 
 /**

@@ -71,6 +71,8 @@ async function RadarBody({ searchParams }: { searchParams: Promise<Params> }) {
         coldStart={page.coldStart}
         momentum={page.momentum}
         steeringContext={page.steeringContext}
+        enrichingBatch={page.enrichingBatch}
+        lastTrigger={page.lastTrigger}
       />
       {networkStats && (
         <aside className="min-w-0">

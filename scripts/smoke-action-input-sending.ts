@@ -33,7 +33,7 @@ process.env.ORBIT_DEMO_DATA = "off";
 (process.env as Record<string, string>).NODE_ENV = "development";
 
 import { createRequire } from "node:module";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { chatMessages, emailSends, recruiterMessages, recruiters, userRecruiterLinks } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
@@ -212,7 +212,10 @@ async function main() {
   check("logRecruiter: the log form's input saves", logged.ok === true, logged);
   const recruiterId = logged.ok ? logged.value.id : UUID_A;
   {
-    const [link] = await db.select().from(userRecruiterLinks).where(eq(userRecruiterLinks.userId, USER));
+    const [link] = await db
+      .select()
+      .from(userRecruiterLinks)
+      .where(and(eq(userRecruiterLinks.userId, USER), eq(userRecruiterLinks.recruiterId, recruiterId)));
     check("logRecruiter: the link is the person's, logged by hand", link?.source === "manual" && link.status === "planned", link);
   }
   await malformed("logRecruiter(extra key)", "result", () =>
@@ -231,7 +234,10 @@ async function main() {
   // ── updateMyLink ──
   {
     const o = await attempt(() => updateMyLink(recruiterId, { status: "contacted", notes: "Called back", personalRating: 5 }));
-    const [link] = await db.select().from(userRecruiterLinks).where(eq(userRecruiterLinks.userId, USER));
+    const [link] = await db
+      .select()
+      .from(userRecruiterLinks)
+      .where(and(eq(userRecruiterLinks.userId, USER), eq(userRecruiterLinks.recruiterId, recruiterId)));
     check(
       "updateMyLink: the link editor's input saves",
       o.threw === undefined && link?.status === "contacted" && link.notes === "Called back" && link.personalRating === 5,

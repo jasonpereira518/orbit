@@ -193,14 +193,14 @@ export async function findSemanticMatches(
         }).catch(() => [])
       : Promise.resolve([]),
     db.execute(sql`
-      SELECT d.contact_id, d.what_they_do, d.working_on, d.topics, p.skills, p.headline
+      SELECT d.contact_id, d.what_they_do, d.working_on, d.topics, d.needs, d.offers, p.skills, p.headline
         FROM relationship_digests d
         JOIN contacts c ON c.id = d.contact_id AND c.user_id = d.user_id
         LEFT JOIN contact_profiles p ON p.contact_id = d.contact_id AND p.user_id = d.user_id
        WHERE d.user_id = ${userId}
          AND c.constellation_pin IS DISTINCT FROM 'out'
          AND ${metContactSql(sql`c.id`, userId)}
-         AND (d.working_on IS NOT NULL OR d.what_they_do IS NOT NULL OR jsonb_array_length(d.topics) > 0 OR p.headline IS NOT NULL)
+         AND (d.working_on IS NOT NULL OR d.what_they_do IS NOT NULL OR jsonb_array_length(d.topics) > 0 OR jsonb_array_length(d.needs) > 0 OR jsonb_array_length(d.offers) > 0 OR p.headline IS NOT NULL)
        LIMIT 400
     `),
     db.execute(sql`
@@ -271,12 +271,16 @@ export async function findSemanticMatches(
     what_they_do: string | null;
     working_on: string | null;
     topics: Array<{ label?: string; name?: string }> | null;
+    needs: string[] | null;
+    offers: string[] | null;
     skills: Array<{ name?: string }> | null;
     headline: string | null;
   }>(digestRows)) {
     const topicNames = (Array.isArray(r.topics) ? r.topics : []).map((t) => t?.label ?? t?.name).filter((n): n is string => Boolean(n));
+    const needNames = Array.isArray(r.needs) ? r.needs.filter(Boolean) : [];
+    const offerNames = Array.isArray(r.offers) ? r.offers.filter(Boolean) : [];
     const skillNames = (Array.isArray(r.skills) ? r.skills : []).map((s) => s?.name).filter((n): n is string => Boolean(n));
-    const blob = [r.working_on, r.what_they_do, r.headline, ...topicNames, ...skillNames].filter(Boolean).join(" ");
+    const blob = [r.working_on, r.what_they_do, r.headline, ...topicNames, ...needNames, ...offerNames, ...skillNames].filter(Boolean).join(" ");
     if (!blob.trim()) continue;
     const lower = blob.toLowerCase();
     if ([...avoid].some((term) => lower.includes(term))) continue;

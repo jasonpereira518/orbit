@@ -24,7 +24,10 @@ import { completeJson } from "@/lib/ai";
 import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted, guardModelOutput } from "@/lib/ai-security";
 import { withAiResultCache } from "@/lib/ai-result-cache";
+import { RADAR_JEV_TUNING, radarConnectGateQuestion } from "@/lib/decisions/catalog";
+import { decideEach, openEngines, type Engines } from "@/lib/decisions/engine";
 import { searchMemories } from "@/lib/memory-search";
+import { contentTokens } from "@/lib/search-tokens";
 import type { RadarSignal } from "@/lib/radar/types";
 
 /** The newest notes a build looks for links from. */
@@ -112,6 +115,17 @@ export async function loadConnectPairs(userId: string, metIds: ReadonlySet<strin
 
   const pairs: ConnectPair[] = [];
   const seen = new Set<string>();
+  const addPair = (aId: string, bId: string, chunkA: Side["chunk"], chunkB: Side["chunk"]) => {
+    const key = [aId, bId].sort().join(":");
+    if (seen.has(key) || pairs.length >= RADAR_CONNECT_PAIRS) return;
+    seen.add(key);
+    pairs.push({
+      id: `p${pairs.length + 1}`,
+      a: { contactId: aId, name: names.get(aId) ?? "them", chunk: chunkA },
+      b: { contactId: bId, name: names.get(bId) ?? "them", chunk: chunkB },
+    });
+  };
+
   for (const seed of seeds) {
     const own = idsOf(seed.contact_ids).filter((id) => metIds.has(id));
     for (const matchId of matches.get(seed.id) ?? []) {
@@ -120,19 +134,135 @@ export async function loadConnectPairs(userId: string, metIds: ReadonlySet<strin
       for (const a of own) {
         for (const b of idsOf(other.contact_ids)) {
           if (b === a || !metIds.has(b) || idsOf(seed.contact_ids).includes(b)) continue;
-          const key = [a, b].sort().join(":");
-          if (seen.has(key) || pairs.length >= RADAR_CONNECT_PAIRS) continue;
-          seen.add(key);
-          pairs.push({
-            id: `p${pairs.length + 1}`,
-            a: { contactId: a, name: names.get(a) ?? "them", chunk: { id: seed.id, content: seed.content, occurredAt: asDate(seed.occurred_at) } },
-            b: { contactId: b, name: names.get(b) ?? "them", chunk: { id: other.id, content: other.content, occurredAt: asDate(other.occurred_at) } },
-          });
+          addPair(
+            a,
+            b,
+            { id: seed.id, content: seed.content, occurredAt: asDate(seed.occurred_at) },
+            { id: other.id, content: other.content, occurredAt: asDate(other.occurred_at) }
+          );
         }
       }
     }
   }
+
+  // Reciprocal Needs <-> Offers matching from relationship_digests using verified memory chunks.
+  if (pairs.length < RADAR_CONNECT_PAIRS) {
+    const digestRows = rowsOf<{
+      contact_id: string;
+      needs: string[] | null;
+      offers: string[] | null;
+      working_on: string | null;
+      what_they_do: string | null;
+    }>(
+      await db.execute(sql`
+        SELECT contact_id, needs, offers, working_on, what_they_do
+          FROM relationship_digests
+         WHERE user_id = ${userId}
+           AND (jsonb_array_length(needs) > 0 OR jsonb_array_length(offers) > 0)
+         LIMIT 200
+      `)
+    ).filter((r) => metIds.has(r.contact_id));
+
+    const chunkByContact = new Map<string, { id: string; content: string; occurredAt: Date | null }>();
+    for (const s of seeds) {
+      for (const cid of idsOf(s.contact_ids)) {
+        if (!chunkByContact.has(cid)) {
+          chunkByContact.set(cid, { id: s.id, content: s.content, occurredAt: asDate(s.occurred_at) });
+        }
+      }
+    }
+    for (const o of others.values()) {
+      for (const cid of idsOf(o.contact_ids)) {
+        if (!chunkByContact.has(cid)) {
+          chunkByContact.set(cid, { id: o.id, content: o.content, occurredAt: asDate(o.occurred_at) });
+        }
+      }
+    }
+
+    for (let i = 0; i < digestRows.length && pairs.length < RADAR_CONNECT_PAIRS; i++) {
+      const aRow = digestRows[i];
+      const aChunk = chunkByContact.get(aRow.contact_id);
+      if (!aChunk) continue;
+      const aNeeds = (Array.isArray(aRow.needs) ? aRow.needs : []).join(" ");
+      if (!aNeeds.trim()) continue;
+      const needTokens = new Set(contentTokens(aNeeds).map((t) => t.toLowerCase()));
+      if (!needTokens.size) continue;
+
+      for (let j = 0; j < digestRows.length && pairs.length < RADAR_CONNECT_PAIRS; j++) {
+        if (i === j) continue;
+        const bRow = digestRows[j];
+        const bChunk = chunkByContact.get(bRow.contact_id);
+        if (!bChunk) continue;
+        const bOfferBlob = [
+          ...(Array.isArray(bRow.offers) ? bRow.offers : []),
+          bRow.working_on ?? "",
+          bRow.what_they_do ?? "",
+        ].join(" ");
+        const offerTokens = contentTokens(bOfferBlob).map((t) => t.toLowerCase());
+        const overlapCount = offerTokens.filter((t) => needTokens.has(t)).length;
+        if (overlapCount >= 2) {
+          addPair(aRow.contact_id, bRow.contact_id, aChunk, bChunk);
+        }
+      }
+    }
+  }
+
   return pairs;
+}
+
+/**
+ * Bounded Jev gate filtering superficial Connect pairs before paying for the LLM judge.
+ * No-ops gracefully if no decision engines are configured.
+ */
+export async function filterConnectPairsWithJev(
+  userId: string,
+  pairs: readonly ConnectPair[],
+  goals: readonly string[],
+  engines?: Engines | null
+): Promise<ConnectPair[]> {
+  if (pairs.length <= 2) return [...pairs];
+  const resolved = engines ?? (await openEngines(userId).catch(() => null));
+  if (!resolved?.jev && !resolved?.llm) return [...pairs];
+  try {
+    const items = pairs.map((p) => ({
+      pair: p,
+      text: [
+        goals.length ? `Goals: ${goals.slice(0, 4).join("; ")}` : "",
+        `Person A (${p.a.name}): ${p.a.chunk.content.slice(0, 350)}`,
+        `Person B (${p.b.name}): ${p.b.chunk.content.slice(0, 350)}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    }));
+    const decided = await decideEach(
+      resolved,
+      {
+        engines: ["jev", "llm"],
+        budgetMs: RADAR_JEV_TUNING.budgetMs,
+        cacheDays: RADAR_JEV_TUNING.cacheDays,
+      },
+      {
+        operation: "radar.connect.gate",
+        items,
+        chunkSize: RADAR_JEV_TUNING.chunkSize,
+        concurrency: RADAR_JEV_TUNING.concurrency,
+        state: (chunk) => ({
+          pairs: Object.fromEntries(chunk.map(({ key, item }) => [key, item.text])),
+        }),
+        question: (key) => radarConnectGateQuestion(key),
+      }
+    );
+    const kept: ConnectPair[] = [];
+    for (let i = 0; i < decided.length; i++) {
+      const d = decided[i];
+      if (d.answer === null || d.answer.probability >= RADAR_JEV_TUNING.connectGateAtOrAbove) {
+        kept.push(items[i].pair);
+      }
+    }
+    return kept;
+  } catch {
+    return [...pairs];
+  }
 }
 
 export const RADAR_CONNECT_SYSTEM = [

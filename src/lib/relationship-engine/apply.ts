@@ -220,6 +220,20 @@ async function writeDeepReadTimeline(
   if (rows.length) await db.insert(interactions).values(rows).onConflictDoNothing();
 }
 
+function mergeLabels(existing: readonly string[], incoming: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const label of [...incoming, ...existing]) {
+    const clean = label.trim();
+    const key = clean.toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 function mergeTopics(existing: RelationshipTopic[], labels: string[], at: Date): RelationshipTopic[] {
   const byKey = new Map(existing.map((t) => [t.label.toLowerCase(), t]));
   for (const label of labels) byKey.set(label.toLowerCase(), { label, lastDiscussedAt: at.toISOString().slice(0, 10) });
@@ -530,6 +544,8 @@ export async function applyDigestPlan(input: ApplyInput): Promise<ApplyResult> {
 
   // 4. Digest + watermark, last.
   const topics = mergeTopics(previous?.topics ?? [], validated.topics, window.last.at);
+  const needs = mergeLabels(previous?.needs ?? [], validated.needs ?? []);
+  const offers = mergeLabels(previous?.offers ?? [], validated.offers ?? []);
   // Same newest message as the stored watermark: this window was already counted.
   const replay = previous?.watermarkInteractionId === window.last.interactionId;
   // A deep first pass read the opening and the signals, so the one-time origin pass owes nothing.
@@ -542,6 +558,8 @@ export async function applyDigestPlan(input: ApplyInput): Promise<ApplyResult> {
     workingOn: validated.workingOn ?? previous?.workingOn ?? null,
     summary: validated.summary || previous?.summary || null,
     topics,
+    needs,
+    offers,
     openThreads: plan.openThreads,
     messageCount: replay ? (previous?.messageCount ?? 0) : (previous?.messageCount ?? 0) + window.messages.length,
     sources,
@@ -573,6 +591,8 @@ export async function applyDigestPlan(input: ApplyInput): Promise<ApplyResult> {
     })
     .where(eq(relationshipRuns.id, runId));
 
+  const { markRadarDirty } = await import("@/lib/radar/triggers");
+  await markRadarDirty(userId, { contactIds: [contactId] });
   return result;
 }
 

@@ -30,7 +30,13 @@ import {
   type RadarPick,
   type RadarSuppression,
 } from "@/lib/radar/score";
-import { loadCandidates, produceInternalSignals, type RadarCandidateRow } from "@/lib/radar/signals/internal";
+import {
+  loadCandidates,
+  loadPersonalCadence,
+  produceInternalSignals,
+  type PersonalCadence,
+  type RadarCandidateRow,
+} from "@/lib/radar/signals/internal";
 import { produceGraphOpportunities } from "@/lib/radar/signals/graph-opportunities";
 import { findSemanticMatches, type SemanticContactHit } from "@/lib/radar/semantic-match";
 import {
@@ -46,6 +52,7 @@ import {
 } from "@/lib/radar/store";
 import type { RadarModel, RadarRunTrigger, RadarSignal, RadarSteering } from "@/lib/radar/types";
 import { buildRadarModel } from "@/lib/radar/model";
+import { submitRadarAnalystBatch, submitRadarDraftBatch, type AnalystCandidateInput } from "@/lib/radar/analyst";
 import { RADAR_EDITOR_TIMEOUT_MS, editPicks, editorUnchanged } from "@/lib/radar/editor";
 import { applyAutopilot, loadRadarAutopilot } from "@/lib/radar/autopilot";
 import { draftTodayForRun } from "@/lib/radar/drafts";
@@ -58,19 +65,25 @@ import { loadRelationshipContexts, relationshipFactLines, type RelationshipConte
 import { reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { runSettledPool } from "@/lib/sync-scheduler";
 import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
-import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { focusFromCareerProfile } from "@/lib/career-profile-server";
 import { resolvePlan } from "@/lib/entitlements";
 import { getRadarLimitsForPlan } from "@/lib/plans/plan-config";
 import { focusFitComponent, type UserFocus } from "@/lib/focus-fit";
 import { listActiveProjectsForUser, scoreProjectMatch, type UserProject } from "@/lib/projects/store";
 import { extractActiveProjectsForUser } from "@/lib/projects/extract";
-import { prepareSuggestedCalendarInvite } from "@/lib/radar/invites";
+import {
+  loadBusyCalendarEvents,
+  prepareSuggestedCalendarInvite,
+  selectFreeInviteSlots,
+  type BusyCalendarEvent,
+} from "@/lib/radar/invites";
 import { LANE_OF_KIND, leadReason } from "@/lib/radar/types";
-import { connectSignals, judgeConnectPairs, loadConnectPairs } from "@/lib/radar/connect";
+import { connectSignals, filterConnectPairsWithJev, judgeConnectPairs, loadConnectPairs } from "@/lib/radar/connect";
+import { RADAR_JEV_TUNING, radarCandidateWorthyQuestion } from "@/lib/decisions/catalog";
+import { decideEach, openEngines, type Engines } from "@/lib/decisions/engine";
 import { metContactIds } from "@/lib/met-contact";
 import { buildProofIndex, verifyPicks } from "@/lib/radar/verify";
-import { composeDay, composeReactive, composeWeek, nextLocal5am, nextRadarRunAt, radarRunMode, type RadarRunMode } from "@/lib/radar/week";
+import { composeDay, composeSlate, composeWeek, nextLocal5am, nextRadarRunAt, radarRunMode, type RadarRunMode } from "@/lib/radar/week";
 
 const HOUR_MS = 3_600_000;
 
@@ -80,6 +93,10 @@ export const RADAR_LEASE_MS = 10 * 60 * 1000;
 const RETRY_AFTER_MS = 6 * HOUR_MS;
 /** A page view older than this since the last run refreshes in the background. */
 export const RADAR_STALE_MS = 24 * HOUR_MS;
+/** Minimum age of a dirty trigger before cron runs an event-driven refresh. */
+const RADAR_DIRTY_DEBOUNCE_MS = 15 * 60 * 1000;
+/** Minimum cooldown between dirty-triggered runs to avoid burst-import thrash. */
+const RADAR_DIRTY_COOLDOWN_MS = 2 * HOUR_MS;
 /**
  * The most a build spends on AI, shared in order: the Analyst (`RADAR_EDITOR_TIMEOUT_MS`),
  * then the plan-gated drafts in a parallel pool of 2 with whatever remains.
@@ -217,7 +234,8 @@ function toRadarContact(
   focus: UserFocus | null = null,
   projects: readonly UserProject[] = [],
   steering: RadarSteering | null = null,
-  semanticMatches?: ReadonlyMap<string, SemanticContactHit>
+  semanticMatches?: ReadonlyMap<string, SemanticContactHit>,
+  personalCadenceMap?: ReadonlyMap<string, PersonalCadence>
 ): RadarContact {
   let targetPriority: 1 | 2 | 3 | null = null;
   for (const key of companyMatchKeys(row.company)) {
@@ -249,6 +267,7 @@ function toRadarContact(
     goalFit: goals.length ? goalRelevanceComponent({ company: row.company, title: row.title, industry: row.industry }, goals) : 0,
     focusFit: focus ? focusFitComponent({ title: row.title, industry: row.industry }, focus) : 0,
     projectFit,
+    personalCadence: personalCadenceMap?.get(row.id) ?? null,
     semanticFit: semHit?.similarity ?? 0,
     steeringFit: computeSteeringFit(row, steering),
     hasEvidence: row.hasEvidence,
@@ -268,7 +287,9 @@ export function scorePicks(
   timeZone = "UTC",
   projects: readonly UserProject[] = [],
   steering: RadarSteering | null = null,
-  semanticMatches?: ReadonlyMap<string, SemanticContactHit>
+  semanticMatches?: ReadonlyMap<string, SemanticContactHit>,
+  personalCadenceMap?: ReadonlyMap<string, PersonalCadence>,
+  busyEvents: BusyCalendarEvent[] = []
 ): NewRecommendation[] {
   const byContact = new Map<string, RadarSignal[]>();
   for (const s of signals) {
@@ -278,9 +299,10 @@ export function scorePicks(
   }
   const picks: RadarPick[] = [];
   const rowById = new Map<string, RadarCandidateRow>();
+  const computedSlots = busyEvents.length > 0 ? selectFreeInviteSlots(busyEvents, now, timeZone) : undefined;
   for (const row of candidates) {
     rowById.set(row.id, row);
-    const contact = toRadarContact(row, targetKeys, goals, focus, projects, steering, semanticMatches);
+    const contact = toRadarContact(row, targetKeys, goals, focus, projects, steering, semanticMatches, personalCadenceMap);
     const kinds = scoreContactKinds(contact, byContact.get(row.id) ?? [], suppressions.get(row.id) ?? NO_SUPPRESSION, now, model, timeZone);
     const contactPicks = pickContactCards(row.id, kinds, now);
     for (const pick of contactPicks) {
@@ -290,7 +312,8 @@ export function scorePicks(
           { fullName: (row.preferredName ?? "").trim() || row.fullName, email: row.email },
           lead?.label ?? pick.kind,
           now,
-          timeZone
+          timeZone,
+          computedSlots
         );
       }
       picks.push(pick);
@@ -383,7 +406,7 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
         runId = run.id;
         await mark("read");
 
-        const [signals, emailSignals, goals, targetKeys, live, outcomes, tallies, settingsRow, initialProjects] = await Promise.all([
+        const [signals, emailSignals, targetKeys, live, outcomes, tallies, settingsRow, initialProjects, busyEvents, personalCadenceMap] = await Promise.all([
           produceInternalSignals(userId, now),
           // Events read from the user's mail, for accounts that opted in. A failure costs the
           // run these signals, never its list.
@@ -391,7 +414,6 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
             reportUnlessQuiet(err, { where: "job.radar.email", userId, level: "warning" });
             return [] as RadarSignal[];
           }),
-          listActiveGoalTextsForUser(userId, { limit: 8 }),
           loadTargetKeys(userId),
           loadLiveRecommendations(userId),
           // Measurement, not ranking: which accepts turned into conversations. It never
@@ -412,6 +434,7 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
               dailyEnabled: userSettings.radarDailyEnabled,
               // The last weekly build, on the same statement: the run's mode depends on it.
               lastWeeklyAt: sql<string | Date | null>`(SELECT max(started_at) FROM radar_runs WHERE user_id = ${userId} AND status = 'ok' AND stats ->> 'mode' = 'weekly')`,
+              goals: sql<string[]>`COALESCE(ARRAY(SELECT text FROM user_goals WHERE user_id = ${userId} AND active = 1 ORDER BY created_at DESC LIMIT 8), ARRAY[]::text[])`,
               autoProjects: userSettings.radarAutoProjects,
               radarSteering: userSettings.radarSteering,
               careerProfile: userSettings.careerProfile,
@@ -427,7 +450,10 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
             .then(([r]) => r ?? null)
             .catch(() => null),
           listActiveProjectsForUser(userId).catch(() => [] as UserProject[]),
+          loadBusyCalendarEvents(userId, now).catch(() => [] as BusyCalendarEvent[]),
+          loadPersonalCadence(userId, now).catch(() => new Map<string, PersonalCadence>()),
         ]);
+        const goals = settingsRow?.goals ?? [];
         stats.outcomes = outcomes;
         userTz = resolveTimeZone(settingsRow?.tz);
         dailyEnabled = settingsRow?.dailyEnabled !== 0;
@@ -485,12 +511,15 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
           return [] as RadarSignal[];
         });
 
-        // Connect v2: runs on weekly builds, manual refreshes, or reactive runs when AI is enabled.
+        const decisionEngines: Engines | null = access ? await openEngines(userId, { access }).catch(() => null) : null;
+
+        // Connect v2+v3: runs on weekly builds, manual refreshes, or reactive runs when AI is enabled.
         let connect: RadarSignal[] = [];
         if ((mode === "weekly" || opts.trigger === "manual" || reactive) && access && radarLimits.connectPerWeek > 0 && !deadlineReached(aiDeadline)) {
           await mark("connect");
           connect = await metContactIds(userId)
             .then((met) => loadConnectPairs(userId, met, now))
+            .then((pairs) => filterConnectPairsWithJev(userId, pairs, goals, decisionEngines))
             .then(async (pairs) => connectSignals(pairs, await judgeConnectPairs(userId, access, pairs, goals, { timeoutMs: Math.max(1_000, Math.min(10_000, aiDeadline - Date.now())) })))
             .catch((err) => {
               reportUnlessQuiet(err, { where: "job.radar.connect", userId, level: "warning" });
@@ -530,7 +559,9 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
           userTz,
           activeProjects,
           steering,
-          semanticResult.byContact
+          semanticResult.byContact,
+          personalCadenceMap,
+          busyEvents
         ), candidates);
 
         // No proof, no card: the index is only what this run read (its signals' source rows and
@@ -544,12 +575,43 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
           ...candidates.map((c) => ({ table: "contacts" as const, id: c.id, contactId: c.id })),
         ]);
         const verified = verifyPicks(scored, proofIndex);
-        const picks = verified.kept;
+        let picks = verified.kept;
         stats.unproven = verified.dropped;
 
+        // Jev candidate gate: filter ambiguous mid-band picks (22..44) when a decision engine is available.
+        if (decisionEngines && (decisionEngines.jev || decisionEngines.llm) && picks.length > 0) {
+          picks = await filterAmbiguousCandidatesWithJev(userId, picks, candidates, decisionEngines);
+        }
+
+        const preferBatch =
+          Boolean(access) &&
+          radarLimits.aiExplanations &&
+          (opts.trigger === "schedule" || opts.trigger === "manual" || opts.trigger === "event_dirty");
+        let analystBatchQueued = false;
         let ranked: NewRecommendation[] = picks;
-        // The Opportunity Analyst: runs whenever AI is enabled (cached by shortlist + projects + steering).
-        if (access && RADAR_EDITOR_ENABLED && radarLimits.aiExplanations && (mode === "weekly" || opts.trigger === "manual" || reactive)) {
+        // Try async Batch Analyst on background/manual runs; fall back to synchronous editPicks if skipped.
+        if (preferBatch && access && RADAR_EDITOR_ENABLED) {
+          const candById = new Map(candidates.map((c) => [c.id, c]));
+          const analystInputs: AnalystCandidateInput[] = picks.slice(0, 16).map((p) => {
+            const c = candById.get(p.contactId);
+            return {
+              contactId: p.contactId,
+              contactName: (c?.preferredName ?? "").trim() || c?.fullName || "Contact",
+              kind: p.kind,
+              score: p.score,
+              bucket: p.bucket,
+              reasons: p.reasons,
+              evidence: p.evidence,
+              inputsHash: p.inputsHash,
+              title: c?.title,
+              company: c?.company,
+              personalCadenceDays: personalCadenceMap.get(p.contactId)?.medianDays ?? null,
+            };
+          });
+          const batchJobId = await submitRadarAnalystBatch(userId, analystInputs, goals, now).catch(() => null);
+          analystBatchQueued = Boolean(batchJobId);
+        }
+        if (!analystBatchQueued && access && RADAR_EDITOR_ENABLED && radarLimits.aiExplanations && (mode === "weekly" || opts.trigger === "manual" || reactive)) {
           await mark("editor");
           const profiles = new Map(candidates.map((c) => [c.id, { title: c.title, company: c.company, tier: c.tier }]));
           const projectSummaries = activeProjects.slice(0, 5).map((p) => `${p.title}${p.summary ? ` — ${p.summary}` : ""}`);
@@ -596,7 +658,7 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
           counts = planDayResult(live, day, now);
           await writeRunResult(userId, runId, next, now, { mode: "daily", keepContacts: day.keepContacts, promote: day.promote, supersede: day.supersede });
         } else if (reactive) {
-          next = composeReactive(ranked, live, limits, now);
+          next = composeSlate(ranked, live, limits, now);
           counts = planRunResult(live, next, now);
           await writeRunResult(userId, runId, next, now);
         } else if (mode === "weekly") {
@@ -618,16 +680,21 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
           stats.autopilot = await applyAutopilot(userId, autopilot, now);
         }
 
-        // Drafts written ahead (cached by `inputs_hash` so unchanged cards cost nothing).
+        // Drafts written ahead: try async Batch API on schedule/manual/event_dirty, else sync pool.
         if (access && radarLimits.draftsPerWeek > 0 && (mode === "weekly" || opts.trigger === "manual" || reactive) && !deadlineReached(aiDeadline)) {
-          stats.drafts = await draftTodayForRun(userId, access, {
-            deadline: aiDeadline,
-            limit: radarLimits.draftsPerWeek,
-            onItem: (done, total) => mark("drafts", done, total),
-          }).catch((err) => {
-            reportUnlessQuiet(err, { where: "job.radar.draft", userId, level: "warning" });
-            return 0;
-          });
+          const batchDraftsId = preferBatch
+            ? await submitRadarDraftBatch(userId, radarLimits.draftsPerWeek).catch(() => null)
+            : null;
+          if (!batchDraftsId) {
+            stats.drafts = await draftTodayForRun(userId, access, {
+              deadline: aiDeadline,
+              limit: radarLimits.draftsPerWeek,
+              onItem: (done, total) => mark("drafts", done, total),
+            }).catch((err) => {
+              reportUnlessQuiet(err, { where: "job.radar.draft", userId, level: "warning" });
+              return 0;
+            });
+          }
         }
 
         await mark("wrap");
@@ -693,6 +760,8 @@ async function finishRun(
                 radarLastRunAt: now,
                 radarNextAt: nextRadarRunAt(now, tz, dailyEnabled),
                 radarLeaseUntil: null,
+                radarDirtyAt: sql`CASE WHEN ${userSettings.radarDirtyAt} IS NULL OR ${userSettings.radarDirtyAt} <= ${now} THEN NULL ELSE ${userSettings.radarDirtyAt} END`,
+                radarDirtyContactIds: sql`CASE WHEN ${userSettings.radarDirtyAt} IS NULL OR ${userSettings.radarDirtyAt} <= ${now} THEN '[]'::jsonb ELSE ${userSettings.radarDirtyContactIds} END`,
                 // Saved for the admin view and the next reader; the run itself always
                 // rebuilds from rows, so a stale copy here can never steer a ranking.
                 ...(model ? { radarModel: model } : {}),
@@ -805,10 +874,70 @@ export const RADAR_ACTIVE_WITHIN_DAYS = 60;
  * spent on a page they cannot see. `last_active_at` is null for accounts that predate the
  * column; they are treated as inactive until their next visit, which builds inline.
  */
+async function filterAmbiguousCandidatesWithJev(
+  _userId: string,
+  picks: readonly NewRecommendation[],
+  candidates: readonly RadarCandidateRow[],
+  engines: Engines
+): Promise<NewRecommendation[]> {
+  const rowById = new Map(candidates.map((c) => [c.id, c]));
+  const ambiguous: Array<{ pick: NewRecommendation; summary: string }> = [];
+  const passThrough: NewRecommendation[] = [];
+
+  for (const p of picks) {
+    if (p.score >= RADAR_JEV_TUNING.candidateMinScore && p.score <= RADAR_JEV_TUNING.candidateMaxScore && p.bucket !== "today") {
+      const c = rowById.get(p.contactId);
+      const summary = [
+        `Kind: ${p.kind}, Base score: ${p.score}`,
+        c ? `Role: ${c.title ?? "unknown"} at ${c.company ?? "unknown"} (tier: ${c.tier ?? "outer"})` : "",
+        `Reasons: ${p.reasons.slice(0, 3).map((r) => r.label).join("; ")}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      ambiguous.push({ pick: p, summary });
+    } else {
+      passThrough.push(p);
+    }
+  }
+  if (ambiguous.length === 0) return [...picks];
+  try {
+    const decided = await decideEach(
+      engines,
+      {
+        engines: ["jev", "llm"],
+        budgetMs: RADAR_JEV_TUNING.budgetMs,
+        cacheDays: RADAR_JEV_TUNING.cacheDays,
+      },
+      {
+        operation: "radar.candidate.worthy",
+        items: ambiguous,
+        chunkSize: RADAR_JEV_TUNING.chunkSize,
+        concurrency: RADAR_JEV_TUNING.concurrency,
+        state: (chunk) => ({
+          candidates: Object.fromEntries(chunk.map(({ key, item }) => [key, item.summary])),
+        }),
+        question: (key) => radarCandidateWorthyQuestion(key),
+      }
+    );
+    const kept = [...passThrough];
+    for (let i = 0; i < decided.length; i++) {
+      const d = decided[i];
+      if (d.answer === null || d.answer.probability >= RADAR_JEV_TUNING.candidateGateAtOrAbove) {
+        kept.push(ambiguous[i].pick);
+      }
+    }
+    return kept;
+  } catch {
+    return [...picks];
+  }
+}
+
 export async function claimRadarUsers(limit: number, now: Date, opts: { includeUnopened: boolean }): Promise<string[]> {
   const db = await getDb();
   const lease = new Date(now.getTime() + RADAR_LEASE_MS);
   const activeSince = new Date(now.getTime() - RADAR_ACTIVE_WITHIN_DAYS * 24 * HOUR_MS);
+  const dirtyDebounceCutoff = new Date(now.getTime() - RADAR_DIRTY_DEBOUNCE_MS);
+  const dirtyCooldownCutoff = new Date(now.getTime() - RADAR_DIRTY_COOLDOWN_MS);
   const rows = rowsOf<{ user_id: string }>(
     await db.execute(sql`
       UPDATE user_settings SET radar_lease_until = ${lease}
@@ -816,13 +945,18 @@ export async function claimRadarUsers(limit: number, now: Date, opts: { includeU
          SELECT id FROM user_settings
           WHERE radar_paused = 0
             AND radar_enabled_at IS NOT NULL
-            -- No daily-pass filter: an account with it off still gets its weekly plan, and
-            -- its next_at already points at Monday (nextRadarRunAt).
-            AND (radar_next_at IS NULL OR radar_next_at <= ${now})
+            AND (
+              (radar_next_at IS NULL OR radar_next_at <= ${now})
+              OR (
+                radar_dirty_at IS NOT NULL
+                AND radar_dirty_at <= ${dirtyDebounceCutoff}
+                AND (radar_last_run_at IS NULL OR radar_last_run_at <= ${dirtyCooldownCutoff})
+              )
+            )
             AND (radar_lease_until IS NULL OR radar_lease_until < ${now})
             AND last_active_at > ${activeSince}
             AND ${opts.includeUnopened ? sql`TRUE` : sql`radar_last_run_at IS NOT NULL`}
-          ORDER BY radar_next_at NULLS FIRST, id
+          ORDER BY (radar_dirty_at IS NOT NULL) DESC, radar_next_at NULLS FIRST, id
           LIMIT ${limit})
       RETURNING user_id
     `)

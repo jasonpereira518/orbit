@@ -86,6 +86,8 @@
       "radarDigestLastWeek": null,
       "radarDigestTz": null,
       "radarDigestUnsubTokenHash": null,
+      "radarDirtyAt": null,
+      "radarDirtyContactIds": [],
       "radarEnabledAt": null,
       "radarLastRunAt": null,
       "radarLeaseUntil": null,

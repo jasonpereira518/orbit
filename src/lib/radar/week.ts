@@ -150,6 +150,68 @@ export function composeReactive<T extends RadarPick & { inputsHash: string; pinn
   return [...combined, ...extraToday];
 }
 
+export type SlateLiveCard = {
+  contactId: string;
+  kind: RecommendationKind;
+  status: string;
+  firstSeenAt?: Date | null;
+  createdAt?: Date | null;
+};
+
+const HYSTERESIS_MAX_BONUS = 6;
+const HYSTERESIS_DECAY_DAYS = 4;
+
+/**
+ * Decaying anti-thrash bonus for cards already shown to the user: starts at +6 and decays
+ * linearly to 0 over 4 days so stable cards aren't bumped by minor score noise, while
+ * genuinely stronger events easily displace stale ones.
+ */
+export function hysteresisBonus(card: Pick<SlateLiveCard, "firstSeenAt" | "createdAt">, now: Date): number {
+  const anchor = card.firstSeenAt ?? card.createdAt;
+  if (!anchor) return HYSTERESIS_MAX_BONUS;
+  const ageDays = Math.max(0, (now.getTime() - anchor.getTime()) / DAY_MS);
+  if (ageDays >= HYSTERESIS_DECAY_DAYS) return 0;
+  return Math.round(HYSTERESIS_MAX_BONUS * (1 - ageDays / HYSTERESIS_DECAY_DAYS));
+}
+
+/**
+ * Continuous event-driven slate curation (Radar v3): scores every eligible pick once, adds a
+ * decaying hysteresis bonus to already-live pending cards, preserves bucket boundaries and
+ * Today strip caps, and lets urgent/high-value updates replace lower-scoring cards immediately.
+ */
+export function composeSlate<T extends RadarPick>(
+  ranked: readonly T[],
+  live: readonly SlateLiveCard[],
+  limits: Limits,
+  now: Date
+): T[] {
+  const liveByKey = new Map(
+    live.filter((c) => c.status === "pending").map((c) => [recommendationKey(c.contactId, c.kind), c])
+  );
+  const adjusted = ranked.map((p) => {
+    const existing = liveByKey.get(recommendationKey(p.contactId, p.kind));
+    const bonus = existing ? hysteresisBonus(existing, now) : 0;
+    const effective = Math.min(100, p.score + bonus);
+    return {
+      pick: { ...p, bucket: bucketOf(p, now) },
+      effective,
+    };
+  });
+  adjusted.sort(
+    (a, b) => b.effective - a.effective || a.pick.contactId.localeCompare(b.pick.contactId)
+  );
+  const perKindCap = Math.max(2, Math.ceil(limits.planSize / 2));
+  const sortedPicks = adjusted.map((x) => x.pick);
+  const plan = rankPicks(sortedPicks, { pending: limits.planSize, perKind: perKindCap });
+  const inPlan = new Set(plan.map((p) => recommendationKey(p.contactId, p.kind)));
+  const todayRoom = Math.max(0, limits.todayMax - plan.filter((p) => p.bucket === "today").length);
+  const extra = rankPicks(
+    sortedPicks.filter((p) => p.bucket === "today" && !inPlan.has(recommendationKey(p.contactId, p.kind))),
+    { pending: todayRoom, perKind: todayRoom }
+  );
+  return [...plan, ...extra];
+}
+
 export type DayResult<T> = {
   /**
    * Today cards to write: new ones for people with no live card, and fresh news for people who
