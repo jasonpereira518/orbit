@@ -2,13 +2,13 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Clock, Compass, Zap, type LucideIcon } from "lucide-react";
+import { ArrowRight, Clock } from "lucide-react";
+import { OrbitArt, type OrbitArtName } from "@/components/brand/orbit-art";
 import { OnboardingMark } from "@/components/onboarding/onboarding-mark";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   CARD,
-  IconBadge,
   RecommendedTag,
   Stagger,
   StaggerItem,
@@ -107,7 +107,7 @@ export function WelcomeStep({
         <StaggerItem as="li">
           <PathCard
             primary
-            icon={Compass}
+            art="telescope"
             title="Guided tour"
             time="About 5 minutes."
             body={pathSummary("tour", facts)}
@@ -118,7 +118,7 @@ export function WelcomeStep({
         </StaggerItem>
         <StaggerItem as="li">
           <PathCard
-            icon={Zap}
+            art="rocket"
             title="Quick setup"
             time="About 2 minutes."
             body={pathSummary("quick", facts)}
@@ -134,7 +134,7 @@ export function WelcomeStep({
 
 function PathCard({
   primary,
-  icon,
+  art,
   title,
   body,
   time,
@@ -143,7 +143,7 @@ function PathCard({
   onClick,
 }: {
   primary?: boolean;
-  icon: LucideIcon;
+  art: OrbitArtName;
   title: string;
   body: string;
   time: string;
@@ -160,7 +160,7 @@ function PathCard({
       )}
     >
       <div className="flex min-w-0 items-start gap-3">
-        <IconBadge icon={icon} tone={primary ? "teal" : "gold"} />
+        <OrbitArt name={art} size={48} />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-base font-semibold text-ink">{title}</h2>
