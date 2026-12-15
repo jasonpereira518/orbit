@@ -134,6 +134,12 @@ export function contactSearchCondition(q: string, userId?: string) {
  * by `user_id` — and the same count takes 41 ms. Every arm repeats `user_id` so none of
  * them can read another tenant's rows.
  *
+ * `= any(array(…))`, not `in (…)`: written as a semi-join, a broad query (2,940 of 50,000
+ * contacts for "engineer at acme") was hash-joined against a SEQUENTIAL scan of every contact,
+ * running the non-person regex filters on all 50,000 rows — 588 ms for the page and 236 ms for
+ * the count. As an array the matched ids drive an index scan on the primary key instead
+ * (95 ms / 59 ms); narrow queries plan the same either way. `scripts/dev/perf/contacts-search-explain.ts`.
+ *
  * The word-start regex is an arm of its own for the same reason: `contacts_name_trgm` serves
  * a regex on `lower(full_name)` from three characters, but not from inside an OR. At two
  * characters there is no trigram to look up, so that arm reads the user's own rows.
@@ -143,7 +149,7 @@ function contactSearchIdsCondition(q: string, userId: string, like: string, lowe
     lowered.length >= 4
       ? sql` or lower(c.full_name) % ${lowered} or lower(coalesce(c.company, '')) % ${lowered}`
       : sql``;
-  return sql`${contacts.id} in (
+  return sql`${contacts.id} = any(array(
     select c.id from contacts c
      where c.user_id = ${userId} and c.search_tsv @@ websearch_to_tsquery('simple', ${q})
     union
@@ -158,7 +164,7 @@ function contactSearchIdsCondition(q: string, userId: string, like: string, lowe
     select ct.contact_id from contact_tags ct
       join tags t on t.id = ct.tag_id
      where t.user_id = ${userId} and lower(t.name) like ${like}
-  )`;
+  ))`;
 }
 
 export type NamePolicyRow = {
