@@ -38,6 +38,9 @@
   "overrides": {
     "viem": {
       "ws": "^8.23.1"
+    },
+    "metro": {
+      "image-size": "^2.3.0"
     }
   }
 }
