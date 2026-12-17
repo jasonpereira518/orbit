@@ -15,6 +15,7 @@
  *
  * Run: npx tsx scripts/smoke-import-history-render.ts
  */
+import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
