@@ -145,3 +145,42 @@ export const PUBLIC_ROUTES = [
   // server-action POSTs carry its proof, so a signed-out visitor must reach it.
   `/${BOTID_PATH_PREFIX}/(.*)`,
 ] as const;
+
+/**
+ * The top-level segments of the signed-in app and admin console: the only pages the proxy
+ * sends a signed-out visitor to sign in for. Any other path that is not public falls through
+ * to Next and 404s. Before this list, every unknown URL (a typo, a dead link, the `"/&"` that
+ * crawlers lift out of React's inline streaming script) redirected to /sign-in, which
+ * robots.txt disallows, so Search Console filed junk URLs as "Blocked by robots.txt".
+ *
+ * `robots.ts` disallows exactly these. A page added under `src/app/(clerk)/` must be listed
+ * here; `scripts/smoke-public-routes.ts` fails if one is missing. Forgetting it is not a
+ * leak: the (app) layout redirects signed-out visitors and the admin layout 404s them.
+ */
+export const APP_ROUTE_PREFIXES = [
+  "/admin",
+  "/capture",
+  "/chat",
+  "/contacts",
+  "/dashboard",
+  "/events",
+  "/feedback",
+  "/find",
+  "/graph",
+  "/imports",
+  "/knowledge",
+  "/meetings",
+  "/onboarding",
+  "/outreach",
+  "/radar",
+  "/recruiters",
+  "/reminders",
+  "/settings",
+  "/suspended",
+  "/upgrade",
+] as const;
+
+/** Whether `pathname` is one of the app's pages: a listed prefix, exactly or followed by `/`. */
+export function isAppRoute(pathname: string): boolean {
+  return APP_ROUTE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}

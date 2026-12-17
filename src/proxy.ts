@@ -1,6 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
-import { PUBLIC_ROUTES } from "@/lib/public-routes";
+import { PUBLIC_ROUTES, isAppRoute } from "@/lib/public-routes";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { API_SIGNED_OUT_BODY, API_SIGNED_OUT_STATUS, isApiPath } from "@/lib/api-signed-out";
 import { isLocalhost } from "@/lib/demo-account";
@@ -182,8 +182,9 @@ const appProxy = configured
             if (!userId) {
               return NextResponse.json(API_SIGNED_OUT_BODY, { status: API_SIGNED_OUT_STATUS });
             }
-          } else {
-            // Pages — and the server-action POSTs made to them — keep Clerk's behaviour.
+          } else if (isAppRoute(pathname)) {
+            // App pages — and the server-action POSTs made to them — keep Clerk's behaviour.
+            // Any other path falls through to Next's 404 rather than a sign-in redirect.
             await auth.protect();
           }
         }
