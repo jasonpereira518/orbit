@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
-import { OrbitArt } from "@/components/brand/orbit-art";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { onReconnect, useConnectivity } from "@/lib/connectivity-store";
 import { isNetworkError } from "@/lib/errors";
@@ -10,6 +9,15 @@ import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { cn } from "@/lib/utils";
 import { reportClientError } from "@/lib/sentry-lazy";
 import { reportErrorShown } from "@/lib/client-events";
+
+// Loaded only when an error screen shows: this boundary is in every page's first load. If the
+// chunk can't be fetched (offline is one of the two screens here) the screen does without it.
+const OrbitArt = lazy(() =>
+  import("@/components/brand/orbit-art").then(
+    (m) => ({ default: m.OrbitArt }),
+    () => ({ default: (() => null) as unknown as typeof import("@/components/brand/orbit-art").OrbitArt }),
+  ),
+);
 
 /**
  * The one error boundary body, shared by every route group's `error.tsx`.
@@ -71,7 +79,9 @@ export function ErrorFallback({
       data-page-fault
       className="mx-auto flex min-h-[50dvh] max-w-lg flex-col items-center justify-center gap-4 px-6 py-16 text-center"
     >
-      <OrbitArt name={offline ? "satellite" : "asteroid"} size={96} className="mb-1" />
+      <Suspense fallback={<span className="mb-1 size-24" />}>
+        <OrbitArt name={offline ? "satellite" : "asteroid"} size={96} className="mb-1" />
+      </Suspense>
       <p className="text-sm font-medium text-ink">
         {offline ? "No connection" : "Something went wrong"}
       </p>
