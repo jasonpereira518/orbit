@@ -1384,17 +1384,25 @@ export async function prepareChatContext(
  */
 export function buildChatBlocks(ctx: ChatContext): ChatBlocks {
   const subtitle = new Map<string, string>();
+  const company = new Map<string, string>();
   for (const roster of ctx.orgRosters) {
-    for (const p of roster.people) if (p.title) subtitle.set(p.id, p.title);
+    for (const p of roster.people) {
+      if (p.title) subtitle.set(p.id, p.title);
+      if (roster.kind === "company") company.set(p.id, roster.name);
+    }
   }
   // Retrieval's own row wins: the same "title · company" line the cards have always shown.
   for (const c of ctx.retrieved) {
     const line = [c.title, c.company].filter(Boolean).join(" · ");
     if (line) subtitle.set(c.id, line);
+    if (c.company) company.set(c.id, c.company);
   }
   return {
     people: Object.fromEntries(
-      [...ctx.contactNames].map(([id, name]) => [id, { name, subtitle: subtitle.get(id) ?? null }])
+      [...ctx.contactNames].map(([id, name]) => [
+        id,
+        { name, subtitle: subtitle.get(id) ?? null, company: company.get(id) ?? null },
+      ])
     ),
     lists: Object.fromEntries(
       ctx.orgRosters.map((r, i) => [
