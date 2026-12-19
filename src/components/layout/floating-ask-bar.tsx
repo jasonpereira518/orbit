@@ -18,7 +18,7 @@ import {
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
-import { ArrowUp, CornerDownLeft, RotateCcw, Search, X } from "lucide-react";
+import { ArrowUp, CornerDownLeft, Loader2, Paperclip, RotateCcw, Search, Square, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
 import { OPEN_ASK_BAR_EVENT, type OpenAskBarDetail } from "@/lib/ask-bar-events";
@@ -28,8 +28,21 @@ import { useViewerPlan } from "@/components/viewer-plan";
 import { aiDenialFromMessage, FREE_LOW_CREDITS } from "@/lib/ai-access-copy";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { getFreeCreditsLeft } from "@/actions/credits";
-import { createChatThread } from "@/actions/chat";
+import { createChatThread, stopChatTurn } from "@/actions/chat";
 import { streamChat } from "@/lib/chat-stream-client";
+import {
+  clearTurnInFlight,
+  liveTurnCount,
+  markThreadUnread,
+  markTurnInFlight,
+  MAX_LIVE_TURNS,
+} from "@/lib/chat-turn-resume";
+import {
+  CHAT_ATTACH_ACCEPT,
+  CHAT_ATTACHMENTS_MAX,
+  type ChatAttachment,
+} from "@/lib/chat-attachments";
+import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import {
   createStreamSmoother,
   prefersReducedMotionNow,
@@ -73,6 +86,21 @@ function preloadChatMarkdown() {
   void import("@/components/chat/chat-markdown");
 }
 
+/** Only an answer that proposes something draws these, so they stay out of the bar's chunk. */
+const ProposedActionsList = dynamic(
+  () => import("@/components/chat/proposed-actions").then((m) => m.ProposedActionsList),
+  { loading: () => null }
+);
+
+/** A file in the bar: being read, read and ready to send, or unreadable. */
+type FileChip = {
+  id: string;
+  name: string;
+  status: "reading" | "ready" | "failed";
+  attachment?: ChatAttachment;
+  error?: string;
+};
+
 type RetrievedContact = Extract<ChatStreamEvent, { type: "done" }>["retrieved"];
 
 type AskBarContact = NonNullable<Awaited<ReturnType<typeof getAskBarContact>>>;
@@ -99,6 +127,10 @@ type AssistantMessage = {
   evidence?: Record<string, EvidenceSource>;
   /** The saved row, once `done` names it — a source chip needs it to fetch its snippet. */
   messageId?: string | null;
+  /** Actions the answer proposed; their buttons wait for `messageId`. */
+  proposedActions?: StoredProposedAction[];
+  /** Stop was pressed: what arrived stays, but the server saved none of it. */
+  stopped?: boolean;
 };
 
 type ThreadMessage = UserMessage | AssistantMessage;
@@ -178,6 +210,9 @@ export function FloatingAskBar() {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<KeywordSearchHit[]>([]);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  /** Files attached to the next question (read to text before it goes). */
+  const [fileChips, setFileChips] = useState<FileChip[]>([]);
+  const fileCount = fileChips.length;
   const [lastUserQuery, setLastUserQuery] = useState("");
   const [searchPending, startSearch] = useTransition();
   // Plain state, not a transition: streamed tokens must render as they arrive, and
@@ -334,12 +369,12 @@ export function FloatingAskBar() {
   useEffect(() => {
     function onPointer(e: MouseEvent) {
       if (!wrapRef.current?.contains(e.target as Node)) {
-        if (!query.trim() && messages.length === 0) setOpen(false);
+        if (!query.trim() && messages.length === 0 && fileCount === 0) setOpen(false);
       }
     }
     document.addEventListener("mousedown", onPointer);
     return () => document.removeEventListener("mousedown", onPointer);
-  }, [query, messages.length]);
+  }, [query, messages.length, fileCount]);
 
   useEffect(() => {
     if (open) {
@@ -379,19 +414,76 @@ export function FloatingAskBar() {
     return true;
   }
 
-  const ensureChatThread = useCallback(async () => {
-    if (chatThreadIdRef.current) return chatThreadIdRef.current;
-    const created = await createChatThread();
-    chatThreadIdRef.current = created.id;
-    setChatThreadId(created.id);
-    return created.id;
+  /**
+   * Which conversation the bar is showing. "Start over" begins a new one while an answer may
+   * still be running: that answer carries on (the server detaches a turn with a `turnId`),
+   * but none of its callbacks may touch the new conversation, so each send checks this first.
+   */
+  const viewSeqRef = useRef(0);
+  /** The answer on screen, for Stop. */
+  const abortRef = useRef<AbortController | null>(null);
+  const turnRef = useRef<{ threadId: string; turnId: string } | null>(null);
+
+  const fileReadsRef = useRef(new Map<string, AbortController>());
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const addFiles = useCallback(
+    (files: readonly File[]) => {
+      if (!files.length) return;
+      const room = Math.max(0, CHAT_ATTACHMENTS_MAX - fileCount);
+      if (files.length > room) toast.message(`You can attach up to ${CHAT_ATTACHMENTS_MAX} files to a question`);
+      const fresh = files.slice(0, room).map((file) => ({
+        file,
+        chip: { id: crypto.randomUUID(), name: file.name || "Pasted image", status: "reading" } satisfies FileChip,
+      }));
+      if (!fresh.length) return;
+      setOpen(true);
+      setFileChips((prev) => [...prev, ...fresh.map((f) => f.chip)]);
+      for (const { chip, file } of fresh) {
+        const controller = new AbortController();
+        fileReadsRef.current.set(chip.id, controller);
+        // Loaded on first use: the PDF and photo reader is Capture's, far too heavy for a bar
+        // mounted on nearly every page.
+        void import("@/lib/chat-attach-client")
+          .then((m) => m.readAttachment(file, controller.signal))
+          .catch(() => ({ ok: false as const, error: `Couldn’t read ${file.name} — try again?` }))
+          .then((res) => {
+            fileReadsRef.current.delete(chip.id);
+            if (!res.ok && "aborted" in res && res.aborted) return;
+            setFileChips((prev) =>
+              prev.map((c) =>
+                c.id !== chip.id
+                  ? c
+                  : res.ok
+                    ? { ...c, status: "ready", attachment: res.attachment }
+                    : { ...c, status: "failed", error: res.error }
+              )
+            );
+          });
+      }
+    },
+    [fileCount]
+  );
+  const removeFile = useCallback((id: string) => {
+    fileReadsRef.current.get(id)?.abort();
+    fileReadsRef.current.delete(id);
+    setFileChips((prev) => prev.filter((c) => c.id !== id));
   }, []);
+  const filesReading = fileChips.some((c) => c.status === "reading");
 
   const sendQuestion = useCallback(
     (raw: string, opts?: { contextContactIds?: readonly string[] }) => {
       const q = raw.trim();
-      if (!q || chatPending) return;
+      if (!q || chatPending || filesReading) return;
+      if (liveTurnCount() >= MAX_LIVE_TURNS) {
+        toast.message(`${MAX_LIVE_TURNS} answers are already being written — wait for one, or stop one`);
+        return;
+      }
 
+      const seq = viewSeqRef.current;
+      const here = () => viewSeqRef.current === seq;
+      const sentChips = fileChips;
+      const attachments = fileChips.flatMap((c) => (c.status === "ready" && c.attachment ? [c.attachment] : []));
+      setFileChips([]);
       landedRef.current = false;
       // A new question starts clean: a refusal from an earlier one must not sit over this
       // answer. A fresh refusal sets it again in onError.
@@ -411,26 +503,39 @@ export function FloatingAskBar() {
       const assistantId = newId();
       setChatPending(true);
       void (async () => {
-        let threadId: string;
-        try {
-          threadId = await ensureChatThread();
-        } catch (err) {
-          // Creating a thread only inserts a row — it never needs an AI key, so the key
-          // message was the wrong fallback here.
-          toast.error(friendlyError(err, TOAST_COPY.chatStartFailed));
-          setMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
-          setQuery(q);
-          setChatPending(false);
-          return;
+        let threadId = chatThreadIdRef.current;
+        if (!threadId) {
+          try {
+            threadId = (await createChatThread()).id;
+          } catch (err) {
+            // Creating a thread only inserts a row — it never needs an AI key, so the key
+            // message was the wrong fallback here.
+            if (!here()) return;
+            toast.error(friendlyError(err, TOAST_COPY.chatStartFailed));
+            setMessages((prev) => prev.filter((m) => m.id !== userMsg.id));
+            setQuery(q);
+            setFileChips((prev) => (prev.length ? prev : sentChips));
+            setChatPending(false);
+            return;
+          }
+          // Not if the person started over meanwhile: this chat is theirs to find in /chat.
+          if (here()) {
+            chatThreadIdRef.current = threadId;
+            setChatThreadId(threadId);
+          }
         }
+        const activeId = threadId;
 
         let placed = false;
-        const patch = (fn: (m: AssistantMessage) => AssistantMessage) =>
+        // A conversation the person has moved on from gets nothing drawn into it.
+        const patch = (fn: (m: AssistantMessage) => AssistantMessage) => {
+          if (!here()) return;
           setMessages((prev) =>
             prev.map((m) => (m.id === assistantId && m.role === "assistant" ? fn(m) : m))
           );
+        };
         const ensurePlaceholder = () => {
-          if (placed) return;
+          if (placed || !here()) return;
           placed = true;
           setMessages((prev) => [
             ...prev,
@@ -453,12 +558,22 @@ export function FloatingAskBar() {
           },
           { reduced: prefersReducedMotionNow() }
         );
-        smootherRef.current = smoother;
+        const controller = new AbortController();
+        const turnId = crypto.randomUUID();
+        if (here()) {
+          smootherRef.current = smoother;
+          abortRef.current = controller;
+          turnRef.current = { threadId: activeId, turnId };
+        }
+        // The chat page's running dot, and its Stop if the person opens this chat there.
+        markTurnInFlight(activeId, { startedAt: Date.now(), turnId, controller });
 
         await streamChat(
           {
             question: q,
-            threadId,
+            threadId: activeId,
+            turnId,
+            attachments: attachments.length ? attachments : undefined,
             contactId: contactId ?? undefined,
             // A suggestion card names someone without an `@` token, so its id rides along
             // here — that is what routes the question through `loadAttachedPeople` and puts
@@ -493,34 +608,77 @@ export function FloatingAskBar() {
               ensurePlaceholder();
               patch((m) => ({ ...m, evidence: items }));
             },
+            onActions: (items) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, proposedActions: items }));
+            },
             onDone: (info) => {
-              landedRef.current = true;
               smoother.flush();
+              if (here()) landedRef.current = true;
+              // Landed after the person started over: its chat in /chat gets the unread dot.
+              else markThreadUnread(activeId);
               ensurePlaceholder();
               patch((m) => ({ ...m, retrieved: info.retrieved, messageId: info.messageId, streaming: false }));
-              if (info.notice) toast.message(info.notice);
-              notifyAnswerLanded({ threadId, messageId: info.messageId, title: info.title });
+              if (info.notice && here()) toast.message(info.notice);
+              notifyAnswerLanded({ threadId: activeId, messageId: info.messageId, title: info.title });
             },
             onError: (message) => {
+              // A Stop is the person's own doing; the bubble says so below.
+              if (controller.signal.aborted) return;
               smoother.cancel();
+              if (!here()) {
+                toast.error(`A chat in the background didn’t finish: ${message}`);
+                return;
+              }
               const d = aiDenialFromMessage(message);
               if (d) setAskDenial(d);
               else toast.error(message);
               setMessages((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== assistantId));
               // Not over a follow-up typed in the meantime.
               setQuery((cur) => (cur.trim() ? cur : q));
+              setFileChips((prev) => (prev.length ? prev : sentChips));
             },
-          }
+          },
+          controller.signal
         );
         smoother.flush();
-        smootherRef.current = null;
-        setChatPending(false);
+        if (smootherRef.current === smoother) smootherRef.current = null;
+        clearTurnInFlight(activeId, turnId);
         // The answer may have spent a credit. Same guard as the read on open.
         if (plan === "free") getFreeCreditsLeft().then(setCreditsLeft, () => {});
+        if (!here()) return;
+        if (controller.signal.aborted) {
+          ensurePlaceholder();
+          patch((m) => ({ ...m, streaming: false, stopped: true }));
+        }
+        abortRef.current = null;
+        if (turnRef.current?.turnId === turnId) turnRef.current = null;
+        setChatPending(false);
       })();
     },
-    [activeContactId, chatPending, ensureChatThread, plan]
+    [activeContactId, chatPending, fileChips, filesReading, plan]
   );
+
+  /**
+   * Cut the answer short. The abort alone reads as a dropped connection, which keeps the
+   * question on the server; `stopChatTurn` says it was on purpose, so nothing is saved.
+   */
+  const stopAnswer = useCallback(() => {
+    const turn = turnRef.current;
+    turnRef.current = null;
+    abortRef.current?.abort();
+    if (turn) void stopChatTurn(turn.threadId, turn.turnId).catch(() => {});
+  }, []);
+
+  const settleAction = useCallback((assistantId: string, actionId: string, next: StoredProposedAction) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === assistantId && m.role === "assistant"
+          ? { ...m, proposedActions: m.proposedActions?.map((a) => (a.id === actionId ? next : a)) }
+          : m
+      )
+    );
+  }, []);
   // The queued follow-up goes out once the answer before it has landed; a failed answer
   // leaves it waiting under the bar.
   useEffect(() => {
@@ -532,7 +690,16 @@ export function FloatingAskBar() {
     sendQuestionRef.current = (q) => sendQuestion(q);
   }, [sendQuestion]);
 
+  /** A new conversation. An answer still running keeps going and lands in its own chat. */
   function clearThread() {
+    viewSeqRef.current += 1;
+    abortRef.current = null;
+    turnRef.current = null;
+    smootherRef.current = null;
+    setChatPending(false);
+    for (const read of fileReadsRef.current.values()) read.abort();
+    fileReadsRef.current.clear();
+    setFileChips([]);
     setMessages([]);
     setQueuedNext(null);
     setQuery("");
@@ -658,7 +825,8 @@ export function FloatingAskBar() {
                           : "Ask your network"}
                 </p>
                 <div className="flex items-center gap-0.5">
-                  {chatThreadId && messages.length > 0 && !chatPending && (
+                  {/* Mid-answer too: the turn runs on without the bar, and /chat shows it writing. */}
+                  {chatThreadId && messages.length > 0 && (
                     <Link
                       href={`/chat?thread=${chatThreadId}`}
                       onClick={() => setOpen(false)}
@@ -815,6 +983,7 @@ export function FloatingAskBar() {
                           key={msg.id}
                           msg={msg}
                           onNavigate={setOpen}
+                          onActionSettled={settleAction}
                         />
                       )
                     )}
@@ -880,7 +1049,54 @@ export function FloatingAskBar() {
           )}
         </AnimatePresence>
 
+        {fileChips.length > 0 && (
+          <ul aria-label="Attached files" aria-live="polite" className="flex flex-wrap justify-center gap-1.5">
+            {fileChips.map((chip) => (
+              <li
+                key={chip.id}
+                title={chip.error}
+                className={cn(
+                  "flex max-w-full items-center gap-1.5 rounded-full border bg-card/95 py-0.5 pl-2.5 pr-0.5 text-xs shadow-sm backdrop-blur-md",
+                  chip.status === "failed"
+                    ? "border-destructive/40 text-destructive"
+                    : "border-border/60 text-foreground/80"
+                )}
+              >
+                {chip.status === "reading" ? (
+                  <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+                ) : (
+                  <Paperclip className="size-3.5 shrink-0" aria-hidden />
+                )}
+                <span className="min-w-0 truncate">
+                  {chip.name}
+                  {chip.status === "reading" && <span className="text-muted-foreground"> · reading…</span>}
+                  {chip.status === "failed" && <span> · {chip.error || "couldn’t be read"}</span>}
+                </span>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  className="shrink-0 rounded-full text-muted-foreground"
+                  aria-label={`Remove ${chip.name}`}
+                  onClick={() => removeFile(chip.id)}
+                >
+                  <X className="size-3" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <motion.div
+          // Files dropped on the pill attach to the question.
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            addFiles([...e.dataTransfer.files]);
+          }}
           className={cn(
             "flex h-12 items-center gap-2 rounded-full border border-border/70 bg-card/95 pl-4 pr-1.5 shadow-lg backdrop-blur-md",
             // The same focus ring as every other field (ui/input); the old primary/15 wash was
@@ -956,26 +1172,62 @@ export function FloatingAskBar() {
               <X className="size-3.5" />
             </Button>
           )}
-          <Button
-            type="button"
-            size="icon-sm"
-            disabled={chatPending || (!query.trim() && !lastUserQuery)}
-            className="size-9 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
-            onClick={() => {
-              if (!query.trim()) {
-                fillMostRecentUserMessage();
-                return;
-              }
-              sendQuestion(query);
-            }}
-            aria-label={query.trim() ? "Ask" : "Recall last message"}
-          >
-            {chatPending ? (
-              <OrbitMark reduceMotion={reduceMotion} tone="current" />
-            ) : (
+          {open && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={CHAT_ATTACH_ACCEPT}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(e) => {
+                  addFiles([...(e.target.files ?? [])]);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                className="shrink-0 rounded-full text-muted-foreground"
+                aria-label="Attach files"
+                disabled={fileCount >= CHAT_ATTACHMENTS_MAX}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip className="size-3.5" />
+              </Button>
+            </>
+          )}
+          {chatPending ? (
+            <Button
+              type="button"
+              size="icon-sm"
+              className="size-9 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              onClick={stopAnswer}
+              aria-label="Stop answer"
+            >
+              <Square className="size-3 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="icon-sm"
+              disabled={filesReading || (!query.trim() && !lastUserQuery)}
+              className="size-9 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
+              onClick={() => {
+                if (!query.trim()) {
+                  fillMostRecentUserMessage();
+                  return;
+                }
+                sendQuestion(query);
+              }}
+              aria-label={query.trim() ? "Ask" : "Recall last message"}
+            >
               <ArrowUp className="size-3.5" />
-            )}
-          </Button>
+            </Button>
+          )}
         </motion.div>
         {queuedNext && (
           <p
@@ -1037,11 +1289,19 @@ const UserBubble = memo(function UserBubble({ msg }: { msg: UserMessage }) {
 const AssistantBubble = memo(function AssistantBubble({
   msg,
   onNavigate,
+  onActionSettled,
 }: {
   msg: AssistantMessage;
   onNavigate: (open: boolean) => void;
+  onActionSettled: (assistantId: string, actionId: string, next: StoredProposedAction) => void;
 }) {
   const steps = msg.steps ?? [];
+  const nameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of msg.retrieved) map.set(c.id, c.fullName);
+    for (const r of msg.recommendations) if (r.contact_id) map.set(r.contact_id, r.name);
+    return map;
+  }, [msg.retrieved, msg.recommendations]);
   // Same rule as the chat page: a person the answer placed inline is shown there, beside the
   // sentence that says why, and not again in the list below.
   const placed = useMemo(() => new Set(peopleIdsIn(msg.answer)), [msg.answer]);
@@ -1080,6 +1340,19 @@ const AssistantBubble = memo(function AssistantBubble({
             {msg.answer}
           </ChatMarkdown>
         </div>
+      )}
+      {msg.stopped && (
+        <p className="text-xs text-muted-foreground">Stopped — this turn wasn’t saved.</p>
+      )}
+      {/* The same confirm cards as /chat; their buttons wait for the saved row's id. */}
+      {(msg.proposedActions?.length ?? 0) > 0 && (
+        <ProposedActionsList
+          messageId={msg.messageId ?? msg.id}
+          actions={msg.proposedActions!}
+          nameById={nameById}
+          pending={!msg.messageId}
+          onSettled={(actionId, next) => onActionSettled(msg.id, actionId, next)}
+        />
       )}
       {listed.map((r) => (
         <MiniRecommendation
