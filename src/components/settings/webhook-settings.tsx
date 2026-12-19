@@ -39,6 +39,7 @@ const TIMED_OUT = "orbit:timed-out";
 
 const EVENTS = [
   { id: "contact.created", label: "A contact is added" },
+  { id: "contact.updated", label: "A contact’s name, company, title, email, location or LinkedIn changes" },
   { id: "interaction.created", label: "An interaction is logged" },
   { id: "followup.due", label: "Someone is due a follow-up" },
 ] as const;
@@ -237,6 +238,10 @@ export function WebhookSettings() {
           </div>
           <p className="text-xs text-muted-foreground">
             https only · Orbit sends a signed test and turns it on once your endpoint answers
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Imports and synced calendar or email activity add many people at once, so they don’t send
+            one event per person.
           </p>
         </div>
       ) : null}
