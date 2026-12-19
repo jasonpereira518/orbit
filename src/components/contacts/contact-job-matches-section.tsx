@@ -33,7 +33,7 @@
  * open, not which ones cleared a volume guard, so the field stays in the data and out of
  * the UI.
  */
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -91,7 +91,7 @@ export function ContactJobMatchesSection({
                   <p className="text-xs text-muted-foreground">
                     {m.companyName}
                     {m.locations.length > 0 && ` · ${m.locations.join(", ")}`}
-                    {` · posted ${format(new Date(m.datePosted), "MMM d")}`}
+                    {` · posted ${formatDay(m.datePosted)}`}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">

@@ -81,6 +81,7 @@
 @source "../components/landing/landing-scenes.tsx";
 @source "../components/landing/landing-section-nav.tsx";
 @source "../components/landing/landing-sections.ts";
+@source "../components/landing/landing-trailer.tsx";
 @source "../components/landing/landing-visuals.tsx";
 @source "../components/landing/scene-features.tsx";
 @source "../components/landing/starfield.tsx";
@@ -103,6 +104,7 @@
 @source "../components/settings/sections.ts";
 @source "../components/theme-provider.tsx";
 @source "../components/ui/button.tsx";
+@source "../components/ui/dialog.tsx";
 @source "../components/ui/loading-region.tsx";
 @source "../components/ui/scroll-region.tsx";
 @source "../components/ui/skeleton.tsx";
@@ -115,6 +117,7 @@
 @source "../db/schema.ts";
 @source "../lib/account-audit.ts";
 @source "../lib/action-items.ts";
+@source "../lib/action.ts";
 @source "../lib/admin-audit.ts";
 @source "../lib/admin-ids.ts";
 @source "../lib/admin.ts";
@@ -182,6 +185,7 @@
 @source "../lib/contact-profile.ts";
 @source "../lib/contact-resolve.ts";
 @source "../lib/contact-search-rank.ts";
+@source "../lib/contact-tag-names.ts";
 @source "../lib/contact-writes.ts";
 @source "../lib/create-external-store.ts";
 @source "../lib/credits/grants.ts";
@@ -231,6 +235,7 @@
 @source "../lib/idle-gate.ts";
 @source "../lib/imports/export-upload.ts";
 @source "../lib/imports/linkedin-export-files.ts";
+@source "../lib/input/ids.ts";
 @source "../lib/input/text.ts";
 @source "../lib/interaction-date.ts";
 @source "../lib/interaction-provenance.ts";
@@ -258,6 +263,7 @@
 @source "../lib/meeting-chunking.ts";
 @source "../lib/memory-chunks.ts";
 @source "../lib/message-format.ts";
+@source "../lib/message-refusal.ts";
 @source "../lib/met-context.ts";
 @source "../lib/microsoft-scopes.ts";
 @source "../lib/motion-preference.ts";
@@ -278,6 +284,7 @@
 @source "../lib/pass-invites.ts";
 @source "../lib/pass-seen.ts";
 @source "../lib/pgvector.ts";
+@source "../lib/phase-timer.ts";
 @source "../lib/plain-text.ts";
 @source "../lib/plan-limits.ts";
 @source "../lib/plan-upgrade-events.ts";
@@ -288,6 +295,7 @@
 @source "../lib/product-events.ts";
 @source "../lib/provider-connections.ts";
 @source "../lib/query-counter.ts";
+@source "../lib/radar/triggers.ts";
 @source "../lib/rate-limit.ts";
 @source "../lib/recruiters.ts";
 @source "../lib/related-contacts.ts";

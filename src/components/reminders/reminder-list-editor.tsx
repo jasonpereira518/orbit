@@ -193,7 +193,7 @@ export function ReminderListEditor({
               </Button>
             )}
             <div className="flex-1" />
-            <Button type="button" variant="outline" size="sm" className="h-8" onClick={onClose} disabled={pending}>
+            <Button type="button" variant="ghost" size="sm" className="h-8" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
             <Button type="submit" size="sm" className="h-8" disabled={pending || !name.trim()}>

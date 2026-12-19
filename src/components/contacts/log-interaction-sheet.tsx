@@ -307,7 +307,7 @@ export function LogInteractionSheet({
     >
       <SheetContent className="flex flex-col overflow-y-auto sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>Log an interaction</SheetTitle>
+          <SheetTitle>Log interaction</SheetTitle>
         </SheetHeader>
 
         {/* `px-4` matches the header's own inset — without it the fields sat flush against

@@ -44,7 +44,7 @@ export type ContactSort =
 export const CONTACT_SORTS: { value: ContactSort; label: string }[] = [
   { value: "name", label: "Name" },
   { value: "closeness", label: "Closeness" },
-  { value: "last_touch", label: "Last spoken" },
+  { value: "last_touch", label: "Last in touch" },
   { value: "recent", label: "Recently updated" },
 ];
 
@@ -164,6 +164,39 @@ export type ContactsPage = {
   nextCursor: string | null;
   /** Total matching the filters. Only computed for the first page; null when continuing. */
   total: number | null;
+  /**
+   * Set on a first-page search answered in `lexical` mode: these are the literal matches, in
+   * the order the full search would put them, and the exact total, the matches found by meaning
+   * or work history, their labels and the final order are still to come from
+   * `enrichContactsSearch`, which streams in the same response.
+   */
+  searchPending?: boolean;
+  /**
+   * With `searchPending`: whether the literal search matched more than this page holds. The
+   * enrichment needs it to build the final page from this page plus the ranked contacts,
+   * instead of running the literal search a second time. Server-side only in practice.
+   */
+  lexicalOverflow?: boolean;
+};
+
+/**
+ * What the second step adds to a lexical first page (`enrichContactsSearch`). Applying it with
+ * `mergeSearchEnrichment` gives exactly the page the one-shot hybrid search returns.
+ */
+export type ContactsSearchEnrichment = {
+  /** The exact total, as the one-shot search counted it (literal and meaning matches). */
+  total: number;
+  /**
+   * The final first page, best first. Null when the lexical page already is the final one
+   * (nothing to widen with or rank by), so the client keeps its list.
+   */
+  order: string[] | null;
+  /** Only the rows in `order` the lexical page did not already carry. */
+  rows: ContactListRow[];
+  /** Contact id -> why it matched, for the non-obvious matches (work history, meaning). */
+  matchReasons: Record<string, string>;
+  /** The final page's cursor (meaningful when `order` is set). */
+  nextCursor: string | null;
 };
 
 export type ContactPickerOption = {

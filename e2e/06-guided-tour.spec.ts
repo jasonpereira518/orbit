@@ -64,7 +64,7 @@ test("the guided tour walks the real pages with example people, then removes the
   const sheet = page.getByRole("dialog");
   await untilHydrated(
     () => page.getByRole("button", { name: "Log interaction", exact: true }).first().click(),
-    () => expect(sheet.getByText("Log an interaction")).toBeVisible({ timeout: 5_000 })
+    () => expect(sheet.getByRole("heading", { name: "Log interaction" })).toBeVisible({ timeout: 5_000 })
   );
   await sheet.getByLabel("Notes").fill("Coffee — she’s moving to Berlin in March.");
   await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();
@@ -97,6 +97,9 @@ test("the guided tour walks the real pages with example people, then removes the
   await expect(rail).toContainText("Bring in everyone you know", { timeout: 15_000 });
   await rail.getByRole("button", { name: "Next" }).click();
   await expect(rail).toContainText("You’re in orbit", { timeout: 60_000 });
+  // The finish card ticks what was done, from saved rows (ONBOARD-7).
+  await expect(rail.getByText("Logged an interaction").locator("..")).toContainText("done", { timeout: 15_000 });
+  await expect(rail.getByText("Cleared a reminder").locator("..")).toContainText("done");
   await rail.getByRole("button", { name: "Go to your dashboard" }).click();
 
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });

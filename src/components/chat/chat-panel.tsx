@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useViewerPlan } from "@/components/viewer-plan";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
@@ -276,7 +277,7 @@ function newId() {
 function formatSentAt(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return formatDayTime(d);
 }
 
 function formatThreadLabel(thread: ThreadSummary) {
@@ -2057,7 +2058,12 @@ export function ChatPanel({
           <div
             ref={listRef}
             onScroll={onListScroll}
-            className="min-h-0 flex-1 basis-0 overflow-y-auto overscroll-y-contain px-3 py-4 touch-pan-y sm:px-4"
+            // Focusable, so the conversation can be scrolled from the keyboard even when it
+            // holds nothing focusable yet (an empty thread under wrapped suggestions on a phone).
+            tabIndex={0}
+            role="region"
+            aria-label="Conversation"
+            className="min-h-0 flex-1 basis-0 overflow-y-auto overscroll-y-contain px-3 py-4 touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
           >
             <div
               className={cn(
@@ -2338,7 +2344,7 @@ export function ChatPanel({
                   onCompositionChange={setComposing}
                   rows={1}
                   maxLength={CHAT_QUESTION_MAX_CHARS}
-                  placeholder={busy ? "Add a follow-up…" : "Ask about your network…"}
+                  placeholder={busy ? "Add a follow-up…" : "Ask your network…"}
                   // The placeholder vanishes once there's text, so it can't be the name.
                   aria-label="Message Orbit"
                   data-dictating={dictation.listening || undefined}

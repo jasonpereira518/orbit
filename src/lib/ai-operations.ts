@@ -231,6 +231,10 @@ export const AI_OPERATIONS = {
     thinking: "minimal",
     background: true,
   },
+  // Radar v3: async batch strategist (scores, angles, why, opener) + Jev candidate/connect gates.
+  "radar.analyst": { label: "Radar: strategist batch review", tier: "fast", background: true },
+  "radar.candidate.worthy": { label: "Radar: candidate gate (decision model)", tier: "decision", background: true },
+  "radar.connect.gate": { label: "Radar: connect gate (decision model)", tier: "decision", background: true },
 } as const satisfies Record<string, OperationSpec>;
 
 export type AiOperationId = keyof typeof AI_OPERATIONS;

@@ -9,6 +9,7 @@
  * Every accent arriving here is already contrast-clamped; there is no unclamped path out of
  * `theme.ts`, so nothing below re-checks legibility.
  */
+import { formatDay, formatTime } from "@/lib/dates";
 import { CalendarDays, ExternalLink, MapPin, Users, Video } from "lucide-react";
 import { eventGradient, eventThemeVars } from "@/lib/events/theme";
 import { offsetMinutes } from "@/lib/events/wall-clock";
@@ -50,15 +51,8 @@ function formatRange(startsAt: Date | null, endsAt: Date | null, timezone: strin
   const at = (d: Date) => new Date(d.getTime() + (offsetMinutes(timezone, d) ?? 0) * 60_000);
 
   const start = at(startsAt);
-  const date = start.toLocaleDateString(undefined, {
-    weekday: "short",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  const time = (d: Date) =>
-    d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  const date = formatDay(start, { timeZone: "UTC" });
+  const time = (d: Date) => formatTime(d, { timeZone: "UTC" });
 
   if (isDateOnly(startsAt, endsAt, timezone)) return date;
   if (!endsAt || endsAt.getTime() <= startsAt.getTime()) return `${date} · ${time(start)}`;
@@ -66,11 +60,7 @@ function formatRange(startsAt: Date | null, endsAt: Date | null, timezone: strin
   const end = at(endsAt);
   const sameDay = start.toISOString().slice(0, 10) === end.toISOString().slice(0, 10);
   if (sameDay) return `${date} · ${time(start)} – ${time(end)}`;
-  const endDate = end.toLocaleDateString(undefined, {
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  const endDate = formatDay(end, { timeZone: "UTC" });
   return `${date} · ${time(start)} – ${endDate}, ${time(end)}`;
 }
 

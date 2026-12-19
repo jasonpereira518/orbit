@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -19,16 +20,11 @@ import { addRecommendedEvent } from "@/actions/events";
 import type { RecommendedEvent } from "@/lib/events/recommendations";
 import { eventGradient, eventThemeVars } from "@/lib/events/theme";
 import { friendlyError } from "@/lib/errors";
+import { CARD_HOVER } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return date.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDayTime(iso);
 }
 
 const PLATFORM_LABELS: Record<RecommendedEvent["platform"], string> = {
@@ -96,7 +92,7 @@ export function RecommendedEventsTab({
         toast.success(
           result.value.existing
             ? "Already in your events list"
-            : `Added "${rec.title}" to your upcoming events!`
+            : `Added "${rec.title}" to your upcoming events`
         );
         router.refresh();
       } catch (err) {
@@ -173,7 +169,7 @@ export function RecommendedEventsTab({
           return (
             <div
               key={event.id}
-              className="event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card transition-all hover:border-[var(--event-accent)] hover:shadow-lg"
+              className={cn("event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, "hover:border-[var(--event-accent)]")}
               style={themeVars as React.CSSProperties}
             >
               {/* Event Cover Image / Gradient */}
@@ -278,7 +274,7 @@ export function RecommendedEventsTab({
                   </a>
 
                   {isAdded ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                       <Check className="size-3.5" aria-hidden />
                       Added to Events
                     </span>

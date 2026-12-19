@@ -17,7 +17,7 @@ test("voice defaults off and server rejects disabled and cross-site starts", asy
     provider: "deepgram",
     fallbackProvider: null,
   });
-  await expect(page.getByRole("button", { name: "Talk with Cosmo here" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Talk to Cosmo here" })).toBeDisabled();
   expect(
     (
       await page.request.post("/api/voice", {
@@ -199,7 +199,7 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
     await composer.fill("Hello Orbit");
     await expect(page.getByRole("button", {name: "Send", exact: true})).toBeVisible();
     await composer.fill("   ");
-    await page.getByRole("button", { name: "Talk with Cosmo here" }).click();
+    await page.getByRole("button", { name: "Talk to Cosmo here" }).click();
     await expect(page.getByRole("region", {name: "Cosmo in this conversation", exact: true})).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Mute", exact: true }),
@@ -452,11 +452,11 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
     await page.evaluate(() => document.documentElement.classList.remove("dark"));
     await page.getByRole("button", { name: "End conversation", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "Talk with Cosmo here" }),
+      page.getByRole("button", { name: "Talk to Cosmo here" }),
     ).toBeVisible();
     await expect.poll(() => ends).toBe(1);
     await expect(composer).toBeFocused();
-    await page.getByRole("button", { name: "Talk with Cosmo here" }).click();
+    await page.getByRole("button", { name: "Talk to Cosmo here" }).click();
     await expect(
       page.getByRole("button", { name: "Mute", exact: true }),
     ).toBeVisible();
@@ -500,7 +500,7 @@ test("fallback is explicit; microphone permissions fail gracefully", async ({
     };
   });
   await page.goto("/chat", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Talk with Cosmo here" }).click();
+  await page.getByRole("button", { name: "Talk to Cosmo here" }).click();
   await expect(page.getByRole("region", { name: "Cosmo in this conversation", exact: true }).getByRole("alert")).toContainText(
     "Selected provider is unavailable",
   );

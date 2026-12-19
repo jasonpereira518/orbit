@@ -9087,27 +9087,6 @@
         "substantive": true
       },
       {
-        "id": "<contacts:Golden Newperson>",
-        "fullName": "Golden Newperson",
-        "preferredName": null,
-        "company": "Acme",
-        "school": null,
-        "title": "Engineer",
-        "relationshipScore": 2,
-        "closeness": 0.502662,
-        "closenessTier": "mid",
-        "orbitScore": 2,
-        "lastInteractionAt": "<ts>",
-        "hasLoggedInteraction": true,
-        "nextFollowUpAt": "<ts>",
-        "tags": [],
-        "aiSummary": "Golden Newperson is Engineer at Acme. Recent conversations covered: Golden: met at the extension test..",
-        "keyFacts": [],
-        "profileImageUrl": null,
-        "dormant": false,
-        "substantive": true
-      },
-      {
         "id": "<contacts:James Okafor>",
         "fullName": "James Okafor",
         "preferredName": null,
@@ -9183,6 +9162,27 @@
           "Runs the Innovate Carolina venture program",
           "Invited me to the fall showcase"
         ],
+        "profileImageUrl": null,
+        "dormant": false,
+        "substantive": true
+      },
+      {
+        "id": "<contacts:Golden Newperson>",
+        "fullName": "Golden Newperson",
+        "preferredName": null,
+        "company": "Acme",
+        "school": null,
+        "title": "Engineer",
+        "relationshipScore": 2,
+        "closeness": 0.502662,
+        "closenessTier": "mid",
+        "orbitScore": 2,
+        "lastInteractionAt": "<ts>",
+        "hasLoggedInteraction": true,
+        "nextFollowUpAt": "<ts>",
+        "tags": [],
+        "aiSummary": "Golden Newperson is Engineer at Acme. Recent conversations covered: Golden: met at the extension test..",
+        "keyFacts": [],
         "profileImageUrl": null,
         "dormant": false,
         "substantive": true
@@ -13273,7 +13273,7 @@
       "title": "Reach out to Daniel Osei",
       "status": "pending",
       "user_id": "demo-user",
-      "description": "Gone quiet — last touch 58 days ago",
+      "description": "Gone quiet — last in touch 58 days ago",
       "suggestion_type": "dormant_high_value",
       "confidence_score": 80,
       "related_contact_ids": [
@@ -13285,7 +13285,7 @@
       "title": "Reach out to Sofia Marchetti",
       "status": "pending",
       "user_id": "demo-user",
-      "description": "Gone quiet — last touch 63 days ago",
+      "description": "Gone quiet — last in touch 63 days ago",
       "suggestion_type": "dormant_high_value",
       "confidence_score": 80,
       "related_contact_ids": [
@@ -13297,7 +13297,7 @@
       "title": "Reach out to Tom Bennett",
       "status": "pending",
       "user_id": "demo-user",
-      "description": "Gone quiet — last touch 96 days ago",
+      "description": "Gone quiet — last in touch 96 days ago",
       "suggestion_type": "dormant_high_value",
       "confidence_score": 80,
       "related_contact_ids": [
@@ -13309,7 +13309,7 @@
       "title": "Reach out to Yuki Tanaka",
       "status": "pending",
       "user_id": "demo-user",
-      "description": "Gone quiet — last touch 88 days ago",
+      "description": "Gone quiet — last in touch 88 days ago",
       "suggestion_type": "dormant_high_value",
       "confidence_score": 80,
       "related_contact_ids": [

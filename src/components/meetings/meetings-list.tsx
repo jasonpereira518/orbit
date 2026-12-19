@@ -6,27 +6,25 @@
  * repeat one. The page keys this on the search and source, so it never shows stale rows.
  */
 
+import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { CalendarDays, Clock, Loader2, Monitor, Users, Video } from "lucide-react";
+import { CalendarDays, Clock, Monitor, Users, Video } from "lucide-react";
 import { listMeetingsPage } from "@/actions/meetings";
 import { NOTE_SOURCE_LABEL, NoteSourceMark } from "@/components/capture/note-source-mark";
 import { BrandLogo } from "@/components/ui/brand-logo";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { formatElapsed } from "@/lib/format-elapsed";
 import type { MeetingListItem, MeetingSourceFilter, MeetingsPage } from "@/lib/meetings-list";
-import { toast } from "@/lib/toast";
+import { CARD_HOVER, PRESS } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 function whenLabel(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDayTime(iso);
 }
 
 function guestsLabel(names: string[]): string {
@@ -90,15 +88,26 @@ export function MeetingsList({
 }) {
   const [items, setItems] = useState<MeetingListItem[]>(initial.items);
   const [cursor, setCursor] = useState<string | null>(initial.nextCursor);
+  // A refresh (a Granola note arriving) brings a new first page: put it on top and keep every
+  // row already shown, so the one it pushes off the first page isn't lost before the cursor.
+  // State adjusted during render, React's pattern for a prop that changes.
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setItems((prev) => {
+      const fresh = new Set(initial.items.map((m) => m.id));
+      return [...initial.items, ...prev.filter((m) => !fresh.has(m.id))];
+    });
+  }
   const [pending, start] = useTransition();
+  const [loadError, setLoadError] = useState(false);
 
   const loadMore = () =>
     start(async () => {
-      const res = await listMeetingsPage(q || null, cursor, source);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
+      // A thrown action (offline) and a refused one both leave the retry on the button.
+      const res = await listMeetingsPage(q || null, cursor, source).catch(() => null);
+      setLoadError(!res?.ok);
+      if (!res?.ok) return;
       setItems((prev) => {
         const have = new Set(prev.map((m) => m.id));
         return [...prev, ...res.items.filter((m) => !have.has(m.id))];
@@ -107,22 +116,42 @@ export function MeetingsList({
     });
 
   if (items.length === 0) {
+    if (q) {
+      return (
+        <EmptyState
+          headingLevel={3}
+          title="No meetings match"
+          description={<>Nothing mentions “{q}”. Try a different word or a name.</>}
+          action={
+            <Link
+              href={source === "all" ? "/meetings" : `/meetings?source=${source}`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Clear search
+            </Link>
+          }
+        />
+      );
+    }
     return (
-      <div className="rounded-2xl border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground">
-        {q ? (
-          <>No meeting mentions “{q}”.</>
-        ) : source === "granola" ? (
-          <>
-            No Granola meetings yet. Connect Granola in{" "}
-            <Link href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
-              Settings
-            </Link>{" "}
-            and its notes land here.
-          </>
-        ) : (
-          <>No meetings yet. Record one above and it will be kept here.</>
-        )}
-      </div>
+      <EmptyState
+        icon={Video}
+        headingLevel={3}
+        title={source === "granola" ? "No Granola meetings yet" : "No meetings yet"}
+        description={
+          source === "granola" ? (
+            <>
+              Connect Granola in{" "}
+              <Link href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
+                Settings
+              </Link>{" "}
+              and its notes land here.
+            </>
+          ) : (
+            "Record one above and it will be kept here."
+          )
+        }
+      />
     );
   }
 
@@ -134,7 +163,7 @@ export function MeetingsList({
             <Link
               {...tourAnchor("meetings.row")}
               href={meetingHref(m, q)}
-              className="flex gap-3 rounded-2xl border border-border/70 bg-card p-4 transition-colors hover:border-primary/40 hover:bg-primary/[0.02]"
+              className={cn("flex gap-3 rounded-2xl border border-border/70 bg-card p-4", CARD_HOVER, PRESS)}
             >
               <MeetingKind m={m} />
               <div className="min-w-0 flex-1">
@@ -179,10 +208,7 @@ export function MeetingsList({
       </ul>
       {cursor && (
         <div className="flex justify-center">
-          <Button type="button" variant="outline" disabled={pending} onClick={loadMore}>
-            {pending ? <Loader2 className="size-4 animate-spin" /> : null}
-            Load more
-          </Button>
+          <LoadMoreButton pending={pending} failed={loadError} onClick={loadMore} />
         </div>
       )}
     </div>

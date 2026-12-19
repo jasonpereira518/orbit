@@ -17,6 +17,7 @@ import {
   listHiddenEvents,
 } from "@/actions/events";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Calendar, CheckCircle2, Sparkles, Users } from "lucide-react";
 
 export const metadata = { title: "Events" };
@@ -54,7 +55,7 @@ async function HiddenList() {
   return (
     <details className="rounded-xl border border-border/70 bg-card px-4 py-3">
       <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-ink">
-        Hidden &amp; Filtered Events ({hidden.length})
+        Hidden and filtered events ({hidden.length})
       </summary>
       <p className="mt-2 text-xs text-muted-foreground">
         Non-professional parties and events you’ve hidden are kept here. Click &ldquo;Add back&rdquo; on any card to restore it to your schedule.
@@ -70,19 +71,17 @@ async function HiddenList() {
 
 function EventGrid({
   events,
+  emptyTitle,
   empty,
   past = false,
 }: {
   events: EventListRow[];
-  empty: React.ReactNode;
+  emptyTitle: string;
+  empty?: React.ReactNode;
   past?: boolean;
 }) {
   if (events.length === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
-        <p className="text-sm text-muted-foreground">{empty}</p>
-      </div>
-    );
+    return <EmptyState icon={Calendar} title={emptyTitle} description={empty} />;
   }
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -103,10 +102,11 @@ async function EventsList() {
     return (
       <EventGrid
         events={[]}
+        emptyTitle="No events yet"
         empty={
           <>
-            No events yet. Events on your calendar show up here on their own — or add one by
-            name or link, and log who you met there.
+            Events on your calendar show up here on their own. You can also add one by name
+            or link, and log who you met there.
           </>
         }
       />
@@ -121,16 +121,17 @@ async function EventsList() {
       upcoming={
         <EventGrid
           events={upcoming}
+          emptyTitle="Nothing coming up yet"
           empty={
             <>
-              Nothing coming up yet. Add an event by link, or check the{" "}
+              Add an event by link, or check the{" "}
               <strong>Recommended For You</strong> tab to find upcoming events matching your
               history.
             </>
           }
         />
       }
-      past={<EventGrid events={past} empty="No past events yet." past />}
+      past={<EventGrid events={past} emptyTitle="No past events yet" past />}
       recommended={<RecommendedEventsTab recommendations={recommended} />}
     />
   );
@@ -166,7 +167,7 @@ export default async function EventsPage() {
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Calendar className="size-3.5 text-primary" aria-hidden />
-            <span>Events Tracked</span>
+            <span>Events tracked</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">
             {past.length + upcoming.length}
@@ -176,15 +177,15 @@ export default async function EventsPage() {
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Users className="size-3.5 text-indigo-500" aria-hidden />
-            <span>People In Rooms</span>
+            <span>People in rooms</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">{totalMet}</p>
         </div>
 
         <div className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <CheckCircle2 className="size-3.5 text-emerald-500" aria-hidden />
-            <span>Network Added</span>
+            <CheckCircle2 className="size-3.5 text-success" aria-hidden />
+            <span>Network added</span>
           </div>
           <p className="mt-1 text-xl font-semibold text-ink">{totalConnected}</p>
         </div>
