@@ -269,11 +269,9 @@ export function CampaignWorkspace({
           return;
         }
         const result = res.value;
-        if (result.source === "demo") {
-          toast.success(
-            `Demo search: ${result.matched} matched` +
-              (result.mismatched ? `, ${result.mismatched} excluded` : "")
-          );
+        if (result.total === 0) {
+          toast.message(result.message ?? "No matching people found.");
+          return;
         } else {
           toast.success(
             `Imported ${result.matched} matching prospects` +
@@ -490,11 +488,12 @@ export function CampaignWorkspace({
 
       {isDemo && (
         <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-950 dark:text-amber-100">
-          <strong>Preview mode.</strong> Showing high-fidelity sample profiles. Enable live scraping with BrightData in{" "}
+          <strong>Sample prospects.</strong> Some people here came from an older preview search and
+          are not real. They can&rsquo;t be emailed; remove them, or connect Bright Data in{" "}
           <Link href="/settings" className="underline underline-offset-2">
             Settings
           </Link>{" "}
-          for live web scraping.
+          and re-run the search.
         </div>
       )}
 
@@ -573,11 +572,7 @@ export function CampaignWorkspace({
 
       {showFilters && (
         <div className="space-y-3">
-          <AudienceFiltersEditor
-            filters={filters}
-            onChange={setFilters}
-            showDemoWarning={isDemo}
-          />
+          <AudienceFiltersEditor filters={filters} onChange={setFilters} />
           <Button size="sm" onClick={rerunSearch} disabled={pending} className="rounded-full text-xs">
             Re-run search with these filters
           </Button>

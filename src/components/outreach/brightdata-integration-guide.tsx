@@ -49,7 +49,7 @@ BRIGHTDATA_CUSTOMER_ID=hl_your_customer_id # Optional for proxy-based routes`;
         ) : (
           <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-            Preview
+            Not connected
           </span>
         )}
       </button>
@@ -65,7 +65,7 @@ BRIGHTDATA_CUSTOMER_ID=hl_your_customer_id # Optional for proxy-based routes`;
             {isConfigured ? (
               <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30">Active</Badge>
             ) : (
-              <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Preview Mode</Badge>
+              <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">Not connected</Badge>
             )}
           </div>
         </DialogHeader>
