@@ -11,6 +11,7 @@ import {
   buildDiscoveryQuery,
   composeSelfIntro,
   isJobHuntingAim,
+  looksLikeSchool,
   parseOwnLinkedInUrl,
   type AboutAnswers,
 } from "../src/lib/about-you";
@@ -60,6 +61,24 @@ console.log("\ncomposeGoalSentence");
   const e = composeGoalSentence({ ...empty, aim: "explore", timeline: "no_rush" });
   check("explore has no dangling at / this", !!e && !/\bat\b|this /.test(e) && e.endsWith("."), String(e));
   check("null aim -> null", composeGoalSentence(empty) === null);
+  // ONBOARD-6: a school is not an internship employer; it gets its own clause.
+  const mixed = composeGoalSentence(
+    { ...empty, aim: "internship", field: "software", companies: ["Stripe"], timeline: "this_year" },
+    ["University of Michigan"],
+  );
+  check("schools get their own clause after the companies",
+    mixed === "Land a software internship at Stripe in the next year, and meet people from University of Michigan.", String(mixed));
+  const twoSchools = composeGoalSentence({ ...empty, aim: "grad_school" }, ["MIT", "Stanford University"]);
+  check("two schools read as 'X or Y'", twoSchools === "Get into grad school, and meet people from MIT or Stanford University.", String(twoSchools));
+  check("no schools leaves the sentence as it was",
+    composeGoalSentence({ ...empty, aim: "build", timeline: "no_rush" }, []) === "Build something.");
+}
+
+console.log("\nlooksLikeSchool");
+{
+  check("a university is a school", looksLikeSchool("University of Michigan"));
+  check("a college is a school", looksLikeSchool("Dartmouth College"));
+  check("a company is not", !looksLikeSchool("Stripe") && !looksLikeSchool("Google"));
 }
 
 console.log("\ncomposeSelfIntro");

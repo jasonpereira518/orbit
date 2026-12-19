@@ -9,6 +9,7 @@ import {
   type EmailProviderId,
   type EmailAttachmentRef,
   type EmailSendRecord,
+  type EmailSendStatus,
 } from "@/db/schema";
 import { logInteractionForUser } from "@/lib/contact-writes";
 import {
@@ -246,6 +247,16 @@ const EMAIL_FAILED_KIND = {
   agent: "outreach",
   recruiter: "outreach",
 } as const satisfies Record<EmailOrigin, "outreach" | "followup">;
+
+/** Where one of this user's sends stands, for the undo toast's "Sent" confirmation. */
+export async function getEmailSendStatus(userId: string, id: string): Promise<EmailSendStatus | null> {
+  const db = await getDb();
+  const row = await db.query.emailSends.findFirst({
+    where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
+    columns: { status: true },
+  });
+  return row?.status ?? null;
+}
 
 export type DispatchOutcome = "sent" | "retry" | "failed" | "not_due" | "not_claimable";
 

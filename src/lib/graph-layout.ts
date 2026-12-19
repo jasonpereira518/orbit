@@ -118,6 +118,8 @@ export type GraphNodeData = {
   raised?: boolean;
   /** Newly arrived in the sky: plays the entrance once. Set per render by the chart. */
   entering?: boolean;
+  /** Filtered out of the sky: shrinks out for 120ms before it is removed. Set by the chart. */
+  leaving?: boolean;
 };
 
 export type OrbitRingsData = {

@@ -24,6 +24,8 @@ import { getDb } from "@/db";
 import { chatMessages, contacts, emailSends, interactions } from "@/db/schema";
 import { getCurrentUserProfile } from "@/lib/auth";
 import { requireUserForSurface } from "@/lib/plan-guards";
+import { parseInput } from "@/lib/action";
+import { chatSendInputSchema } from "@/lib/email/action-input";
 import { draftContactIdsIn } from "@/lib/chat-draft-block";
 import { UNDO_DELAY_MS } from "@/lib/email/config";
 import { ENQUEUE_COPY, enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
@@ -200,6 +202,11 @@ export async function sendChatDraftViaGmail(input: {
   /** The address the dialog showed. Compared only; it is never where the mail goes. */
   shownTo: string;
 }): Promise<ChatSendResult> {
+  // The shape first, before the session, the send capability or the outbox: a malformed post
+  // is "can't be sent as written", the same answer an unusable draft gets.
+  const parsed = parseInput(chatSendInputSchema, input, "chat-send.sendChatDraftViaGmail");
+  if (!parsed.ok) return fail("invalid");
+  input = parsed.value;
   const userId = await requireUserForSurface("page.chat");
   const contact = await loadTarget(userId, input.messageId, input.contactId);
   if (!contact) return fail("invalid");

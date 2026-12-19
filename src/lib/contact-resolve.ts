@@ -134,16 +134,41 @@ const isBlank = (v: unknown) => v == null || v === "" || (Array.isArray(v) && v.
 /**
  * Write an incoming record into the contact it matched.
  *
- * The person at the form (`nameBy: "user"`) states the contact, so their record is written
- * as given. Anything automated only FILLS: a field the contact already has is left alone
- * (a re-import, a lookup or an outreach list never overwrites a company, a role or a
+ * The person at the form (`nameBy: "user"`) states the contact, so the fields they filled in
+ * are written as given, the ones they left empty are left alone, and notes, tags and fact
+ * lists are added to rather than replaced. Anything automated only FILLS: a field the contact already has is left alone (a re-import, a lookup or an outreach list never overwrites a company, a role or a
  * where-met someone kept), fact lists are unioned, tags added, and the name changes only
  * by `shouldReplaceName` — a handle becomes a name, "Sarah" becomes "Sarah Chen", and a
  * name the user typed or confirmed never moves. Notes and `source` are never touched.
  */
 async function foldIntoExisting(userId: string, contactId: string, input: ContactInput, options: ResolveOptions) {
   if (options.nameBy === "user") {
-    await updateContactForUser(userId, contactId, input, options);
+    // What they typed is written as given; what they left empty is not. The Add contact form
+    // sends "" for every untouched field and 0 for an unset priority, and writing those over
+    // the person it matched blanked their company and role. Clearing a field is the edit
+    // form's job (`updateContact`), where an empty box means "remove this".
+    const { tagNames, ...fields } = input;
+    const stated = Object.fromEntries(
+      Object.entries(fields).filter(([key, value]) => !isBlank(value) && !(key === "priorityLevel" && value === 0))
+    ) as ContactInput;
+    // And what they typed never replaces their own earlier words: a new note goes after the
+    // notes already there, tags are added, and the fact lists are unioned (`mergeFactLists`).
+    // ponytail: read-then-write on notes; two re-adds of one person in the same instant keep
+    // only the later note. A single SQL append if that ever matters.
+    const note = stated.notes?.trim();
+    if (note) {
+      const db = await getDb();
+      const [was] = await db
+        .select({ notes: contacts.notes })
+        .from(contacts)
+        .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
+        .limit(1);
+      const kept = was?.notes?.trimEnd();
+      if (kept?.includes(note)) delete stated.notes;
+      else if (kept) stated.notes = `${kept}\n\n${note}`;
+    }
+    await updateContactForUser(userId, contactId, stated, { ...options, mergeFactLists: true });
+    if (tagNames?.length) await addTagsForUser(userId, contactId, tagNames);
     return;
   }
   const db = await getDb();

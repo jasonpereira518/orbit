@@ -6,6 +6,12 @@ import { consumeDailyCap } from "@/lib/rate-limit";
 import { canConnect, refusedConnectUrl } from "@/lib/connection-limits";
 import { and, desc, eq } from "drizzle-orm";
 import { safeReturnPath } from "@/lib/safe-return-path";
+import { parseInput } from "@/lib/action";
+import {
+  disconnectInputSchema,
+  recruiterScanInputSchema,
+  startGmailOAuthInputSchema,
+} from "@/lib/connectors/action-input";
 import { cookies } from "next/headers";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -151,13 +157,16 @@ export async function getGmailConnectionStatus(): Promise<GmailConnectionStatus>
   };
 }
 
-export async function startGmailOAuth(input: {
+export async function startGmailOAuth(rawInput: {
   /** One purpose — the way every feature button asks. */
   purpose?: GooglePurpose;
   /** Several at once — what Connect sends (`GOOGLE_CONNECT_PURPOSES`). */
   purposes?: readonly GooglePurpose[];
   returnTo?: string;
 }): Promise<{ url: string }> {
+  const parsed = parseInput(startGmailOAuthInputSchema, rawInput, "gmail.startGmailOAuth");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const purposes = input.purposes ?? (input.purpose ? [input.purpose] : []);
   if (purposes.length === 0 || !purposes.every(isGooglePurpose)) {
     throw new Error("Unknown Google connection purpose");
@@ -264,7 +273,10 @@ async function setGoogleLane(
     .where(and(eq(gmailConnections.userId, userId), eq(gmailConnections.status, "active")));
 }
 
-export async function disconnectGmail(opts: { alsoDelete?: boolean } = {}) {
+export async function disconnectGmail(rawOpts: { alsoDelete?: boolean } = {}) {
+  const parsed = parseInput(disconnectInputSchema, rawOpts, "gmail.disconnectGmail");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const opts = parsed.value;
   const userId = await requireUserId();
   // Nothing is stored to disconnect, and `alsoDelete` would purge the seeded workspace.
   if (await isDemoWorkspace(userId)) return;
@@ -353,11 +365,14 @@ function toScanStatus(row: typeof imports.$inferSelect): GmailScanStatus {
  * backstop), so it survives navigation, a closed tab, and a dead invocation. The client
  * only polls.
  */
-export async function startGmailRecruiterScan(opts?: {
+export async function startGmailRecruiterScan(rawOpts?: {
   cycle?: RecruitingCycle;
 }): Promise<
   ActionResult<{ importId: string }>
 > {
+  const parsed = parseInput(recruiterScanInputSchema, rawOpts, "gmail.startGmailRecruiterScan");
+  if (!parsed.ok) return parsed;
+  const opts = parsed.value;
   return asActionResult(async () => {
     const userId = await requireRecruitersUser();
     await consumeDailyCap("importDaily", userId);

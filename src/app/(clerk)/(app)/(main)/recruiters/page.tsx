@@ -177,7 +177,7 @@ export default async function RecruitersPage({
               Discover
             </Link>
           </div>
-          {tab !== "companies" ? <RecruiterSearch initialQ={q} className="min-w-[16rem] flex-1" /> : null}
+          {tab !== "companies" ? <RecruiterSearch key={q} initialQ={q} className="min-w-[16rem] flex-1" /> : null}
         </div>
 
         {tab === "companies" && board && insights ? (
@@ -211,11 +211,10 @@ export default async function RecruitersPage({
               recruiters={tab === "mine" ? filteredMine : discover}
               emptyMessage={
                 tab === "mine"
-                  ? q
-                    ? "No recruiters match that search."
-                    : "You haven’t logged any recruiters yet."
+                  ? "You haven’t logged any recruiters yet."
                   : "No recruiters in the pool match yet."
               }
+              clearHref={q ? `/recruiters?tab=${tab}` : undefined}
             />
           </div>
         )}

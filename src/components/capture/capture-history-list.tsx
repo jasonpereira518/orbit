@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { Fragment, useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -11,13 +12,16 @@ import type { CaptureHistoryItem, CaptureHistoryPage, CaptureHistoryPending, Pen
 import { timelineDayLabel } from "@/lib/timeline-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { CAPTURE_METHOD_META } from "@/components/capture/capture-source-meta";
 import { NOTE_SOURCE_LABEL, NoteSourceMark, type NoteSource } from "@/components/capture/note-source-mark";
 import { cn } from "@/lib/utils";
+import { CARD_HOVER_WITHIN } from "@/lib/interaction";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 /** False during SSR and the hydrating render, true afterwards. */
 function useHydrated() {
@@ -38,7 +42,7 @@ const POLL_MS = 2500;
 /**
  * Captures from a re-read first page that were saved after everything already shown. Only
  * newer ones: the re-read page can be longer than what is on screen, and its older rows
- * belong to "See more", not the top of the list.
+ * belong to "Load more", not the top of the list.
  */
 function newerThan(shown: CaptureHistoryItem[], page: CaptureHistoryItem[]): CaptureHistoryItem[] {
   const seen = new Set(shown.map((i) => i.id));
@@ -52,7 +56,7 @@ const pendingBusy = (p: CaptureHistoryPending) => (p.kind === "drop" ? p.files.s
 /**
  * The capture queue and history in one list: what still needs you on top (notes being read,
  * reviews waiting, files that failed — a multi-file drop as one card), then every capture
- * you have saved, newest first, with a "See more" that pages further back.
+ * you have saved, newest first, with a "Load more" that pages further back.
  *
  * The first page arrives rendered from the server; later pages come from
  * `listCaptureHistory` with the cursor the previous page handed back. Pages are merged by
@@ -71,7 +75,6 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
   const [pending, start] = useTransition();
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleting, startDelete] = useTransition();
-  const focus = useConfirmFocus(confirming);
   const busy = queue.some(pendingBusy);
 
   // A server refresh (an upload just queued, a save revalidated the page) hands down a new
@@ -135,6 +138,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
     toast.success("Discarded");
   }
 
+  const [loadError, setLoadError] = useState(false);
   function loadMore() {
     if (!cursor) return;
     start(async () => {
@@ -145,8 +149,9 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
           return [...prev, ...page.items.filter((i) => !seen.has(i.id))];
         });
         setCursor(page.nextCursor);
-      } catch (err) {
-        toast.error(friendlyError(err, "Couldn’t load older captures — try again?"));
+        setLoadError(false);
+      } catch {
+        setLoadError(true);
       }
     });
   }
@@ -177,32 +182,39 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
       )}
 
       {items.length === 0 && queue.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border/70 px-4 py-5 text-sm text-muted-foreground">
-          Nothing captured yet. Every capture you save lands here, with the notes and
-          photos it came from, so you can always go back to the original.
-        </p>
+        <EmptyState
+          art="comet"
+          headingLevel={3}
+          title="Nothing captured yet"
+          description="Every capture you save lands here, with the notes and photos it came from, so you can always go back to the original."
+        />
       ) : (
         <ul className="space-y-2">
           {items.map((item) => (
             <CaptureHistoryRow
               key={item.id}
               item={item}
-              confirming={confirming === item.id}
-              deleting={deleting && confirming === item.id}
+              deleting={deleting}
               onAskDelete={() => setConfirming(item.id)}
-              onCancelDelete={() => setConfirming(null)}
-              onDelete={() => onDelete(item.id)}
-              triggerRef={focus.triggerRef(item.id)}
-              confirmRef={focus.confirmRef(item.id)}
             />
           ))}
         </ul>
       )}
 
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title="Delete this capture?"
+        description="Its photos go with it. The people and notes it saved stay."
+        confirmLabel="Delete capture"
+        destructive
+        onConfirm={() => confirming && onDelete(confirming)}
+      />
+
       {cursor && (
-        <Button variant="outline" size="sm" disabled={pending} onClick={loadMore}>
-          {pending ? "Loading…" : "See more"}
-        </Button>
+        <LoadMoreButton pending={pending} failed={loadError} onClick={loadMore} />
       )}
     </section>
   );
@@ -234,7 +246,7 @@ function CreatedAt({ iso }: { iso: string }) {
   return (
     <>
       <time dateTime={iso} title={format(created, "PPpp")}>
-        {format(created, "EEE, MMM d, h:mm a")} · {timelineDayLabel(created)}
+        {formatDayTime(created)} · {timelineDayLabel(created)}
       </time>
       <span aria-hidden>·</span>
     </>
@@ -245,7 +257,7 @@ function CreatedAt({ iso }: { iso: string }) {
 function PendingCaptureRow({ item }: { item: Extract<CaptureHistoryPending, { kind: "job" }> }) {
   const meta = CAPTURE_METHOD_META[item.method];
   return (
-    <li className="rounded-xl border border-dashed border-primary/40 bg-card transition-colors has-[a:hover]:border-primary/60 has-[a:focus-visible]:border-ring">
+    <li className={cn("rounded-xl border border-dashed border-primary/40 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN, "has-[a:hover]:border-primary/60")}>
       <Link
         href={item.href}
         className="group flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -287,7 +299,7 @@ function PendingCaptureRow({ item }: { item: Extract<CaptureHistoryPending, { ki
 function FileStatusIcon({ status }: { status: PendingStatus }) {
   if (status === "failed") return <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />;
   if (isBusy(status)) return <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden />;
-  return <Check className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />;
+  return <Check className="size-3.5 shrink-0 text-success" aria-hidden />;
 }
 
 /**
@@ -394,22 +406,12 @@ function PendingDropCard({
 
 function CaptureHistoryRow({
   item,
-  confirming,
   deleting,
   onAskDelete,
-  onCancelDelete,
-  onDelete,
-  triggerRef,
-  confirmRef,
 }: {
   item: CaptureHistoryItem;
-  confirming: boolean;
   deleting: boolean;
   onAskDelete: () => void;
-  onCancelDelete: () => void;
-  onDelete: () => void;
-  triggerRef: (el: HTMLElement | null) => void;
-  confirmRef: (el: HTMLElement | null) => void;
 }) {
   const hydrated = useHydrated();
   const primary = CAPTURE_METHOD_META[item.method];
@@ -422,7 +424,7 @@ function CaptureHistoryRow({
   const description = item.summary ?? item.excerpt;
 
   return (
-    <li className="rounded-xl border border-border/60 bg-card transition-colors has-[a:hover]:border-primary/40 has-[a:focus-visible]:border-ring">
+    <li className={cn("rounded-xl border border-border/60 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN)}>
       {/* The delete button sits beside the link, not inside it: a button nested in an
           anchor is invalid and unreachable by keyboard. */}
       <div className="flex items-center">
@@ -475,7 +477,7 @@ function CaptureHistoryRow({
               {hydrated && (
                 <>
                   <time dateTime={item.createdAt} title={format(created, "PPpp")}>
-                    {format(created, "EEE, MMM d, h:mm a")} · {timelineDayLabel(created)}
+                    {formatDayTime(created)} · {timelineDayLabel(created)}
                   </time>
                   <span aria-hidden>·</span>
                 </>
@@ -501,32 +503,17 @@ function CaptureHistoryRow({
             aria-hidden
           />
         </Link>
-        {!confirming && (
-          <Button
-            ref={triggerRef}
-            size="icon-sm"
-            variant="ghost"
-            className="mr-2 shrink-0 text-muted-foreground hover:text-destructive"
-            aria-label={`Delete capture: ${item.title ?? primary.label}`}
-            onClick={onAskDelete}
-          >
-            <Trash2 className="size-4" aria-hidden />
-          </Button>
-        )}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="mr-2 shrink-0 text-muted-foreground hover:text-destructive"
+          aria-label={`Delete capture: ${item.title ?? primary.label}`}
+          disabled={deleting}
+          onClick={onAskDelete}
+        >
+          <Trash2 className="size-4" aria-hidden />
+        </Button>
       </div>
-      {confirming && (
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 px-3 py-2">
-          <span role="status" className="mr-auto text-xs text-muted-foreground">
-            Delete this capture and its photos? The people and notes it saved stay.
-          </span>
-          <Button ref={confirmRef} size="sm" variant="destructive" disabled={deleting} onClick={onDelete}>
-            {deleting ? "Deleting…" : "Delete"}
-          </Button>
-          <Button size="sm" variant="ghost" disabled={deleting} onClick={onCancelDelete}>
-            Cancel
-          </Button>
-        </div>
-      )}
     </li>
   );
 }

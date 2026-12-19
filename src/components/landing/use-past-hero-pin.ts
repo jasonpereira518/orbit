@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-/** True once the HeroPin section has fully scrolled past (solar pin released). */
+/** True once the HeroPin's sticky frame releases and starts scrolling away. */
 export function usePastHeroPin(heroEl: HTMLElement | null) {
   const [pastHero, setPastHero] = useState(false);
 
@@ -10,7 +10,12 @@ export function usePastHeroPin(heroEl: HTMLElement | null) {
     if (!heroEl) return;
 
     const check = () => {
-      const cleared = heroEl.getBoundingClientRect().bottom <= 1;
+      // The pin releases when the section's bottom reaches the viewport's,
+      // and the claim starts moving up under the header from there. Waiting
+      // for the bottom to pass y=0 left a whole screen of copy scrolling
+      // under a transparent header, colliding with "Sign in".
+      const cleared =
+        heroEl.getBoundingClientRect().bottom <= window.innerHeight + 1;
       // Below md the pin runs 260svh, so waiting for it to clear left the
       // full-width header up for ~2.6 screens. Condense once the hero copy
       // has scrubbed away instead (beat 1 ends around 0.25 of the pin).

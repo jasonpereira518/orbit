@@ -16,7 +16,7 @@ import { run } from "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts } from "../src/db/schema";
-import { listContactsPage } from "../src/lib/contacts-page-query";
+import { enrichContactsSearch, listContactsPage } from "../src/lib/contacts-page-query";
 import { findAvatarBackfillCandidates, countAvatarBackfillCandidates } from "../src/lib/avatar-backfill";
 import { findNameCollisions } from "../src/lib/duplicate-review";
 import { scaleContactRows } from "./lib/scale-fixture";
@@ -38,6 +38,20 @@ const PATHS: Array<{ name: string; max: number; run: () => Promise<unknown> }> =
   { name: "contacts first page", max: 1, run: () => listContactsPage(USER, { limit: 50 }) },
   { name: "contacts search 'hop' (prefix)", max: 1, run: () => listContactsPage(USER, { q: "ho", limit: 50 }) },
   { name: "contacts search 'engineer at acme'", max: 3, run: () => listContactsPage(USER, { q: "engineer at acme", limit: 50 }) },
+  // The lexical first page the contacts route paints: no ranking in front of it, no count
+  // beside it, and the tags ride in the page statement, so it is ONE round trip.
+  { name: "contacts search 'engineer at acme' (lexical first page)", max: 1, run: () => listContactsPage(USER, { q: "engineer at acme", limit: 50 }, { search: "lexical" }) },
+  // Its enrichment, streamed after it: ranking beside the literal count, then the final page
+  // (from the lexical page's ids plus the ranked ones) beside the count of what widening added.
+  {
+    name: "contacts search enrichment 'engineer at acme'",
+    max: 4,
+    run: async () => {
+      const f = { q: "engineer at acme", limit: 50, sort: "relevance" as const };
+      const lexical = await listContactsPage(USER, f, { search: "lexical" });
+      return enrichContactsSearch(USER, f, { lexicalPage: { ids: lexical.items.map((i) => i.id), overflow: lexical.lexicalOverflow ?? false } });
+    },
+  },
   { name: "duplicates name scan", max: 1, run: () => findNameCollisions(USER, 99) },
   {
     name: "avatar backfill probe",

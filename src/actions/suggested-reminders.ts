@@ -24,6 +24,9 @@ import {
   inferReminderActionKind,
   isReminderActionKind,
 } from "@/lib/reminder-action-kind";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import { suggestedReminderListOptionsSchema, suggestedReminderPatchSchema } from "@/lib/reminder-input";
 
 export type SuggestedReminderRow = {
   id: string;
@@ -44,10 +47,13 @@ export type SuggestedReminderRow = {
   createdAt: Date;
 };
 
-export async function listSuggestedReminders(options?: {
+export async function listSuggestedReminders(rawOptions?: {
   status?: "pending" | "all";
   limit?: number;
 }): Promise<SuggestedReminderRow[]> {
+  const parsed = parseInput(suggestedReminderListOptionsSchema, rawOptions, "suggested-reminders.listSuggestedReminders");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const options = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
   const status = options?.status ?? "pending";
@@ -120,7 +126,7 @@ async function loadPendingSuggestion(userId: string, id: string) {
 
 export async function confirmSuggestedReminder(
   id: string,
-  patch?: {
+  rawPatch?: {
     title?: string;
     description?: string | null;
     /** YYYY-MM-DD */
@@ -130,6 +136,9 @@ export async function confirmSuggestedReminder(
     actionKind?: ReminderActionKind;
   }
 ) {
+  const parsed = parseInput(suggestedReminderPatchSchema, rawPatch, "suggested-reminders.confirmSuggestedReminder");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const patch = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
   const row = await loadPendingSuggestion(userId, id);

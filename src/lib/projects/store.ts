@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
+import { markRadarDirty } from "@/lib/radar/triggers";
 
 export type { UserProject };
 
@@ -16,21 +17,6 @@ export async function listActiveProjectsForUser(
     where: and(eq(userProjects.userId, userId), eq(userProjects.status, "active")),
     orderBy: [desc(userProjects.lastActivityAt)],
     ...(options.limit ? { limit: options.limit } : {}),
-  });
-}
-
-/**
- * Returns formatted text summaries of active projects for prompt steering and matching.
- */
-export async function listActiveProjectSummariesForUser(
-  userId: string,
-  options: { limit?: number } = {}
-): Promise<string[]> {
-  const projects = await listActiveProjectsForUser(userId, options);
-  return projects.map((p) => {
-    const topicsStr = p.topics?.length ? ` [Topics: ${p.topics.join(", ")}]` : "";
-    const summaryStr = p.summary ? ` - ${p.summary}` : "";
-    return `${p.title}${summaryStr}${topicsStr}`;
   });
 }
 
@@ -94,6 +80,7 @@ export async function upsertProjectForUser(
       .where(and(eq(userProjects.id, matched.id), eq(userProjects.userId, userId)))
       .returning();
 
+    await markRadarDirty(userId);
     return updated;
   }
 
@@ -112,6 +99,7 @@ export async function upsertProjectForUser(
     })
     .returning();
 
+  await markRadarDirty(userId);
   return inserted;
 }
 

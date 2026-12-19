@@ -28,6 +28,7 @@ import { ThreadAvatar } from "@/components/feedback/feedback-thread-view";
 import type { DraftShot } from "@/components/feedback/feedback-widget";
 import { SendButton } from "@/components/feedback/send-button";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Select,
   SelectContent,
@@ -534,14 +535,16 @@ export function FeedbackPanel({
               {mine === null ? (
                 <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>
               ) : mine.length === 0 ? (
-                <div className="grid gap-3 px-5 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    No conversations yet. Anything you send {FEEDBACK_RECIPIENT} lands here, with his replies.
-                  </p>
-                  <Button className="mx-auto" onClick={() => onTargetChange({ view: "compose" })}>
-                    Message {FEEDBACK_RECIPIENT}
-                  </Button>
-                </div>
+                <EmptyState
+                  art="moon"
+                  artSize={48}
+                  headingLevel={3}
+                  title="No conversations yet"
+                  description={<>Anything you send {FEEDBACK_RECIPIENT} lands here, with his replies.</>}
+                  action={
+                    <Button onClick={() => onTargetChange({ view: "compose" })}>Message {FEEDBACK_RECIPIENT}</Button>
+                  }
+                />
               ) : (
                 <FeedbackList rows={mine} onOpen={(id) => onTargetChange({ view: "thread", id })} />
               )}

@@ -12,7 +12,7 @@ const SECOND = "Bravo question about my network";
 const ANSWER = /Stub answer: your network/;
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "Chat history" });
-const composer = (page: Page) => page.getByPlaceholder("Ask about your network…");
+const composer = (page: Page) => page.getByPlaceholder("Ask your network…");
 
 async function ask(page: Page, question: string) {
   const box = composer(page);

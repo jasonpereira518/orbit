@@ -104,6 +104,15 @@ export const voiceConfigSchema = z
   })
   .strict();
 export type VoiceConfig = z.infer<typeof voiceConfigSchema>;
+/**
+ * The admin voice actions' input gates (`src/actions/voice-admin.ts`), run with `parseInput`
+ * right after `requireAdminUserId()`: a Deepgram voice to preview, an ElevenLabs voice id to
+ * preview (the provider's own id rule, so a posted path segment never reaches its API), and a
+ * provider to health-check. `saveOrbitVoiceConfig` uses `voiceConfigSchema` itself.
+ */
+export const deepgramVoicePreviewSchema = z.enum(DEEPGRAM_VOICES);
+export const elevenVoicePreviewSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+export const voiceProviderSchema = z.enum(VOICE_PROVIDERS);
 export const DEFAULT_VOICE_CONFIG = voiceConfigSchema.parse({});
 export function otherVoiceProvider(provider: VoiceProvider): VoiceProvider {
   return provider === "deepgram" ? "elevenlabs" : "deepgram";
