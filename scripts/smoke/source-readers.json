@@ -409,6 +409,7 @@
     "src/lib/ai.ts"
   ],
   "smoke-public-routes.ts": [
+    "src/app/(clerk)",
     "src/app/(clerk)/(marketing)",
     "src/app/(clerk)/(marketing)/",
     "src/app/(site)",
