@@ -14,6 +14,7 @@
  */
 import {
   INTRO_ARRIVING_MS,
+  INTRO_COLD_GRACE_MS,
   INTRO_CONTACT_FLOOR,
   INTRO_CRUISE_BURSTS,
   INTRO_LATE_MS,
@@ -25,6 +26,7 @@ import {
   INTRO_RESERVE_FRACTION,
   INTRO_SPIN_LEAD_MS,
   introCoverage,
+  introStartDelayMs,
   introFrame,
   introPhase,
   introThrottle,
@@ -33,6 +35,7 @@ import {
 import {
   __resetIntroForTests,
   beginIntro,
+  beginIntroUnlessReady,
   getIntroRun,
   markGraphViewportReady,
   registerIntroHost,
@@ -479,6 +482,64 @@ async function runChecks() {
       !/import\s*\{[^}]*\b(useState|useRef)\b[^}]*\}\s*from\s*"react"/.test(hostSource),
     "a useState copy of the run is what went stale"
   );
+
+  /**
+   * A cold chunk is true of every first visit, so it only arms the intro: a first visit that is
+   * fast anyway must see no run, pay no beat, and leave no timer behind.
+   */
+  console.log("\nA cold chunk waits out the grace before it warps…");
+  check("only a cold chunk is deferred", introStartDelayMs("cold-chunk") === INTRO_COLD_GRACE_MS);
+  check(
+    "a big network starts at once",
+    introStartDelayMs("layout-cost") === 0 && introStartDelayMs(null) === 0
+  );
+  check(
+    "the grace sits well inside the late fallback",
+    INTRO_COLD_GRACE_MS > 0 && INTRO_COLD_GRACE_MS * 2 <= INTRO_LATE_MS,
+    `${INTRO_COLD_GRACE_MS}ms vs ${INTRO_LATE_MS}ms`
+  );
+
+  __resetIntroForTests();
+  const releaseFast = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  check("arming starts nothing", getIntroRun().status === "idle");
+  markGraphViewportReady(); // a fast first visit: ready inside the grace
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check("a chart ready inside the grace never warps", getIntroRun().status === "idle");
+  await sleep(INTRO_LATE_MS - INTRO_COLD_GRACE_MS + 80);
+  check("and nothing fires later either", getIntroRun().status === "idle");
+  releaseFast();
+
+  __resetIntroForTests();
+  const releaseSlow = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check(
+    "a chart still loading after the grace warps",
+    getIntroRun().status === "running" && getIntroRun().reason === "cold-chunk"
+  );
+  markGraphViewportReady();
+  await sleep(INTRO_MIN_BEAT_MS + INTRO_ARRIVING_MS + 120);
+  check("and the ready signal still ends it", getIntroRun().status === "done");
+  releaseSlow();
+
+  __resetIntroForTests();
+  const releaseOff = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  suppressIntro();
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check("?warp=off also cancels an armed start", getIntroRun().status === "idle");
+  releaseOff();
+
+  __resetIntroForTests();
+  const releaseGone = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  releaseGone(); // left the page inside the grace
+  const releaseBack = registerIntroHost();
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check("leaving the page cancels an armed start", getIntroRun().status === "idle");
+  releaseBack();
+  __resetIntroForTests();
 }
 
 runChecks()

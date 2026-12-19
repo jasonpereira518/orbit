@@ -321,6 +321,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-compose-draft": "pure",
   "smoke-graph-canvas": "pure",
   "smoke-constellation-modules": "pure",
+  "smoke-constellation-open-report": "pure",
   "smoke-hash-stream": "pure",
   "smoke-sky-layout": "pure",
   "smoke-graph-family-seating": "pure",

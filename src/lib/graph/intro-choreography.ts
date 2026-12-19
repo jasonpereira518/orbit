@@ -158,6 +158,24 @@ export const INTRO_LOW_CORE_MULTIPLIER = 2;
  */
 export const INTRO_LATE_MS = 1200;
 
+/**
+ * How long a cold-chunk open may take before the warp starts.
+ *
+ * "The chart's code has never loaded in this tab" is true of EVERY first visit, and on a fast
+ * connection with a warm HTTP cache that visit settles well inside half a second. Starting the warp
+ * at once for all of them spent its chunk download, its canvases and its rAF loop on the same
+ * main thread the chart was trying to mount on, to decorate a wait that was not there. So a cold
+ * chunk alone only arms the intro: it begins if the chart is still not ready after this long.
+ * `layout-cost` (a network big enough that mounting it is slow by construction) still starts at
+ * once, and so does a forced run.
+ */
+export const INTRO_COLD_GRACE_MS = 400;
+
+/** How long after the decision a predicted run should start (0: at once). */
+export function introStartDelayMs(reason: IntroPrediction["reason"]): number {
+  return reason === "cold-chunk" ? INTRO_COLD_GRACE_MS : 0;
+}
+
 export type IntroPrediction = {
   warp: boolean;
   reason: "cold-chunk" | "layout-cost" | null;

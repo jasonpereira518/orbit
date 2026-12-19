@@ -51,6 +51,11 @@ export const CANCEL_REASONS = ["too_expensive", "not_using", "missing_feature", 
 export const SHARE_CHANNELS = ["copy", "x", "linkedin", "native", "ticket"] as const;
 export const SEARCH_SURFACES = ["contacts_page", "command_palette", "api"] as const;
 export const NOTIFICATION_KINDS = ["due", "meeting", "chat", "test", "radar_moment"] as const;
+/** How many stars a constellation open drew, bucketed: an exact count is close to a fingerprint. */
+export const CONSTELLATION_SIZES = ["lt100", "lt1k", "lt5k", "5k_plus"] as const;
+export const CONSTELLATION_RECOVERIES = ["chunk_retry", "stale_reload"] as const;
+/** A timing past this is a tab left in the background, not a load; clamped rather than dropped. */
+export const CLIENT_TIMING_CAP_MS = 600_000;
 /** Query length is capped, never exact past this: a long query's length is close to a fingerprint. */
 export const SEARCH_QUERY_LENGTH_CAP = 64;
 export const SEARCH_RESULT_COUNT_CAP = 1000;
@@ -103,6 +108,15 @@ export const eventSchemas = {
   }),
   notification_shown: z.object({ kind: z.enum(NOTIFICATION_KINDS) }),
   notification_clicked: z.object({ kind: z.enum(NOTIFICATION_KINDS) }),
+  // How the constellation's open went, from its `performance.mark`s (src/lib/graph/open-marks.ts).
+  constellation_opened: z.object({
+    viewport: z.enum(["small", "large"]),
+    size: z.enum(CONSTELLATION_SIZES),
+    cold: z.boolean(),
+    warp: z.boolean(),
+    data_to_paint_ms: ms.max(CLIENT_TIMING_CAP_MS),
+    paint_to_interactive_ms: ms.max(CLIENT_TIMING_CAP_MS),
+  }),
   extension_installed: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/), browser: z.enum(["chrome", "edge", "brave", "arc", "other"]) }),
   extension_action: z.object({ action: z.enum(["save_person", "log_interaction", "open_profile", "event_roster", "log_connections", "starters", "schedule_follow_up", "save_activity", "scan_activity"]), site: z.enum(["linkedin", "gmail", "luma", "partiful", "other"]), ok: z.boolean() }),
   extension_uninstalled: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }),
@@ -113,6 +127,9 @@ export const eventSchemas = {
 
   // Quality and trust
   error_shown: z.object({ where: z.string().regex(/^[a-z_.]{1,48}$/), error_kind: z.string().regex(/^[a-z_]{1,32}$/) }),
+  // A constellation chunk failure the user never saw as an error: retried into a success, or
+  // a stale tab reloaded once. Failures that DID reach the screen are `error_shown`.
+  constellation_recovered: z.object({ kind: z.enum(CONSTELLATION_RECOVERIES) }),
   sync_failed: z.object({ provider: z.enum(["gmail", "outlook", "google_calendar", "microsoft_calendar", "icloud", "caldav", "eventbrite", "luma", "ics_feed"]), error_kind: z.string().regex(/^[a-z_]{1,32}$/) }),
   email_send_failed: z.object({ provider: z.enum(["resend", "gmail", "outlook"]), kind: z.enum(["outreach", "followup", "digest", "notice"]) }),
   survey_shown: z.object({ survey_id: z.enum(SURVEYS) }),
@@ -128,7 +145,13 @@ export type EventProps<N extends EventName> = z.infer<(typeof eventSchemas)[N]>;
  * The only events a BROWSER may report, through the `event` kind of `/api/p/v`. Everything
  * else is recorded server-side, where the fact happened; a name not on this list is dropped.
  */
-export const CLIENT_EVENTS = ["error_shown", "notification_shown", "notification_clicked"] as const satisfies readonly EventName[];
+export const CLIENT_EVENTS = [
+  "error_shown",
+  "notification_shown",
+  "notification_clicked",
+  "constellation_opened",
+  "constellation_recovered",
+] as const satisfies readonly EventName[];
 export type ClientEventName = (typeof CLIENT_EVENTS)[number];
 export function isClientEvent(name: unknown): name is ClientEventName {
   return typeof name === "string" && (CLIENT_EVENTS as readonly string[]).includes(name);
