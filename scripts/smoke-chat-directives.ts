@@ -110,6 +110,42 @@ check("retrieval's own row wins once the answer lands", landed.get("a1")?.role =
 const recs = recsForIds(["a1", "zz"], [{ contact_id: "a1", recruiter_id: null, name: "Ada", reason: "", suggested_action: "", draft_message: "hi" }], roleBlocks);
 check("a saved card with no reason borrows the role line; an unknown id draws nothing", recs.length === 1 && recs[0].reason === "Head of Partnerships · Ramp" && recs[0].draft_message === "hi", recs);
 
+// Meeting, reminder and company cards (PR 3): checked against what the prompt showed, a
+// company stored by its name so a reload needs no roster.
+const things = splitDirectives("a\n::meeting[m1]\n::reminder[n1,n2]\n::company[r1]");
+check(
+  "meeting, reminder and company directives parse",
+  things[1]?.kind === "meeting" && things[1].ids.join() === "m1" &&
+    things[2]?.kind === "reminder" && things[2].ids.join() === "n1,n2" &&
+    things[3]?.kind === "company" && things[3].key === "r1",
+  things
+);
+const thingKnown = {
+  people: new Set<string>(),
+  lists: new Set(["r1", "r2"]),
+  meetings: new Set(["m1"]),
+  reminders: new Set(["n1", "n2", "n3", "n4"]),
+  companies: new Map([["r1", "Stripe"]]),
+};
+const thingStripped = stripInvalidDirectives("::meeting[m1,mX]\n::meeting[mX]\n::reminder[n1,n2,n3,n4]\n::company[r1]\n::company[r2]", thingKnown);
+check(
+  "an unknown meeting is dropped, reminders capped, a company stored by name, a school roster refused",
+  thingStripped.text === "::meeting[m1]\n::reminder[n1,n2,n3]\n::company[Stripe]",
+  thingStripped.text
+);
+check("and counted", thingStripped.removed === 4, thingStripped.removed);
+check(
+  "a company already stored by name survives a second pass",
+  stripInvalidDirectives("::company[Stripe]", thingKnown).text === "::company[Stripe]"
+);
+check(
+  "a company directive with no roster at all is dropped",
+  stripInvalidDirectives("::company[Stripe]", { people: new Set(), lists: new Set() }).text === ""
+);
+check("the stored answer keeps them as directives", expandLists("::meeting[m1]\n::company[Stripe]", {}) === "::meeting[m1]\n\n::company[Stripe]");
+const thingCopy = directivesAsText("Your 3pm:\n::meeting[m1]\n::company[r1]", () => undefined, { r1: { ...list, kind: "company", label: "Stripe" } });
+check("copying leaves meeting cards out and names the company", thingCopy === "Your 3pm:\n\nStripe", thingCopy);
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed.`);
   process.exit(1);
