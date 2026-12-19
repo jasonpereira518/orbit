@@ -1,13 +1,17 @@
 import type { LucideIcon } from "lucide-react"
 
+import { OrbitArt, type OrbitArtName } from "@/components/brand/orbit-art"
 import { cn } from "@/lib/utils"
 
 /**
  * What a page shows when there is nothing in it yet: a heading that says so, one line on
  * why it matters, and the action that fills it. One look for every empty list in the app.
+ * `art` puts one of the space objects above it (docs/brand.md); `icon` is for admin screens.
  */
 export function EmptyState({
   icon: Icon,
+  art,
+  artSize = 64,
   title,
   description,
   action,
@@ -15,6 +19,9 @@ export function EmptyState({
   className,
 }: {
   icon?: LucideIcon
+  art?: OrbitArtName
+  /** 48 inside panels and cards, 64 when the empty state is the page. */
+  artSize?: 48 | 64
   /** Optional inside a card that already has its own heading: the description stands alone. */
   title?: React.ReactNode
   description?: React.ReactNode
@@ -32,7 +39,9 @@ export function EmptyState({
         className
       )}
     >
-      {Icon ? (
+      {art ? (
+        <OrbitArt name={art} size={artSize} className="mb-1" />
+      ) : Icon ? (
         <span className="mb-1 flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Icon className="size-5" aria-hidden />
         </span>

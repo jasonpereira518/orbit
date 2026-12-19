@@ -48,21 +48,6 @@ export function readNextData(html: string): unknown | null {
   }
 }
 
-/** Any embedded JSON blob a page ships, for platforms that do not use `__NEXT_DATA__`. */
-export function readJsonScript(html: string, id: string): unknown | null {
-  const pattern = new RegExp(`<script[^>]*id=["']${id}["'][^>]*>`, "i");
-  const hit = pattern.exec(html);
-  if (!hit) return null;
-  const open = html.indexOf(">", hit.index);
-  const end = html.indexOf("</script>", open);
-  if (open < 0 || end < 0) return null;
-  try {
-    return JSON.parse(html.slice(open + 1, end));
-  } catch {
-    return null;
-  }
-}
-
 type Node = Record<string, unknown>;
 
 function isObject(value: unknown): value is Node {
@@ -99,38 +84,6 @@ export function findNode(
     for (const item of Object.values(value)) queue.push({ value: item, depth: depth + 1 });
   }
   return null;
-}
-
-/** Every node matching `predicate`, up to `limit`. Same bounds and ordering as `findNode`. */
-export function findNodes(
-  root: unknown,
-  predicate: (node: Node) => boolean,
-  options: { limit?: number; maxDepth?: number; maxNodes?: number } = {}
-): Node[] {
-  const limit = options.limit ?? 50;
-  const maxDepth = options.maxDepth ?? 14;
-  const maxNodes = options.maxNodes ?? 20_000;
-  const out: Node[] = [];
-  const queue: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }];
-  let visited = 0;
-
-  while (queue.length > 0 && out.length < limit) {
-    const { value, depth } = queue.shift()!;
-    if (++visited > maxNodes || depth > maxDepth) continue;
-
-    if (Array.isArray(value)) {
-      for (const item of value) queue.push({ value: item, depth: depth + 1 });
-      continue;
-    }
-    if (!isObject(value)) continue;
-    if (predicate(value)) {
-      out.push(value);
-      // Not descending into a match: a person node's own fields are not more people.
-      continue;
-    }
-    for (const item of Object.values(value)) queue.push({ value: item, depth: depth + 1 });
-  }
-  return out;
 }
 
 export function str(value: unknown): string | null {

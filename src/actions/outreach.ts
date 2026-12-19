@@ -80,6 +80,31 @@ import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure } from "@/lib/action-failure";
 import { deferEditLearning, deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { recordDraftEdit } from "@/lib/draft-edits";
+import {
+  CAMPAIGN_TEXT_MAX,
+  MAX_SEQUENCE_STEPS,
+  addCandidatesInputSchema,
+  backgroundSearchOptionsSchema,
+  bulkSendInputSchema,
+  campaignMessagesInputSchema,
+  campaignProspectsInputSchema,
+  createCampaignInputSchema,
+  generateDraftsInputSchema,
+  logOutcomeInputSchema,
+  mailMergeInputSchema,
+  markMessageInputSchema,
+  peopleSearchCriteriaSchema,
+  prospectRefInputSchema,
+  prospectSelectionInputSchema,
+  regenerateDraftInputSchema,
+  updateCampaignInputSchema,
+  updateMessageInputSchema,
+} from "@/lib/outreach-action-input";
+
+/** A malformed argument: the generic message, before anything runs (`@/lib/action`). */
+function refuse(error: string): never {
+  throw new UserFacingError(error);
+}
 
 /** Due follow-ups one call drafts, and how long it keeps starting new ones. */
 const DUE_FOLLOWUPS_PER_CALL = 15;
@@ -395,13 +420,16 @@ export async function getOutreachPerformanceSummary() {
   };
 }
 
-export async function createCampaign(input: {
+export async function createCampaign(rawInput: {
   name: string;
   audienceQuery: string;
   audienceFilters?: AudienceFilters;
   replyCta?: string | null;
   sequenceSteps?: SequenceStep[];
 }) {
+  const parsed = parseInput(createCampaignInputSchema, rawInput, "outreach.createCampaign");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   const db = await getDb();
 
@@ -427,9 +455,6 @@ export async function createCampaign(input: {
   revalidatePath("/outreach");
   return campaign;
 }
-
-const CAMPAIGN_TEXT_MAX = 4_000;
-const MAX_SEQUENCE_STEPS = 20;
 
 function campaignText(value: unknown, field: string, nullable: boolean): string | null | undefined {
   if (value === undefined) return undefined;
@@ -471,7 +496,7 @@ function pickCampaignFields(input: Record<string, unknown>) {
 
 export async function updateCampaign(
   campaignId: string,
-  input: {
+  rawInput: {
     name?: string;
     audienceQuery?: string;
     audienceFilters?: AudienceFilters;
@@ -484,6 +509,9 @@ export async function updateCampaign(
     reparseAudience?: boolean;
   }
 ) {
+  const parsed = parseInput(updateCampaignInputSchema, rawInput, "outreach.updateCampaign");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, campaignId);
   const db = await getDb();
@@ -711,11 +739,14 @@ export async function getOutreachApolloStatus() {
   return { hasApollo: await userHasApolloKey(userId) };
 }
 
-export async function updateProspectSelection(input: {
+export async function updateProspectSelection(rawInput: {
   campaignId: string;
   prospectIds: string[];
   status: "selected" | "excluded" | "suggested";
 }) {
+  const parsed = parseInput(prospectSelectionInputSchema, rawInput, "outreach.updateProspectSelection");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
   const db = await getDb();
@@ -892,13 +923,16 @@ function isLowSignalProspect(
   return !prospect.linkedinUrl;
 }
 
-export async function generateOutreachDrafts(input: {
+export async function generateOutreachDrafts(rawInput: {
   campaignId: string;
   prospectIds?: string[];
   channel?: OutreachChannel;
   templateSeed?: string;
   excludeLowSignal?: boolean;
 }) {
+  const parsed = parseInput(generateDraftsInputSchema, rawInput, "outreach.generateOutreachDrafts");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   const campaign = await requireCampaign(userId, input.campaignId);
   const db = await getDb();
@@ -992,12 +1026,15 @@ export async function generateOutreachDrafts(input: {
   return { generated };
 }
 
-export async function regenerateOutreachDraft(input: {
+export async function regenerateOutreachDraft(rawInput: {
   campaignId: string;
   prospectId: string;
   channel?: OutreachChannel;
   stepIndex?: number;
 }) {
+  const parsed = parseInput(regenerateDraftInputSchema, rawInput, "outreach.regenerateOutreachDraft");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   const campaign = await requireCampaign(userId, input.campaignId);
   const db = await getDb();
@@ -1056,11 +1093,14 @@ export async function regenerateOutreachDraft(input: {
   return message;
 }
 
-export async function updateOutreachMessage(input: {
+export async function updateOutreachMessage(rawInput: {
   messageId: string;
   subject?: string | null;
   body?: string;
 }) {
+  const parsed = parseInput(updateMessageInputSchema, rawInput, "outreach.updateOutreachMessage");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   const changed = await updateOutreachDraftForUser(userId, input);
   if (!changed) throw new Error("Message not found");
@@ -1088,10 +1128,14 @@ async function maybeLogOutreachInteraction(
   });
 }
 
-export async function markMessageAction(input: {
+export async function markMessageAction(rawInput: {
   messageId: string;
   status: Extract<OutreachMessageStatus, "copied" | "opened">;
 }) {
+  // The status is written to the message as is: unchecked, a post could mark it "sent".
+  const parsed = parseInput(markMessageInputSchema, rawInput, "outreach.markMessageAction");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   const db = await getDb();
 
@@ -1152,11 +1196,14 @@ export async function markMessageAction(input: {
   return updated;
 }
 
-export async function logMessageOutcome(input: {
+export async function logMessageOutcome(rawInput: {
   messageId: string;
   outcome: OutreachMessageOutcome;
   notes?: string | null;
 }) {
+  const parsed = parseInput(logOutcomeInputSchema, rawInput, "outreach.logMessageOutcome");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   // The writes — message, prospect, skipped follow-ups, the contact's interaction — are in
   // `logMessageOutcomeForUser`, shared with chat.
@@ -1572,10 +1619,13 @@ async function campaignMessages(campaignId: string, messageIds: string[]) {
   });
 }
 
-export async function previewBulkSendQuality(input: {
+export async function previewBulkSendQuality(rawInput: {
   campaignId: string;
   messageIds: string[];
 }) {
+  const parsed = parseInput(campaignMessagesInputSchema, rawInput, "outreach.previewBulkSendQuality");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
 
@@ -1594,11 +1644,14 @@ export async function previewBulkSendQuality(input: {
   );
 }
 
-export async function bulkSendOutreach(input: {
+export async function bulkSendOutreach(rawInput: {
   campaignId: string;
   messageIds: string[];
   ignoreWarnings?: boolean;
 }) {
+  const parsed = parseInput(bulkSendInputSchema, rawInput, "outreach.bulkSendOutreach");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
 
@@ -1659,10 +1712,13 @@ export async function bulkSendOutreach(input: {
   };
 }
 
-export async function saveProspectAsContact(input: {
+export async function saveProspectAsContact(rawInput: {
   campaignId: string;
   prospectId: string;
 }) {
+  const parsed = parseInput(prospectRefInputSchema, rawInput, "outreach.saveProspectAsContact");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
   const db = await getDb();
@@ -1728,10 +1784,13 @@ export async function saveProspectAsContact(input: {
   return { contactId: contact.id, created: true };
 }
 
-export async function enrichProspect(input: {
+export async function enrichProspect(rawInput: {
   campaignId: string;
   prospectId: string;
 }) {
+  const parsed = parseInput(prospectRefInputSchema, rawInput, "outreach.enrichProspect");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
   const db = await getDb();
@@ -1775,8 +1834,10 @@ export async function enrichProspect(input: {
  * Executes a semantic search for people via BrightData with criteria or freeform query
  */
 export async function searchPeopleWithBrightDataAction(criteria: PeopleSearchCriteria) {
+  const parsed = parseInput(peopleSearchCriteriaSchema, criteria, "outreach.searchPeopleWithBrightDataAction");
+  if (!parsed.ok) refuse(parsed.error);
   const userId = await requireOutreachUser();
-  return searchPeopleWithBrightData(userId, criteria);
+  return searchPeopleWithBrightData(userId, parsed.value);
 }
 
 /**
@@ -1843,8 +1904,12 @@ export async function runCampaignDeepSearchAction(campaignId: string) {
  */
 export async function triggerCampaignBackgroundSearchAction(
   campaignId: string,
-  options?: { maxProspects?: number }
+  rawOptions?: { maxProspects?: number }
 ) {
+  // Only `maxProspects`, bounded: the options used to reach `runCampaignDeepSearch` whole.
+  const parsed = parseInput(backgroundSearchOptionsSchema, rawOptions, "outreach.triggerCampaignBackgroundSearchAction");
+  if (!parsed.ok) refuse(parsed.error);
+  const options = parsed.value ? { maxProspects: parsed.value.maxProspects } : undefined;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, campaignId);
   const db = await getDb();
@@ -1972,10 +2037,13 @@ export async function getOutreachSendQuotaAction() {
 /**
  * Adds candidates discovered via BrightData search to a campaign
  */
-export async function addBrightDataCandidatesToCampaignAction(input: {
+export async function addBrightDataCandidatesToCampaignAction(rawInput: {
   campaignId: string;
   candidates: BrightDataCandidate[];
 }) {
+  const parsed = parseInput(addCandidatesInputSchema, rawInput, "outreach.addBrightDataCandidatesToCampaignAction");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
   const db = await getDb();
@@ -2037,13 +2105,16 @@ export async function addBrightDataCandidatesToCampaignAction(input: {
  * Sends a mass mail merge to selected prospects using Gmail, Outlook, or Resend,
  * respecting the 5-hour rolling send quota according to the user's plan.
  */
-export async function bulkSendMailMergeAction(input: {
+export async function bulkSendMailMergeAction(rawInput: {
   campaignId: string;
   messageIds: string[];
   provider?: OutreachSendProvider;
   templateSubject?: string;
   templateBody?: string;
 }) {
+  const parsed = parseInput(mailMergeInputSchema, rawInput, "outreach.bulkSendMailMergeAction");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   await requireCampaign(userId, input.campaignId);
 
@@ -2150,10 +2221,13 @@ export async function bulkSendMailMergeAction(input: {
 /**
  * Generates an OpenAI Browser Use prompt for connecting on LinkedIn with personalized notes
  */
-export async function generateLinkedInBrowserUsePromptAction(input: {
+export async function generateLinkedInBrowserUsePromptAction(rawInput: {
   campaignId: string;
   prospectIds: string[];
 }) {
+  const parsed = parseInput(campaignProspectsInputSchema, rawInput, "outreach.generateLinkedInBrowserUsePromptAction");
+  if (!parsed.ok) refuse(parsed.error);
+  const input = parsed.value;
   const userId = await requireOutreachUser();
   const campaign = await requireCampaign(userId, input.campaignId);
   const db = await getDb();

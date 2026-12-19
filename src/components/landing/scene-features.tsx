@@ -105,7 +105,7 @@ export function SceneFeatures() {
           <Reveal className="reveal-celestial" delay={80}>
             <h2
               id="features-heading"
-              className="mt-3 font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-[#e8f3f1]"
+              className="mt-3 font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-balance text-[#e8f3f1]"
             >
               Every person who could help you, remembered.
             </h2>

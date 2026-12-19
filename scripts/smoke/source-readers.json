@@ -132,6 +132,10 @@
     "src/lib/rate-limit.ts"
   ],
   "smoke-contact-brief.ts": [
+    "src/app/(clerk)/(app)/(main)/contacts/[id]/page.tsx",
+    "src/components/follow-up/follow-up-draft-sheet.tsx",
+    "src/components/knowledge/dossier-pane.tsx",
+    "src/components/knowledge/dossier-refresh.tsx",
     "src/lib/contact-brief.ts"
   ],
   "smoke-contact-profile.ts": [
@@ -347,12 +351,15 @@
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
     "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/brand/planet-mark-sprite.tsx",
     "src/components/capture/capture-flow.tsx",
     "src/components/dashboard/dashboard-sections.tsx",
     "src/components/onboarding/highlights/chapters.ts",
+    "src/components/onboarding/highlights/previews.tsx",
     "src/components/onboarding/onboarding-flow.tsx",
     "src/components/onboarding/onboarding-mark.tsx",
     "src/components/onboarding/onboarding-ui.tsx",
+    "src/components/onboarding/org-combobox.tsx",
     "src/components/onboarding/steps/about-step.tsx",
     "src/components/onboarding/steps/capture-step.tsx",
     "src/components/onboarding/steps/highlights-step.tsx",
@@ -361,8 +368,17 @@
     "src/components/onboarding/steps/welcome-step.tsx",
     "src/components/settings/goals-settings.tsx"
   ],
+  "smoke-onboarding-finish.ts": [
+    "src/actions/onboarding.ts",
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/onboarding/page.tsx",
+    "src/components/onboarding/orbit-scene.tsx"
+  ],
   "smoke-onboarding-steps.ts": [
     "src/components/onboarding/onboarding-flow.tsx"
+  ],
+  "smoke-orbit-art.ts": [
+    "src/components/brand/orbit-art.tsx"
   ],
   "smoke-origin-checks.ts": [
     "src/app/api"
@@ -396,6 +412,7 @@
     "src/lib/ai.ts"
   ],
   "smoke-public-routes.ts": [
+    "src/app/(clerk)",
     "src/app/(clerk)/(marketing)",
     "src/app/(clerk)/(marketing)/",
     "src/app/(site)",
@@ -531,12 +548,17 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
+    "src/components/outreach/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",
     "src/lib/toast-copy.ts"
   ],
   "smoke-tour-stops.ts": [
-    "src/app/(clerk)/(app)/(main)"
+    "src/actions/tour.ts",
+    "src/app/(clerk)/(app)/(main)",
+    "src/components/tour/coach-rail.tsx",
+    "src/components/tour/tour-finish-card.tsx",
+    "src/components/tour/tour-runtime.tsx"
   ],
   "smoke-unsubscribe-guard.ts": [
     "src/app/api/credits/email/unsubscribe/route.ts",

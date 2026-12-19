@@ -1,5 +1,7 @@
 "use client";
 import { normalizeToolCall } from "@/lib/voice/tool-input";
+import { stripSayAs } from "@/lib/voice/caption-pace";
+import { withSayAs } from "@/lib/voice/say-as";
 import { useEffect } from "react";
 import { AgentSession, AgentMicrophone, AgentPlayer } from "@deepgram/agents";
 import type { VoiceCredentials, VoiceAgentEvents } from "@/lib/voice/contracts";
@@ -57,7 +59,8 @@ export function DeepgramAdapter({
       },
       // No sendContext: injectAgentMessage SPEAKS its text, so silent notes ride on tool results.
       // Queued: a fixed line waits for the agent's current answer instead of cutting it off.
-      say: (text) => agent.injectAgentMessage(text, "queue"),
+      // Known names in Orbit's own lines carry Deepgram's pronunciation markup (credentials.sounds).
+      say: (text) => agent.injectAgentMessage(withSayAs(text, credentials.sounds ?? []), "queue"),
       getPlayback: () => {
         if (!lineLive) return null;
         const queued = lineBytes / 48000;
@@ -80,14 +83,17 @@ export function DeepgramAdapter({
         .catch(fail);
     });
     agent.on("conversation-text", (message) => {
+      // The pronunciation markup is for the voice only: captions, pacing, the transcript, the
+      // saved turn and the read-back match all see just the name.
+      const content = stripSayAs(message.content);
       if (message.role !== "user") {
-        if (lineLive && !lineComplete && !lineText) lineText = message.content;
-        else pendingText = message.content;
+        if (lineLive && !lineComplete && !lineText) lineText = content;
+        else pendingText = content;
       }
       if (!closed)
         events.onMessage(
           message.role === "user" ? "user" : "ai",
-          message.content,
+          content,
         );
     });
     agent.on("audio", (data) => {

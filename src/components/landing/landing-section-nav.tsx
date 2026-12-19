@@ -30,10 +30,12 @@ function scrollToSection(id: string, smooth: boolean) {
   const el = document.getElementById(id);
   if (!el) return;
 
+  // The anchor's own scroll-margin (6rem, theme.css) rather than the px
+  // constant: big screens scale the header with the root font size.
   const top =
     el.getBoundingClientRect().top +
     window.scrollY -
-    LANDING_HEADER_SCROLL_OFFSET;
+    (parseFloat(getComputedStyle(el).scrollMarginTop) || LANDING_HEADER_SCROLL_OFFSET);
 
   window.scrollTo({
     top: Math.max(0, top),

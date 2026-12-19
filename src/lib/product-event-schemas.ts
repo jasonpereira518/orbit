@@ -15,8 +15,6 @@
 import { z } from "zod";
 
 const uuid = z.string().uuid();
-/** A Clerk user id (`user_…`) or the literal demo id. Never an email. */
-const clerkId = z.string().regex(/^(user_[A-Za-z0-9]+|demo-user)$/);
 const count = z.number().int().min(0);
 const ms = z.number().int().min(0);
 const days = z.number().int().min(0);
@@ -47,7 +45,7 @@ export const GATES = [
   "api", "meetings", "creditPacks", "extraConnections", "managedCredits", "backgroundFloor",
   "speechShortform", "speechMeeting", "radar", "events", "findPeople", "compose", "cloudNotes", "page",
 ] as const;
-export const FAILURE_FLOWS = ["capture", "import", "sync", "voice", "ai", "email", "checkout"] as const;
+
 export const SURVEYS = ["post_first_capture", "day7_not_activated", "followup_useful", "pmf", "cancellation"] as const;
 export const CANCEL_REASONS = ["too_expensive", "not_using", "missing_feature", "privacy", "season_over", "other"] as const;
 export const SHARE_CHANNELS = ["copy", "x", "linkedin", "native", "ticket"] as const;
@@ -135,19 +133,6 @@ export type ClientEventName = (typeof CLIENT_EVENTS)[number];
 export function isClientEvent(name: unknown): name is ClientEventName {
   return typeof name === "string" && (CLIENT_EVENTS as readonly string[]).includes(name);
 }
-
-/** The envelope the helper fills; call sites supply only `name` and `props`. */
-export const envelopeSchema = z.object({
-  id: uuid,
-  name: z.enum(Object.keys(eventSchemas) as [EventName, ...EventName[]]),
-  version: z.number().int().min(1),
-  occurred_at: z.date(),
-  user_id: clerkId.nullable(),
-  session_id: uuid.nullable(),
-  surface: z.enum(SURFACES),
-  actor: z.enum(ACTORS),
-  is_internal: z.boolean(),
-});
 
 /** Current schema version per event. Bump when a property's meaning changes. */
 export const eventVersions: Record<EventName, number> = Object.fromEntries(

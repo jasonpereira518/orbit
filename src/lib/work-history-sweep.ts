@@ -40,6 +40,7 @@ import {
   type WorkHistoryResearcher,
 } from "@/lib/work-history-research";
 import { openEngines as openDecisionEngines, type Engines } from "@/lib/decisions/engine";
+import { markRadarDirty } from "@/lib/radar/triggers";
 
 /** Accounts one run looks at. */
 export const SWEEP_USERS_PER_RUN = 8;
@@ -128,24 +129,38 @@ async function usersWithDueContacts(now: Date, limit: number): Promise<string[]>
   return rows.map((r) => r.user_id);
 }
 
-/** Claim this account's most due contacts: never-checked first, then closest first. */
+/** Claim this account's most due contacts: upcoming meetings first, then never-checked, then closest. */
 async function claimDueContacts(userId: string, limit: number, now: Date): Promise<string[]> {
   if (limit <= 0) return [];
   const db = await getDb();
   const lease = new Date(now.getTime() + LEASE_MS);
+  const meetHorizon = new Date(now.getTime() + 14 * 86_400_000);
   return rowsOf<{ id: string }>(
     await db.execute(sql`
       UPDATE contacts SET work_history_due_at = ${lease}
        WHERE user_id = ${userId}
          AND (work_history_due_at IS NULL OR work_history_due_at <= ${now})
          AND id IN (
-           SELECT id FROM contacts
-            WHERE user_id = ${userId}
-              AND ${searchable()}
+           SELECT c.id FROM contacts c
+            WHERE c.user_id = ${userId}
+              AND ${searchable("c")}
               AND ${notCold}
               AND ${notGivenUp}
-              AND (work_history_due_at IS NULL OR work_history_due_at <= ${now})
-            ORDER BY work_history_due_at ASC NULLS FIRST, (linkedin_url IS NULL), closeness DESC NULLS LAST, id
+              AND (c.work_history_due_at IS NULL OR c.work_history_due_at <= ${now})
+            ORDER BY
+              (EXISTS (
+                SELECT 1 FROM calendar_events ce
+                 WHERE ce.user_id = ${userId}
+                   AND ce.start_at >= ${now}
+                   AND ce.start_at <= ${meetHorizon}
+                   AND ce.attendees IS NOT NULL
+                   AND c.email IS NOT NULL
+                   AND lower(ce.attendees::text) LIKE '%' || lower(c.email) || '%'
+              )) DESC,
+              c.work_history_due_at ASC NULLS FIRST,
+              (c.linkedin_url IS NULL),
+              c.closeness DESC NULLS LAST,
+              c.id
             LIMIT ${limit}
          )
       RETURNING id
@@ -298,6 +313,9 @@ export async function runWorkHistorySweep(deps: WorkHistorySweepDeps = {}): Prom
   for (const [userId, ids] of outOfBudget) {
     await releaseClaims(userId, ids, nextUtcDay(now));
     stats.released += ids.length;
+  }
+  for (const [userId, savedIds] of Object.entries(stats.savedByUser)) {
+    if (savedIds.length) await markRadarDirty(userId, { contactIds: savedIds });
   }
   return stats;
 }

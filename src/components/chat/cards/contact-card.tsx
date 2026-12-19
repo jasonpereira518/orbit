@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { Loader2, Mail } from "lucide-react";
 import Link from "next/link";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -21,7 +22,7 @@ import { cn } from "@/lib/utils";
 export function formatSentAt(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  return formatDayTime(d);
 }
 
 /** "Title · Company", the company in its brand colour. */

@@ -3,8 +3,8 @@
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Building2, ChevronDown, GraduationCap, X } from "lucide-react";
+import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Building2, Check, ChevronDown, GraduationCap, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -49,6 +49,13 @@ type FilterState = {
   quiet: string;
   school: string;
 };
+
+/**
+ * Clears every filter and the search box. The list is this component's child and owns the
+ * "No contacts match" state, but the filter values live here: a plain link to /contacts
+ * would empty the URL and leave the old words in the box.
+ */
+export const ClearContactFiltersContext = createContext<(() => void) | null>(null);
 
 export function ContactsFilters({
   initialQ,
@@ -136,6 +143,24 @@ export function ContactsFilters({
     // the router cache is re-read by the page's `FreshOnArrival`. The `router.refresh()` that
     // used to follow rendered the whole page a second time per search (LATENCY_PLAN CLI-3).
     router.replace(href);
+  }
+
+  function clearAll() {
+    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    setQ("");
+    setCompany("");
+    setCompanyDraft("");
+    setMinScore("any");
+    setFollowUp("");
+    setQuiet("");
+    setSchool("");
+    // Built here, not through apply(): the tag and letter it carries along are filters too.
+    const params = new URLSearchParams();
+    // "relevance" only means something beside a search, and the search is what just went.
+    if (sort && sort !== "name" && sort !== "relevance") params.set("sort", sort);
+    if (importId) params.set("importId", importId);
+    const qs = params.toString();
+    router.replace(qs ? `/contacts?${qs}` : "/contacts");
   }
 
   function scheduleSearch(value: string) {
@@ -338,7 +363,7 @@ export function ContactsFilters({
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
-        {children}
+        <ClearContactFiltersContext.Provider value={clearAll}>{children}</ClearContactFiltersContext.Provider>
       </div>
     </div>
   );
@@ -499,7 +524,7 @@ function SearchPill({
             >
               {opt.label}
               {minScore === opt.value ? (
-                <span className="ml-auto text-xs text-muted-foreground">✓</span>
+                <Check aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
               ) : null}
             </DropdownMenuItem>
           ))}

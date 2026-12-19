@@ -33,6 +33,7 @@ import {
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { gmailConnections, outlookConnections, userSettings } from "@/db/schema";
+import { markRadarDirty } from "@/lib/radar/triggers";
 import {
   emailActivitySince,
   markEmailActivitySynced,
@@ -1225,6 +1226,7 @@ async function runGoogleClaimed(conn: ClaimedConnection, stats: SyncRunStats, no
       wantsContacts: wantsContacts && lanes.contacts,
     });
     stats.synced++;
+    await markRadarDirty(conn.userId);
     // Best-effort and deliberately after the calendar: a mailbox pass that throws must not
     // cost the connection its calendar sync, and the two answer different questions.
     await syncMailboxActivity(conn, stats).catch((err) => {
@@ -1280,6 +1282,7 @@ async function runMicrosoftClaimed(conn: ClaimedConnection, stats: SyncRunStats,
       wantsContacts: wantsContacts && lanes.contacts,
     });
     stats.synced++;
+    await markRadarDirty(conn.userId);
   } catch (err) {
     stats.failed++;
     const retryable = !(err instanceof ReauthRequiredError);
@@ -1403,6 +1406,7 @@ export async function runSyncPass(
     try {
       await syncAppleCalendar(conn, stats, now, deps);
       stats.synced++;
+      await markRadarDirty(conn.userId);
     } catch (err) {
       stats.failed++;
       // Same non-retryable/retryable split as Google and Microsoft. The connector maps a

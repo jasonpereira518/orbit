@@ -54,11 +54,42 @@ check("the highlights name the plan a locked line unlocks on", highlights.includ
 const about = readFileSync("src/components/onboarding/steps/about-step.tsx", "utf8");
 const flow = readFileSync("src/components/onboarding/onboarding-flow.tsx", "utf8");
 check("the stage renders the About you step", /step === "about" && \([\s\S]{0,200}<AboutStep/.test(flow));
-check("'Skip for now' is a Button that skips without saving", /<Button[^>]*onClick=\{onSkip\}[^>]*>\s*Skip for now/.test(about));
+// ONBOARD-4: the first screen's only ways on are Continue and "I don't use LinkedIn"; the skip
+// on the later screens says how far it reaches.
+check("'Skip About you' is a Button that skips without saving", /<Button[^>]*onClick=\{skip\}[^>]*>\s*Skip About you/.test(about));
+check("no screen says the ambiguous 'Skip for now'", !about.includes("Skip for now"));
+check("the LinkedIn screen has no footer skip", /key="link"[\s\S]{0,600}footer=\{null\}/.test(about));
+// ONBOARD-2: answers live in a per-account local draft until Save, and a skip or a save clears it.
+check("the step restores and writes a per-account draft",
+  about.includes("readAboutDraft(window.localStorage") && about.includes("writeAboutDraft(window.localStorage") && about.includes("aboutDraftKey(userId)"));
+check("save and skip both clear the draft",
+  /function forgetDraft\(\) \{[\s\S]{0,120}clearAboutDraft\(window\.localStorage/.test(about) &&
+  /forgetDraft\(\);\s*onNext\(\)/.test(about) && /function skip\(\) \{[\s\S]{0,80}forgetDraft\(\);\s*onSkip\(\)/.test(about));
+check("the flow hands the step the account id", /<AboutStep[\s\S]{0,200}userId=\{userId\}/.test(flow));
+// ONBOARD-5: no "understood" without a lookup, placeholders that read as examples, and a plain
+// Save when there is nothing to confirm.
+check("without a lookup the review is 'Check your details'",
+  about.includes("Check your details") && /prefill \? "Here’s what Orbit understood" : "Check your details"/.test(about));
+check("every review placeholder starts with 'e.g.'",
+  [...about.matchAll(/placeholder="([^"]*)"/g)].filter((m) => !m[1].startsWith("linkedin.com")).every((m) => m[1].startsWith("e.g. ")));
+check("the review button says Save when every field is empty", /\? "Save" : "Looks right"/.test(about));
+check("a school picked on 2 of 3 fills School", about.includes("dreamSchools.join(\", \")"));
+// ONBOARD-6: Enter picks the highlighted suggestion; schools get their own goal clause.
+const combo = readFileSync("src/components/onboarding/org-combobox.tsx", "utf8");
+check("the first suggestion is highlighted as you type", /<Autocomplete\.Root[\s\S]{0,200}autoHighlight/.test(combo));
+check("Enter before suggestions land waits for them", combo.includes("enterPending"));
+check("picked orgs carry their kind", /kind: row\.add \? null : row\.kind/.test(combo));
+check("the goal sentence keeps schools apart", /composeGoalSentence\([\s\S]{0,120}dreamSchools\)/.test(about));
+// ONBOARD-13: the Quick setup goal preview is labelled as an example and uses the tour's cast.
+const previews = readFileSync("src/components/onboarding/highlights/previews.tsx", "utf8");
+const goalsPreview = previews.slice(previews.indexOf("export function GoalsPreview"), previews.indexOf("export function CapturePreview"));
+check("the goals preview says it is an example", goalsPreview.includes("A goal like") && goalsPreview.includes("Example") && !goalsPreview.includes("Your goal"));
+check("the goals preview draws its people from the tour cast", goalsPreview.includes("examplePerson(") && !/Maya Chen|Daniel Ruiz|Ama Owusu/.test(goalsPreview));
 check("there is a no-LinkedIn way through", about.includes("I don’t use LinkedIn"));
 check("an unconfirmed lookup says so", about.includes("We couldn’t confirm this is you"));
 check("the lookup is a fetch to the route, never awaited",
-  /void fetch\("\/api\/onboarding\/self-lookup"/.test(about) && !/await fetch\("\/api\/onboarding\/self-lookup"/.test(about));
+  about.includes('fetch("/api/onboarding/self-lookup"') && /void lookUpSelf\(parsed\.url\)/.test(about) &&
+  !/await (fetch\("\/api\/onboarding\/self-lookup"|lookUpSelf\()/.test(about));
 check("the step imports no lookup server action",
   !/import[^;]*lookUp[^;]*from "@\/actions\//.test(about) && !readFileSync("src/actions/about-you.ts", "utf8").includes("lookUpSelfForUser"));
 check("Field chips wait for an aim (a field with no aim is not saved)",
@@ -83,8 +114,11 @@ const launch = readFileSync("src/components/onboarding/steps/launch-step.tsx", "
 check("onboarding uses OnboardingMark, not OrbitLogo",
   [flow, welcome, launch].every((src) => src.includes("<OnboardingMark") && !src.includes("OrbitLogo")));
 const mark = readFileSync("src/components/onboarding/onboarding-mark.tsx", "utf8");
-check("the mark's moon is a CSS rotation, not SMIL", !/<animate/.test(mark) && /animate-\[spin_5s_linear_infinite\]/.test(mark));
-check("the mark is decorative", /aria-hidden/.test(mark));
+const sprite = readFileSync("src/components/brand/planet-mark-sprite.tsx", "utf8");
+check("the mark's moon laps by CSS (under the planet, then over it), not SMIL",
+  !/<animate/.test(mark) && /<PlanetMarkSprite[\s\S]{0,120}lapSeconds=\{5\}/.test(mark) &&
+    /planet-mark-far"[\s\S]+planet-mark-body"[\s\S]+planet-mark-near"/.test(sprite));
+check("the mark is decorative", /aria-hidden/.test(sprite));
 check("the goals chapter comes first", /HIGHLIGHT_CHAPTERS: HighlightChapter\[\] = \[[\s\S]{0,300}id: "goals"/.test(chapters));
 const dashboard = readFileSync("src/components/dashboard/dashboard-sections.tsx", "utf8");
 check("the setup checklist asks for a goal when none is set", /id: "about",\s*label: "Tell Orbit what you’re going for"/.test(dashboard));
