@@ -1,13 +1,17 @@
 "use client";
 
-import { Bell, CalendarDays, Check, Clock, Loader2, Users, Video } from "lucide-react";
+import { Bell, CalendarDays, Check, ClipboardList, Clock, Loader2, NotebookPen, Users, Video } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+
+import { getMeetingPrep, type MeetingPrep } from "@/actions/calendar-prep";
 
 import {
   getChatCompanyCard,
   getChatMeetingCards,
   getChatReminderCards,
+  logChatMeetingNotes,
+  undoChatMeetingNotes,
   type ChatCardFace,
   type ChatCompanyCard,
   type ChatMeetingCard,
@@ -16,14 +20,17 @@ import {
 import { markReminderDone, rescheduleReminderAction, reopenReminderAction, unsnoozeReminderAction } from "@/actions/reminders";
 import { CHAT_CHIP, ChatCard, ChatChip, KindMark, UndoLine, type CardDensity } from "@/components/chat/cards/chat-card";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { PrepBrief } from "@/components/calendar/meeting-prep-card";
 import { CompanyMark } from "@/components/recruiters/company-chip";
 import { ReminderSnoozeMenu } from "@/components/reminders/reminder-snooze-menu";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { toLocalYmd } from "@/components/ui/date-picker";
+import { Textarea } from "@/components/ui/textarea";
 import type { AnswerSegment, ChatBlocks } from "@/lib/chat-directives";
 import { companyBrandText } from "@/lib/company-brand";
 import { companyMarkSpec } from "@/lib/company-mark";
 import { friendlyError } from "@/lib/errors";
+import { TEXT_LIMITS } from "@/lib/input/text";
 import { dueDayOf, dueLabelFor } from "@/lib/reminder-due-bucket";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -142,42 +149,151 @@ function MeetingCards({ ids, density }: { ids: string[]; density: CardDensity })
   const { cards, now } = read;
   return (
     <div className="space-y-2">
-      {cards.map((m) => {
-        const pill = soonPill(m, now);
-        const over = Date.parse(m.endAt ?? m.startAt) < now;
-        return (
-          <ChatCard
-            key={m.id}
-            density={density}
-            mark={<KindMark icon={CalendarDays} tone="meeting" density={density} />}
-            title={m.title}
-            subtitle={whenLine(m)}
-            trailing={
-              pill && (
-                <span className="shrink-0 rounded-full bg-kind-meeting/12 px-2 py-0.5 text-[0.6875rem] font-medium text-kind-meeting-ink">
-                  {pill}
-                </span>
-              )
-            }
-            actions={
-              m.joinUrl && !over ? (
-                <a
-                  href={m.joinUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={cn(buttonVariants({ size: "sm" }), "relative h-7 tap-target gap-1.5 px-2.5 text-xs")}
-                >
-                  <Video className="size-3.5" aria-hidden />
-                  Join
-                </a>
-              ) : undefined
-            }
-          >
-            <Faces people={m.attendees} more={m.others} />
-          </ChatCard>
-        );
-      })}
+      {cards.map((m) => (
+        <MeetingCard key={m.id} meeting={m} now={now} density={density} />
+      ))}
     </div>
+  );
+}
+
+type PrepState = { kind: "closed" } | { kind: "loading" } | { kind: "open"; prep: MeetingPrep } | { kind: "error"; message: string };
+
+/**
+ * One meeting. Coming up: Join (the card's one filled button) and Prep, the prep card's brief
+ * (`getMeetingPrep`: stored facts, no model call). Over: Log notes, one note for every guest
+ * who is a contact, saved at once with Undo.
+ */
+function MeetingCard({ meeting: m, now, density }: { meeting: ChatMeetingCard; now: number; density: CardDensity }) {
+  const [prep, setPrep] = useState<PrepState>({ kind: "closed" });
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<"note" | "undo" | null>(null);
+  const [logged, setLogged] = useState<{ ids: string[]; count: number } | null>(null);
+
+  const pill = soonPill(m, now);
+  const over = Date.parse(m.endAt ?? m.startAt) < now;
+  const spin = <Loader2 className="size-3.5 animate-spin" aria-hidden />;
+
+  async function togglePrep() {
+    if (prep.kind === "open" || prep.kind === "error") return setPrep({ kind: "closed" });
+    setPrep({ kind: "loading" });
+    const res = await getMeetingPrep(m.id);
+    if (!res.ok) setPrep({ kind: "error", message: res.error });
+    else if (!res.prep) setPrep({ kind: "error", message: "That meeting is no longer on your calendar" });
+    else setPrep({ kind: "open", prep: res.prep });
+  }
+
+  async function saveNote(e: FormEvent) {
+    e.preventDefault();
+    const text = note.trim();
+    if (!text || busy) return;
+    setBusy("note");
+    try {
+      const { interactionIds } = await logChatMeetingNotes(m.id, text);
+      if (!interactionIds.length) throw new Error("No guests to log notes for");
+      setLogged({ ids: interactionIds, count: interactionIds.length });
+      setNote("");
+      setNoteOpen(false);
+    } catch (err) {
+      toast.error(friendlyError(err, "Couldn’t save those notes — try again?"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function undo() {
+    if (!logged || busy) return;
+    setBusy("undo");
+    try {
+      await undoChatMeetingNotes(logged.ids);
+      setLogged(null);
+    } catch (err) {
+      toast.error(friendlyError(err, "Couldn’t undo that — try again?"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const who = m.attendees.length === 1 ? m.attendees[0].name : "your guests";
+  const canLog = over && m.attendees.length > 0 && !logged;
+
+  return (
+    <ChatCard
+      density={density}
+      mark={<KindMark icon={CalendarDays} tone="meeting" density={density} />}
+      title={m.title}
+      subtitle={whenLine(m)}
+      trailing={
+        pill && (
+          <span className="shrink-0 rounded-full bg-kind-meeting/12 px-2 py-0.5 text-[0.6875rem] font-medium text-kind-meeting-ink">
+            {pill}
+          </span>
+        )
+      }
+      actions={
+        !over ? (
+          <>
+            {m.joinUrl && (
+              <a
+                href={m.joinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(buttonVariants({ size: "sm" }), "relative h-7 tap-target gap-1.5 px-2.5 text-xs")}
+              >
+                <Video className="size-3.5" aria-hidden />
+                Join
+              </a>
+            )}
+            <ChatChip onClick={() => void togglePrep()} disabled={prep.kind === "loading"} aria-expanded={prep.kind === "open"}>
+              {prep.kind === "loading" ? spin : <ClipboardList className="size-3.5" aria-hidden />}
+              {prep.kind === "open" ? "Hide prep" : "Prep"}
+            </ChatChip>
+          </>
+        ) : canLog ? (
+          <ChatChip onClick={() => setNoteOpen((v) => !v)} disabled={Boolean(busy)} aria-expanded={noteOpen}>
+            <NotebookPen className="size-3.5" aria-hidden />
+            Log notes
+          </ChatChip>
+        ) : undefined
+      }
+    >
+      <Faces people={m.attendees} more={m.others} />
+      {prep.kind === "open" && <PrepBrief prep={prep.prep} eventId={m.id} />}
+      {prep.kind === "error" && <p className="text-xs text-destructive">{prep.message}</p>}
+      {noteOpen && canLog && (
+        <form onSubmit={saveNote} className="space-y-2">
+          <Textarea
+            autoFocus
+            rows={2}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={TEXT_LIMITS.shortParagraph}
+            aria-label={`Notes from ${m.title}`}
+            placeholder={`What came up with ${who}?`}
+            className="min-h-0 text-sm"
+          />
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={!note.trim() || Boolean(busy)}>
+              {busy === "note" ? spin : <Check className="size-3.5" aria-hidden />}
+              Save notes
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setNoteOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+      {logged && (
+        <ul aria-live="polite">
+          <UndoLine
+            text={logged.count === 1 ? `Notes logged for ${m.attendees[0]?.name ?? "1 person"}` : `Notes logged for ${logged.count} people`}
+            onUndo={() => void undo()}
+            busy={Boolean(busy)}
+            undoing={busy === "undo"}
+          />
+        </ul>
+      )}
+    </ChatCard>
   );
 }
 

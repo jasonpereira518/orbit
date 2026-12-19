@@ -7,6 +7,9 @@ import { calendarEvents, contacts, reminders } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { MAX_THINGS_PER_BLOCK } from "@/lib/chat-directives";
 import { findOrgRosters } from "@/lib/chat-roster";
+import { deleteInteractionForUser, logInteractionForUser } from "@/lib/contact-writes";
+import { TEXT_LIMITS } from "@/lib/input/text";
+import { requirePageUser } from "@/lib/plan-guards";
 import { safeHttpUrl } from "@/lib/safe-links";
 
 /**
@@ -20,6 +23,8 @@ export type ChatCardFace = { id: string; name: string; photoUrl: string | null }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FACES = 5;
+/** A meeting's notes go to at most this many guests: past it, it was a conference, not a meeting. */
+const MAX_NOTE_GUESTS = 25;
 
 function cleanIds(ids: unknown): string[] {
   if (!Array.isArray(ids)) return [];
@@ -84,6 +89,38 @@ export async function getChatMeetingCards(ids: string[]): Promise<ChatMeetingCar
       others: Math.max(0, e.attendeeCount - attendees.length),
     };
   });
+}
+
+/**
+ * A past meeting card's "Log notes": one note, logged as a meeting on the day it happened, for
+ * each guest who is a contact. The guests are read from the event here, never taken from the
+ * client. Returns the new rows so the card's Undo can take them back.
+ */
+export async function logChatMeetingNotes(eventId: string, notes: string): Promise<{ interactionIds: string[] }> {
+  const userId = await requirePageUser("page.contacts");
+  const text = typeof notes === "string" ? notes.trim().slice(0, TEXT_LIMITS.shortParagraph) : "";
+  const [id] = cleanIds([eventId]);
+  if (!text || !id) return { interactionIds: [] };
+  const db = await getDb();
+  const [event] = await db
+    .select({ startAt: calendarEvents.startAt, attendees: calendarEvents.attendees })
+    .from(calendarEvents)
+    .where(and(eq(calendarEvents.userId, userId), eq(calendarEvents.id, id)));
+  if (!event) return { interactionIds: [] };
+  const people = [...new Set(event.attendees.map((a) => a.contactId).filter((c): c is string => Boolean(c)))].slice(0, MAX_NOTE_GUESTS);
+  const interactionIds: string[] = [];
+  for (const contactId of (await facesOf(userId, people)).keys()) {
+    const row = await logInteractionForUser(userId, { contactId, rawNotes: text, interactionType: "meeting", interactionDate: event.startAt });
+    interactionIds.push(row.id);
+  }
+  return { interactionIds };
+}
+
+/** Undo for `logChatMeetingNotes`. */
+export async function undoChatMeetingNotes(interactionIds: string[]): Promise<void> {
+  const userId = await requirePageUser("page.contacts");
+  const ids = Array.isArray(interactionIds) ? interactionIds.filter((id): id is string => typeof id === "string" && UUID.test(id)) : [];
+  for (const id of ids.slice(0, MAX_NOTE_GUESTS)) await deleteInteractionForUser(userId, id);
 }
 
 export type ChatReminderCard = {
