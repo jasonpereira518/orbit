@@ -122,6 +122,29 @@ console.log("\nisLinkedInOnlyPaste — takes the no-model path");
       "- linkedin.com/in/sarah-chen\n- linkedin.com/in/marcus-lee"
     )
   );
+  // What LinkedIn's own "Copy link" and Share hand you: the profile URL plus a tail.
+  check("trailing slash", isLinkedInOnlyPaste("https://www.linkedin.com/in/sarah-chen/"));
+  check(
+    "share link with tracking",
+    isLinkedInOnlyPaste(
+      "https://www.linkedin.com/in/sarah-chen?utm_source=share&utm_campaign=share_via&utm_content=profile&utm_medium=ios_app"
+    )
+  );
+  check("a #fragment", isLinkedInOnlyPaste("https://www.linkedin.com/in/sarah-chen#experience"));
+  check(
+    "a list of copied links, slash then query",
+    isLinkedInOnlyPaste(
+      "linkedin.com/in/sarah-chen/?utm_source=share\nlinkedin.com/in/marcus-lee/"
+    )
+  );
+  check(
+    "a page under the profile",
+    isLinkedInOnlyPaste("https://www.linkedin.com/in/sarah-chen/details/experience/")
+  );
+  check(
+    "the tail never reaches the slug",
+    slugs("https://www.linkedin.com/in/sarah-chen/?utm_source=share").join() === "sarah-chen"
+  );
 }
 
 console.log("\nisLinkedInOnlyPaste — falls through to the model");
@@ -137,6 +160,10 @@ console.log("\nisLinkedInOnlyPaste — falls through to the model");
     !isLinkedInOnlyPaste(
       "AWS Summit. Met Sarah (linkedin.com/in/sarah-chen), talked evals."
     )
+  );
+  check(
+    "words after a copied link are still prose",
+    !isLinkedInOnlyPaste("linkedin.com/in/sarah-chen/ met her at the summit")
   );
   check("no URL at all", !isLinkedInOnlyPaste("Met Sarah Chen at AWS Summit"));
   check("empty", !isLinkedInOnlyPaste("   "));

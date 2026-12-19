@@ -19,6 +19,12 @@ import {
 } from "@/lib/gmail-scan-processor";
 import { applyOriginBatch, releaseOriginBatch } from "@/lib/relationship-engine/origin-pass";
 import { applyRelationshipBatch, releaseRelationshipBatch } from "@/lib/relationship-engine/runner";
+import {
+  applyRadarAnalystBatch,
+  applyRadarDraftBatch,
+  type RadarAnalystBatchPayload,
+  type RadarDraftBatchPayload,
+} from "@/lib/radar/analyst";
 import { reportError } from "@/lib/report-error";
 
 /**
@@ -129,6 +135,20 @@ const APPLIERS: Partial<Record<AiOperationId, Applier>> = {
       // `imports.updated_at`, so touch it while the answers are still coming.
       const payload = job.payload as unknown as RecruiterBatchPayload;
       await touchImport(payload.importId);
+    },
+  },
+
+  "radar.analyst": {
+    apply: async (job, outcomes) => {
+      const payload = job.payload as unknown as RadarAnalystBatchPayload;
+      await applyRadarAnalystBatch(job.userId, payload, outcomes);
+    },
+  },
+
+  "radar.draft": {
+    apply: async (job, outcomes) => {
+      const payload = job.payload as unknown as RadarDraftBatchPayload;
+      await applyRadarDraftBatch(job.userId, payload, outcomes);
     },
   },
 };

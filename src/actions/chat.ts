@@ -22,6 +22,8 @@ import {
 import { loadSuggestionSignals } from "@/lib/chat-suggestions-data";
 import { addTurnSteer, markTurnStopped } from "@/lib/chat-persist";
 import { isUuid } from "@/lib/input/ids";
+import { parseInput } from "@/lib/action";
+import { chatDraftBlockEditSchema, chatDraftBlockIndexSchema } from "@/lib/email/action-input";
 import { saveDraftBlockEdit, saveDraftEdit } from "@/lib/chat-draft-save";
 import { addMemory, deleteMemory, listMemories, type ChatMemory } from "@/lib/chat-memory";
 import { UserFacingError } from "@/lib/errors";
@@ -426,9 +428,11 @@ export async function saveChatDraft(messageId: string, contactId: string, text: 
  * the text stays on screen and the next save tries again.
  */
 export async function saveChatDraftBlock(messageId: string, index: number, edit: { subject?: string; body: string }) {
+  const parsed = parseInput(chatDraftBlockEditSchema, edit, "chat.saveChatDraftBlock");
+  const at = parseInput(chatDraftBlockIndexSchema, index, "chat.saveChatDraftBlock.index");
+  if (!parsed.ok || !at.ok || !isUuid(messageId)) return { saved: false as const };
   const userId = await requireUserForSurface("page.chat");
-  if (!isUuid(messageId) || !edit || typeof edit.body !== "string") return { saved: false as const };
-  return saveDraftBlockEdit(userId, messageId, index, { subject: edit.subject, body: edit.body });
+  return saveDraftBlockEdit(userId, messageId, at.value, { subject: parsed.value.subject, body: parsed.value.body });
 }
 
 /** What Orbit is keeping in mind for this person across chats, newest first. */

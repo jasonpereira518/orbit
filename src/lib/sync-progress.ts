@@ -6,10 +6,6 @@
  * three continuously-synced providers (Google, Microsoft, Apple) from state the scheduler
  * already writes — no new columns, no new table.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { getDb } from "@/db";
-import { appleConnections, contacts, gmailConnections, outlookConnections } from "@/db/schema";
-
 export type SyncProviderId = "google" | "microsoft" | "apple";
 
 export type SyncProgressState =
@@ -71,39 +67,3 @@ export const PROVIDER_CONTACT_SOURCES: Record<SyncProviderId, string[]> = {
   microsoft: ["microsoft_calendar"],
   apple: ["apple_calendar"],
 };
-
-/** One entry per provider the user has connected, in a stable order. */
-export async function getSyncProgress(userId: string): Promise<SyncProgress[]> {
-  const db = await getDb();
-
-  const [google, microsoft, apple] = await Promise.all([
-    db.query.gmailConnections.findFirst({ where: eq(gmailConnections.userId, userId) }),
-    db.query.outlookConnections.findFirst({ where: eq(outlookConnections.userId, userId) }),
-    db.query.appleConnections.findFirst({ where: eq(appleConnections.userId, userId) }),
-  ]);
-  const connected: Array<[SyncProviderId, SyncRowState]> = [];
-  if (google) connected.push(["google", google]);
-  if (microsoft) connected.push(["microsoft", microsoft]);
-  if (apple) connected.push(["apple", apple]);
-  if (connected.length === 0) return [];
-
-  const allSources = connected.flatMap(([provider]) => PROVIDER_CONTACT_SOURCES[provider]);
-  const counts = await db
-    .select({ source: contacts.source, n: sql<number>`count(*)::int` })
-    .from(contacts)
-    .where(and(eq(contacts.userId, userId), inArray(contacts.source, allSources)))
-    .groupBy(contacts.source);
-  const bySource = new Map(counts.map((c) => [c.source, Number(c.n)]));
-
-  return connected.map(([provider, row]) => ({
-    provider,
-    state: deriveSyncState(row),
-    peopleFound: PROVIDER_CONTACT_SOURCES[provider].reduce(
-      (sum, source) => sum + (bySource.get(source) ?? 0),
-      0
-    ),
-    peopleWaiting: row.syncCursor?.contacts?.blockedByPlan ?? 0,
-    lastSyncedAt: row.lastSyncedAt,
-    error: row.syncError,
-  }));
-}

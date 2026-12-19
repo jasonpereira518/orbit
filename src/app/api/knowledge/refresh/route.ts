@@ -13,14 +13,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * Rebuild one person's brief for the Knowledge page's dossier.
  *
- * A route handler, not a server action, on purpose. It runs when a dossier is opened on a
- * brief that is out of date, and it can take as long as a model call: as an action it would
+ * A route handler, not a server action, on purpose. It runs when Refresh is pressed on a
+ * dossier (opening one never starts it), and it can take as long as a model call: as an action it would
  * queue every other action in the tab behind it, and its response could snap the router back
  * to the person the user had already clicked away from.
  *
- * Without `force`, this is `generateAndStoreContactBrief`'s ordinary path, so an unchanged
- * input is free (hash reuse) and a decision model can still say "nothing new". `force` is the
- * Refresh button and always asks the model.
+ * The Refresh button sends `force`, which always asks the model (unless there is nothing on
+ * file to write from). Without it, this is `generateAndStoreContactBrief`'s ordinary path.
  */
 export async function POST(request: Request) {
   let userId: string;

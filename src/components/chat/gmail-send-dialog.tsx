@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { AlertTriangle, Check, Copy, ExternalLink, Loader2, Mail } from "lucide-react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -275,7 +276,7 @@ function SendPanel({
       )}
 
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+        <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
           Cancel
         </Button>
         {ctx && ctx !== "unavailable" && !ctx.identity.canSend ? (
@@ -330,7 +331,7 @@ function Blocker({
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Check className="size-4" aria-hidden /> Already sent to {name}
-        {ctx.alreadySent.at ? ` on ${new Date(ctx.alreadySent.at).toLocaleString()}` : ""}.
+        {ctx.alreadySent.at ? ` on ${formatDayTime(ctx.alreadySent.at)}` : ""}.
       </p>
     );
   }

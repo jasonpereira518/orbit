@@ -1,10 +1,11 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import {
   CalendarClock,
   Globe,
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { lookupBrand } from "@/lib/brand-colors";
 import { avatarRouteUrl } from "@/lib/contact-avatar-url";
+import { genderAvatarSrc, guessGenderFromFirstName } from "@/lib/guess-gender";
 import { safeHttpUrl, safeProfileUrl } from "@/lib/safe-links";
 import { formatHowMetSummary } from "@/lib/met-context";
 import {
@@ -61,11 +63,7 @@ export type InspectSelection =
 
 function formatMaybeDate(value: string | null | undefined) {
   if (!value) return null;
-  try {
-    return format(new Date(value), "MMM d, yyyy");
-  } catch {
-    return null;
-  }
+  return Number.isNaN(new Date(value).getTime()) ? null : formatDay(value);
 }
 
 function formatMaybeRelative(value: string | null | undefined) {
@@ -139,7 +137,7 @@ export type InspectNeighbour = { id: string; data: GraphNodeData };
  * stock light glass went muddy grey there) while the sky still blurs through.
  */
 export function ContactInspectPanel({
-  selection,
+  selection: selectionProp,
   onClose,
   onContactPatch,
   cluster,
@@ -158,8 +156,13 @@ export function ContactInspectPanel({
   const router = useRouter();
   const [pending, start] = useTransition();
   const cardRef = useRef<HTMLElement>(null);
-  const open = selection !== null;
+  const open = selectionProp !== null;
   const titleId = useId();
+  // Moment 17: on close the card keeps the last star while it slides back out, then goes.
+  const [held, setHeld] = useState<InspectSelection>(selectionProp);
+  if (selectionProp !== null && selectionProp !== held) setHeld(selectionProp);
+  const closing = selectionProp === null && held !== null;
+  const selection = selectionProp ?? held;
 
   // Focus moves into the card when it opens and back to whatever opened it (the canvas)
   // when it closes — but swapping stars keeps focus where it is.
@@ -198,9 +201,14 @@ export function ContactInspectPanel({
           e.stopPropagation();
           onClose();
         }}
+        onAnimationEnd={(e) => {
+          if (closing && e.target === e.currentTarget) setHeld(null);
+        }}
         className={cn(
-          "liquid-glass liquid-glass-sky pointer-events-auto flex max-h-full w-full flex-col rounded-2xl text-foreground outline-none",
-          "animate-in fade-in-0 slide-in-from-bottom-3 duration-base ease-house lg:slide-in-from-bottom-0 lg:slide-in-from-right-4",
+          "liquid-glass liquid-glass-sky flex max-h-full w-full flex-col rounded-2xl text-foreground outline-none",
+          closing
+            ? "pointer-events-none animate-out fade-out-0 slide-out-to-bottom-3 duration-fast ease-in fill-mode-forwards lg:slide-out-to-bottom-0 lg:slide-out-to-right-4"
+            : "pointer-events-auto animate-in fade-in-0 slide-in-from-bottom-3 duration-base ease-house lg:slide-in-from-bottom-0 lg:slide-in-from-right-4",
         )}
       >
         {/* `.liquid-glass > *` pins its children to `position: relative` (unlayered, so it
@@ -469,45 +477,20 @@ function IconAction({
   );
 }
 
-/**
- * Initials on Neptune, for someone with no photo: the landing page's planet art (the same
- * files the capture review cards use), dark enough that white initials read on it, with
- * the review cards' terminator shadow so it sits in the sky rather than on it.
- */
-function PlanetInitials({
-  initials,
-  className,
-}: {
-  initials: string;
-  className?: string;
-}) {
+/** The house silhouette, for someone with no photo: the same fallback `ContactAvatar` draws. */
+function Silhouette({ name, className }: { name: string; className?: string }) {
   return (
-    <span
-      className={cn(
-        "relative isolate flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white",
-        className,
-      )}
-    >
-      <picture className="absolute inset-0 -z-10">
-        <source type="image/avif" srcSet="/landing/planets/neptune.avif" />
-        <source type="image/webp" srcSet="/landing/planets/neptune.webp" />
-        <img
-          src="/landing/planets/neptune.png"
-          alt=""
-          draggable={false}
-          className="size-full rounded-full object-cover select-none"
-        />
-      </picture>
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 rounded-full shadow-[inset_-6px_-8px_14px_rgba(0,0,0,0.42)]"
-      />
-      <span className="[text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">{initials}</span>
-    </span>
+    // eslint-disable-next-line @next/next/no-img-element -- static public avatar
+    <img
+      src={genderAvatarSrc(guessGenderFromFirstName(null, name))}
+      alt=""
+      draggable={false}
+      className={cn("shrink-0 rounded-full bg-muted object-cover", className)}
+    />
   );
 }
 
-/** A neighbour's face: their stored photo when there is one, initials otherwise. */
+/** A neighbour's face: their stored photo when there is one, the silhouette otherwise. */
 function NeighbourFace({ id, data }: InspectNeighbour) {
   const [failed, setFailed] = useState(false);
   const src =
@@ -523,7 +506,7 @@ function NeighbourFace({ id, data }: InspectNeighbour) {
       className="size-full rounded-full object-cover"
     />
   ) : (
-    <PlanetInitials initials={data.initials} className="size-full text-3xs" />
+    <Silhouette name={data.fullName || data.label} className="size-full" />
   );
 }
 
@@ -631,9 +614,9 @@ function ContactPanelBody({
               className="size-14 shrink-0 rounded-full border border-foreground/10 object-cover shadow-[0_0_22px_rgba(124,195,226,0.25)]"
             />
           ) : (
-            <PlanetInitials
-              initials={data.initials}
-              className="size-14 text-sm shadow-[0_0_22px_rgba(90,130,230,0.35)]"
+            <Silhouette
+              name={data.fullName || data.label}
+              className="size-14 border border-foreground/10 shadow-[0_0_22px_rgba(124,195,226,0.25)]"
             />
           )}
           <div className="min-w-0">
@@ -760,7 +743,7 @@ function ContactPanelBody({
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-xl border border-white/80 bg-white/60 dark:border-white/10 dark:bg-white/[0.04] px-3 py-2">
             <dt className="text-xs text-muted-foreground">
-              {data.hasLoggedInteraction ? "Last touch" : "In your network"}
+              {data.hasLoggedInteraction ? "Last in touch" : "In your network"}
             </dt>
             <dd className="text-foreground">{lastTouch}</dd>
           </div>
@@ -769,7 +752,7 @@ function ContactPanelBody({
             <dd
               className={cn(
                 "text-foreground",
-                data.overdue && "text-[#8a5f00] dark:text-[#f2c14e]",
+                data.overdue && "text-warning",
               )}
             >
               {nextTouch || "None"}
@@ -879,7 +862,7 @@ function ContactPanelBody({
               <Globe className="size-4" />
             </IconAction>
           )}
-          <IconAction href={`/capture?contactId=${id}`} label="Log interaction">
+          <IconAction href={`/capture?contactId=${id}`} label="Log a note">
             <PenLine className="size-4" />
           </IconAction>
           <IconAction

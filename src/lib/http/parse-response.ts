@@ -37,7 +37,6 @@ export async function readUpstream<S extends z.ZodType>(res: Response, schema: S
 
 /** A scalar the code reads with `?.`/`||`: a wrongly typed value is read as absent. */
 export const lenientString = z.string().optional().catch(undefined);
-export const lenientNumber = z.number().optional().catch(undefined);
 export const lenientBoolean = z.boolean().optional().catch(undefined);
 
 /**

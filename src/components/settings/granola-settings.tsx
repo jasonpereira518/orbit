@@ -116,6 +116,7 @@ export function GranolaSettings() {
       onConnect={connect}
       connectCopy={GRANOLA_CONNECT}
       connectError={result === "error" ? "That didn’t connect. Try again." : null}
+      justConnected={result === "connected"}
       connectBusy={pending}
       signedOutText="Granola signed Orbit out. Sign in again to keep syncing."
       status={syncStatusLine({ signedOut, syncing, lastSyncedAt: conn?.lastSyncedAt, error: conn?.syncError })}

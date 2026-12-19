@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { DraggableCard, DropColumn } from "@/components/recruiters/board-dnd";
 import { CompanyActions, PutBackButton } from "@/components/recruiters/company-actions";
 import { CompanyChip } from "@/components/recruiters/company-chip";
+import { OfferSupernovaHost } from "@/components/recruiters/offer-supernova";
 import { Badge } from "@/components/ui/badge";
 import { RelativeTime } from "@/components/admin/relative-time";
 import { companyMarkSpec } from "@/lib/company-mark";
@@ -66,6 +67,7 @@ export function CompaniesBoard({ companies, hidden }: { companies: BoardCompany[
 
   return (
     <section aria-label="Companies" className="space-y-4">
+      <OfferSupernovaHost />
       {companies.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           {BOARD_COLUMNS.filter((c) => c.id !== "closed").map((column) => {

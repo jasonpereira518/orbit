@@ -105,7 +105,7 @@ export function DriveImportCard({
         >
           {`Import ${n} file${n === 1 ? "" : "s"}`}
         </Button>
-        <Button type="button" variant="outline" onClick={onDone}>
+        <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
       </div>

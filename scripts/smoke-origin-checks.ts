@@ -66,6 +66,7 @@ const CROSS_ORIGIN_ALLOWED: Record<string, string> = {
   "contacts/monthly-upkeep": "cron secret",
   "avatars/linkedin-queue": "cron secret",
   "contacts/name-sweep": "cron secret",
+  "closeness/recalibrate": "internal secret",
   "email-intel/sweep": "cron secret",
   "ops/billing-reconcile": "cron secret",
   "ops/rollup": "cron secret",

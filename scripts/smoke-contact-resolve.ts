@@ -96,6 +96,57 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------------
+  // The Add contact form sends "" for every field left empty. Re-adding someone already
+  // here used to write those blanks over what was saved (their role and company vanished).
+  console.log("\nRe-adding someone by hand never erases what was saved...");
+  await reset();
+  {
+    const first = await resolve({
+      fullName: "Grace Hopper",
+      email: "grace@example.com",
+      company: "Remington Rand",
+      title: "Senior Mathematician",
+      priorityLevel: 2,
+    });
+    const again = await resolveOrCreateContact(
+      USER,
+      { fullName: "Grace Hopper", email: "grace@example.com", company: "", title: "", location: "Arlington, VA", priorityLevel: 0, tagNames: [] },
+      { ...OPTS, nameBy: "user", by: "user" }
+    );
+    const [row] = rowsOf<{ company: string | null; title: string | null; location: string | null; priority_level: number | null }>(
+      await db.execute(sql`SELECT company, title, location, priority_level FROM contacts WHERE id = ${first.contactId}::uuid`)
+    );
+    check("the re-add matched the existing person", again.outcome === "matched" && again.contactId === first.contactId);
+    check("their company survives a blank", row!.company === "Remington Rand", String(row!.company));
+    check("their role survives a blank", row!.title === "Senior Mathematician", String(row!.title));
+    check("their priority survives the form default", row!.priority_level === 2, String(row!.priority_level));
+    check("a field the re-add did fill in is saved", row!.location === "Arlington, VA", String(row!.location));
+
+    // What they DID type is added to what was there, never swapped for it.
+    const tagsOf = async () =>
+      rowsOf<{ name: string }>(
+        await db.execute(sql`SELECT t.name FROM contact_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.contact_id = ${first.contactId}::uuid ORDER BY t.name`)
+      ).map((r) => r.name.toLowerCase());
+    const typed = (extra: Partial<ContactInput>) =>
+      resolveOrCreateContact(USER, { fullName: "Grace Hopper", email: "grace@example.com", ...extra }, { ...OPTS, nameBy: "user", by: "user" });
+    await typed({ notes: "Met at the Navy yard", tagNames: ["navy"], sharedInterests: ["compilers"] });
+    await typed({ notes: "Call about COBOL", tagNames: ["cobol"], sharedInterests: ["sailing"] });
+    await typed({ notes: "Call about COBOL" });
+    const [kept] = rowsOf<{ notes: string | null; shared_interests: string[] | null }>(
+      await db.execute(sql`SELECT notes, shared_interests FROM contacts WHERE id = ${first.contactId}::uuid`)
+    );
+    check("earlier notes survive a new note", (kept!.notes ?? "").includes("Met at the Navy yard"), String(kept!.notes));
+    check("the new note is added after them", (kept!.notes ?? "").endsWith("Call about COBOL"), String(kept!.notes));
+    check("the same note is not added twice", (kept!.notes ?? "").split("Call about COBOL").length === 2, String(kept!.notes));
+    check("earlier tags survive a new tag", JSON.stringify(await tagsOf()) === JSON.stringify(["cobol", "navy"]), JSON.stringify(await tagsOf()));
+    check(
+      "earlier shared interests survive a new one",
+      ["compilers", "sailing"].every((i) => (kept!.shared_interests ?? []).includes(i)),
+      JSON.stringify(kept!.shared_interests)
+    );
+  }
+
+  // ---------------------------------------------------------------------------------
   console.log("\nEvery identifier kind is enforced...");
   await reset();
   {

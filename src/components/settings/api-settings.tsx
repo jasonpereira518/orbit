@@ -27,7 +27,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { AccountHeader, FeatureRow, LoadError, whenLine } from "@/components/settings/account-page";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { withTimeout } from "@/lib/async";
@@ -54,7 +54,7 @@ export function ApiSettings() {
   const [blocked, setBlocked] = useState<string | null>(null);
   const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const revokeFocus = useConfirmFocus(confirmingRevoke);
+  const revoking = keys?.find((k) => k.id === confirmingRevoke);
 
   // Deliberately does not clear the error synchronously: doing so inside the mount effect
   // triggers a cascading render, and clearing it on success reads the same to the user.
@@ -224,30 +224,24 @@ export function ApiSettings() {
                   {key.lastUsedAt ? `used ${whenLine(key.lastUsedAt)}` : "never used"}
                 </span>
               }
-              control={confirmingRevoke === key.id ? { kind: "none" } : { kind: "action", label: "Revoke" }}
+              control={{ kind: "action", label: "Revoke" }}
               onAction={() => setConfirmingRevoke(key.id)}
-            >
-              {confirmingRevoke === key.id ? (
-                <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">Anything using it stops working</span>
-                  <Button
-                    ref={revokeFocus.confirmRef(key.id)}
-                    size="sm"
-                    variant="destructive"
-                    disabled={pending}
-                    onClick={() => onRevoke(key.id)}
-                  >
-                    Revoke
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmingRevoke(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : null}
-            </FeatureRow>
+            />
           ))}
         </ul>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmingRevoke !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmingRevoke(null);
+        }}
+        title={<>Revoke {revoking ? `“${revoking.name}”` : "this key"}?</>}
+        description="Anything using it stops working."
+        confirmLabel="Revoke key"
+        destructive
+        onConfirm={() => confirmingRevoke && onRevoke(confirmingRevoke)}
+      />
     </div>
   );
 }
