@@ -9,7 +9,7 @@ import { saveChatDraft } from "@/actions/chat";
 import { ChatCard, ChatChip, PersonMark, SendEmailButton, SentLine, type CardDensity } from "@/components/chat/cards/chat-card";
 import { DraftEditor } from "@/components/chat/draft-editor";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
-import { ReminderButton } from "@/components/chat/reminder-button";
+import { useQuickActions } from "@/components/chat/cards/contact-quick-actions";
 import type { ChatRecommendation } from "@/db/schema";
 import { clearSendResume, peekSendResumeFor } from "@/lib/chat-send-resume";
 import { companyBrandText } from "@/lib/company-brand";
@@ -43,7 +43,7 @@ function RoleLine({ role, company }: { role?: string | null; company?: string | 
 /**
  * A person a chat answer named, on `/chat` and in the ask bar alike: who they are (photo,
  * company logo and brand colour), why the answer picked them, and what you can do about it
- * without leaving chat: draft a message, send it, set a reminder.
+ * without leaving chat: draft a message, send it, set a reminder, log a touch or a note.
  */
 export const ContactCard = memo(function ContactCard({
   rec,
@@ -128,6 +128,8 @@ export const ContactCard = memo(function ContactCard({
     }
   }
   const showDraft = Boolean(draft || resume);
+  // Always called (hooks); only shown for a person who is a contact.
+  const quick = useQuickActions({ contactId: rec.contact_id ?? "", name: rec.name, suggestedAction: rec.suggested_action });
 
   const mark = (
     <PersonMark contactId={rec.contact_id} name={rec.name} photoUrl={photoUrl} company={company} density={density} />
@@ -178,7 +180,7 @@ export const ContactCard = memo(function ContactCard({
                 {drafting ? "Drafting…" : "Draft"}
               </ChatChip>
             )}
-            <ReminderButton contactId={rec.contact_id} name={rec.name} suggestedAction={rec.suggested_action} />
+            {quick.chips}
           </>
         ) : undefined
       }
@@ -194,6 +196,7 @@ export const ContactCard = memo(function ContactCard({
           )}
         </div>
       )}
+      {rec.contact_id && quick.panel}
       {showDraft && (
         <DraftEditor
           initial={resume?.body ?? draft ?? ""}
