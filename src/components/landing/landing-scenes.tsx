@@ -15,14 +15,14 @@ import "./finale-orbit.css";
 
 export const KICKER = "text-xs uppercase tracking-[0.16em] text-[#f2c14e]";
 export const HEADING =
-  "mt-3 font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-[#e8f3f1]";
+  "mt-3 font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-balance text-[#e8f3f1]";
 export const BODY = "mt-4 max-w-md text-base leading-relaxed text-[#9aada8] sm:text-lg";
 
 export function SceneConstellations() {
   return (
     <section
       aria-labelledby="groups-heading"
-      className="landing-scene scene-constellations relative z-10 flex min-h-[72svh] items-center px-8 py-20 md:min-h-[110svh] md:px-10 md:py-44"
+      className="landing-scene scene-constellations relative z-10 flex min-h-[72svh] items-center px-8 py-20 md:min-h-[min(110svh,60rem)] md:px-10 md:py-44"
     >
       <div className="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
         <div id="groups">
@@ -44,7 +44,7 @@ export function SceneConstellations() {
             </p>
           </Reveal>
         </div>
-        <ConstellationFigure className="max-w-[520px] lg:justify-self-end" />
+        <ConstellationFigure className="mx-auto max-w-[32.5rem] lg:mx-0 lg:justify-self-end" />
       </div>
     </section>
   );
@@ -57,7 +57,8 @@ export function SceneComets() {
       className="landing-scene scene-comets relative z-10 px-8 py-24 md:px-10"
     >
       <CometStreak />
-      <div className="mx-auto w-full max-w-6xl">
+      {/* relative: paints the copy over the comet layer, which comes first. */}
+      <div className="relative mx-auto w-full max-w-6xl">
         <div id="reminders" className="max-w-xl">
           <Reveal className="reveal-celestial">
             <p className={KICKER}>Before it goes cold</p>
@@ -198,10 +199,12 @@ export function SceneFinale({
 
       <div
         aria-hidden="true"
-        className="relative z-10 mx-auto mt-24 h-px w-full max-w-4xl bg-[#e8f3f1]/[0.14]"
+        className="relative z-10 mx-auto mt-24 h-px w-full max-w-5xl bg-[#e8f3f1]/[0.14]"
       />
 
-      <MarketingFooter className="max-w-4xl">
+      {/* Rule, footer and wordmark share the grid's max-w-5xl above, so the
+       * finale's left and right edges line up from the CTA to the bottom. */}
+      <MarketingFooter className="max-w-5xl">
         {/* Anchored on the footer's own box rather than offset from the
          * section above — a negative-offset sibling glow faded out before it
          * reached this text. */}
@@ -217,7 +220,7 @@ export function SceneFinale({
 
       {/* Landing only: the other marketing pages end on the plain footer. Nothing may
        * follow it, since its bottom edge is the page's. */}
-      <FooterWordmark className="relative z-10 mx-auto max-w-6xl" />
+      <FooterWordmark className="relative z-10 mx-auto max-w-5xl" />
     </section>
   );
 }
