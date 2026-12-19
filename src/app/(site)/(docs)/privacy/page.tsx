@@ -198,18 +198,19 @@ export default function PrivacyPage() {
               chat&rsquo;s other person is matched to a contact or added as one, and a group&rsquo;s
               members are skipped unless you pick them. Orbit groups the messages into
               conversations (a new one after six quiet hours) and keeps each on the timeline of
-              every contact it is linked to, including what everyone else in a group chat wrote; a
-              copy is also kept with the import, in your import history. A phone number or email
-              address in the export is used to find that person among your contacts, and is saved
-              on a contact Orbit adds for them. When AI is available, Orbit reads new messages (up
+              every contact it is linked to, including what everyone else in a group chat wrote.
+              While an import is running, Orbit also holds the messages with the import so it can
+              pick up where it stopped; once it finishes, the import keeps only who each
+              conversation was with, not the messages or anyone&rsquo;s phone number or email
+              address. A phone number or email address in the export is used to find that person
+              among your contacts, and is saved on a contact Orbit adds for them. When AI is available, Orbit reads new messages (up
               to the most recent 60,000 characters per person) to keep what it knows about each
               person current: a short summary, what they are working on, open threads, key facts
               and follow-up reminders, on your own key or Orbit&rsquo;s included AI (see{" "}
               <a href="#ai">AI processing</a>); the messages are also indexed for search. For seven
               days you can undo an import, which removes the contacts it added, with their
               conversations, unless you have changed them since. Conversations added to people
-              already in Orbit stay until you delete them, and deleting your import history in
-              Settings removes the copies kept with your imports.
+              already in Orbit stay until you delete them.
             </li>
             <li>
               <strong>Notion</strong> — if you connect Notion, Orbit can read only the pages and
