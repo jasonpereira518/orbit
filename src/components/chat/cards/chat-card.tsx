@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Mail } from "lucide-react";
+import { Check, Loader2, Mail, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { CompanyMark } from "@/components/recruiters/company-chip";
@@ -117,6 +117,7 @@ const KIND_TONE = {
   neutral: "bg-muted text-muted-foreground",
   meeting: "bg-kind-meeting/12 text-kind-meeting-ink",
   reminder: "bg-gold/15 text-gold-ink",
+  overdue: "bg-warning-surface text-warning",
   destructive: "bg-destructive/10 text-destructive",
 } as const;
 
@@ -165,6 +166,31 @@ export function CardAction({
       {children}
       {showLabel && label}
     </button>
+  );
+}
+
+/**
+ * What a card just saved, as one sentence that wraps as text so Undo stays beside the words it
+ * undoes ("Logged a touch today · Undo"). Lives in a list with `aria-live`, held by the caller.
+ */
+export function UndoLine({ text, onUndo, busy, undoing }: { text: string; onUndo: () => void; busy?: boolean; undoing?: boolean }) {
+  return (
+    <li className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+      <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+      <span>
+        {text} ·{" "}
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={busy}
+          className="relative inline-flex tap-target items-center gap-1 align-bottom text-primary underline underline-offset-2 disabled:opacity-50"
+          aria-label={`Undo: ${text}`}
+        >
+          {undoing ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Undo2 className="size-3" aria-hidden />}
+          Undo
+        </button>
+      </span>
+    </li>
   );
 }
 

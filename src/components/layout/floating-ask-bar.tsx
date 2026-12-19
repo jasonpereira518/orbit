@@ -1354,6 +1354,7 @@ const AssistantBubble = memo(function AssistantBubble({
             evidence={msg.evidence}
             messageId={msg.messageId ?? undefined}
             renderPeople={renderPeople}
+            density="compact"
           >
             {msg.answer}
           </ChatMarkdown>
