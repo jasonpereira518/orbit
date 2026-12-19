@@ -126,7 +126,7 @@ export function VoiceRecorder({
   if (state === "unsupported") {
     return (
       <p className="rounded-xl border border-border/60 bg-muted/30 p-4 text-sm text-muted-foreground">
-        This browser can&apos;t record audio. The Messy Notes tab takes typed or pasted notes.
+        This browser can&apos;t record audio. The Messy notes tab takes typed or pasted notes.
       </p>
     );
   }

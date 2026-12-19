@@ -153,3 +153,35 @@ export function mergeMeetingLists(lists: GranolaMeeting[][]): GranolaMeeting[] {
   for (const list of lists) for (const m of list) if (!byId.has(m.id)) byId.set(m.id, m);
   return [...byId.values()];
 }
+
+/** A note this young with no AI summary yet is probably still being written. */
+export const OPEN_NOTE_MS = 3 * 60 * 60_000;
+
+/**
+ * Granola is still writing this note: no summary yet, and its meeting started under three
+ * hours ago or hasn't started. A note is ingested once and never again, so syncing it now
+ * would freeze it half-written; the sync defers it until the summary lands or the time runs out.
+ */
+export function noteStillOpen(meeting: Pick<GranolaMeeting, "summary" | "meetingAt">, now: Date): boolean {
+  if (meeting.summary.trim()) return false;
+  const at = Date.parse(meeting.meetingAt);
+  return !Number.isNaN(at) && now.getTime() - at < OPEN_NOTE_MS;
+}
+
+/** Most notes a sync keeps waiting on at once; past this the oldest is let go. */
+export const MAX_DEFERRED = 20;
+
+/**
+ * What a sync pass looks at: the notes deferred last time (still open, then) first, then what
+ * changed since the watermark, each once. A deferred note that changed is in both lists.
+ */
+export function passQueue(
+  listed: GranolaMeeting[],
+  deferredIds: string[],
+): Array<{ id: string; updatedAt: string | null }> {
+  const listedIds = new Set(listed.map((m) => m.id));
+  return [
+    ...deferredIds.filter((id) => !listedIds.has(id)).map((id) => ({ id, updatedAt: null })),
+    ...listed.map((m) => ({ id: m.id, updatedAt: m.updatedAt })),
+  ];
+}

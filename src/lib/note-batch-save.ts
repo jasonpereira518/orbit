@@ -15,6 +15,7 @@ import { actionItems, captureJobs, contactOpportunities, contacts, ignoredPeople
 import type { ParsedNote } from "@/lib/ai";
 import type { DatedCommitment } from "@/lib/date-commitment-extract";
 import type { MentionMatchedBy } from "@/lib/mention-resolution";
+import { markRadarDirty } from "@/lib/radar/triggers";
 import {
   createContactForUser,
   logNoteInteractionForUser,
@@ -889,6 +890,7 @@ export async function saveNoteBatch(
     await db.update(contacts).set({ embeddingStaleAt: new Date() }).where(and(eq(contacts.userId, userId), inArray(contacts.id, needStamp)));
   }
   await db.update(noteBatches).set({ result, status: "saved" }).where(eq(noteBatches.id, batchId));
+  await markRadarDirty(userId, { contactIds });
   return { batchId, created, updated, contactIds, remindersCreated, result };
 }
 

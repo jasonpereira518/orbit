@@ -15,7 +15,7 @@
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
@@ -90,7 +90,7 @@ function toneFor(status: string) {
 function dueLabel(due: Date | string | null) {
   if (!due) return null;
   const d = new Date(due);
-  return Number.isNaN(d.getTime()) ? null : format(d, "MMM d, yyyy");
+  return Number.isNaN(d.getTime()) ? null : formatDay(d);
 }
 
 function isoOf(due: Date | string | null) {

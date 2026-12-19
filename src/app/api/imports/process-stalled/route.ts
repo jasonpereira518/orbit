@@ -30,7 +30,7 @@ import {
   startCronRun,
   type CronRunStatus,
 } from "@/lib/cron-runs";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { runLeasedRecalibration } from "@/lib/closeness-cohort";
 import { findStaleCohorts } from "@/lib/closeness-materialize";
 import { accountCanEmbed, kickEmbeddingBackfill, runEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { usersWithPendingMemoryWork } from "@/lib/memory-backfill";
@@ -383,10 +383,12 @@ export async function GET(request: Request) {
       const recalibrateDeadline = Date.now() + RECALIBRATE_BUDGET_MS;
       for (const staleUserId of await findStaleCohorts(RECALIBRATE_BATCH)) {
         if (Date.now() > recalibrateDeadline) break;
-        await recalibrateCloseness(staleUserId).catch(
+        // Leased: a user an import finalize or a deferred kick is already redrawing is skipped
+        // here rather than rebuilt twice at once.
+        const outcome = await runLeasedRecalibration(staleUserId).catch(
           reportAndContinue({ where: "job.process-stalled.recalibrate-user", userId: staleUserId }, null)
         );
-        stats.cohortsRecalibrated += 1;
+        if (outcome?.status === "ran") stats.cohortsRecalibrated += 1;
       }
     } catch (err) {
       status = "partial";

@@ -9,8 +9,9 @@ import {
   type Ref,
 } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
-import { formatDistanceToNow } from "date-fns";
-import { longRelativeLabel } from "@/lib/relative-date";
+import { formatDay, formatDayTime } from "@/lib/dates";
+import { timelineDayLabel } from "@/lib/timeline-date";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   BookUser,
   Calendar as CalendarIcon,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import {
   Sheet,
   SheetContent,
@@ -70,6 +72,7 @@ import { summarizeImport, type ImportChip } from "@/lib/imports/import-summary";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { importUndoable, withinUndoWindow } from "@/lib/imports/import-finish";
 import { cn } from "@/lib/utils";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 const CONNECTIONS_BADGE = "bg-import-connections/10 text-import-connections";
 const MESSAGES_BADGE = "bg-import-messages/10 text-import-messages";
@@ -200,6 +203,7 @@ export function ImportHistory({
    */
   ref?: Ref<ImportHistoryHandle>;
 }) {
+  const hydrated = useHydrated();
   const [detail, setDetail] = useState<ImportDetail | null>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [loading, load] = useTransition();
@@ -228,10 +232,13 @@ export function ImportHistory({
       </div>
 
       {history.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No imports yet. Drop a LinkedIn export or a contacts file above,
-          connect Google or Outlook, or add a calendar to get started.
-        </p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="comet" size={48} />
+          <p className="text-sm text-muted-foreground">
+            No imports yet. Drop a LinkedIn export or a contacts file above,
+            connect Google or Outlook, or add a calendar to get started.
+          </p>
+        </div>
       ) : (
         <ul className="space-y-2">
           {history.map((h) => {
@@ -270,9 +277,8 @@ export function ImportHistory({
                       <Chips chips={summarizeImport(h)} />
                     )}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatDistanceToNow(new Date(h.createdAt), {
-                        addSuffix: true,
-                      })}
+                      {hydrated ? `${formatDayTime(h.createdAt)} · ` : ""}
+                      {timelineDayLabel(h.createdAt)}
                     </p>
                     {failure ? (
                       <p className="mt-1 text-xs text-destructive">
@@ -374,7 +380,7 @@ export function ImportDetailBody({
         <SheetTitle>{item.fileName || label}</SheetTitle>
         <SheetDescription>
           {label} ·{" "}
-          {longRelativeLabel(new Date(item.createdAt))}
+          {formatDayTime(item.createdAt)} · {timelineDayLabel(item.createdAt)}
         </SheetDescription>
       </SheetHeader>
 
@@ -588,19 +594,13 @@ function ExportFiles({ importId }: { importId: string }) {
 type Flag = NonNullable<ImportStats["flaggedCommitments"]>[number];
 
 /**
- * "Sep 1" — a calendar day, so read in UTC (the ISO is a date, not an instant). The year is
+ * "Tue, Sep 1" — a calendar day, so read in UTC (the ISO is a date, not an instant). The year is
  * added only when it isn't this one.
  */
 export function formatFlagDue(dueDateIso: string, now: Date = new Date()): string {
   const d = new Date(`${dueDateIso.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return dueDateIso;
-  const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
-  return d.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  });
+  return formatDay(d, { now, timeZone: "UTC" });
 }
 
 /**
@@ -821,16 +821,12 @@ function ImportPeopleList({
       )}
 
       {page?.hasMore ? (
-        <Button
-          type="button"
+        <LoadMoreButton
           variant="ghost"
-          size="sm"
           className="mt-1.5"
-          disabled={loading}
+          pending={loading}
           onClick={() => fetchMore(outcome, page.people.length)}
-        >
-          {loading ? "Loading…" : "Show more"}
-        </Button>
+        />
       ) : null}
     </div>
   );

@@ -556,7 +556,6 @@
 "smoke-resend-rejection": 1.2,
 "smoke-resend-signature": 1.0,
 "smoke-reveal-reduced-motion": 0.3,
-"smoke-route-progress": 0.1,
 "smoke-scale-schema": 14.7,
 "smoke-scan-handoff": 1.2,
 "smoke-scan-image": 0.1,

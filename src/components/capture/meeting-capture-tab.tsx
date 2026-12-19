@@ -6,7 +6,7 @@
  */
 import { useViewerPlan } from "@/components/viewer-plan";
 import { useSyncExternalStore } from "react";
-import { MeetingCapturePanel } from "@/components/capture/meeting-capture-panel";
+import { MeetingCapturePanel, type NoteTool } from "@/components/capture/meeting-capture-panel";
 import { LockedFeature } from "@/components/locked-feature";
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import { isMeetingCaptureSupported, isMicMeetingCaptureSupported } from "@/lib/use-meeting-recorder";
@@ -44,6 +44,7 @@ export function MeetingCaptureTab({
   meetingsDeniedMessage,
   panelId,
   tabId,
+  noteTool = null,
 }: {
   candidateKey?: string | null;
   resumable: ResumableMeeting | null;
@@ -57,6 +58,7 @@ export function MeetingCaptureTab({
   meetingsDeniedMessage: string;
   panelId: string;
   tabId: string;
+  noteTool?: NoteTool | null;
 }) {
   const supported = useMeetingCaptureSupported();
   const micSupported = useMicMeetingSupported();
@@ -72,6 +74,7 @@ export function MeetingCaptureTab({
           canTranscribe={canTranscribe}
           captureSupported={supported}
           micSupported={micSupported}
+          noteTool={noteTool}
         />
       ) : (
         <LockedFeature
