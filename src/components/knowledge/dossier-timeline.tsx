@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { Calendar } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IntentLink } from "@/components/ui/intent-link";
@@ -147,7 +147,7 @@ export function DossierTimeline({
                     title={timelineDayLabel(date)}
                     className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground"
                   >
-                    {format(date, "MMM d, yyyy")}
+                    {formatDay(date)}
                   </time>
                 </p>
                 {text ? (

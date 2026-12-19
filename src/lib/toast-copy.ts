@@ -42,4 +42,5 @@ export const TOAST_COPY = {
   notesReadFailed: "Couldn’t read those notes — try again?",
   fileReadFailed: "Couldn’t read that file — try a different one?",
   reminderSet: "Reminder set",
+  contactAdded: "Added to your orbit",
 } as const;

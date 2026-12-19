@@ -1,3 +1,4 @@
+import { formatDayTime } from "@/lib/dates";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -60,13 +61,7 @@ export default async function GranolaMeetingPage({
           <span className="rounded-full border border-border/70 px-2 py-0.5 text-xs">From Granola</span>
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays className="size-4" />
-            {meeting.at.toLocaleString(undefined, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            })}
+            {formatDayTime(meeting.at)}
           </span>
           {people.length > 0 && (
             <span className="inline-flex items-center gap-1.5">

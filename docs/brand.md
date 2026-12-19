@@ -13,22 +13,62 @@ Decisions settled on 2026-11-09. Change this page in the same PR that changes a 
 
 - **Logo:** the current logo (`public/orbit-logo.png`, drawn by `src/components/orbit-logo.tsx`) stays exactly as it is. It is the only logo, used everywhere a logo sits, including onboarding and sign-in.
 - **Loading:** the planet with its moon is Orbit's one loading animation.
+- **Planet mark** (onboarding's motif and chat's loader, 2026-12-09): a Blender-rendered gas giant. It has teal cloud belts (sky blue on dark pages), a Saturn-style ring of gold dust with a gap, and a small golden moon orbiting outside the ring, lit by one sun from the upper left. The planet is one still image, rendered about five times larger than it is ever shown on a 2x screen, so it stays sharp when the page is zoomed. The moon is a second small image that CSS carries round the orbit, under the planet at the back and over it at the front (`src/components/brand/planet-mark-sprite.tsx`, 2026-12-13; before that it was a 72-frame strip, which could not grow without costing memory). Marks of 28px and under use a bolder small render. The send button keeps a flat one-colour planet (`OrbitMark tone="current"`). To re-render it, render all four sets of stills into one folder, then pack them:
+
+```bash
+for t in light dark; do for v in lg sm; do /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/brand/render-planet-mark.py -- --theme $t --variant $v --out /tmp/planet-stills; done; done
+```
+
+```bash
+npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
+```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
+
+## Names and wording
+
+One name for each thing. A page or sheet title uses the same words as the button that opens it.
+
+| Thing | Say | Not |
+|---|---|---|
+| Adding a person: every button, link and the palette | Add contact | Add a contact, Create contact, Add to Orbit, Add as contact |
+| The toast after adding | Added to your orbit (`TOAST_COPY.contactAdded`). With a name: "Added Ada to your orbit", "Already in your orbit — updated Ada" | to your contacts, to your network |
+| Adding a recruiter | Log recruiter | Add a recruiter, Log a recruiter |
+| The chat page | Chat | Orbit AI, Orbit AI Chat |
+| The ask bar and the chat box | Ask your network (placeholder "Ask your network…") | Ask about your network |
+| Voice | Cosmo, as in "Talk to Cosmo" | Talk with Cosmo |
+| The knowledge page | Knowledge | Knowledge Base |
+| Capture's tab for many files | Notes library | Notes Library |
+| The list of past captures | Recent captures | Capture history |
+| The sheet on a profile | Log interaction | Log an interaction |
+| A link to Capture for one person | Log a note ("Log meeting" on a meeting reminder) | Log, Log interaction |
+| Radar's card for a person | Save person (the privacy page quotes it) | |
+
+- Sentence case for every label, tab, title and stat. Product names keep their capitals.
+- "…", never three full stops.
+- No "!" in a toast. `scripts/smoke-toast-copy.ts` fails on one.
 
 ## First impressions
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
 
+## Lists
+
+- A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.
+- Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
+- A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
+
 ## Rules for signed-in pages
 
 - Gold is ambient only (glows, icons, dots). It is never a control.
 - No per-page accent hues. Colour comes from tokens (`primary`, `success`, `warning`, `destructive`, `tier-*`, `muted-foreground`), not from stock Tailwind hues or hex values.
+- One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
+- Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
 - The dashboard alone gets the large title.
 
 ## The drift guard
 
-`scripts/smoke-page-shell.ts` counts three things per file under `src/app/(clerk)/(app)` and `src/components`: stock Tailwind palette classes, hex colour classes, and the long arbitrary-value spelling of the display font. The counts on record are in `scripts/smoke-page-shell.baseline.json`. The guard fails when a file's count goes above its baseline, or when a file with no baseline has any. It runs as part of `npm test`.
+`scripts/smoke-page-shell.ts` counts four things per file under `src/app/(clerk)/(app)` and `src/components`: stock Tailwind palette classes, hex colour classes, the long arbitrary-value spelling of the display font, and dashed borders (an empty list is drawn by `EmptyState`, not a hand-made dashed box). The counts on record are in `scripts/smoke-page-shell.baseline.json`. The guard fails when a file's count goes above its baseline, or when a file with no baseline has any. It runs as part of `npm test`.
 
 The marketing folders (`landing`, `interest`, `marketing`, `pricing`) and `*brand-colors.ts` files are not counted.
 
@@ -45,3 +85,15 @@ npx tsx scripts/smoke-page-shell.ts --update
 ```
 
 If two branches both change the baseline and it conflicts, take either side and run `--update` again.
+
+## Dates and times
+
+One format for each kind, from `src/lib/dates.ts`. Never numeric (`11/2/2026`), and the month always comes before the day.
+
+- A day: `formatDay` gives "Mon, Nov 2". The year is added when it is not this year.
+- A day and time: `formatDayTime` gives "Mon, Nov 2, 8:50 AM".
+- A time alone: `formatTime` gives "8:50 AM".
+- When you last spoke to someone: `lastInTouchLabel` gives "Last in touch about 2 months ago". Not "Last touch", "Last spoken" or "Last interaction".
+- When a reminder is due: `dueLabelFor` ("Today", "Overdue 3 days", "Fri, Sep 26"), on the Reminders page and in notifications alike.
+
+The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` in a signed-in page.

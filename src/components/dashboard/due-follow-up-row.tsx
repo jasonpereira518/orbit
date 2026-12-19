@@ -1,5 +1,5 @@
 import { IntentLink } from "@/components/ui/intent-link";
-import { longRelativeLabel } from "@/lib/relative-date";
+import { lastInTouchLabel, longRelativeLabel } from "@/lib/relative-date";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { companyBrandText } from "@/lib/company-brand";
@@ -26,9 +26,7 @@ function lastTouchLabel(lastInteractionAt?: Date | string | null) {
   if (!lastInteractionAt) return "No logged touch";
   const d = new Date(lastInteractionAt);
   if (Number.isNaN(d.getTime())) return null;
-  const days = Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
-  if (days <= 0) return "Last touch today";
-  return `Last touch ${days}d ago`;
+  return lastInTouchLabel(d);
 }
 
 export function DueFollowUpRow({
@@ -93,7 +91,7 @@ export function DueFollowUpRow({
                     <span
                       className={cn(
                         "mx-1.5",
-                        due?.overdue && i === 1 && "text-amber-700 dark:text-warning font-medium"
+                        due?.overdue && i === 1 && "text-warning font-medium"
                       )}
                     >
                       ·
@@ -101,7 +99,7 @@ export function DueFollowUpRow({
                   )}
                   <span
                     className={cn(
-                      due?.overdue && i === 1 && "font-medium text-amber-700 dark:text-warning"
+                      due?.overdue && i === 1 && "font-medium text-warning"
                     )}
                   >
                     {part}

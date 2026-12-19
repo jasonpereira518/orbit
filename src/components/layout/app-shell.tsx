@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { MotionPreferenceConfig } from "@/components/motion/motion-preference-config";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 // Canvas-only decoration: no reason for its code to be in the shell's first load, and it
@@ -29,15 +29,15 @@ import { CommandPalette } from "@/components/layout/command-palette";
 import { ComposeHost } from "@/components/email/compose-host";
 import { HiddenSurfacesProvider } from "@/components/layout/hidden-surfaces";
 import { Button } from "@/components/ui/button";
-import { OPEN_COMMAND_PALETTE_EVENT, showAskBarFor } from "@/lib/ask-bar-events";
-import { Search } from "lucide-react";
+import { OPEN_COMMAND_PALETTE_EVENT, requestAskBar, showAskBarFor } from "@/lib/ask-bar-events";
+import { MessageCircleQuestionMark, Search } from "lucide-react";
 import { NotificationsPanelButton } from "@/components/notifications/notifications-panel";
 import { FeedbackTrigger } from "@/components/feedback/feedback-trigger";
 import { ThemeSync } from "@/components/theme-sync";
 import { FEEDBACK_SURFACE_KEY } from "@/lib/surfaces";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Plan } from "@/lib/plan-limits";
 import type { ThemePreference } from "@/lib/theme";
 
@@ -80,6 +80,7 @@ export function AppShell({
   arrivalCookie,
   tour,
   radarOn,
+  sidebarCollapsed: sidebarCollapsedSeed,
 }: {
   children: React.ReactNode;
   userId: string;
@@ -111,8 +112,37 @@ export function AppShell({
   tour: { active: boolean; stop: string | null; hasApiKey: boolean; linkedinRequested: boolean };
   /** Radar is turned on (and not paused): until then /radar shows its Turn on screen without the Ask bar. */
   radarOn: boolean;
+  /** The `orbit_sidebar` cookie says "closed": the desktop sidebar starts as its icon rail. */
+  sidebarCollapsed: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  // Closed means the icon rail, never gone. Seeded from the cookie on the server so the first
+  // paint is already in the right form; the form itself is CSS (`sidebar-open:` in theme.css).
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(sidebarCollapsedSeed);
+  const toggleSidebar = useCallback(() => setSidebarCollapsed((was) => !was), []);
+  // Remembered per browser. Also runs on mount, which only rewrites the value it was seeded from.
+  useEffect(() => {
+    document.cookie = `orbit_sidebar=${sidebarCollapsed ? "closed" : "open"}; path=/; max-age=31536000; samesite=lax`;
+  }, [sidebarCollapsed]);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (e.key.toLowerCase() !== "b") return;
+      // ⌘B is bold in the composer, and means nothing to a text field we should take over.
+      const target = e.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest("input, textarea, select")) return;
+      // Below this width the rail is the only form, so there is nothing to toggle.
+      if (!window.matchMedia("(min-width: 64rem)").matches) return;
+      e.preventDefault();
+      toggleSidebar();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleSidebar]);
+  // Only gates the rail's hover tooltips, which render nothing until hovered, so reading the
+  // width in JS here cannot cause a hydration mismatch the way a layout switch would.
+  const lgUp = useMediaQuery("(min-width: 1024px)");
   // One nav tree per viewport after hydrate. Until the match is known, keep both (SSR +
   // first paint) so desktop does not flash an empty rail and phones keep the bottom bar.
   const mdUp = useMediaQuery("(min-width: 768px)");
@@ -215,10 +245,14 @@ export function AppShell({
           {showDesktopNav && (
           <div
             data-app-sidebar
-            className="hidden h-full shrink-0 p-3 md:block lg:p-4"
+            data-collapsed={sidebarCollapsed ? "" : undefined}
+            className="hidden h-full shrink-0 p-3 transition-[padding] duration-slow ease-house md:block sidebar-open:p-4"
             style={{ viewTransitionName: "app-sidebar" }}
           >
             <AppSidebar
+              collapsed={sidebarCollapsed}
+              rail={sidebarCollapsed || !lgUp}
+              onToggle={toggleSidebar}
               pathname={pathname}
               clerkOn={clerkOn}
               demoMode={demoMode}
@@ -289,6 +323,22 @@ export function AppShell({
                 >
                   <Search className="h-4 w-4" />
                 </Button>
+                {/* Ask was two taps away on a phone, as the first row of More. One tap here:
+                    the bar where this page has it, Chat where it does not, and no button on
+                    Chat itself or when chat is hidden (the palette's own rule). */}
+                {paletteAskMode && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Ask your network"
+                    className="size-10 rounded-full border-border/70 bg-background/90 shadow-md backdrop-blur-md hover:bg-background"
+                    onClick={() => (paletteAskMode === "bar" ? requestAskBar() : router.push("/chat"))}
+                  >
+                    {/* Not the sparkles this row once had in More: those are Capture's, in the bar below. */}
+                    <MessageCircleQuestionMark className="h-4 w-4" />
+                  </Button>
+                )}
                 {!hiddenSet.has(FEEDBACK_SURFACE_KEY) && <FeedbackTrigger />}
                 <NotificationsPanelButton />
               </div>

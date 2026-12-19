@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { CalendarDays, MapPin, NotebookPen, Sparkles, Users } from "lucide-react";
@@ -6,16 +7,13 @@ import { DISCOVERY_LABEL, RSVP_LABEL } from "@/components/events/event-provenanc
 import { DismissEventButton } from "@/components/events/dismiss-event-button";
 import type { EventListRow } from "@/lib/events/store";
 import { offsetMinutes } from "@/lib/events/wall-clock";
+import { CARD_HOVER, PRESS } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 /** The venue's calendar day, by the same shift event-hero uses, so card and page agree. */
 function formatDate(date: Date | null, timezone: string | null): string {
   if (!date) return "Date not set";
-  return new Date(date.getTime() + (offsetMinutes(timezone, date) ?? 0) * 60_000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  return formatDay(new Date(date.getTime() + (offsetMinutes(timezone, date) ?? 0) * 60_000), { timeZone: "UTC" });
 }
 
 export function EventCard({
@@ -42,7 +40,7 @@ export function EventCard({
         // Not the cards in the folded-away "hidden events" list.
         {...(hidden ? {} : tourAnchor("events.row"))}
         href={`/events/${event.id}`}
-        className="event-theme group block overflow-hidden rounded-2xl border border-border/70 bg-card transition-all duration-200 hover:border-[var(--event-accent)] hover:shadow-lg"
+        className={cn("event-theme group block overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, PRESS, "hover:border-[var(--event-accent)]")}
         style={themeVars as React.CSSProperties}
       >
         <div

@@ -74,9 +74,9 @@ function check(label: string, ok: boolean, detail?: string) {
   }
 }
 
-/** The contacts scan(s) among the captured statements. */
+/** The contacts scan(s) among the captured statements, including ones that open with a CTE. */
 function contactScans(statements: string[]) {
-  return statements.filter((s) => /from\s+"contacts"/i.test(s) && /^\s*select/i.test(s));
+  return statements.filter((s) => /from\s+"contacts"/i.test(s) && /^\s*(select|with)\b/i.test(s));
 }
 
 /** True when the column is selected as a bare value (not merely referenced inside an expression). */
@@ -330,6 +330,8 @@ async function main() {
   // on the `group by contact_id` the closeness cohort already issues, so they cost nothing.
   // If this number moves again, something started scanning `interactions` a second time.
   check("graph issues ≤ 9 statements", graphCount <= 9, `got ${graphCount}`);
+  // Not vacuous: the checks below would pass over no statements at all.
+  check("graph contacts scans were captured", graphScans.length > 0, `${graphScans.length}`);
   check("graph contacts scan does not pull notes", graphScans.every((s) => !selectsBare(s, "notes")));
   check(
     "graph contacts scan does not pull profile_image_url as a bare column",
