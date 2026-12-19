@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { EyeOff } from "lucide-react";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -18,9 +18,7 @@ import { cn } from "@/lib/utils";
 export function SurfaceUnavailable({ label }: { label?: string }) {
   return (
     <div className="mx-auto max-w-md space-y-5 rounded-2xl border border-border/70 bg-card p-8 text-center">
-      <span className="mx-auto flex size-11 items-center justify-center rounded-full border border-border bg-muted/40">
-        <EyeOff className="size-5 text-muted-foreground" aria-hidden />
-      </span>
+      <OrbitArt name="moon" size={64} className="mx-auto block" />
 
       <div className="space-y-2">
         <h1 className="font-[family-name:var(--font-display)] text-2xl text-ink">

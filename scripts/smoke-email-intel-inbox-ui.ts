@@ -34,7 +34,7 @@ check("each name", html.includes("Dana Kim") && html.includes("Lee Moss"));
 check("the title, when there is one", html.includes("Technical Recruiter"));
 check("the sentence about the email", html.includes("Northwind wants to schedule a phone screen"));
 check("the kind of email, in words", html.includes(INBOX_KIND_LABELS.process_update) && html.includes(INBOX_KIND_LABELS.job_posting));
-check("an add button that says who", html.includes('aria-label="Add Dana Kim to Orbit"') && html.includes("Add to Orbit"));
+check("an add button that says who", html.includes('aria-label="Add Dana Kim as a contact"') && html.includes("Add contact"));
 check("a dismiss button that says who", html.includes('aria-label="Dismiss Lee Moss"'));
 check("a person with no title has no stray separator", !html.includes("Lee Moss</span><span class=\"text-muted-foreground\"> · </span>"));
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
@@ -125,10 +126,7 @@ export function ContactFollowUpSection({
   const dueLabel = nextFollowUpAt
     ? (() => {
         try {
-          return new Date(nextFollowUpAt).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          });
+          return formatDay(nextFollowUpAt);
         } catch {
           return null;
         }

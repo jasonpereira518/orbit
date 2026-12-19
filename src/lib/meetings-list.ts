@@ -218,7 +218,8 @@ async function listRecorded(
       summary: listSummary(r.summary),
       // The shared window's app, when the recorder could tell; a calendar invite overrides it.
       call: callFromSurface(r.captureSurface),
-      sharedScreen: Boolean(r.captureSurface),
+      // "mic" is the microphone alone — in the room, or a call on speaker — not a share.
+      sharedScreen: Boolean(r.captureSurface) && r.captureSurface !== "mic",
       companies: [],
       noteBatchId: r.noteBatchId,
       match: matches.get(r.id) ?? null,

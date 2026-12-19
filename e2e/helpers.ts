@@ -55,7 +55,7 @@ export async function ensureOnboarded(page: Page): Promise<void> {
 export async function createContact(page: Page, fullName: string): Promise<void> {
   await page.goto("/contacts/new");
   const name = page.getByLabel("Full name");
-  const create = page.getByRole("button", { name: "Create contact" });
+  const create = page.getByRole("button", { name: "Add contact", exact: true });
   await untilHydrated(
     async () => {
       await name.fill(fullName);
@@ -63,7 +63,7 @@ export async function createContact(page: Page, fullName: string): Promise<void>
     },
     () =>
       // 45 s, not 10: on a cold `next dev` the first /contacts/[id] compile can take longer than
-      // that, and a failed check makes untilHydrated fill and click "Create contact" AGAIN while
+      // that, and a failed check makes untilHydrated fill and click "Add contact" AGAIN while
       // the first request is still in flight. The wait ends as soon as the URL matches.
       expect(page).toHaveURL((url) => /^\/contacts\/[^/]+$/.test(url.pathname) && !url.pathname.endsWith("/new"), {
         timeout: 45_000,
@@ -75,7 +75,9 @@ export async function createContact(page: Page, fullName: string): Promise<void>
 /** The About you step follows the welcome on both paths; the specs that walk past it skip it. */
 export async function skipAboutStep(page: Page) {
   await expect(page.getByRole("heading", { name: "Where can Orbit find you?" })).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Skip for now" }).click();
+  // The LinkedIn screen has no skip of its own (ONBOARD-4): go past it, then skip About you.
+  await page.getByRole("button", { name: "I don’t use LinkedIn" }).click();
+  await page.getByRole("button", { name: "Skip About you" }).click();
 }
 
 /**
@@ -87,8 +89,8 @@ export async function skipConnectIfShown(page: Page, next: Locator) {
   const connect = page.getByRole("heading", { name: "Bring in the people you email" });
   await expect(connect.or(next)).toBeVisible({ timeout: 30_000 });
   if (!(await connect.isVisible())) return;
-  // The About step has its own "Skip for now" and stays mounted while it animates out, so an
-  // immediate click can match both and fail strict mode. Wait for the outgoing step to go.
+  // An outgoing step stays mounted while it animates out, so an immediate click can match a
+  // "Skip for now" twice and fail strict mode. Wait for the outgoing step to go.
   const skip = page.getByRole("button", { name: /Skip for now/ });
   await expect(skip).toHaveCount(1, { timeout: 10_000 });
   await skip.click();

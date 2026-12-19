@@ -1,18 +1,20 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
-import { CircleDashed, FileText, Plus, Sparkles } from "lucide-react";
+import { FileText, Plus, Sparkles } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   listContactTimelineInteractions,
   reorderSameDayInteractions,
 } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Card,
   CardAction,
@@ -697,29 +699,28 @@ export function ContactTimeline({
       </CardHeader>
       <CardContent className="pt-4">
         {sorted.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-8 text-center">
-            <span className="flex size-11 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
-              <CircleDashed className="size-5" />
-            </span>
-            <div>
-              <p className="text-sm text-ink">Nothing logged yet</p>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                Every meeting, intro and run-in you record shows up here.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="gap-1.5"
-              onPointerEnter={preloadLogInteractionSheet}
-              onFocus={preloadLogInteractionSheet}
-              onClick={() => setLogOpen(true)}
-            >
-              <Plus className="size-3.5" />
-              Log your first interaction
-            </Button>
-          </div>
+          <EmptyState
+            art="moon"
+            artSize={48}
+            headingLevel={3}
+            className="py-8"
+            title="Nothing logged yet"
+            description="Every meeting, intro and run-in you record shows up here."
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onPointerEnter={preloadLogInteractionSheet}
+                onFocus={preloadLogInteractionSheet}
+                onClick={() => setLogOpen(true)}
+              >
+                <Plus className="size-3.5" />
+                Log your first interaction
+              </Button>
+            }
+          />
         ) : (
           <>
             {filterChips.length > 2 ? (
@@ -827,7 +828,7 @@ export function ContactTimeline({
                             const hasNotes = Boolean(i.notesPreview?.trim());
                             const selected = openId === i.id;
                             const when = new Date(i.interactionDate);
-                            const absolute = format(when, "MMM d, yyyy");
+                            const absolute = formatDay(when);
                             const delay =
                               rowIndex < STAGGER_LIMIT
                                 ? `${rowIndex * STAGGER_STEP_MS}ms`
