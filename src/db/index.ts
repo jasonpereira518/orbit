@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   last_name text,
   preferred_name text,
   name_guess jsonb,
+  name_pronunciation jsonb,
   field_sources jsonb,
   company text,
   company_id uuid REFERENCES companies(id) ON DELETE SET NULL,
@@ -3281,7 +3282,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // play_type / play_state / pinned_until, and radar_opportunities unified scoring/impression/draft/outcome columns.
 // 257 = Radar v3: user_settings.radar_dirty_at / radar_dirty_contact_ids, relationship_digests.needs / offers,
 // and recommendations.dossier_hash.
-export const SCHEMA_VERSION = 257;
+// 258 = contacts.name_pronunciation (jsonb, nullable): Orbit's guess at how Cosmo should say the
+// name (Cosmo name pronunciation). Built as 253; renumbered to 258 on Dec 19 2026 when main
+// reached 257. Scanned every remote ref that day: none above 257.
+export const SCHEMA_VERSION = 258;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -4787,6 +4791,7 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "contacts", "bluesky_handle", "text");
   await ensureColumn(client, "contacts", "mastodon_acct", "text");
   await ensureColumn(client, "contacts", "name_guess", "jsonb");
+  await ensureColumn(client, "contacts", "name_pronunciation", "jsonb");
   await ensureColumn(client, "contacts", "field_sources", "jsonb");
   await ensureColumn(client, "meeting_sessions", "user_notes", "text");
   // v187: standard tracking — web vitals, last-touch attribution, Resend engagement.
@@ -5741,6 +5746,8 @@ const alters = [
   `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS mastodon_acct text`,
   // Schema v185: a name read from a handle, and whether it is a weak guess (`@/lib/contact-name-guess`).
   `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS name_guess jsonb`,
+  // Schema v258: how Cosmo says the name, Orbit's guess (`@/lib/voice/say-as`).
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS name_pronunciation jsonb`,
   // Schema v240: where each sourced contact field came from (`@/lib/contact-fields`).
   `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS field_sources jsonb`,
   // Schema v186: what the person typed during a recorded meeting, kept with it (/meetings).
