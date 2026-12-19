@@ -47,7 +47,7 @@ import { selectionForContact } from "@/lib/graph/sky-selection";
 import { Starfield } from "@/components/graph/constellation-starfield";
 import { useSmallSky } from "@/components/graph/use-small-sky";
 import { useSkyRenderer } from "@/components/graph/use-sky-renderer";
-import { prepareSkyLayout } from "@/components/graph/constellation-modules";
+import { prepareSkyLayout } from "@/lib/graph/prepare-sky-layout";
 import {
   buildContactHaystackIndex,
   findClusterMatch,

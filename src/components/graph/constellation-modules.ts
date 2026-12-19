@@ -258,23 +258,6 @@ export function useNetworkGraphModule() {
 
 
 /**
- * Lay out `payload`'s sky in slices ahead of handing it to the chart, so the chart's render finds
- * it cached instead of computing it in one long task (see `precomputeSkyLayout`). For a payload
- * that arrives while the chart is already on screen: a focus refetch, "show all", or the server
- * re-rendering /graph after a write. Never rejects: a failed or aborted precompute only means the
- * chart lays out in render, as it always could.
- */
-export async function prepareSkyLayout(payload: GraphPayload, signal: AbortSignal): Promise<void> {
-  try {
-    const layout = (await load("layout")) as LayoutModule;
-    if (signal.aborted) return;
-    await layout.precomputeSkyLayout(payload, signal);
-  } catch {
-    // Laid out in render instead.
-  }
-}
-
-/**
  * Whether the opening sky's layout is ready for `payload`, computing it (in slices, see
  * `precomputeSkyLayout`) the moment both the payload and the layout code are here. Hold the chart
  * until it is, and its first render finds the layout waiting instead of computing it inline.
