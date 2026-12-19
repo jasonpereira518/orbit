@@ -28,9 +28,12 @@ import type {
   RadarModel,
   RadarOpportunityKind,
   RadarOpportunityStatus,
+  RadarPlayState,
+  RadarPlayType,
   RadarReason,
   RadarRunStatus,
   RadarRunTrigger,
+  RadarSteering,
   RecommendationBucket,
   RecommendationKind,
   RecommendationStatus,
@@ -730,6 +733,11 @@ export const userSettings = pgTable("user_settings", {
    * nav's Radar icon pulses green while there are any (`countNewRadarSuggestions`).
    */
   radarOpenedAt: timestamp("radar_opened_at", { withTimezone: true }),
+  /** Continuous event-driven Radar refresh triggers (`src/lib/radar/triggers.ts`). */
+  radarDirtyAt: timestamp("radar_dirty_at", { withTimezone: true }),
+  radarDirtyContactIds: jsonb("radar_dirty_contact_ids").$type<string[]>().default([]).notNull(),
+  /** User-configured Radar v2 steering: focus topics, target roles/orgs, cadence mode. */
+  radarSteering: jsonb("radar_steering").$type<RadarSteering>().default({}).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
@@ -1221,6 +1229,11 @@ export const closenessCohorts = pgTable("closeness_cohorts", {
   contactCount: integer("contact_count").default(0).notNull(),
   computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
   dirtyAt: timestamp("dirty_at", { withTimezone: true }),
+  /** Bumped by every dirty mark; a recalibration clears `dirtyAt` only if it has not moved. */
+  dirtySeq: bigint("dirty_seq", { mode: "number" }).default(0).notNull(),
+  /** The background recalibration currently holding this user, and until when. */
+  recalcClaim: text("recalc_claim"),
+  recalcLeaseUntil: timestamp("recalc_lease_until", { withTimezone: true }),
 });
 
 /**
@@ -1299,6 +1312,18 @@ export const radarOpportunities = pgTable(
     evidence: jsonb("evidence").$type<RadarEvidence[]>().default([]).notNull(),
     relatedContactIds: uuid("related_contact_ids").array().notNull().default(sql`'{}'`),
     score: integer("score").default(0).notNull(),
+    baseScore: integer("base_score"),
+    aiDelta: integer("ai_delta"),
+    bucket: text("bucket").$type<RecommendationBucket>(),
+    playType: text("play_type").$type<RadarPlayType>(),
+    aiNote: jsonb("ai_note").$type<RadarAiNote>(),
+    draft: jsonb("draft").$type<RadarDraft>(),
+    inputsHash: text("inputs_hash"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    seenCount: integer("seen_count").default(0).notNull(),
+    actedAt: timestamp("acted_at", { withTimezone: true }),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
     status: text("status").$type<RadarOpportunityStatus>().default("found").notNull(),
     dismissReason: text("dismiss_reason"),
     dedupeKey: text("dedupe_key").notNull(),
@@ -2168,6 +2193,9 @@ export const relationshipDigests = pgTable(
     origin: jsonb("origin").$type<RelationshipOrigin>(),
     /** Deep read: the kind of relationship, quoted. `removed` sticks. */
     relationship: jsonb("relationship").$type<RelationshipKindRecord>(),
+    /** Short phrases capturing what they need or can offer (`src/lib/relationship-engine/`). */
+    needs: jsonb("needs").$type<string[]>().default([]).notNull(),
+    offers: jsonb("offers").$type<string[]>().default([]).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("relationship_digests_user_idx").on(t.userId)]
@@ -3057,6 +3085,8 @@ export const recommendations = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     runId: uuid("run_id"),
     inputsHash: text("inputs_hash").notNull(),
+    /** Hash of the fenced dossier + goals sent to `radar.analyst`, preventing stale async batch writes. */
+    dossierHash: text("dossier_hash"),
     aiNote: jsonb("ai_note").$type<RadarAiNote>(),
     /** The scorer's own number, before learning and the rerank moved it to `score`. */
     baseScore: integer("base_score"),
@@ -3069,6 +3099,13 @@ export const recommendations = pgTable(
     autopilot: jsonb("autopilot").$type<RadarAutopilotAction>(),
     /** A suggested calendar invite, prepared ahead of time so the user can send/confirm in 1 click. */
     suggestedCalendarInvite: jsonb("suggested_calendar_invite").$type<RadarCalendarInvite>(),
+    /** Second contact for Connect / double-opt-in intro plays. */
+    secondaryContactId: uuid("secondary_contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    /** Play execution pattern & multi-step state (e.g. double-opt-in intro progress). */
+    playType: text("play_type").$type<RadarPlayType>(),
+    playState: jsonb("play_state").$type<RadarPlayState>(),
+    /** Reactive pinning deadline once the user has seen or started acting on a card. */
+    pinnedUntil: timestamp("pinned_until", { withTimezone: true }),
     /** Impressions: stamped when the card is rendered on /radar or in the briefing. */
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -3679,6 +3716,8 @@ export type ConnectorSyncCursor = {
   clientId?: string | null;
   /** Granola: sync only notes in these folders. Absent or empty means every note. */
   folderIds?: string[] | null;
+  /** Granola: notes still being written when last seen (no summary yet), re-fetched each pass until they close. */
+  deferredIds?: string[] | null;
   /** Notion: the workspace this grant belongs to, and the people database being synced. */
   notion?: NotionCursor | null;
 };

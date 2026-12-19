@@ -222,7 +222,7 @@ export async function SetupChecklistSection() {
       action: "remove-examples",
     });
   }
-  if (items.length === 0) return null;
+  // Rendered even when empty: the card plays "You're set up" once on a device that saw it open.
   return <SetupChecklistCard items={items} />;
 }
 
@@ -261,7 +261,7 @@ export async function StatsSection({ bundle }: { bundle: DashboardBundle }) {
               href="/contacts/new"
               className={cn(buttonVariants({ variant: "ghost" }))}
             >
-              Add a contact
+              Add contact
             </Link>
           </div>
         </div>
@@ -365,6 +365,7 @@ export async function MorningBriefingSection({
           paused={b.paused}
           networkStats={b.networkStats ?? bundleResult?.networkStats}
           activeProjectsCount={b.activeProjectsCount}
+          topFinds={b.topFinds}
           items={b.top.map((r) => ({
             id: r.id,
             contactId: r.contactId,
@@ -380,6 +381,9 @@ export async function MorningBriefingSection({
             tier: r.tier,
             avatarUrl: r.avatarUrl,
             suggestedCalendarInvite: r.suggestedCalendarInvite,
+            playType: r.playType,
+            playState: r.playState,
+            secondaryContactName: r.secondaryContactName,
           }))}
         />
       </div>

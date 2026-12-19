@@ -9,7 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
 
-export const metadata = { title: "Log a recruiter" };
+export const metadata = { title: "Log recruiter" };
 
 export default async function NewRecruiterPage() {
   const gate = await pageVisibilityGate("page.recruiters");
@@ -24,7 +24,7 @@ export default async function NewRecruiterPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-            Log a recruiter
+            Log recruiter
           </h1>
           <p className="mt-1 text-muted-foreground">
             Adds them to the shared directory. Your notes and rating stay

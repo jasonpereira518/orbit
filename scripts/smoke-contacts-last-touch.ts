@@ -64,7 +64,7 @@ function pureChecks() {
   const labelOf = (v: string) => CONTACT_SORTS.find((s) => s.value === v)?.label;
   check(
     "their labels do not both read as recency",
-    labelOf("last_touch") === "Last spoken" && labelOf("recent") === "Recently updated",
+    labelOf("last_touch") === "Last in touch" && labelOf("recent") === "Recently updated",
     `${labelOf("last_touch")} / ${labelOf("recent")} — two controls both called "Recent" is how the wrong one gets picked`
   );
 

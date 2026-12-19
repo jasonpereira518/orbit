@@ -13,6 +13,8 @@ import {
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { requireRecruitersUser } from "@/lib/plan-guards";
+import { parseInput } from "@/lib/action";
+import { logRecruiterInputSchema, recruiterLinkPatchSchema } from "@/lib/recruiter-action-input";
 import { getEntitlements } from "@/lib/entitlements";
 import { getCreditBalance, settleCredits } from "@/lib/credits/ledger";
 import { creditsToMicros } from "@/lib/credits/grants";
@@ -268,10 +270,12 @@ export type { LogRecruiterInput } from "@/lib/recruiter-writes";
 
 export async function logRecruiter(input: LogRecruiterInput) {
   return asActionResult(async () => {
+    const parsed = parseInput(logRecruiterInputSchema, input, "recruiters.logRecruiter");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
     const userId = await requireRecruitersUser();
     // The writes — shared row, the user's own link, the rating — are in `logRecruiterForUser`,
     // shared with chat.
-    const { id } = await logRecruiterForUser(userId, input);
+    const { id } = await logRecruiterForUser(userId, parsed.value);
     revalidateRecruiterPaths(id);
     return { id };
   });
@@ -279,14 +283,16 @@ export async function logRecruiter(input: LogRecruiterInput) {
 
 export async function updateMyLink(
   recruiterId: string,
-  patch: {
+  rawPatch: {
     status?: RecruiterLinkStatus;
     notes?: string | null;
     personalRating?: number | null;
   }
 ) {
+  const parsed = parseInput(recruiterLinkPatchSchema, rawPatch, "recruiters.updateMyLink");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireRecruitersUser();
-  const changed = await updateMyLinkForUser(userId, recruiterId, patch);
+  const changed = await updateMyLinkForUser(userId, recruiterId, parsed.value);
   if (!changed) throw new Error("You have not logged this recruiter yet");
   revalidateRecruiterPaths(recruiterId);
 }
