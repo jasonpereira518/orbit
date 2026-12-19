@@ -26,7 +26,7 @@ const LAST_UPDATED = LEGAL_LAST_UPDATED;
 
 const HIGHLIGHTS: readonly Highlight[] = [
   { icon: ShieldCheck, title: "Your network isn't a product", body: "Orbit doesn't sell personal information or run ad pixels, and its traffic analytics set no cookies." },
-  { icon: Sparkles, title: "AI runs on your key or Orbit’s", body: "You choose the provider, and can supply your own key; the Free Plan, Orbit Pro, Orbit Max and Orbit Lifetime include AI on Orbit’s accounts. Most AI features run only when you use them; a few, like reading the LinkedIn messages you import, run automatically in the background on the same key or account. Settings shows what the last 30 days cost." },
+  { icon: Sparkles, title: "AI runs on your key or Orbit’s", body: "You choose the provider, and can supply your own key; the Free Plan, Orbit Pro, Orbit Max and Orbit Lifetime include AI on Orbit’s accounts. Most AI features run only when you use them; a few, like reading the messages you import, run automatically in the background on the same key or account, and that one can be turned off in Settings. Settings shows what the last 30 days cost." },
   { icon: Download, title: "Export on demand", body: "One control in Settings produces a JSON download of your core Orbit data, on every plan including Free." },
   { icon: Trash2, title: "Deletion is real deletion", body: "Delete some or all of your data from Settings, or delete your account — which erases your data, keys and sign-in and cancels any subscription." },
 ];
@@ -207,7 +207,9 @@ export default function PrivacyPage() {
               to the most recent 60,000 characters per person) to keep what it knows about each
               person current: a short summary, what they are working on, open threads, key facts
               and follow-up reminders, on your own key or Orbit&rsquo;s included AI (see{" "}
-              <a href="#ai">AI processing</a>); the messages are also indexed for search. For seven
+              <a href="#ai">AI processing</a>). You can turn this reading off with &ldquo;Read
+              imported messages&rdquo; in Settings → Integrations → AI provider. The messages are
+              also indexed for search. For seven
               days you can undo an import, which removes the contacts it added, with their
               conversations, unless you have changed them since. Conversations added to people
               already in Orbit stay until you delete them.
@@ -655,8 +657,11 @@ export default function PrivacyPage() {
           </p>
           <p>
             Some AI work runs in the background. Search indexing runs when contacts change, so search
-            understands meaning. Reading the LinkedIn messages you import also runs in the background;
-            the next paragraphs say what it reads and keeps. Settings → Integrations → AI provider shows every call
+            understands meaning. Reading the messages you import from LinkedIn, WhatsApp and iMessage
+            also runs in the background; the next paragraphs say what it reads and keeps. You can
+            turn that reading off with &ldquo;Read imported messages&rdquo; in Settings →
+            Integrations → AI provider: the messages stay on their timelines and what Orbit already
+            learned stays, but nothing new is read until you turn it back on. Settings → Integrations → AI provider shows every call
             from the last 30 days and its estimated cost.
           </p>
           <p>

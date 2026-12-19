@@ -101,7 +101,9 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // 2026-12-19 (chat imports and Notion, ahead of their release): what a WhatsApp or iMessage
 // import reads and keeps (the messages' time, sender label and text; never the file or its
 // attachments), where it is kept (contacts' timelines; the import holds the messages only while it
-// runs, then just who each conversation was with), how AI and search use it, and how undo removes it; that the operator console
+// runs, then just who each conversation was with), how AI and search use it, and how undo removes it;
+// that "Read imported messages" in Settings → AI turns the background reading of LinkedIn,
+// WhatsApp and iMessage messages off; that the operator console
 // never shows an imported conversation's text. Notion: read-only, only what the person shares on
 // Notion's consent screen, a picked page's text through capture, and a chosen people database's
 // mapped columns, filling blanks only.
