@@ -360,7 +360,7 @@ the delivery detail when it happened.
 
 | Secret | Then |
 |---|---|
-| `CRON_SECRET` | Update Vercel AND the GitHub `ops` workflow secret. |
+| `CRON_SECRET` | It lives in THREE places; change all three together. (1) Vercel Production, then redeploy: a running deployment keeps the old value, so nothing breaks until the next deploy (Nov 2026: rotated while prod was paused, it took effect two days later). (2) The GitHub secret: `gh secret set CRON_SECRET --repo jasonpereira518/orbit`, then `gh workflow run ops.yml` and confirm the sweep step prints `HTTP 200`; a missed one makes every `ops` run fail with "CRON_SECRET in GitHub no longer matches Vercel". (3) The thirty-minute tick's `Authorization` header (cron-job.org job, or re-run `scripts/qstash-schedules.ts`; see "The nightly job or the sweep stopped"). A missed one 401s every scheduled job silently. |
 | `CLERK_WEBHOOK_SIGNING_SECRET`, `STRIPE_WEBHOOK_SECRET` | Roll in the dashboard, paste into Vercel, redeploy. |
 | `ENCRYPTION_SECRET` | In Vercel (Production and Preview): set `ENCRYPTION_SECRET_PREVIOUS` to the current value and `ENCRYPTION_SECRET` to a new 32+ character one, then redeploy. Both are accepted from then on: stored keys and tokens are re-encrypted under the new secret as they are read, and unsubscribe links, OAuth states and rate-limit keys made with the old one keep verifying. Leave `ENCRYPTION_SECRET_PREVIOUS` set until rows that are rarely read have been touched (weeks, not days); removing it makes anything still under the old secret unreadable and old unsubscribe links stop working. |
 

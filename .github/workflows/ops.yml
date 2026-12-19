@@ -133,10 +133,18 @@ jobs:
         run: |
           main_sha=$(git rev-parse HEAD)
           main_at=$(git log -1 --format=%cI)
-          curl -sS --fail -o /dev/null -w 'HTTP %{http_code}\n' --max-time 55 -X POST \
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 55 -X POST \
             -H "Authorization: Bearer $CRON_SECRET" -H 'content-type: application/json' \
             --data "{\"mainSha\":\"$main_sha\",\"mainCommittedAt\":\"$main_at\"}" \
-            "$APP_URL/api/ops/sweep"
+            "$APP_URL/api/ops/sweep" || true)
+          echo "HTTP $code"
+          # A 401 is always the same thing: CRON_SECRET was rotated in Vercel and not here
+          # (Nov 26 2026: three red runs a day with only "curl: (22)" to go on). Say so.
+          if [ "$code" = "401" ]; then
+            echo "::error::CRON_SECRET in GitHub no longer matches Vercel - see docs/RUNBOOK.md \"Rotate a secret\""
+            exit 1
+          fi
+          case "$code" in 2??) ;; *) echo "::error::ops sweep answered HTTP $code"; exit 1 ;; esac
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
