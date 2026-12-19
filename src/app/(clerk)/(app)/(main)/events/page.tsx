@@ -81,7 +81,7 @@ function EventGrid({
   past?: boolean;
 }) {
   if (events.length === 0) {
-    return <EmptyState icon={Calendar} title={emptyTitle} description={empty} />;
+    return <EmptyState art="cluster" title={emptyTitle} description={empty} />;
   }
   return (
     <div className="grid gap-4 sm:grid-cols-2">

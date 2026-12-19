@@ -55,6 +55,7 @@ export async function DossierPane({ contactId }: { contactId: string }) {
       <div className="space-y-4">
         <BackToPeople />
         <EmptyState
+          art="black_hole"
           title="We couldn’t find that person"
           description="They may have been merged into someone else or removed. Pick anyone from the list."
           className="rounded-2xl border border-dashed border-border/70 py-12"

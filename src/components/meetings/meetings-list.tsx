@@ -119,6 +119,8 @@ export function MeetingsList({
     if (q) {
       return (
         <EmptyState
+          art="telescope"
+          artSize={48}
           headingLevel={3}
           title="No meetings match"
           description={<>Nothing mentions “{q}”. Try a different word or a name.</>}
@@ -135,7 +137,7 @@ export function MeetingsList({
     }
     return (
       <EmptyState
-        icon={Video}
+        art="satellite"
         headingLevel={3}
         title={source === "granola" ? "No Granola meetings yet" : "No meetings yet"}
         description={

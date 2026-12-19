@@ -536,6 +536,8 @@ export function FeedbackPanel({
                 <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>
               ) : mine.length === 0 ? (
                 <EmptyState
+                  art="moon"
+                  artSize={48}
                   headingLevel={3}
                   title="No conversations yet"
                   description={<>Anything you send {FEEDBACK_RECIPIENT} lands here, with his replies.</>}
