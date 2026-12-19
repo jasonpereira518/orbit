@@ -87,7 +87,9 @@ export function PersonMark({
 }) {
   const ring = company ? companyBrandColor(company) : null;
   return (
-    <span className="relative shrink-0">
+    // inline-flex, not inline: under ContactCard's profile link this span is not a flex item,
+    // and an inline box is no anchor for the ring and badge below.
+    <span className="relative inline-flex shrink-0">
       <ContactAvatar
         contactId={contactId ?? null}
         fullName={name}
