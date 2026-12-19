@@ -18,7 +18,7 @@ import { createRouteMatcher } from "@clerk/nextjs/server";
 import { NextRequest } from "next/server";
 import robots from "../src/app/robots";
 import sitemap from "../src/app/sitemap";
-import { PUBLIC_ROUTES } from "../src/lib/public-routes";
+import { PUBLIC_ROUTES, isAppRoute } from "../src/lib/public-routes";
 import { BOTID_PATH_PREFIX, WAITLIST_ALLOWED_PATHS } from "../src/lib/waitlist-host";
 import proxy, { config as proxyConfig } from "../src/proxy";
 
@@ -99,6 +99,22 @@ async function main() {
     console.log(`  ${ok ? "ok  " : "FAIL"} ${route} stays protected`);
     if (!ok) leaked.push(route);
   }
+  // Every non-public page under (clerk) is an app route: the proxy sends signed-out visitors
+  // to sign in only for APP_ROUTE_PREFIXES and 404s every other path. A page missing from the
+  // list is not leaked (its layout still guards it) but would 404 instead of offering sign-in.
+  const appPages = marketingRoutes("src/app/(clerk)").filter((r) => !check(r));
+  const unlisted = appPages.filter((r) => !isAppRoute(r));
+  const matcherCases: Array<[string, boolean]> = [
+    ["/dashboard", true], ["/contacts/c_1", true], ["/admin/users", true],
+    ["/&", false], ["/$", false], ["/contactsx", false], ["/nope", false], ["/", false],
+  ];
+  const wrongMatch = matcherCases.filter(([p, want]) => isAppRoute(p) !== want).map(([p]) => p);
+  const appRouteProblems = [
+    ...unlisted.map((r) => `${r} is an app page missing from APP_ROUTE_PREFIXES`),
+    ...wrongMatch.map((p) => `isAppRoute(${JSON.stringify(p)}) is wrong`),
+  ];
+  console.log(`  ${appRouteProblems.length === 0 ? "ok  " : "FAIL"} every app page is in APP_ROUTE_PREFIXES; unknown paths are not app routes`);
+
   // Internal job routes. Vercel Cron, the ops scheduler and the app's own self-continuation
   // `fetch` carry no Clerk session, so these must be exempt from `auth.protect()` — they
   // authenticate with CRON_SECRET via `isInternalRequest()` instead. One missing here means
@@ -254,7 +270,10 @@ async function main() {
     );
   }
 
-  if (missing.length > 0 || !guardedOk || blocked.length > 0 || gated.length > 0 || crawlerProblems.length > 0) {
+  if (missing.length > 0 || !guardedOk || blocked.length > 0 || gated.length > 0 || crawlerProblems.length > 0 || appRouteProblems.length > 0) {
+    if (appRouteProblems.length > 0) {
+      console.error(`\nFAILED: ${appRouteProblems.join("; ")} (src/lib/public-routes.ts)`);
+    }
     if (missing.length > 0) {
       console.error(
         `\nFAILED: add ${missing.join(", ")} to PUBLIC_ROUTES in src/lib/public-routes.ts`
