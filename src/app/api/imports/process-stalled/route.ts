@@ -24,6 +24,7 @@ import { isLinkedInPhotoQueueRunning, resumeLinkedInPhotoQueueIfDue } from "@/li
 import { sweepPublicWorkHistory } from "@/lib/public-work-history";
 import { sweepEmailAttachments } from "@/lib/email/attachments";
 import { runRetentionSweeps } from "@/lib/retention";
+import { runIdentityMaintenance } from "@/lib/duplicate-sweep";
 import { backfillInterestListTokens } from "@/lib/interest-list-tokens";
 import {
   cronTrigger,
@@ -216,6 +217,9 @@ export async function GET(request: Request) {
     speechUsagePruned: 0,
     /** Pre-v206 interest-list rows moved to hashed + encrypted tokens (audit L-05). */
     interestTokensBackfilled: 0,
+    /** Moved out of the build (scripts/migrate.ts): contact identities claimed, duplicates merged. */
+    identitiesClaimed: 0,
+    duplicatesMerged: 0,
   };
   /** Wall-clock ms per stage (`ms.<stage>`) and the skipped ones (`skipped.<stage>`), for `cron_runs.stats`. */
   const stageStats: Record<string, number | boolean> = {};
@@ -311,6 +315,16 @@ export async function GET(request: Request) {
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.retention" });
+    }
+
+    if (stage("identity")) try {
+      // A slice per hour until nothing is left; see runIdentityMaintenance.
+      const identity = await runIdentityMaintenance();
+      stats.identitiesClaimed = identity.claimed;
+      stats.duplicatesMerged = identity.merged;
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.identity" });
     }
 
     if (stage("interest-tokens")) try {
