@@ -36,7 +36,7 @@ const PAIR = /^\s*\S[^\n]{0,40}\s(<>|\/|x)\s\S[^\n]{0,40}$/m;
 
 export function classifyNoteDoc(input: { name: string; head: string }): NoteVerdict {
   const name = triageName(input.name);
-  if (name.verdict === "no" && name.why !== "The name gives nothing to go on") return { verdict: "no", reason: name.why };
+  if (name.tier === "negative") return { verdict: "no", reason: name.why };
 
   const head = input.head.slice(0, HEAD_CHARS);
   const lines = head.split(/\r?\n/).filter((l) => l.trim());
@@ -49,9 +49,9 @@ export function classifyNoteDoc(input: { name: string; head: string }): NoteVerd
   const topLines = lines.slice(0, 5).join("\n");
   const datedTop = DATE.test(topLines);
   const pairTop = PAIR.test(topLines);
-  if (name.verdict === "yes" && (datedTop || pairTop)) return { verdict: "yes", reason: name.why };
+  if ((name.tier === "strong" || name.tier === "weak") && (datedTop || pairTop)) return { verdict: "yes", reason: name.why };
   if (pairTop && datedTop) return { verdict: "yes", reason: "Named after two people, with a date" };
-  if (name.verdict === "yes") return { verdict: "maybe", reason: name.why, offerWithoutEngine: true };
+  if ((name.tier === "strong" || name.tier === "weak")) return { verdict: "maybe", reason: name.why, offerWithoutEngine: true };
   if (datedTop || pairTop) {
     return { verdict: "maybe", reason: datedTop ? "Starts with a date" : "Named after two people", offerWithoutEngine: false };
   }

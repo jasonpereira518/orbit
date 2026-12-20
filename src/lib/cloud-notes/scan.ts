@@ -129,9 +129,9 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
     let read = 0;
     for (const file of fresh) {
       const name = triageName(file.name);
-      if (name.verdict === "no" && name.why !== "The name gives nothing to go on") continue;
+      if (name.tier === "negative") continue;
       if (read >= MAX_READS) {
-        if (name.verdict === "yes") candidates.push({ file, verdict: { verdict: "yes", reason: name.why }, head: "" });
+        if ((name.tier === "strong" || name.tier === "weak")) candidates.push({ file, verdict: { verdict: "yes", reason: name.why }, head: "" });
         continue;
       }
       read++;
