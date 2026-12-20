@@ -742,6 +742,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-stress-recurrence-edge": "pure",
   "smoke-stress-net-guard-edge": "pure",
   "smoke-security-lint": "pure",
+  "smoke-unmerge-after-purge": "pglite",
   "smoke-unsubscribe-guard": "pglite",
   "smoke-contact-job-matches": "pglite",
   "smoke-opportunity-extract": "pure",

@@ -17,6 +17,7 @@ import {
   undoMerge,
   type RecentMerge,
 } from "@/actions/duplicates";
+import { MERGE_UNDO_DAYS } from "@/lib/merge-archive";
 import type { DuplicateCandidate, DuplicatePair } from "@/lib/duplicate-review";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -346,8 +347,8 @@ export function DuplicateReviewList({
           <div>
             <h2 className="font-heading text-lg">Recently merged</h2>
             <p className="text-sm text-muted-foreground">
-              Nothing is deleted by a merge. Undo restores the contact and everything that
-              moved with it.
+              You can undo a merge for {MERGE_UNDO_DAYS} days. Undo restores the contact and
+              everything that moved with it; AI summaries and suggestions rebuild on their own.
             </p>
           </div>
           <ul className="divide-y divide-border/60 rounded-lg border border-border/60">

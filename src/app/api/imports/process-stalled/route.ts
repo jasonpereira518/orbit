@@ -24,6 +24,7 @@ import { isLinkedInPhotoQueueRunning, resumeLinkedInPhotoQueueIfDue } from "@/li
 import { sweepPublicWorkHistory } from "@/lib/public-work-history";
 import { sweepEmailAttachments } from "@/lib/email/attachments";
 import { runRetentionSweeps } from "@/lib/retention";
+import { expireMergeArchives } from "@/lib/contact-merge";
 import { backfillInterestListTokens } from "@/lib/interest-list-tokens";
 import {
   cronTrigger,
@@ -216,6 +217,8 @@ export async function GET(request: Request) {
     speechUsagePruned: 0,
     /** Pre-v206 interest-list rows moved to hashed + encrypted tokens (audit L-05). */
     interestTokensBackfilled: 0,
+    /** Merges past their undo window whose copy of the merged-away person was cleared (privacy audit F-02). */
+    mergeArchivesExpired: 0,
   };
   /** Wall-clock ms per stage (`ms.<stage>`) and the skipped ones (`skipped.<stage>`), for `cron_runs.stats`. */
   const stageStats: Record<string, number | boolean> = {};
@@ -311,6 +314,15 @@ export async function GET(request: Request) {
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.retention" });
+    }
+
+    if (stage("merge-archives")) try {
+      // A merge keeps a full copy of the merged-away person so it can be undone. Past the
+      // undo window that copy is cleared; the row stays as the id alias.
+      stats.mergeArchivesExpired = await expireMergeArchives({ now: new Date() });
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.merge-archives" });
     }
 
     if (stage("interest-tokens")) try {
