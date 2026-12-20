@@ -1,4 +1,5 @@
 import { startOfUserDay } from "@/lib/user-clock";
+import { withEmailDeadline } from "@/lib/email-deadline";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { outreachFromAddress } from "@/lib/outreach-sender";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
@@ -207,7 +208,7 @@ async function parentMessageId(thread: OutreachThread | null | undefined, resend
   if (!thread.resendId || !resendApiKey) return null;
   try {
     const { Resend } = await import("resend");
-    const got = await new Resend(resendApiKey).emails.get(thread.resendId);
+    const got = await withEmailDeadline(new Resend(resendApiKey).emails.get(thread.resendId));
     return got.data?.message_id ?? null;
   } catch {
     // A lookup failure costs only the threading: the "Re:" subject still groups it.
@@ -326,7 +327,7 @@ export async function sendOutreachMessage(input: {
     // that can reach an outreach action, and only an actual email send needs the SDK.
     const { Resend } = await import("resend");
     const resend = new Resend(config.resendApiKey);
-    const result = await resend.emails.send(
+    const result = await withEmailDeadline(resend.emails.send(
       outreachEmailPayload({
         from,
         to: toEmail,
@@ -335,7 +336,7 @@ export async function sendOutreachMessage(input: {
         replyTo: config.replyTo,
         inReplyTo: parent,
       })
-    );
+    ));
 
     if (result.error) {
       if (config.resendKeyOwner === "orbit") {

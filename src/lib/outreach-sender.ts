@@ -10,6 +10,7 @@
  * No `@/db`: the lookup is injectable, so `scripts/smoke-outreach-sender.ts` runs pure.
  */
 import { createHash } from "node:crypto";
+import { withEmailDeadline } from "@/lib/email-deadline";
 import { UserFacingError } from "@/lib/errors";
 
 export const NO_VERIFIED_DOMAIN_MESSAGE =
@@ -26,7 +27,7 @@ export type ListResendDomains = (apiKey: string) => Promise<ResendDomain[]>;
 /** Resend SDK 6.x: `domains.list()` → `{ data: { data: Domain[] } | null, error }`. */
 export const listResendDomainsWithSdk: ListResendDomains = async (apiKey) => {
   const { Resend } = await import("resend");
-  const { data, error } = await new Resend(apiKey).domains.list();
+  const { data, error } = await withEmailDeadline(new Resend(apiKey).domains.list());
   if (error || !data) throw new Error(`Resend domains lookup: ${error?.message ?? "no data"}`);
   return data.data.map((d) => ({ name: d.name, status: d.status }));
 };

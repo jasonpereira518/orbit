@@ -9,6 +9,7 @@ import {
   type ContactInput,
   type ContactResult,
 } from "@/lib/contact-message";
+import { withEmailDeadline } from "@/lib/email-deadline";
 import { withReference } from "@/lib/errors";
 import { RATE_LIMITS, consumeIpBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
@@ -19,7 +20,7 @@ export type ContactSender = (apiKey: string, mail: ContactMail) => Promise<{ err
 const resendSender: ContactSender = async (apiKey, mail) => {
   // Loaded on send: the Resend SDK has no business in a cold start that sends nothing.
   const { Resend } = await import("resend");
-  const { error } = await new Resend(apiKey).emails.send(mail);
+  const { error } = await withEmailDeadline(new Resend(apiKey).emails.send(mail));
   return { error: error ?? null };
 };
 
