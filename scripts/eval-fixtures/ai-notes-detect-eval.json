@@ -518,6 +518,62 @@
    "head": "   \n\n  \t \n",
    "note": false,
    "why": "whitespace-only head"
+  },
+  {
+   "id": "note-date-01",
+   "name": "2026-10-03",
+   "head": "Met with Dana Whitfield from Northwind about the analytics role. She runs a team of six and wants someone by January. Follow up with my portfolio link on Friday.",
+   "note": true,
+   "why": "meeting note titled only by its date"
+  },
+  {
+   "id": "note-1on1-01",
+   "name": "1-1 with Priya",
+   "head": "Priya wants to move to the platform team next quarter. We went through her promotion packet; she asked for feedback on the design doc by Thursday.",
+   "note": true,
+   "why": "1-1 named with a hyphen"
+  },
+  {
+   "id": "note-adv-01",
+   "name": "Resume review with Prof. Kim",
+   "head": "Prof. Kim went through my resume line by line. Cut the coursework section and lead with the robotics internship. She offered to introduce me to a former student at Boston Dynamics.",
+   "note": true,
+   "why": "advisor conversation about the resume, not the resume itself"
+  },
+  {
+   "id": "note-od-01",
+   "name": "Coffee w/ Marco.docx",
+   "head": "Marco just moved from Lisbon and starts at Datadog in November. Into climbing; said he would send the name of his gym. Grab dinner when his sister visits.",
+   "note": true,
+   "why": "coffee chat saved as a OneDrive .docx"
+  },
+  {
+   "id": "non-tx-01",
+   "name": "Lecture 5 transcript",
+   "head": "[00:00:04] Okay, let's get started. Last week we finished enzyme kinetics, so today is the Krebs cycle.\n[00:01:12] Acetyl-CoA enters by combining with oxaloacetate to form citrate.\n[00:02:30] This will be on the midterm, so make sure you can draw the whole cycle.",
+   "note": false,
+   "why": "lecture transcript, one speaker teaching"
+  },
+  {
+   "id": "non-tx-02",
+   "name": "Podcast transcript ep 12",
+   "head": "Host: Welcome back to The Long Build, episode 12. This week is all about pricing your first product.\nHost: Quick thanks to our sponsor before we dive in.\n[00:02:10] So, pricing. Most first-time founders undercharge by half.",
+   "note": false,
+   "why": "podcast transcript the user listened to"
+  },
+  {
+   "id": "non-bot-05",
+   "name": "Document1.docx",
+   "head": "pick up dry cleaning, renew passport, call the landlord about the heater",
+   "note": false,
+   "why": "bot-named OneDrive doc with a to-do list"
+  },
+  {
+   "id": "non-study-01",
+   "name": "Sleep study write-up",
+   "head": "Participants: Undergraduates (N=40)\nMethod: Two-week sleep diary with wrist actigraphy.\nResults: Later bedtimes predicted lower quiz scores, even after controlling for total sleep.",
+   "note": false,
+   "why": "study write-up; participants are a sample, not people met"
   }
  ]
 }
