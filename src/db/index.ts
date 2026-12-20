@@ -3560,6 +3560,12 @@ const CONSTELLATION_CONTACT_CHANGED = [
  * write of 500 contacts or a whole recalibration is one upsert, not 500.
  */
 const CONSTELLATION_VERSION_DDL = [
+  // Two columns the triggers below name that the base DDL template does not create (the `alters`
+  // list and `ensureColumn` add them, and both run before this list in every real migration).
+  // Restated here, exactly as there, so this list stands on the template alone, the way
+  // `smoke-scale-schema` applies it.
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS stated_closeness integer`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS social_links jsonb DEFAULT '{}'`,
   `CREATE TABLE IF NOT EXISTS constellation_versions (
      user_id text PRIMARY KEY,
      seq bigint NOT NULL DEFAULT 0,

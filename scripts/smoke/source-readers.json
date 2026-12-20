@@ -127,6 +127,12 @@
   "smoke-connector-outbox.ts": [
     "src/lib/connectors/outbox.ts"
   ],
+  "smoke-constellation-version.ts": [
+    "src/lib/constellation-sql.ts",
+    "src/lib/constellation-version.ts",
+    "src/lib/contact-avatar-sql.ts",
+    "src/lib/graph-data.ts"
+  ],
   "smoke-consume-bucket-args.ts": [
     "src/actions/events.ts",
     "src/lib/rate-limit.ts"
