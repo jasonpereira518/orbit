@@ -127,11 +127,15 @@ The pass keeps its shape (`scanSource` in `src/lib/cloud-notes/scan.ts`):
 
 | Tier | Meaning | Examples |
 |---|---|---|
-| `strong` | An unmistakable meeting or chat marker | "Notes by Gemini", "meeting notes / minutes / recap / summary", "transcript", a Zoom `GMT\d{8}-\d{6}` name, "WhatsApp Chat with …", an Otter / Fireflies / Teams / Meet transcript, "1:1" / "one-on-one", "Name <> Name" |
-| `weak` | Named like notes, but not proof | "notes", "sync", "call", "meeting", "standup", "coffee", "catch up", "intro", "debrief", "interview", a date, "A / B" |
-| `negative` | Not notes, and only when no `strong` marker is present | "template", "résumé" / "CV", "invoice", "receipt" |
-| `bot` | Auto-generated, and only when no `strong` marker is present | "Untitled (document\|presentation)", "Copy of …", "Document1", "New document (3)", `IMG_` / `PXL_` / `DSC_`, "Scan …", "export_…" + digits, long hex or UUID strings, "Recording 12", digits and punctuation only |
+| `strong` | An unmistakable meeting or chat marker | "Notes by Gemini", "meeting notes / minutes / recap / summary", a transcript tied to a meeting or call ("Zoom transcript", "Interview transcript", "Transcript - Teams call", a `.transcript.vtt` name), a Zoom `GMT\d{8}-\d{6}` name, "WhatsApp Chat with …", "1:1" / "one-on-one", "Name <> Name" |
+| `weak` | Named like notes, but not proof | "notes", "sync", "call", "meeting", "standup", "coffee", "catch up", "intro", "debrief", "interview", "1-1", "with / w/ + a capitalized name", a bare "transcript" or a `.vtt` file ("Lecture 5 transcript"), a date in the name or a title that is only a date ("2026-10-03", "Oct 3"), "A / B" |
+| `negative` | Not notes: "template" whenever no `strong` marker is present; the others only when no `strong`, `bot` or `weak` rule matched | "template"; "résumé" / "CV", "invoice", "receipt" |
+| `bot` | Auto-generated, and only when no `strong` marker is present | "Untitled (document\|presentation)", "Copy of Untitled…" or "Copy of" + another bot name ("Copy of Document1"; "Copy of Coffee w/ Marco" stays `weak`), "Document" / "Document1", "New document (3)", "New Microsoft Word Document", `IMG_` / `PXL_` / `DSC_`, "Scan …", "export_…" + digits, long hex or UUID strings, "Recording 12", digits and punctuation only (except a date or "1-1", which are `weak`) |
 | `neutral` | Nothing either way | "Priya", "Career fair", "Q3 thoughts" |
+
+Precedence: template (`negative`) → `strong` → `bot` → `weak` → the other negatives →
+`neutral`. Template and strong read the whole name. The rest read it without a trailing
+`.docx` / `.txt` / `.md` / `.vtt`, which OneDrive names carry, so "Document1.docx" is `bot`.
 
 Changes from today:
 - "budget", "roadmap", "spec", "prd", "pitch" and "deck" no longer veto. They are `neutral`,
@@ -139,6 +143,9 @@ Changes from today:
 - A `strong` marker beats `negative` and `bot`. "Meeting notes – 2026/10/03 – Notes by
   Gemini" is `strong`. "Meeting notes template" stays `negative`, because "template" beats
   "meeting notes".
+- A notes-like title beats résumé / CV / invoice / receipt. "Resume 2026" stays `negative`;
+  "Resume review with Prof. Kim" is `weak`, and the AI (whose question lists résumés as not
+  notes) decides.
 
 `triageDriveFile`, used by the Drive import card's pre-ticking, treats `strong` or `weak`
 as likely and pre-ticks it. Everything else starts unticked, as today. Only the bot and
@@ -162,7 +169,9 @@ negative tiers change.
   "minutes".
 - A transcript heading.
 - An attendees / participants / present / invitees list with at least one name-like entry,
-  on the same line or the next lines. "People:" alone no longer counts.
+  on the same line or the next lines. "People:" alone no longer counts. "Me", "myself" and
+  "I" are never a name. Under "participants" and "present", which study write-ups use for
+  their sample ("Participants: Undergraduates (N=40)"), it takes two names or one full name.
 - Speaker turns: at least 3 speaker or timestamp lines from at least 2 distinct speakers,
   with labels that repeat. Label words like "Serves", "Prep", "Note", "Step" and weekday
   names never count as speakers. Requiring distinct, repeating speakers already rules out
