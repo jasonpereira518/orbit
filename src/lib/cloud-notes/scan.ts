@@ -131,7 +131,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
       const name = triageName(file.name);
       if (name.tier === "negative") continue;
       if (read >= MAX_READS) {
-        if ((name.tier === "strong" || name.tier === "weak")) candidates.push({ file, verdict: { verdict: "yes", reason: name.why }, head: "" });
+        if ((name.tier === "strong" || name.tier === "weak")) candidates.push({ file, verdict: { verdict: "yes", reason: name.why, fallbackOffer: false }, head: "" });
         continue;
       }
       read++;
@@ -147,7 +147,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
     }
 
     // 4. The maybes go to the decision engine; without one, the rules' fallback stands.
-    const maybes = candidates.filter((c) => c.verdict.verdict === "maybe");
+    const maybes = candidates.filter((c) => c.verdict.verdict === "ask");
     const decidedBy = new Map<string, "rules" | "decision">();
     let keep = candidates.filter((c) => c.verdict.verdict === "yes");
     if (maybes.length) {
@@ -155,7 +155,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
       const answers = await decideNoteDocs(engines, maybes.map((m) => ({ name: m.file.name, head: m.head })));
       maybes.forEach((m, i) => {
         const a = answers[i];
-        const offer = a?.offer ?? m.verdict.offerWithoutEngine === true;
+        const offer = a?.offer ?? m.verdict.fallbackOffer;
         if (!offer) return;
         if (a && a.offer !== null) decidedBy.set(m.file.id, "decision");
         keep = [...keep, m];

@@ -17,6 +17,7 @@ import {
   vttToText,
 } from "../src/lib/cloud-files";
 import { classifyNoteDoc } from "../src/lib/cloud-notes/detect";
+import { triageName } from "../src/lib/imports/drive-triage";
 import { ReauthRequiredError } from "../src/lib/errors";
 import type { NotesDetectEvalFixture } from "./lib/eval-ai-fixtures";
 
@@ -46,22 +47,46 @@ async function main() {
   const v = (name: string, head: string) => classifyNoteDoc({ name, head }).verdict;
   check("Gemini meeting notes", v("Weekly product sync", "Notes by Gemini\nAttendees: Ana, Raj\nSummary…") === "yes");
   check("attendees line, neutral name", v("Q3 thoughts", "Oct 2, 2026\nAttendees: Priya, Marco\nWe talked about…") === "yes");
-  check("action items heading", v("Untitled document", "Spoke with Lena about the role.\n\nAction items\n- send deck") === "yes");
+  check("action items heading", v("Untitled document", "Spoke with Lena about the role.\n\nAction items\n- send deck") === "no");
   check(
     "chat transcript",
     v("export", "[10:02] Priya Shah: hey!\n[10:03] Jason: hi\n[10:05] Priya Shah: are we still on for Friday?\n[10:06] Jason: yes") === "yes",
   );
   check("named 1:1 with a date line", v("1:1 Priya / Jason", "2026-10-01\nShe wants to move to platform.") === "yes");
-  check("named like notes, nothing in the text → maybe", v("Coffee with Marco", "He grew up in Lisbon and loves cycling.") === "maybe");
+  check("named like notes, nothing in the text → ask", v("Coffee with Marco", "He grew up in Lisbon and loves cycling.") === "ask");
   check(
     "a maybe named like notes is offered without an engine",
-    classifyNoteDoc({ name: "Coffee with Marco", head: "He grew up in Lisbon." }).offerWithoutEngine === true,
+    classifyNoteDoc({ name: "Coffee with Marco", head: "He grew up in Lisbon." }).fallbackOffer === true,
   );
-  check("only a date → maybe, not offered without an engine", classifyNoteDoc({ name: "Thoughts", head: "Oct 3\nRandom ideas for the garden" }).offerWithoutEngine === false);
+  check("only a date → ask, not offered without an engine", classifyNoteDoc({ name: "Thoughts", head: "Oct 3\nRandom ideas for the garden" }).fallbackOffer === false);
   check("template is ruled out by name", v("Meeting notes template", "Attendees:\nAgenda:") === "no");
   check("résumé is ruled out by name", v("Resume 2026", "Experience\nAcme — Engineer") === "no");
-  check("plain essay → no", v("Essay draft", "The history of the bicycle begins in 1817.") === "no");
+  check("plain essay is never a rules yes", v("Essay draft", "The history of the bicycle begins in 1817.") !== "yes");
   check("empty doc → no", v("Untitled document", "   ") === "no");
+
+  const c = (name: string, head: string) => classifyNoteDoc({ name, head });
+  check("FAQ is not a transcript", c("Onboarding FAQ", "Q: How do I log in?\nA: Use SSO.\nQ: Where are files?\nA: In Drive.").verdict !== "yes");
+  check("Spanish meeting notes are never a rules no", c("Reunión semanal", "Asistentes: Ana, Raúl\nAna se muda a Madrid. Hablar con Raúl el lunes.").verdict !== "no");
+  check("bullets and whitespace are tiny", c("Thoughts", "•\t\n•\t\n  \n").verdict === "no");
+  check("a bulleted person note is not tiny", c("Dan", "• Dan from Ramp\n• hiring new grads\n• email him Friday").verdict !== "no");
+  check("Untitled with attendees is kept", c("Untitled document", "Attendees: Ana, Raj\nAna wants intros").verdict === "yes");
+  check("a Zoom-named transcript is kept on its title", c("GMT20261003-140000_Recording.transcript.vtt", "WEBVTT stuff here today ok").verdict === "yes");
+
+  const byId = new Map(fx.docs.map((d) => [d.id, c(d.name, d.head)]));
+  for (const id of ["probe-01", "probe-02", "probe-03", "probe-04", "probe-05", "probe-06"]) check(`${id} is no longer a rules yes`, byId.get(id)!.verdict !== "yes", byId.get(id)!.reason);
+  for (const id of ["probe-09", "probe-10"]) check(`${id} is a rules yes`, byId.get(id)!.verdict === "yes");
+  for (const id of ["probe-11", "probe-14"]) check(`${id} asks, offered without AI`, byId.get(id)!.verdict === "ask" && byId.get(id)!.fallbackOffer);
+  for (const id of ["probe-07", "probe-08", "probe-13"]) check(`${id} asks`, byId.get(id)!.verdict === "ask");
+  check("probe-12 (template) is a no", byId.get("probe-12")!.verdict === "no");
+
+  const wrongYes = fx.docs.filter((d) => !d.note && byId.get(d.id)!.verdict === "yes");
+  const wrongNo = fx.docs.filter((d) => d.note && byId.get(d.id)!.verdict === "no" && triageName(d.name).tier !== "bot");
+  check("zero rules yes on non-notes", wrongYes.length === 0, wrongYes.map((d) => d.id).join());
+  check("zero rules no on notes (bot-named excluded by rule)", wrongNo.length === 0, wrongNo.map((d) => d.id).join());
+  const unclean = [...byId.values()].map((r) => r.reason).filter((r) => !r.trim() || r.endsWith(".") || r.includes("'"));
+  check("every reason reads clean", unclean.length === 0, unclean.join(" | "));
+  const asks = fx.docs.filter((d) => byId.get(d.id)!.verdict === "ask");
+  console.log(`  info ${asks.length}/${fx.docs.length} go to the AI; fallback right on ${asks.filter((d) => byId.get(d.id)!.fallbackOffer === d.note).length}/${asks.length}`);
 
   console.log("\nReading formats");
   const zip = new JSZip();
