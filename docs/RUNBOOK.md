@@ -450,3 +450,19 @@ Quarterly, or after a release that adds indexes (`SCALE_DDL` in `src/db/index.ts
   Compare against the local profile (`scripts/dev/perf/`, see `docs/performance.md`); a
   statement here that the seeded profile does not show is a plan that only production data
   produces.
+
+## Cloud notes: classifier accuracy
+
+A dismissed doc, or a discarded job from an extracted doc, counts as a likely mistake by the layer that detected it.
+
+```sql
+SELECT f.detected_by,
+       count(*) FILTER (WHERE f.status = 'dismissed')                          AS dismissed,
+       count(*) FILTER (WHERE f.status = 'queued' AND j.status = 'discarded')  AS discarded_after_extract,
+       count(*) FILTER (WHERE f.status = 'queued')                             AS extracted,
+       count(*)                                                                AS total
+  FROM cloud_note_files f
+  LEFT JOIN capture_jobs j ON j.id = f.capture_job_id
+ WHERE f.created_at > now() - interval '30 days'
+ GROUP BY f.detected_by;
+```

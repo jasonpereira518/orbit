@@ -818,6 +818,22 @@ function ReviewDialog({
     });
   }
 
+  function dismissOne(id: string) {
+    startDismiss(async () => {
+      const res = await dismissCloudNotes([id]);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setTicked((prev) => {
+        const nextSet = new Set(prev);
+        nextSet.delete(id);
+        return nextSet;
+      });
+      router.refresh();
+    });
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -853,6 +869,21 @@ function ReviewDialog({
                     {f.reason ? ` · ${f.reason}` : ""}
                   </span>
                 </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 text-muted-foreground"
+                  disabled={dismissing || working}
+                  aria-label={`Not a note: ${f.name}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dismissOne(f.id);
+                  }}
+                >
+                  Not a note
+                </Button>
               </label>
             </li>
           ))}
