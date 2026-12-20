@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, sql, isNull, lt, ne, or, type SQL } from "drizzle-orm";
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -1479,6 +1479,9 @@ async function recordOutreachEdit(userId: string, aiBody: string | null, body: s
 }
 
 /** The send itself. Throws; `bulkSendOutreach` catches per message. */
+/** How long a message may sit in 'sending' before another caller may claim it again. */
+const SENDING_STALE_MS = 10 * 60 * 1000;
+
 async function sendOutreachMessageNow(messageId: string) {
   const userId = await requireOutreachUser();
   const db = await getDb();
@@ -1503,9 +1506,8 @@ async function sendOutreachMessageNow(messageId: string) {
   }
 
   // A delivered message is never sent twice. The bulk bar and a stale tab can both still
-  // point at one. Outside the try below: a refusal is not a failed send.
-  // ponytail: check-then-send, so two concurrent sends can still both pass; a conditional
-  // UPDATE claiming the row only while it is undelivered is the upgrade.
+  // point at one. Outside the try below: a refusal is not a failed send. The claim further
+  // down is what makes this hold for two sends at once; this read gives the plain answer.
   if (isDeliveredMessage(message)) {
     throw new UserFacingError(ALREADY_SENT_MESSAGE);
   }
@@ -1530,8 +1532,34 @@ async function sendOutreachMessageNow(messageId: string) {
   const channel = message.channel as OutreachChannel;
   const now = new Date();
 
+  // Claim the message before anything is sent. The delivered check above reads, this writes:
+  // a double click, a bulk send overlapping a single send, or a client retrying after the
+  // provider accepted could all pass the read and send twice. Only the caller whose UPDATE
+  // flips an undelivered row to 'sending' proceeds. A row stuck in 'sending' (a function
+  // killed mid-send) becomes claimable again after SENDING_STALE_MS, and the Resend
+  // idempotency key below collapses even that rare repeat into the first email.
+  const claimed = await db
+    .update(outreachMessages)
+    .set({ status: "sending", lastActionAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(outreachMessages.id, messageId),
+        isNull(outreachMessages.sentAt),
+        or(isNull(outreachMessages.outcome), eq(outreachMessages.outcome, "")),
+        or(
+          and(ne(outreachMessages.status, "sending"), sql`${outreachMessages.status} NOT IN ('sent', 'opened')`),
+          and(eq(outreachMessages.status, "sending"), lt(outreachMessages.lastActionAt, new Date(now.getTime() - SENDING_STALE_MS)))
+        )
+      )
+    )
+    .returning();
+  if (claimed.length === 0) {
+    throw new UserFacingError(ALREADY_SENT_MESSAGE);
+  }
+
   try {
     const result = await sendOutreachMessage({
+      idempotencyKey: `outreach-message-${message.id}`,
       userId,
       channel,
       toEmail: message.prospect.email,

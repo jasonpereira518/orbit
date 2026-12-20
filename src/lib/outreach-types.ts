@@ -46,7 +46,9 @@ export type OutreachMessageStatus =
   | "sent"
   | "failed"
   | "skipped"
-  | "scheduled";
+  | "scheduled"
+  /** Claimed by one send in flight (`sendOutreachMessageNow`); never shown as a final state. */
+  | "sending";
 
 export type OutreachMessageOutcome =
   | "positive_reply"
