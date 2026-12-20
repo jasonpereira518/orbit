@@ -268,8 +268,8 @@ export function validateEnv(env: EnvBag, options: { vercelEnv: VercelEnv }): Env
     }
     // The showcase account is comped Lifetime on a keypress (`triggerDemoCelebration`). That
     // is fine against a preview's own branch and a real grant against production's rows.
-    const target = databaseHost(env.DATABASE_URL);
-    const production = env.PRODUCTION_DB_HOST?.trim().toLowerCase();
+    const target = endpointHost(databaseHost(env.DATABASE_URL));
+    const production = endpointHost(env.PRODUCTION_DB_HOST);
     if (has(env, "DEMO_ACCOUNT_USER_ID") && target && production && target === production) {
       errors.push("DEMO_ACCOUNT_USER_ID must not be set on a preview whose DATABASE_URL is the production database");
     }
@@ -300,6 +300,18 @@ export function databaseHost(url: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A host reduced to the Neon endpoint it names: `ep-x-123-pooler.region.aws.neon.tech` and
+ * `ep-x-123.region.aws.neon.tech` are the same database through different doors, so an exact
+ * string comparison would let a preview pointed at the pooled URL slip past a guard armed with
+ * the direct one (or the reverse).
+ */
+export function endpointHost(host: string | null | undefined): string | null {
+  const h = host?.trim().toLowerCase();
+  if (!h) return null;
+  return h.replace(/^([^.]+?)-pooler(?=\.)/, "$1");
 }
 
 export type MigrationTargetVerdict = {
@@ -341,8 +353,9 @@ export function checkMigrationTarget(
     return { allowed: true, reason: "production build migrating the production database" };
   }
 
-  const target = databaseHost(env.DATABASE_URL);
-  const production = env.PRODUCTION_DB_HOST?.trim().toLowerCase();
+  // Compared as Neon endpoints, so the pooled and direct hostnames of one database match.
+  const target = endpointHost(databaseHost(env.DATABASE_URL));
+  const production = endpointHost(env.PRODUCTION_DB_HOST);
 
   if (!target) {
     return {
