@@ -5,6 +5,8 @@
  *
  * Run: npx tsx scripts/smoke-cloud-notes-detect.ts
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import JSZip from "jszip";
 import {
   docxToText,
@@ -16,6 +18,7 @@ import {
 } from "../src/lib/cloud-files";
 import { classifyNoteDoc } from "../src/lib/cloud-notes/detect";
 import { ReauthRequiredError } from "../src/lib/errors";
+import type { NotesDetectEvalFixture } from "./lib/eval-ai-fixtures";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -27,7 +30,19 @@ function check(label: string, ok: boolean, detail?: string) {
 }
 
 async function main() {
-  console.log("Detection");
+  const fx: NotesDetectEvalFixture = JSON.parse(
+    readFileSync(join(process.cwd(), "scripts", "eval-fixtures", "ai-notes-detect-eval.json"), "utf8"),
+  );
+
+  console.log("Fixture");
+  const ids = fx.docs.map((d) => d.id);
+  check("fixture ids are unique", new Set(ids).size === ids.length);
+  check("at least 60 docs", fx.docs.length >= 60, String(fx.docs.length));
+  check("at least 28 notes and 28 non-notes", fx.docs.filter((d) => d.note).length >= 28 && fx.docs.filter((d) => !d.note).length >= 28);
+  check("every probe case is present", Array.from({ length: 14 }, (_, i) => `probe-${String(i + 1).padStart(2, "0")}`).every((id) => ids.includes(id)));
+  check("every doc says why", fx.docs.every((d) => d.why.trim().length > 0));
+
+  console.log("\nDetection");
   const v = (name: string, head: string) => classifyNoteDoc({ name, head }).verdict;
   check("Gemini meeting notes", v("Weekly product sync", "Notes by Gemini\nAttendees: Ana, Raj\nSummary…") === "yes");
   check("attendees line, neutral name", v("Q3 thoughts", "Oct 2, 2026\nAttendees: Priya, Marco\nWe talked about…") === "yes");

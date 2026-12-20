@@ -1,0 +1,523 @@
+{
+ "$comment": "Which docs are notes about people the user has met (cloud-notes/detect.ts + decisions/notes.ts). Synthetic; no real user data.",
+ "docs": [
+  {
+   "id": "probe-01",
+   "name": "Biology lecture notes",
+   "head": "Oct 3, 2026\nCell membrane structure\nPhospholipid bilayer...",
+   "note": false,
+   "why": "class lecture notes"
+  },
+  {
+   "id": "probe-02",
+   "name": "Atomic Habits",
+   "head": "Takeaways\n- Habits compound\n- Identity first",
+   "note": false,
+   "why": "book notes"
+  },
+  {
+   "id": "probe-03",
+   "name": "Lasagna",
+   "head": "Serves: 6\nPrep: 30 min\nCook: 1 hr\nOven: 375F",
+   "note": false,
+   "why": "recipe"
+  },
+  {
+   "id": "probe-04",
+   "name": "Econ glossary",
+   "head": "Elasticity: how demand responds\nGDP: total output\nInflation: rising prices",
+   "note": false,
+   "why": "glossary"
+  },
+  {
+   "id": "probe-05",
+   "name": "Week plan",
+   "head": "Monday: gym\nTuesday: groceries\nWednesday: dentist",
+   "note": false,
+   "why": "weekly plan"
+  },
+  {
+   "id": "probe-06",
+   "name": "Hackathon project",
+   "head": "People:\nWe need 3 engineers\nTimeline: 2 weeks",
+   "note": false,
+   "why": "project plan; 'People:' is a staffing need, not people met"
+  },
+  {
+   "id": "probe-07",
+   "name": "Q3/Q4 goals",
+   "head": "Grow revenue\nHire two people",
+   "note": false,
+   "why": "goals list"
+  },
+  {
+   "id": "probe-08",
+   "name": "Journal",
+   "head": "Dec 3\nFelt tired today, went for a walk.",
+   "note": false,
+   "why": "journal entry about the writer's own day"
+  },
+  {
+   "id": "probe-09",
+   "name": "Budget sync - meeting notes",
+   "head": "Attendees: Ana, Raj\nAction items:\n- send numbers",
+   "note": true,
+   "why": "meeting notes with attendee list; 'budget' in title must not veto"
+  },
+  {
+   "id": "probe-10",
+   "name": "Spec review",
+   "head": "Attendees: Lena, Marco\nDecisions:\n- ship v2",
+   "note": true,
+   "why": "meeting notes with attendees; 'spec' in title must not veto"
+  },
+  {
+   "id": "probe-11",
+   "name": "Priya",
+   "head": "Met Priya at the Stripe event. She leads platform and wants intros to infra folks. Follow up next week.",
+   "note": true,
+   "why": "prose note about a person just met, plain-name title"
+  },
+  {
+   "id": "probe-12",
+   "name": "Interview template answers",
+   "head": "Q: Tell me about yourself",
+   "note": false,
+   "why": "interview Q&A template, not a conversation with someone"
+  },
+  {
+   "id": "probe-13",
+   "name": "Call w/ Sarah (Google recruiter)",
+   "head": "She said the role is L5, team is Maps. Send resume by Friday.",
+   "note": true,
+   "why": "notes from a call with a recruiter"
+  },
+  {
+   "id": "probe-14",
+   "name": "Career fair",
+   "head": "Talked to Dan from Ramp - wants new grads.\nMet Alicia (Figma), PM, said to email her.",
+   "note": true,
+   "why": "event jottings about people met"
+  },
+  {
+   "id": "note-mtg-01",
+   "name": "Product sync 10/1",
+   "head": "Attendees: Dana Whitfield, Omar Reyes, Lin Zhao\nDana: launch moved to the 14th.\nOmar to confirm vendor.",
+   "note": true,
+   "why": "meeting notes with attendee list"
+  },
+  {
+   "id": "note-mtg-02",
+   "name": "Hiring committee debrief",
+   "head": "Date: Sept 28\nAttendees: Helen Ortiz, Tobias Brandt, me\nWe agreed Tobias should run the second round.",
+   "note": true,
+   "why": "meeting notes with attendee list"
+  },
+  {
+   "id": "note-mtg-03",
+   "name": "Design crit",
+   "head": "Present: Ines Carvalho, Pavel Novak, Sam Oduya\nPavel liked the new onboarding. Ines wants a shorter form.",
+   "note": true,
+   "why": "meeting notes with Present: list"
+  },
+  {
+   "id": "note-mtg-04",
+   "name": "Advisor check-in",
+   "head": "Participants: Prof. Marlowe, Keiko Tanaka\nDiscussed thesis timeline; Marlowe suggests submitting in March.",
+   "note": true,
+   "why": "meeting notes with participants"
+  },
+  {
+   "id": "note-ai-01",
+   "name": "Weekly growth sync - 2026/10/02 10:00 GMT - Notes by Gemini",
+   "head": "Notes by Gemini\nOct 2, 2026\nInvited Carla Mendes, Yusuf Ali\nSummary\nCarla and Yusuf reviewed the referral numbers.",
+   "note": true,
+   "why": "Gemini meeting output"
+  },
+  {
+   "id": "note-ai-02",
+   "name": "GMT20261003-140000_Recording.transcript.vtt",
+   "head": "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nRuth Abernathy: Thanks for joining, everyone.\n\n00:00:04.500 --> 00:00:08.000\nDev Patel: Happy to be here.",
+   "note": true,
+   "why": "Zoom transcript; strong content despite bot-like title"
+  },
+  {
+   "id": "note-ai-03",
+   "name": "Meeting in Partner sync-20261005_100312-Meeting Transcript",
+   "head": "Partner sync\nOctober 5, 2026\nMia Koenig started transcription\nMia Koenig: Let's start with the roadmap.\nJonas Weber: Sounds good.",
+   "note": true,
+   "why": "Teams transcript"
+  },
+  {
+   "id": "note-ai-04",
+   "name": "Otter - Coffee chat with Rahul",
+   "head": "Rahul Menon 0:02\nI've been at the company about three years now.\nMe 0:15\nWhat made you move to infra?",
+   "note": true,
+   "why": "Otter transcript"
+  },
+  {
+   "id": "note-chat-01",
+   "name": "WhatsApp Chat with Tomas Ferreira",
+   "head": "[10/3/26, 9:14 AM] Tomas Ferreira: Hey, great meeting you yesterday!\n[10/3/26, 9:20 AM] Me: Likewise! Send me that article?\n[10/3/26, 9:21 AM] Tomas Ferreira: Will do",
+   "note": true,
+   "why": "WhatsApp export"
+  },
+  {
+   "id": "note-chat-02",
+   "name": "iMessage with Aisha",
+   "head": "Aisha Rahman: are we still on for Thursday?\nMe: yes! 6pm at the usual place\nAisha Rahman: perfect, bringing my cousin",
+   "note": true,
+   "why": "iMessage-style export between two people"
+  },
+  {
+   "id": "note-chat-03",
+   "name": "export",
+   "head": "[10:02] Priya Shah: hey!\n[10:03] Jason: hi\n[10:05] Priya Shah: are we still on for Friday?\n[10:06] Jason: yes",
+   "note": true,
+   "why": "chat export; bot-like title but strong chat content"
+  },
+  {
+   "id": "note-person-01",
+   "name": "Marcus Lindqvist",
+   "head": "Marcus is a product lead at Northwind. Introduced by Elena. Cares about developer tooling and has two kids. Wants to grab lunch in November.",
+   "note": true,
+   "why": "prose note about one person, plain-name title"
+  },
+  {
+   "id": "note-person-02",
+   "name": "Sofia Alvarez",
+   "head": "Sofia runs partnerships at a logistics startup in Austin. We chatted for an hour; she offered to introduce me to her CTO.",
+   "note": true,
+   "why": "prose note about one person"
+  },
+  {
+   "id": "note-person-03",
+   "name": "Dr. Nakamura",
+   "head": "Met Dr. Nakamura after her talk. She studies soil microbes and said her lab takes summer interns. Email her in January.",
+   "note": true,
+   "why": "prose note about someone met"
+  },
+  {
+   "id": "note-person-04",
+   "name": "Brian O'Neill",
+   "head": "Brian was my TA two years ago. Now at a fintech. Said I should reach out when I'm applying and mention his name.",
+   "note": true,
+   "why": "prose note about one person"
+  },
+  {
+   "id": "note-person-05",
+   "name": "Wen Li",
+   "head": "Wen Li, recruiter at Halcyon. Spoke at the campus mixer. Prefers email, usually replies within a day.",
+   "note": true,
+   "why": "prose note about one person"
+  },
+  {
+   "id": "note-coffee-01",
+   "name": "Coffee w/ Marco",
+   "head": "Marco is thinking of leaving his startup. Asked about my internship. Said he'd send over the Lisbon contact.",
+   "note": true,
+   "why": "coffee notes"
+  },
+  {
+   "id": "note-coffee-02",
+   "name": "Coffee with Hana",
+   "head": "Hana talked about her move into product management. I should read the book she recommended and follow up in two weeks.",
+   "note": true,
+   "why": "coffee notes"
+  },
+  {
+   "id": "note-coffee-03",
+   "name": "Call with Imani",
+   "head": "Imani walked me through the application process at her firm. Deadline is Nov 15. She will look at my cover letter.",
+   "note": true,
+   "why": "call notes"
+  },
+  {
+   "id": "note-event-01",
+   "name": "Tech meetup recap",
+   "head": "Met Greg (Atlassian, SRE) and Fatima (Shopify, design). Greg offered a referral. Fatima wants to see my portfolio.",
+   "note": true,
+   "why": "event jottings about people met"
+  },
+  {
+   "id": "note-event-02",
+   "name": "Career fair - Oct 8",
+   "head": "Talked to Colin from Datadog - hiring interns in spring.\nSpoke with Yara at Duolingo; she said apply by Nov 1.",
+   "note": true,
+   "why": "career-fair jottings"
+  },
+  {
+   "id": "note-int-01",
+   "name": "Interview debrief - Orion Labs",
+   "head": "Interviewed with Pete Hollis and Anya Sokolova. Pete asked about caching; Anya about my capstone. Felt good. They said to expect an answer in a week.",
+   "note": true,
+   "why": "interview debrief naming interviewers"
+  },
+  {
+   "id": "note-int-02",
+   "name": "Phone screen w/ Carter",
+   "head": "Carter, the hiring manager, called for 30 minutes. He described the team and asked why I want to leave. Next step is an onsite.",
+   "note": true,
+   "why": "interview debrief"
+  },
+  {
+   "id": "note-pers-01",
+   "name": "Dinner with Jess's sister",
+   "head": "Had dinner with Jess's sister Noor. She is moving to Denver next month for a new job. Loves climbing. Should send her gym recs.",
+   "note": true,
+   "why": "personal note about someone met"
+  },
+  {
+   "id": "note-pers-02",
+   "name": "Birthday party - met Alex",
+   "head": "Met Alex, a friend of Dev's, at the party. He plays bass and is moving to Berlin in the spring. We swapped numbers.",
+   "note": true,
+   "why": "personal note about someone met"
+  },
+  {
+   "id": "note-bot-01",
+   "name": "Untitled document",
+   "head": "Attendees: Ravi, Colleen, Mateo\nRavi will send the draft by Friday.",
+   "note": true,
+   "why": "bot-like title but opens with an Attendees list"
+  },
+  {
+   "id": "note-es-01",
+   "name": "Reunión de equipo",
+   "head": "Asistentes: Carolina Ríos, Andrés Mora, Luisa Peña\nCarolina presentó el plan de lanzamiento. Andrés revisará el presupuesto.",
+   "note": true,
+   "why": "Spanish meeting notes with Asistentes"
+  },
+  {
+   "id": "note-bul-01",
+   "name": "Raj Kapoor",
+   "head": "- met at the data conf\n- works on ML infra at Vertex\n- wants intro to Lena\n- follow up after Thanksgiving",
+   "note": true,
+   "why": "bulleted note about a person"
+  },
+  {
+   "id": "note-botrule-01",
+   "name": "Untitled document",
+   "head": "Spoke with Lena about the role. She thinks the team is a good fit and suggested I email her manager next week.",
+   "note": true,
+   "why": "excluded by the bot-name rule"
+  },
+  {
+   "id": "non-lec-01",
+   "name": "CS 301 Lecture 7",
+   "head": "Binary trees\nA tree is balanced if heights of subtrees differ by at most 1.\nProf. Chen's example: AVL rotations",
+   "note": false,
+   "why": "lecture notes; professor named in passing"
+  },
+  {
+   "id": "non-lec-02",
+   "name": "Intro to Psychology - Week 4",
+   "head": "Memory\nEncoding, storage, retrieval.\nAtkinson-Shiffrin model\nReading: Ch. 6",
+   "note": false,
+   "why": "class notes"
+  },
+  {
+   "id": "non-lec-03",
+   "name": "Organic Chem notes",
+   "head": "Reaction mechanisms\nSN1 vs SN2\nStereochemistry: R/S rules",
+   "note": false,
+   "why": "class notes"
+  },
+  {
+   "id": "non-book-01",
+   "name": "Deep Work",
+   "head": "Key points\n- Focus is a skill\n- Schedule shallow work\nCal Newport argues...",
+   "note": false,
+   "why": "book notes"
+  },
+  {
+   "id": "non-book-02",
+   "name": "Sapiens notes",
+   "head": "Chapter 3: The Agricultural Revolution\nHarari claims wheat domesticated humans.",
+   "note": false,
+   "why": "book notes"
+  },
+  {
+   "id": "non-rec-01",
+   "name": "Chicken curry",
+   "head": "Ingredients:\n- 500g chicken\n- 2 onions\n- 1 tbsp garam masala\nSimmer 25 min.",
+   "note": false,
+   "why": "recipe"
+  },
+  {
+   "id": "non-rec-02",
+   "name": "Banana bread",
+   "head": "Serves 8\nPreheat oven to 350F.\nMash 3 bananas, add 1/3 cup butter.",
+   "note": false,
+   "why": "recipe"
+  },
+  {
+   "id": "non-gl-01",
+   "name": "Spanish vocab",
+   "head": "hola: hello\ngracias: thank you\nadiós: goodbye\nbiblioteca: library",
+   "note": false,
+   "why": "glossary"
+  },
+  {
+   "id": "non-gl-02",
+   "name": "Networking terms",
+   "head": "TCP: reliable transport\nUDP: connectionless\nDNS: name resolution\nNAT: address translation",
+   "note": false,
+   "why": "glossary"
+  },
+  {
+   "id": "non-plan-01",
+   "name": "This week",
+   "head": "Mon: lab report\nTue: gym, laundry\nWed: office hours\nThu: study group\nFri: groceries",
+   "note": false,
+   "why": "weekly plan"
+  },
+  {
+   "id": "non-plan-02",
+   "name": "Sunday reset",
+   "head": "- meal prep\n- clean room\n- plan the week\n- call mom",
+   "note": false,
+   "why": "weekly to-do plan"
+  },
+  {
+   "id": "non-proj-01",
+   "name": "Mobile app launch plan",
+   "head": "Owner: Dana\nDesign: Omar\nQA: Lin\nMilestones:\n- Beta Oct 20\n- Launch Nov 15",
+   "note": false,
+   "why": "project plan naming owners"
+  },
+  {
+   "id": "non-proj-02",
+   "name": "Capstone project",
+   "head": "Team: Ana, Ben, Chloe\nTasks:\n- Ana: backend\n- Ben: frontend\n- Chloe: report\nDue Dec 5",
+   "note": false,
+   "why": "project plan naming owners"
+  },
+  {
+   "id": "non-proj-03",
+   "name": "Q4 roadmap",
+   "head": "Theme: reliability\nInitiatives:\n- Migrate DB (owner: Tobias)\n- Alerting overhaul (owner: Helen)",
+   "note": false,
+   "why": "roadmap naming owners"
+  },
+  {
+   "id": "non-res-01",
+   "name": "Resume - Jordan Blake",
+   "head": "Jordan Blake\njordan.blake@example.com\nEducation: B.S. Computer Science, 2027\nExperience: Software Intern, Acme Corp",
+   "note": false,
+   "why": "résumé"
+  },
+  {
+   "id": "non-res-02",
+   "name": "Cover letter and resume",
+   "head": "Dear Hiring Manager,\nI am writing to apply for the Data Analyst role at Brightline.\nSkills: SQL, Python, Tableau",
+   "note": false,
+   "why": "résumé / cover letter"
+  },
+  {
+   "id": "non-tpl-01",
+   "name": "Meeting notes template",
+   "head": "Date:\nAttendees:\nAgenda:\nDiscussion:\nAction items:",
+   "note": false,
+   "why": "blank meeting template"
+  },
+  {
+   "id": "non-tpl-02",
+   "name": "Interview questions",
+   "head": "Q: Tell me about yourself\nQ: Why this company?\nQ: Describe a conflict you resolved",
+   "note": false,
+   "why": "interview Q&A template"
+  },
+  {
+   "id": "non-tpl-03",
+   "name": "1:1 template",
+   "head": "Date:\nWith:\nTopics:\nFeedback:\nNext steps:",
+   "note": false,
+   "why": "blank 1:1 template"
+  },
+  {
+   "id": "non-faq-01",
+   "name": "Onboarding FAQ",
+   "head": "Q: How do I reset my password?\nA: Use the link on the sign-in page.\nQ: Who do I ask about benefits?\nA: HR portal.",
+   "note": false,
+   "why": "FAQ with repeating Q:/A: lines"
+  },
+  {
+   "id": "non-ess-01",
+   "name": "Essay draft - technology and privacy",
+   "head": "In an age of constant connectivity, the question of who owns our data has become urgent. This essay argues...",
+   "note": false,
+   "why": "essay"
+  },
+  {
+   "id": "non-ess-02",
+   "name": "Personal statement",
+   "head": "Growing up, I was fascinated by how things worked. My grandfather, a mechanic, taught me...",
+   "note": false,
+   "why": "essay"
+  },
+  {
+   "id": "non-jrn-01",
+   "name": "Journal Oct 5",
+   "head": "Woke up late, skipped breakfast. Class was boring. Went for a run and felt better. Called it an early night.",
+   "note": false,
+   "why": "journal entry about own day"
+  },
+  {
+   "id": "non-jrn-02",
+   "name": "Thoughts",
+   "head": "Been feeling stressed about midterms. Need to sleep more and stop scrolling at night.",
+   "note": false,
+   "why": "journal entry about own state"
+  },
+  {
+   "id": "non-bud-01",
+   "name": "Monthly budget",
+   "head": "Rent: 900\nGroceries: 250\nTransport: 80\nSubscriptions: 45\nTotal: 1275",
+   "note": false,
+   "why": "budget"
+  },
+  {
+   "id": "non-bot-01",
+   "name": "Copy of Untitled",
+   "head": "Remember to buy milk and printer paper.",
+   "note": false,
+   "why": "bot-named junk, short non-note text"
+  },
+  {
+   "id": "non-bot-02",
+   "name": "IMG_4021",
+   "head": "Scanned receipt\nTotal 23.40",
+   "note": false,
+   "why": "bot-named junk"
+  },
+  {
+   "id": "non-bot-03",
+   "name": "export_20261003_1432",
+   "head": "id,price,qty\n1,4.99,3\n2,12.50,1",
+   "note": false,
+   "why": "bot-named junk (csv export)"
+  },
+  {
+   "id": "non-bot-04",
+   "name": "3f9a2c1e-7b4d-4e8a-9c0f-1d2e3f4a5b6c",
+   "head": "Lorem ipsum placeholder text for layout testing.",
+   "note": false,
+   "why": "bot-named junk (UUID)"
+  },
+  {
+   "id": "non-empty-01",
+   "name": "Scratch",
+   "head": "- \n- \n- ",
+   "note": false,
+   "why": "bullet-only head"
+  },
+  {
+   "id": "non-empty-02",
+   "name": "Misc",
+   "head": "   \n\n  \t \n",
+   "note": false,
+   "why": "whitespace-only head"
+  }
+ ]
+}

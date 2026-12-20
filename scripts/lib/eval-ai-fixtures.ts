@@ -284,6 +284,11 @@ export type MentionsEvalFixture = {
   }>;
 };
 
+/** Which Drive/OneDrive docs are notes about people the user has met (cloud-notes/detect.ts). */
+export type NotesDetectEvalFixture = {
+  docs: Array<{ id: string; name: string; head: string; note: boolean; why: string }>;
+};
+
 export type CalendarEvalFixture = {
   self: string;
   events: Array<{
