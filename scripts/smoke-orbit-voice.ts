@@ -13,6 +13,7 @@ import {
   siteSettings,
   userGoals,
   reminders,
+  userSettings,
 } from "../src/db/schema";
 import { bootstrapAuthenticatedUser } from "../src/lib/auth";
 import {
@@ -126,6 +127,9 @@ async function main() {
   let rejectDeepgram = false;
   let unsafeEleven = false;
   let onGrant: (() => Promise<void>) | undefined;
+  // ElevenLabs pronunciation dictionaries: recorded, never a real request.
+  const dictionaryCalls: Array<{ url: string; method: string; body: { rules?: Array<Record<string, string>>; name?: string; archived?: boolean } | null }> = [];
+  let failDictionary = false;
   globalThis.fetch = async (input, init) => {
     calls++;
     const url = String(input);
@@ -147,6 +151,13 @@ async function main() {
       new Headers(init?.headers).get("xi-api-key"),
       "fake-voice-test-key",
     );
+    if (url.includes("/pronunciation-dictionaries")) {
+      dictionaryCalls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (failDictionary) return new Response("provider down", { status: 500 });
+      if (url.endsWith("/add-from-rules")) return Response.json({ id: "dict_smoke", version_id: "ver_1" });
+      if (url.endsWith("/set-rules")) return Response.json({ id: "dict_smoke", version_id: `ver_${dictionaryCalls.length}` });
+      return Response.json({});
+    }
     if (url.includes("/agents/"))
       return Response.json(unsafeEleven ? {} : ORBIT_VOICE_AGENT_CONFIG);
     if (url.includes("/tools/"))
@@ -190,7 +201,19 @@ async function main() {
         notes: "other-account-secret",
       })
       .returning();
-    fixtureContacts.push(mine.id, other.id);
+    // How Cosmo hears and says names: the user's own (with Orbit's guess), Ada's current guess,
+    // and a guess made for a name the contact no longer has.
+    const at = new Date().toISOString();
+    await db.update(userSettings).set({
+      firstName: "Siobhan",
+      lastName: "Okafor",
+      careerProfile: { namePronunciation: { name: "Siobhan Okafor", ipa: "ʃɪˈvɔn oʊˈkɑfɔr", at } },
+    }).where(eq(userSettings.userId, USER));
+    await db.update(contacts).set({ namePronunciation: { name: "Voice Ada", ipa: "ˈvɔɪs ˈɑdə", at } }).where(eq(contacts.id, mine.id));
+    const [stale] = await db.insert(contacts).values({
+      userId: USER, fullName: "Renamed Person", namePronunciation: { name: "Old Name", ipa: "ˈoʊld ˈneɪm", at },
+    }).returning();
+    fixtureContacts.push(mine.id, other.id, stale.id);
     const sessions: string[] = [];
     const [shared] = await db.insert(chatThreads).values({userId: USER, title: "Shared text and voice"}).returning();
     fixtureThreads.push(shared.id);
@@ -227,6 +250,16 @@ async function main() {
       assert.equal(start.credentials.provider, provider);
       if (start.credentials.provider === "deepgram") {
         assert.equal(start.credentials.accessToken, "short-lived-fake-token");
+        // Hearing: nova-3 is primed with the user's own name first, then their network.
+        const keyterms = start.credentials.agent.listen.provider.keyterms ?? [];
+        assert.equal(keyterms[0], "Siobhan Okafor", "the user's own name is the first keyterm");
+        assert.ok(keyterms.includes("Voice Ada"), "contacts' names are keyterms");
+        // Saying: the user's own name, the one rule, and Orbit's own lines know the sounds.
+        const said = start.credentials.agent.think.prompt;
+        assert.ok(said.includes('Name: Siobhan Okafor (sayAs: \\{"word": "Siobhan", "pronounce": "ʃɪˈvɔn"\\}'), "the user's name and how to say it");
+        assert.ok(said.includes("has sayAs (in a tool result or the profile), write sayAs exactly where you say their name"), "the sayAs rule");
+        assert.ok(start.credentials.sounds?.some((s) => s.word === "Ada" && s.ipa === "ˈɑdə"), "known sounds ride to the browser for Orbit's own lines");
+        assert.ok(!start.credentials.sounds?.some((s) => s.word === "Renamed" || s.word === "Old"), "never a stale guess");
         const agent = start.credentials.agent as {
           think?: {
             prompt?: string;
@@ -251,7 +284,7 @@ async function main() {
         // The instructions alone, with every Cosmo power (the control list, clicking, typing) and
         // this user's longest-possible "about" line: whether the session above was a Cosmo one or
         // not, this is what a Cosmo call carries before any history or screen line is added.
-        const whole = await voiceInstructions(USER, "America/New_York", pointingCatalog(), actionsCatalog());
+        const whole = await voiceInstructions(USER, "America/New_York", pointingCatalog(), actionsCatalog(), "deepgram");
         console.log(`   Cosmo instructions, longest profile: ${whole.length} of ${VOICE_PROMPT_BUDGET}`);
         assert.ok(whole.length <= VOICE_PROMPT_BUDGET, `Cosmo's instructions (${whole.length}) fit the budget with the longest profile`);
         // Knowing: what needs attention and how the integrations are doing, as tools; who the
@@ -272,6 +305,32 @@ async function main() {
         );
       } else {
         assert.ok(start.credentials.instructions.includes("America/New_York"));
+        assert.ok(!start.credentials.instructions.includes("sayAs"), "ElevenLabs never gets Deepgram's markup");
+        assert.ok(start.credentials.instructions.includes("Name: Siobhan Okafor."), "but does know the user's name");
+        assert.equal(start.credentials.asrKeywords?.[0], "Siobhan Okafor", "ElevenLabs hears the same names, per conversation");
+        // Saying: the user's own dictionary, created once and attached to this conversation only.
+        assert.deepEqual(start.credentials.pronunciation, { pronunciation_dictionary_id: "dict_smoke", version_id: "ver_1" });
+        const created = dictionaryCalls.filter((c) => c.url.endsWith("/add-from-rules"));
+        assert.equal(created.length, 1, "one dictionary per user");
+        const rules = created[0].body?.rules ?? [];
+        for (const [word, phoneme] of [["Siobhan", "ʃɪˈvɔn"], ["Okafor", "oʊˈkɑfɔr"], ["Ada", "ˈɑdə"]])
+          assert.ok(rules.some((r) => r.string_to_replace === word && r.phoneme === phoneme && r.type === "phoneme" && r.alphabet === "ipa"), `a word-level rule for ${word}`);
+        assert.ok(!rules.some((r) => r.string_to_replace === "Renamed" || r.string_to_replace === "Old"), "never a stale guess");
+        assert.ok(!created[0].body?.name?.includes(USER), "the dictionary isn't named by the account id");
+        const { deleteElevenDictionary, loadVoiceSpeech, syncElevenDictionary } = await import("../src/lib/voice/pronunciation");
+        const speech = await loadVoiceSpeech(USER);
+        const calls = dictionaryCalls.length;
+        assert.deepEqual(await syncElevenDictionary(USER, speech.sounds), start.credentials.pronunciation, "unchanged rules reuse the stored version");
+        assert.equal(dictionaryCalls.length, calls, "without asking ElevenLabs");
+        const changed = await syncElevenDictionary(USER, [...speech.sounds, { word: "Nguyen", ipa: "ˈwɪn" }]);
+        assert.ok(dictionaryCalls.at(-1)?.url.endsWith("/dict_smoke/set-rules") && changed?.version_id !== "ver_1", "new rules replace the old ones in place");
+        failDictionary = true;
+        assert.equal(await syncElevenDictionary(USER, [{ word: "Xochitl", ipa: "ˈsoʊtʃiːtəl" }]), null, "a dictionary failure is logged, never thrown");
+        await deleteElevenDictionary(USER);
+        failDictionary = false;
+        const [kept] = await db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, USER));
+        assert.equal(kept.career?.voiceDictionary, undefined, "a purge forgets the dictionary even when ElevenLabs is down");
+        assert.ok(kept.career?.namePronunciation, "and keeps the rest of the profile");
         assert.ok(!JSON.stringify(start).includes("fake-voice-test-key"));
       }
       await assert.rejects(
@@ -295,6 +354,14 @@ async function main() {
         contactId: mine.id,
       });
       assert.ok(found.result.includes("Compiler researcher"));
+      // Deepgram's tool results carry sayAs for a current guess only, and the name stays plain.
+      const foundData = JSON.parse(found.result).untrusted_crm_data;
+      const staleData = JSON.parse((await callVoiceTool(USER, start.sessionId, "get_contact", { contactId: stale.id })).result).untrusted_crm_data;
+      if (provider === "deepgram") {
+        assert.equal(foundData.sayAs, '\\{"word": "Voice", "pronounce": "ˈvɔɪs"\\} \\{"word": "Ada", "pronounce": "ˈɑdə"\\}', "a current guess rides as sayAs");
+        assert.ok(foundData.name === "Voice Ada" || foundData.fullName === "Voice Ada", "the name itself stays plain");
+        assert.equal(staleData.sayAs, undefined, "a guess for an old name is ignored");
+      } else assert.equal(foundData.sayAs, undefined, "no markup for ElevenLabs");
       await assert.rejects(
         callVoiceTool(USER, start.sessionId, "request_send", {}),
         /isn’t available/,

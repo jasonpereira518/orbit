@@ -2,14 +2,22 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { MoreHorizontal, RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   listLinkedInRefreshTargets,
   refreshContactsFromLinkedIn,
+  type LinkedInRefreshTarget,
 } from "@/actions/contacts";
 import { LINKEDIN_REFRESH_BATCH_SIZE } from "@/lib/outreach-types";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import {
   finishBackgroundJob,
@@ -23,32 +31,51 @@ type RefreshProgress = {
   total: number;
 };
 
+/**
+ * The contacts list's "⋯" menu, holding "Update from LinkedIn": a network-wide, paid,
+ * background re-check of LinkedIn profiles. It used to be a plain "Refresh" button beside Add
+ * contact, which reads as "reload the list" (CONTACTS-3), so it now sits one menu away and
+ * asks first, saying how many people it will check.
+ */
 export function RefreshContactsButton() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [progress, setProgress] = useState<RefreshProgress | null>(null);
+  const [targets, setTargets] = useState<LinkedInRefreshTarget[] | null>(null);
+  const [counting, setCounting] = useState(false);
 
-  const pct =
-    progress && progress.total > 0
-      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
-      : 0;
-
-  async function handleRefresh() {
-    if (pending) return;
-    setPending(true);
-    setProgress({ done: 0, total: 0 });
-    const jobId = `linkedin-refresh-${Date.now()}`;
-
+  /** Counts who would be checked, then asks; nothing is fetched from LinkedIn until confirmed. */
+  async function askToUpdate() {
+    if (pending || counting) return;
+    setCounting(true);
     try {
       const { targets } = await listLinkedInRefreshTargets();
-
       if (targets.length === 0) {
         toast.message("No contacts to refresh", {
           description: "All contacts have verified names and profile photos",
         });
         return;
       }
+      setTargets(targets);
+    } catch (err) {
+      toast.error(friendlyError(err, "Couldn’t refresh your contacts — try again?"));
+    } finally {
+      setCounting(false);
+    }
+  }
 
+  const pct =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+      : 0;
+
+  async function handleRefresh(targets: LinkedInRefreshTarget[]) {
+    if (pending) return;
+    setPending(true);
+    setProgress({ done: 0, total: 0 });
+    const jobId = `linkedin-refresh-${Date.now()}`;
+
+    try {
       setProgress({ done: 0, total: targets.length });
       startBackgroundJob({
         id: jobId,
@@ -139,20 +166,22 @@ export function RefreshContactsButton() {
       : "Refreshing contacts"
     : "";
 
+  const count = targets?.length ?? 0;
+
   return (
     <>
     <span role="status" className="sr-only">
       {spokenProgress}
     </span>
-    <Button
-      type="button"
-      variant="outline"
-      disabled={pending}
-      className="relative gap-1.5 overflow-hidden pl-3.5"
-      aria-busy={pending}
-      onClick={() => void handleRefresh()}
-    >
-      {pending ? (
+    {pending ? (
+      // While it runs, the menu gives way to the progress the job reports.
+      <Button
+        type="button"
+        variant="outline"
+        disabled
+        className="relative gap-1.5 overflow-hidden pl-3.5"
+        aria-busy
+      >
         <span
           aria-hidden
           className="pointer-events-none absolute inset-y-1 left-1 w-1 overflow-hidden rounded-full bg-border/80"
@@ -165,17 +194,37 @@ export function RefreshContactsButton() {
             style={progress ? { height: `${pct}%` } : undefined}
           />
         </span>
-      ) : null}
-      <RefreshCw
-        className={cn("h-4 w-4", pending && "animate-spin")}
-        aria-hidden
-      />
-      {pending && progress && progress.total > 0
-        ? `${progress.done}/${progress.total}`
-        : pending
-          ? "Refreshing…"
-          : "Refresh"}
-    </Button>
+        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />
+        {progress && progress.total > 0 ? `${progress.done}/${progress.total}` : "Updating…"}
+      </Button>
+    ) : (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="outline" size="icon" aria-label="More contact actions" className="tap-target" disabled={counting}>
+              <MoreHorizontal aria-hidden />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end" className="w-auto min-w-48">
+          <DropdownMenuItem onClick={() => void askToUpdate()}>
+            <RefreshCw aria-hidden /> Update from LinkedIn…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )}
+    <ConfirmDialog
+      open={targets !== null}
+      onOpenChange={(open) => {
+        if (!open) setTargets(null);
+      }}
+      title="Update from LinkedIn?"
+      description={`Check ${count} LinkedIn profile${count === 1 ? "" : "s"} for new roles, names and photos. This runs in the background.`}
+      confirmLabel="Update"
+      onConfirm={() => {
+        if (targets) void handleRefresh(targets);
+      }}
+    />
     </>
   );
 }

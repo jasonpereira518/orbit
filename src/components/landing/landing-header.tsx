@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { LandingAuthControls } from "@/components/landing/landing-auth-controls";
 import { LandingSectionNav } from "@/components/landing/landing-section-nav";
+import { LandingTrailer } from "@/components/landing/landing-trailer";
 import { useActiveLandingSection } from "@/components/landing/use-active-landing-section";
 import { OrbitLogo } from "@/components/orbit-logo";
 import { cn } from "@/lib/utils";
@@ -73,7 +73,11 @@ export function LandingHeader({
           reduced || !enteringNav ? false : { y: -12, scale: 0.985 }
         }
         animate={{
-          width: pastHero ? "min(calc(100% - 1.5rem), 72rem)" : "100%",
+          // The hero state used to be full-bleed, which put the logo ~40px
+          // from the edge of a 2560 screen while the copy started ~700px in.
+          // 77rem is the 72rem content column plus its md:px-10 gutters, so
+          // the logo lines up with the copy at every width.
+          width: pastHero ? "min(calc(100% - 1.5rem), 72rem)" : "min(100%, 77rem)",
           marginTop: pastHero ? 12 : 0,
           borderRadius: pastHero ? 22 : 0,
           y: 0,
@@ -121,19 +125,7 @@ export function LandingHeader({
               : "justify-between px-8 py-5 md:px-10"
           )}
         >
-          <Link
-            href="/"
-            className="flex shrink-0 items-center gap-2 sm:gap-2.5"
-            aria-label="Orbit, back to top"
-            onClick={(e) => {
-              if (window.scrollY <= 0) return;
-              e.preventDefault();
-              window.scrollTo({
-                top: 0,
-                behavior: reduced ? "auto" : "smooth",
-              });
-            }}
-          >
+          <LandingTrailer reducedMotion={reduced}>
             <OrbitLogo size="md" priority />
             <span
               className={cn(
@@ -143,7 +135,7 @@ export function LandingHeader({
             >
               Orbit
             </span>
-          </Link>
+          </LandingTrailer>
 
           <AnimatePresence initial={false}>
             {showSectionNav ? (

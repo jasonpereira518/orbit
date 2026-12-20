@@ -48,6 +48,29 @@ export type RailSearchHit = { id: string; title: string | null; snippet: string 
 /** Titles are capped server-side too (`THREAD_TITLE_MAX`). */
 const TITLE_MAX = 120;
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * After a chat's name: a pulsing dot while its answer is still being written, a gold one when
+ * it landed unseen. After the name, not before it, so the row's accessible name still starts
+ * with the chat's title.
+ */
+export function ThreadStatusDot({ live, unread }: { live: boolean; unread: boolean }) {
+  if (!live && !unread) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center">
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 rounded-full",
+          live ? "bg-primary motion-safe:animate-pulse" : "bg-gold"
+        )}
+      />
+      <span className="sr-only">{live ? ", answering" : ", new answer"}</span>
+    </span>
+  );
+}
+
 export type ChatHistoryRailProps<T extends RailThread> = {
   threads: readonly T[];
   /**
@@ -65,8 +88,13 @@ export type ChatHistoryRailProps<T extends RailThread> = {
   /** Read the next (older) page and append it. */
   onLoadMore?: () => void;
   activeId: string | null;
-  /** Locked while an answer is streaming — switching threads mid-answer would orphan it. */
-  busy: boolean;
+  /**
+   * Chats with an answer still being written. Nothing is locked while one runs: the person can
+   * open another chat or start a new one, and the answer carries on in the background.
+   */
+  liveIds?: ReadonlySet<string>;
+  /** Chats whose answer landed while the person was elsewhere. */
+  unreadIds?: ReadonlySet<string>;
   /** Whether the full panel is showing; false is the slim strip. */
   open: boolean;
   onToggle: () => void;
@@ -97,7 +125,8 @@ function ChatHistoryRailImpl<T extends RailThread>({
   loadingMore = false,
   onLoadMore,
   activeId,
-  busy,
+  liveIds = NO_IDS,
+  unreadIds = NO_IDS,
   open,
   onToggle,
   onSelect,
@@ -154,18 +183,19 @@ function ChatHistoryRailImpl<T extends RailThread>({
   // answer lands. So an untitled row is a chat that never produced anything — a failed send,
   // a stop during retrieval, an abandoned "New chat" — and listing each one buried the real
   // conversations under a column of identical "New chat" entries. The one you are in stays
-  // visible however empty it is, since it is where you are.
+  // visible however empty it is, since it is where you are, and so does one still being
+  // answered in the background.
   //
   // `listChatThreads` already leaves untitled threads out in SQL, so what this still catches
   // is the panel's own additions (a chat just started) and a title JavaScript's `trim()`
   // empties but Postgres's `btrim()` does not (tabs, no-break spaces).
   const { pinned, groups } = useMemo(() => {
-    const shown = threads.filter((t) => t.title?.trim() || t.id === activeId);
+    const shown = threads.filter((t) => t.title?.trim() || t.id === activeId || liveIds.has(t.id));
     const pinned = shown
       .filter((t) => t.pinnedAt)
       .sort((a, b) => new Date(b.pinnedAt!).getTime() - new Date(a.pinnedAt!).getTime());
     return { pinned, groups: groupThreadsByDay(shown.filter((t) => !t.pinnedAt)) };
-  }, [threads, activeId]);
+  }, [threads, activeId, liveIds]);
   const sections = [...(pinned.length ? [{ label: "Pinned", threads: pinned }] : []), ...groups];
 
   const renderRow = (thread: T) => {
@@ -203,7 +233,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
           onPointerLeave={onIntentEnd}
           onFocus={onIntentNow ? () => onIntentNow(thread.id) : undefined}
           onTouchStart={onIntentNow ? () => onIntentNow(thread.id) : undefined}
-          disabled={busy}
           aria-current={active ? "true" : undefined}
           className={cn(
             "w-full rounded-lg px-2 py-1.5 pr-7 text-left text-sm leading-snug transition-colors",
@@ -214,20 +243,22 @@ function ChatHistoryRailImpl<T extends RailThread>({
         >
           {/* Keyed on the label so a chat's name fades in when its summary
               arrives, rather than the row's text changing under the eye. */}
-          <motion.span
-            key={label}
-            className="line-clamp-2"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.25 }}
-          >
-            {label}
-          </motion.span>
+          <span className="flex items-center gap-1.5">
+            <motion.span
+              key={label}
+              className="line-clamp-2 min-w-0"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.25 }}
+            >
+              {label}
+            </motion.span>
+            <ThreadStatusDot live={liveIds.has(thread.id)} unread={!active && unreadIds.has(thread.id)} />
+          </span>
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Chat options: ${label}`}
-            disabled={busy}
             render={
               <button
                 type="button"
@@ -282,7 +313,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
               size="sm"
               className="min-w-0 flex-1 justify-start gap-2"
               onClick={onNew}
-              disabled={busy}
             >
               <Plus className="size-4" />
               New chat
@@ -342,7 +372,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
                       <button
                         type="button"
                         onClick={() => onSelect(hit.id)}
-                        disabled={busy}
                         className={cn(
                           "w-full rounded-lg px-2 py-1.5 text-left text-sm leading-snug transition-colors hover:bg-muted disabled:opacity-50",
                           hit.id === activeId ? "bg-primary/10 text-primary" : "text-foreground/80"
@@ -418,7 +447,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
             size="icon-sm"
             className="text-muted-foreground"
             onClick={onNew}
-            disabled={busy}
             aria-label="New chat"
             title="New chat"
           >

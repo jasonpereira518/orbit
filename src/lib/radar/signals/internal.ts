@@ -351,10 +351,8 @@ export async function loadCandidates(userId: string, signalContactIds: readonly 
          AND ${metContactSql(sql`contacts.id`, userId)}
          AND (
            id = ANY(${idArray})
-           -- Silence alone is a reason only for someone with a stated rhythm or an inner-circle
-           -- tie with real evidence (the scorer's dormancy rule); everyone else needs a signal.
            OR cadence_days IS NOT NULL
-           OR (closeness_tier = 'inner' AND closeness_evidence >= ${EVIDENCE_FLOOR})
+           OR (closeness_tier IN ('inner', 'mid') AND closeness_evidence >= ${EVIDENCE_FLOOR})
          )
        ORDER BY (id = ANY(${idArray})) DESC, closeness DESC NULLS LAST, id
        LIMIT ${RADAR_CANDIDATE_CAP}
@@ -380,4 +378,55 @@ export async function loadCandidates(userId: string, signalContactIds: readonly 
     cadenceDays: r.cadence_days === null ? null : Number(r.cadence_days),
     cadencePhrase: r.cadence_phrase,
   }));
+}
+
+export type PersonalCadence = { medianDays: number; gapCount: number };
+
+/**
+ * Computes observed median interaction gaps (in days) over the last 24 months for contacts
+ * with at least 3 distinct interaction gaps (`>= 1` day apart). One bounded SQL query.
+ */
+export async function loadPersonalCadence(
+  userId: string,
+  now: Date
+): Promise<Map<string, PersonalCadence>> {
+  const db = await getDb();
+  const since = daysBefore(now, 730);
+  const rows = rowsOf<{ contact_id: string; dates: Array<string | Date> }>(
+    await db.execute(sql`
+      SELECT contact_id,
+             array_agg(interaction_date ORDER BY interaction_date ASC) AS dates
+        FROM interactions
+       WHERE user_id = ${userId}
+         AND interaction_date >= ${since}
+         AND interaction_date <= ${now}
+         AND interaction_type IN (${sql.join(ENCOUNTER_TYPES.map((t) => sql`${t}`), sql`, `)}, 'linkedin_message', 'email', 'message')
+         AND (source IS NULL OR source <> ${AI_DERIVED_SOURCE})
+       GROUP BY contact_id
+      HAVING count(*) >= 4
+       LIMIT 2000
+    `)
+  );
+
+  const out = new Map<string, PersonalCadence>();
+  for (const r of rows) {
+    const times = (r.dates ?? [])
+      .map((d) => asDate(d)?.getTime() ?? NaN)
+      .filter((t) => !Number.isNaN(t))
+      .sort((a, b) => a - b);
+    const gaps: number[] = [];
+    for (let i = 1; i < times.length; i++) {
+      const gapDays = (times[i] - times[i - 1]) / DAY_MS;
+      if (gapDays >= 1) gaps.push(gapDays);
+    }
+    if (gaps.length < 3) continue;
+    gaps.sort((a, b) => a - b);
+    const mid = Math.floor(gaps.length / 2);
+    const medianDays = gaps.length % 2 === 1 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
+    out.set(r.contact_id, {
+      medianDays: Math.max(7, Math.min(365, Math.round(medianDays))),
+      gapCount: gaps.length,
+    });
+  }
+  return out;
 }

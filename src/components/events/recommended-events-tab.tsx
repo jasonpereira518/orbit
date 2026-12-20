@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,21 +16,17 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
 import { addRecommendedEvent, dismissRecommendedEvent, restoreRecommendedEvent } from "@/actions/events";
 import type { RecommendedEvent, RecommendedEventsStatus } from "@/lib/events/recommendations";
 import { eventGradient, eventThemeVars } from "@/lib/events/theme";
 import { friendlyError } from "@/lib/errors";
+import { CARD_HOVER } from "@/lib/interaction";
+import { cn } from "@/lib/utils";
 
 function formatDate(iso: string): string {
-  const date = new Date(iso);
-  return date.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDayTime(iso);
 }
 
 const PLATFORM_LABELS: Record<RecommendedEvent["platform"], string> = {
@@ -110,7 +107,7 @@ export function RecommendedEventsTab({
         toast.success(
           result.value.existing
             ? "Already in your events list"
-            : `Added "${rec.title}" to your upcoming events!`
+            : `Added "${rec.title}" to your upcoming events`
         );
         router.refresh();
       } catch (err) {
@@ -146,7 +143,7 @@ export function RecommendedEventsTab({
           return (
             <div
               key={event.id}
-              className="event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card transition-all hover:border-[var(--event-accent)] hover:shadow-lg"
+              className={cn("event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, "hover:border-[var(--event-accent)]")}
               style={themeVars as React.CSSProperties}
             >
               {/* Event Cover Image / Gradient */}
@@ -304,18 +301,21 @@ function RecommendedEmpty({ status, dismissedAll }: { status: RecommendedEventsS
             null,
           ];
   return (
-    <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center">
-      <Sparkles className="mx-auto size-8 text-muted-foreground" aria-hidden />
-      <h3 className="mt-3 text-base font-medium text-ink">{title}</h3>
-      <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">{body}</p>
-      {link ? (
-        <Link
-          href={link.href}
-          className="mt-4 inline-flex items-center rounded-full border border-border/70 px-3 py-1.5 text-xs font-medium text-ink hover:bg-muted"
-        >
-          {link.label}
-        </Link>
-      ) : null}
-    </div>
+    <EmptyState
+      art="telescope"
+      headingLevel={3}
+      title={title}
+      description={body}
+      action={
+        link ? (
+          <Link
+            href={link.href}
+            className="inline-flex items-center rounded-full border border-border/70 px-3 py-1.5 text-xs font-medium text-ink hover:bg-muted"
+          >
+            {link.label}
+          </Link>
+        ) : null
+      }
+    />
   );
 }

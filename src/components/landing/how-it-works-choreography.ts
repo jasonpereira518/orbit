@@ -43,11 +43,18 @@ export const BEATS = {
   sceneOut: [0.78, 0.86],
 } as const satisfies Record<string, readonly [number, number]>;
 
+/*
+ * Every px constant below is a design px: it is multiplied by the root font
+ * size / 16 (`rootUnit()`, `Geom.unit`), because big screens scale the whole
+ * landing up through the root font size (theme.css, `.landing-root`). At the
+ * default 16px root the unit is 1 and nothing changes.
+ */
+
 /** Widest the ring stage is ever drawn. */
 export const STAGE_MAX = 760;
-/** Floor for the stage. Reached only on very short lg windows (~620px tall);
- * below that the bottom label starts to clip rather than the ring shrinking
- * into illegibility. */
+/** Floor for the stage. The pin only runs from 720px tall (HIW_PIN_QUERY in
+ * use-is-lg.ts), which is just above where it starts to bind; below that the
+ * timeline replaces the ring rather than the bottom label clipping. */
 export const STAGE_MIN = 280;
 /** Ring radius as a fraction of the stage — matches the dashed border's
  * inset-[6%], whose radius is 44% of the box. */
@@ -112,10 +119,19 @@ export function earthCameraStandoff(w: number, h: number) {
   return maxEarthRadius(w, h) + CAMERA_CLEARANCE;
 }
 
+/**
+ * CSS px per design px: the root font size over the 16px default. 1 outside a
+ * browser (the smokes) and on every window under 1600px wide.
+ */
+export function rootUnit() {
+  if (typeof document === "undefined") return 1;
+  return parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
+}
+
 /** Vertical centre of the composition, in frame space — the middle of the
  * band left between the header and the bottom gutter. */
-export function centreY(h: number) {
-  return (HEADER_CLEARANCE + (h - BOTTOM_CLEARANCE)) / 2;
+export function centreY(h: number, unit = 1) {
+  return (HEADER_CLEARANCE * unit + (h - BOTTOM_CLEARANCE * unit)) / 2;
 }
 
 /**
@@ -124,8 +140,8 @@ export function centreY(h: number) {
  * so Earth centres in the whole band below the header instead, which is
  * where the eye expects the only thing on screen to sit.
  */
-export function heroCentreY(h: number) {
-  return (HEADER_CLEARANCE + h) / 2;
+export function heroCentreY(h: number, unit = 1) {
+  return (HEADER_CLEARANCE * unit + h) / 2;
 }
 
 /**
@@ -138,11 +154,11 @@ export function heroCentreY(h: number) {
  * measured: the WebGL globe and the dashed ring have to agree on the radius
  * to the pixel or Earth drifts off the line.
  */
-export function stageSize(w: number, h: number) {
-  const halfBand = (h - HEADER_CLEARANCE - BOTTOM_CLEARANCE) / 2;
-  const byHeight = (halfBand - (LABEL_H + LABEL_GAP)) / OUTER;
-  const byWidth = (w / 2 - (LABEL_W + LABEL_GAP + 16)) / OUTER;
-  return Math.max(STAGE_MIN, Math.min(STAGE_MAX, byHeight, byWidth));
+export function stageSize(w: number, h: number, unit = 1) {
+  const halfBand = (h - (HEADER_CLEARANCE + BOTTOM_CLEARANCE) * unit) / 2;
+  const byHeight = (halfBand - (LABEL_H + LABEL_GAP) * unit) / OUTER;
+  const byWidth = (w / 2 - (LABEL_W + LABEL_GAP + 16) * unit) / OUTER;
+  return Math.max(STAGE_MIN * unit, Math.min(STAGE_MAX * unit, byHeight, byWidth));
 }
 
 /** Frame-space geometry, in CSS pixels. Origin is the frame's top-left. */
@@ -153,6 +169,8 @@ export type Geom = {
   h: number;
   /** Radius of the dashed orbit ring, about the frame centre. */
   ringR: number;
+  /** `rootUnit()` at measure time; omitted means 1. */
+  unit?: number;
 };
 
 /** Decelerating — the pull-back settles onto the ring rather than snapping. */
@@ -206,16 +224,17 @@ const DEPART_SHRINK = 0.62;
  * receding after the pin has stopped driving it.
  */
 export function earthAt(p: number, g: Geom, depart = 0) {
+  const unit = g.unit ?? 1;
   const cx = g.w / 2;
-  const cy = centreY(g.h);
-  const heroCy = heroCentreY(g.h);
+  const cy = centreY(g.h, unit);
+  const heroCy = heroCentreY(g.h, unit);
 
   // Radius at each of the four anchor poses.
   const orbitR = (g.ringR / RING_RATIO) * EARTH_RATIO;
   // Sized against the band it sits in rather than the raw frame, so the
   // opening reads the same on a short window as on a tall one. The width
   // term only bites on narrow viewports.
-  const heroR = Math.min((g.h - HEADER_CLEARANCE) * 0.46, g.w * 0.34);
+  const heroR = Math.min((g.h - HEADER_CLEARANCE * unit) * 0.46, g.w * 0.34);
   // Just past the frame's corner radius: full-bleed with no margin to spare,
   // and no further. Pushing deeper only magnifies one patch of ocean until it
   // reads as the camera being inside the planet rather than in front of it.

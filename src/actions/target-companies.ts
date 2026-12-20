@@ -9,6 +9,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/auth";
+import { refreshRadarAfterResponse } from "@/lib/radar/run";
 import {
   addTargetCompany,
   listSchools,
@@ -31,21 +32,29 @@ export async function getSchools(): Promise<string[]> {
 
 export async function saveTargetCompany(
   name: string,
-  priority: TargetPriority = 2
+  priority: TargetPriority = 2,
+  /** Only the Undo of a removal passes this, to put the row back as it was. */
+  note?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
   const userId = await requireUserId();
-  const result = await addTargetCompany(userId, name, priority);
+  const result = await addTargetCompany(userId, name, priority, typeof note === "string" ? note : null);
+  if (result.ok) {
+    refreshRadarAfterResponse(userId);
+  }
   revalidatePath("/settings");
   // The events surface ranks on this, so a change there has to be visible immediately.
   revalidatePath("/events");
+  revalidatePath("/radar");
   return result;
 }
 
 export async function deleteTargetCompany(id: string): Promise<void> {
   const userId = await requireUserId();
   await removeTargetCompany(userId, id);
+  refreshRadarAfterResponse(userId);
   revalidatePath("/settings");
   revalidatePath("/events");
+  revalidatePath("/radar");
 }
 
 export async function saveSchools(schools: string[]): Promise<void> {

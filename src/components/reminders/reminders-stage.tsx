@@ -1,5 +1,7 @@
 "use client";
 
+import { refreshPulse } from "@/lib/app-pulse-store";
+
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -29,6 +31,7 @@ import {
 } from "@/actions/reminders";
 import type { SuggestedReminderRow } from "@/actions/suggested-reminders";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { ReminderBulkBar } from "@/components/reminders/reminder-bulk-bar";
 import { ReminderCreateForm } from "@/components/reminders/reminder-create-form";
@@ -60,6 +63,7 @@ import type {
 import { UserFacingError } from "@/lib/errors";
 import { isQueuedOffline } from "@/lib/offline-queue-store";
 import { runToastAction } from "@/lib/toast";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import type { TriageCommand } from "@/lib/triage-keys";
 import { cn } from "@/lib/utils";
 
@@ -166,7 +170,13 @@ export function RemindersStage({
   const [syncedFrom, setSyncedFrom] = useState(page);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // Rows that appeared in a refresh of the same view (you just added them, or undid their
+  // exit) open in place with a brief highlight (moment 13). More than a handful is a reload.
+  const [arrived, setArrived] = useState<Set<string>>(() => new Set());
   if (syncedFrom !== page) {
+    const before = new Set(items.map((i) => i.id));
+    const fresh = page.items.filter((i) => !before.has(i.id)).map((i) => i.id);
+    setArrived(new Set(fresh.length <= 5 ? fresh : []));
     setSyncedFrom(page);
     setItems(page.items);
     setCursor(page.nextCursor);
@@ -219,16 +229,25 @@ export function RemindersStage({
     urlFilters.contact?.id ?? "",
   ].join("|");
   const [viewKeySeen, setViewKeySeen] = useState(viewKey);
+  const [overdueExpanded, setOverdueExpanded] = useState(false);
   if (viewKeySeen !== viewKey) {
     setViewKeySeen(viewKey);
+    setOverdueExpanded(false);
     setSelected(new Set());
     setAnchorId(null);
     setFocusedId(null);
     setDetailId(null);
     setExiting(new Set());
+    // A different view's rows are not arrivals; queued after the re-sync above, so it wins.
+    setArrived(new Set());
   }
 
-  const visible = useMemo(() => items.filter((i) => !exiting.has(i.id)), [items, exiting]);
+  const isTodayView = target.kind === "view" && target.view === "today";
+  const filtered = Boolean(urlFilters.q || urlFilters.kinds.length || urlFilters.sources.length || urlFilters.contact);
+  const collapseOverdue = isTodayView && !filtered;
+  const overdueClosed = collapseOverdue && !overdueExpanded;
+  const visible = useMemo(() => items.filter((i) => !exiting.has(i.id) &&
+    (!overdueClosed || bucketForDay(i.dueDay, today) !== "overdue")), [items, exiting, overdueClosed, today]);
   const detailItem = detailId ? items.find((i) => i.id === detailId) ?? null : null;
   const listOptions = useMemo(
     () => lists.map((l) => ({ id: l.id, name: l.name, icon: l.icon, color: l.color, isInbox: l.isInbox })),
@@ -314,11 +333,12 @@ export function RemindersStage({
     }
   }, [cursor, loadingMore, loadError, isSuggested, target, currentListId, urlFilters]);
 
+  const showLoadMore = Boolean(cursor && (!overdueClosed || bucketForDay(items.at(-1)?.dueDay ?? null, today) !== "overdue"));
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinelRef.current;
     const root = scrollerRef.current;
-    if (!el || !root || !cursor) return;
+    if (!el || !root || !showLoadMore) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) void loadMore();
@@ -327,7 +347,7 @@ export function RemindersStage({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [cursor, loadMore]);
+  }, [showLoadMore, loadMore]);
 
   // ── Focus. ──
   const focusRow = useCallback((id: string | null) => {
@@ -386,7 +406,10 @@ export function RemindersStage({
     }, DUR_MS.slow);
   }
 
-  const refresh = () => router.refresh();
+  const refresh = () => {
+    router.refresh();
+    void refreshPulse(true);
+  };
 
   function leavesOnSnooze(ymd: string) {
     if (target.kind === "list") return false;
@@ -645,8 +668,6 @@ export function RemindersStage({
     target.kind === "list"
       ? lists.find((l) => l.id === target.id)?.name ?? "List"
       : VIEW_TITLES[target.view];
-  const filtered =
-    Boolean(urlFilters.q) || urlFilters.kinds.length > 0 || urlFilters.sources.length > 0 || Boolean(urlFilters.contact);
   const groups = groupItems(items, today, isDoneView);
   const empty =
     EMPTY_COPY[target.kind === "list" ? "list" : target.view] ?? EMPTY_COPY.today;
@@ -705,7 +726,7 @@ export function RemindersStage({
                 <ListFilter className="size-3.5" />
                 <span className="max-w-28 truncate">{title}</span>
                 {counts.overdue > 0 && (
-                  <span className="size-1.5 rounded-full bg-amber-500" title={`${counts.overdue} overdue`} />
+                  <span className="size-1.5 rounded-full bg-warning" title={`${counts.overdue} overdue`} />
                 )}
               </Button>
               <h2
@@ -810,37 +831,58 @@ export function RemindersStage({
                 )}
               >
                 {items.length === 0 ? (
-                  <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 px-6 text-center">
-                    <p className="font-medium">{filtered ? "No reminders match" : empty.title}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {filtered ? "Try a different search, or clear the filters." : empty.body}
-                    </p>
-                    {filtered && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        onClick={() => {
-                          setQDraft("");
-                          changeFilters({ q: "", kinds: [], sources: [], contact: null });
-                        }}
-                      >
-                        Clear filters
-                      </Button>
-                    )}
-                  </div>
+                  <EmptyState
+                    art={filtered ? "telescope" : "moon"}
+                    className="h-full min-h-48 justify-center"
+                    title={filtered ? "No reminders match" : empty.title}
+                    description={filtered ? "Try a different search, or clear the filters." : empty.body}
+                    action={
+                      filtered ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setQDraft("");
+                            changeFilters({ q: "", kinds: [], sources: [], contact: null });
+                          }}
+                        >
+                          Clear filters
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   groups.map((group, groupIndex) => (
                     <div key={group.bucket ?? "all"}>
-                      {group.bucket && (
+                      {group.bucket === "overdue" && collapseOverdue ? (
+                        <h3 id="bucket-overdue">
+                          <button
+                            type="button"
+                            className="flex min-h-11 w-full items-center gap-2 border-b border-border/50 px-4 text-left text-sm font-medium text-warning focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                            aria-expanded={overdueExpanded}
+                            onClick={() => {
+                              if (overdueExpanded && detailItem && bucketForDay(detailItem.dueDay, today) === "overdue") {
+                                setDetailId(null);
+                                setPaneSnoozeOpen(false);
+                              }
+                              setOverdueExpanded(!overdueExpanded);
+                              setFocusedId(null);
+                              setAnchorId(null);
+                              setSelected(new Set());
+                            }}
+                          >
+                            {overdueExpanded ? "Hide overdue" : "Show overdue"} ({counts.overdue})
+                          </button>
+                        </h3>
+                      ) : group.bucket && (
                         <h3
                           id={`bucket-${group.bucket}`}
                           className={cn(
                             "sticky top-0 z-10 flex items-center gap-2 border-b border-border/50 bg-card/95 px-3 py-1.5 text-2xs font-medium uppercase tracking-wide backdrop-blur-sm sm:px-4",
-                            group.bucket === "overdue" ? "text-amber-700 dark:text-warning" : "text-muted-foreground"
+                            group.bucket === "overdue" ? "text-warning" : "text-muted-foreground"
                           )}
                         >
-                          {DUE_BUCKET_LABELS[group.bucket]}
+                          {isTodayView && group.bucket === "today" ? "Due today" : DUE_BUCKET_LABELS[group.bucket]}
                           <span className="tabular-nums opacity-70">
                             {group.items.length}
                             {/* Only what's loaded so far; the last group may continue on the
@@ -852,45 +894,44 @@ export function RemindersStage({
                       {/* A one-column grid, not a plain list: each row is focusable and
                           selectable, and a screen reader needs to hear both ("row, selected").
                           Not a listbox, whose options may not hold the row's own menu buttons. */}
-                      <ul
-                        role="grid"
-                        aria-multiselectable="true"
-                        aria-labelledby={group.bucket ? `bucket-${group.bucket}` : undefined}
-                        aria-label={group.bucket ? undefined : "Reminders"}
-                        aria-keyshortcuts="j k ArrowDown ArrowUp x e s m # Delete Enter Escape"
-                        className="divide-y divide-border/40"
-                      >
-                        {group.items.map((item) => (
-                          <ReminderRow
-                            key={item.id}
-                            item={item}
-                            today={today}
-                            lists={listOptions}
-                            selected={selected.has(item.id)}
-                            focused={focusedId ? focusedId === item.id : item.id === visible[0]?.id}
-                            active={detailId === item.id}
-                            exiting={exiting.has(item.id)}
-                            snoozeOpen={snoozeFor === item.id}
-                            moreOpen={moreFor === item.id}
-                            handlers={handlers}
-                            registerRow={registerRow}
-                          />
-                        ))}
-                      </ul>
+                      {(!overdueClosed || group.bucket !== "overdue") && (
+                        <ul
+                          role="grid"
+                          aria-multiselectable="true"
+                          aria-labelledby={group.bucket ? `bucket-${group.bucket}` : undefined}
+                          aria-label={group.bucket ? undefined : "Reminders"}
+                          aria-keyshortcuts="j k ArrowDown ArrowUp x e s m # Delete Enter Escape"
+                          className="divide-y divide-border/40"
+                        >
+                          {group.items.map((item) => (
+                            <ReminderRow
+                              key={item.id}
+                              item={item}
+                              today={today}
+                              lists={listOptions}
+                              selected={selected.has(item.id)}
+                              focused={focusedId ? focusedId === item.id : item.id === visible[0]?.id}
+                              active={detailId === item.id}
+                              exiting={exiting.has(item.id)}
+                              arrived={arrived.has(item.id)}
+                              snoozeOpen={snoozeFor === item.id}
+                              moreOpen={moreFor === item.id}
+                              handlers={handlers}
+                              registerRow={registerRow}
+                            />
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   ))
                 )}
-                {cursor && (
+                {showLoadMore && (
                   <div ref={sentinelRef} className="flex justify-center py-4">
-                    {loadError ? (
-                      <Button variant="outline" size="sm" onClick={() => { setLoadError(false); void loadMore(); }}>
-                        Couldn’t load more — retry
-                      </Button>
-                    ) : (
-                      <Button variant="ghost" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-                        {loadingMore ? "Loading…" : "Load more"}
-                      </Button>
-                    )}
+                    <LoadMoreButton
+                      pending={loadingMore}
+                      failed={loadError}
+                      onClick={() => { setLoadError(false); void loadMore(); }}
+                    />
                   </div>
                 )}
               </div>

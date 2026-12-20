@@ -547,10 +547,6 @@ export class CapReachedError extends UserFacingError {
   }
 }
 
-export function isCapReachedError(err: unknown): err is CapReachedError {
-  return err instanceof CapReachedError;
-}
-
 /**
  * Count one creation against a daily cap; throws `CapReachedError` past it. The caps are the
  * `*Daily` entries of `RATE_LIMITS`, so they share the bucket table, its window and its prune.

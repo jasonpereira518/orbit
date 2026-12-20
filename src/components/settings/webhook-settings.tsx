@@ -30,7 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AccountHeader, FeatureRow, LoadError } from "@/components/settings/account-page";
 import { StatusDot } from "@/components/settings/integration-ui";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { withTimeout } from "@/lib/async";
 
@@ -54,7 +54,8 @@ export function WebhookSettings() {
   const [adding, setAdding] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
   const [pending, startTransition] = useGuardedTransition();
-  const deleteFocus = useConfirmFocus(confirmingDelete);
+  const [rotating, setRotating] = useState<{ id: string; url: string } | null>(null);
+  const removing = endpoints?.find((e) => e.id === confirmingDelete);
 
   const load = useCallback(() => {
     setError(null);
@@ -125,8 +126,7 @@ export function WebhookSettings() {
     });
   }
 
-  function onRotate(id: string, url: string) {
-    if (!window.confirm(`Replace the signing secret for ${url}? Deliveries are signed with the new one straight away, so update your receiver with it.`)) return;
+  function onRotate(id: string) {
     startTransition(async () => {
       const result = await rotateWebhookEndpointSecret(id);
       if (result.ok) {
@@ -267,52 +267,56 @@ export function WebhookSettings() {
               disabled={pending}
               onAction={() => onRetry(endpoint.id)}
             >
-              {confirmingDelete === endpoint.id ? (
-                <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">Orbit stops sending to it</span>
-                  <Button
-                    ref={deleteFocus.confirmRef(endpoint.id)}
-                    size="sm"
-                    variant="destructive"
-                    disabled={pending}
-                    onClick={() => onDelete(endpoint.id)}
-                  >
-                    Remove
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmingDelete(null)}>
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <div className="-ml-2.5 flex flex-wrap items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    disabled={pending}
-                    onClick={() => onRotate(endpoint.id, endpoint.url)}
-                    aria-label={`Rotate the signing secret for ${endpoint.url}`}
-                  >
-                    <KeyRound aria-hidden />
-                    Rotate secret
-                  </Button>
-                  <Button
-                    ref={deleteFocus.triggerRef(endpoint.id)}
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    onClick={() => setConfirmingDelete(endpoint.id)}
-                    aria-label={`Remove ${endpoint.url}`}
-                  >
-                    <Trash2 aria-hidden />
-                    Remove
-                  </Button>
-                </div>
-              )}
+              <div className="-ml-2.5 flex flex-wrap items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  disabled={pending}
+                  onClick={() => setRotating({ id: endpoint.id, url: endpoint.url })}
+                  aria-label={`Rotate the signing secret for ${endpoint.url}`}
+                >
+                  <KeyRound aria-hidden />
+                  Rotate secret
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  disabled={pending}
+                  onClick={() => setConfirmingDelete(endpoint.id)}
+                  aria-label={`Remove ${endpoint.url}`}
+                >
+                  <Trash2 aria-hidden />
+                  Remove
+                </Button>
+              </div>
             </FeatureRow>
           ))}
         </ul>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmingDelete(null);
+        }}
+        title="Remove this webhook?"
+        description={`Orbit stops sending to ${removing ? shortUrl(removing.url) : "it"}.`}
+        confirmLabel="Remove webhook"
+        destructive
+        onConfirm={() => confirmingDelete && onDelete(confirmingDelete)}
+      />
+      <ConfirmDialog
+        open={rotating !== null}
+        onOpenChange={(open) => {
+          if (!open) setRotating(null);
+        }}
+        title="Replace the signing secret?"
+        description={`Deliveries to ${rotating ? shortUrl(rotating.url) : "it"} are signed with the new one straight away, so update your receiver with it.`}
+        confirmLabel="Replace secret"
+        onConfirm={() => rotating && onRotate(rotating.id)}
+      />
     </div>
   );
 }

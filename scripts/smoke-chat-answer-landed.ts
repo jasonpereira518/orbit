@@ -1,12 +1,14 @@
 /**
- * A chat answer that lands must only touch the thread it answered, and the history controls
- * that could pull a thread out from under a live answer must be locked while one streams.
+ * A chat answer that lands must only touch the thread it answered. History stays open while
+ * an answer is written (start a new chat, open another), so every send checks that its chat is
+ * still the one on screen before it touches the screen.
  *
  *   - `src/lib/chat-answer-landed.ts`: header title only for the open thread; the list update
  *     always applies to the answered thread.
- *   - Source guards (no jsdom here): every history row, phone history item and delete control
- *     is `disabled={busy}`; the chat route discards an unanswered question BEFORE the
- *     client-gone early return, so a Stop does not strand it.
+ *   - Source guards (no jsdom here): no history row, phone history item or delete control is
+ *     `disabled={busy}`; a send's screen writes and its tail are behind its own view check;
+ *     the chat route discards an unanswered question BEFORE the client-gone early return, so a
+ *     Stop does not strand it.
  *
  * Pure: no network, no database. Run: npx tsx scripts/smoke-chat-answer-landed.ts
  */
@@ -57,16 +59,29 @@ function openingTag(src: string, marker: string, tag: string): string {
 const lockedWhileBusy = (src: string, marker: string, tag: string) =>
   /\bdisabled=\{busy\}/.test(openingTag(src, marker, tag));
 
-console.log("History controls locked while an answer streams...");
+console.log("History stays open while an answer is written...");
 {
   const rail = readFileSync("src/components/chat/chat-history-rail.tsx", "utf8");
   const panel = readFileSync("src/components/chat/chat-panel.tsx", "utf8");
-  check("rail row (the active one too)", lockedWhileBusy(rail, "onSelect(thread.id)", "button"));
-  // Delete lives in the row's options menu now; the menu itself is what locks.
-  check("rail row options (rename, pin, delete)", lockedWhileBusy(rail, "Chat options: ${label}", "DropdownMenuTrigger"));
-  check("rail search result", lockedWhileBusy(rail, "onSelect(hit.id)", "button"));
-  check("phone history item", lockedWhileBusy(panel, "void loadThread(thread.id, { prefetched: true });", "DropdownMenuItem"));
-  check("phone history delete", lockedWhileBusy(panel, "removeThread(thread.id);", "button"));
+  check("rail row (the active one too)", !lockedWhileBusy(rail, "onSelect(thread.id)", "button"));
+  check("rail row options (rename, pin, delete)", !lockedWhileBusy(rail, "Chat options: ${label}", "DropdownMenuTrigger"));
+  check("rail search result", !lockedWhileBusy(rail, "onSelect(hit.id)", "button"));
+  check("phone history item", !lockedWhileBusy(panel, "void loadThread(thread.id, { prefetched: true });", "DropdownMenuItem"));
+  check("phone history delete", !lockedWhileBusy(panel, "removeThread(thread.id);", "button"));
+  check("the rail no longer takes a busy lock", !/\bbusy[?]?:\s*boolean/.test(rail));
+
+  // The send: the view it belongs to, and every write to the screen behind it.
+  const send = panel.slice(panel.indexOf("const sendQuestion = useCallback("), panel.indexOf("const steerQueued = useCallback("));
+  check("a send remembers its view", /const here = \(\) => viewIsCurrent\(seq\);/.test(send));
+  check("its answer bubble is only drawn on its own chat", /const ensurePlaceholder = \(\) => \{\s*if \(placed \|\| !here\(\)\) return;/.test(send));
+  check("its patches are only applied on its own chat", /const patch = [^\n]*\{\s*if \(!here\(\)\) return;/.test(send));
+  const tail = send.indexOf("if (!here()) return;", send.indexOf("However the stream ended"));
+  check(
+    "its tail returns before touching the open chat's flags",
+    tail >= 0 && tail < send.indexOf("setStreaming(false);", tail) && tail < send.indexOf("setQueued(afterTurn);", tail)
+  );
+  check("an answer that lands elsewhere marks its chat unread", send.includes("markThreadUnread(activeId);"));
+  check("leaving a chat detaches its answer (sequence bump)", /const leaveView = useCallback\(\(\) => \{\s*const seq = \+\+loadSeqRef\.current;/.test(panel));
 }
 
 console.log("Stop does not strand the question...");
