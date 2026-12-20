@@ -230,6 +230,32 @@ run(async () => {
   else (process.env as Record<string, string>).NODE_ENV = savedNodeEnv;
   if (savedVercel !== undefined) process.env.VERCEL = savedVercel;
 
+  console.log("\nBulk re-encryption (rows nobody reads during the rotation)");
+  {
+    const { reencryptAll, isSealedValue } = await import("../src/lib/crypto-rotation");
+    const db = await getDb();
+    await cleanup();
+    useSecrets(FIXTURE_SECRET);
+    const underOld = encrypt("sk-dormant-account-key");
+    await db.insert(userSettings).values({ userId: USER, email: "rotation@example.test", anthropicApiKeyEncrypted: underOld, openaiApiKeyEncrypted: FROZEN_LEGACY_CIPHERTEXT });
+    useSecrets(NEW_SECRET, FIXTURE_SECRET);
+    check("both ciphertext formats are recognised", isSealedValue(underOld) && isSealedValue(FROZEN_LEGACY_CIPHERTEXT) && !isSealedValue("https://example.test/cal.ics"));
+    const dry = await reencryptAll({ apply: false });
+    check("a dry run counts the stale values and writes nothing", dry.remaining >= 2 && dry.rewritten === 0, JSON.stringify(dry));
+    const [still] = await db.select().from(userSettings).where(eq(userSettings.userId, USER));
+    check("...so the stored value is unchanged", still?.anthropicApiKeyEncrypted === underOld);
+    const applied = await reencryptAll({ apply: true });
+    check("an applied run rewrites them", applied.rewritten >= 2 && applied.remaining === 0 && applied.undecryptable === 0, JSON.stringify(applied));
+    useSecrets(NEW_SECRET);
+    const [after] = await db.select().from(userSettings).where(eq(userSettings.userId, USER));
+    check("with the previous secret removed, both still decrypt",
+      decryptOrNull(after?.anthropicApiKeyEncrypted) === "sk-dormant-account-key" && decryptOrNull(after?.openaiApiKeyEncrypted) === FROZEN_LEGACY_PLAINTEXT);
+    check("a second run finds nothing left", (await reencryptAll({ apply: true })).rewritten === 0);
+    await db.update(userSettings).set({ geminiApiKeyEncrypted: underOld }).where(eq(userSettings.userId, USER));
+    const stuck = await reencryptAll({ apply: false });
+    check("a value no configured secret opens is counted as undecryptable", stuck.undecryptable >= 1, JSON.stringify(stuck));
+  }
+
   await cleanup();
   if (failures > 0) throw new Error(`${failures} crypto-rotation check(s) failed`);
   console.log("\nAll crypto-rotation checks passed.");

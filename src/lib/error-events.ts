@@ -32,6 +32,12 @@ import { scrubText } from "@/lib/sentry-scrub";
 
 /** Dotted call-site ids, same convention as `usage_events.operation`. */
 export const ERROR_SOURCES = {
+  /**
+   * A stored secret was present but no configured ENCRYPTION_SECRET (current or previous)
+   * opened it. One row means a corrupt value; many mean a wrong or rotated secret, which
+   * silently turns every saved API key and token into "not set".
+   */
+  cryptoDecryptFailed: "crypto.decrypt_failed",
   oauthGmailCallback: "oauth.gmail.callback",
   oauthOutlookCallback: "oauth.outlook.callback",
   searchPgvector: "search.pgvector",
