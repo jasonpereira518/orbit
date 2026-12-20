@@ -629,7 +629,7 @@ async function main() {
   );
 
   // ---- Avatar backfill resolver ordering ----------------------------------------------
-  console.log("\nAvatar backfill (resolver ordering: connected account > LinkedIn > Gravatar > Apollo)…");
+  console.log("\nAvatar backfill (resolver ordering: connected account > Gravatar > LinkedIn > Apollo)…");
   {
     const calls: string[] = [];
     const savedPhotos: Record<string, string> = {};
@@ -697,7 +697,7 @@ async function main() {
     });
     check(
       "Apollo only runs after connected-account, LinkedIn and Gravatar all miss",
-      calls.join(",") === "connected,linkedin,gravatar,apollo",
+      calls.join(",") === "connected,gravatar,linkedin,apollo",
       calls.join(",")
     );
   }

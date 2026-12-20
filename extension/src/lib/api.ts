@@ -182,6 +182,10 @@ export function createApi(getToken: TokenGetter) {
     scanSave: (body: ScanSaveRequest, signal?: AbortSignal) =>
       post<ScanSaveResponse>("/signals/scan/save", body, signal),
 
+    /** Passive per-account LinkedIn avatar sync (never enters the shared pool). */
+    syncAvatars: (avatars: Array<{ slug: string; photoUrl: string }>, signal?: AbortSignal) =>
+      post<{ matched: number; saved: number }>("/avatars", { avatars }, signal),
+
     // GET /contacts?q= exists server-side but has no client here yet: it is
     // the seam for a future "link this page to an existing contact" flow.
   };

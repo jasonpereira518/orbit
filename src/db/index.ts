@@ -202,6 +202,8 @@ CREATE TABLE IF NOT EXISTS contacts (
   profile_image_url text,
   profile_image_checked_at timestamp,
   profile_image_source text,
+  profile_image_due_at timestamptz,
+  profile_image_misses integer NOT NULL DEFAULT 0,
   relationship_score integer NOT NULL DEFAULT 2,
   priority_level integer NOT NULL DEFAULT 0,
   source text,
@@ -1737,18 +1739,24 @@ CREATE TABLE IF NOT EXISTS linkedin_avatars (
   image_url text,
   source text NOT NULL,
   resolved_at timestamptz NOT NULL DEFAULT now(),
+  next_check_at timestamptz,
+  check_misses integer NOT NULL DEFAULT 0,
   blocked_at timestamptz,
   blocked_by text
 );
 CREATE INDEX IF NOT EXISTS linkedin_avatars_resolved_at_idx ON linkedin_avatars(resolved_at);
+CREATE INDEX IF NOT EXISTS linkedin_avatars_next_check_idx ON linkedin_avatars(next_check_at) WHERE blocked_at IS NULL;
 CREATE TABLE IF NOT EXISTS email_avatars (
   email_hash text PRIMARY KEY,
   image_url text,
   source text NOT NULL,
   resolved_at timestamptz NOT NULL DEFAULT now(),
+  next_check_at timestamptz,
+  check_misses integer NOT NULL DEFAULT 0,
   blocked_at timestamptz,
   blocked_by text
 );
+CREATE INDEX IF NOT EXISTS email_avatars_next_check_idx ON email_avatars(next_check_at) WHERE blocked_at IS NULL;
 CREATE TABLE IF NOT EXISTS public_work_history (
   slug text PRIMARY KEY,
   answer jsonb,
@@ -3290,7 +3298,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // focus refetch compares instead of re-reading the network. Built as 259; renumbered to 261 on
 // Dec 20 2026 before merging. Scanned every remote ref that day: main holds 258, open branches
 // hold 259 (claude/privacy-cancel-billing-on-delete) and 260 (claude/privacy-deletion-tombstones).
-export const SCHEMA_VERSION = 261;
+// 262 = avatar refresh cadence & exponential miss backoff: contacts.profile_image_due_at /
+// profile_image_misses, linkedin_avatars / email_avatars next_check_at / check_misses, plus
+// partial due indexes.
+export const SCHEMA_VERSION = 262;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -6037,6 +6048,20 @@ const alters = [
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS needs jsonb NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS offers jsonb NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS dossier_hash text`,
+  // Schema v262: avatar refresh cadence, exponential miss backoff, and partial due indexes.
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS profile_image_due_at timestamptz`,
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS profile_image_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS contacts_avatar_due_idx ON contacts(user_id, profile_image_due_at) WHERE profile_image_source IS DISTINCT FROM 'upload'`,
+  `ALTER TABLE linkedin_avatars ADD COLUMN IF NOT EXISTS next_check_at timestamptz`,
+  `ALTER TABLE linkedin_avatars ADD COLUMN IF NOT EXISTS check_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS linkedin_avatars_next_check_idx ON linkedin_avatars(next_check_at) WHERE blocked_at IS NULL`,
+  `ALTER TABLE email_avatars ADD COLUMN IF NOT EXISTS next_check_at timestamptz`,
+  `ALTER TABLE email_avatars ADD COLUMN IF NOT EXISTS check_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS email_avatars_next_check_idx ON email_avatars(next_check_at) WHERE blocked_at IS NULL`,
+  // One-time seed of due dates for already-checked rows (NULL remains "due immediately").
+  `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
+  `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
 ];
 
 /**
