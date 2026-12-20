@@ -21,7 +21,7 @@ export const GOOGLE_SCOPES = {
   calendarWrite: "https://www.googleapis.com/auth/calendar.events",
   // Only files the person picks in the Google Picker. Non-sensitive.
   drive: "https://www.googleapis.com/auth/drive.file",
-  // Cloud notes: list recent Docs and read their first lines to spot meeting notes. Restricted —
+  // Cloud notes: list recent Docs and read their first lines to spot notes about people you've met. Restricted —
   // production use needs Google's CASA assessment. The surface is released so Google's reviewers
   // can test it; until Google approves the scope, a grant shows the unverified-app screen and
   // counts toward the 100-user cap.

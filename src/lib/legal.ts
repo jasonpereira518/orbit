@@ -209,7 +209,7 @@ export const GOOGLE_SCOPE_DISCLOSURES: readonly {
   {
     scope: GOOGLE_SCOPES.driveRead,
     permission: "See your Google Drive files (drive.readonly)",
-    use: "Cloud notes: lists your recent Google Docs so you can pick notes to import from inside Orbit, and reads the title and first lines of recently changed Docs to spot meeting notes. A whole Doc is read only when you extract it, or when you turned on automatic extraction. Orbit never changes or deletes anything in your Drive.",
+    use: "Cloud notes: lists your recent Google Docs so you can pick notes to import from inside Orbit, and reads the title and first lines of recently changed Docs to spot notes about people you’ve met. A whole Doc is read only when you extract it, or when you turned on automatic extraction. Orbit never changes or deletes anything in your Drive.",
     askedWhen: "Connect Google Drive on Capture → Drive & OneDrive",
   },
 ];

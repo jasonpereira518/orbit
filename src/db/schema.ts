@@ -229,7 +229,7 @@ export const userSettings = pgTable("user_settings", {
    * single conditional UPDATE so two tabs cannot both play it. See `src/lib/credits-intro.ts`.
    */
   creditsIntroShownAt: timestamp("credits_intro_shown_at", { withTimezone: true }),
-  /** Cloud notes: extract new meeting notes found in Drive/OneDrive without asking (still reviewed on /capture). 0/1. */
+  /** Cloud notes: extract new notes about people you've met found in Drive/OneDrive without asking (still reviewed on /capture). 0/1. */
   cloudNotesAutoExtract: integer("cloud_notes_auto_extract").default(0).notNull(),
   theme: text("theme").$type<"light" | "dark" | "system">(),
   ycModeEnabled: boolean("yc_mode_enabled").default(false),
@@ -3868,7 +3868,7 @@ export const recruiterScanState = pgTable(
 );
 
 /**
- * Cloud notes: one row per drive Orbit is watching for meeting notes. The row existing IS the
+ * Cloud notes: one row per drive Orbit is watching for notes about people you've met. The row existing IS the
  * opt-in — created when the Drive/OneDrive read grant lands, deleted on disconnect. Keeps its
  * own change cursor: `gmail_connections.sync_cursor` belongs to calendar sync.
  */

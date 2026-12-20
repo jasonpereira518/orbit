@@ -1,5 +1,5 @@
 /**
- * Cloud notes: hourly, check each watched Drive/OneDrive for new meeting notes.
+ * Cloud notes: hourly, check each watched Drive/OneDrive for new notes about people you've met.
  *
  * Driven by QStash (scripts/qstash-schedules.ts), the only scheduler. Self-continues
  * when a claim came back full or the budget ran out, the same shape as `/api/radar/run`. An

@@ -143,7 +143,7 @@ export function CaptureFlow({
   drive?: DriveCaptureConfig | null;
   /** The Drive & OneDrive tab's state; null while the cloud-notes surface is not live for this viewer. */
   cloudNotes?: CloudNotesState | null;
-  /** Open the "these look like meeting notes" dialog on arrival (the toast's and the bell's Review). */
+  /** Open the "these look like notes about people you've met" dialog on arrival (the toast's and the bell's Review). */
   openCloudReview?: boolean;
   /** Show the Imports tab (the `page.imports` surface is live). Choosing it navigates to `/capture?mode=imports`. */
   showImports?: boolean;

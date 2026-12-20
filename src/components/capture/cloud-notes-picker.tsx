@@ -268,7 +268,7 @@ export function CloudNotesPicker({
         return;
       }
       const n = res.value.found;
-      toast.message(n === 0 ? "No new meeting notes" : `Found ${n} new meeting ${n === 1 ? "note" : "notes"}`, { keep: false });
+      toast.message(n === 0 ? "No new notes about people" : `Found ${n} new ${n === 1 ? "note" : "notes"} about people`, { keep: false });
       router.refresh();
     });
   }
@@ -369,7 +369,7 @@ export function CloudNotesPicker({
             {drive.connected ? `Allow Orbit to read ${DRIVE_LABEL[provider]}` : `Connect ${DRIVE_LABEL[provider]}`}
           </p>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            Orbit lists your recent docs so you can pick notes here, and checks new ones for meeting notes. It reads a doc only
+            Orbit lists your recent docs so you can pick notes here, and checks new ones for notes about people you’ve met. It reads a doc only
             when you preview or extract it, and never changes anything in your drive.
           </p>
           <Button type="button" className="mt-4" disabled={working} onClick={() => connect(provider)}>
@@ -440,7 +440,7 @@ export function CloudNotesPicker({
                     />
                   </button>
                   <span id="cloud-notes-auto-label" className="text-muted-foreground">
-                    Auto-extract new meeting notes
+                    Auto-extract new notes about people
                   </span>
                 </div>
                 <div role="radiogroup" aria-label="Layout" className="inline-flex rounded-full border p-0.5">
@@ -474,7 +474,7 @@ export function CloudNotesPicker({
           </div>
 
           {!query && foundItems.length > 0 && (
-            <DocSection title="Suggested" subtitle="Looks like meeting notes" items={foundItems} {...shared} />
+            <DocSection title="Suggested" subtitle="Looks like notes about people you’ve met" items={foundItems} {...shared} />
           )}
 
           {files === null || (loading && files.length === 0) ? (
@@ -839,7 +839,7 @@ function ReviewDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {found.length === 1 ? "1 doc looks like meeting notes" : `${found.length} docs look like meeting notes`}
+            {found.length === 1 ? "1 doc looks like notes about someone you met" : `${found.length} docs look like notes about people you’ve met`}
           </DialogTitle>
           <DialogDescription>
             Orbit reads each one you keep ticked and pulls out the people in it. You review them before anything is saved.

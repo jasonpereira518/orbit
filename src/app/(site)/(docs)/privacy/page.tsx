@@ -182,7 +182,7 @@ export default function PrivacyPage() {
               never delivered twice; and permission to send mail (Mail.Send), only for email you
               write and press Send on; and read access to your OneDrive files (Files.Read), for
               cloud notes: listing recent files so you can pick notes to import, and reading the
-              title and first lines of recently changed ones to spot meeting notes — a whole file is
+              title and first lines of recently changed ones to spot notes about people you’ve met — a whole file is
               read only when you extract it or turned on automatic extraction. Each connection also asks for your Microsoft sign-in
               identity and email address, to show which account is connected. Orbit cannot read,
               change or delete anything else in your Microsoft account. Disconnecting deletes the tokens Orbit holds; to

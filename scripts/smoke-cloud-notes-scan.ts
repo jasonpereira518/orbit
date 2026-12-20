@@ -188,7 +188,7 @@ async function main() {
   const panel = await loadNotificationPanel(USER, new Date("2026-10-14T12:00:00Z"), { withAlerts: false, cloudNotes: true });
   const row = panel.items.filter((i) => i.kind === "cloud_notes");
   const foundCount = all.filter((r) => r.status === "found").length;
-  check("one row for every doc waiting", row.length === 1 && row[0].title.startsWith(`${foundCount} meeting notes found in Google Drive`), row[0]?.title);
+  check("one row for every doc waiting", row.length === 1 && row[0].title.startsWith(`${foundCount} notes about people found in Google Drive`), row[0]?.title);
   check("the toast feed has the found and the auto-extracted", panel.cloudNotes?.newFound.length === foundCount && panel.cloudNotes.newExtracted.length === 1 + MAX_AUTO_EXTRACT);
   const off = await loadNotificationPanel(USER, new Date(), { withAlerts: false });
   check("no row when the feature is off for the viewer", !off.items.some((i) => i.kind === "cloud_notes") && off.cloudNotes === undefined);
