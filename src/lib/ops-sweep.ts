@@ -1,5 +1,6 @@
 import { oldestDueAgeMs } from "@/lib/provider-connections";
 import { probeStatementTimeout } from "@/lib/health";
+import { countStuckCancellations } from "@/lib/billing-cancel";
 import { and, desc, eq, gt, inArray, isNotNull, like, lt, or, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, cronRuns, errorEvents, imports, opsAlertState, dataPurgeRuns, rateLimitBuckets } from "@/db/schema";
@@ -75,6 +76,7 @@ export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<O
     budgetAgg,
     managedAi,
     [stuckPurgeRow],
+    stuckBillingCancels,
     statementTimeout,
     syncOldestDueAgeMs,
     [aiSecurityRow],
@@ -197,6 +199,8 @@ export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<O
             and(eq(dataPurgeRuns.status, "running"), lt(dataPurgeRuns.lastAttemptAt, new Date(now.getTime() - 2 * HOUR_MS)))
           )
         ),
+      // Closed accounts still being billed: a queued Stripe cancel that keeps failing.
+      countStuckCancellations().catch(reportAndContinue({ where: "ops.sweep.billing-cancels" }, 0)),
       // Production only: PGlite and preview branches report Postgres's default of 0, which
       // would open this condition in every local sweep and smoke run.
       process.env.VERCEL_ENV === "production" ? probeStatementTimeout().catch(reportAndContinue({ where: "ops.sweep.statement-timeout-probe" }, null)) : null,
@@ -341,6 +345,7 @@ export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<O
     wedgedSyncs: issues.syncWedged,
     failingSyncs: issues.syncFailing,
     stuckPurges: stuckPurgeRow?.n ?? 0,
+    stuckBillingCancels,
     managedAi,
     spend,
     product,
