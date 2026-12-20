@@ -25,12 +25,11 @@ const TEMPLATE: [RegExp, string][] = [[/\btemplate\b/i, "Looks like a template"]
 
 const STRONG: [RegExp, string][] = [
   [/\bnotes\s+by\s+(gemini|otter|fireflies|fathom|read)\b/i, "Named like AI meeting notes"],
-  [/\bGMT\d{8}-\d{6}\b/, "Named like a Zoom recording"],
+  [/\bGMT\d{8}-\d{6}(?!\d)/, "Named like a Zoom recording"],
   [/\btranscript\b|\.vtt\b/i, "Named like a transcript"],
   [/\bwhatsapp\s+chat\b/i, "Named like a chat export"],
-  [/\b(otter|fireflies)\b/i, "Named like a meeting tool export"],
-  [/\b1\s*[:\-]\s*1\b|\b1on1\b|\bone[\s-]on[\s-]one\b/i, "Named like a 1:1"],
-  [/\bmeeting\s+(notes|minutes|recap|summary)\b|\b(minutes|recap)\b/i, "Named like meeting notes"],
+  [/\b1\s*:\s*1\b|\b1on1\b|\bone[\s-]on[\s-]one\b/i, "Named like a 1:1"],
+  [/\bmeeting\s+(notes|minutes|recap|summary)\b/i, "Named like meeting notes"],
   [/\S\s*<>\s*\S/, "Named after two people"],
 ];
 
@@ -44,7 +43,7 @@ const BOT: [RegExp, string][] = [
   [/^copy of\s+untitled\b/i, "The name looks auto-generated"],
   [/^(document|presentation|spreadsheet)\s*\d+$/i, "The name looks auto-generated"],
   [/^new\s+(document|presentation|spreadsheet)(\s*\(\d+\))?$/i, "The name looks auto-generated"],
-  [/^(img|pxl|dsc|mvimg|vid)[_-]?\d/i, "The name looks like a camera file"],
+  [/^(img|pxl|dsc|mvimg|vid)([_-]\d{3,}|\d{4,})/i, "The name looks like a camera file"],
   [/^scan\b/i, "The name looks like a scan"],
   [/^export[_-]?\d/i, "The name looks auto-generated"],
   [/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "The name looks auto-generated"],
