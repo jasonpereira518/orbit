@@ -713,7 +713,6 @@ export async function runNotesTask({ userId, limit, log }: RunOpts): Promise<Tas
   let wrongOffers = 0;
   let lostNotes = 0;
   let rulesWrongYes = 0;
-  let asked = 0;
   let askedOffered = 0;
   let askedOfferedNotes = 0;
   let askedNotes = 0;
@@ -732,7 +731,6 @@ export async function runNotesTask({ userId, limit, log }: RunOpts): Promise<Tas
     if (!offered && c.note && triageName(c.name).tier !== "bot") lostNotes += 1;
     if (v.verdict === "yes" && !c.note) rulesWrongYes += 1;
     if (v.verdict === "ask") {
-      asked += 1;
       if (c.note) askedNotes += 1;
       if (offered) {
         askedOffered += 1;
