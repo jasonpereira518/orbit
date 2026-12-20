@@ -43,7 +43,7 @@ const BOT: [RegExp, string][] = [
   [/^copy of\s+untitled\b/i, "The name looks auto-generated"],
   [/^(document|presentation|spreadsheet)\s*\d+$/i, "The name looks auto-generated"],
   [/^new\s+(document|presentation|spreadsheet)(\s*\(\d+\))?$/i, "The name looks auto-generated"],
-  [/^(img|pxl|dsc|mvimg|vid)([_-]\d{3,}|\d{4,})/i, "The name looks like a camera file"],
+  [/^(img|pxl|dsc|mvimg|vid)[_-]?\d{4,}([_-]\d+)*(\.\w+)?$/i, "The name looks like a camera file"],
   [/^scan\b/i, "The name looks like a scan"],
   [/^export[_-]?\d/i, "The name looks auto-generated"],
   [/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "The name looks auto-generated"],
