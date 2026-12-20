@@ -131,6 +131,7 @@ export function AvatarBackfill() {
                 done: 0,
                 total,
                 startedAt,
+                ephemeral: true,
               });
             } else if (getBackgroundJob(JOB_ID)) {
               // Nothing to do this run — clear a card left by an earlier pass.

@@ -28,7 +28,7 @@ export function CaptureJobWatcher() {
 
     if (job.status === "queued" || job.status === "extracting") {
       if (!getBackgroundJob(extractId)) {
-        startBackgroundJob({ id: extractId, kind: "capture-extract", label: "Reading your notes", startedAt: Date.now(), done: 0, total: 0 });
+        startBackgroundJob({ id: extractId, kind: "capture-extract", label: "Reading your notes", startedAt: Date.now(), done: 0, total: 0, href: `/capture?job=${job.id}` });
       }
     } else if (job.status === "ready" && getBackgroundJob(extractId)) {
       finishBackgroundJob(extractId, {
@@ -45,6 +45,7 @@ export function CaptureJobWatcher() {
           startedAt: Date.now(),
           done: 0,
           total: 0,
+          href: `/capture?job=${job.id}`,
         });
       }
     } else if (job.status === "saved") {

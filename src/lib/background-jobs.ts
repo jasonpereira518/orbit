@@ -31,6 +31,11 @@ export type BackgroundJob = {
   /** Swiped away from the bottom-right widget — still tracked (and shown in
    * the notification center) until it finishes and auto-removes. */
   hiddenFromWidget?: boolean;
+  /** Where the job's card links to ("Open"). */
+  href?: string;
+  /** Housekeeping that clears itself 6 s after finishing. Every other finished job
+   * stays until dismissed. */
+  ephemeral?: boolean;
 };
 
 const AUTO_REMOVE_MS = 6000;
@@ -83,7 +88,8 @@ export function updateBackgroundJob(id: string, patch: Partial<BackgroundJob>) {
   emit();
 }
 
-/** Move a job to a terminal state; auto-removed from the UI after a short grace period. */
+/** Move a job to a terminal state. It stays until dismissed; only `ephemeral` jobs
+ * auto-remove, after a short grace period. */
 export function finishBackgroundJob(
   id: string,
   patch: Omit<Partial<BackgroundJob>, "status"> & {
@@ -96,6 +102,7 @@ export function finishBackgroundJob(
   emit();
 
   clearAutoRemove(id);
+  if (!jobs.get(id)?.ephemeral) return;
   timers.set(
     id,
     setTimeout(() => {

@@ -1,6 +1,6 @@
 import "../../scripts/smoke/_env";
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import {
   dismissBackgroundJob,
   finishBackgroundJob,
@@ -78,6 +78,34 @@ describe("background-jobs store", () => {
     assert.equal(store.getSnapshot().filter((j) => j.status === "running").length, 0);
     dismissBackgroundJob("f"); // also clears the auto-remove timer so the process can exit
     assert.equal(getBackgroundJob("f"), null);
+  });
+
+  it("a finished job stays after 10 s", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      startBackgroundJob({ id: "stay", kind: "k", label: "S", startedAt: 1 });
+      finishBackgroundJob("stay", { status: "completed" });
+      mock.timers.tick(10_000);
+      assert.equal(getBackgroundJob("stay")?.status, "completed");
+    } finally {
+      mock.timers.reset();
+      dismissBackgroundJob("stay");
+    }
+  });
+
+  it("an ephemeral finished job is gone after 6 s", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      startBackgroundJob({ id: "eph", kind: "k", label: "E", startedAt: 1, ephemeral: true });
+      finishBackgroundJob("eph", { status: "completed" });
+      mock.timers.tick(5_999);
+      assert.notEqual(getBackgroundJob("eph"), null);
+      mock.timers.tick(1);
+      assert.equal(getBackgroundJob("eph"), null);
+    } finally {
+      mock.timers.reset();
+      dismissBackgroundJob("eph");
+    }
   });
 
   it("unsubscribe stops notifications; each subscriber fires once per emit", () => {
