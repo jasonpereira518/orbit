@@ -252,6 +252,25 @@ export async function managedPoolsSpent(now = new Date()): Promise<Partial<Recor
   return Object.fromEntries(providers.map((p) => [p, Number((row as Record<string, string> | undefined)?.[p] ?? 0)]));
 }
 
+/** A provider with this many outage-shaped failures inside the window is failed over. */
+const OUTAGE_FAILURES = 3;
+const OUTAGE_WINDOW_MINUTES = 3;
+/** Per instance, per provider: outage failures are recorded at most this often. */
+const OUTAGE_RECORD_THROTTLE_MS = 15_000;
+
+/**
+ * Whether a failed managed call looks like the provider being down rather than the request
+ * being wrong: a timeout, or an unclassified failure that is not a 4xx (a 5xx, a 529
+ * "overloaded", or a network error with no status at all). A 400 from a bad request is the
+ * caller's bug and must not move every account to another provider.
+ */
+export function isOutageShapedAiError(err: unknown, kind: ReturnType<typeof classifyAiError>): boolean {
+  if (kind === "timeout") return true;
+  if (kind !== "other") return false;
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status !== "number" || status >= 500;
+}
+
 export async function managedPoolState(now = Date.now()): Promise<PoolState> {
   if (pauseCache && now - pauseCache.at < PAUSE_TTL_MS) return pauseCache;
   try {
@@ -271,7 +290,12 @@ export async function managedPoolState(now = Date.now()): Promise<PoolState> {
                EXISTS (SELECT 1 FROM error_events
                  WHERE source = ${ERROR_SOURCES.managedAi} AND kind IN ('quota', 'auth')
                    AND context->>'provider' = 'typesafe'
-                   AND created_at > now() - interval '2 hours') AS typesafe_out
+                   AND created_at > now() - interval '2 hours') AS typesafe_out,
+               (SELECT array_agg(p) FROM (
+                  SELECT context->>'provider' AS p FROM error_events
+                   WHERE source = ${ERROR_SOURCES.managedAiOutage}
+                     AND created_at > now() - interval '${sql.raw(String(OUTAGE_WINDOW_MINUTES))} minutes'
+                   GROUP BY 1 HAVING count(*) >= ${OUTAGE_FAILURES}) d) AS down
       `),
       managedPoolsSpent(new Date(now)),
     ]);
@@ -280,12 +304,21 @@ export async function managedPoolState(now = Date.now()): Promise<PoolState> {
       web_search_paused: boolean | null;
       dry: string[] | null;
       typesafe_out: boolean | null;
+      down: string[] | null;
     }>(result);
     const spent = new Set<AiProvider>([
       ...(Object.keys(spentMicros) as AiProvider[]).filter((p) => (spentMicros[p] ?? 0) >= MANAGED_AI_POOLS[p]!.capMicros),
       // TypeSafe is no chat provider: its own window is `typesafeOut`.
       ...((row?.dry ?? []).filter((p) => p !== "typesafe") as AiProvider[]),
     ]);
+    // A provider failing like an outage is skipped, but only while another held provider
+    // remains: with none left, trying the failing one beats refusing every call. It comes back
+    // on its own as the events age out of the window.
+    const down = ((row?.down ?? []) as AiProvider[]).filter((p) => !spent.has(p));
+    if (down.length > 0) {
+      const remaining = MANAGED_PROVIDER_ORDER.filter((p) => managedKey(p) && !spent.has(p) && !down.includes(p));
+      if (remaining.length > 0) for (const p of down) spent.add(p);
+    }
     pauseCache = {
       paused: row?.paused ?? managedAiPausedDefault(),
       spent,
@@ -570,6 +603,20 @@ export async function runOnGrant<T>(grant: AiGrant<AiProvider>, call: Promise<T>
   } catch (err) {
     if (grant.source !== "managed") throw err;
     const kind = classifyAiError(err);
+    // An outage-shaped failure (timeout, 5xx, 529) is recorded so a run of them fails the
+    // provider over (`managedPoolState`), but the caller still sees the original error. Off
+    // Vercel the key is a developer's own, so nothing reaches the shared table.
+    if (isOutageShapedAiError(err, kind)) {
+      if (process.env.VERCEL && shouldRecordThrottled(`ai.managed_outage:${grant.provider}`, OUTAGE_RECORD_THROTTLE_MS)) {
+        await recordErrorEvent({
+          source: ERROR_SOURCES.managedAiOutage,
+          kind,
+          message: err,
+          context: { provider: grant.provider, model: grant.model, operation: grant.operation },
+        }).catch(() => {});
+      }
+      throw err;
+    }
     if (kind !== "auth" && kind !== "rate_limit" && kind !== "quota") throw err;
     // Off Vercel (a localhost demo account) the "managed" key is the developer's own. Its
     // failures keep the managed copy but must not reach the shared DB, where a dry dev key
