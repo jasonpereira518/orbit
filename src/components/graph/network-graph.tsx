@@ -13,7 +13,7 @@ import {
 import {
   getFullGraphData,
   getGraphContactDetail,
-  getGraphData,
+  refreshGraphData,
   refreshConstellationBatch,
 } from "@/actions/graph";
 import { decodeGraphPayload } from "@/lib/graph-wire";
@@ -434,10 +434,15 @@ export function NetworkGraph({
     if (!force && Date.now() - lastFetchAt.current < GRAPH_REFETCH_MIN_MS) {
       return;
     }
-    getGraphData()
+    // Sends the version this chart was built from, so an unchanged network comes back as
+    // null for the price of one row instead of the whole drawn network (constellation-
+    // version.ts). A forced fetch (scores still calculating) always takes the payload.
+    const known = force ? null : (scopeCache.current.engaged?.summary.version ?? null);
+    refreshGraphData(known)
       .then((wire) => {
-        const payload = decodeGraphPayload(wire);
         lastFetchAt.current = Date.now();
+        if (!wire) return;
+        const payload = decodeGraphPayload(wire);
         scopeCache.current.engaged = payload;
         // The wider set is now stale too, but re-fetching it here would defeat the point of
         // not loading it — drop it and let the next "show all" pay for a fresh one.

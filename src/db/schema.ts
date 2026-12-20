@@ -1261,6 +1261,17 @@ export const contactTouchCounts = pgTable("contact_touch_counts", {
   total: integer("total").default(0).notNull(),
 });
 
+/**
+ * A per-user counter that moves whenever anything the constellation draws changes, kept by
+ * row triggers (`CONSTELLATION_VERSION_DDL` in `src/db/index.ts`). Never written by the app:
+ * read by `readConstellationVersion` so a refetch can skip an unchanged network.
+ */
+export const constellationVersions = pgTable("constellation_versions", {
+  userId: text("user_id").primaryKey(),
+  seq: bigint("seq", { mode: "number" }).default(0).notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const userGoals = pgTable(
   "user_goals",
   {

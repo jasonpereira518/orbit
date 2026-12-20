@@ -3,7 +3,7 @@
  * (batch 3 of the action input-validation plan):
  *   queueDriveCapture, restoreGoal, refreshConstellationBatch, saveMeetingDetails,
  *   restoreOpportunity, searchDashboardContacts, confirmSuggestedReminder,
- *   listSuggestedReminders.
+ *   listSuggestedReminders, and refreshGraphData (the constellation's conditional refetch).
  *
  * For each: a well-formed call still works as before (or, where a real call would read Google
  * Drive, gets past the schema to the action's own answer), and malformed ones (an extra key, a
@@ -41,7 +41,7 @@ import {
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { queueDriveCapture } from "../src/actions/capture-drive";
 import { addGoal, deleteGoal, restoreGoal } from "../src/actions/goals";
-import { refreshConstellationBatch } from "../src/actions/graph";
+import { refreshConstellationBatch, refreshGraphData } from "../src/actions/graph";
 import { createMeetingSession, saveMeetingDetails } from "../src/actions/meetings";
 import { createOpportunity, deleteOpportunity, restoreOpportunity } from "../src/actions/opportunities";
 import { searchDashboardContacts } from "../src/actions/search";
@@ -233,7 +233,34 @@ async function main() {
     refreshConstellationBatch({ limit: "all" } as never));
   await malformed("refreshConstellationBatch(after: 1 MB)", "throws", () =>
     refreshConstellationBatch({ after: huge(1_000_000) }));
-  await malformed("refreshConstellationBatch(input: string)", "throws", () => refreshConstellationBatch("go" as never));
+  await malformed("refreshConstellationBatch(input: string)", "throws", () => refreshConstellationBatch("go" as never));
+
+  // ── refreshGraphData ── (the version the payload carries comes back as "unchanged")
+  {
+    const first = await attempt(() => refreshGraphData(null));
+    const version = (first.value as { s?: { version?: string } } | null | undefined)?.s?.version;
+    check(
+      "refreshGraphData: with no version it returns the payload, stamped with one",
+      first.threw === undefined && typeof version === "string" && version.length > 0,
+      { threw: first.threw instanceof Error ? first.threw.message : first.threw, version }
+    );
+    const again = await attempt(() => refreshGraphData(version ?? null));
+    check(
+      "refreshGraphData: the same version back is answered as unchanged (null)",
+      again.threw === undefined && again.value === null,
+      { threw: again.threw instanceof Error ? again.threw.message : again.threw, value: again.value === null ? null : "a payload" }
+    );
+    const stale = await attempt(() => refreshGraphData("0.0.0.0.0"));
+    check(
+      "refreshGraphData: a different version gets the payload",
+      stale.threw === undefined && stale.value !== null && typeof stale.value === "object",
+      { threw: stale.threw instanceof Error ? stale.threw.message : stale.threw }
+    );
+  }
+  await malformed("refreshGraphData(version: number)", "throws", () => refreshGraphData(5 as never));
+  await malformed("refreshGraphData(version: text)", "throws", () => refreshGraphData("latest"));
+  await malformed("refreshGraphData(version: 1 MB)", "throws", () => refreshGraphData(huge(1_000_000)));
+  await malformed("refreshGraphData(version: object)", "throws", () => refreshGraphData({ v: 1 } as never));
 
   // ── saveMeetingDetails ──
   const meeting = await createMeetingSession({ includesMic: true, recorderId: "rec-misc" });
