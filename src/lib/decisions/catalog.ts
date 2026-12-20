@@ -464,20 +464,22 @@ export const SKIP_GATE_TUNING = {
 /* ------------------------------------------------------------------ cloud notes ------ */
 
 /**
- * Cloud notes: a doc the rules could not call (`cloud-notes/detect.ts` said maybe). Asked on
- * the name and the first lines only. Answered `true` means offer it to the person — a wrong
+ * Cloud notes: a doc the rules could not call (`cloud-notes/detect.ts` said ask). Asked on
+ * the name and the first lines only. A high answer means offer it to the person — a wrong
  * yes costs one dismiss; nothing is extracted without them (or their auto-extract switch).
  */
 export function notesKindQuestion(key: string) {
-  return noul(`Is \`docs.${key}\` notes from a meeting, call, event or conversation with other people, or a chat transcript?`, {
-    true: "Notes someone took during or after a meeting, call, interview, coffee chat or event; a meeting summary or transcript; a chat or message export between people.",
-    false: "Plans, specs, drafts, essays, résumés, lists, templates, class or book notes, journals, and documents that only mention a meeting in passing.",
+  return noul(`Is \`docs.${key}\` mainly about people the user has met: what they talked about, who someone is, or what to follow up on?`, {
+    true: "Notes from or after a meeting, call, interview, coffee chat, event or conversation; notes about a specific person someone met, at work or in personal life; a meeting summary or transcript; a chat or message export between people.",
+    false: "Plans, specs, essays, drafts, résumés, templates, recipes, lists, glossaries, class, lecture or book notes, journal entries about the writer's own day, and documents where people appear only in passing: as owners or authors, or a name mentioned once.",
   });
 }
 
 export const NOTES_TUNING = {
-  /** START. At or above, a maybe is offered; below, it is dropped. */
-  offerAtOrAbove: 0.5,
+  /** START: leans toward offering. Set from the `notes` eval. At or above, an ask is offered; below, it is dropped. */
+  offerAtOrAbove: 0.4,
+  /** DISABLED until the calibration bins show precision 1.0 on n ≥ 20 at the threshold. */
+  act: null as number | null,
   chunkSize: 3,
   concurrency: 3,
   /** A scan pass, not a person waiting. */

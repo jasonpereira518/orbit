@@ -15,6 +15,7 @@ import {
 import { classifyNoteDoc, HEAD_CHARS, type NoteVerdict } from "@/lib/cloud-notes/detect";
 import { extractCloudFiles, startCaptureRuns } from "@/lib/cloud-notes/extract";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
+import { NOTES_TUNING } from "@/lib/decisions/catalog";
 import { decideNoteDocs } from "@/lib/decisions/notes";
 import { ReauthRequiredError } from "@/lib/errors";
 import { triageName } from "@/lib/imports/drive-triage";
@@ -155,9 +156,9 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
       const answers = await decideNoteDocs(engines, maybes.map((m) => ({ name: m.file.name, head: m.head })));
       maybes.forEach((m, i) => {
         const a = answers[i];
-        const offer = a?.offer ?? m.verdict.fallbackOffer;
+        const offer = a && a.probability !== null ? a.probability >= NOTES_TUNING.offerAtOrAbove : m.verdict.fallbackOffer;
         if (!offer) return;
-        if (a && a.offer !== null) decidedBy.set(m.file.id, "decision");
+        if (a && a.probability !== null) decidedBy.set(m.file.id, "decision");
         keep = [...keep, m];
       });
     }

@@ -17,6 +17,10 @@ import {
   vttToText,
 } from "../src/lib/cloud-files";
 import { classifyNoteDoc } from "../src/lib/cloud-notes/detect";
+import { NOTES_TUNING, notesKindQuestion } from "../src/lib/decisions/catalog";
+import { NO_ENGINES } from "../src/lib/decisions/engine";
+import { decideNoteDocs } from "../src/lib/decisions/notes";
+import { scriptedDecider } from "./smoke/scripted-decider";
 import { triageName } from "../src/lib/imports/drive-triage";
 import { ReauthRequiredError } from "../src/lib/errors";
 import type { NotesDetectEvalFixture } from "./lib/eval-ai-fixtures";
@@ -214,6 +218,16 @@ async function main() {
   check("recent lists text files", recent.files.length === 1 && recent.files[0].name === "Call.txt");
   const text = await readFileText(mctx, "microsoft", { id: "ITEM!1aaaa", name: "Standup.docx" });
   check("a OneDrive .docx reads as text", text.startsWith("Attendees: Ana & Raj"));
+
+  console.log("The AI question");
+  check("the question asks about people the user has met", /people the user has met/.test(notesKindQuestion("d1").instructions));
+  check("auto-extract threshold ships off", NOTES_TUNING.act === null);
+  check("offer threshold leans toward offering", NOTES_TUNING.offerAtOrAbove === 0.4);
+  const none = await decideNoteDocs(NO_ENGINES, [{ name: "Priya", head: "Met Priya" }]);
+  check("no engines → rules, no probability", none[0].engine === "rules" && none[0].probability === null);
+  const llm = scriptedDecider((t) => (t === "Priya" ? 0.9 : 0.1));
+  const got = await decideNoteDocs({ jev: null, llm }, [{ name: "Priya", head: "Met Priya at Stripe" }, { name: "Lasagna", head: "Serves: 6" }]);
+  check("the model's probability comes back per doc", got[0].engine === "llm" && got[0].probability === 0.9 && got[1].probability === 0.1, JSON.stringify(got));
 
   if (failures) {
     console.error(`\n${failures} check(s) failed`);
