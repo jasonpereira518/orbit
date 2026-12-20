@@ -481,7 +481,7 @@ export function MessyNotesCapture({
           />
           {(ingest.busy || preparing) && (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" /> Reading…
+              <Loader2 className="size-3.5 animate-spin" /> Transcribing…
               {ingest.busy && <StopReadingButton onStop={ingest.cancel} />}
             </span>
           )}

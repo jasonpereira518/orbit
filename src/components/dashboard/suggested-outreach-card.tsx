@@ -132,7 +132,7 @@ function PersonToMeetRow({ person, canResearch }: { person: PersonToMeet; canRes
                   disabled={pending}
                   onClick={() => run(async () => {})}
                 >
-                  {pending ? "Reading…" : "Brief"}
+                  {pending ? "Preparing…" : "Brief"}
                 </Button>
               )}
             </>

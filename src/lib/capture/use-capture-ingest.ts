@@ -35,6 +35,7 @@ import { MISSING_AI_API_KEY_MESSAGE, friendlyError, isMissingAiApiKeyError } fro
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import { toast } from "@/lib/toast";
+import { STOPPED } from "@/lib/jobs/job-copy";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import type { VoiceRecording } from "@/lib/use-voice-recorder";
 import { formatElapsed } from "@/lib/voice-recording";
@@ -264,7 +265,7 @@ export function useCaptureIngest({
     inFlightRef.current = null;
     flight.controller.abort();
     setBusy(false);
-    if (flight.bgId) finishBackgroundJob(flight.bgId, { status: "failed", error: "Stopped" });
+    if (flight.bgId) finishBackgroundJob(flight.bgId, { status: "cancelled", resultMessage: STOPPED });
     if (flight.jobId) void discardCaptureJob(flight.jobId, { stopping: true }).catch(() => {});
   }, []);
 

@@ -324,7 +324,7 @@ function PendingDropCard({
   const progress = [
     read ? `${read} read` : null,
     reading ? `${reading} reading` : null,
-    failed ? `${failed} failed` : null,
+    failed ? `${failed} couldn’t be read` : null,
   ].filter(Boolean);
   const count = plural(drop.files.length, "note", "notes");
 

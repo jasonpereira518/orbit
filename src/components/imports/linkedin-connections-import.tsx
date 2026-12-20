@@ -134,7 +134,7 @@ export function LinkedInConnectionsImport({ bare = false }: { bare?: boolean } =
         }}
       />
 
-      {pending ? <BusyHint>Reading file…</BusyHint> : null}
+      {pending ? <BusyHint>Checking your file…</BusyHint> : null}
 
       <div className="flex flex-wrap gap-2">
         <Button

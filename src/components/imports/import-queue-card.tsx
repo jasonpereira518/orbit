@@ -237,7 +237,7 @@ export function ImportQueueCard({
           <div>
             <h2 className="text-sm font-medium">
               {queue.phase === "previewing"
-                ? "Reading your files…"
+                ? "Checking your files…"
                 : queue.phase === "done"
                   ? queue.items.some((i) => i.stopped)
                     ? IMPORT_COPY.stopped
@@ -412,11 +412,11 @@ const STATUS_BADGE: Record<
   } | null
 > = {
   waiting: { label: "Waiting", variant: "outline" },
-  previewing: { label: "Reading…", variant: "outline" },
+  previewing: { label: "Checking…", variant: "outline" },
   needs_review: null,
   running: { label: "Importing", variant: "secondary" },
   done: { label: "Imported", variant: "secondary" },
-  failed: { label: "Didn’t finish", variant: "destructive" },
+  failed: { label: "Couldn’t import", variant: "destructive" },
   skipped: { label: "Skipped", variant: "outline" },
 };
 

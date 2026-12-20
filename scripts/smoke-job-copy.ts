@@ -78,6 +78,13 @@ for (const file of files) {
   check(file, offenders.length === 0, offenders.join("\n       "));
 }
 
+const ingest = readFileSync("src/lib/capture/use-capture-ingest.ts", "utf8");
+check(
+  "use-capture-ingest.ts: a stop is not a failure",
+  !/status:\s*"failed"[^}]*Stopped/.test(ingest),
+  'a "Stopped" job must finish as status: "cancelled"',
+);
+
 const copy = existsSync("src/lib/jobs/job-copy.ts") ? readFileSync("src/lib/jobs/job-copy.ts", "utf8") : "";
 check("job-copy.ts exports jobHeadline", /export function jobHeadline\b/.test(copy));
 

@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { finishBackgroundJob, getBackgroundJob, startBackgroundJob } from "@/lib/background-jobs";
 import { useCaptureJob } from "@/lib/capture/job-store";
+import { couldnt } from "@/lib/jobs/job-copy";
 import { countDecisions } from "@/lib/capture/review-reducer";
 
 export function CaptureJobWatcher() {
@@ -56,9 +57,14 @@ export function CaptureJobWatcher() {
       if (getBackgroundJob(saveId)) finishBackgroundJob(saveId, { status: "completed", resultMessage: message });
       if (previous === "saving") router.refresh();
     } else if (job.status === "failed") {
-      const error = job.error ?? "Couldn’t finish that capture — try again?";
-      if (getBackgroundJob(extractId)) finishBackgroundJob(extractId, { status: "failed", error });
-      if (getBackgroundJob(saveId)) finishBackgroundJob(saveId, { status: "failed", error });
+      // Only a job still running can fail: a finished extract card ("N people ready to
+      // review") must survive a later save failure.
+      if (getBackgroundJob(extractId)?.status === "running") {
+        finishBackgroundJob(extractId, { status: "failed", error: job.error ?? couldnt("finish reading your notes") });
+      }
+      if (getBackgroundJob(saveId)?.status === "running") {
+        finishBackgroundJob(saveId, { status: "failed", error: job.error ?? couldnt("save your capture") });
+      }
     } else if (job.status === "discarded") {
       if (getBackgroundJob(extractId)) finishBackgroundJob(extractId, { status: "cancelled", resultMessage: "Capture cleared" });
     }

@@ -1170,7 +1170,7 @@ export function BulkNotesPanel({
                   ? "Look up profile"
                   : `Look up ${pastedProfiles.length} profiles`
               : pending
-                ? "Parsing…"
+                ? "Finding people…"
                 : "Extract people"}
           </Button>
         </div>
@@ -1207,7 +1207,7 @@ export function BulkNotesPanel({
               disabled={pending || !notes.trim() || !hasApiKey}
               onClick={() => runParse(notes)}
             >
-              {pending ? "Re-reading…" : "Re-run extraction"}
+              {pending ? "Reading again…" : "Re-run extraction"}
             </Button>
           </div>
         </details>
