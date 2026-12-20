@@ -80,6 +80,7 @@ import { STAR_HIT_PAD, starSize, starSubtitle, starVisual, zoomRelief } from "@/
 import { markGraphViewportReady } from "@/lib/graph/intro-signal";
 import { markOpenStage } from "@/lib/graph/open-marks";
 import { markFirstPaintThenInteractive } from "@/lib/graph/open-marks-paint";
+import { SMALL_SKY_QUERY } from "@/components/graph/use-small-sky";
 import { CAMERA_MS, DUR_MS } from "@/lib/motion";
 
 /**
@@ -894,11 +895,21 @@ function GraphCanvasInner({
    * safety timer — since neither does anything but set this flag. A ready signal can only END
    * an intro run, never start one.
    */
+  // Read through a ref: the open is reported once, for the stars drawn when it settled, and a
+  // later data change must not re-run this effect.
+  const drawnCountRef = useRef(data.contacts.length);
+  useEffect(() => {
+    drawnCountRef.current = data.contacts.length;
+  }, [data.contacts.length]);
   useEffect(() => {
     if (!viewportReady) return;
     markGraphViewportReady();
-    markFirstPaintThenInteractive();
-  }, [viewportReady]);
+    markFirstPaintThenInteractive({
+      contactCount: drawnCountRef.current,
+      smallViewport: window.matchMedia(SMALL_SKY_QUERY).matches,
+      report: !compact,
+    });
+  }, [viewportReady, compact]);
 
   // The entrance plays once per arrival; drop the class afterwards so a star scrolled back
   // into view (and so remounted, under onlyRenderVisibleElements) does not replay it.
