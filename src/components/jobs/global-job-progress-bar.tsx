@@ -14,6 +14,7 @@ import { useMeetingFlow } from "@/components/capture/meeting-session";
 import {
   dismissBackgroundJob,
   hideBackgroundJobFromWidget,
+  retireSettledJobs,
   useBackgroundJobs,
   type BackgroundJob,
 } from "@/lib/background-jobs";
@@ -31,6 +32,15 @@ export function GlobalJobProgressBar() {
   // progress display anywhere: photos simply appear. Jobs swiped away stay in
   // the store (and the notification center) but drop out of this widget.
   const pathname = usePathname();
+  // A success stays until the person moves on: the next route change after it finished
+  // takes it out of the corner and the bell (`retireSettledJobs`). The time is the
+  // navigation's, so a job that finishes after it stays until the next one.
+  const lastPathname = useRef(pathname);
+  useEffect(() => {
+    if (lastPathname.current === pathname) return;
+    lastPathname.current = pathname;
+    retireSettledJobs(Date.now());
+  }, [pathname]);
   const all = useBackgroundJobs().filter((job) => job.kind !== "avatar-backfill");
   const byId = new Map(all.map((job) => [job.id, job]));
   const { shown, more } = cornerJobs(all.map(fromBackgroundJob), pathname);

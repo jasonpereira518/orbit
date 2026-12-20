@@ -28,13 +28,16 @@ export type BackgroundJob = {
   error?: string;
   cancelling?: boolean;
   onCancel?: () => void;
-  /** Swiped away from the bottom-right widget — still tracked (and shown in
-   * the notification center) until it finishes and auto-removes. */
+  /** Swiped away from the bottom-right widget. It is still tracked, and still shown in
+   * the notification center, for as long as it would have stayed in the corner. */
   hiddenFromWidget?: boolean;
   /** Where the job's card links to ("Open"). */
   href?: string;
-  /** Housekeeping that clears itself 6 s after finishing. Every other finished job
-   * stays until dismissed. */
+  /** When it reached a terminal state (ms), set by `finishBackgroundJob`. */
+  finishedAt?: number;
+  /** Housekeeping that clears itself 6 s after finishing. Every other finished job stays:
+   * a success until the person moves on (`retireSettledJobs`), anything else until it is
+   * dismissed. */
   ephemeral?: boolean;
 };
 
@@ -88,17 +91,18 @@ export function updateBackgroundJob(id: string, patch: Partial<BackgroundJob>) {
   emit();
 }
 
-/** Move a job to a terminal state. It stays until dismissed; only `ephemeral` jobs
+/** Move a job to a terminal state. A success stays until the person moves on
+ * (`retireSettledJobs`), anything else until it is dismissed; only `ephemeral` jobs
  * auto-remove, after a short grace period. */
 export function finishBackgroundJob(
   id: string,
-  patch: Omit<Partial<BackgroundJob>, "status"> & {
+  patch: Omit<Partial<BackgroundJob>, "status" | "finishedAt"> & {
     status: Exclude<BackgroundJobStatus, "running">;
   }
 ) {
   const existing = jobs.get(id);
   if (!existing) return;
-  jobs.set(id, { ...existing, ...patch, cancelling: false });
+  jobs.set(id, { ...existing, ...patch, cancelling: false, finishedAt: Date.now() });
   emit();
 
   clearAutoRemove(id);
@@ -119,9 +123,30 @@ export function dismissBackgroundJob(id: string) {
   emit();
 }
 
-/** Swipe-dismiss from the bottom-right widget only — the job keeps running
- * (or stays in its terminal state) and remains visible in the notification
- * center's Tasks section until it finishes and auto-removes. */
+/**
+ * The person moved on (`GlobalJobProgressBar` calls this on each route change, with the
+ * time of the navigation): every success that finished before `now` leaves the corner and
+ * the bell. One that finishes after it stays until the next navigation.
+ *
+ * Only successes. A failure or a stop stays until it is dismissed, a needs-you capture
+ * (`capture-extract`) is retired by its own rules (`capture-job-cards.ts`), and an
+ * `ephemeral` job keeps its own timer.
+ */
+export function retireSettledJobs(now: number) {
+  let retired = false;
+  for (const [id, job] of jobs) {
+    if (job.status !== "completed" || job.kind === "capture-extract" || job.ephemeral) continue;
+    if ((job.finishedAt ?? 0) >= now) continue;
+    clearAutoRemove(id);
+    jobs.delete(id);
+    retired = true;
+  }
+  if (retired) emit();
+}
+
+/** Swipe-dismiss from the bottom-right widget only. The job keeps running (or stays in its
+ * terminal state) and stays in the notification center for as long as it would have
+ * stayed in the corner. */
 export function hideBackgroundJobFromWidget(id: string) {
   updateBackgroundJob(id, { hiddenFromWidget: true });
 }
@@ -137,7 +162,8 @@ const store = createExternalStore<BackgroundJob[]>({
   getServerSnapshot: () => EMPTY_JOBS,
 });
 
-/** All tracked jobs (running + recently finished), newest first. */
+/** All tracked jobs, newest first: running ones, and finished ones not yet retired or
+ * dismissed. */
 export function useBackgroundJobs(): BackgroundJob[] {
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
 }

@@ -85,6 +85,26 @@ check(
   'a "Stopped" job must finish as status: "cancelled"',
 );
 
+// A scan is transcribed (spec §3: "Reading" is only notes or docs read for people), and its
+// card goes once the transcript is in the box: the box is the result.
+const bulk = readFileSync("src/components/chat/bulk-notes-panel.tsx", "utf8");
+for (const [name, src, cardId] of [
+  ["use-capture-ingest.ts", ingest, "bgId"],
+  ["bulk-notes-panel.tsx", bulk, "jobId"],
+] as const) {
+  check(
+    `${name}: a scan is Transcribing, not Reading`,
+    /Transcribing your page/.test(src) &&
+      /Transcribing \$\{pages\.length\} pages/.test(src) &&
+      !/"Reading your page"|Reading \$\{pages\.length\} pages/.test(src),
+  );
+  check(
+    `${name}: a finished scan says Transcribed N pages`,
+    /Transcribed 1 page/.test(src) && /Transcribed \$\{pages\.length\} pages/.test(src) && !/"Read 1 page"/.test(src),
+  );
+  check(`${name}: the scan card goes once the transcript lands`, src.includes(`dismissBackgroundJob(${cardId})`));
+}
+
 const copy = existsSync("src/lib/jobs/job-copy.ts") ? readFileSync("src/lib/jobs/job-copy.ts", "utf8") : "";
 check("job-copy.ts exports jobHeadline", /export function jobHeadline\b/.test(copy));
 

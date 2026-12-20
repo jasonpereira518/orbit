@@ -47,7 +47,7 @@ import {
   sortAndNormalizeScanFiles,
   useScanDropZone,
 } from "@/components/scan/scan-controls";
-import { finishBackgroundJob, startBackgroundJob } from "@/lib/background-jobs";
+import { dismissBackgroundJob, finishBackgroundJob, startBackgroundJob } from "@/lib/background-jobs";
 import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import type { SaveNoteBatchOutput } from "@/lib/note-batch-save";
 import {
@@ -670,7 +670,7 @@ export function BulkNotesPanel({
       startBackgroundJob({
         id: jobId,
         kind: "scan-notes",
-        label: pages.length === 1 ? "Reading your page" : `Reading ${pages.length} pages`,
+        label: pages.length === 1 ? "Transcribing your page" : `Transcribing ${pages.length} pages`,
         startedAt: Date.now(),
         done: 0,
         total: 0,
@@ -691,12 +691,14 @@ export function BulkNotesPanel({
         }
         finishBackgroundJob(jobId, {
           status: "completed",
-          resultMessage: pages.length === 1 ? "Read 1 page" : `Read ${pages.length} pages`,
+          resultMessage: pages.length === 1 ? "Transcribed 1 page" : `Transcribed ${pages.length} pages`,
         });
         setNotes(res.text);
         setCaptureHints(res.hints || null);
         setIngestSources(res.sources || []);
         setFileName(pages.length === 1 ? pages[0].filename : `${pages.length} pages`);
+        // The transcript in the box is the result: the card has nothing left to tell.
+        dismissBackgroundJob(jobId);
         if (wasEmpty && hasApiKey) runParse(res.text, res.hints || null);
       } catch (err) {
         const message = friendlyError(err, "Couldn’t read those pages — try again?");

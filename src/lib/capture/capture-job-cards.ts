@@ -148,6 +148,12 @@ export function captureCardOps(input: {
         ops.push({ op: "dismiss", id: extractId });
       }
       break;
+    case "ingesting":
+    case "transcribed":
+    case "merged":
+      // Before reading starts there is no card yet, and a merged part's review is its
+      // combined row's.
+      break;
   }
   return ops;
 }
