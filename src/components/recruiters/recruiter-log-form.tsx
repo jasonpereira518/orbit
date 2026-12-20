@@ -225,7 +225,7 @@ export function RecruiterLogForm({
       </div>
       <FormError>{formError}</FormError>
       <Button type="submit" disabled={pending}>
-        {pending ? "Saving…" : recruiterId ? "Log interaction" : "Add recruiter"}
+        {pending ? "Saving…" : recruiterId ? "Log interaction" : "Log recruiter"}
       </Button>
     </form>
   );

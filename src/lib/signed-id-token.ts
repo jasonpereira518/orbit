@@ -28,12 +28,6 @@ export function signIdToken(spec: SignedIdTokenSpec, id: string): string {
   return `${encoded}.${createHmac("sha256", key).update(encoded).digest("base64url")}`;
 }
 
-/** The pre-HKDF signature, for tests that need a token as old emails carry it. */
-export function signIdTokenLegacyForTest(spec: SignedIdTokenSpec, id: string, secret: string): string {
-  const encoded = Buffer.from(id, "utf8").toString("base64url");
-  return `${encoded}.${createHmac("sha256", labelKey(secret, spec.label)).update(encoded).digest("base64url")}`;
-}
-
 export type VerifiedIdToken = { id: string; legacy: boolean; previous: boolean };
 
 export function verifyIdToken(spec: SignedIdTokenSpec, token: string | null | undefined): VerifiedIdToken | null {

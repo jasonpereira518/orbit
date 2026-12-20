@@ -7,13 +7,14 @@
  *
  * A server component: it renders a list and links, and needs nothing from the browser.
  */
+import { format } from "date-fns";
 import { IntentLink } from "@/components/ui/intent-link";
 import { Users } from "lucide-react";
 import type { RepeatPerson } from "@/lib/events/people-store";
 
 function lastSeen(date: Date | null): string | null {
   if (!date) return null;
-  return date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  return format(date, "MMM yyyy");
 }
 
 export function RepeatPeoplePanel({ people }: { people: RepeatPerson[] }) {

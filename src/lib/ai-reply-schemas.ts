@@ -26,6 +26,11 @@ export const excerptRetrySchema = z.object({
 /** `{ "first": …, "last": … }`, or a bare `null`; `sanitizeGuessedName` decides what is usable. */
 export const contactNameGuessSchema = z.object({ first: z.unknown().optional(), last: z.unknown().optional() }).nullable();
 
+/** `{ "names": [{ "id": string, "ipa": string | null }] }` (`contact.name_pronounce`). */
+export const contactNamePronounceSchema = z.object({
+  names: z.array(z.object({ id: z.coerce.string(), ipa: z.string().nullish().catch(null) })).catch([]),
+});
+
 /** `{ "found": boolean, "linkedinUrl": string | null }`, or a bare `null`. */
 export const linkedinFinderReplySchema = z
   .object({ found: z.boolean().optional().catch(undefined), linkedinUrl: z.string().nullish().catch(undefined) })

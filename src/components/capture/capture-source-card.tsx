@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useState, useSyncExternalStore } from "react";
-import { format } from "date-fns";
+import { useCallback, useState } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
+import { formatDayTime } from "@/lib/dates";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CalendarDays, ChevronLeft, ChevronRight, Copy, Download, ExternalLink } from "lucide-react";
@@ -58,15 +59,6 @@ const NOTES_MARKDOWN: Components = {
 const NO_IMAGES = ["img"];
 const REMARK_PLUGINS = [remarkGfm];
 
-/** False during SSR and the hydrating render, true afterwards. */
-function useHydrated() {
-  return useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
-}
-
 /**
  * When a capture was saved, in the reader's own timezone, with its meta-row icon. Nothing until hydrated: the
  * server does not know that timezone, and a server-rendered time would be wrong or mismatch.
@@ -77,7 +69,7 @@ export function CapturedAt({ iso }: { iso: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <CalendarDays className="size-4" aria-hidden />
-      <time dateTime={iso}>{format(new Date(iso), "EEE, MMM d, yyyy 'at' h:mm a")}</time>
+      <time dateTime={iso}>{formatDayTime(iso)}</time>
     </span>
   );
 }

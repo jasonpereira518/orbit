@@ -24,8 +24,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
-/** Unvalidated object-parameter actions today. Lower it as files are migrated; never raise it. */
-const BASELINE = 174;
+/** Every object-parameter action validates its input (batches 1-4, 2026-12). Keep it at 0. */
+const BASELINE = 0;
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {

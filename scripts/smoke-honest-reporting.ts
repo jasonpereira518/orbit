@@ -23,7 +23,7 @@
 import { looksLikeCalendar, parseIcsEvents } from "../src/lib/calendar-import";
 import { isUnmailableAddress } from "../src/lib/outreach-types";
 import { canAutoSend, isDemoProspect } from "../src/lib/outreach-channels";
-import { formatAbsoluteDay, formatAbsoluteDayUtc, formatDueLabel } from "../src/lib/dates";
+import { formatAbsoluteDay, formatAbsoluteDayUtc, formatDay, formatDayTime, formatDueLabel, formatTime } from "../src/lib/dates";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -202,6 +202,24 @@ function main() {
   );
   check("a null date has no absolute day", formatAbsoluteDayUtc(null) === null);
   check("an unparseable date has no absolute day", formatAbsoluteDayUtc("not-a-date") === null);
+
+  // The house formats (docs/brand.md). Local-time dates, so the checks hold in any zone.
+  const dec = new Date(2026, 11, 13, 10);
+  const day = (d: Date) => formatDay(d, { now: dec });
+  check("a day reads weekday, month, day", day(new Date(2026, 10, 2, 8, 50)) === "Mon, Nov 2", day(new Date(2026, 10, 2, 8, 50)));
+  check("another year shows the year", day(new Date(2025, 10, 2)) === "Sun, Nov 2, 2025", day(new Date(2025, 10, 2)));
+  check(
+    "a day and time, with a plain space before AM",
+    formatDayTime(new Date(2026, 10, 2, 8, 50), { now: dec }) === "Mon, Nov 2, 8:50 AM",
+    formatDayTime(new Date(2026, 10, 2, 8, 50), { now: dec })
+  );
+  check("a time alone never grows a year", formatTime(new Date(2025, 10, 2, 20, 5)) === "8:05 PM", formatTime(new Date(2025, 10, 2, 20, 5)));
+  check(
+    "a calendar day can be read in UTC",
+    formatDay("2026-09-01T00:00:00Z", { now: dec, timeZone: "UTC" }) === "Tue, Sep 1",
+    formatDay("2026-09-01T00:00:00Z", { now: dec, timeZone: "UTC" })
+  );
+  check("a bad date does not throw", formatDay("nope") === "Invalid Date");
 
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed.`);

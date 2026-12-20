@@ -127,7 +127,7 @@ function MemberPicker({
           onCheckedChange={(v) => onChange(v === true ? "new" : "skip")}
           aria-label={`Add ${member.displayName} as a contact`}
         />
-        Add as contact
+        Add contact
       </label>
     );
   }

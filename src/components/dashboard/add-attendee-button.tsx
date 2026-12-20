@@ -27,7 +27,7 @@ export function AddAttendeeButton({ name, email }: { name: string; email: string
         start(async () => {
           try {
             await createContact({ fullName: displayNameFor({ name, email }), email });
-            toast.success("Added to your orbit");
+            toast.success(TOAST_COPY.contactAdded);
             router.refresh();
           } catch (err) {
             toast.error(friendlyError(err, TOAST_COPY.saveFailed));

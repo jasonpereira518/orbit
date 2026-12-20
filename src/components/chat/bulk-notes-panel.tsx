@@ -1,11 +1,12 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { History, X } from "lucide-react";
-import { addDays, format } from "date-fns";
+import { addDays } from "date-fns";
 import { longRelativeLabel } from "@/lib/relative-date";
 import { toast } from "@/lib/toast";
 import { useCornerClearanceAbove } from "@/lib/corner-clearance";
@@ -1416,7 +1417,7 @@ export function BulkNotesPanel({
             const itemCount = accepted.reduce((n, i) => n + i.parsed.action_items.length, 0);
             if (itemCount === 0) return null;
             const dueLabel = anchorIso
-              ? format(addDays(new Date(`${anchorIso}T12:00:00`), 14), "MMM d")
+              ? formatDay(addDays(new Date(`${anchorIso}T12:00:00`), 14))
               : "in 2 weeks";
             return (
               <p className="text-xs text-muted-foreground">

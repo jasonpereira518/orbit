@@ -13,6 +13,9 @@ import { getDisplayProfile } from "@/lib/auth";
 import { rebuildContactEmbedding } from "@/lib/search";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { reportError } from "@/lib/report-error";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import { constellationRefreshInputSchema } from "@/lib/graph/refresh-input";
 
 export type { GraphCluster, UserSocialLinks } from "@/lib/graph-data";
 
@@ -104,7 +107,7 @@ function nonNegativeInt(value: unknown): number | null {
  * could skip or repeat rows. The total is counted once, on the first tick (no `after`); the
  * client carries it, and `processed`, forward.
  */
-export async function refreshConstellationBatch(input?: {
+export async function refreshConstellationBatch(rawInput?: {
   /** The last contact id the previous tick attempted; omitted on the first tick. */
   after?: string | null;
   /** Rows attempted by earlier ticks, as the previous tick returned it. */
@@ -113,6 +116,9 @@ export async function refreshConstellationBatch(input?: {
   total?: number;
   limit?: number;
 }) {
+  const parsed = parseInput(constellationRefreshInputSchema, rawInput, "graph.refreshConstellationBatch");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const userId = await requireUserForSurface("page.graph");
   const db = await getDb();
   // Actions are reachable by direct POST, so the cursor is checked before it meets a uuid

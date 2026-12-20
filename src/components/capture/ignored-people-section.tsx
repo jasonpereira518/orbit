@@ -119,14 +119,14 @@ function IgnoredList({ onCount }: { onCount: (n: number) => void }) {
                       return;
                     }
                     remove(p.id);
-                    toast.success(res.created ? `${p.displayName} added to your network` : `${p.displayName} was already here — updated`, {
+                    toast.success(res.created ? `Added ${p.displayName} to your orbit` : `Already in your orbit — updated ${p.displayName}`, {
                       action: { label: "Open", onClick: () => router.push(`/contacts/${res.contactId}`) },
                     });
                     router.refresh();
                   });
                 }}
               >
-                <UserRoundPlus className="size-3.5" /> Add as contact
+                <UserRoundPlus className="size-3.5" /> Add contact
               </Button>
               <Button
                 variant="ghost"

@@ -477,9 +477,145 @@ export async function generateContactFollowUpDraft(
 }
 
 /**
+ * The action boundary for `draftContactFollowUp` (`parseInput` in `@/lib/action`). Only the
+ * four choices a person makes in the draft sheet. The other options this module takes —
+ * `access`, `operation`, `meter`, `signal`, `writingInstructions` — are server-side contracts
+ * (who pays, which gate, which voice), and the action used to spread whatever was posted
+ * straight into them.
+ */
+export const followUpDraftOptionsSchema = z
+  .object({
+    channel: z.enum(["email", "linkedin", "sms"]).optional(),
+    intent: z.string().max(100_000).optional(),
+    purpose: z.string().max(100_000).optional(),
+    reuse: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
+
+/**
  * `generateContactFollowUpDraft`, with an AI-gate refusal returned as data. Thrown, it is
  * digested in production and the person only sees a generic failure.
  */
+export async function buildContactFollowUpDraftPrompt(
+  userId: string,
+  contactId: string,
+  userGoals: string[] = [],
+  options?: {
+    channel?: "email" | "linkedin" | "sms";
+    intent?: string | null;
+    writingInstructions?: string | null;
+    operation?: AiOperationId;
+  }
+): Promise<{
+  system: string;
+  user: string;
+  contactName: string;
+  channel: "email" | "linkedin" | "sms" | null;
+  email: boolean;
+  senderFullName: string | null;
+}> {
+  const { contact, recent } = await loadContactContext(userId, contactId);
+  const contactName = contact.preferredName || contact.fullName;
+  const deep = await loadRelationshipContexts(userId, [contact.id]).catch(() => new Map());
+  const profileBlock = buildProfileBlock(contact, renderRelationshipBlock(deep.get(contact.id)));
+  const transcript = buildConversationTranscript(recent);
+  const operation = options?.operation ?? "followup.draft";
+  auditUntrustedWrite(userId, operation, "history", `${profileBlock}\n${transcript}`);
+  const [userAim, senderBio] = await Promise.all([
+    loadUserAim(userId).catch(() => null),
+    loadSenderBio(userId),
+  ]);
+  const aim = aimLine(userAim);
+  const goalsBlock =
+    (userGoals.length > 0 ? `Your active goals: ${userGoals.join("; ")}` : "Your active goals: (none specified)") +
+    (aim ? `\n${aim}` : "");
+  const senderBlock = senderProfileBlock(senderBio);
+  const reminderBlock = "Reminder: Warm follow-up from contact profile";
+  const channel =
+    options?.channel ??
+    channelFromWords([options?.intent, reminderBlock]) ??
+    channelFromHistory(recent.map((r) => r.interactionType)) ??
+    undefined;
+  const channelLabel =
+    channel === "email"
+      ? "email"
+      : channel === "sms"
+        ? "SMS / text message"
+        : channel === "linkedin"
+          ? "LinkedIn DM"
+          : "LinkedIn DM, text, or short email";
+  const intentBlock = options?.intent?.trim() ? `User intent for this message: ${options.intent.trim()}` : null;
+  const senderFullName = await loadSenderName(userId);
+  const kind = followUpKind(channel);
+  const email = kind === "email_warm";
+  const windows = email ? await freeWindows(userId) : null;
+  const shape = email
+    ? '{ "purpose": string, "subject": string, "body": string }'
+    : '{ "purpose": string, "body": string }';
+  const today = promptNow(await viewerTimeZone(userId), new Date(), { time: false });
+  const system = `${today}
+You draft warm, specific follow-up messages for a personal networking CRM called Orbit.
+The user is following up with someone they already know — not cold outreach.
+
+Return strict JSON: ${shape}
+
+House rules for the message (strict):
+${formatRules(kind, { senderFullName, windows })}
+- ${FALLBACK_VOICE}
+
+Rules:
+- Write in first person as the user, ready to send as a ${channelLabel}.
+- Ground the message in the conversation history and reminder context. Reference a concrete detail when available.
+- Return a single complete JSON object; keep the body short enough to finish in one response.
+- Avoid spammy language, fake familiarity and exaggerated claims.
+- Do not invent facts, meetings, or shared history that are not in the context.
+- If conversation history is thin, lean on the reminder title/notes and known profile details.
+- Pick ONE purpose: something to learn from them or one thing to ask them for, grounded in the user's goals and who this person is. State it in under 15 words.
+- Prefer a soft, specific CTA (one ask) over a laundry list.
+${senderBlock ? "- Write from the sender's own background where it makes the ask land. Never restate their bio back to the recipient.\n" : ""}${intentBlock ? "- Treat the user's stated intent as a hint about what they want, not as the purpose." : ""}`;
+  const user = composeDraftContext({
+    goalsBlock: withWritingPreferences(goalsBlock, options?.writingInstructions),
+    senderBlock,
+    profileBlock,
+    reminderBlock,
+    intentBlock,
+    transcript,
+  });
+  return { system, user, contactName, channel: channel ?? null, email, senderFullName };
+}
+
+export async function finalizeFollowUpDraft(
+  userId: string,
+  contactId: string,
+  rawText: string,
+  meta: {
+    contactName: string;
+    channel: "email" | "linkedin" | "sms" | null;
+    email: boolean;
+    operation: AiOperationId;
+  }
+): Promise<FollowUpDraft> {
+  const draft = parseDraft(rawText);
+  const guarded = guardModelOutput(draft.body);
+  if (guarded.findings.length) {
+    void recordAiSecurityEvent({
+      kind: "output_scrubbed",
+      userId,
+      surface: meta.operation,
+      detail: { findings: guarded.findings, secretKinds: guarded.secretKinds },
+    });
+  }
+  return {
+    body: guarded.text,
+    subject: meta.email ? guardModelOutput(draft.subject).text : "",
+    purpose: guardModelOutput(draft.purpose).text,
+    contactId,
+    contactName: meta.contactName,
+    channel: meta.channel,
+  };
+}
+
 export async function draftFollowUpResult(
   ...args: Parameters<typeof generateContactFollowUpDraft>
 ): Promise<({ ok: true } & Awaited<ReturnType<typeof generateContactFollowUpDraft>>) | { ok: false; error: string }> {

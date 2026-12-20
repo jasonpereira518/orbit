@@ -80,12 +80,19 @@ run(async () => {
   const [afterRemove] = await db.select().from(meetingSessions).where(eq(meetingSessions.id, mine.id));
   check("removing a guest leaves the title alone", removed.ok && afterRemove?.title === "Weekly 1:1 with Sam" && afterRemove.attendees.length === 1);
 
-  const tooLong = await saveMeetingDetails(mine.id, { title: "x".repeat(201) });
-  check("an over-long title is refused before any write", !tooLong.ok && tooLong.error === INVALID_INPUT_MESSAGE, JSON.stringify(tooLong));
-  const badGuest = await saveMeetingDetails(mine.id, { attendees: [{ name: "" }] });
-  check("a blank guest name is refused", !badGuest.ok);
+  // `meetingDetailsSchema` refuses only what is far past the limits; `updateMeetingDetails`
+  // trims a title to 200 characters and drops blank guests.
+  const absurd = await saveMeetingDetails(mine.id, { title: "x".repeat(2_001) });
+  check("a title far past the limit is refused before any write", !absurd.ok && absurd.error === INVALID_INPUT_MESSAGE, JSON.stringify(absurd));
+  const stray = await saveMeetingDetails(mine.id, { title: "Weekly 1:1 with Sam", extra: true } as never);
+  check("an unknown field is refused", !stray.ok && stray.error === INVALID_INPUT_MESSAGE, JSON.stringify(stray));
+  await saveMeetingDetails(mine.id, { title: "y".repeat(201), attendees: [{ name: "Priya Shah" }, { name: "  " }] });
+  const [trimmed] = await db.select().from(meetingSessions).where(eq(meetingSessions.id, mine.id));
+  check("a long title is cut to 200 characters", trimmed?.title?.length === 200, String(trimmed?.title?.length));
+  check("a blank guest is dropped", trimmed?.attendees.length === 1 && trimmed.attendees[0].name === "Priya Shah", JSON.stringify(trimmed?.attendees));
+  await saveMeetingDetails(mine.id, { title: "Weekly 1:1 with Sam" });
   const notAnId = await saveMeetingDetails("not-a-uuid", { title: "Nope" });
-  check("a malformed id is refused", !notAnId.ok);
+  check("a malformed id changes nothing", !notAnId.ok);
   const other = await saveMeetingDetails(theirs.id, { title: "Hijacked" });
   const [theirsAfter] = await db.select().from(meetingSessions).where(eq(meetingSessions.id, theirs.id));
   check("another account's meeting is not found", !other.ok && theirsAfter?.title === `${TAG} theirs`, JSON.stringify(other));

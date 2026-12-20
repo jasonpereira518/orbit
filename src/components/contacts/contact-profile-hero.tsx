@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import { BackLink } from "@/components/layout/back-link";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { ContactChannelIcons } from "@/components/contacts/contact-profile-icons";
 import { ContactEditSheet } from "@/components/contacts/contact-edit-sheet";
@@ -30,6 +30,9 @@ import {
 } from "@/lib/guess-gender";
 import type { ContactInput } from "@/actions/contacts";
 import { cn } from "@/lib/utils";
+
+/** Contacts-list params that arrange the list without narrowing it: no "results" to go back to. */
+const LIST_VIEW_PARAMS = ["sort", "letter", "importId"] as const;
 
 type ChannelProps = {
   email?: string | null;
@@ -381,12 +384,13 @@ export function ContactProfileHero({
         is room again, and they return to the right of the identity.
       */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5">
-        <Link
-          href="/contacts"
+        <BackLink
+          fallbackHref="/contacts"
+          label="← Contacts"
+          filteredLabel="← Back to results"
+          viewParams={LIST_VIEW_PARAMS}
           className="col-start-1 row-start-1 justify-self-start text-sm text-muted-foreground hover:underline"
-        >
-          ← Contacts
-        </Link>
+        />
 
         <div
           className={cn(

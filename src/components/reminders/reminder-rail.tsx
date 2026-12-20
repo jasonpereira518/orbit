@@ -25,14 +25,7 @@ import {
 import { ReminderListEditor } from "@/components/reminders/reminder-list-editor";
 import { ListGlyph } from "@/components/reminders/list-glyph";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
@@ -153,7 +146,7 @@ export function ReminderRail({
                   view === "today" && counts.overdue > 0 ? (
                     <span
                       className="flex items-center gap-1.5 font-medium tabular-nums text-amber-700 dark:text-warning"
-                      title={`${counts.overdue} overdue`}
+                      title={`${n - counts.overdue} due today, ${counts.overdue} overdue`}
                     >
                       <span aria-hidden className="size-1.5 rounded-full bg-amber-500" />
                       {n}
@@ -298,24 +291,17 @@ export function ReminderRail({
         />
       )}
 
-      <Dialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
-            <DialogDescription>
-              Its reminders move to your Inbox. Nothing else is deleted.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setDeleting(null)} disabled={pending}>
-              Cancel
-            </Button>
-            <Button variant="destructive" size="sm" onClick={confirmDelete} disabled={pending}>
-              {pending ? "Deleting…" : "Delete list"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title={<>Delete “{deleting?.name}”?</>}
+        description="Its reminders move to your Inbox. Nothing else is deleted."
+        confirmLabel="Delete list"
+        destructive
+        onConfirm={confirmDelete}
+      />
     </nav>
   );
 }
