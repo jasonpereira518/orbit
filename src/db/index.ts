@@ -1449,6 +1449,16 @@ CREATE TABLE IF NOT EXISTS data_purge_runs (
 );
 CREATE INDEX IF NOT EXISTS data_purge_runs_status_attempt_idx ON data_purge_runs(status, last_attempt_at);
 CREATE INDEX IF NOT EXISTS data_purge_runs_target_idx ON data_purge_runs(target_user_id);
+-- One row per closed account, written by the purge: keyed hashes of the account id and email,
+-- never the values. A database restored from a backup taken before the deletion is replayed
+-- against these before it is used (scripts/replay-deletions.ts). Kept longer than backups are.
+CREATE TABLE IF NOT EXISTS deletion_tombstones (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id_hash text NOT NULL,
+  email_hash text,
+  deleted_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS deletion_tombstones_deleted_at_idx ON deletion_tombstones(deleted_at);
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_stripe_customer_uidx ON user_settings(stripe_customer_id) WHERE stripe_customer_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_speech_tag_uidx ON user_settings(speech_tag_id) WHERE speech_tag_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS error_events (
@@ -3285,7 +3295,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 258 = contacts.name_pronunciation (jsonb, nullable): Orbit's guess at how Cosmo should say the
 // name (Cosmo name pronunciation). Built as 253; renumbered to 258 on Dec 19 2026 when main
 // reached 257. Scanned every remote ref that day: none above 257.
-export const SCHEMA_VERSION = 258;
+// 260 = deletion_tombstones (new table): keyed hashes of each closed account's id and email,
+// replayed against a database restored from an older backup (privacy audit F-13, ported from
+// claude/sharp-ptolemy-pkfcqi). NOT 259: the billing-cancel PR (claude/release-billing-cancel)
+// holds it. Scanned the open PRs on Dec 20 2026: 259 was the highest claimed.
+export const SCHEMA_VERSION = 260;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,

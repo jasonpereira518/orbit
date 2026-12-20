@@ -37,6 +37,7 @@ export const KEY_PURPOSES = {
   logTag: "log-tag",
   unsubscribe: "unsubscribe",
   oauthState: "oauth-state",
+  deletionTombstone: "deletion-tombstone",
 } as const;
 
 export type KeyPurpose = (typeof KEY_PURPOSES)[keyof typeof KEY_PURPOSES];

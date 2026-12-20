@@ -14,6 +14,7 @@ import type { SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { INBOX_IGNORED_CONTEXT } from "@/lib/email-intel/types";
 import { getDb, rowsOf } from "@/db";
+import { writeDeletionTombstone } from "@/lib/deletion-tombstones";
 import {
   draftEdits,
   actionItems,
@@ -979,6 +980,10 @@ async function runPurgeStep(db: Db, userId: string, key: PurgeStepKey, keepSetti
       .from(userSettings)
       .where(eq(userSettings.userId, userId))
       .limit(1);
+    // A whole account is closing: remember it, as keyed hashes only, so a database restored
+    // from an older backup can be purged of it again (`deletion-tombstones.ts`, privacy audit
+    // F-13). A resumed run writes a second one; replay is idempotent.
+    if (!keepSettings) await writeDeletionTombstone(userId, owner?.email);
     await db
       .update(siteInvites)
       .set({ acceptedUserId: null, email: sql`'deleted-' || ${siteInvites.id}::text` })
