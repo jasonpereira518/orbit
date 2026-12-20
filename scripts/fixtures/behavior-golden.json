@@ -3234,6 +3234,7 @@
     },
     "hasApolloKey": false,
     "workHistoryAutoEnabled": true,
+    "messageReadingEnabled": true,
     "emailIntelEnabled": false,
     "chatAutoApply": false,
     "radarDigestEnabled": true,
