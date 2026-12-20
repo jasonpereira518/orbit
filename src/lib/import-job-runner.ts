@@ -36,6 +36,7 @@ import {
   startBackgroundJob,
   updateBackgroundJob,
 } from "@/lib/background-jobs";
+import { couldnt } from "@/lib/jobs/job-copy";
 import { sleep } from "@/lib/async";
 
 const POLL_INTERVAL_MS = 1500;
@@ -595,7 +596,7 @@ async function runServerOwnedImportJob(
       step,
       status: "failed",
       progress: null,
-      error: status.errorMessage || "Import failed",
+      error: status.errorMessage || couldnt("finish the import"),
     });
     return;
   }
@@ -833,7 +834,7 @@ export function startImportJob(
         step,
         status: "failed",
         progress: null,
-        error: err instanceof Error ? err.message : "Import failed",
+        error: err instanceof Error ? err.message : couldnt("finish the import"),
         userFacingError: isUserFacingError(err),
       });
     }

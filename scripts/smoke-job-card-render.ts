@@ -9,7 +9,8 @@
 import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { JobCard, JobStatusIcon, bellJobs, cornerJobs } from "../src/components/jobs/job-card";
+import { readFileSync } from "node:fs";
+import { JobCard, JobStatusIcon, MoreInBell, bellJobs, cornerJobs } from "../src/components/jobs/job-card";
 import type { JobView } from "../src/lib/jobs/job-view";
 
 let failures = 0;
@@ -85,6 +86,21 @@ for (const d of densities) {
   check("stop stays reachable", long.includes("Stop "));
   const done = html({ ...running, phase: "done", title: "All set" }, d);
   check("finished job offers Dismiss, not Stop", done.includes("Dismiss ") && !done.includes("Stop "));
+  const linked = html({ ...running, phase: "done", title: "Saved", href: "/capture?job=x" }, d);
+  check("a done job with an href links its headline", /<a [^>]*href="\/capture\?job=x"[^>]*>Saved<\/a>/.test(linked));
+  // The corner plays the entrance once, when a card lands; the bell re-mounts its rows on
+  // every open, so an entrance there would replay each time.
+  const entrance = d === "corner";
+  check(
+    `a finished headline ${entrance ? "plays" : "does not replay"} its entrance`,
+    done.includes("action-done-in") === entrance,
+  );
+  const stoppedIcon = renderToStaticMarkup(React.createElement(JobStatusIcon, { phase: "stopped", density: d }));
+  const failedIcon = renderToStaticMarkup(React.createElement(JobStatusIcon, { phase: "failed", density: d }));
+  check(
+    `a stopped or failed icon ${entrance ? "swaps in" : "does not replay its swap"}`,
+    stoppedIcon.includes("recorder-swap") === entrance && failedIcon.includes("recorder-swap") === entrance,
+  );
 }
 
 console.log("The corner");
@@ -97,6 +113,21 @@ check(
 );
 const elsewhere = cornerJobs([j(1, { id: "capture-extract-abc" }), j(2)], "/contacts");
 check("capture job shown elsewhere", elsewhere.shown.length === 2);
+const scan = cornerJobs([j(1, { id: "capture-ingest-123" }), j(2)], "/capture");
+check("a scan on /capture is the page's to show", scan.shown.length === 1 && scan.shown[0].id === "job-2");
+check(
+  "a scan shown elsewhere",
+  cornerJobs([j(1, { id: "capture-ingest-123" }), j(2)], "/contacts").shown.length === 2,
+);
+const more = renderToStaticMarkup(React.createElement(MoreInBell, { count: 2 }));
+check(
+  "“N more in the bell” is a right-aligned pill",
+  more.includes("2 more in the bell") &&
+    ["self-end", "rounded-full", "bg-card/95", "border-border/70", "px-2.5", "py-1", "shadow-sm"].every((c) =>
+      more.includes(c),
+    ),
+  more,
+);
 const order = cornerJobs([j(1, { phase: "done" }), j(2), j(3, { phase: "done" })], "/");
 check(
   "running first, then newest",
@@ -109,6 +140,14 @@ check(
   "lists only what inBell allows",
   bell.listed.length === 1 && bell.listed[0].id === "job-1",
   bell.listed.map((v) => v.id).join(", "),
+);
+check("heading is In progress while one runs", bell.title === "In progress", bell.title);
+const settled = bellJobs([j(1, { phase: "done" }), j(2, { phase: "failed" }), j(3, { phase: "running", inBell: false })]);
+check("heading is Recent when nothing listed runs", settled.title === "Recent", settled.title);
+const panel = readFileSync("src/components/notifications/notifications-panel-body.tsx", "utf8");
+check(
+  "the bell's job headline closes the panel",
+  /<JobCard[^>]*\bonOpen=\{onClose\}/.test(panel) || /<JobCard[^>]*\bonOpen=\{onNavigate\}/.test(panel),
 );
 
 if (failures) {

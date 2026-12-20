@@ -17,7 +17,7 @@
  * "replace" for pages) without awaiting either, so which one won the box was a race.
  *
  * A single file is checked against what was already captured (by content hash) before it
- * is read, and Reading… carries a Stop.
+ * is read ("Checking your file…"), and its transcribing ("Transcribing…") carries a Stop.
  */
 import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
@@ -100,12 +100,12 @@ export function MessyNotesCapture({
 }) {
   const fanout = useCaptureFanout({ onSettled: onQueued });
   const [incoming, setIncoming] = useState<{ file: File; path: string }[]>([]);
-  /** Hashing, checking and decoding a single file before its upload starts. */
-  const [preparing, setPreparing] = useState(false);
+  /** How many files are being hashed, checked and decoded before their upload starts. */
+  const [preparing, setPreparing] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   /** Set once a single uploaded file has been read into the box; the effect below then extracts. */
   const extractWhenRead = useRef(false);
-  const busy = ingest.busy || extracting || fanout.running || preparing;
+  const busy = ingest.busy || extracting || fanout.running || preparing > 0;
   const { notes, setNotes, mentionPicks, setMentionPicks } = ingest;
   // A paste of nothing but profile URLs is looked up directly, with no model pass — so it
   // has to stay available when there is no AI key, which is exactly when it matters most.
@@ -207,7 +207,7 @@ export function MessyNotesCapture({
    */
   async function ingestIntoBox(files: File[], opts: { force?: boolean } = {}) {
     if (!files.length) return;
-    setPreparing(true);
+    setPreparing(files.length);
     try {
       const fileHashes = (await hashFilesSequentially(files)).filter(Boolean);
       if (!opts.force && fileHashes.length) {
@@ -230,7 +230,7 @@ export function MessyNotesCapture({
       if (raw.length) ingest.handleFilesSelected(raw, { fileHashes });
       if (pages.length) ingest.ingestScanPages(pages, { fileHashes });
     } finally {
-      setPreparing(false);
+      setPreparing(0);
     }
   }
 
@@ -248,7 +248,7 @@ export function MessyNotesCapture({
       extractWhenRead.current = true;
       return;
     }
-    setPreparing(true);
+    setPreparing(kept.length);
     try {
       const hashes = await hashFilesSequentially(kept);
       const byId = new Map<string, File>();
@@ -303,7 +303,7 @@ export function MessyNotesCapture({
       }
       fanout.start(plans, (id) => byId.get(id));
     } finally {
-      setPreparing(false);
+      setPreparing(0);
     }
   }
 
@@ -479,12 +479,20 @@ export function MessyNotesCapture({
             disabled={busy || !ingest.hasApiKey}
             onQueued={(ids) => onQueued?.(ids)}
           />
-          {(ingest.busy || preparing) && (
+          {/* Two different waits: a file hashed and checked against what was captured before
+              (nothing has been sent yet, so there is nothing to stop), then its upload and
+              transcription, which Stop can cancel. */}
+          {ingest.busy ? (
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" /> Transcribing…
-              {ingest.busy && <StopReadingButton onStop={ingest.cancel} />}
+              <StopReadingButton onStop={ingest.cancel} />
             </span>
-          )}
+          ) : preparing > 0 ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" />
+              {preparing === 1 ? "Checking your file…" : "Checking your files…"}
+            </span>
+          ) : null}
           <IngestMeta fileName={ingest.fileName} sources={ingest.sources} />
         </div>
         <p className="hidden text-xs text-muted-foreground md:block">Drop a file anywhere on this card, or paste a screenshot.</p>

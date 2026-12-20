@@ -41,11 +41,13 @@ const FILES = [
   "src/components/contacts/refresh-contacts-button.tsx",
   "src/components/graph/network-graph.tsx",
   "src/components/settings/use-recruiter-scan.ts",
+  "src/components/settings/import-history-row.tsx",
   "src/lib/import-job-runner.ts",
 ];
 
 const FORBIDDEN: { name: string; re: RegExp }[] = [
   { name: "“X failed”", re: /\$\{[^}]+\} failed/ },
+  { name: "a string ending “ failed”", re: /["'`][^"'`\n]* failed["'`]/ },
   { name: "“— done”", re: /— done/ },
   { name: "“Failed”", re: /["'`]Failed["'`]/ },
   { name: "“Didn’t finish”", re: /Didn’t finish/ },
@@ -55,7 +57,12 @@ const FORBIDDEN: { name: string; re: RegExp }[] = [
   { name: "uploading: “Reading…”", re: /uploading:\s*["']Reading/ },
 ];
 
-const ALLOW = ['"Reading imported messages with AI"', "`Reading ${status.emailAddress}`"];
+const ALLOW = [
+  '"Reading imported messages with AI"',
+  "`Reading ${status.emailAddress}`",
+  // A console line for developers, never shown to the person.
+  'console.error("Exit fullscreen failed"',
+];
 
 const files = [...DIRS.flatMap(walk), ...FILES].map((f) => f.replace(/\\/g, "/"));
 
@@ -104,6 +111,13 @@ for (const [name, src, cardId] of [
   );
   check(`${name}: the scan card goes once the transcript lands`, src.includes(`dismissBackgroundJob(${cardId})`));
 }
+
+// Hashing and checking a file is not transcribing it: the busy hint says which it is.
+const messy = readFileSync("src/components/capture/messy-notes-capture.tsx", "utf8");
+check(
+  "messy-notes-capture.tsx: checking a file reads Checking, transcribing reads Transcribing",
+  /Checking your file/.test(messy) && /Transcribing…/.test(messy),
+);
 
 const copy = existsSync("src/lib/jobs/job-copy.ts") ? readFileSync("src/lib/jobs/job-copy.ts", "utf8") : "";
 check("job-copy.ts exports jobHeadline", /export function jobHeadline\b/.test(copy));

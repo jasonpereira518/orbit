@@ -140,7 +140,7 @@ describe("captureCardOps", () => {
     });
   });
 
-  describe("rule 4: failed", () => {
+  describe("rule 4: a failure", () => {
     it("only a running card fails; the fallback matches the page's banner", () => {
       assert.deepEqual(ops({ previous: { id: "A", status: "extracting" }, job: job("failed"), cards: { extract: "running" } }), [
         { op: "finish", id: "capture-extract-A", status: "failed", error: "Couldn’t read your notes" },

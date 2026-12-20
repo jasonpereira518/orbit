@@ -76,6 +76,7 @@ import {
   startBackgroundJob,
   updateBackgroundJob,
 } from "@/lib/background-jobs";
+import { couldnt } from "@/lib/jobs/job-copy";
 import {
   Filter,
   Home,
@@ -969,7 +970,7 @@ export function NetworkGraph({
       console.error(err);
       finishBackgroundJob(jobId, {
         status: "failed",
-        error: "Constellation refresh failed",
+        error: couldnt("refresh the constellation"),
       });
     } finally {
       leaving.abort();

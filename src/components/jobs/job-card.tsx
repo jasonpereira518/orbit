@@ -14,8 +14,8 @@ export const CORNER_MAX = 3;
 
 /**
  * Which jobs the corner shows, and how many more are waiting in the bell.
- * Running first, then newest. A capture job is hidden while the capture page is open,
- * because that page already shows it.
+ * Running first, then newest. A capture job, or a scan being transcribed into the notes
+ * box, is hidden while the capture page is open, because that page already shows it.
  */
 export function cornerJobs(
   jobs: JobView[],
@@ -26,7 +26,12 @@ export function cornerJobs(
     .filter((j) => j.inCorner)
     .filter(
       (j) =>
-        !(onCapture && (j.id.startsWith("capture-extract-") || j.id.startsWith("capture-save-")))
+        !(
+          onCapture &&
+          (j.id.startsWith("capture-extract-") ||
+            j.id.startsWith("capture-save-") ||
+            j.id.startsWith("capture-ingest-"))
+        )
     )
     .sort((a, b) => {
       const ar = a.phase === "running" ? 0 : 1;
@@ -37,9 +42,22 @@ export function cornerJobs(
   return { shown: visible.slice(0, CORNER_MAX), more: Math.max(0, visible.length - CORNER_MAX) };
 }
 
-/** Which jobs the bell lists: the ones `inBell` allows, in the store's order. */
-export function bellJobs(jobs: JobView[]): { listed: JobView[] } {
-  return { listed: jobs.filter((j) => j.inBell) };
+/**
+ * Which jobs the bell lists, the ones `inBell` allows in the store's order, and the
+ * heading over them: "In progress" while any of them runs, "Recent" once none does.
+ */
+export function bellJobs(jobs: JobView[]): { listed: JobView[]; title: "In progress" | "Recent" } {
+  const listed = jobs.filter((j) => j.inBell);
+  return { listed, title: listed.some((j) => j.phase === "running") ? "In progress" : "Recent" };
+}
+
+/** The corner's last row when it holds more than `CORNER_MAX`: a pill pointing to the bell. */
+export function MoreInBell({ count }: { count: number }) {
+  return (
+    <p className="self-end rounded-full border border-border/70 bg-card/95 px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
+      {count} more in the bell
+    </p>
+  );
 }
 
 export function JobStatusIcon({
@@ -52,10 +70,13 @@ export function JobStatusIcon({
   density?: "corner" | "bell";
 }) {
   const box = size === "md" ? "size-5" : "size-4";
+  // The swap plays where a card lands and stays mounted, the corner. The bell re-mounts its
+  // rows on every open, so there it would replay each time.
+  const swap = density === "corner" && "recorder-swap";
   if (phase === "running") return <Loader2 className={cn(box, "animate-spin text-primary")} />;
-  if (phase === "failed") return <XCircle className={cn(box, "recorder-swap text-destructive")} />;
+  if (phase === "failed") return <XCircle className={cn(box, swap, "text-destructive")} />;
   if (phase === "stopped") {
-    return <XCircle className={cn(box, "recorder-swap text-muted-foreground")} />;
+    return <XCircle className={cn(box, swap, "text-muted-foreground")} />;
   }
   return density === "bell" ? (
     <CheckCircle2 className={cn(box, "text-primary")} />
@@ -129,11 +150,12 @@ export function JobCard({
   const statusLine = known
     ? [countsLine(known.done, known.total), `${pct}%`, etaLabel].filter(Boolean).join(" · ")
     : (job.detail ?? job.step?.label ?? null);
-  
+
   const linked = !!job.href && (job.phase === "needs-you" || job.phase === "done");
   const headlineClass = cn(
     "block truncate text-sm font-medium text-ink",
-    !running && "action-done-in",
+    // Corner only, as with the icon's swap: the bell would replay it on every open.
+    !running && density === "corner" && "action-done-in",
     linked && "hover:underline"
   );
   const headline = linked ? (

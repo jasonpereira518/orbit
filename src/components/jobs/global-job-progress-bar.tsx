@@ -19,7 +19,7 @@ import {
   type BackgroundJob,
 } from "@/lib/background-jobs";
 import { fromBackgroundJob } from "@/lib/jobs/job-view";
-import { JobCard, cornerJobs, JobStatusIcon } from "@/components/jobs/job-card";
+import { JobCard, MoreInBell, cornerJobs, JobStatusIcon } from "@/components/jobs/job-card";
 
 /**
  * Persistent, page-independent progress list for large imports/batches/
@@ -107,13 +107,14 @@ export function GlobalJobProgressBar() {
       {prep && <MeetingPrepCard offer={prep} />}
       {nudge && <MeetingNudgeCard snap={nudge} />}
       {showMeeting && <MeetingWidget />}
-      {/* A card dismissed with its X, or by the auto-remove, leaves before the rest close up. */}
+      {/* A card dismissed with its X, or retired when the person moves on, leaves before the
+          rest close up. */}
       <AnimatePresence>
         {jobs.map((job) => (
           <JobRow key={job.id} job={job} />
         ))}
       </AnimatePresence>
-      {more > 0 && <p className="px-1 text-xs text-muted-foreground">{more} more in the bell</p>}
+      {more > 0 && <MoreInBell count={more} />}
     </div>
   );
 }

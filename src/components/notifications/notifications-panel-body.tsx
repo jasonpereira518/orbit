@@ -79,7 +79,7 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   const [showAllDue, setShowAllDue] = useState(false);
   const allJobs = useBackgroundJobs();
   // Only what `inBell` allows: a capture waiting on you is already a "Waiting on you" row.
-  const { listed: bellViews } = bellJobs(allJobs.map(fromBackgroundJob));
+  const { listed: bellViews, title: jobsTitle } = bellJobs(allJobs.map(fromBackgroundJob));
   const bellIds = new Set(bellViews.map((v) => v.id));
   const jobs = allJobs.filter((j) => bellIds.has(j.id));
   const kept = useKeptNotifications();
@@ -358,9 +358,10 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
           </Section>
 
           {/* Background work, below the things the user is actually being asked to
-              do. Named for what it is — these are imports and backfills, not tasks. */}
+              do. Named for what it is: "In progress" while something runs, "Recent" once
+              all of it has finished. */}
           <Section
-            title="In progress"
+            title={jobsTitle}
             count={jobs.length}
             foldDelayMs={sectionFold(jobs.map((j) => jobKey(j.id)))}
           >
@@ -368,7 +369,7 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
               foldRow(
                 jobKey(job.id),
                 () => dismissBackgroundJob(job.id),
-                <JobRow job={job} onDismiss={() => fold([jobKey(job.id)])} />
+                <JobRow job={job} onDismiss={() => fold([jobKey(job.id)])} onNavigate={onClose} />
               )
             )}
           </Section>
@@ -599,14 +600,23 @@ function KeptRow({
   );
 }
 
-function JobRow({ job, onDismiss }: { job: BackgroundJob; onDismiss: () => void }) {
+function JobRow({
+  job,
+  onDismiss,
+  onNavigate,
+}: {
+  job: BackgroundJob;
+  onDismiss: () => void;
+  /** The headline links to the job's page; following it closes the panel. */
+  onNavigate: () => void;
+}) {
   const view = fromBackgroundJob(job);
   return (
     <div className={ROW}>
       <IconDisc>
         <JobStatusIcon phase={view.phase} density="bell" />
       </IconDisc>
-      <JobCard job={view} density="bell" onStop={job.onCancel} onDismiss={onDismiss} />
+      <JobCard job={view} density="bell" onStop={job.onCancel} onDismiss={onDismiss} onOpen={onNavigate} />
     </div>
   );
 }
