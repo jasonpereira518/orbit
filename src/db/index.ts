@@ -3285,11 +3285,12 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 258 = contacts.name_pronunciation (jsonb, nullable): Orbit's guess at how Cosmo should say the
 // name (Cosmo name pronunciation). Built as 253; renumbered to 258 on Dec 19 2026 when main
 // reached 257. Scanned every remote ref that day: none above 257.
-// 259 = constellation_versions and its row triggers on contacts, contact_tags, tags,
+// 261 = constellation_versions and its row triggers on contacts, contact_tags, tags,
 // contact_touch_counts, user_goals and user_settings: a per-user counter the constellation's
-// focus refetch compares instead of re-reading the network. Scanned every remote ref on
-// Dec 20 2026: main and the highest branch hold 258.
-export const SCHEMA_VERSION = 259;
+// focus refetch compares instead of re-reading the network. Built as 259; renumbered to 261 on
+// Dec 20 2026 before merging. Scanned every remote ref that day: main holds 258, open branches
+// hold 259 (claude/privacy-cancel-billing-on-delete) and 260 (claude/privacy-deletion-tombstones).
+export const SCHEMA_VERSION = 261;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
