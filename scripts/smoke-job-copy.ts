@@ -88,6 +88,14 @@ check(
 const copy = existsSync("src/lib/jobs/job-copy.ts") ? readFileSync("src/lib/jobs/job-copy.ts", "utf8") : "";
 check("job-copy.ts exports jobHeadline", /export function jobHeadline\b/.test(copy));
 
+const launch = readFileSync("src/components/onboarding/steps/launch-step.tsx", "utf8");
+check("launch step has no paced fill", !launch.includes('"92%"') && !launch.includes("BUBBLES"));
+const browserUse = readFileSync("src/components/outreach/linkedin-browser-use-dialog.tsx", "utf8");
+check(
+  "browser-use dialog has no timer",
+  !browserUse.includes("setInterval(") && !/simulation complete/i.test(browserUse),
+);
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);

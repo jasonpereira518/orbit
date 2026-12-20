@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bot, Check, Copy, Download, Loader2, Play, ShieldAlert, Sparkles } from "lucide-react";
+import { Bot, Check, Copy, Download, Eye, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
 import { copyText } from "@/lib/clipboard";
@@ -24,8 +24,7 @@ export function LinkedInBrowserUseDialog({
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [taskConfig, setTaskConfig] = useState<BrowserUseTaskConfig | null>(null);
-  const [executing, setExecuting] = useState(false);
-  const [progressIndex, setProgressIndex] = useState(0);
+  const orderRef = useRef<HTMLOListElement>(null);
   const [copied, setCopied] = useState(false);
 
   async function handleOpen() {
@@ -72,22 +71,10 @@ export function LinkedInBrowserUseDialog({
     toast.success("Downloaded browser-use task JSON");
   }
 
-  function handleSimulateRun() {
-    if (!taskConfig || !taskConfig.targets.length) return;
-    setExecuting(true);
-    setProgressIndex(0);
-
-    const interval = setInterval(() => {
-      setProgressIndex((prev) => {
-        if (prev + 1 >= taskConfig.targets.length) {
-          clearInterval(interval);
-          setExecuting(false);
-          toast.success("Browser Use sequence simulation complete — all targets queued");
-          return prev + 1;
-        }
-        return prev + 1;
-      });
-    }, 2000);
+  // Nothing runs from here; this just brings the order into view.
+  function handlePreviewOrder() {
+    orderRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    orderRef.current?.focus({ preventScroll: true });
   }
 
   return (
@@ -142,46 +129,33 @@ export function LinkedInBrowserUseDialog({
               {/* Target Preview */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Prospects & Personalized Notes Queue
+                  These go in this order
                 </div>
-                <div className="max-h-48 overflow-y-auto space-y-2 rounded-xl border border-border/70 p-3 bg-card">
+                <ol
+                  ref={orderRef}
+                  tabIndex={-1}
+                  aria-label="These go in this order"
+                  className="max-h-48 overflow-y-auto space-y-2 rounded-xl border border-border/70 p-3 bg-card outline-none"
+                >
                   {taskConfig.targets.map((target, idx) => (
-                    <div
+                    <li
                       key={target.prospectId}
-                      className={`rounded-lg border p-2.5 text-xs transition ${
-                        executing && idx === progressIndex
-                          ? "border-primary bg-primary/5"
-                          : executing && idx < progressIndex
-                            ? "border-emerald-500/30 bg-emerald-500/5 opacity-80"
-                            : "border-border/50 bg-background"
-                      }`}
+                      className="rounded-lg border border-border/50 bg-background p-2.5 text-xs"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-ink">
                           {idx + 1}. {target.fullName} — <span className="text-muted-foreground">{target.title} at {target.company}</span>
                         </span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-3xs text-muted-foreground">
-                            {Array.from(target.personalizedNote).length}/{LINKEDIN_NOTE_MAX} chars
-                          </span>
-                          {executing && idx === progressIndex && (
-                            <Badge className="bg-primary/20 text-primary border-primary/30 text-3xs animate-pulse">
-                              Connecting...
-                            </Badge>
-                          )}
-                          {executing && idx < progressIndex && (
-                            <Badge className="bg-emerald-500/20 text-emerald-600 border-emerald-500/30 text-3xs">
-                              Done
-                            </Badge>
-                          )}
-                        </div>
+                        <span className="text-3xs text-muted-foreground">
+                          {Array.from(target.personalizedNote).length}/{LINKEDIN_NOTE_MAX} chars
+                        </span>
                       </div>
                       <p className="mt-1 text-muted-foreground italic line-clamp-2">
                         &quot;{target.personalizedNote}&quot;
                       </p>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ol>
               </div>
 
               {/* Prefilled Prompt Code Block */}
@@ -222,12 +196,11 @@ export function LinkedInBrowserUseDialog({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleSimulateRun}
-                    disabled={executing}
+                    onClick={handlePreviewOrder}
                     className="text-xs gap-1.5"
                   >
-                    <Play className="h-3.5 w-3.5 text-primary" />
-                    {executing ? "Simulating..." : "Test Simulation"}
+                    <Eye className="h-3.5 w-3.5 text-primary" />
+                    Preview the order
                   </Button>
                 </div>
 
