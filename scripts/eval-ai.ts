@@ -318,6 +318,7 @@ function fixtureDigest(): string {
     // The decision-model tasks' own fixtures.
     "ai-chat-routing-eval.json", "ai-duplicates-eval.json", "ai-mentions-eval.json",
     "ai-calendar-eval.json", "ai-capture-checks-eval.json", "ai-skip-gates-eval.json",
+    "ai-notes-detect-eval.json",
   ]) {
     try {
       hash.update(readFileSync(join(FIXTURE_DIR, file)));
