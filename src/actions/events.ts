@@ -70,6 +70,7 @@ import {
 } from "@/lib/events/connect";
 import {
   deleteEventConnection,
+  deleteSyncedProviderEvents,
   findGmailGrant,
   listEventConnections,
   upsertEventConnection,
@@ -115,6 +116,7 @@ import { GOOGLE_SCOPES, hasScope } from "@/lib/google-scopes";
 import { actionFailure } from "@/lib/action-failure";
 import { optionalClientDate } from "@/lib/input/dates";
 import { parseInput } from "@/lib/action";
+import { disconnectInputSchema } from "@/lib/connectors/action-input";
 import {
   EVENT_ATTENDANCE_MODES,
   EVENT_ROLES,
@@ -971,12 +973,23 @@ export async function consumeEventbriteOAuthState(state: string | null): Promise
 }
 
 export async function disconnectEventProvider(
-  provider: EventConnectionProvider
-): Promise<void> {
+  provider: EventConnectionProvider,
+  rawOpts: { alsoDelete?: boolean } = {}
+): Promise<{ eventsDeleted: number }> {
+  const parsed = parseInput(disconnectInputSchema, rawOpts, "events.disconnect-event-provider");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireSyncUser();
   await deleteEventConnection(userId, provider);
   await recordAccountAudit({ userId, action: "integration.disconnect", resourceType: provider });
+  // Neither Luma nor Eventbrite offers an app-side revoke; what Orbit can do is not keep what
+  // it synced, if the person asks (privacy audit F-12). Only for the two providers whose sync
+  // creates events.
+  const eventsDeleted =
+    parsed.value.alsoDelete === true && (provider === "luma" || provider === "eventbrite")
+      ? await deleteSyncedProviderEvents(userId, provider)
+      : 0;
   revalidateEvents();
+  return { eventsDeleted };
 }
 
 /**

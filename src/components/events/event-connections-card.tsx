@@ -19,6 +19,7 @@ import Link from "next/link";
 import { CalendarPlus, ChevronDown, Loader2, Plug, RefreshCw, Trash2, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DisconnectEventProviderDialog } from "@/components/events/disconnect-event-provider-dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
 import {
@@ -95,6 +96,9 @@ export function EventConnectionsCard({
   const [feedUrl, setFeedUrl] = useState("");
   const [openFeed, setOpenFeed] = useState<"luma_ics" | "partiful_ics" | null>(null);
   const [disconnecting, setDisconnecting] = useState<{ provider: EventConnectionProvider; name: string } | null>(null);
+  // Luma and Eventbrite ask more: their sync creates events, which the person may delete too.
+  // The provider stays set while the dialog closes so its words do not change mid-fade.
+  const [syncedDisconnect, setSyncedDisconnect] = useState<{ provider: "luma" | "eventbrite"; open: boolean } | null>(null);
 
   const oauthToasted = useRef(false);
   useEffect(() => {
@@ -202,10 +206,14 @@ export function EventConnectionsCard({
     });
   }
 
-  function disconnect(provider: EventConnectionProvider) {
+  function disconnect(provider: EventConnectionProvider, opts: { alsoDelete?: boolean } = {}) {
     start(async () => {
-      await disconnectEventProvider(provider);
-      toast.success("Disconnected");
+      const { eventsDeleted } = await disconnectEventProvider(provider, opts);
+      toast.success(
+        eventsDeleted > 0
+          ? `Disconnected and deleted ${eventsDeleted} synced event${eventsDeleted === 1 ? "" : "s"}`
+          : "Disconnected"
+      );
       router.refresh();
     });
   }
@@ -350,7 +358,7 @@ export function EventConnectionsCard({
             </p>
           </div>
           {luma ? (
-            <Button variant="ghost" size="sm" onClick={() => setDisconnecting({ provider: "luma", name: "Luma" })} disabled={pending}>
+            <Button variant="ghost" size="sm" onClick={() => setSyncedDisconnect({ provider: "luma", open: true })} disabled={pending}>
               <Trash2 className="size-4" aria-hidden />
               Disconnect
             </Button>
@@ -399,7 +407,7 @@ export function EventConnectionsCard({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setDisconnecting({ provider: "eventbrite", name: "Eventbrite" })}
+                onClick={() => setSyncedDisconnect({ provider: "eventbrite", open: true })}
                 disabled={pending}
               >
                 <Trash2 className="size-4" aria-hidden />
@@ -486,6 +494,12 @@ export function EventConnectionsCard({
         confirmLabel="Disconnect"
         destructive
         onConfirm={() => disconnecting && disconnect(disconnecting.provider)}
+      />
+      <DisconnectEventProviderDialog
+        provider={syncedDisconnect?.provider ?? null}
+        open={syncedDisconnect?.open ?? false}
+        onOpenChange={(open) => setSyncedDisconnect((current) => (current ? { ...current, open } : null))}
+        onConfirm={(opts) => syncedDisconnect && disconnect(syncedDisconnect.provider, opts)}
       />
     </div>
   );
