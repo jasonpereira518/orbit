@@ -10,16 +10,19 @@ export function UsageTile({
   value,
   valueClassName,
   segments,
+  glint = false,
   foot,
   action,
   children,
 }: {
   label: string;
-  value: string;
+  value: React.ReactNode;
   /** Tints the value: the allowance is used up. */
   valueClassName?: string;
   /** Bar fills, left to right, in percent of the whole. Omit for no bar. */
   segments?: { percent: number; className: string }[];
+  /** One gold glint runs along the bar: something was just added. */
+  glint?: boolean;
   foot?: React.ReactNode;
   action?: React.ReactNode;
   /** Notices and folded detail, under the footnote. */
@@ -34,7 +37,7 @@ export function UsageTile({
       </div>
       {segments && (
         <div
-          className="flex h-1 overflow-hidden rounded-full bg-muted"
+          className={cn("flex h-1 overflow-hidden rounded-full bg-muted", glint && "meter-glint")}
           role="meter"
           aria-label={`${label} used`}
           aria-valuemin={0}

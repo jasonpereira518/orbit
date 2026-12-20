@@ -175,7 +175,12 @@ export type ComposeInput = {
 
 export type ComposeResult =
   | { ok: true; sendId: string; sendAt: string; to: string[]; scheduled: boolean }
-  | { ok: false; reason: EnqueueRefusal | "empty_body" | "too_long" | "not_retryable" | "reply_gone"; message: string };
+  | {
+      ok: false;
+      /** `invalid_input`: the action's shape gate refused the request before anything ran. */
+      reason: EnqueueRefusal | "empty_body" | "too_long" | "not_retryable" | "reply_gone" | "invalid_input";
+      message: string;
+    };
 
 const REPLY_GONE = "That conversation isn’t available any more — send it as a new email?";
 

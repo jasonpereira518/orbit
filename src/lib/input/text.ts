@@ -28,11 +28,6 @@ const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
  */
 const INVISIBLE_FORMATTING = /[\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u180E]/g;
 
-/** Remove the invisible formatting above; everything visible is untouched. */
-export function stripInvisibleFormatting(value: string): string {
-  return value.replace(INVISIBLE_FORMATTING, "");
-}
-
 /**
  * Caps per field kind. Chosen well above anything a person types, and below the point where
  * a single row starts costing real money to scan or index. Capture's own input ceiling is

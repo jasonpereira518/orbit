@@ -65,21 +65,6 @@ export const KIND_LABELS: Record<RecommendationKind, string> = {
   share: "Share",
 };
 
-/** The section a kind is grouped under below "Today". */
-export const KIND_SECTION_TITLES: Record<RecommendationKind, string> = {
-  prep: "Before you see them",
-  heads_up: "Something changed",
-  follow_up: "Loops to close",
-  warm_path: "Warm paths",
-  opportunity: "Opportunities",
-  event_leverage: "People at your events",
-  reach_out: "Waiting on you",
-  reconnect: "Drifting",
-  introduce: "People to connect",
-  ask: "Who could help",
-  share: "Worth passing on",
-};
-
 /**
  * Radar's three lanes (docs/superpowers/specs/2026-11-10-radar-analyst-design.md). Follow up:
  * people the person has met where something is open. Connect: links between their notes and
@@ -327,10 +312,18 @@ export type RadarDraft = {
   generatedAt: string;
 };
 
+/** One candidate slot offered in the card's invite picker. */
+export type RadarCalendarSlot = {
+  startTime: string;
+  endTime: string;
+  label: string;
+};
+
 /** A suggested calendar invite, prepared ahead of time so the user can send/confirm in 1 click. */
 export type RadarCalendarInvite = {
   title: string;
   proposedStartTime: string;
+  proposedSlots?: RadarCalendarSlot[];
   durationMinutes: number;
   agenda: string;
   attendeeEmail?: string;
@@ -349,6 +342,10 @@ export type RadarModelTally = { a: number; d: number };
 export type RadarModel = {
   kinds: Partial<Record<RecommendationKind, RadarModelTally>>;
   reasons: Record<string, RadarModelTally>;
+  /** Contextual tallies per `kind:tier` (e.g. `reconnect:inner`, `reach_out:mid`). */
+  kindTiers?: Record<string, RadarModelTally>;
+  /** Dismiss-reason tallies so we calibrate signal fatigue vs timing mismatch. */
+  dismissReasons?: Record<string, number>;
   updatedAt: string;
 };
 
@@ -415,8 +412,6 @@ export const RADAR_DISMISS_LABELS: Record<RadarDismissReason, string> = {
   already_handled: "Already handled",
   not_now: "Not now",
 };
-/** Dismissal reasons that are not a vote against the card's kind or reasons. */
-export const NON_VOTING_DISMISS_REASONS = ["wrong_person", "already_handled"] as const satisfies readonly RadarDismissReason[];
 
 export function isRadarDismissReason(v: unknown): v is RadarDismissReason {
   return typeof v === "string" && (RADAR_DISMISS_REASONS as readonly string[]).includes(v);
@@ -425,7 +420,7 @@ export function isRadarDismissReason(v: unknown): v is RadarDismissReason {
 /** What a person did with a recommendation, recorded so the next run respects it. */
 export type RadarFeedbackAction = "accepted" | "dismissed" | "snoozed" | "never";
 
-export type RadarRunTrigger = "schedule" | "page" | "manual" | "first_visit";
+export type RadarRunTrigger = "schedule" | "page" | "manual" | "first_visit" | "event_dirty";
 export type RadarRunStatus = "running" | "ok" | "partial" | "failed";
 
 /**

@@ -66,9 +66,6 @@ export function internalAccountSql(column: SQL): SQL {
   )}), false) OR ${byKind})`;
 }
 
-/** The name new callers should use; identical to {@link internalAccountSql}. */
-export const excludedAccountSql = internalAccountSql;
-
 /** JS twin for rows already loaded (the admin roster): env ids or a marked account kind. */
 export function isExcludedAccount(row: {
   userId: string;

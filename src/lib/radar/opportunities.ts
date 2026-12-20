@@ -308,14 +308,16 @@ async function findPeople(
   if (candidates.length === 0) return [];
   // Only people someone the account knows can introduce: someone at (or from) their organisation,
   // or a mutual connection from shared workplace tenure or events.
-  const paths = await findWarmPaths(userId, orgKeysFor(candidates.map((c) => c.company)), 1);
+  const paths = await findWarmPaths(userId, orgKeysFor(candidates.map((c) => c.company)), 3);
   const contactNodes = await loadContactNetworkNodes(userId).catch(() => []);
   const out: NewOpportunity[] = [];
   for (const c of candidates) {
     const [key] = orgKeysFor([c.company]);
-    const introducer = key ? paths.get(key)?.[0] : undefined;
+    const orgPaths = key ? (paths.get(key) ?? []) : [];
+    const introducer = orgPaths[0];
     let introLabel = introducer ? `${introducer.fullName} ${introducer.reasonLabel}` : null;
     let introducerContactId = introducer?.contactId;
+    const altIntroIds = orgPaths.slice(1).map((p) => p.contactId);
 
     if (!introducer && contactNodes.length > 0) {
       const mutualRes = scoreMutualIntroPath(
@@ -357,7 +359,7 @@ async function findPeople(
       why: c.whyMatches,
       expiresAt: new Date(now.getTime() + PERSON_OFFER_DAYS * DAY_MS),
       ...scored,
-      relatedContactIds: [introducerContactId],
+      relatedContactIds: [introducerContactId, ...altIntroIds.filter((id) => id !== introducerContactId)].slice(0, 3),
       evidence: [
         proofOf(url, "Their page", "person_to_meet"),
         {

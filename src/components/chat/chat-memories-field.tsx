@@ -2,7 +2,7 @@
 
 import { Loader2, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { toast } from "@/lib/toast";
+import { runToastAction, toast } from "@/lib/toast";
 
 import { addChatMemory, deleteChatMemory, listChatMemories } from "@/actions/chat";
 import { Button } from "@/components/ui/button";
@@ -65,12 +65,23 @@ export function ChatMemoriesField({ active }: { active: boolean }) {
   async function remove(memory: Memory) {
     // Gone at once, and put back if the server did not remove it.
     setMemories((prev) => (prev ?? []).filter((m) => m.id !== memory.id));
-    try {
-      const res = await deleteChatMemory(memory.id);
-      if (!res.ok) throw new Error("not removed");
-    } catch {
+    const removed = await runToastAction({
+      run: async () => {
+        const res = await deleteChatMemory(memory.id);
+        if (!res.ok) throw new Error("not removed");
+        return true;
+      },
+      success: "Removed from what Orbit remembers",
+      failure: "Couldn’t remove that — try again?",
+      // Undo adds the same words back as a new row: nothing else points at a memory's id.
+      undo: () => async () => {
+        const res = await addChatMemory(memory.text);
+        if (!res.ok) throw new Error(res.error);
+        setMemories((prev) => [{ id: res.memory.id, text: res.memory.text }, ...(prev ?? [])]);
+      },
+    });
+    if (!removed) {
       setMemories((prev) => (prev?.some((m) => m.id === memory.id) ? prev : [memory, ...(prev ?? [])]));
-      toast.error("Couldn’t remove that — try again?");
     }
   }
 

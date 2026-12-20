@@ -1,9 +1,10 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { format, formatDistanceToNow, startOfWeek } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
 import { ChevronLeft, ChevronRight, Circle, CircleCheck, Clock, Focus, LayoutList, Wand2 } from "lucide-react";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { Button } from "@/components/ui/button";
@@ -23,11 +24,13 @@ import type { RadarColdStart, RadarMomentumStats, RadarPageData, RadarSettingsVi
 import { LANE_OF_KIND, LANE_TITLES, RADAR_LANES, type RadarLane } from "@/lib/radar/types";
 import type { OpportunityView } from "@/lib/radar/opportunity-actions";
 import { OpportunityCard } from "@/components/radar/opportunity-card";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { toast } from "@/lib/toast";
 import { syncTimeZoneCookie } from "@/lib/tz-cookie";
 import { clearRadarNew } from "@/lib/app-pulse-store";
 import { cn } from "@/lib/utils";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 export type RadarAutopilotItem = {
   id: string;
@@ -60,6 +63,10 @@ export type RadarViewProps = {
   momentum: RadarMomentumStats;
   /** Context chips shown in the steering bar. */
   steeringContext: RadarPageData["steeringContext"];
+  /** True when an async batch (`radar.analyst` / `radar.draft`) is enriching cards. */
+  enrichingBatch?: boolean;
+  /** How the latest run was triggered. */
+  lastTrigger?: string | null;
 };
 
 type DeckItem =
@@ -104,6 +111,8 @@ export function RadarView(props: RadarViewProps) {
     coldStart,
     momentum,
     steeringContext,
+    enrichingBatch,
+    lastTrigger,
   } = props;
   // Today first, then the three lanes: the order both layouts and the focus deck walk.
   const recommendations = useMemo(() => planOrder(props.recommendations), [props.recommendations]);
@@ -136,6 +145,11 @@ export function RadarView(props: RadarViewProps) {
   const [chosen, setChosen] = useState<Mode | null>(null);
   const mode = chosen ?? arrival;
   const [index, setIndex] = useState(Math.max(0, linked));
+  // "All clear" earns its sweep only when this visit cleared the week, not when it arrived
+  // empty. Set during render (React's previous-render pattern), so the empty state that the
+  // refresh after the last card swaps in already knows.
+  const [hadCards, setHadCards] = useState(recommendations.length > 0);
+  if (recommendations.length > 0 && !hadCards) setHadCards(true);
 
   // So the Monday email arrives on this person's Monday morning (`captureRadarTimeZone`).
   useEffect(() => syncTimeZoneCookie(), []);
@@ -193,15 +207,26 @@ export function RadarView(props: RadarViewProps) {
         <p suppressHydrationWarning>
           {refreshing
             ? [run.snap?.label ?? "Starting", run.snap?.detail].filter(Boolean).join(" · ") + "…"
-            : weekBuiltAt
-              ? weekLine(new Date(weekBuiltAt), recommendations.length + opportunities.length)
-              : lastRunAt
-                ? `Updated ${formatDistanceToNow(new Date(lastRunAt), { addSuffix: true })}`
+            : lastRunAt
+              ? `Updated ${formatDistanceToNow(new Date(lastRunAt), { addSuffix: true })}${lastTrigger === "event_dirty" ? " (auto-refreshed)" : ""}`
+              : weekBuiltAt
+                ? `Updated ${formatDistanceToNow(new Date(weekBuiltAt), { addSuffix: true })}`
                 : "Building your first plan…"}
-          {!refreshing && !weekBuiltAt && signalsThisWeek > 0 && (
+          {!refreshing && enrichingBatch && (
+            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              Enriching in background…
+            </span>
+          )}
+          {!refreshing && signalsThisWeek > 0 && (
             <span>
               {" · "}
               {signalsThisWeek} new {signalsThisWeek === 1 ? "signal" : "signals"} this week
+            </span>
+          )}
+          {!refreshing && recommendations.length + opportunities.length > 0 && (
+            <span>
+              {" · "}
+              {recommendations.length + opportunities.length} open
             </span>
           )}
         </p>
@@ -229,7 +254,7 @@ export function RadarView(props: RadarViewProps) {
       {recommendations.length === 0 && opportunities.length === 0 && lastRunAt === null && hasContacts ? (
         <BuildingFirstPlan />
       ) : recommendations.length === 0 && opportunities.length === 0 ? (
-        <EmptyState hasContacts={hasContacts} ranOnce={lastRunAt !== null} nextRunAt={nextRunAt} />
+        <EmptyState hasContacts={hasContacts} ranOnce={lastRunAt !== null} nextRunAt={nextRunAt} justCleared={hadCards} />
       ) : mode === "focus" && deckItems.length > 0 ? (
         <FocusDeck items={deckItems} index={index} setIndex={setIndex} aiAvailable={aiAvailable} />
       ) : (
@@ -322,7 +347,7 @@ function AutopilotDid({ items }: { items: RadarAutopilotItem[] }) {
               <Link href={`/contacts/${a.contactId}`} className="font-medium text-primary hover:underline">
                 {a.contactName}
               </Link>
-              {a.dueDate ? ` on ${format(new Date(a.dueDate), "EEE d MMM")}` : ""}
+              {a.dueDate ? ` on ${formatDay(a.dueDate)}` : ""}
             </span>
             <Button
               type="button"
@@ -445,11 +470,6 @@ function planOrder(recs: readonly RecommendationCardData[]): RecommendationCardD
   // The run already caps Today at the plan's size (`composeWeek`), so the bucket is the whole rule.
   const today = recs.filter((r) => r.bucket === "today");
   return [...today, ...RADAR_LANES.flatMap((lane) => recs.filter((r) => r.bucket !== "today" && LANE_OF_KIND[r.kind] === lane))];
-}
-
-function weekLine(builtAt: Date, open: number) {
-  const monday = startOfWeek(builtAt, { weekStartsOn: 1 });
-  return `Week of ${format(monday, "MMM d")} · built ${format(builtAt, "EEEE h:mmaaa")} · ${open} open`;
 }
 
 type ListFilter = "all" | "today" | RadarLane;
@@ -609,14 +629,18 @@ function EmptyState({
   hasContacts,
   ranOnce,
   nextRunAt,
+  justCleared,
 }: {
   hasContacts: boolean;
   ranOnce: boolean;
   nextRunAt: string | null;
+  /** The last card of the week was settled on this visit: one radar sweep lands on a check. */
+  justCleared: boolean;
 }) {
   if (!hasContacts) {
     return (
       <div className="rounded-2xl border border-dashed border-border p-8 text-center">
+        <OrbitArt name="dish" size={64} className="mx-auto mb-3 block" />
         <p className="font-medium text-ink">Radar needs people to look at</p>
         <p className="mt-1 text-sm text-muted-foreground">
           Add a few contacts or import your LinkedIn connections, and Radar will start suggesting who to reach out to.
@@ -629,7 +653,11 @@ function EmptyState({
   }
   const next = nextRunAt ? new Date(nextRunAt) : null;
   return (
-    <div className="rounded-2xl border border-dashed border-border p-8 text-center">
+    <div className={cn("rounded-2xl border border-dashed border-border p-8 text-center", justCleared && "reveal-mount")}>
+      <span className="relative mx-auto mb-3 block size-16">
+        <OrbitArt name="dish" size={64} />
+        {justCleared && <SuccessCheck className="absolute -right-1 -bottom-1 size-5" delayMs={1250} />}
+      </span>
       <p className="font-medium text-ink">{ranOnce ? "All clear" : "Nothing yet"}</p>
       <p className="mt-1 text-sm text-muted-foreground" suppressHydrationWarning>
         {ranOnce

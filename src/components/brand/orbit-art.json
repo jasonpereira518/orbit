@@ -1,0 +1,248 @@
+{
+ "comet": {
+  "root": "glide",
+  "layers": [
+   {
+    "name": "dust",
+    "motion": "breathe",
+    "under": true,
+    "left": 18.22,
+    "top": 15.76,
+    "size": 75.84,
+    "origin": [
+     10.3,
+     27.9
+    ]
+   },
+   {
+    "name": "ion",
+    "motion": "breathe",
+    "under": true,
+    "delay": 3,
+    "left": 22.18,
+    "top": 27.43,
+    "size": 60.15,
+    "origin": [
+     6.4,
+     15.8
+    ]
+   },
+   {
+    "name": "body"
+   }
+  ]
+ },
+ "moon": {
+  "root": null,
+  "layers": [
+   {
+    "name": "body"
+   },
+   {
+    "name": "star1",
+    "motion": "twinkle",
+    "delay": 0,
+    "left": 65.69,
+    "top": 9.96,
+    "size": 26.54
+   },
+   {
+    "name": "star2",
+    "motion": "twinkle",
+    "delay": 1.3,
+    "left": 8.05,
+    "top": 70.8,
+    "size": 18.96
+   }
+  ]
+ },
+ "dish": {
+  "root": null,
+  "layers": [
+   {
+    "name": "body"
+   },
+   {
+    "name": "arc1",
+    "motion": "pulse",
+    "delay": 0,
+    "left": 55.18,
+    "top": 21.41,
+    "size": 12.71,
+    "origin": [
+     -2.6,
+     101.1
+    ]
+   },
+   {
+    "name": "arc2",
+    "motion": "pulse",
+    "delay": 0.5,
+    "left": 55.53,
+    "top": 14.6,
+    "size": 19.31,
+    "origin": [
+     -3.4,
+     101.8
+    ]
+   },
+   {
+    "name": "arc3",
+    "motion": "pulse",
+    "delay": 1,
+    "left": 55.87,
+    "top": 7.79,
+    "size": 25.91,
+    "origin": [
+     -3.9,
+     102.1
+    ]
+   }
+  ]
+ },
+ "telescope": {
+  "root": null,
+  "layers": [
+   {
+    "name": "body"
+   },
+   {
+    "name": "glint",
+    "motion": "flare",
+    "left": 47.2,
+    "top": 7.63,
+    "size": 30.29,
+    "origin": [
+     50,
+     50
+    ]
+   }
+  ]
+ },
+ "cluster": {
+  "root": null,
+  "layers": [
+   {
+    "name": "body"
+   },
+   {
+    "name": "shine1",
+    "motion": "twinkle",
+    "delay": 0,
+    "left": 24.4,
+    "top": 28.65,
+    "size": 31.96
+   },
+   {
+    "name": "shine2",
+    "motion": "twinkle",
+    "delay": 1.7,
+    "left": 59.14,
+    "top": 19.93,
+    "size": 19.82
+   },
+   {
+    "name": "shine3",
+    "motion": "twinkle",
+    "delay": 3.4,
+    "left": 55.48,
+    "top": 56.03,
+    "size": 17.9
+   }
+  ]
+ },
+ "satellite": {
+  "root": "bob",
+  "layers": [
+   {
+    "name": "body"
+   },
+   {
+    "name": "beacon",
+    "motion": "blink",
+    "left": 47.35,
+    "top": 58.54,
+    "size": 20.96,
+    "origin": [
+     50,
+     50
+    ]
+   }
+  ]
+ },
+ "rocket": {
+  "root": "bob",
+  "layers": [
+   {
+    "name": "flame",
+    "motion": "flicker",
+    "under": true,
+    "left": 13.04,
+    "top": 49.25,
+    "size": 43.61,
+    "origin": [
+     60.2,
+     33.3
+    ]
+   },
+   {
+    "name": "body"
+   }
+  ]
+ },
+ "black_hole": {
+  "root": null,
+  "layers": [
+   {
+    "name": "disc",
+    "motion": "disc",
+    "under": true,
+    "roll": -14,
+    "squash": 0.485,
+    "mask": [
+     50,
+     50,
+     18.76
+    ],
+    "left": 4.41,
+    "top": 4.41,
+    "size": 91.19
+   },
+   {
+    "name": "body"
+   }
+  ]
+ },
+ "asteroid": {
+  "root": "rock",
+  "layers": [
+   {
+    "name": "body"
+   },
+   {
+    "name": "chip1",
+    "motion": "drift",
+    "delay": 0,
+    "left": 71.59,
+    "top": 18.57,
+    "size": 15.7,
+    "drift": [
+     36.3,
+     -29
+    ]
+   },
+   {
+    "name": "chip2",
+    "motion": "drift",
+    "delay": 0.9,
+    "left": 83.53,
+    "top": 35.98,
+    "size": 8.91,
+    "drift": [
+     70.3,
+     -19.2
+    ]
+   }
+  ]
+ }
+}

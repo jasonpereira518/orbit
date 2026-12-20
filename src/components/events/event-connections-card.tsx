@@ -18,6 +18,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CalendarPlus, ChevronDown, Loader2, Plug, RefreshCw, Trash2, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
 import {
@@ -93,6 +94,7 @@ export function EventConnectionsCard({
   const [showEventbriteField, setShowEventbriteField] = useState(false);
   const [feedUrl, setFeedUrl] = useState("");
   const [openFeed, setOpenFeed] = useState<"luma_ics" | "partiful_ics" | null>(null);
+  const [disconnecting, setDisconnecting] = useState<{ provider: EventConnectionProvider; name: string } | null>(null);
 
   const oauthToasted = useRef(false);
   useEffect(() => {
@@ -227,7 +229,7 @@ export function EventConnectionsCard({
           </p>
         </div>
         {connection ? (
-          <Button variant="ghost" size="sm" onClick={() => disconnect(provider)} disabled={pending}>
+          <Button variant="ghost" size="sm" onClick={() => setDisconnecting({ provider, name: `${help.name} calendar` })} disabled={pending}>
             <Trash2 className="size-4" aria-hidden />
             Disconnect
           </Button>
@@ -348,7 +350,7 @@ export function EventConnectionsCard({
             </p>
           </div>
           {luma ? (
-            <Button variant="ghost" size="sm" onClick={() => disconnect("luma")} disabled={pending}>
+            <Button variant="ghost" size="sm" onClick={() => setDisconnecting({ provider: "luma", name: "Luma" })} disabled={pending}>
               <Trash2 className="size-4" aria-hidden />
               Disconnect
             </Button>
@@ -397,7 +399,7 @@ export function EventConnectionsCard({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => disconnect("eventbrite")}
+                onClick={() => setDisconnecting({ provider: "eventbrite", name: "Eventbrite" })}
                 disabled={pending}
               >
                 <Trash2 className="size-4" aria-hidden />
@@ -408,7 +410,7 @@ export function EventConnectionsCard({
         ) : showEventbriteField ? (
           <div className="space-y-2 rounded-xl border border-border/60 p-3">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium text-ink">Eventbrite Private Token</p>
+              <p className="text-sm font-medium text-ink">Eventbrite private token</p>
               <button
                 type="button"
                 onClick={() => setShowEventbriteField(false)}
@@ -425,9 +427,9 @@ export function EventConnectionsCard({
               <Input
                 value={eventbriteKey}
                 onChange={(e) => setEventbriteKey(e.target.value)}
-                placeholder="Eventbrite Private Token"
+                placeholder="Eventbrite private token"
                 type="password"
-                aria-label="Eventbrite Private Token"
+                aria-label="Eventbrite private token"
                 className="flex-1 min-w-[200px]"
               />
               <Button onClick={saveEventbriteKey} disabled={pending || !eventbriteKey.trim()}>
@@ -474,6 +476,17 @@ export function EventConnectionsCard({
       </div>
       </div>
       </details>
+      <ConfirmDialog
+        open={disconnecting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDisconnecting(null);
+        }}
+        title={<>Disconnect {disconnecting?.name}?</>}
+        description="Orbit stops bringing in events from it until you connect it again."
+        confirmLabel="Disconnect"
+        destructive
+        onConfirm={() => disconnecting && disconnect(disconnecting.provider)}
+      />
     </div>
   );
 }

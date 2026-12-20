@@ -7,10 +7,12 @@ import {
   externalParticipants,
   mergeMeetingLists,
   nextCursor,
+  noteStillOpen,
   noteText,
   parseFolders,
   parseMeetings,
   parseParticipants,
+  passQueue,
 } from "../src/lib/connectors/granola-xml";
 import { checker } from "./smoke/check";
 
@@ -112,5 +114,23 @@ t.check("unreadable text is an empty list, not a throw", parseFolders("<error>no
 // A note in two chosen folders is synced once.
 const merged = mergeMeetingLists([listed, [listed[1], full]]);
 t.check("notes merged across folders by id", merged.length === 2 && merged.map((m) => m.id).join(",") === "m-1,m-2");
+
+// A note Granola is still writing is deferred, not frozen half-written.
+const at = (iso: string, summary = "") => ({ meetingAt: iso, summary });
+const NOW = new Date("2026-12-08T18:00:00Z");
+t.check("no summary, started an hour ago: still open", noteStillOpen(at("2026-12-08T17:00:00Z"), NOW));
+t.check("summarised: closed", !noteStillOpen(at("2026-12-08T17:00:00Z", "Ana wants the deck"), NOW));
+t.check("no summary but over three hours old: closed (taken as it is)", !noteStillOpen(at("2026-12-08T14:30:00Z"), NOW));
+t.check("a meeting that hasn't started: open", noteStillOpen(at("2026-12-09T10:00:00Z"), NOW));
+t.check("a whitespace summary is no summary", noteStillOpen(at("2026-12-08T17:30:00Z", "  \n "), NOW));
+
+const queue = passQueue(listed, ["d-1", "m-2"]);
+t.check(
+  "deferred notes first, then the listed ones, each once",
+  queue.map((q) => q.id).join(",") === "d-1,m-1,m-2",
+  JSON.stringify(queue),
+);
+t.check("a deferred note alone carries no watermark", queue[0].updatedAt === null);
+t.check("a listed note keeps its updated_at", queue.find((q) => q.id === "m-2")?.updatedAt === listed[1].updatedAt);
 
 t.done("granola smoke tests");

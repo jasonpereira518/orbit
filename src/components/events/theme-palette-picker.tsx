@@ -66,7 +66,7 @@ export function ThemePalettePicker({
           style={{ backgroundColor: selected }}
         />
         <Paintbrush className="size-3" />
-        {themeLocked ? "Theme Locked" : "Theme Color"}
+        {themeLocked ? "Theme locked" : "Theme color"}
       </Button>
 
       {open && (
@@ -74,7 +74,7 @@ export function ThemePalettePicker({
           <div className="flex items-center justify-between">
             <h4 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
               <Palette className="size-3.5 text-primary" />
-              Event Theme Color
+              Event theme color
             </h4>
             <button
               type="button"

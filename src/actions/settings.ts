@@ -1,6 +1,7 @@
 "use server";
 
 import { getBrightDataConfig } from "@/lib/brightdata";
+import { kickRelationshipRun } from "@/lib/relationship-engine/runner";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -20,6 +21,13 @@ import { loadOwnWritingInstructions, saveWritingInstructionsFor } from "@/lib/wr
 import { STYLE_PROFILE_MAX, buildStyleProfile } from "@/lib/writing-style-profile";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import {
+  aiSettingsInputSchema,
+  outreachSettingsInputSchema,
+  socialLinksInputSchema,
+  themePreferenceSchema,
+} from "@/lib/settings-input";
 import { z } from "zod";
 import { deferEditLearning } from "@/lib/style-profile-defer";
 import { EDIT_LESSONS_MAX } from "@/lib/writing-instructions";
@@ -120,6 +128,13 @@ export async function getSettings() {
      * this account's AI key. On unless switched off; see the column in schema.ts.
      */
     workHistoryAutoEnabled: (settings?.workHistoryAutoEnabled ?? 1) !== 0,
+    /**
+     * Whether Orbit's AI reads the messages a person imports (LinkedIn messages and the
+     * LinkedIn export's notes, WhatsApp and iMessage chats) to keep each contact's summary,
+     * open threads and follow-ups current: the relationship engine. On unless switched off;
+     * `user_settings.relationship_engine_enabled`.
+     */
+    messageReadingEnabled: (settings?.relationshipEngineEnabled ?? 1) !== 0,
     /** Email insights (opt-in). Off unless switched on; see `user_settings.email_intel_enabled`. */
     emailIntelEnabled: (settings?.emailIntelEnabled ?? 0) !== 0,
     /** Whether chat may apply its small, reversible changes itself. Off unless switched on. */
@@ -239,6 +254,9 @@ export async function saveCity(input: string) {
 
 export async function saveThemePreference(theme: ThemePreference) {
   const userId = await requireUserId();
+  const parsed = parseInput(themePreferenceSchema, theme, "settings.save-theme-preference");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  theme = parsed.value;
   const db = await getDb();
 
   await db
@@ -254,6 +272,34 @@ export async function saveThemePreference(theme: ThemePreference) {
 export async function saveChatAutoApply(enabled: boolean) {
   const userId = await requireUserId();
   await saveChatAutoApplyFor(userId, enabled);
+}
+
+/**
+ * The "Read imported messages" switch on the AI settings page (the relationship engine, see
+ * `messageReadingEnabled` above). Off stops every new read: the runner, the hourly sweep and the
+ * origin pass all check the column. Messages stay on the timelines and what was already learned
+ * stays. Turned back on, the engine catches up on what arrived meanwhile.
+ */
+export async function saveMessageReadingEnabled(enabled: boolean) {
+  const userId = await requireUserId();
+  const on = enabled === true;
+  const db = await getDb();
+  await db
+    .insert(userSettings)
+    .values({ userId, relationshipEngineEnabled: on ? 1 : 0 })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { relationshipEngineEnabled: on ? 1 : 0, updatedAt: new Date() },
+    });
+  // After the response, so the switch never waits on the run route. Outside a request (a
+  // script) there is nobody waiting, so it runs inline.
+  if (on) {
+    try {
+      after(() => kickRelationshipRun(userId));
+    } catch {
+      await kickRelationshipRun(userId);
+    }
+  }
 }
 
 /** The "Keep work history current" switch on the AI settings page. */
@@ -276,6 +322,9 @@ export async function saveAiSettings(input: {
   apiKey?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(aiSettingsInputSchema, input, "settings.save-ai-settings");
+  if (!parsed.ok) return parsed;
+  input = parsed.value;
 
   const provider = resolveAiProvider(input.provider);
   // Only a NEWLY entered key is checked; saving a model change with the key left blank
@@ -535,6 +584,9 @@ export async function saveOutreachSettings(input: {
   twilioFromNumber?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(outreachSettingsInputSchema, input, "settings.save-outreach-settings");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const db = await getDb();
   const existing = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
@@ -584,9 +636,11 @@ export async function saveSocialLinks(input: {
   website?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(socialLinksInputSchema, input, "settings.save-social-links");
+  if (!parsed.ok) return parsed;
   // Checked here, not only in the field: the stored value becomes a link on the sun's
   // inspect panel, and a Server Action is reachable without this form.
-  const normalized = normalizeSocialLinks(input);
+  const normalized = normalizeSocialLinks(parsed.value);
   if (!normalized.ok) return normalized;
   const socialLinks = normalized.links;
   const db = await getDb();

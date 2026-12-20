@@ -9,6 +9,7 @@
  * `spokeTo` is shown because the difference matters: "we were both at three events" and "we
  * have actually spoken at three events" are different relationships.
  */
+import { format } from "date-fns";
 import Link from "next/link";
 import { CalendarDays } from "lucide-react";
 import type { EventTogether } from "@/lib/events/people-store";
@@ -39,10 +40,7 @@ export function ContactEventsTogether({
             </Link>
             <span className="shrink-0 text-xs text-muted-foreground">
               {event.startsAt
-                ? event.startsAt.toLocaleDateString(undefined, {
-                    month: "short",
-                    year: "numeric",
-                  })
+                ? format(event.startsAt, "MMM yyyy")
                 : "date not set"}
               {/* The distinction worth keeping: in the same room, or actually met. */}
               {event.spokeTo ? " · spoke" : ""}

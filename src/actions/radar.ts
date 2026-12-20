@@ -10,6 +10,13 @@ import { parsePushSubscription, removePushSubscription, savePushSubscription } f
 import { after } from "next/server";
 import { z } from "zod";
 import { parseInput } from "@/lib/action";
+import {
+  confirmCalendarInviteSchema,
+  pushSubscriptionSchema,
+  scheduleFromRecommendationSchema,
+  setRadarAutopilotSchema,
+  snoozeRecommendationSchema,
+} from "@/lib/radar/action-input";
 import { addInboxPersonForUser, dismissInboxPersonForUser } from "@/lib/email-intel/inbox-actions";
 import { reconcileEmailChunkContacts } from "@/lib/email-intel/search-index";
 import { AI_ACCESS_COPY } from "@/lib/ai-access-copy";
@@ -23,8 +30,6 @@ import {
   restoreRecommendationForUser,
   scheduleRecommendationForUser,
   snoozeRecommendationForUser,
-  SCHEDULE_DAYS,
-  SNOOZE_DAYS,
   type ScheduleDays,
   type SnoozeLength,
 } from "@/lib/radar/actions-core";
@@ -111,10 +116,14 @@ export async function fetchRadarBriefing(): Promise<RadarBriefing> {
 /** `busy`: a run is already under way, so the page shows its progress instead of an error. */
 export type RadarActionResult = { ok: true; message?: string } | { ok: false; message: string; busy?: true };
 
+/** A request whose arguments failed their schema (`parseInput`), in this file's result shape. */
+const refused = (message: string): RadarActionResult => ({ ok: false, message });
+
 export async function scheduleFromRecommendation(id: string, days: ScheduleDays): Promise<RadarActionResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
-  if (!SCHEDULE_DAYS.includes(days)) return { ok: false, message: "Pick 3, 7 or 14 days" };
-  const result = await scheduleRecommendationForUser(userId, id, days);
+  const parsed = parseInput(scheduleFromRecommendationSchema, { id, days }, "radar.schedule-from-recommendation");
+  if (!parsed.ok) return refused(parsed.error);
+  const result = await scheduleRecommendationForUser(userId, parsed.value.id, parsed.value.days);
   if (!result.ok) return { ok: false, message: "That card has already changed — refresh to see the latest" };
   revalidateReminderPaths(result.contactId);
   revalidateRadar();
@@ -123,8 +132,9 @@ export async function scheduleFromRecommendation(id: string, days: ScheduleDays)
 
 export async function snoozeRecommendation(id: string, length: SnoozeLength): Promise<RadarActionResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
-  if (!(length in SNOOZE_DAYS)) return { ok: false, message: "Pick a week or a month" };
-  const result = await snoozeRecommendationForUser(userId, id, length);
+  const parsed = parseInput(snoozeRecommendationSchema, { id, length }, "radar.snooze-recommendation");
+  if (!parsed.ok) return refused(parsed.error);
+  const result = await snoozeRecommendationForUser(userId, parsed.value.id, parsed.value.length);
   revalidateRadar();
   return result.ok ? { ok: true } : { ok: false, message: "That card has already changed — refresh to see the latest" };
 }
@@ -259,6 +269,9 @@ export async function undoAutopilot(id: string): Promise<RadarActionResult> {
 /** Turn autopilot on or off for one kind of card. Autopilot schedules; it never sends. */
 export async function setRadarAutopilot(kind: RecommendationKind, on: boolean): Promise<RadarActionResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(setRadarAutopilotSchema, { kind, on }, "radar.set-autopilot");
+  if (!parsed.ok) return refused(parsed.error);
+  ({ kind, on } = parsed.value);
   if (!(AUTOPILOT_KINDS as readonly string[]).includes(kind)) return { ok: false, message: "Autopilot doesn’t run on that kind of card" };
   await setRadarAutopilotForUser(userId, kind, on);
   revalidateRadar();
@@ -313,7 +326,9 @@ export async function setRadarMomentEmail(on: boolean): Promise<RadarActionResul
 /** "Turn on" push for this browser: the subscription the browser just made, saved for the account. */
 export async function saveRadarPushSubscription(raw: unknown): Promise<RadarActionResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
-  const target = parsePushSubscription(raw);
+  const parsed = parseInput(pushSubscriptionSchema, raw, "radar.save-push-subscription");
+  if (!parsed.ok) return refused(parsed.error);
+  const target = parsePushSubscription(parsed.value);
   if (!target) return { ok: false, message: "This browser gave Orbit a subscription it can’t use — try again?" };
   const ua = (await headers()).get("user-agent");
   await savePushSubscription(userId, target, ua);
@@ -342,8 +357,10 @@ export async function confirmCalendarInvite(
   overrides?: { startTime?: string; title?: string; agenda?: string }
 ): Promise<RadarActionResult & { eventId?: string }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(confirmCalendarInviteSchema, { recommendationId, overrides }, "radar.confirm-calendar-invite");
+  if (!parsed.ok) return refused(parsed.error);
   const { confirmCalendarInviteFromRecommendation } = await import("@/lib/radar/invites");
-  const result = await confirmCalendarInviteFromRecommendation(userId, recommendationId, overrides);
+  const result = await confirmCalendarInviteFromRecommendation(userId, parsed.value.recommendationId, parsed.value.overrides);
   if (result.ok) {
     revalidateReminderPaths();
     revalidateRadar();

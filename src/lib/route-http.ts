@@ -5,7 +5,7 @@
  */
 import { NextResponse } from "next/server";
 import type { z } from "zod";
-import { consumeBucket, isRateLimitedError, type RateLimitedError } from "@/lib/rate-limit";
+import type { RateLimitedError } from "@/lib/rate-limit";
 
 /** The `{ error }` 429 with `Retry-After` that the plain `/api/*` routes return. */
 export function rateLimitedResponse(err: RateLimitedError): NextResponse {
@@ -13,24 +13,6 @@ export function rateLimitedResponse(err: RateLimitedError): NextResponse {
     { error: err.message },
     { status: 429, headers: { "Retry-After": String(err.retryAfterSec) } }
   );
-}
-
-/**
- * Consume one token from `bucket`. Resolves to the 429 response when limited, or `null` to
- * proceed. Any other failure (a limiter that cannot count) is rethrown, as before.
- */
-export async function withRateLimit(
-  bucket: Parameters<typeof consumeBucket>[0],
-  key: string,
-  limits: Parameters<typeof consumeBucket>[2]
-): Promise<NextResponse | null> {
-  try {
-    await consumeBucket(bucket, key, limits);
-    return null;
-  } catch (err) {
-    if (isRateLimitedError(err)) return rateLimitedResponse(err);
-    throw err;
-  }
 }
 
 export type JsonBodyFailure =

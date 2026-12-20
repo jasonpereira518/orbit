@@ -5,6 +5,7 @@
  */
 import { linkedinSlug } from "@/lib/duplicates";
 import { canonicalLinkedInUrl } from "@/lib/linkedin-paste";
+import { KIND_DESCRIPTION } from "@/lib/wikidata";
 import type { CareerProfile } from "@/db/schema";
 
 export const AIM_KINDS = [
@@ -100,12 +101,24 @@ export function parseOwnLinkedInUrl(
 }
 
 /** "at A", "at A or B", "at A, B, or C"; "" when none. */
+/** "A", "A or B", "A, B, or C". */
+function orList(items: string[]): string {
+  const c = items.map((x) => x.trim()).filter(Boolean);
+  if (c.length <= 2) return c.join(" or ");
+  return `${c.slice(0, -1).join(", ")}, or ${c[c.length - 1]}`;
+}
+
 function atCompanies(companies: string[]): string {
-  const c = companies.map((x) => x.trim()).filter(Boolean);
-  if (c.length === 0) return "";
-  if (c.length === 1) return ` at ${c[0]}`;
-  if (c.length === 2) return ` at ${c[0]} or ${c[1]}`;
-  return ` at ${c.slice(0, -1).join(", ")}, or ${c[c.length - 1]}`;
+  const list = orList(companies);
+  return list ? ` at ${list}` : "";
+}
+
+/**
+ * A typed organization that reads as a school ("University of Michigan", "Dartmouth College"),
+ * the same words Wikidata suggestions are sorted by. For free text the combobox has no kind for.
+ */
+export function looksLikeSchool(name: string): boolean {
+  return KIND_DESCRIPTION.school.test(name);
 }
 
 const WHEN: Record<Timeline, string> = {
@@ -124,11 +137,17 @@ const GOAL: Record<AimKind, (f: string | null, at: string, when: string) => stri
   build: (f, _at, when) => `Build something${f ? ` in ${f}` : ""}${when}`,
 };
 
-export function composeGoalSentence(a: AboutAnswers): string | null {
+/**
+ * The goal line. `dreamSchools` are schools picked as dream organizations: a school is not an
+ * employer, so they get their own clause ("…in the next year, and meet people from Michigan")
+ * instead of joining the "at …" list.
+ */
+export function composeGoalSentence(a: AboutAnswers, dreamSchools: string[] = []): string | null {
   if (!a.aim) return null;
   const field = a.field ? FIELD_LABELS[a.field].toLowerCase() : null;
   const when = a.timeline ? WHEN[a.timeline] : "";
-  return `${GOAL[a.aim](field, atCompanies(a.companies), when)}.`;
+  const schools = orList(dreamSchools);
+  return `${GOAL[a.aim](field, atCompanies(a.companies), when)}${schools ? `, and meet people from ${schools}` : ""}.`;
 }
 
 const INTRO: Record<AimKind, (f: string | null) => string> = {

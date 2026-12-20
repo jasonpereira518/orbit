@@ -1,10 +1,11 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookmarkPlus, CalendarPlus, CheckCircle2, Clock, Copy, MessageSquare, MoreHorizontal, PenLine, Sparkles, Users } from "lucide-react";
+import { BookmarkPlus, CalendarPlus, CheckCircle2, ChevronDown, Clock, Copy, MessageSquare, MoreHorizontal, PenLine, Sparkles, Users } from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import {
@@ -389,20 +390,52 @@ export function RecommendationCard({
                 )}
 
               <div className="mt-3 flex flex-wrap items-center gap-1.5 pointer-coarse:gap-3">
-                {rec.suggestedCalendarInvite && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="default"
-                    className="h-8 gap-1.5"
-                    disabled={pending}
-                    onClick={() => actions.confirmInvite()}
-                    title={`Send calendar invite for ${new Date(rec.suggestedCalendarInvite.proposedStartTime).toLocaleDateString()}`}
-                  >
-                    <CalendarPlus className="size-3.5" aria-hidden />
-                    1-Click Invite
-                  </Button>
-                )}
+                {rec.suggestedCalendarInvite && (() => {
+                  const inv = rec.suggestedCalendarInvite;
+                  const slots = inv.proposedSlots?.length
+                    ? inv.proposedSlots
+                    : [{ startTime: inv.proposedStartTime, endTime: inv.proposedStartTime, label: formatSlotShort(inv.proposedStartTime) }];
+                  const firstSlot = slots[0];
+                  return (
+                    <div className="inline-flex items-center">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        className={slots.length > 1 ? "h-8 gap-1.5 rounded-r-none pr-2" : "h-8 gap-1.5"}
+                        disabled={pending}
+                        onClick={() => actions.confirmInvite({ startTime: firstSlot.startTime })}
+                        title={`Send calendar invite for ${firstSlot.label}`}
+                      >
+                        <CalendarPlus className="size-3.5" aria-hidden />
+                        <span>Invite · {firstSlot.label}</span>
+                      </Button>
+                      {slots.length > 1 && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            disabled={pending}
+                            aria-label={`Choose a different time for ${rec.contactName}`}
+                            className="inline-flex h-8 items-center rounded-r-md border-l border-primary-foreground/20 bg-primary px-1.5 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          >
+                            <ChevronDown className="size-3.5" aria-hidden />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start" className="w-48">
+                            <DropdownMenuLabel>Pick a free slot</DropdownMenuLabel>
+                            {slots.map((slot) => (
+                              <DropdownMenuItem
+                                key={slot.startTime}
+                                onClick={() => actions.confirmInvite({ startTime: slot.startTime })}
+                              >
+                                <CalendarPlus className="size-3.5" aria-hidden />
+                                {slot.label}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </div>
+                  );
+                })()}
                 <Button
                   type="button"
                   size="sm"
@@ -478,6 +511,12 @@ export function RecommendationCard({
       </div>
     </div>
   );
+}
+
+function formatSlotShort(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "soon";
+  return formatDayTime(d);
 }
 
 /**

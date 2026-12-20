@@ -75,6 +75,10 @@ export type RadarPageData = {
     city: string | null;
     targetOrgs: string[];
   };
+  /** True when an async `radar.analyst` or `radar.draft` batch job is queued/running. */
+  enrichingBatch: boolean;
+  /** How the latest Radar run was triggered (`schedule`, `event_dirty`, `manual`, etc.). */
+  lastTrigger: string | null;
 };
 
 /** The help panel's checklist: each item is done or not. */
@@ -108,6 +112,8 @@ type PageState = {
   intros_30d: number | string;
   loops_30d: number | string;
   opps_saved_30d: number | string;
+  enriching_batch: boolean;
+  last_trigger: string | null;
 };
 
 async function loadPageState(userId: string): Promise<PageState | null> {
@@ -138,7 +144,16 @@ async function loadPageState(userId: string): Promise<PageState | null> {
              (SELECT count(*) FROM recommendations WHERE user_id = ${userId} AND outcome_at >= ${notesSince}::timestamptz) AS convs_30d,
              (SELECT count(*) FROM recommendations WHERE user_id = ${userId} AND kind = 'introduce' AND status = 'accepted' AND acted_at >= ${notesSince}::timestamptz) AS intros_30d,
              (SELECT count(*) FROM recommendations WHERE user_id = ${userId} AND kind IN ('follow_up', 'reach_out') AND status = 'accepted' AND acted_at >= ${notesSince}::timestamptz) AS loops_30d,
-             (SELECT count(*) FROM radar_opportunities WHERE user_id = ${userId} AND status = 'saved' AND updated_at >= ${notesSince}::timestamptz) AS opps_saved_30d
+             (SELECT count(*) FROM radar_opportunities WHERE user_id = ${userId} AND status = 'saved' AND updated_at >= ${notesSince}::timestamptz) AS opps_saved_30d,
+             EXISTS (
+               SELECT 1 FROM ai_batch_jobs
+                WHERE user_id = ${userId}
+                  AND operation IN ('radar.analyst', 'radar.draft')
+                  AND status IN ('submitted', 'running')
+             ) AS enriching_batch,
+             (SELECT trigger FROM radar_runs
+               WHERE user_id = ${userId} AND status IN ('ok', 'partial')
+               ORDER BY started_at DESC LIMIT 1) AS last_trigger
         FROM (SELECT 1) one
         LEFT JOIN user_settings s ON s.user_id = ${userId}
     `)
@@ -207,6 +222,8 @@ export async function loadRadarPage(userId: string): Promise<RadarPageData> {
       city: state?.city ?? null,
       targetOrgs: steering.targetOrgs ?? [],
     },
+    enrichingBatch: Boolean(state?.enriching_batch),
+    lastTrigger: state?.last_trigger ?? null,
   };
 }
 

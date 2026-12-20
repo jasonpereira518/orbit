@@ -175,14 +175,24 @@ export async function createToolDriver(input: DriverInput): Promise<ToolDriver> 
     kind: "completion" as const,
     keyOwner,
   };
-  /** Every round is its own usage row, so a multi-round answer's cost is visible per call. */
-  const metered = <T>(signal: AbortSignal, work: (report: Parameters<Parameters<typeof withUsage>[1]>[0]) => Promise<T>) =>
-    runOnGrant(
+  /**
+   * Every round is its own usage row, so a multi-round answer's cost is visible per call.
+   *
+   * Each usage row settles (and releases) one credit hold, but the grant placed only one. So
+   * every round after the first places its own: otherwise a four-round answer released three
+   * holds belonging to other answers running at the same time, and the account could spend past
+   * its balance while they finished. Out of credits mid-answer refuses that round (the hard stop).
+   */
+  let rounds = 0;
+  const metered = async <T>(signal: AbortSignal, work: (report: Parameters<Parameters<typeof withUsage>[1]>[0]) => Promise<T>) => {
+    if (rounds++ > 0) await access.holdStep(grant);
+    return runOnGrant(
       grant,
       withUsage(usage, (report) => translatingProviderErrors(aiProviderLabel(provider), () => work(report)), {
         cancelSignal: input.cancelSignal ?? signal,
       })
     );
+  };
 
   if (provider === "anthropic") {
     const client = await anthropicClient(grant);

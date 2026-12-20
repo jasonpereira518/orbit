@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   radar_moment_email_enabled integer NOT NULL DEFAULT 1,
   radar_enabled_at timestamptz,
   radar_opened_at timestamptz,
+  radar_dirty_at timestamptz,
+  radar_dirty_contact_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   radar_steering jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_inbound_log_token_uidx ON user_settings(inbound_log_token) WHERE inbound_log_token IS NOT NULL;
@@ -183,6 +185,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   last_name text,
   preferred_name text,
   name_guess jsonb,
+  name_pronunciation jsonb,
   field_sources jsonb,
   company text,
   company_id uuid REFERENCES companies(id) ON DELETE SET NULL,
@@ -533,6 +536,8 @@ CREATE TABLE IF NOT EXISTS relationship_digests (
   run_id uuid,
   origin jsonb,
   relationship jsonb,
+  needs jsonb NOT NULL DEFAULT '[]'::jsonb,
+  offers jsonb NOT NULL DEFAULT '[]'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS relationship_digests_user_idx ON relationship_digests(user_id);
@@ -631,6 +636,7 @@ CREATE TABLE IF NOT EXISTS recommendations (
   expires_at timestamptz NOT NULL,
   run_id uuid,
   inputs_hash text NOT NULL,
+  dossier_hash text,
   ai_note jsonb,
   base_score integer,
   ai_delta integer,
@@ -3268,9 +3274,18 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 250 = the Recruiting board: recruiting_overrides (a company hidden as "Not a job", or a stage set
 // by hand), keyed by user and company. Built as 241; renumbered to 250 on Nov 23 2026 when main
 // reached 249. Scanned every remote ref that day: none above 249.
-// 251 = Radar v2 opportunity engine: user_settings.radar_steering, recommendations.secondary_contact_id /
+// 255 = closeness_cohorts.dirty_seq, recalc_claim and recalc_lease_until: a recalibration clears
+// dirty_at only if no write marked the cohort dirty while it ran (dirty_seq), and a lease keeps
+// two background recalibrations of one user from running at once. Scanned every remote ref on
+// Dec 9 2026: main holds 250, the highest branch 254.
+// 256 = Radar v2 opportunity engine: user_settings.radar_steering, recommendations.secondary_contact_id /
 // play_type / play_state / pinned_until, and radar_opportunities unified scoring/impression/draft/outcome columns.
-export const SCHEMA_VERSION = 251;
+// 257 = Radar v3: user_settings.radar_dirty_at / radar_dirty_contact_ids, relationship_digests.needs / offers,
+// and recommendations.dossier_hash.
+// 258 = contacts.name_pronunciation (jsonb, nullable): Orbit's guess at how Cosmo should say the
+// name (Cosmo name pronunciation). Built as 253; renumbered to 258 on Dec 19 2026 when main
+// reached 257. Scanned every remote ref that day: none above 257.
+export const SCHEMA_VERSION = 258;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3656,6 +3671,12 @@ export const SCALE_DDL: string[] = [
      computed_at timestamptz NOT NULL DEFAULT now(),
      dirty_at timestamptz
    )`,
+  // `dirty_seq` counts dirty marks, so a recalibration can clear `dirty_at` only when no write
+  // landed while it ran (`dirty_at` alone cannot say: markCohortDirty coalesces it). The claim
+  // and lease stop two background recalibrations of one user from overlapping.
+  `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS dirty_seq bigint NOT NULL DEFAULT 0`,
+  `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS recalc_claim text`,
+  `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS recalc_lease_until timestamptz`,
 
   ...TOUCH_COUNT_DDL,
 
@@ -4770,6 +4791,7 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "contacts", "bluesky_handle", "text");
   await ensureColumn(client, "contacts", "mastodon_acct", "text");
   await ensureColumn(client, "contacts", "name_guess", "jsonb");
+  await ensureColumn(client, "contacts", "name_pronunciation", "jsonb");
   await ensureColumn(client, "contacts", "field_sources", "jsonb");
   await ensureColumn(client, "meeting_sessions", "user_notes", "text");
   // v187: standard tracking — web vitals, last-touch attribution, Resend engagement.
@@ -4830,6 +4852,12 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "radar_opportunities", "seen_count", "integer NOT NULL DEFAULT 0");
   await ensureColumn(client, "radar_opportunities", "acted_at", "timestamptz");
   await ensureColumn(client, "radar_opportunities", "outcome_at", "timestamptz");
+  // v257: Radar v3 dirty triggers, relationship digest needs/offers, and async analyst dossier hash.
+  await ensureColumn(client, "user_settings", "radar_dirty_at", "timestamptz");
+  await ensureColumn(client, "user_settings", "radar_dirty_contact_ids", "jsonb NOT NULL DEFAULT '[]'::jsonb");
+  await ensureColumn(client, "relationship_digests", "needs", "jsonb NOT NULL DEFAULT '[]'::jsonb");
+  await ensureColumn(client, "relationship_digests", "offers", "jsonb NOT NULL DEFAULT '[]'::jsonb");
+  await ensureColumn(client, "recommendations", "dossier_hash", "text");
 
   // Schema v17 note-processing provenance columns (interactions/reminders note_batch_id
   // and friends), and admin console v2's own indexes, are covered by the shared `alters`
@@ -5718,6 +5746,8 @@ const alters = [
   `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS mastodon_acct text`,
   // Schema v185: a name read from a handle, and whether it is a weak guess (`@/lib/contact-name-guess`).
   `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS name_guess jsonb`,
+  // Schema v258: how Cosmo says the name, Orbit's guess (`@/lib/voice/say-as`).
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS name_pronunciation jsonb`,
   // Schema v240: where each sourced contact field came from (`@/lib/contact-fields`).
   `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS field_sources jsonb`,
   // Schema v186: what the person typed during a recorded meeting, kept with it (/meetings).
@@ -5873,6 +5903,12 @@ const alters = [
   `ALTER TABLE radar_opportunities ADD COLUMN IF NOT EXISTS seen_count integer NOT NULL DEFAULT 0`,
   `ALTER TABLE radar_opportunities ADD COLUMN IF NOT EXISTS acted_at timestamptz`,
   `ALTER TABLE radar_opportunities ADD COLUMN IF NOT EXISTS outcome_at timestamptz`,
+  // Schema v257: Radar v3 dirty triggers, digest needs/offers, and async analyst dossier hash.
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_dirty_at timestamptz`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_dirty_contact_ids jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS needs jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS offers jsonb NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS dossier_hash text`,
 ];
 
 /**
