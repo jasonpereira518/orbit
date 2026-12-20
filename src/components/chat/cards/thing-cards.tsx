@@ -339,7 +339,7 @@ function ReminderCard({
       const next = await act();
       if (next) setResult(next);
     } catch (err) {
-      toast.error(friendlyError(err, "Couldn't update the reminder"));
+      toast.error(friendlyError(err, "Couldn’t update the reminder"));
     } finally {
       setBusy(null);
     }
@@ -369,7 +369,7 @@ function ReminderCard({
       onChange(result.before);
       setResult(null);
     } catch (err) {
-      toast.error(friendlyError(err, "Couldn't undo that"));
+      toast.error(friendlyError(err, "Couldn’t undo that"));
     } finally {
       setBusy(null);
     }
