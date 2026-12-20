@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { getVercelOidcTokenSync } from "@vercel/oidc";
 import { putAvatarBlob, putSharedAvatarBlob } from "@/lib/avatar-blob";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
@@ -39,6 +40,18 @@ const MAX_INLINE_BYTES = 120_000;
 
 /** How many LinkedIn photos to resolve per backfill tick. */
 export const AVATAR_BACKFILL_BATCH_SIZE = 5;
+/**
+ * The action boundary for `backfillContactAvatars` (`parseInput` in `@/lib/action`). The
+ * avatar-backfill route forwards up to 5,000 ids the client already gave up on; the batch
+ * size is still clamped to `AVATAR_BACKFILL_BATCH_SIZE` by the action.
+ */
+export const avatarBackfillOptionsSchema = z
+  .object({
+    limit: z.number().optional(),
+    skipIds: z.array(z.string().max(100)).max(5_000).optional(),
+  })
+  .strict();
+
 /**
  * Wall-clock budget for one backfill tick. The tick runs as a server action on whatever
  * page is open, so it must return well inside the function ceiling whatever the network

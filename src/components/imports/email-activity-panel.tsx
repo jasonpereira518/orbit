@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { Mail } from "lucide-react";
 import { friendlyError } from "@/lib/errors";
@@ -93,7 +94,7 @@ export function EmailActivityPanel({ status }: { status: EmailActivityStatus }) 
           <p className="text-xs text-muted-foreground">
             {status.emailAddress ? `Reading ${status.emailAddress}` : "Mailbox connected"}
             {status.lastSyncedAt
-              ? ` · last checked ${new Date(status.lastSyncedAt).toLocaleDateString()}`
+              ? ` · last checked ${formatDay(status.lastSyncedAt)}`
               : ""}
           </p>
         </div>

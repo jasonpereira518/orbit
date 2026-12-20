@@ -6,7 +6,7 @@ import { scrub01 } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { Reveal } from "@/components/motion/reveal";
 import { EarthGlobeMount } from "@/components/landing/earth-globe-mount";
-import { useIsLg } from "@/components/landing/use-is-lg";
+import { useHiwPin } from "@/components/landing/use-is-lg";
 import {
   BEATS,
   centreY,
@@ -17,6 +17,7 @@ import {
   LABEL_W,
   PIN_SVH,
   RING_RATIO,
+  rootUnit,
   STAGE_MAX,
   STAGE_MIN,
   stageSize,
@@ -83,7 +84,8 @@ const LABEL_SLIDE = 14;
 /**
  * Pre-measurement stage size and centre — the algebraic form of `stageSize()`
  * and `centreY()`, generated from the same constants so the one painted frame
- * before the ResizeObserver reports matches what replaces it.
+ * before the ResizeObserver reports matches what replaces it. In rem, since
+ * the choreography's design px scale with the root font size.
  *
  *   byHeight = ((h - CLEAR)/2 - (LABEL_H + GAP)) / OUTER
  *   byWidth  = (w/2 - (LABEL_W + GAP + 16)) / OUTER
@@ -91,13 +93,14 @@ const LABEL_SLIDE = 14;
 const OUTER = RING_RATIO + EARTH_RATIO;
 const H_TERM = (HEADER_CLEARANCE / 2 + LABEL_H + LABEL_GAP) / OUTER;
 const W_TERM = (LABEL_W + LABEL_GAP + 16) / OUTER;
-const STAGE_CSS = `max(${STAGE_MIN}px, min(${STAGE_MAX}px, calc(50svh / ${OUTER} - ${Math.round(H_TERM)}px), calc(50vw / ${OUTER} - ${Math.round(W_TERM)}px)))`;
-const CENTRE_CSS = `calc(50% + ${HEADER_CLEARANCE / 2}px)`;
+const rem = (px: number) => `${Math.round((px / 16) * 1000) / 1000}rem`;
+const STAGE_CSS = `max(${rem(STAGE_MIN)}, min(${rem(STAGE_MAX)}, calc(50svh / ${OUTER} - ${rem(H_TERM)}), calc(50vw / ${OUTER} - ${rem(W_TERM)})))`;
+const CENTRE_CSS = `calc(50% + ${rem(HEADER_CLEARANCE / 2)})`;
 
 const KICKER_CLASS = "text-2xs uppercase tracking-[0.16em] text-[#6d807c]";
 const TITLE_CLASS =
-  "mt-1 font-[family-name:var(--font-display)] text-[19px] text-[#e8f3f1]";
-const BODY_CLASS = "mt-1 text-[13px] leading-[1.6] text-[#9aada8]";
+  "mt-1 font-[family-name:var(--font-display)] text-[1.1875rem] text-[#e8f3f1]";
+const BODY_CLASS = "mt-1 text-[0.8125rem] leading-[1.6] text-[#9aada8]";
 
 function StepLabel({
   step,
@@ -129,7 +132,9 @@ function StepLabel({
 
   return (
     <div
-      className="absolute w-[230px]"
+      data-step-label
+      // LABEL_W (230 design px) in rem.
+      className="absolute w-[14.375rem]"
       style={{ top: node.top, left: node.left, transform: `translate(${tx}, ${ty})` }}
     >
       <motion.div className={node.align} style={{ opacity, x, y }}>
@@ -177,9 +182,9 @@ function StepMarker({
   );
 }
 
-/** Below lg the ring can't shrink without going illegible, so the loop
- * becomes a vertical timeline — same beat (it builds as you scroll),
- * different geometry. One dot runs down the spine, trailing a filled line
+/** Below lg (and on short lg windows) the ring can't shrink without going
+ * illegible, so the loop becomes a vertical timeline — same beat (it builds
+ * as you scroll), different geometry. One dot runs down the spine, trailing a filled line
  * behind it, and each step lights as the dot lands on its marker. */
 
 /** Scrub range the dot travels over. The margins keep it from sitting exactly
@@ -301,7 +306,10 @@ function MobileTimeline({ reduced }: { reduced: boolean }) {
   const fillH = useTransform(dotY, (y) => Math.max(0, y - first));
 
   return (
-    <div ref={ref} className="relative mt-12 lg:hidden">
+    // Short lg windows get the timeline too (hiw-pin, theme.css). max-w-2xl
+    // keeps the 13px body copy to a readable line; left-aligned under the
+    // heading, like every other column on the page.
+    <div ref={ref} className="relative mt-12 max-w-2xl hiw-pin:hidden">
       {/* Track, then the filled length the dot leaves behind it. Both span
        * marker-to-marker rather than the list box, so the line starts and
        * stops on a step instead of floating past the ends. */}
@@ -368,7 +376,7 @@ function Ring() {
       />
       <div
         aria-hidden="true"
-        className="absolute left-1/2 top-1/2 h-[78px] w-[78px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+        className="absolute left-1/2 top-1/2 size-[4.875rem] -translate-x-1/2 -translate-y-1/2 rounded-full"
         style={{
           background:
             "radial-gradient(circle at 46% 42%, #fffdf2 6%, #ffe89a 34%, #f5c451 62%, #eba92c 100%)",
@@ -377,9 +385,9 @@ function Ring() {
       />
       <div
         className="absolute left-1/2 -translate-x-1/2 text-center"
-        style={{ top: "calc(50% + 48px)" }}
+        style={{ top: "calc(50% + 3rem)" }}
       >
-        <p className="font-[family-name:var(--font-display)] text-[19px] text-[#e8f3f1]">
+        <p className="font-[family-name:var(--font-display)] text-[1.1875rem] text-[#e8f3f1]">
           Orbit
         </p>
         <p className="text-xs text-[#6d807c]">the record keeps itself</p>
@@ -392,8 +400,8 @@ function Ring() {
 function StaticRing() {
   return (
     <div
-      className="relative mx-auto mt-16 hidden aspect-square lg:block"
-      style={{ width: STAGE_CSS, ["--label-gap" as string]: "60px" }}
+      className="relative mx-auto mt-16 hidden aspect-square hiw-pin:block"
+      style={{ width: STAGE_CSS, ["--label-gap" as string]: "3.75rem" }}
     >
       <Ring />
       {STEPS.map((step, index) => {
@@ -429,7 +437,7 @@ function StaticRing() {
         return (
           <div
             key={step.title}
-            className={`absolute w-[230px] ${node.align}`}
+            className={`absolute w-[14.375rem] ${node.align}`}
             style={{
               top: node.top,
               left: node.left,
@@ -447,13 +455,13 @@ function StaticRing() {
 }
 
 /**
- * The pinned Earth journey (lg + full motion only).
+ * The pinned Earth journey (hiw-pin + full motion only).
  *
  * Beats live in how-it-works-choreography.ts, which both this component and
  * the WebGL globe read — the DOM owns the ring, sun, arc, markers and labels;
  * the globe's own rAF owns Earth. Neither writes the other's nodes.
  */
-function EarthJourney({ reduced, isLg }: { reduced: boolean; isLg: boolean }) {
+function EarthJourney({ reduced, pinned }: { reduced: boolean; pinned: boolean }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const [geom, setGeom] = useState<Geom>({ w: 0, h: 0, ringR: 0 });
@@ -477,10 +485,11 @@ function EarthJourney({ reduced, isLg }: { reduced: boolean; isLg: boolean }) {
     const measure = () => {
       const w = frame.clientWidth;
       const h = frame.clientHeight;
+      const unit = rootUnit();
       setGeom((prev) =>
-        prev.w === w && prev.h === h
+        prev.w === w && prev.h === h && prev.unit === unit
           ? prev
-          : { w, h, ringR: stageSize(w, h) * RING_RATIO }
+          : { w, h, unit, ringR: stageSize(w, h, unit) * RING_RATIO }
       );
     };
     measure();
@@ -494,18 +503,19 @@ function EarthJourney({ reduced, isLg }: { reduced: boolean; isLg: boolean }) {
     (v) => scrub01(v, ...BEATS.sceneIn) * (1 - scrub01(v, ...BEATS.sceneOut))
   );
   const stage = geom.ringR ? `${geom.ringR / RING_RATIO}px` : STAGE_CSS;
-  const centre = geom.h ? `${centreY(geom.h)}px` : CENTRE_CSS;
+  const centre = geom.h ? `${centreY(geom.h, geom.unit)}px` : CENTRE_CSS;
   const labelGap = geom.ringR
-    ? `${(geom.ringR / RING_RATIO) * EARTH_RATIO + LABEL_GAP}px`
-    : `calc(${STAGE_CSS} * ${EARTH_RATIO} + ${LABEL_GAP}px)`;
+    ? `${(geom.ringR / RING_RATIO) * EARTH_RATIO + LABEL_GAP * (geom.unit ?? 1)}px`
+    : `calc(${STAGE_CSS} * ${EARTH_RATIO} + ${rem(LABEL_GAP)})`;
 
   return (
     // The breakpoint gate is CSS, not JS: rendering the wrapper only after
-    // useIsLg() resolves would grow the page by 460svh at hydration on every
+    // useHiwPin() resolves would grow the page by 360svh at hydration on every
     // load. Reduced motion still branches in JS — same trade HeroPin makes.
     <div
       ref={wrapRef}
-      className={reduced ? "hidden" : "hidden lg:block"}
+      data-hiw-pin
+      className={reduced ? "hidden" : "hidden hiw-pin:block"}
       style={reduced ? undefined : { height: `${PIN_SVH}svh` }}
     >
       {/* select-none: the whole frame is a drag surface for the globe, and a
@@ -544,7 +554,7 @@ function EarthJourney({ reduced, isLg }: { reduced: boolean; isLg: boolean }) {
             progress={p}
             depart={depart}
             frameRef={frameRef}
-            enabled={isLg && !reduced}
+            enabled={pinned && !reduced}
             geom={geom}
           />
         </div>
@@ -564,7 +574,7 @@ function EarthJourney({ reduced, isLg }: { reduced: boolean; isLg: boolean }) {
 
 export function LandingHowItWorks() {
   const reduced = usePrefersReducedMotion();
-  const isLg = useIsLg();
+  const pinned = useHiwPin();
 
   // The heading and the pin must share one .landing-scene: the header's
   // scroll spy resolves its highlight via anchor.closest(".landing-scene")
@@ -587,20 +597,20 @@ export function LandingHowItWorks() {
         <Reveal className="reveal-celestial" delay={80}>
           <h2
             id="how-heading"
-            className="mt-3 max-w-[18ch] font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-[#e8f3f1]"
+            className="mt-3 max-w-[18ch] font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-balance text-[#e8f3f1]"
           >
             From a conversation to a callback.
           </h2>
         </Reveal>
       </div>
 
-      <EarthJourney reduced={reduced} isLg={isLg} />
+      <EarthJourney reduced={reduced} pinned={pinned} />
       {reduced ? <StaticRing /> : null}
 
-      {/* Padding is for the mobile timeline only — at lg this wrapper is
-          empty (the timeline is lg:hidden) and its bottom padding was pure
-          dead space between the departing globe and the next scene. */}
-      <div className="mx-auto w-full max-w-6xl px-8 pb-20 md:px-10 md:pb-24 lg:pb-0">
+      {/* Padding is for the timeline only — once pinned this wrapper is
+          empty (the timeline is hiw-pin:hidden) and its bottom padding was
+          pure dead space between the departing globe and the next scene. */}
+      <div className="mx-auto w-full max-w-6xl px-8 pb-20 md:px-10 md:pb-24 hiw-pin:pb-0">
         <MobileTimeline reduced={reduced} />
       </div>
     </section>

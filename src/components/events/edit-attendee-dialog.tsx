@@ -28,6 +28,7 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -175,32 +176,26 @@ export function EditAttendeeDialog({
           </FormField>
         </div>
 
-        {confirmingDelete ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-            <p className="text-sm text-ink">Remove {who} from this roster?</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {row.contactId
-                ? "They stay in your contacts, and this event stays on their timeline. Only the roster row goes."
-                : "This cannot be undone, but you can always paste them back in."}
-            </p>
-            <div className="mt-2 flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)} disabled={pending}>
-                Keep them
-              </Button>
-              <Button variant="destructive" size="sm" onClick={remove} disabled={pending}>
-                {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                Remove
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <ConfirmDialog
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+          title={<>Remove {who} from this roster?</>}
+          description={
+            row.contactId
+              ? "They stay in your contacts, and this event stays on their timeline. Only the roster row goes."
+              : "This cannot be undone, but you can always paste them back in."
+          }
+          confirmLabel="Remove"
+          destructive
+          onConfirm={remove}
+        />
 
         <DialogFooter className="sm:justify-between">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setConfirmingDelete(true)}
-            disabled={pending || confirmingDelete}
+            disabled={pending}
             className="text-muted-foreground hover:text-destructive"
           >
             <Trash2 className="size-4" aria-hidden />

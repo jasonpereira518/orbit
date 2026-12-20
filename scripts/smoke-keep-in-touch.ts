@@ -139,7 +139,7 @@ function pureChecks() {
   check("a custom interval still reads", cadenceLabel(45) === "Every 45 days");
   check(
     "the copy states the interval and the elapsed time",
-    keepInTouchDescription(90, 104) === "Quarterly check-in — last touch 104 days ago",
+    keepInTouchDescription(90, 104) === "Quarterly check-in — last in touch 104 days ago",
     `got ${JSON.stringify(keepInTouchDescription(90, 104))}`
   );
   check("one day is singular", keepInTouchDescription(1, 1).includes("1 day ago"));

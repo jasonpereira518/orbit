@@ -9,6 +9,7 @@
  * a retry after a partial failure is safe.
  */
 import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "@/db";
 import { userSettings, type CareerProfile } from "@/db/schema";
 import {
@@ -85,6 +86,41 @@ function parsePrefill(raw: unknown): AboutPrefill | null {
     majors: lines(p.majors, SCHOOL_MAX, MAX_MAJORS),
   };
 }
+
+/**
+ * The SHAPE gate `saveAboutYou` runs with `parseInput` before anything else: the keys the
+ * confirm screen sends (`.strict()`, the prefill included, which is the self-lookup's own
+ * answer echoed back), the right types, and ceilings well above `parseAboutConfirm`'s. That
+ * parser still runs afterwards and still trims, caps and drops what it does not keep; this
+ * only refuses what the step never sends.
+ */
+const aboutText = z.string().max(2_000);
+const aboutList = z.array(aboutText).max(50);
+export const aboutConfirmInputSchema = z
+  .object({
+    aim: z.enum(AIM_KINDS).nullable(),
+    timeline: z.enum(TIMELINES).nullable(),
+    field: z.enum(FIELDS).nullable(),
+    companies: aboutList,
+    schools: aboutList,
+    majors: aboutList,
+    headline: aboutText.nullable(),
+    goalSentence: z.string().max(MAX_GOAL_CHARS * 4).nullable(),
+    selfIntro: z.string().max(10_000).nullable(),
+    edited: z.object({ headline: z.boolean(), majors: z.boolean(), selfIntro: z.boolean() }).strict(),
+    prefill: z
+      .object({
+        headline: aboutText.nullable(),
+        role: z.object({ title: aboutText, company: aboutText }).strict().nullable(),
+        location: aboutText.nullable(),
+        summary: aboutText.nullable(),
+        schools: aboutList,
+        majors: aboutList,
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
 
 /** The confirm payload as the server will trust it, or null when an answer is not one of ours. */
 export function parseAboutConfirm(raw: unknown): AboutConfirm | null {

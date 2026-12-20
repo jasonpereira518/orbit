@@ -48,6 +48,8 @@ import {
 } from "@/lib/onboarding-steps";
 
 export type OnboardingFlowProps = {
+  /** Scopes the About-you step's local draft to this account. */
+  userId: string;
   initialStepId: string | null;
   initialPath: string | null;
   /** Clerk recorded no consent for this account: the welcome shows the checkbox. */
@@ -92,6 +94,7 @@ const TRIAGE_MIN = 8;
  * card that resizes between steps, so nothing reflows mid-transition.
  */
 export function OnboardingFlow({
+  userId,
   initialStepId,
   initialPath,
   needsTerms,
@@ -254,8 +257,8 @@ export function OnboardingFlow({
     start(async () => {
       try {
         const res = await completeOnboarding({ finished });
-        // A full load, not `router.replace` + `refresh`: the action revalidates, and its
-        // response landing after a client navigation can snap the router back here.
+        // A full load, not `router.replace`: the dashboard's first paint carries the far half
+        // of "Enter orbit". The action must not revalidate (see `completeOnboarding`).
         if (finished) await orbit.land(res.redirectTo);
         else window.location.replace(res.redirectTo);
       } catch (err) {
@@ -356,12 +359,13 @@ export function OnboardingFlow({
           >
             {step === "welcome" && (
               <Centered>
-                <WelcomeStep needsTerms={!termsDone} pending={pending} onChoose={choosePath} />
+                <WelcomeStep needsTerms={!termsDone} pending={pending} facts={facts} onChoose={choosePath} />
               </Centered>
             )}
 
             {step === "about" && (
               <AboutStep
+                userId={userId}
                 initialUrl={linkedinUrl}
                 pending={pending}
                 onNext={() => advance("about")}

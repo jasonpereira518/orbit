@@ -1,8 +1,7 @@
-import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import {
   contacts,
-  interestListSignups,
   reminders,
   suggestedReminders,
   usageEvents,
@@ -18,7 +17,7 @@ import { internalAccountSql } from "@/lib/analytics-internal";
  * `admin-trends.ts` already covers adoption, activation cohorts and retention. What it
  * cannot show is what has NEVER been used (absent rows produce no group), what exists
  * outside `usage_events` entirely (reminders and tags leave no AI call), where incomplete
- * accounts are parked, who is on the waitlist, and whether the data itself is sound.
+ * accounts are parked, and whether the data itself is sound.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -179,30 +178,6 @@ export async function getFunnelParking() {
     wizardParking: clean(wizard),
     tourParking: clean(tour),
     wizardCompleted: completed[0]?.n ?? 0,
-  };
-}
-
-/**
- * Interest list ("Waitlist" on this page) signups, read from Orbit's own table.
- *
- * The landing page's form calls `joinInterestList` directly (`src/actions/interest-list.ts`)
- * rather than Clerk's `joinWaitlist()` — that call needs the whole instance's sign-up mode
- * set to "Waitlist", which would block this app's normal, already-live sign-up flow.
- */
-export async function getWaitlist(limit = 10): Promise<WaitlistSummary> {
-  const db = await getDb();
-  const [total, recent] = await Promise.all([
-    db.select({ n: countInt }).from(interestListSignups),
-    db
-      .select({ email: interestListSignups.email, at: interestListSignups.createdAt })
-      .from(interestListSignups)
-      .orderBy(desc(interestListSignups.createdAt))
-      .limit(limit),
-  ]);
-
-  return {
-    total: total[0]?.n ?? 0,
-    recent: recent.map((r) => ({ email: r.email, at: r.at })),
   };
 }
 

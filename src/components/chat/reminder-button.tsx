@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useState } from "react";
 import { AnimatePresence, motion, useAnimate } from "motion/react";
 import { Bell, Check, Loader2 } from "lucide-react";
@@ -66,7 +67,7 @@ export function ReminderButton({
         dueDate: due.toISOString(),
       });
       setDueLabel(
-        due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
+        formatDay(due)
       );
       setPhase("set");
       toast.success(TOAST_COPY.reminderSet);

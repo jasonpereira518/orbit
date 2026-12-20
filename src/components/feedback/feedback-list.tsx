@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { Check, Gift } from "lucide-react";
 import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen } from "@/lib/feedback-events";
 import { FEEDBACK_RECIPIENT } from "@/lib/feedback-report";
@@ -12,8 +13,7 @@ function shortTime(at: Date): string {
   if (ms < 60_000) return "now";
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m`;
   if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`;
-  if (ms < 7 * 86_400_000) return at.toLocaleDateString(undefined, { weekday: "short" });
-  return at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return formatDay(at);
 }
 
 /**

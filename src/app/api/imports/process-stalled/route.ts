@@ -14,6 +14,7 @@ import { sweepOrphanedAccounts } from "@/lib/clerk-orphan-sweep";
 import { isClerkConfigured } from "@/lib/demo-account";
 import { sweepAbandonedMeetingSessions } from "@/lib/meeting-sessions";
 import { sweepAbandonedStaging } from "@/lib/chat-import-preview";
+import { clearFinishedChatTranscripts } from "@/lib/conversations/clear-finished";
 import { sweepExpiredHandoffs } from "@/lib/scan-handoff";
 import { clerkClient } from "@clerk/nextjs/server";
 import { kickCaptureJob, resumeStalledCaptureJobs } from "@/lib/capture-jobs";
@@ -31,7 +32,7 @@ import {
   startCronRun,
   type CronRunStatus,
 } from "@/lib/cron-runs";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { runLeasedRecalibration } from "@/lib/closeness-cohort";
 import { findStaleCohorts } from "@/lib/closeness-materialize";
 import { accountCanEmbed, kickEmbeddingBackfill, runEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { usersWithPendingMemoryWork } from "@/lib/memory-backfill";
@@ -159,6 +160,8 @@ export async function GET(request: Request) {
     handoffsSwept: 0,
     /** Chat uploads whose last chunk never arrived, deleted after 24 h in `staging`. */
     chatStagingSwept: 0,
+    /** Rows of finished chat imports whose transcripts were cleared (the import's own finish clears most). */
+    chatTranscriptsCleared: 0,
     creditHoldsSwept: 0,
     /** Background AI sent to a provider's Batch API: what came back this sweep. */
     aiBatchesApplied: 0,
@@ -333,6 +336,16 @@ export async function GET(request: Request) {
       reportError(err, { where: "job.process-stalled.chat-staging" });
     }
 
+    if (stage("chat-transcripts")) try {
+      // A finished chat import's rows stop holding the messages (they are on the contacts'
+      // timelines). The import's own finish does this; here catches one whose finish step
+      // failed, and every import that finished before the rule existed.
+      stats.chatTranscriptsCleared = await clearFinishedChatTranscripts();
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.chat-transcripts" });
+    }
+
     if (stage("purges")) try {
       // Deletion requests that stopped part-way: the user was told it is happening, so a
       // stranded run is finished here, and one that keeps failing surfaces as purge.stuck.
@@ -402,10 +415,12 @@ export async function GET(request: Request) {
       const recalibrateDeadline = Date.now() + RECALIBRATE_BUDGET_MS;
       for (const staleUserId of await findStaleCohorts(RECALIBRATE_BATCH)) {
         if (Date.now() > recalibrateDeadline) break;
-        await recalibrateCloseness(staleUserId).catch(
+        // Leased: a user an import finalize or a deferred kick is already redrawing is skipped
+        // here rather than rebuilt twice at once.
+        const outcome = await runLeasedRecalibration(staleUserId).catch(
           reportAndContinue({ where: "job.process-stalled.recalibrate-user", userId: staleUserId }, null)
         );
-        stats.cohortsRecalibrated += 1;
+        if (outcome?.status === "ran") stats.cohortsRecalibrated += 1;
       }
     } catch (err) {
       status = "partial";

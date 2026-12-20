@@ -8,13 +8,21 @@
  * No `revalidatePath`: the step navigates on its own after a save, and a revalidating action
  * can undo that client navigation.
  */
+import { parseInput } from "@/lib/action";
 import { requireUserId } from "@/lib/auth";
-import { parseAboutConfirm, saveAboutYouForUser, type AboutConfirm } from "@/lib/about-you-server";
+import {
+  aboutConfirmInputSchema,
+  parseAboutConfirm,
+  saveAboutYouForUser,
+  type AboutConfirm,
+} from "@/lib/about-you-server";
 import { friendlyError } from "@/lib/errors";
 
 export async function saveAboutYou(input: AboutConfirm): Promise<{ ok: true } | { ok: false; error: string }> {
+  const shape = parseInput(aboutConfirmInputSchema, input, "about-you.saveAboutYou");
+  if (!shape.ok) return { ok: false, error: shape.error };
   const userId = await requireUserId();
-  const parsed = parseAboutConfirm(input);
+  const parsed = parseAboutConfirm(shape.value);
   if (!parsed) return { ok: false, error: "Something in your answers didn’t look right. Try again." };
   try {
     await saveAboutYouForUser(userId, parsed);

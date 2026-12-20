@@ -27,6 +27,28 @@ test("a contact can be edited, shows up in the export, and is gone after delete"
   // Edit: the sheet's form is the same ContactForm as /contacts/new, in "Save changes" mode.
   await openEditSheet();
   const companyInput = sheet.getByPlaceholder("Company", { exact: true }).first();
+
+  // Esc on an untouched form closes straight away; with typed changes it asks first.
+  await companyInput.focus();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await openEditSheet();
+  await companyInput.fill("Typed by mistake");
+  await page.keyboard.press("Escape");
+  const discard = page.getByRole("dialog", { name: "Discard changes?" });
+  await expect(discard).toBeVisible();
+  await discard.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discard).toBeHidden();
+  await expect(sheet).toBeVisible();
+  await expect(companyInput).toHaveValue("Typed by mistake");
+  // Discard closes the sheet and drops the text.
+  await page.keyboard.press("Escape");
+  await discard.getByRole("button", { name: "Discard" }).click();
+  await expect(sheet).toBeHidden();
+  await openEditSheet();
+  await expect(companyInput).toHaveValue("");
+
+  // A save closes without asking.
   await companyInput.fill(company);
   await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toBeHidden({ timeout: 30_000 });

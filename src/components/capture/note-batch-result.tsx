@@ -1,14 +1,14 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { ArrowRight, BellRing, CalendarDays, Check, MoreHorizontal } from "lucide-react";
+import { useState, useTransition } from "react";
+import { ArrowRight, BellRing, CalendarDays, Check, MoreHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import { deleteContact } from "@/actions/contacts";
 import { deleteNoteBatch, dismissNoteReminder, undoNoteBatch } from "@/actions/note-batches";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { NoteBatchResult } from "@/lib/note-batches";
 import type { ReminderActionKind } from "@/db/schema";
 import { ReminderFormDialog } from "@/components/reminders/reminder-form-dialog";
@@ -94,10 +94,6 @@ function NoteBatchActions({
 }) {
   const router = useRouter();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const deleteFocus = useConfirmFocus(confirmingDelete ? "delete" : null);
-  // The menu hands focus back to its trigger as it closes; when Delete opened the confirm,
-  // focus belongs on the confirm instead.
-  const askedDelete = useRef(false);
 
   function undo() {
     start(async () => {
@@ -124,16 +120,10 @@ function NoteBatchActions({
     });
   }
 
-  function cancelDelete() {
-    askedDelete.current = false;
-    setConfirmingDelete(false);
-  }
-
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          ref={deleteFocus.triggerRef("delete")}
           disabled={pending}
           render={
             <Button variant="ghost" size="icon-sm" aria-label="Capture options" className="tap-target relative shrink-0">
@@ -141,37 +131,27 @@ function NoteBatchActions({
             </Button>
           }
         />
-        <DropdownMenuContent align="end" className="w-auto min-w-44" finalFocus={() => !askedDelete.current}>
+        <DropdownMenuContent align="end" className="w-auto min-w-44">
           {status === "saved" && (
             <>
               <DropdownMenuItem onClick={undo}>Undo this batch</DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           )}
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() => {
-              askedDelete.current = true;
-              setConfirmingDelete(true);
-            }}
-          >
+          <DropdownMenuItem variant="destructive" onClick={() => setConfirmingDelete(true)}>
             Delete capture
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {confirmingDelete && (
-        <div className="flex basis-full flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
-          <span role="status" className="mr-auto text-sm text-muted-foreground">
-            Delete this capture and its photos? The people and notes it saved stay.
-          </span>
-          <Button ref={deleteFocus.confirmRef("delete")} variant="destructive" size="sm" disabled={pending} onClick={deleteCapture}>
-            {pending ? "Deleting…" : "Delete"}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={pending} onClick={cancelDelete}>
-            Cancel
-          </Button>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirmingDelete}
+        onOpenChange={setConfirmingDelete}
+        title="Delete this capture?"
+        description="Its photos go with it. The people and notes it saved stay."
+        confirmLabel="Delete capture"
+        destructive
+        onConfirm={deleteCapture}
+      />
     </>
   );
 }
@@ -215,7 +195,7 @@ export function NoteBatchResultView({
   const [local, setLocal] = useState(reminderStatus);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmingContact, setConfirmingContact] = useState<string | null>(null);
-  const contactFocus = useConfirmFocus(confirmingContact);
+  const confirmingName = result.participants.find((p) => p.contactId === confirmingContact)?.name;
 
   function dismiss(id: string) {
     start(async () => {
@@ -232,12 +212,11 @@ export function NoteBatchResultView({
   const markUndone = () =>
     setLocal((s) => Object.fromEntries(Object.entries(s).map(([id, st]) => [id, st === "pending" ? "dismissed" : st])));
 
-  function removeContact(contactId: string) {
+  function removeContact(contactId: string, who?: string) {
     start(async () => {
       try {
         await deleteContact(contactId);
-        setConfirmingContact(null);
-        toast.success("Contact deleted");
+        toast.success(who ? `${who} deleted` : "Contact deleted");
         router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.deleteFailed));
@@ -302,7 +281,6 @@ export function NoteBatchResultView({
                 </span>
                 {p.created && (
                   <Button
-                    ref={contactFocus.triggerRef(p.contactId)}
                     variant="ghost"
                     size="sm"
                     disabled={pending}
@@ -311,30 +289,28 @@ export function NoteBatchResultView({
                     Delete contact
                   </Button>
                 )}
-                {confirmingContact === p.contactId && (
-                  <div className="flex basis-full flex-wrap items-center gap-2 border-t border-border/60 pt-2">
-                    <span role="status" className="mr-auto text-xs text-muted-foreground">
-                      Delete this contact? {CONTACT_DELETE_EXPLAINER}
-                    </span>
-                    <Button
-                      ref={contactFocus.confirmRef(p.contactId)}
-                      variant="destructive"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => removeContact(p.contactId)}
-                    >
-                      {pending ? "Deleting…" : "Delete"}
-                    </Button>
-                    <Button variant="ghost" size="sm" disabled={pending} onClick={() => setConfirmingContact(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                )}
               </li>
             ))}
           </ul>
         )}
       </ResultSection>
+
+      <ConfirmDialog
+        open={confirmingContact !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmingContact(null);
+        }}
+        title={<>Delete {confirmingName ?? "this contact"}?</>}
+        description={CONTACT_DELETE_EXPLAINER}
+        confirmLabel={
+          <>
+            <Trash2 className="size-3.5" />
+            Delete contact
+          </>
+        }
+        destructive
+        onConfirm={() => confirmingContact && removeContact(confirmingContact, confirmingName)}
+      />
 
       {mentionCount > 0 && (
         <ResultSection
@@ -369,7 +345,7 @@ export function NoteBatchResultView({
                   <span className="ml-2 text-xs text-muted-foreground">Not in your contacts yet</span>
                 </span>
                 <Link href="/contacts/new" className="shrink-0 text-xs font-medium text-primary hover:underline">
-                  Add as contact
+                  Add contact
                 </Link>
               </li>
             ))}

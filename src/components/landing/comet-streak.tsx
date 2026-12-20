@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { motion, useScroll, useTransform } from "motion/react";
 import { scrub01 } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
+import { useIsLg } from "@/components/landing/use-is-lg";
 import "./comet-streak.css";
 
 /**
@@ -27,14 +28,29 @@ const SPARKS = [
 export function CometStreak() {
   const ref = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReducedMotion();
+  // The streak used to dive from the top-left corner through the headline. From
+  // lg the copy is a left column with open sky beside it, so the streak starts
+  // there. Below lg the copy spans the width, so the dive flattens (3°, no
+  // drop) and stays in the section's top padding, above the kicker. Either way
+  // the layer paints under the copy (landing-scenes.tsx). The rotation also
+  // tilts the x travel: it is applied around the motion transform, so the
+  // slope alone drops the streak sin(angle) of the way it travels.
+  const isLg = useIsLg();
+  // Read by the transform at scroll time; a range swap would not re-bind it.
+  const lgRef = useRef(false);
+  useEffect(() => {
+    lgRef.current = isLg;
+  }, [isLg]);
 
   const { scrollYProgress } = useScroll({
     target: ref,
     offset: ["start end", "end start"],
   });
 
-  const x = useTransform(scrollYProgress, [0, 1], ["-15vw", "105vw"]);
-  const y = useTransform(scrollYProgress, [0, 1], ["0vh", "22vh"]);
+  const x = useTransform(scrollYProgress, (v) =>
+    lgRef.current ? `${55 + 55 * v}vw` : `${-15 + 120 * v}vw`
+  );
+  const y = useTransform(scrollYProgress, (v) => (lgRef.current ? `${22 * v}vh` : "0vh"));
   const opacity = useTransform(scrollYProgress, (v) =>
     v < 0.5 ? scrub01(v, 0.12, 0.5) : 1 - scrub01(v, 0.5, 0.88)
   );
@@ -46,15 +62,15 @@ export function CometStreak() {
       className="pointer-events-none absolute inset-0 overflow-hidden"
     >
       <motion.div
-        className="comet-streak absolute left-0 top-[6%] rotate-[11deg]"
+        className="comet-streak absolute left-0 top-[2%] rotate-[3deg] lg:top-[6%] lg:rotate-[11deg]"
         style={
           reduced
-            ? { left: "58%", top: "14%", opacity: 0.45 }
+            ? { left: "58%", top: isLg ? "14%" : "2%", opacity: 0.45 }
             : { x, y, opacity }
         }
       >
         {/* Art’s ~45° diagonal neutralized with -rotate-45 so the rock leads
-            along +x; container’s 11° is the shallow dive. */}
+            along +x; container’s 11° (3° below lg) is the shallow dive. */}
         <div className="relative h-14 w-14 md:h-[4.25rem] md:w-[4.25rem]">
           {/* Trail — sits behind the flame (left), fades out; no filled disc. */}
           <div

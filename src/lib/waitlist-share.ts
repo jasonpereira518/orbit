@@ -15,6 +15,7 @@
  * Rate limited per IP (a loop would otherwise inflate the referral-loop numbers) and it never
  * throws: a share control must not be able to fail.
  */
+import { z } from "zod";
 import { reportError } from "@/lib/report-error";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -30,6 +31,18 @@ export type ShareChannel = (typeof SHARE_CHANNELS)[number];
 export function isShareChannel(value: unknown): value is ShareChannel {
   return typeof value === "string" && (SHARE_CHANNELS as readonly string[]).includes(value);
 }
+
+/**
+ * The SHAPE gate `recordWaitlistShare` runs with `parseInput`: a share token and a channel
+ * from `SHARE_CHANNELS`, nothing else. The token's own length rule still lives in the core,
+ * which still answers nothing either way, so neither the refusal nor a miss can test a token.
+ */
+export const waitlistShareInputSchema = z
+  .object({
+    shareToken: z.string().max(1_000),
+    channel: z.enum(SHARE_CHANNELS),
+  })
+  .strict();
 
 /**
  * Generous on purpose: a person tries Copy, Messages and LinkedIn in one sitting, and several

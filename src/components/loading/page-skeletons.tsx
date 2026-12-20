@@ -533,26 +533,6 @@ export function GraphPageSkeleton() {
   );
 }
 
-export function ImportsPageSkeleton() {
-  return (
-    <LoadingRegion label="Loading imports" className="mx-auto max-w-3xl space-y-8">
-      <PageHeaderSkeleton />
-      <Skeleton className="h-44 w-full rounded-2xl" />
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-14 w-full rounded-xl" />
-        <Skeleton className="h-14 w-full rounded-xl" />
-        <Skeleton className="h-14 w-full rounded-xl" />
-      </div>
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-14 w-full rounded-xl" />
-        <Skeleton className="h-14 w-full rounded-xl" />
-      </div>
-    </LoadingRegion>
-  );
-}
-
 /**
  * Mirrors the onboarding stage (`onboarding-flow.tsx`): logo, progress orbit and Skip in a
  * three-column header, then the welcome step's centred mark, heading and the two path

@@ -466,6 +466,12 @@ async function checkInteractionHistory() {
   const foreign = await seedHistory("someone-else", "Not Yours", 5);
   check("\"show all\" reads nothing of another account's contact", (await listContactTimelineInteractions(foreign)).length === 0);
   check("the profile read finds nothing of another account's contact", (await getContactForProfile(foreign)) === null);
+  // A stale or truncated link (`/contacts/not-a-real-id`): Postgres rejects a non-uuid with
+  // 22P02, which reached the page as the crash screen instead of "not found".
+  check(
+    "the profile read finds nothing for an id that is not a uuid, instead of throwing",
+    (await getContactForProfile("not-a-real-id").catch(() => "threw")) === null
+  );
   await db.delete(contacts).where(eq(contacts.userId, "someone-else"));
   await db.delete(contacts).where(eq(contacts.userId, USER));
 }

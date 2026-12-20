@@ -12,7 +12,7 @@
  * preview deployments connect the same way production does. The issued `client_id` is kept on
  * the connection's cursor, because a refresh is refused without the client that obtained it.
  */
-import { and, desc, eq, inArray, like, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, like, notInArray, sql } from "drizzle-orm";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
@@ -36,11 +36,14 @@ import {
 import {
   connectedUserEmail,
   externalParticipants,
+  MAX_DEFERRED,
   mergeMeetingLists,
   nextCursor,
+  noteStillOpen,
   noteText,
   parseFolders,
   parseMeetings,
+  passQueue,
   type GranolaFolder,
   type GranolaMeeting,
 } from "@/lib/connectors/granola-xml";
@@ -68,6 +71,11 @@ const BACKFILL_MS = 30 * 86_400_000;
  */
 const PASS_BUDGET_MS = 90_000;
 const REFRESH_MARGIN_MS = 2 * 60_000;
+/**
+ * Granola's own next pass. Under the 30-minute scheduler tick, the shared 30-minute interval
+ * missed every other tick (a pass ends a little after it starts), so a note took about an hour.
+ */
+const GRANOLA_SYNC_EVERY_MS = 20 * 60_000;
 
 export class GranolaReauthError extends Error {
   constructor(message = "Granola signed Orbit out — reconnect it from Settings") {
@@ -312,26 +320,41 @@ export async function syncGranola(connectionId: string): Promise<void> {
     const token = await freshAccessToken(conn);
     let touched = 0;
     let more = false;
+    const deferred: string[] = [];
     await withGranola(token, async (call) => {
       const { meetings, email } = await listChangedMeetings(call, cursor.syncedThrough!, cursor.folderIds ?? []);
       const ownEmails = [email, conn.accountRef].filter((e): e is string => Boolean(e));
-      for (const listed of meetings) {
+      const queue = passQueue(meetings, cursor.deferredIds ?? []);
+      for (const [i, listed] of queue.entries()) {
         if (Date.now() - started > PASS_BUDGET_MS) {
           more = true;
+          // Deferred notes not reached stay deferred; listed ones are still past the watermark.
+          deferred.push(...queue.slice(i).filter((q) => q.updatedAt === null).map((q) => q.id));
           break;
         }
         if (!(await alreadyIngested(conn.userId, listed.id))) {
           // `list_meetings` has no note body; `get_meetings` does.
           const [full] = parseMeetings(await call("get_meetings", { meeting_ids: [listed.id], attachments: "none" }));
-          if (full) touched += (await ingestNote(conn.userId, { ...full, updatedAt: listed.updatedAt }, ownEmails, now)).length;
+          // Still being written: a note is ingested once, so wait for its summary.
+          if (full && noteStillOpen(full, now)) deferred.push(listed.id);
+          else if (full) {
+            const meeting = { ...full, updatedAt: listed.updatedAt ?? full.updatedAt };
+            touched += (await ingestNote(conn.userId, meeting, ownEmails, now)).length;
+          }
         }
         // Just past this note, so a note that named nobody isn't re-parsed every pass if
-        // `updated_after` turns out to be inclusive.
+        // `updated_after` turns out to be inclusive. A deferred note moves it too: it is
+        // re-fetched by id until it closes.
         if (listed.updatedAt) cursor.syncedThrough = new Date(Date.parse(listed.updatedAt) + 1).toISOString();
       }
     });
+    cursor.deferredIds = deferred.slice(-MAX_DEFERRED);
     if (touched) await kickEmbeddingBackfill(conn.userId).catch(() => {});
-    await markConnectorSyncResult(conn.id, { ok: true, cursor, ...(more ? { nextSyncAt: new Date() } : {}) });
+    await markConnectorSyncResult(conn.id, {
+      ok: true,
+      cursor,
+      nextSyncAt: more ? new Date() : new Date(Date.now() + GRANOLA_SYNC_EVERY_MS),
+    });
   } catch (err) {
     if (err instanceof GranolaReauthError) {
       await markConnectorNeedsReauth(conn.id, err.message);
@@ -403,6 +426,35 @@ export async function granolaActivity(userId: string): Promise<GranolaActivity> 
     }
   }
   return { notes: totals?.notes ?? 0, people: totals?.people ?? 0, recent };
+}
+
+/** How long before a "Start in Granola" click a note's meeting may begin and still be that note. */
+const NOTE_SINCE_SLACK_MS = 60 * 60_000;
+
+/**
+ * The note a "Start in Granola" click made, once it has synced: the newest Granola note saved
+ * after `since` whose meeting began no more than an hour before it. Null while it hasn't.
+ */
+export async function granolaNoteSince(userId: string, since: Date): Promise<{ batchId: string; title: string } | null> {
+  const db = await getDb();
+  const [row] = await db
+    .select({ batchId: noteBatches.id, sourceText: noteBatches.sourceText })
+    .from(interactions)
+    .innerJoin(noteBatches, eq(noteBatches.id, interactions.noteBatchId))
+    .where(
+      and(
+        eq(interactions.userId, userId),
+        eq(interactions.source, "granola"),
+        eq(noteBatches.userId, userId),
+        eq(noteBatches.status, "saved"),
+        gt(interactions.createdAt, since),
+        gte(interactions.interactionDate, new Date(since.getTime() - NOTE_SINCE_SLACK_MS)),
+      ),
+    )
+    .orderBy(desc(interactions.createdAt))
+    .limit(1);
+  if (!row) return null;
+  return { batchId: row.batchId, title: row.sourceText?.match(/^Meeting: (.*)$/m)?.[1]?.trim() ?? "" };
 }
 
 export type GranolaPickable = { id: string; title: string; meetingAt: string; attendees: string[] };
