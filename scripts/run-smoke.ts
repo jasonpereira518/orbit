@@ -800,6 +800,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-purge": "pglite",
   "smoke-purge-selective": "pglite",
   "smoke-purge-resume": "pglite",
+  "smoke-deletion-replay": "pglite",
   "smoke-delete-partial": "pglite",
   "smoke-data-export": "pglite",
   "smoke-clerk-orphan-sweep": "pglite",

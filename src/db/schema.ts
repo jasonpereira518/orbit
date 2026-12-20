@@ -7224,6 +7224,24 @@ export const dataPurgeRuns = pgTable(
   ]
 );
 
+/**
+ * A closed account, remembered only well enough to delete it again after a backup restore.
+ *
+ * Keyed HMACs (`deletion-tombstones.ts`) of the account id and email, never the values: a
+ * restored database is checked by hashing its own ids, so the tombstone needs nothing it
+ * could leak. Pruned once older than any backup (`TOMBSTONE_RETENTION_DAYS`).
+ */
+export const deletionTombstones = pgTable(
+  "deletion_tombstones",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userIdHash: text("user_id_hash").notNull(),
+    emailHash: text("email_hash"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("deletion_tombstones_deleted_at_idx").on(t.deletedAt)]
+);
+
 export type StripeProcessedEventRow = typeof stripeProcessedEvents.$inferSelect;
 export type DataPurgeRunRow = typeof dataPurgeRuns.$inferSelect;
 
