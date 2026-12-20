@@ -6,7 +6,7 @@
  * Themed in Microsoft's four colours (header logo, a strip of square panes rather than Google's
  * bar, tinted row tiles); controls stay Orbit's. Each sync lane has its own switch (v194), the
  * Meetings row picks calendars, and Send from Outlook appears only where Outlook sending is
- * released (`feature.outlook-send`, coming-soon until the privacy page discloses Mail.Send).
+ * released (`feature.outlook-send`; released by default, an operator can hide it).
  *
  * The recruiter scan appears in Settings for the first time on this page. Before it, the
  * Outlook scan lived only on /recruiters: the Settings dialog had a Gmail tab and no Outlook

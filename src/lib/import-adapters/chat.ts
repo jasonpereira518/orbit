@@ -11,6 +11,7 @@ import { sessionExternalId } from "@/lib/conversations/sessions";
 import { kickRelationshipRun } from "@/lib/relationship-engine/runner";
 import { displayNameFor } from "@/lib/names/from-identifier";
 import { HOW_MET_LABEL } from "@/lib/contact-fields";
+import { clearFinishedChatTranscripts } from "@/lib/conversations/clear-finished";
 
 /**
  * The stored name for a chat participant. Only the contact's name is cleaned: the parser's
@@ -22,8 +23,7 @@ function chatName(p: { participant: { displayName: string; email?: string | null
 }
 
 
-export const WHATSAPP_CHAT_IMPORT_TYPE = "whatsapp_chat";
-export const IMESSAGE_CHAT_IMPORT_TYPE = "imessage_chat";
+export { IMESSAGE_CHAT_IMPORT_TYPE, WHATSAPP_CHAT_IMPORT_TYPE } from "@/lib/import-adapters/chat-types";
 
 function range(p: ChatConversationRowPayload) {
   const starts = p.sessions.map((s) => s.startAt).sort();
@@ -89,7 +89,11 @@ export function chatAdapter(source: "whatsapp" | "imessage"): ImportAdapter<Chat
           direction: s.direction,
         }));
     },
-    async finalize(userId, contactIds) {
+    async finalize(userId, contactIds, { importId }) {
+      // The messages now live on the contacts' timelines; the job rows stop holding them
+      // (`clear-finished.ts`). Before the early return: an import that only skipped people
+      // carried transcripts too. The hourly job retries anything this leaves behind.
+      await clearFinishedChatTranscripts({ importId, maxRounds: 25 });
       if (contactIds.length === 0) return;
       await kickRelationshipRun(userId);
     },
