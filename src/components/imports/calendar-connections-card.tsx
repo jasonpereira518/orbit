@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
 import {
@@ -156,6 +157,7 @@ function CalendarRow({
 }) {
   const [pending, start] = useTransition();
   const [gone, setGone] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const badge = STATE_BADGE[source.state];
   const needsAttention =
     source.state === "needs_reconnect" || source.state === "trouble";
@@ -253,15 +255,24 @@ function CalendarRow({
             variant="ghost"
             size="sm"
             disabled={pending}
-            onClick={() =>
+            onClick={() => setConfirmingRemove(true)}
+          >
+            Remove
+          </Button>
+          <ConfirmDialog
+            open={confirmingRemove}
+            onOpenChange={setConfirmingRemove}
+            title={<>Remove {source.name}?</>}
+            description="Orbit stops checking this calendar link."
+            confirmLabel="Remove"
+            destructive
+            onConfirm={() =>
               run(async () => {
                 await removeCalendarSubscription(source.id);
                 setGone(true);
               }, TOAST_COPY.deleteFailed)
             }
-          >
-            Remove
-          </Button>
+          />
         </>
       ) : null}
     </li>

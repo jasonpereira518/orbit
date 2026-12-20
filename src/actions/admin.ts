@@ -71,6 +71,47 @@ import { hasBlobStorage } from "@/lib/contact-avatar";
 import { startLinkedInPhotoQueue, stopLinkedInPhotoQueue } from "@/lib/linkedin-photo-queue";
 import { findRefreshJob, resolveRefreshTarget, runRefreshJobForAll } from "@/lib/admin-refresh-jobs";
 import { parseInput } from "@/lib/action";
+import {
+  bulkInterestListInputSchema,
+  createBroadcastInputSchema,
+  deleteAccountInputSchema,
+  deleteBroadcastInputSchema,
+  deleteFeedbackScreenshotInputSchema,
+  deleteInterestListInputSchema,
+  disconnectIntegrationInputSchema,
+  globalUpkeepOptionsSchema,
+  grantLifetimeInputSchema,
+  importRepairInputSchema,
+  interestListPasteInputSchema,
+  interestListRowInputSchema,
+  inviteToSiteInputSchema,
+  logFeedbackInputSchema,
+  mintSignInLinkInputSchema,
+  onOffInputSchema,
+  pauseSwitchInputSchema,
+  replyToFeedbackInputSchema,
+  resetOnboardingInputSchema,
+  resetPlanRuleInputSchema,
+  revokeLifetimeInputSchema,
+  revokeSiteInviteInputSchema,
+  sendBroadcastInputSchema,
+  sendBroadcastTestInputSchema,
+  setAccountKindInputSchema,
+  setAccountSuspendedInputSchema,
+  setCalendarFeedEnabledInputSchema,
+  setCompInputSchema,
+  setConstellationConfigInputSchema,
+  setFeaturePlansInputSchema,
+  setFeedbackStatusInputSchema,
+  setNavOrderInputSchema,
+  setPlanLimitInputSchema,
+  setSiteStealthInputSchema,
+  setSurfaceComingSoonInputSchema,
+  setSurfaceHiddenInputSchema,
+  setSurfaceTiersInputSchema,
+  setWaitlistDemoInputSchema,
+  sharedAvatarInputSchema,
+} from "@/lib/admin-action-input";
 import { z } from "zod";
 import { reportError } from "@/lib/report-error";
 
@@ -103,6 +144,9 @@ export async function setCompAction(input: {
   reason: string;
 }): Promise<CompResult> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setCompInputSchema, input, "admin.setCompAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
 
   const reason = input.reason.trim();
   if (!reason) throw new Error("A reason is required.");
@@ -154,6 +198,9 @@ export async function setAccountKindAction(input: {
   reason: string;
 }): Promise<{ ok: true; kind: AccountKind | null; changed: boolean }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setAccountKindInputSchema, input, "admin.setAccountKindAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const result = await setAccountKindAsAdmin(adminUserId, input);
   revalidatePath("/admin");
   revalidatePath("/admin/users");
@@ -179,6 +226,9 @@ export async function grantLifetimeAction(input: {
   reason: string;
 }): Promise<{ ok: true; subscription: "scheduled" | "none" | "error" }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(grantLifetimeInputSchema, input, "admin.grantLifetimeAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const result = await grantLifetime(adminUserId, input);
   revalidateAccount(input.targetUserId);
   return result;
@@ -191,6 +241,9 @@ export async function revokeLifetimeAction(input: {
   includePurchase?: boolean;
 }): Promise<CompResult> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(revokeLifetimeInputSchema, input, "admin.revokeLifetimeAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const result = await revokeLifetime(adminUserId, input);
   revalidateAccount(input.targetUserId);
   return result;
@@ -213,6 +266,9 @@ export async function mintSignInLinkAction(input: {
   reason: string;
 }): Promise<{ url: string; expiresInSeconds: number }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(mintSignInLinkInputSchema, input, "admin.mintSignInLinkAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   return ops.mintSignInLink(adminUserId, input);
 }
 
@@ -265,6 +321,9 @@ export async function retryImportAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(importRepairInputSchema, input, "admin.retryImportAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const { importId } = await ops.retryImport(adminUserId, input);
 
   // Not awaited: the processor is time-boxed with self-continuation and can outlive any
@@ -283,6 +342,9 @@ export async function cancelImportAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(importRepairInputSchema, input, "admin.cancelImportAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await ops.cancelImport(adminUserId, input);
   revalidateAdmin(input.targetUserId);
   revalidatePath("/capture");
@@ -295,6 +357,9 @@ export async function resetOnboardingAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(resetOnboardingInputSchema, input, "admin.resetOnboardingAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await ops.resetOnboarding(adminUserId, input);
   revalidateAdmin(input.targetUserId);
   return { ok: true };
@@ -306,6 +371,9 @@ export async function disconnectIntegrationAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(disconnectIntegrationInputSchema, input, "admin.disconnectIntegrationAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await ops.disconnectIntegration(adminUserId, input);
   revalidateAdmin(input.targetUserId);
   return { ok: true };
@@ -318,6 +386,9 @@ export async function setCalendarFeedEnabledAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setCalendarFeedEnabledInputSchema, input, "admin.setCalendarFeedEnabledAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await ops.setCalendarFeedEnabled(adminUserId, input);
   revalidateAdmin(input.targetUserId);
   return { ok: true };
@@ -329,6 +400,9 @@ export async function setAccountSuspendedAction(input: {
   reason: string;
 }): Promise<{ ok: true; suspendedAt: string | null }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setAccountSuspendedInputSchema, input, "admin.setAccountSuspendedAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const result = await ops.setAccountSuspended(adminUserId, input);
   revalidateAdmin(input.targetUserId);
   return { ok: true, suspendedAt: result.suspendedAt?.toISOString() ?? null };
@@ -340,6 +414,9 @@ export async function deleteAccountAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(deleteAccountInputSchema, input, "admin.deleteAccountAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await ops.deleteAccount(adminUserId, input);
   revalidateAdmin();
   return { ok: true };
@@ -351,6 +428,9 @@ export async function hardDeleteAccountAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(deleteAccountInputSchema, input, "admin.hardDeleteAccountAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await ops.hardDeleteAccount(adminUserId, input);
   revalidateAdmin();
   return { ok: true };
@@ -374,6 +454,9 @@ export async function setSurfaceHiddenAction(input: {
   hidden: boolean;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setSurfaceHiddenInputSchema, input, "admin.setSurfaceHiddenAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
 
   await setSurfaceHidden(adminUserId, input.surfaceKey, input.hidden);
 
@@ -392,6 +475,9 @@ export async function setSurfaceComingSoonAction(input: {
   soon: boolean;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setSurfaceComingSoonInputSchema, input, "admin.setSurfaceComingSoonAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
 
   await setSurfaceComingSoon(adminUserId, input.surfaceKey, input.soon);
 
@@ -409,6 +495,9 @@ export async function setSurfaceTiersAction(input: {
   plans: string[];
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setSurfaceTiersInputSchema, input, "admin.setSurfaceTiersAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
 
   await setSurfaceTiers(adminUserId, input.surfaceKey, input.plans);
 
@@ -440,6 +529,9 @@ export async function setFeaturePlansAction(input: {
   reason?: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setFeaturePlansInputSchema, input, "admin.setFeaturePlansAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await setFeaturePlans(adminUserId, input.feature, input.plans, { reason: input.reason });
   revalidatePlanRules();
   return { ok: true };
@@ -452,6 +544,9 @@ export async function setPlanLimitAction(input: {
   value: number | null;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setPlanLimitInputSchema, input, "admin.setPlanLimitAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await setPlanLimit(adminUserId, input.plan, input.field, input.value);
   revalidatePlanRules();
   return { ok: true };
@@ -462,6 +557,9 @@ export async function resetPlanRuleAction(
   input: { kind: "feature"; feature: string } | { kind: "limit"; plan: string; field: string }
 ): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(resetPlanRuleInputSchema, input, "admin.resetPlanRuleAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await resetPlanRule(adminUserId, input);
   revalidatePlanRules();
   return { ok: true };
@@ -470,6 +568,9 @@ export async function resetPlanRuleAction(
 /** Save the sidebar order for everyone. See `setNavOrder`. */
 export async function setNavOrderAction(input: { order: string[] }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setNavOrderInputSchema, input, "admin.setNavOrderAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
 
   await setNavOrder(adminUserId, input.order);
 
@@ -495,6 +596,9 @@ export async function setConstellationConfigAction(input: {
   minOutbound?: number;
 }): Promise<ConstellationConfig> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setConstellationConfigInputSchema, input, "admin.setConstellationConfigAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
 
   const next = await setConstellationConfig(adminUserId, input);
 
@@ -528,6 +632,9 @@ export async function setViewAsUserAction(input: {
   on: boolean;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(onOffInputSchema, input, "admin.setViewAsUserAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const store = await cookies();
 
   if (input.on) {
@@ -570,6 +677,9 @@ export async function setPreviewUnreleasedAction(input: {
   on: boolean;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(onOffInputSchema, input, "admin.setPreviewUnreleasedAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const store = await cookies();
 
   // "0" rather than a delete: a local dev server previews by default, so off must be explicit.
@@ -608,6 +718,9 @@ export async function setPreviewUnreleasedAction(input: {
  */
 export async function setYcModeAction(input: { on: boolean }): Promise<never> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(onOffInputSchema, input, "admin.setYcModeAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const db = await getDb();
 
   await db
@@ -640,6 +753,9 @@ export async function unsubscribeInterestListAction(input: {
   reason: string;
 }): Promise<{ ok: true; email: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(interestListRowInputSchema, input, "admin.unsubscribeInterestListAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const removed = await interestList.unsubscribeInterestListRow(input.id);
@@ -667,6 +783,9 @@ export async function resubscribeInterestListAction(input: {
   reason: string;
 }): Promise<{ ok: true; email: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(interestListRowInputSchema, input, "admin.resubscribeInterestListAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const restored = await interestList.resubscribeInterestListRow(input.id);
@@ -697,6 +816,9 @@ export async function addManualInterestListPasteAction(input: {
   skippedEmails: Array<{ email: string; reason: string }>;
 }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(interestListPasteInputSchema, input, "admin.addManualInterestListPasteAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const result = await interestList.addManualInterestListSignupsFromPaste({
@@ -741,6 +863,9 @@ export async function deleteInterestListAction(input: {
   reason: string;
 }): Promise<{ ok: true; email: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(deleteInterestListInputSchema, input, "admin.deleteInterestListAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   // The audit entry records the address, so it is captured before the row is gone — and
@@ -779,6 +904,9 @@ export async function bulkUnsubscribeInterestListAction(input: {
   reason: string;
 }): Promise<{ ok: true; count: number }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(bulkInterestListInputSchema, input, "admin.bulkUnsubscribeInterestListAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
   if (input.ids.length === 0) throw new UserFacingError("Nothing selected");
 
@@ -802,6 +930,9 @@ export async function bulkDeleteInterestListAction(input: {
   reason: string;
 }): Promise<{ ok: true; count: number }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(bulkInterestListInputSchema, input, "admin.bulkDeleteInterestListAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
   if (input.ids.length === 0) throw new UserFacingError("Nothing selected");
 
@@ -832,6 +963,9 @@ export async function createBroadcastAction(input: {
   body: string;
 }): Promise<{ ok: true; id: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(createBroadcastInputSchema, input, "admin.createBroadcastAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const invalid = broadcast.validateBroadcast(input);
   if (invalid) throw new Error(invalid);
 
@@ -854,6 +988,9 @@ export async function sendBroadcastTestAction(input: {
   to: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const parsed = parseInput(sendBroadcastTestInputSchema, input, "admin.sendBroadcastTestAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const invalid = broadcast.validateBroadcast(input);
   if (invalid) throw new Error(invalid);
   if (!input.to.includes("@")) throw new Error("That doesn't look like an address.");
@@ -870,6 +1007,9 @@ export async function sendBroadcastAction(input: {
   reason: string;
 }): Promise<{ ok: true; sent: number; failed: number; remaining: number }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(sendBroadcastInputSchema, input, "admin.sendBroadcastAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const draft = await broadcast.loadBroadcast(input.id);
@@ -899,6 +1039,9 @@ export async function deleteBroadcastAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(deleteBroadcastInputSchema, input, "admin.deleteBroadcastAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const removed = await broadcast.deleteDraftBroadcast(input.id);
@@ -1000,6 +1143,9 @@ export async function setFeedbackStatusAction(input: {
   resolutionNote?: string;
 }): Promise<{ ok: true; from: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setFeedbackStatusInputSchema, input, "admin.setFeedbackStatusAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const moved = await adminFeedback.setFeedbackStatus({
@@ -1046,6 +1192,9 @@ export async function logFeedbackAction(input: {
   area: string | null;
 }): Promise<{ ok: true; id: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(logFeedbackInputSchema, input, "admin.logFeedbackAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   if (!isFeedbackSource(input.source)) throw new UserFacingError("Pick where it came from");
   const area = input.area && adminFeedback.isFeedbackArea(input.area) ? input.area : null;
 
@@ -1100,6 +1249,9 @@ export async function replyToFeedbackAction(input: {
   includeRelated?: boolean;
 }): Promise<{ ok: true; thread: FeedbackThread; emailed: boolean; credited: boolean; alsoSent: number }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(replyToFeedbackInputSchema, input, "admin.replyToFeedbackAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const body = input.body.trim();
   if (!body) throw new UserFacingError("Write a reply first");
   if (body.length > MAX_THREAD_MESSAGE) {
@@ -1211,6 +1363,9 @@ export async function deleteFeedbackScreenshotAction(input: {
   reason: string;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(deleteFeedbackScreenshotInputSchema, input, "admin.deleteFeedbackScreenshotAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const reason = ops.requireReason(input.reason);
 
   const removed = await adminFeedback.deleteFeedbackScreenshot(input.id);
@@ -1274,6 +1429,9 @@ export async function setSiteStealthAction(input: {
   reason: string;
 }): Promise<{ ok: true; stealth: boolean }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setSiteStealthInputSchema, input, "admin.setSiteStealthAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   ops.requireReason(input.reason);
   const mode = await setStealth(adminUserId, input.enabled);
   revalidateAccess();
@@ -1290,6 +1448,9 @@ export async function setWaitlistDemoAction(input: {
   enabled: boolean;
 }): Promise<{ ok: true; enabled: boolean }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setWaitlistDemoInputSchema, input, "admin.setWaitlistDemoAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const enabled = await setWaitlistDemoEnabled(adminUserId, input.enabled === true);
   revalidatePath("/interest");
   revalidatePath("/");
@@ -1310,6 +1471,9 @@ export async function inviteToSiteAction(input: {
   wave?: string | null;
 }): Promise<SiteInviteResult | { kind: "error"; message: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(inviteToSiteInputSchema, input, "admin.inviteToSiteAction");
+  if (!parsed.ok) return { kind: "error", message: parsed.error };
+  input = parsed.value;
   const firstName = input.firstName?.trim().slice(0, 60) || null;
   try {
     const result = await inviteToSite({
@@ -1332,6 +1496,9 @@ export async function revokeSiteInviteAction(input: {
   reason: string;
 }): Promise<{ ok: true; email: string }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(revokeSiteInviteInputSchema, input, "admin.revokeSiteInviteAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   ops.requireReason(input.reason);
   const { email } = await revokeSiteInvite({ adminUserId, invitationId: input.invitationId });
   revalidateAccess();
@@ -1347,6 +1514,9 @@ export async function setManagedAiPausedAction(input: {
   reason: string;
 }): Promise<ManagedAiSwitchState> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(pauseSwitchInputSchema, input, "admin.setManagedAiPausedAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const state = await setManagedAiPaused(adminUserId, input.paused === true, input.reason);
   revalidatePath("/admin/billing");
   return state;
@@ -1358,6 +1528,9 @@ export async function setWebSearchPausedAction(input: {
   reason: string;
 }): Promise<WebSearchSwitchState> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(pauseSwitchInputSchema, input, "admin.setWebSearchPausedAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const state = await setWebSearchPaused(adminUserId, input.paused === true, input.reason);
   revalidatePath("/admin/billing");
   return state;
@@ -1373,6 +1546,9 @@ function revalidateAvatars() {
 /** Remove a shared LinkedIn photo and block the slug from being re-fetched or re-contributed. */
 export async function blockSharedAvatarAction(input: { slug: string; reason: string }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(sharedAvatarInputSchema, input, "admin.blockSharedAvatarAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await blockSharedAvatar(adminUserId, input);
   revalidateAvatars();
   return { ok: true };
@@ -1380,6 +1556,9 @@ export async function blockSharedAvatarAction(input: { slug: string; reason: str
 
 export async function unblockSharedAvatarAction(input: { slug: string; reason: string }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(sharedAvatarInputSchema, input, "admin.unblockSharedAvatarAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   await unblockSharedAvatar(adminUserId, input);
   revalidateAvatars();
   return { ok: true };
@@ -1395,6 +1574,9 @@ export async function triggerGlobalContactUpkeepAction(options?: {
   batchSize?: number;
 }): Promise<{ ok: boolean; stats: GlobalUpkeepStats }> {
   const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(globalUpkeepOptionsSchema, options, "admin.triggerGlobalContactUpkeepAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  options = parsed.value;
   await recordAdminAction({
     adminUserId,
     action: "contacts.global_upkeep",

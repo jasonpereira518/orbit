@@ -20,7 +20,10 @@ import { decodeGraphPayload } from "@/lib/graph-wire";
 import type { GraphPayload } from "@/components/graph/graph-chart-types";
 import { toast } from "sonner";
 import { useCornerClearance } from "@/lib/corner-clearance";
+import Link from "next/link";
 import { searchDashboardContacts } from "@/actions/search";
+import { GRAPH_DRAW_MAX } from "@/lib/graph/draw-cap";
+import type { KeywordSearchHit } from "@/lib/keyword-search";
 import {
   Select,
   SelectContent,
@@ -103,6 +106,13 @@ const GRAPH_REFETCH_MIN_MS = 60_000;
 
 /** How long typing must pause before the camera flies to what the search matches. */
 const SEARCH_REFRAME_DELAY_MS = 260;
+/** Matches past the draw cap listed under the search box: enough to find someone, not a page. */
+/** The chart's always-dark overlay surfaces: controls float over the night sky in either theme. */
+const CHART_GLASS = "bg-[#080b12]/92";
+const CHART_MENU = "bg-[#0a0e16]/95";
+const OFF_CHART_HITS_MAX = 8;
+/** When scoring was left to the background, look again once after this long. */
+const SCORES_PENDING_REFETCH_MS = 15_000;
 
 /** At most this long between refresh batches, even on a completely idle app. */
 const REFRESH_YIELD_TIMEOUT_MS = 300;
@@ -178,6 +188,12 @@ export function NetworkGraph({
     all: GraphPayload | null;
   }>({ engaged: initialData, all: null });
   const [searchHitIds, setSearchHitIds] = useState<Set<string>>(new Set());
+  /**
+   * Search matches the chart does not draw — it is capped at `GRAPH_DRAW_MAX` stars, and the
+   * server search reaches everyone. Listed under the search box so a person past the cap is
+   * still one click away instead of silently unfindable from here.
+   */
+  const [offChartHits, setOffChartHits] = useState<KeywordSearchHit[]>([]);
   const [focusCluster, setFocusCluster] = useState<string | null>(null);
   const [zoomToken, setZoomToken] = useState(0);
   // Start at 1 so the map opens on the default full-map view (not RF's zoom-1 origin)
@@ -464,12 +480,31 @@ export function NetworkGraph({
       // scope is everyone. The toggle needs the count it would go back to.
       shown: filter?.engaged ?? 0,
       total: data?.summary.total ?? 0,
+      limit: filter?.limit ?? GRAPH_DRAW_MAX,
     });
   }, [compact, data, showAllStars, loadingAll]);
 
   useEffect(() => {
     if (!data) loadData(true);
   }, [initialData, data, loadData]);
+
+  /*
+   * The loader left scoring to a background recalibration (a large network with no scores
+   * yet, or a burst of new contacts), so some or all of this sky sits on the outer ring for
+   * now. Fetch once more after a moment rather than leave it that way until the next focus.
+   * Once, not a poll: a recalibration that is still running then will be picked up by the
+   * normal focus refresh.
+   */
+  const scoresPending = Boolean(data?.summary.scoresPending);
+  const pendingRefetched = useRef(false);
+  useEffect(() => {
+    if (compact || !scoresPending || pendingRefetched.current) return;
+    const timer = setTimeout(() => {
+      pendingRefetched.current = true;
+      loadData(true);
+    }, SCORES_PENDING_REFETCH_MS);
+    return () => clearTimeout(timer);
+  }, [compact, scoresPending, loadData]);
 
   useEffect(() => {
     if (compact) return;
@@ -548,6 +583,7 @@ export function NetworkGraph({
       lastSearchQuery.current = "";
       searchRequestId.current += 1;
       setSearchHitIds(new Set());
+      setOffChartHits([]);
       setFocusCluster(null);
       setPeekPersonId(null);
       setHoveredId(null);
@@ -616,13 +652,22 @@ export function NetworkGraph({
     // Enrich with semantic hits (debounced) without reframing the camera.
     // A name match is already the answer — enriching it would widen the hit
     // set and kill the solo spotlight mid-hover, so skip it entirely.
-    if (!localMatch.nameTier) {
+    // A capped chart asks the server even when a drawn name matched: the person typed for may
+    // be one of the stars past the cap. Drawn hits only ever widen the highlight as before.
+    const capped = Boolean(data.summary.constellationFilter.capped);
+    setOffChartHits([]);
+    if (!localMatch.nameTier || capped) {
       searchTimer.current = setTimeout(() => {
         const req = ++searchRequestId.current;
         searchDashboardContacts(q, { limit: 40 })
           .then((hits) => {
             if (req !== searchRequestId.current) return;
             if (lastSearchQuery.current !== q) return;
+            if (capped) {
+              const drawn = new Set(data.contacts.map((c) => c.id));
+              setOffChartHits(hits.filter((h) => !drawn.has(h.id)).slice(0, OFF_CHART_HITS_MAX));
+            }
+            if (localMatch.nameTier) return;
             applySearchResults(
               hits.map((h) => h.id),
               false
@@ -952,7 +997,7 @@ export function NetworkGraph({
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                    `rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`
                   )}
                 >
                   <Sparkles className="mr-1.5 h-3.5 w-3.5" />
@@ -1036,8 +1081,31 @@ export function NetworkGraph({
                   }}
                   placeholder="Search name, role, school, keywords…"
                   aria-label="Search your network"
-                  className="h-9 border-white/15 bg-[#080b12]/92 pl-9 text-white placeholder:text-white/35"
+                  className={`h-9 border-white/15 ${CHART_GLASS} pl-9 text-white placeholder:text-white/35`}
                 />
+                {offChartHits.length > 0 && (
+                  <div className={`absolute inset-x-0 top-full mt-1.5 rounded-xl border border-white/10 ${CHART_MENU} p-1.5 text-white shadow-lg`}>
+                    <p id="graph-off-chart-label" className="px-2 pb-1 pt-0.5 text-2xs uppercase tracking-wide text-white/45">
+                      Not on the chart
+                    </p>
+                    <ul aria-labelledby="graph-off-chart-label">
+                      {offChartHits.map((hit) => {
+                        const detail = [hit.title, hit.company].filter(Boolean).join(" · ");
+                        return (
+                          <li key={hit.id}>
+                            <Link
+                              href={`/contacts/${hit.id}`}
+                              className="flex items-baseline gap-2 rounded-lg px-2 py-1.5 text-sm outline-none hover:bg-white/5 focus-visible:bg-white/10"
+                            >
+                              <span className="truncate">{hit.preferredName || hit.fullName}</span>
+                              {detail && <span className="truncate text-xs text-white/45">{detail}</span>}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </div>
               <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
                 <PopoverTrigger
@@ -1045,7 +1113,7 @@ export function NetworkGraph({
                   aria-label="Filters"
                   className={cn(
                     buttonVariants({ size: "sm", variant: "outline" }),
-                    "h-9 shrink-0 rounded-full border-white/15 bg-[#080b12]/92 text-white"
+                    `h-9 shrink-0 rounded-full border-white/15 ${CHART_GLASS} text-white`
                   )}
                 >
                   <Filter className="h-3.5 w-3.5" />
@@ -1274,7 +1342,7 @@ export function NetworkGraph({
                 size="sm"
                 disabled={refreshing}
                 onClick={() => void runRefresh()}
-                className="rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 {refreshing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin sm:mr-1.5" />
@@ -1312,7 +1380,7 @@ export function NetworkGraph({
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "rounded-full border border-white/15 bg-[#080b12]/92 text-white"
+                    `rounded-full border border-white/15 ${CHART_GLASS} text-white`
                   )}
                 >
                   <KeyRound className="mr-1.5 h-3.5 w-3.5" />
@@ -1360,6 +1428,23 @@ export function NetworkGraph({
               </Popover>
             </div>
 
+            {/* Bottom centre — why the sky looks the way it does, when that is not obvious */}
+            {(scoresPending || constellationFilter?.capped) && (
+              <div
+                role="status"
+                className={`pointer-events-none absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-14rem)] -translate-x-1/2 flex-col items-center gap-0.5 rounded-2xl border border-white/15 ${CHART_GLASS} px-3 py-1.5 text-center text-xs text-white/70`}
+              >
+                {scoresPending && <span>Closeness scores are still calculating — the chart will update shortly.</span>}
+                {constellationFilter?.capped && (
+                  <span>
+                    Drawing your closest {(constellationFilter.limit ?? GRAPH_DRAW_MAX).toLocaleString()} of{" "}
+                    {(constellationFilter.active ? constellationFilter.engaged : constellationFilter.available).toLocaleString()}
+                    {constellationFilter.active ? " engaged contacts" : " contacts"} · search finds everyone
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Bottom right — Fullscreen + Home */}
             <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
               <Button
@@ -1370,7 +1455,7 @@ export function NetworkGraph({
                 }
                 title={fullscreenActive ? "Exit full screen" : "Full screen"}
                 onClick={() => void toggleFullscreen()}
-                className="h-9 w-9 rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`h-9 w-9 rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 {fullscreenActive ? (
                   <Minimize2 className="h-4 w-4" />
@@ -1384,7 +1469,7 @@ export function NetworkGraph({
                 aria-label="Reset map to home"
                 title="Reset map"
                 onClick={goHome}
-                className="h-9 w-9 rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`h-9 w-9 rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 <Home className="h-4 w-4" />
               </Button>

@@ -39,7 +39,7 @@ import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { deleteAvatarBlobs, isAvatarBlobUrl } from "@/lib/avatar-blob";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { scheduleRecalibration } from "@/lib/closeness-cohort";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
 import { scheduleEmbeddingRebuild } from "@/lib/contact-writes";
 import { rebuildContactEmbeddingsBatch } from "@/lib/search";
@@ -101,6 +101,8 @@ const REPOINTED_TABLES: { table: string; column: string; scoped: boolean }[] = [
   // Pending assistant send drafts. ON DELETE SET NULL, so leaving them off unlinked the draft
   // from the person it was written to. No unique index.
   { table: "agent_send_requests", column: "contact_id", scoped: true },
+  // Radar v2 Connect / double-opt-in secondary contact. ON DELETE SET NULL; no unique index.
+  { table: "recommendations", column: "secondary_contact_id", scoped: true },
 ];
 
 /** Fold a statement's moved ids into the archive row, additively. */
@@ -251,7 +253,7 @@ export async function mergeContacts(
                location             = COALESCE(w.location, l.location),
                school               = COALESCE(w.school, l.school),
                ${takeLoserName
-                 ? sql`full_name = l.full_name, name_guess = l.name_guess,
+                 ? sql`full_name = l.full_name, name_guess = l.name_guess, name_pronunciation = l.name_pronunciation,
                first_name           = COALESCE(l.first_name, w.first_name),
                last_name            = COALESCE(l.last_name, w.last_name),`
                  : sql`first_name           = COALESCE(w.first_name, l.first_name),
@@ -744,8 +746,8 @@ const RESCORE_ONE_BY_ONE_MAX = 5;
  * hash matches, and re-embeds the row if the rebuild never landed.
  *
  * Best-effort per step like the loop it replaces: a failed rescore of one survivor does not
- * skip the others. Recalibration is last and rethrows, after the dirty mark is down, so the
- * cron still drains a cohort a failed recalibration left behind.
+ * skip the others. A large merge only schedules the recalibration; the dirty mark is down
+ * first, so the cron still drains a cohort a failed recalibration left behind.
  */
 export async function invalidateAfterMerges(userId: string, winnerIds: Iterable<string>) {
   const ids = [...new Set(winnerIds)];
@@ -763,7 +765,11 @@ export async function invalidateAfterMerges(userId: string, winnerIds: Iterable<
   if (ids.length <= RESCORE_ONE_BY_ONE_MAX) {
     for (const id of ids) await rescoreContact(userId, id).catch(() => false);
   } else {
-    await recalibrateCloseness(userId);
+    // In the background, never inline: this runs inside the /contacts/duplicates render
+    // (mergeConfidentDuplicates), which does not need the redrawn ranking, and a full rebuild
+    // there cost the page seconds on a large network. Survivors keep their previous scores
+    // meanwhile, so nobody reads as unscored; the cohort is already marked dirty above.
+    scheduleRecalibration(userId);
   }
 }
 
@@ -949,6 +955,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
           UPDATE contacts
              SET full_name = ${fullName}, first_name = NULLIF(${firstName}, ''),
                  last_name = NULLIF(${lastName}, ''), name_guess = NULLIF(${guess}::jsonb, 'null'::jsonb),
+                 name_pronunciation = NULL,
                  embedding_stale_at = now(), updated_at = now()
            WHERE id = ${winnerId}::uuid AND user_id = ${userId} AND full_name = ${snapshot.full_name}
         `)

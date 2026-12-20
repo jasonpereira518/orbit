@@ -43,6 +43,15 @@ import { patchYou, previewYou } from "@/lib/career-profile";
 import { clearCareerProfile, loadYouCurrent, saveCareerPatch } from "@/lib/career-profile-server";
 import { deepReadOn } from "@/lib/deep-read";
 import { isYouTarget, type YouTarget } from "@/lib/linkedin-you-shape";
+import { parseInput } from "@/lib/action";
+import {
+  MAX_IMPORT_TEXT_CHARS,
+  MAX_YOU_FILE_CHARS,
+  applyLinkedInYouInputSchema,
+  confirmCalendarImportInputSchema,
+  listImportsInputSchema,
+  previewCalendarImportInputSchema,
+} from "@/lib/imports/action-input";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
   buildDuplicateIndex,
@@ -161,13 +170,6 @@ function refusal(message: string): PreviewRefusal {
 
 // ------------------------------------------------------------ import limits
 
-/**
- * Import actions parse the whole file in memory and then explode it into job rows, so the
- * only thing standing between a signed-in account and a function OOM is this ceiling. A
- * LinkedIn export is ~15 MB at the 30,000-connection maximum; 5M characters is a wide margin
- * over that and far below what would threaten the instance.
- */
-const MAX_IMPORT_TEXT_CHARS = 5_000_000;
 
 /**
  * Rows one import will stage. Well above LinkedIn's 30,000-connection maximum and the size
@@ -233,8 +235,8 @@ async function chargePreviewOrRefuse(
 
 // ------------------------------------------------------------ the files about the user
 
-/** Far above any real Profile/Positions/Skills/alerts file; stops a pasted multi-megabyte blob. */
-const MAX_YOU_FILE_CHARS = 2_000_000;
+// MAX_IMPORT_TEXT_CHARS and MAX_YOU_FILE_CHARS live in `@/lib/imports/action-input`, next to
+// the input schemas that sit above them (a "use server" file can export only functions).
 
 /**
  * What a Profile / Positions / Skills / SavedJobAlerts file would change, field by field, next
@@ -259,7 +261,10 @@ export async function previewLinkedInYou(target: YouTarget, text: string) {
  * says which keys. Merges into `career_profile` one top-level key at a time, so importing
  * Skills never disturbs the headline, and writes `sender_bio` only when the patch carries one.
  */
-export async function applyLinkedInYou(input: { target: YouTarget; text: string; keys: string[] }) {
+export async function applyLinkedInYou(rawInput: { target: YouTarget; text: string; keys: string[] }) {
+  const parsed = parseInput(applyLinkedInYouInputSchema, rawInput, "imports.applyLinkedInYou");
+  if (!parsed.ok) return refusal(parsed.error);
+  const input = parsed.value;
   const userId = await requirePageUser("page.imports");
   if (!isYouTarget(input.target) || input.text.length > MAX_YOU_FILE_CHARS) {
     return refusal("That file isn’t one Orbit can read for your profile.");
@@ -1094,8 +1099,11 @@ const IMPORT_HISTORY_PAGE = 25;
  * a page that never reads them. The `(user_id, created_at)` index already backs the ordering.
  */
 export async function listImports(
-  options: { limit?: number; offset?: number; importTypes?: string[] } = {},
+  rawOptions: { limit?: number; offset?: number; importTypes?: string[] } = {},
 ): Promise<ImportHistoryItem[]> {
+  const parsed = parseInput(listImportsInputSchema, rawOptions, "imports.listImports");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const options = parsed.value ?? {};
   const userId = await requireUserId();
   const db = await getDb();
   // One source's history (the LinkedIn integration page). Bounded like `limit`: it is a client
@@ -1164,10 +1172,13 @@ export async function getLastLinkedInImportAt(): Promise<Date | null> {
   return lastCompletedImportAt(userId, LINKEDIN_UPLOAD_IMPORT_TYPES);
 }
 
-export async function previewCalendarImport(payload: {
+export async function previewCalendarImport(rawPayload: {
   kind: "ics" | "csv";
   text: string;
 }) {
+  const parsedPayload = parseInput(previewCalendarImportInputSchema, rawPayload, "imports.previewCalendarImport");
+  if (!parsedPayload.ok) throw new UserFacingError(parsedPayload.error);
+  const payload = parsedPayload.value;
   const userId = await requirePageUser("page.imports");
   await consumeBucket("importPreview", userId, RATE_LIMITS.importPreview);
   assertImportTextFits(payload.text);
@@ -1277,12 +1288,15 @@ export async function previewCalendarImport(payload: {
  * `bulkMergeContactsForUser`-based widening (see that adapter's comments) replace both of
  * those, the same shape as `confirmGoogleContactsImport` and `startLinkedInMessagesImport`.
  */
-export async function confirmCalendarImport(payload: {
+export async function confirmCalendarImport(rawPayload: {
   kind: "ics" | "csv";
   text: string;
   fileName: string;
   createFollowUps?: boolean;
 }): Promise<{ importId: string; totalRows: number }> {
+  const parsedPayload = parseInput(confirmCalendarImportInputSchema, rawPayload, "imports.confirmCalendarImport");
+  if (!parsedPayload.ok) throw new UserFacingError(parsedPayload.error);
+  const payload = parsedPayload.value;
   const userId = await requirePageUser("page.imports");
   assertImportTextFits(payload.text);
   await consumeBucket("importStart", userId, RATE_LIMITS.importStart);

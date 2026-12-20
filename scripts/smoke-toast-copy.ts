@@ -16,6 +16,7 @@
  *   - "Couldn’t", never "Could not".
  *   - Never "failed" — say what did not happen: "didn’t save", "didn’t finish".
  *   - No trailing period on a message. " — " joins an outcome to its next step instead.
+ *   - No trailing "!".
  *   - No raw `err.message` or `toUserFacingError(...).message` inside a toast. In
  *     production Next.js replaces a thrown Server Action message with a digest, so that
  *     shape shows a paragraph about Server Components; in development it shows raw
@@ -95,6 +96,9 @@ function checkText(where: string, text: string) {
     if (broken(text))
       problems.push(`${where}  [${rule}]  ${text.slice(0, 90)}`);
   }
+  // Outreach keeps its own until its sweep (consistency PR 12).
+  if (text.trimEnd().endsWith("!") && !where.startsWith("src/components/outreach/"))
+    problems.push(`${where}  [trailing "!"]  ${text.slice(0, 90)}`);
 }
 
 for (const file of walk(ROOT)) {

@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getAppBaseUrl } from "@/lib/app-url";
+import { APP_ROUTE_PREFIXES } from "@/lib/public-routes";
 
 /**
  * Marketing pages are open; the signed-in app, the admin console and every API route are
@@ -12,29 +13,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: [
-        "/api/",
-        "/admin",
-        "/dashboard",
-        "/contacts",
-        "/capture",
-        "/chat",
-        "/events",
-        "/graph",
-        "/imports",
-        "/knowledge",
-        "/meetings",
-        "/outreach",
-        "/radar",
-        "/recruiters",
-        "/reminders",
-        "/settings",
-        "/onboarding",
-        "/upgrade",
-        "/sign-in",
-        "/sign-up",
-        "/scan/",
-      ],
+      // The app's pages are the same list the proxy guards, so the two cannot drift.
+      disallow: ["/api/", ...APP_ROUTE_PREFIXES, "/sign-in", "/sign-up", "/scan/"],
     },
     sitemap: `${getAppBaseUrl()}/sitemap.xml`,
   };

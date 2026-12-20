@@ -484,3 +484,38 @@ export const NOTES_TUNING = {
   budgetMs: 8_000,
   cacheDays: 30,
 } as const;
+
+/* ------------------------------------------------------------------ radar v3 --------- */
+
+/**
+ * Calibrated candidate-worthiness gate for Radar v3: filters ambiguous borderline contacts
+ * before full AI Analyst review.
+ */
+export function radarCandidateWorthyQuestion(key: string) {
+  return noul(`Is \`candidates.${key}\` genuinely worth surfacing on Radar right now given their timing, relationship tier, and signals?`, {
+    true: "Timely, actionable reason (open loop, imminent meeting/event, job move, unanswered inbound message, warm intro fit, or strong goal/project alignment).",
+    false: "Stale low-signal noise, already-handled cadence, or weak generic tie with nothing actionable this week.",
+  });
+}
+
+/**
+ * Calibrated Connect gate: prevents low-value or superficial two-person note overlaps from
+ * spending an LLM Connect-judge call.
+ */
+export function radarConnectGateQuestion(key: string) {
+  return noul(`Do the two contact notes in \`pairs.${key}\` represent a concrete mutual need, offer, warm intro, or shareable opportunity worth connecting them over?`, {
+    true: "Specific complementary need/offer, relevant introduction, or actionable resource worth sharing between these two people.",
+    false: "Coincidental keyword overlap, unrelated meetings, or generic topic shared by two acquaintances.",
+  });
+}
+
+export const RADAR_JEV_TUNING = {
+  candidateMinScore: 22,
+  candidateMaxScore: 44,
+  candidateGateAtOrAbove: 0.35,
+  connectGateAtOrAbove: 0.38,
+  chunkSize: 4,
+  budgetMs: 2_500,
+  concurrency: 4,
+  cacheDays: 14,
+} as const;

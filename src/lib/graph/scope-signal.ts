@@ -12,6 +12,8 @@
  * "we never load everyone until you ask" stays a property of one file.
  */
 
+import { GRAPH_DRAW_MAX } from "@/lib/graph/draw-cap";
+
 export type GraphScopeName = "engaged" | "all";
 
 export type GraphScopeState = {
@@ -28,6 +30,8 @@ export type GraphScopeState = {
   shown: number;
   /** How many contacts exist in total. */
   total: number;
+  /** The most stars one view draws (`GRAPH_DRAW_MAX`, or what the loader reported). */
+  limit: number;
 };
 
 const IDLE: GraphScopeState = {
@@ -36,6 +40,7 @@ const IDLE: GraphScopeState = {
   loading: false,
   shown: 0,
   total: 0,
+  limit: GRAPH_DRAW_MAX,
 };
 
 let state: GraphScopeState = IDLE;
@@ -62,7 +67,8 @@ export function publishGraphScope(patch: Partial<GraphScopeState>) {
     next.scope === state.scope &&
     next.loading === state.loading &&
     next.shown === state.shown &&
-    next.total === state.total
+    next.total === state.total &&
+    next.limit === state.limit
   ) {
     return;
   }
@@ -97,4 +103,24 @@ export function __resetGraphScopeForTests() {
   controller = null;
   state = IDLE;
   listeners.clear();
+}
+
+/**
+ * What the switch says, counts first. Either view can be capped at `limit` stars (the chart
+ * then draws the closest people), and saying "all 20,000" over a chart of 5,000 would be
+ * the kind of small lie that makes the rest of the numbers untrustworthy.
+ */
+export function scopeToggleLabel(state: Pick<GraphScopeState, "scope" | "loading" | "shown" | "total" | "limit">): string {
+  const fmt = (n: number) => n.toLocaleString();
+  const total = fmt(state.total);
+  const allCapped = state.total > state.limit;
+  const everyone = allCapped ? `your closest ${fmt(state.limit)} of all ${total} connections` : `all ${total} connections`;
+  if (state.loading) {
+    return allCapped ? `Loading your closest ${fmt(state.limit)} of ${total} connections…` : `Loading all ${total} connections…`;
+  }
+  if (state.scope === "all") return `Showing ${everyone}. Show only the people you have engaged with.`;
+  if (state.shown > state.limit) {
+    return `Showing your closest ${fmt(state.limit)} of the ${fmt(state.shown)} people you have engaged with. Show ${everyone}.`;
+  }
+  return `Showing ${fmt(state.shown)} of ${total} — the people you have engaged with. Show ${everyone}.`;
 }

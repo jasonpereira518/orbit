@@ -1,11 +1,13 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SuccessCheck } from "@/components/motion/success-check";
@@ -308,12 +310,11 @@ export function DuplicateReviewList({
     <div className="space-y-8">
       {nothingToDo ? (
         <Card>
-          <CardContent className="py-10 text-center">
-            <p className="font-heading text-base">Nothing to review</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Duplicates are merged automatically whenever Orbit can tell two records are the
-              same person. Only genuinely ambiguous pairs land here.
-            </p>
+          <CardContent>
+            <EmptyState
+              title="Nothing to review"
+              description="Duplicates are merged automatically whenever Orbit can tell two records are the same person. Only genuinely ambiguous pairs land here."
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -365,10 +366,7 @@ export function DuplicateReviewList({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {merge.reason ? `${merge.reason} · ` : ""}
-                    {new Date(merge.mergedAt).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                    })}
+                    {formatDay(merge.mergedAt)}
                   </p>
                 </div>
                 <Button

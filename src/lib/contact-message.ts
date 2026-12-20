@@ -55,6 +55,25 @@ export const contactSchema = z.object({
 
 export type ContactInput = z.input<typeof contactSchema>;
 
+/**
+ * The SHAPE gate `src/actions/contact.ts` runs with `parseInput` before anything else: the
+ * keys the form sends (`.strict()`, so nothing else rides along), the right types, and
+ * ceilings well above `contactSchema`'s. Everything a person can get wrong (a short message, a
+ * bad address, a long name) still reaches `contactSchema` and comes back as a field error; the
+ * honeypot is still judged there too, so a bot that fills it still gets the quiet failure.
+ * Only what the form cannot produce gets the generic refusal.
+ */
+export const contactMessageInputSchema = z
+  .object({
+    name: z.string().max(1_000),
+    email: z.string().max(1_000),
+    topic: z.enum(TOPIC_VALUES),
+    message: z.string().max(MESSAGE_MAX * 5),
+    website: z.string().max(10_000),
+    elapsedMs: z.number(),
+  })
+  .strict();
+
 export type ContactResult =
   | { ok: true }
   | {

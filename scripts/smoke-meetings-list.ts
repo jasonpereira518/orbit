@@ -340,6 +340,12 @@ async function main() {
   check("a guest's work email gives the company logo, in the brand's own spelling", JSON.stringify(nvRow?.companies) === JSON.stringify([{ name: "NVIDIA", domain: "nvidia.com" }]), JSON.stringify(nvRow?.companies));
   check("its summary is plain sentences, no markdown", nvRow?.summary === "Pricing is per seat. Follow up Friday.", nvRow?.summary ?? "");
   check("a recording with no calendar call has no call kind", nvRow?.call === null && nvRow.sharedScreen === false);
+  const [inRoom] = await db
+    .insert(meetingSessions)
+    .values({ userId: USER, title: "Coffee", status: "analyzed", startedAt: new Date(NOW - 0.5 * DAY), captureSurface: "mic", durationMs: 1 })
+    .returning();
+  const inRoomRow = (await listMeetingsFor(USER)).items.find((m) => m.id === inRoom.id);
+  check("a microphone-only recording is not listed as a shared screen", inRoomRow?.sharedScreen === false && inRoomRow.call === null);
   const [bare] = await db
     .insert(meetingSessions)
     .values({ userId: OTHER, title: "NVIDIA sync", status: "analyzed", startedAt: new Date(NOW - 0.5 * DAY), durationMs: 1 })

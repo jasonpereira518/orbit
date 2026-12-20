@@ -21,6 +21,7 @@ import {
   discardUnansweredQuestion,
   persistAssistantTurn,
   supersedeDanglingQuestion,
+  touchThread,
   trackChatAnswerFailed,
   readTurnSteers,
   wasTurnStopped,
@@ -274,6 +275,9 @@ export async function POST(request: Request) {
             })
             .returning();
           persistedUserMessageId = userRow?.id ?? null;
+          // A new question sorts its chat to the top now, so one left answering in the
+          // background is not buried below the chat opened after it.
+          if (!versionTarget) await touchThread(userId, threadId).catch(() => {});
         }
 
         // Name a NEW conversation from its first message. Started here, once retrieval is done,

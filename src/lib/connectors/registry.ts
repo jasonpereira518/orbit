@@ -137,6 +137,11 @@ export type ConnectorManifest = {
   /** Search aliases so "iCloud" finds Apple Contacts and "Teams" finds Outlook Calendar. */
   aliases?: string[];
   /**
+   * A note-taking app's "new meeting" link, for Meetings' "Start in …" button. Opens the
+   * desktop app; Orbit learns of the note only when it syncs back.
+   */
+  startMeetingUrl?: string;
+  /**
    * One sync pass for one connection, resolved by the scheduler so this module stays
    * loadable from a client component.
    *
@@ -360,6 +365,8 @@ const CONNECTOR_MANIFESTS = [
     rateBucket: "providerSync",
     purgeCategory: "connections",
     aliases: ["meeting notes"],
+    // Documented for the desktop app; the iPhone app is unknown, so the button is desktop-only.
+    startMeetingUrl: "granola://new-document?creation_source=orbit",
     capabilities: [read("syncEvents", "Log your Granola meetings and refresh AI notes")],
     // Lazy, so this file stays free of the database driver — no client component imports
     // the registry today; if one ever does, move this lookup into the scheduler.

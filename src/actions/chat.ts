@@ -1,7 +1,7 @@
 "use server";
 
 import { consumeDailyCap } from "@/lib/rate-limit";
-import { and, asc, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   chatMessages,
@@ -22,6 +22,8 @@ import {
 import { loadSuggestionSignals } from "@/lib/chat-suggestions-data";
 import { addTurnSteer, markTurnStopped } from "@/lib/chat-persist";
 import { isUuid } from "@/lib/input/ids";
+import { parseInput } from "@/lib/action";
+import { chatDraftBlockEditSchema, chatDraftBlockIndexSchema } from "@/lib/email/action-input";
 import { saveDraftBlockEdit, saveDraftEdit } from "@/lib/chat-draft-save";
 import { addMemory, deleteMemory, listMemories, type ChatMemory } from "@/lib/chat-memory";
 import { UserFacingError } from "@/lib/errors";
@@ -64,13 +66,13 @@ const THREAD_CURSOR_RE =
   /^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2}){0,2})?)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 /**
- * The history list: titled threads only, newest first, a page at a time.
+ * The history list: chats with a title or a question, newest first, a page at a time.
  *
- * Untitled threads never reach the list. A thread row is created the moment a question is
- * sent but only gets a title once an answer lands, so an untitled one is a chat that never
- * produced anything — the rail already hid them (see `ChatHistoryRail`), after they had been
- * read and shipped. The one exception the rail made, the thread you are in, is a thread the
- * panel itself created or opened, so it is already in the panel's own list and stays there.
+ * A thread only gets a title once an answer lands. An untitled one with a question in it is
+ * a chat still being answered (or one whose answer never came), and it is listed under that
+ * question: several chats can now be answering at once, and one started, then left for
+ * another chat, must still be in the list after a reload. An untitled thread with no
+ * question is an abandoned "New chat" and never reaches the list.
  *
  * Keyset-paged on `(updated_at, id)`: the cursor carries `updated_at` as Postgres's own text
  * so it round-trips at full (microsecond) precision — a JavaScript Date would truncate it and
@@ -90,10 +92,17 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
     if (!match) throw new Error("Invalid history cursor");
     olderThan = sql`(${chatThreads.updatedAt}, ${chatThreads.id}) < (${match[1]}::timestamptz, ${match[2]}::uuid)`;
   }
+  // Qualified by hand: a column interpolated into `sql` renders unqualified, and inside a
+  // subquery on chat_messages a bare "id" would bind to the message's own id.
+  const firstQuestion = sql<string | null>`(
+    select left(m.content, 72) from chat_messages m
+    where m.thread_id = "chat_threads"."id" and m.role = 'user'
+    order by m.created_at limit 1
+  )`;
   const rows = await db
     .select({
       id: chatThreads.id,
-      title: chatThreads.title,
+      title: sql<string | null>`coalesce(nullif(btrim(${chatThreads.title}), ''), ${firstQuestion})`,
       createdAt: chatThreads.createdAt,
       updatedAt: chatThreads.updatedAt,
       pinnedAt: chatThreads.pinnedAt,
@@ -103,8 +112,10 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
     .where(
       and(
         eq(chatThreads.userId, userId),
-        isNotNull(chatThreads.title),
-        sql`btrim(${chatThreads.title}) <> ''`,
+        or(
+          sql`btrim(${chatThreads.title}) <> ''`,
+          sql`exists (select 1 from chat_messages m where m.thread_id = "chat_threads"."id" and m.role = 'user')`
+        ),
         olderThan
       )
     )
@@ -392,9 +403,11 @@ export async function saveChatDraft(messageId: string, contactId: string, text: 
  * the text stays on screen and the next save tries again.
  */
 export async function saveChatDraftBlock(messageId: string, index: number, edit: { subject?: string; body: string }) {
+  const parsed = parseInput(chatDraftBlockEditSchema, edit, "chat.saveChatDraftBlock");
+  const at = parseInput(chatDraftBlockIndexSchema, index, "chat.saveChatDraftBlock.index");
+  if (!parsed.ok || !at.ok || !isUuid(messageId)) return { saved: false as const };
   const userId = await requireUserForSurface("page.chat");
-  if (!isUuid(messageId) || !edit || typeof edit.body !== "string") return { saved: false as const };
-  return saveDraftBlockEdit(userId, messageId, index, { subject: edit.subject, body: edit.body });
+  return saveDraftBlockEdit(userId, messageId, at.value, { subject: parsed.value.subject, body: parsed.value.body });
 }
 
 /** What Orbit is keeping in mind for this person across chats, newest first. */

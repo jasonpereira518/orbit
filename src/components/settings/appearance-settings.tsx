@@ -1,7 +1,8 @@
 "use client";
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
-import { useSyncExternalStore, useTransition } from "react";
+import { useTransition } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Monitor, Moon, Pause, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { saveThemePreference } from "@/actions/settings";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/settings/settings-section";
 import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { switchTheme, wipeOrigin } from "@/lib/theme-wipe";
 import { setAppReduceMotion } from "@/lib/motion-preference";
 import { useAppReducesMotion } from "@/lib/use-prefers-reduced-motion";
 
@@ -21,15 +23,6 @@ const OPTIONS: Array<{
   { value: "dark", label: "Dark", icon: Moon },
   { value: "system", label: "System", icon: Monitor },
 ];
-
-/** False during SSR and the hydrating render, true afterwards. */
-function useHydrated() {
-  return useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
-}
 
 export function AppearanceSettings({
   initialTheme,
@@ -48,8 +41,8 @@ export function AppearanceSettings({
     ? (theme as ThemePreference | undefined) || initialTheme || "light"
     : initialTheme || "light";
 
-  function select(next: ThemePreference) {
-    setTheme(next);
+  function select(next: ThemePreference, from?: Element) {
+    switchTheme(next, setTheme, from ? wipeOrigin(from) : undefined);
     start(async () => {
       try {
         await saveThemePreference(next);
@@ -78,7 +71,7 @@ export function AppearanceSettings({
               "gap-1.5",
               active === value && "bg-primary text-primary-foreground hover:bg-primary/90"
             )}
-            onClick={() => select(value)}
+            onClick={(e) => select(value, e.currentTarget)}
           >
             <Icon className="h-3.5 w-3.5" />
             {label}

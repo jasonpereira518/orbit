@@ -60,8 +60,13 @@ function chatAnswerFor(body) {
   return ["Stub answer: your network ", `has people worth a note. (re: ${asked})`];
 }
 
-/** An Anthropic Messages stream (server-sent events) carrying `chunks` as one text block. */
-function streamAnthropic(res, body, chunks) {
+/**
+ * An Anthropic Messages stream (server-sent events) carrying `chunks` as one text block. A
+ * question with the word "slowly" in it pauses between chunks, long enough for a test to leave
+ * the chat while its answer is still being written.
+ */
+async function streamAnthropic(res, body, chunks) {
+  const slow = /\bslowly\b/i.test(JSON.stringify(body?.messages ?? []));
   const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   res.writeHead(200, { "content-type": "text/event-stream" });
   send("message_start", {
@@ -72,7 +77,10 @@ function streamAnthropic(res, body, chunks) {
     },
   });
   send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  for (const text of chunks) send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+  for (const [i, text] of chunks.entries()) {
+    if (slow && i > 0) await new Promise((resolve) => setTimeout(resolve, 8_000));
+    send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+  }
   send("content_block_stop", { index: 0 });
   send("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
   send("message_stop", {});
