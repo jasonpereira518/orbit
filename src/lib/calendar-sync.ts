@@ -419,16 +419,25 @@ export async function claimDueCalendarSubscriptions(
   const db = await getDb();
   const staleBefore = new Date(now.getTime() - CALENDAR_SYNC_STALE_MS);
   const claimed = await db.execute(sql`
-    UPDATE calendar_subscriptions
+    -- MATERIALIZED CTE with FOR UPDATE SKIP LOCKED, and the claim predicate repeated on the
+    -- UPDATE: concurrent claimers (a tick, a self-continuation, a post-connect kick) can no
+    -- longer take the same rows, and LIMIT means n rows (an IN-subquery may be re-run per
+    -- outer row). Same pattern as connectors/outbox.ts.
+    WITH due AS MATERIALIZED (
+      SELECT id FROM calendar_subscriptions
+       WHERE enabled = 1
+         AND (last_synced_at IS NULL OR last_synced_at < ${staleBefore})
+       ORDER BY last_synced_at NULLS FIRST
+       LIMIT ${limit}
+       FOR UPDATE SKIP LOCKED
+    )
+    UPDATE calendar_subscriptions AS t
        SET last_synced_at = ${now}, updated_at = ${now}
-     WHERE id IN (
-       SELECT id FROM calendar_subscriptions
-        WHERE enabled = 1
-          AND (last_synced_at IS NULL OR last_synced_at < ${staleBefore})
-        ORDER BY last_synced_at NULLS FIRST
-        LIMIT ${limit}
-     )
-    RETURNING id, user_id
+      FROM due
+     WHERE t.id = due.id
+       AND t.enabled = 1
+       AND (t.last_synced_at IS NULL OR t.last_synced_at < ${staleBefore})
+    RETURNING t.id, t.user_id
   `);
   return rowsOf<{ id: string; user_id: string }>(claimed).map((r) => ({
     id: r.id,

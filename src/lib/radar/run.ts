@@ -940,25 +940,35 @@ export async function claimRadarUsers(limit: number, now: Date, opts: { includeU
   const dirtyCooldownCutoff = new Date(now.getTime() - RADAR_DIRTY_COOLDOWN_MS);
   const rows = rowsOf<{ user_id: string }>(
     await db.execute(sql`
-      UPDATE user_settings SET radar_lease_until = ${lease}
-       WHERE id IN (
-         SELECT id FROM user_settings
-          WHERE radar_paused = 0
-            AND radar_enabled_at IS NOT NULL
-            AND (
-              (radar_next_at IS NULL OR radar_next_at <= ${now})
-              OR (
-                radar_dirty_at IS NOT NULL
-                AND radar_dirty_at <= ${dirtyDebounceCutoff}
-                AND (radar_last_run_at IS NULL OR radar_last_run_at <= ${dirtyCooldownCutoff})
-              )
-            )
-            AND (radar_lease_until IS NULL OR radar_lease_until < ${now})
-            AND last_active_at > ${activeSince}
-            AND ${opts.includeUnopened ? sql`TRUE` : sql`radar_last_run_at IS NOT NULL`}
-          ORDER BY (radar_dirty_at IS NOT NULL) DESC, radar_next_at NULLS FIRST, id
-          LIMIT ${limit})
-      RETURNING user_id
+      -- MATERIALIZED CTE with FOR UPDATE SKIP LOCKED, and the claim predicate repeated on the
+      -- UPDATE: concurrent claimers (a tick, a self-continuation, a post-connect kick) can no
+      -- longer take the same rows, and LIMIT means n rows (an IN-subquery may be re-run per
+      -- outer row). Same pattern as connectors/outbox.ts.
+      -- Only the lease is repeated on the UPDATE: it is what a concurrent claimer changes.
+      WITH due AS MATERIALIZED (
+        SELECT id FROM user_settings
+         WHERE radar_paused = 0
+           AND radar_enabled_at IS NOT NULL
+           AND (
+             (radar_next_at IS NULL OR radar_next_at <= ${now})
+             OR (
+               radar_dirty_at IS NOT NULL
+               AND radar_dirty_at <= ${dirtyDebounceCutoff}
+               AND (radar_last_run_at IS NULL OR radar_last_run_at <= ${dirtyCooldownCutoff})
+             )
+           )
+           AND (radar_lease_until IS NULL OR radar_lease_until < ${now})
+           AND last_active_at > ${activeSince}
+           AND ${opts.includeUnopened ? sql`TRUE` : sql`radar_last_run_at IS NOT NULL`}
+         ORDER BY (radar_dirty_at IS NOT NULL) DESC, radar_next_at NULLS FIRST, id
+         LIMIT ${limit}
+         FOR UPDATE SKIP LOCKED
+      )
+      UPDATE user_settings AS t SET radar_lease_until = ${lease}
+        FROM due
+       WHERE t.id = due.id
+         AND (t.radar_lease_until IS NULL OR t.radar_lease_until < ${now})
+      RETURNING t.user_id
     `)
   );
   return rows.map((r) => r.user_id);
