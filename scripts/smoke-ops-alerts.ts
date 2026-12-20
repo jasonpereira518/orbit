@@ -377,6 +377,16 @@ function main() {
   check("a bounded or unknown timeout is quiet",
     !find(HEALTHY, "config.statement_timeout_unbounded") && !find({ ...HEALTHY, statementTimeout: null }, "config.statement_timeout_unbounded"));
 
+  // The database's plan storage limit: at 100% every write fails.
+  const GB = 1024 ** 3;
+  const storage = (usedGb: number) => ({ ...HEALTHY, dbStorage: { usedBytes: usedGb * GB, limitBytes: 10 * GB } });
+  check("db.storage: quiet below 70% of the plan limit", !find(storage(6.9), "db.storage"));
+  check("db.storage: a warning from 70%", find(storage(7), "db.storage")?.severity === "warning");
+  check("db.storage: critical from 85%, naming the numbers",
+    find(storage(8.6), "db.storage")?.severity === "critical" && /86% full/.test(find(storage(8.6), "db.storage")!.title));
+  check("db.storage: quiet when unprobed or the limit is unset",
+    !find({ ...HEALTHY, dbStorage: null }, "db.storage") && !find(HEALTHY, "db.storage"));
+
   check("Slack unset in production → config.alerts_undeliverable (warning)",
     find({ ...HEALTHY, missingExpectedEnv: ["SLACK_OPS_WEBHOOK_URL"] }, "config.alerts_undeliverable")?.severity === "warning");
   check("another missing expected variable is not an alert",
