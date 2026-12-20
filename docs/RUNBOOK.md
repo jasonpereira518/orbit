@@ -356,6 +356,36 @@ next renewal re-grants Pro, correctly, because the customer is being charged aga
 `/admin/health` → webhook deliveries shows `revoked: refund` / `revoked: dispute_lost` in
 the delivery detail when it happened.
 
+## A privacy request from someone who is not a user
+
+People in users' networks never signed up, but they can ask what Orbit holds about them or
+ask to be removed (privacy audit F-08). Users answer for their own records (they are the
+controller), but Orbit controls the waitlist, invites and waitlist updates, the shared
+recruiter directory, and the shared photo and work-history caches, and is the only one who can
+see across accounts.
+
+1. **Log it** (date, who, what they asked) before doing anything. Deadlines vary by law; aim to
+   answer within 30 days.
+2. **Confirm it is them**: reply from the address they gave, or ask them to, before
+   disclosing anything.
+3. **Look them up**, from a machine with production's `DATABASE_URL`:
+   `npx tsx scripts/privacy-lookup.ts --email <address>` and/or `--linkedin <profile url>`.
+   It only reads, and reports which kinds of record hold them and which accounts, never what
+   the records say. Do not open those accounts' contact records to read them.
+4. **Tell them** which kinds of record exist and how many accounts hold them. Do not name the
+   account holders.
+5. **If they ask to be removed**:
+   - Data Orbit controls: remove their waitlist row from `/admin/access`; block their shared
+     photo from `/admin/product/photos`. In the shared directory, clear the pooled contact
+     fields (`UPDATE recruiters SET email = NULL, email_normalized = NULL, phone = NULL,
+     linkedin_url = NULL WHERE id = '<id>';`). Do **not** delete the row:
+     `user_recruiter_links` and `recruiter_messages` cascade from it, and those are users' own
+     records.
+   - Users' own records: tell each account holder (from the lookup) that this person asked to be
+     removed, and ask them to delete the contact. Whether Orbit may or must delete those
+     records itself is an open legal question; until it is answered, do not.
+6. **Close the log** with what was done and when.
+
 ## Rotate a secret
 
 | Secret | Then |
