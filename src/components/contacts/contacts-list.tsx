@@ -617,6 +617,7 @@ export function ContactsList({
     // than flashing "No contacts match" and then filling in.
     return (
       <EmptyState
+        art="telescope"
         title="Still looking"
         description="Checking work history and meaning for matches."
       />
@@ -626,6 +627,7 @@ export function ContactsList({
   if (contacts.length === 0) {
     return (
       <EmptyState
+        art="telescope"
         title="No contacts match"
         description="Try a different search, or clear the filters."
         action={<ClearFiltersAction />}

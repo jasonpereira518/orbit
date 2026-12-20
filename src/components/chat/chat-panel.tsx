@@ -151,6 +151,7 @@ import {
   pendingTurn,
   RESUME_POLL_MS,
 } from "@/lib/chat-turn-resume";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 export type ThreadSummary = {
   id: string;
@@ -2083,6 +2084,7 @@ export function ChatPanel({
                 <>
                   {messages.length === 0 && !busy && (
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center sm:py-16">
+                      <OrbitArt name="telescope" size={64} />
                       <p className="font-[family-name:var(--font-display)] text-xl text-ink sm:text-2xl">
                         Ask your <span className="gold-shimmer-text [animation-iteration-count:2]!">network</span>
                       </p>

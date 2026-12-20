@@ -22,6 +22,25 @@ for t in light dark; do for v in lg sm; do /Applications/Blender.app/Contents/Ma
 ```bash
 npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
 ```
+- **Space objects** (2026-12-15): nine Blender-rendered objects for picture moments, made like the planet mark (same sun, materials and two palettes) and each standing for one idea. Shown by `OrbitArt` (`src/components/brand/orbit-art.tsx`) and `EmptyState`'s `art` prop.
+
+  | Object | Stands for | Moving part |
+  |---|---|---|
+  | Comet (grey rock head, gold dust tail, teal ion tail) | things arriving: capture, imports | glides; tails breathe |
+  | Moon (silver, cratered) | all quiet, nothing due | two glints twinkle |
+  | Radar dish | Radar | signal arcs pulse outward in turn |
+  | Telescope | search, ask, look someone up | a glint flares on the lens |
+  | Star cluster (glowing stars joined by faint threads) | people, your network | three glints twinkle |
+  | Satellite | connections, sync, recordings, offline | beacon blinks, gentle bob |
+  | Rocket | getting started, upgrading, goals | exhaust flickers, gentle bob |
+  | Black hole | not found | disc turns in its tilted plane |
+  | Asteroid | something broke | rocks a few degrees, two chips drift |
+
+  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
+
+```bash
+npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
+```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
 ## Names and wording

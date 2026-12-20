@@ -72,6 +72,7 @@ import { summarizeImport, type ImportChip } from "@/lib/imports/import-summary";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { importUndoable, withinUndoWindow } from "@/lib/imports/import-finish";
 import { cn } from "@/lib/utils";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 const CONNECTIONS_BADGE = "bg-import-connections/10 text-import-connections";
 const MESSAGES_BADGE = "bg-import-messages/10 text-import-messages";
@@ -231,10 +232,13 @@ export function ImportHistory({
       </div>
 
       {history.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No imports yet. Drop a LinkedIn export or a contacts file above,
-          connect Google or Outlook, or add a calendar to get started.
-        </p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="comet" size={48} />
+          <p className="text-sm text-muted-foreground">
+            No imports yet. Drop a LinkedIn export or a contacts file above,
+            connect Google or Outlook, or add a calendar to get started.
+          </p>
+        </div>
       ) : (
         <ul className="space-y-2">
           {history.map((h) => {

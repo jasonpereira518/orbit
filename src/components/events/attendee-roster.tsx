@@ -448,6 +448,8 @@ export function AttendeeRoster({
 
       {visible.length === 0 ? (
         <EmptyState
+          art="telescope"
+          artSize={48}
           headingLevel={3}
           className="py-6"
           title="No one matches"

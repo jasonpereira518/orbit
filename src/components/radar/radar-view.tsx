@@ -30,6 +30,7 @@ import { syncTimeZoneCookie } from "@/lib/tz-cookie";
 import { clearRadarNew } from "@/lib/app-pulse-store";
 import { cn } from "@/lib/utils";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 export type RadarAutopilotItem = {
   id: string;
@@ -639,6 +640,7 @@ function EmptyState({
   if (!hasContacts) {
     return (
       <div className="rounded-2xl border border-dashed border-border p-8 text-center">
+        <OrbitArt name="dish" size={64} className="mx-auto mb-3 block" />
         <p className="font-medium text-ink">Radar needs people to look at</p>
         <p className="mt-1 text-sm text-muted-foreground">
           Add a few contacts or import your LinkedIn connections, and Radar will start suggesting who to reach out to.
@@ -652,11 +654,10 @@ function EmptyState({
   const next = nextRunAt ? new Date(nextRunAt) : null;
   return (
     <div className={cn("rounded-2xl border border-dashed border-border p-8 text-center", justCleared && "reveal-mount")}>
-      {justCleared && (
-        <span aria-hidden className="radar-sweep mx-auto mb-3">
-          <SuccessCheck className="size-5" delayMs={1250} />
-        </span>
-      )}
+      <span className="relative mx-auto mb-3 block size-16">
+        <OrbitArt name="dish" size={64} />
+        {justCleared && <SuccessCheck className="absolute -right-1 -bottom-1 size-5" delayMs={1250} />}
+      </span>
       <p className="font-medium text-ink">{ranOnce ? "All clear" : "Nothing yet"}</p>
       <p className="mt-1 text-sm text-muted-foreground" suppressHydrationWarning>
         {ranOnce

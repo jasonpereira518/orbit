@@ -6,7 +6,6 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import Link from "next/link";
 import {
   Building2,
-  Compass,
   ExternalLink,
   Filter,
   GraduationCap,
@@ -42,6 +41,7 @@ import { BrightDataIntegrationGuide } from "@/components/outreach/brightdata-int
 import { IntroRequestDialog } from "@/components/outreach/intro-request-dialog";
 import { SuccessCheck } from "@/components/motion/success-check";
 import { cn } from "@/lib/utils";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 type SearchMode = "description" | "company" | "fields";
 
@@ -581,9 +581,7 @@ export function FindProspectsSearch({
       {/* Initial Empty State (before any search has run) */}
       {!hasSearched && !pending && (
         <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center bg-card/30">
-          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Compass className="h-5 w-5" />
-          </div>
+          <OrbitArt name="telescope" size={64} className="mx-auto mb-3 block" />
           <h3 className="font-semibold text-ink text-base">Search Anyone Outside Your Network</h3>
           <p className="mt-1 text-sm text-muted-foreground max-w-sm mx-auto">
             Find people by role, company, or what they do. We pull verified profile pictures, current titles, and recent company news.

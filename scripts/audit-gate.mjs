@@ -20,12 +20,10 @@ const PROJECTS = {
     "GHSA-fc5q-39xc-vjpf": "build-time only, no patched picomatch yet",
   },
   extension: {
-    // Empty. The image-size DoS advisories (GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr) used to
-    // be allowed here: their only path is @clerk/chrome-extension's unused Solana wallet chain
-    // (-> react-native -> metro), and metro pins image-size ^1.0.2, which has no patched 1.x.
-    // extension/package.json now overrides metro's image-size to the patched 2.x line instead.
-    // metro (React Native's bundler) never runs or ships in the extension, so its unmet range
-    // is harmless; drop the override once metro itself moves to image-size >= 2.0.3.
+    // Empty. The image-size DoS advisories (GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr) used to be
+    // allowed here, then patched with a metro override. Their only path was Clerk's unused Solana
+    // wallet chain (-> react-native -> metro); @clerk/chrome-extension 3.1.126 no longer pulls it
+    // in, so neither the allowance nor the override is needed.
   },
 };
 

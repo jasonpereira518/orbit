@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
-import { CircleDashed, FileText, Plus, Sparkles } from "lucide-react";
+import { FileText, Plus, Sparkles } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   listContactTimelineInteractions,
@@ -700,7 +700,8 @@ export function ContactTimeline({
       <CardContent className="pt-4">
         {sorted.length === 0 ? (
           <EmptyState
-            icon={CircleDashed}
+            art="moon"
+            artSize={48}
             headingLevel={3}
             className="py-8"
             title="Nothing logged yet"

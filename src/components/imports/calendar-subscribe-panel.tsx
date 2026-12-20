@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { friendlyError } from "@/lib/errors";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 type Sub = {
   id: string;
@@ -138,10 +139,13 @@ export function CalendarSubscribePanel({
       </div>
 
       {subs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No calendar feeds yet. Paste a private ICS URL above to keep meetings
-          in sync.
-        </p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="satellite" size={48} />
+          <p className="text-sm text-muted-foreground">
+            No calendar feeds yet. Paste a private ICS URL above to keep meetings
+            in sync.
+          </p>
+        </div>
       ) : (
         <ul className="space-y-3 border-t border-border/50 pt-4">
           {subs.map((s) => (

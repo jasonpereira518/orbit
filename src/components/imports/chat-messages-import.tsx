@@ -401,9 +401,11 @@ export function ChatMessagesImport() {
             }
           />
           <p className="text-xs text-muted-foreground">
-            {preview.estimate
-              ? `Analyzing ~${includedMessages.toLocaleString()} messages ≈ ${formatCostMicros(preview.estimate.micros)} on your AI key`
-              : "Add an AI key in Settings to analyze these — the conversations are saved either way"}
+            {!preview.aiReading
+              ? "Reading imported messages with AI is off in Settings → AI, so these are saved and not analyzed"
+              : preview.estimate
+                ? `Analyzing ~${includedMessages.toLocaleString()} messages ≈ ${formatCostMicros(preview.estimate.micros)} on your AI key`
+                : "Add an AI key in Settings to analyze these — the conversations are saved either way"}
           </p>
         </div>
       ) : null}
