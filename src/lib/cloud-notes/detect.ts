@@ -1,4 +1,4 @@
-import { triageName } from "@/lib/imports/drive-triage";
+import { triageName, type NameTier } from "@/lib/imports/drive-triage";
 
 /**
  * Is a doc about people the user has met? Rules on the name and the first lines, free and
@@ -18,11 +18,22 @@ export type NoteVerdict = {
 /** How much of the doc the rules (and the decision engine) read. */
 export const HEAD_CHARS = 1_500;
 
-/** Fewer letter-words than this and there is nothing to judge. */
+/** Fewer words than this is a tiny doc: a "no" under a neutral or auto-generated name. */
 export const TINY_DOC_WORDS = 5;
 
 /** A letter-word. Bullets, digits and whitespace count zero. */
 const WORD = /\p{L}[\p{L}\p{M}'’-]*/gu;
+
+/**
+ * Scripts written without spaces between words. A whole Chinese or Thai sentence would be one
+ * `WORD`, so each of their characters counts as a word instead (generous, never a silent drop).
+ */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/gu;
+
+function countWords(text: string): number {
+  const unspaced = text.match(UNSPACED)?.length ?? 0;
+  return unspaced + (text.replace(UNSPACED, " ").match(WORD)?.length ?? 0);
+}
 
 // ---------------------------------------------------------------------------------------------
 // Strong content: any one of these is a rules yes.
@@ -145,16 +156,26 @@ export function classifyNoteDoc(input: { name: string; head: string }): NoteVerd
   if (name.tier === "negative") return { verdict: "no", reason: name.why, fallbackOffer: false };
 
   const head = input.head.slice(0, HEAD_CHARS);
-  const words = head.match(WORD)?.length ?? 0;
+  const words = countWords(head);
+  if (words === 0) return { verdict: "no", reason: "The doc is empty", fallbackOffer: false };
+
+  // A tiny doc is judged on its name alone: a strong name keeps it, a notes-like name asks
+  // (offered without AI), and anything else has too little to go on.
   if (words < TINY_DOC_WORDS) {
-    return { verdict: "no", reason: words === 0 ? "The doc is empty" : "Too short to be notes", fallbackOffer: false };
+    if (name.tier === "strong") return { verdict: "yes", reason: name.why, fallbackOffer: false };
+    if (name.tier === "weak") return askVerdict(name, head);
+    return { verdict: "no", reason: "Too short to be notes", fallbackOffer: false };
   }
 
   const strong = strongContent(head);
   if (strong) return { verdict: "yes", reason: strong, fallbackOffer: false };
   if (name.tier === "strong") return { verdict: "yes", reason: name.why, fallbackOffer: false };
   if (name.tier === "bot") return { verdict: "no", reason: "The name looks auto-generated", fallbackOffer: false };
+  return askVerdict(name, head);
+}
 
+/** An ask, offered without AI on a person signal or a notes-like name. */
+function askVerdict(name: { tier: NameTier; why: string }, head: string): NoteVerdict {
   const person = hasPersonSignal(head);
   const reason = person ? "Mentions someone you met" : name.tier === "weak" ? name.why : "Nothing clear either way";
   return { verdict: "ask", reason, fallbackOffer: person || name.tier === "weak" };

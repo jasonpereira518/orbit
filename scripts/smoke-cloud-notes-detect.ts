@@ -71,6 +71,15 @@ async function main() {
   check("a bulleted person note is not tiny", c("Dan", "• Dan from Ramp\n• hiring new grads\n• email him Friday").verdict !== "no");
   check("Untitled with attendees is kept", c("Untitled document", "Attendees: Ana, Raj\nAna wants intros").verdict === "yes");
   check("a Zoom-named transcript is kept on its title", c("GMT20261003-140000_Recording.transcript.vtt", "WEBVTT stuff here today ok").verdict === "yes");
+  check("a Chinese note is never a rules no", c("和小王的会面", "今天和小王喝咖啡，他在字节跳动做产品经理。下周给他发邮件跟进。").verdict !== "no");
+  {
+    // Tiny but not empty: only a neutral or bot name rules it out.
+    const weakTiny = c("Coffee with Marco", "Wants intro");
+    check("a tiny doc named like notes asks, offered without AI", weakTiny.verdict === "ask" && weakTiny.fallbackOffer, JSON.stringify(weakTiny));
+    check("a tiny doc with a strong name is kept", c("Zoom transcript", "Ana: hi").verdict === "yes");
+    check("a tiny doc with a neutral name is a no", c("Thoughts", "Buy milk").verdict === "no");
+    check("an empty doc is a no whatever its name", c("Meeting notes", "   ").verdict === "no");
+  }
 
   const byId = new Map(fx.docs.map((d) => [d.id, c(d.name, d.head)]));
   for (const id of ["probe-01", "probe-02", "probe-03", "probe-04", "probe-05", "probe-06"]) check(`${id} is no longer a rules yes`, byId.get(id)!.verdict !== "yes", byId.get(id)!.reason);
