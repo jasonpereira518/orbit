@@ -122,6 +122,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-ai-json-schemas": "pure",
   "smoke-consume-bucket-args": "pure",
   "smoke-toast-copy": "pure",
+  "smoke-job-copy": "pure",
   "smoke-toast-dedupe": "pure",
   "smoke-drive-picker-token": "pure",
   "smoke-settle-once": "pure",
