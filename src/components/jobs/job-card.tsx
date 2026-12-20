@@ -124,8 +124,7 @@ export function JobCard({
   const statusLine = known
     ? [countsLine(known.done, known.total), `${pct}%`, etaLabel].filter(Boolean).join(" · ")
     : (job.detail ?? job.step?.label ?? null);
-  const detailLine = job.detail && job.detail !== statusLine ? job.detail : null;
-
+  
   const linked = !!job.href && (job.phase === "needs-you" || job.phase === "done");
   const headlineClass = cn(
     "block truncate text-sm font-medium text-ink",
@@ -143,6 +142,8 @@ export function JobCard({
   );
 
   const showProgress = running || foldProgress;
+  // The detail gets its own line unless the running status line is already saying it.
+  const detailLine = job.detail && !(showProgress && job.detail === statusLine) ? job.detail : null;
   const progress = showProgress ? (
     <div
       className={cn("grid grid-rows-[1fr]", !running && "job-fold")}

@@ -9,7 +9,7 @@
 import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { JobCard, cornerJobs } from "../src/components/jobs/job-card";
+import { JobCard, JobStatusIcon, cornerJobs } from "../src/components/jobs/job-card";
 import type { JobView } from "../src/lib/jobs/job-view";
 
 let failures = 0;
@@ -58,11 +58,28 @@ for (const d of densities) {
     zero.includes('role="progressbar"') && zero.includes('aria-valuenow="0"'),
   );
   check("known total at 0: 0 of 50", zero.includes("0 of 50"));
-  const stopped = html({ ...running, phase: "stopped", title: "Stopped" }, d);
+  // The icon is rendered by each row beside the card, so render both, as the rows do.
+  const withIcon = (job: JobView) =>
+    renderToStaticMarkup(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(JobStatusIcon, { phase: job.phase, density: d }),
+        React.createElement(JobCard, { job, density: d }),
+      ),
+    );
+  const stopped = withIcon({ ...running, phase: "stopped", title: "Stopped" });
   check(
     "stopped is grey, not red",
     stopped.includes("text-muted-foreground") && !stopped.includes("text-destructive"),
   );
+  const failed = withIcon({ ...running, phase: "failed", title: "Couldn’t finish importing" });
+  check("failed is red", failed.includes("text-destructive"));
+  const finishedDetail = html(
+    { ...running, phase: "done", counts: undefined, detail: "48 contacts imported" },
+    d,
+  );
+  check("finished job with unknown total keeps its detail", finishedDetail.includes("48 contacts imported"));
   const long = html({ ...running, title: "x".repeat(120) }, d);
   check("long title truncates", long.includes("truncate"));
   check("stop stays reachable", long.includes("Stop "));
