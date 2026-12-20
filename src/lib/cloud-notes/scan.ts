@@ -161,7 +161,8 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
     }
 
     // 4. The asks go to the AI. An answer decides (offer at or above the line); no answer falls
-    //    back to what the rules said — offered only when a person signal was seen.
+    //    back to what the rules said — offered only on `fallbackOffer`: a person signal in the
+    //    first lines, or a notes-like (weak) title.
     const asks = candidates.filter((c) => c.verdict.verdict === "ask");
     const keep = candidates.filter((c) => c.verdict.verdict === "yes");
     const decidedBy = new Map<string, "rules" | "decision">();

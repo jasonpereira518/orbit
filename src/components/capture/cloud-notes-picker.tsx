@@ -804,6 +804,8 @@ function ReviewDialog({
   const router = useRouter();
   const [ticked, setTicked] = useState<Set<string>>(() => new Set(found.slice(0, MAX_PICK).map((f) => f.id)));
   const [dismissing, startDismiss] = useTransition();
+  /** Rows dismissed one by one, which `found` still lists until the refresh lands. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   const chosen = found.filter((f) => ticked.has(f.id));
 
   function dismissAll() {
@@ -830,6 +832,9 @@ function ReviewDialog({
         nextSet.delete(id);
         return nextSet;
       });
+      setGone((prev) => new Set(prev).add(id));
+      // The last row: close, or the dialog would pop back open when the next scan finds docs.
+      if (found.every((f) => f.id === id || gone.has(f.id))) onOpenChange(false);
       router.refresh();
     });
   }

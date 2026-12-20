@@ -466,7 +466,9 @@ export const SKIP_GATE_TUNING = {
 /**
  * Cloud notes: a doc the rules could not call (`cloud-notes/detect.ts` said ask). Asked on
  * the name and the first lines only. A high answer means offer it to the person — a wrong
- * yes costs one dismiss; nothing is extracted without them (or their auto-extract switch).
+ * yes costs one dismiss; nothing is extracted without them. Their auto-extract switch takes
+ * only a Jev answer that clears `NOTES_TUNING.act` (`canAct`, off while `act` is null); an
+ * answer from the account's own model can only offer.
  */
 export function notesKindQuestion(key: string) {
   return noul(`Is \`docs.${key}\` mainly about people the user has met: what they talked about, who someone is, or what to follow up on?`, {
