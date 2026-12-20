@@ -26,21 +26,22 @@ import {
   type InterestTicket,
 } from "@/lib/interest-list";
 import {
-  getInterestProof,
   getInviterPlanet,
   getProgressByShareToken,
   getTicketByShareToken,
   type InterestProof,
 } from "@/lib/interest-list-ticket";
-import { getWaitlistDemoEnabled } from "@/lib/waitlist-demo";
-import { getPollInitial } from "@/lib/waitlist-poll-votes";
+import { readPollAllocation } from "@/lib/waitlist-poll-votes";
+import { cachedInterestProof, cachedPollResults, cachedWaitlistDemo } from "@/lib/waitlist-public-cache";
 import { BASE_STARS, POLL_VOTER_COOKIE } from "@/lib/waitlist-poll";
 import { getSiteMode } from "@/lib/site-access";
 import { isWaitlistHostHeader } from "@/lib/waitlist-host";
 import { reportError } from "@/lib/report-error";
 
-// The proof line, the invited strip and the pass all come from the URL and the database
-// on every request. The proof memo (60 s) keeps the count query off the hot path.
+// The invited strip and the pass come from the URL and the database on every request. The
+// public reads (proof line, poll tally, demo switch) are cached until a write
+// (`waitlist-public-cache.ts`), so an anonymous visit, the uptime monitor's included, runs no
+// query: a probe once a minute otherwise kept Neon Free awake all month.
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
@@ -233,7 +234,7 @@ export default async function InterestPage({ searchParams }: { searchParams: Sea
   // The proof line never depends on either token, so it runs alongside the pass.
   const voterId = await readVoterId();
   const [proof, ticket, showDemo, poll, friendPlanets] = await Promise.all([
-    getInterestProof().catch((err: unknown) => {
+    cachedInterestProof().catch((err: unknown) => {
       reportError(err, { where: "interest.page.proof", level: "warning" });
       return EMPTY_PROOF;
     }),
@@ -243,12 +244,19 @@ export default async function InterestPage({ searchParams }: { searchParams: Sea
           return null;
         })
       : Promise.resolve(null),
-    // The admin console's switch. Never throws: a failed read shows the demo.
-    getWaitlistDemoEnabled(),
-    getPollInitial({ me, voterId }).catch((err: unknown) => {
-      reportError(err, { where: "interest.page.poll", level: "warning" });
-      return EMPTY_POLL;
+    // The admin console's switch. A failed read shows the demo.
+    cachedWaitlistDemo().catch((err: unknown) => {
+      reportError(err, { where: "waitlist.demo.read", level: "warning" });
+      return true;
     }),
+    // The tally is shared and cached; this visitor's own stars are read only when the URL or a
+    // cookie says who they are (`readPollAllocation` runs no query for an anonymous visit).
+    Promise.all([cachedPollResults(), readPollAllocation({ me, voterId })])
+      .then(([results, mine]) => ({ results, ...mine }))
+      .catch((err: unknown) => {
+        reportError(err, { where: "interest.page.poll", level: "warning" });
+        return EMPTY_POLL;
+      }),
     // The tracker draws each friend's planet; without them it falls back to plain gold.
     me
       ? getProgressByShareToken(me)

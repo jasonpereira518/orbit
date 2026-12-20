@@ -27,6 +27,7 @@ import { reportError } from "@/lib/report-error";
 import { shareTokenMatches } from "@/lib/interest-list-tokens";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { bustWaitlistPublic } from "@/lib/waitlist-public-tag";
 import { interestListSignups, waitlistPollVotes } from "@/db/schema";
 import { SHARE_TOKEN_MAX } from "@/lib/interest-list";
 import { RATE_LIMITS, consumeIpBucket, isRateLimitedError } from "@/lib/rate-limit";
@@ -80,7 +81,8 @@ function allocationOf(row: { optionId: string; stars: Record<string, number> | n
   return allocationTotal(fromStars) > 0 ? fromStars : row.stars ? {} : legacyAllocation(row.optionId);
 }
 
-async function readResultsFresh(): Promise<PollResults> {
+/** The tally straight from the database, past the memo (`waitlist-public-cache.ts` caches it). */
+export async function readPollResultsFresh(): Promise<PollResults> {
   const db = await getDb();
   const rows = await db
     .select({ optionId: waitlistPollVotes.optionId, stars: waitlistPollVotes.stars })
@@ -98,13 +100,14 @@ async function readResultsFresh(): Promise<PollResults> {
 
 export async function readPollResults(): Promise<PollResults> {
   if (resultsMemo && Date.now() - resultsMemo.at < RESULTS_TTL_MS) return resultsMemo.value;
-  const value = await readResultsFresh();
+  const value = await readPollResultsFresh();
   resultsMemo = { at: Date.now(), value };
   return value;
 }
 
 export function invalidatePollResults() {
   resultsMemo = null;
+  bustWaitlistPublic();
 }
 
 /** The signup a share token belongs to, or null for anything that is not a live token. */

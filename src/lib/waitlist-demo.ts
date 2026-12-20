@@ -15,9 +15,10 @@ import { getDb } from "@/db";
 import { siteSettings } from "@/db/schema";
 import { recordAdminAction } from "@/lib/admin-audit";
 import { reportError } from "@/lib/report-error";
+import { bustWaitlistPublic } from "@/lib/waitlist-public-tag";
 
-/** Long enough to keep the read off the hot path, short enough that a toggle lands quickly. */
-// 60 s: every uptime probe of the waitlist root renders this page, and a shorter memo kept Neon awake.
+/** Long enough to keep the read off the hot path, short enough that a toggle lands quickly. The
+ * waitlist page reads through `waitlist-public-cache.ts` instead, which the toggle busts. */
 const TTL_MS = 60_000;
 
 const globalForDemo = globalThis as unknown as {
@@ -75,5 +76,6 @@ export async function setWaitlistDemoEnabled(adminUserId: string, enabled: boole
   });
 
   globalForDemo.orbitWaitlistDemo = undefined;
+  bustWaitlistPublic();
   return getWaitlistDemoEnabled({ fresh: true });
 }

@@ -12,10 +12,9 @@
  * Server-only. Imports `@/db` and, from the framework, only React's `cache` — nothing from
  * `next/*` — so the join core and the smoke scripts can call it outside a request, where
  * `cache()` is a pass-through. The proof memo is module-level rather than
- * `unstable_cache` for the same reason — that helper needs Next's request store, and its
- * companion `revalidateTag(tag)` is deprecated in Next 16 — and because per-instance is
- * the right scope: a second instance lagging a join by up to a minute changes nothing a
- * visitor can act on.
+ * `unstable_cache` for the same reason (that helper needs Next's request store). The waitlist
+ * page itself reads the proof through `waitlist-public-cache.ts`, which IS shared across
+ * instances; `invalidateInterestProof` clears both.
  */
 import { cache } from "react";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
@@ -31,6 +30,7 @@ import {
 } from "@/lib/interest-list";
 import { asWelcomePlanet, type WelcomePlanet } from "@/lib/welcome-planets";
 import { shareTokenMatches } from "@/lib/interest-list-tokens";
+import { bustWaitlistPublic } from "@/lib/waitlist-public-tag";
 
 export type InterestProof = {
   /** People on the waitlist now — what the proof line shows, and the line's length. */
@@ -383,6 +383,7 @@ export async function getInterestProof(): Promise<InterestProof> {
 /** Called by the join core after an insert so the next visitor sees the new count. */
 export function invalidateInterestProof() {
   proofMemo = null;
+  bustWaitlistPublic();
 }
 
 /**

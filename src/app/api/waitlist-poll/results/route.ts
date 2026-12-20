@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientIpFrom } from "@/lib/client-ip";
 import { RATE_LIMITS, consumeIpBucket, isRateLimitedError } from "@/lib/rate-limit";
-import { readPollResults } from "@/lib/waitlist-poll-votes";
+import { cachedPollResults } from "@/lib/waitlist-public-cache";
 import { reportError } from "@/lib/report-error";
 
 // Polled by the waitlist's feature poll while a tab is open and visible, so the tallies move
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false }, { status: limited ? 429 : 503, headers: HEADERS });
   }
   try {
-    const { counts, voters } = await readPollResults();
+    const { counts, voters } = await cachedPollResults();
     return NextResponse.json({ ok: true, counts, voters }, { headers: OK_HEADERS });
   } catch (err) {
     reportError(err, { where: "waitlist.poll.results", level: "warning" });
