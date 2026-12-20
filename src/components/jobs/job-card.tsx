@@ -37,6 +37,11 @@ export function cornerJobs(
   return { shown: visible.slice(0, CORNER_MAX), more: Math.max(0, visible.length - CORNER_MAX) };
 }
 
+/** Which jobs the bell lists: the ones `inBell` allows, in the store's order. */
+export function bellJobs(jobs: JobView[]): { listed: JobView[] } {
+  return { listed: jobs.filter((j) => j.inBell) };
+}
+
 export function JobStatusIcon({
   phase,
   size = "sm",

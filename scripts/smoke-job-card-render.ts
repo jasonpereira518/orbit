@@ -9,7 +9,7 @@
 import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { JobCard, JobStatusIcon, cornerJobs } from "../src/components/jobs/job-card";
+import { JobCard, JobStatusIcon, bellJobs, cornerJobs } from "../src/components/jobs/job-card";
 import type { JobView } from "../src/lib/jobs/job-view";
 
 let failures = 0;
@@ -101,6 +101,14 @@ const order = cornerJobs([j(1, { phase: "done" }), j(2), j(3, { phase: "done" })
 check(
   "running first, then newest",
   order.shown[0].id === "job-2" && order.shown[1].id === "job-3",
+);
+
+console.log("The bell");
+const bell = bellJobs([j(1), j(2, { id: "capture-extract-abc", phase: "needs-you", inBell: false })]);
+check(
+  "lists only what inBell allows",
+  bell.listed.length === 1 && bell.listed[0].id === "job-1",
+  bell.listed.map((v) => v.id).join(", "),
 );
 
 if (failures) {

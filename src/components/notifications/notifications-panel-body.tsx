@@ -44,7 +44,7 @@ import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen } from "@/lib/feedback-ev
 import { ExtensionPromo } from "@/components/notifications/extension-promo";
 import { AccountAlerts } from "@/components/notifications/account-alerts";
 import { RowBubble } from "@/components/notifications/row-bubble";
-import { JobCard, JobStatusIcon } from "@/components/jobs/job-card";
+import { JobCard, JobStatusIcon, bellJobs } from "@/components/jobs/job-card";
 import { fromBackgroundJob } from "@/lib/jobs/job-view";
 import { panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
 import {
@@ -77,7 +77,11 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   const data = pulse?.panel ?? null;
   const [pending, start] = useTransition();
   const [showAllDue, setShowAllDue] = useState(false);
-  const jobs = useBackgroundJobs();
+  const allJobs = useBackgroundJobs();
+  // Only what `inBell` allows: a capture waiting on you is already a "Waiting on you" row.
+  const { listed: bellViews } = bellJobs(allJobs.map(fromBackgroundJob));
+  const bellIds = new Set(bellViews.map((v) => v.id));
+  const jobs = allJobs.filter((j) => bellIds.has(j.id));
   const kept = useKeptNotifications();
   // A handled row folds shut (`Fold`, `.notice-leave`) and is dismissed when the fold ends.
   // `leaving` maps a row's key to its stagger delay. `hidden` holds due rows that have

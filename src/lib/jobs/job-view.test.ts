@@ -66,4 +66,14 @@ describe("fromBackgroundJob", () => {
     assert.equal(fromBackgroundJob({ ...base, ephemeral: true }).inCorner, false);
     assert.equal(fromBackgroundJob({ ...base, hiddenFromWidget: true }).inCorner, false);
   });
+
+  it("a finished capture-extract card stays out of the bell: its server row is already there", () => {
+    const extract: BackgroundJob = { ...base, kind: "capture-extract", label: "Reading your notes", done: 0, total: 0 };
+    assert.equal(fromBackgroundJob(extract).inBell, true, "running: in the bell");
+    assert.equal(fromBackgroundJob({ ...extract, status: "completed", resultMessage: "3 people ready to review" }).inBell, false);
+    assert.equal(fromBackgroundJob({ ...extract, status: "failed" }).inBell, false);
+    assert.equal(fromBackgroundJob({ ...extract, status: "cancelled" }).inBell, false);
+    assert.equal(fromBackgroundJob({ ...base, kind: "capture-save", status: "completed" }).inBell, true, "a done save stays");
+    assert.equal(fromBackgroundJob({ ...base, status: "failed" }).inBell, true);
+  });
 });

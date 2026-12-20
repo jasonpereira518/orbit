@@ -74,7 +74,9 @@ export function fromBackgroundJob(job: BackgroundJob): JobView {
     canUndo: false,
     stopping: job.cancelling,
     inCorner: !job.hiddenFromWidget && !job.ephemeral,
-    inBell: true,
+    // A capture read and waiting on you, or one that couldn't be read, is already in the
+    // bell as the server's "Waiting on you" row; a second row would say it twice.
+    inBell: !(job.kind === "capture-extract" && job.status !== "running"),
     attended: true,
   };
 }
