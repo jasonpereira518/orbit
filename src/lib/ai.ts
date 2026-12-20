@@ -2913,6 +2913,11 @@ export async function webSearchJson(
               // tier — enough to read a profile snippet, which is all a lookup needs.
               tools: [{ type: "web_search", search_context_size: "low" }],
               max_output_tokens: maxOutputTokens,
+              // The Responses API keeps every response (30 days) unless told not to, unlike Chat
+              // Completions, whose `store` defaults to false. A lookup names a person and their
+              // employer, and nothing here chains on `previous_response_id`, so nothing is lost
+              // by not storing it (privacy audit F-07). `smoke-ai-retention` requires it.
+              store: false,
               // No ceiling here: the installed SDK's request type has no `max_tool_calls`, so
               // `maxSearches` is only a request in the prompt on OpenAI. The count is recorded below.
             },
