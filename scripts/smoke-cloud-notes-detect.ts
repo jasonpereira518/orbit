@@ -77,6 +77,29 @@ async function main() {
   check("a Zoom-named transcript is kept on its title", c("GMT20261003-140000_Recording.transcript.vtt", "WEBVTT stuff here today ok").verdict === "yes");
   check("a Chinese note is never a rules no", c("和小王的会面", "今天和小王喝咖啡，他在字节跳动做产品经理。下周给他发邮件跟进。").verdict !== "no");
   {
+    // Who-was-there labels that list a study sample or only the writer are not proof.
+    const notYes = (label: string, name: string, head: string) => {
+      const r = c(name, head);
+      check(label, r.verdict !== "yes", JSON.stringify(r));
+    };
+    notYes("a study sample under Participants is not a rules yes", "Study write-up", "Participants: Undergraduates (N=40)\nMethod: a two-week diary study of sleep and grades.");
+    notYes("lab animals under Participants are not a rules yes", "Maze results", "Participants: Mice (n=12)\nEach mouse ran the maze twice a day for a week.");
+    notYes("only me under Attendees is not a rules yes", "Garden plan", "Attendees: Me\nPlanning the raised beds and the drip line for spring.");
+    notYes("a group under Participants is not a rules yes", "Survey write-up", "Participants: Graduate Students (N=85)\nMeasures: weekly hours, stress and sleep quality.");
+    notYes("a lone first name under Present is not a rules yes", "Thursday", "Present: Lena\nWe walked through the quarterly numbers together.");
+    const sample = c("Study write-up", "Participants: Undergraduates (N=40)\nMethod: a two-week diary study of sleep and grades.");
+    check("a sample size is not Name (Company)", !sample.fallbackOffer, JSON.stringify(sample));
+    const yes = (label: string, name: string, head: string) => {
+      const r = c(name, head);
+      check(label, r.verdict === "yes", JSON.stringify(r));
+    };
+    yes("Attendees with two names is a rules yes", "Budget sync", "Attendees: Ana, Raj\nAction items:\n- send numbers");
+    yes("Attendees with one name is a rules yes", "Q3 thoughts", "Attendees: Lena\nShe wants the beta out in November.");
+    yes("Attendees with me and a name is a rules yes", "Q3 thoughts", "Attendees: me, Lena\nShe wants the beta out in November.");
+    yes("Participants with two names is a rules yes", "Thesis check-in", "Participants: Prof. Marlowe, Keiko\nDiscussed the thesis timeline and the March deadline.");
+    yes("Present with one full name is a rules yes", "Thursday", "Present: Lena Okafor\nWe walked through the quarterly numbers together.");
+  }
+  {
     // Tiny but not empty: only a neutral or bot name rules it out.
     const weakTiny = c("Coffee with Marco", "Wants intro");
     check("a tiny doc named like notes asks, offered without AI", weakTiny.verdict === "ask" && weakTiny.fallbackOffer, JSON.stringify(weakTiny));

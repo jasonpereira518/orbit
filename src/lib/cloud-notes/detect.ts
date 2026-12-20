@@ -55,14 +55,24 @@ const MEETING_MARKERS: [RegExp, string][] = [
  * A who-was-there label. "People:" is not one: it is as often a staffing need as a list of
  * names. A few non-English labels, so a Spanish or German doc is not held to English.
  */
-const ATTENDEE_LABEL = /^\s*(?:attendees|participants|present|invitees|asistentes|participantes|presentes|teilnehmer(?:innen)?|anwesend|présents)\s*:\s*(.*)$/iu;
+const ATTENDEE_LABEL = /^\s*(attendees|participants|present|invitees|asistentes|participantes|presentes|teilnehmer(?:innen)?|anwesend|présents)\s*:\s*(.*)$/iu;
+
+/**
+ * Labels that study write-ups use for their sample ("Participants: Undergraduates (N=40)").
+ * Under these, one first name is not enough: it takes two names, or one full name.
+ */
+const SAMPLE_LABELS = new Set(["participants", "present"]);
 
 /** One name-like entry: "Ana", "Helen Ortiz", "Prof. Marlowe", "Carolina de la Rosa". */
 const NAME_ENTRY =
   /^(?:(?:Dr|Prof|Mr|Mrs|Ms|Mx)\.?\s+)?\p{Lu}[\p{L}\p{M}'’.-]*(?:\s+(?:\p{Lu}[\p{L}\p{M}'’.-]*|de|da|do|dos|del|la|le|van|von|der|den|di|du|bin|al|el)){0,3}$/u;
 
-/** Name-shaped words that hold a place or name a group, not a person: a blank template or a study design. */
+/**
+ * Name-shaped words that hold a place, name a group or mean the writer, not someone they met: a
+ * blank template, a study design, "Attendees: Me". Any word of an entry rules it out.
+ */
 const NOT_A_NAME = new Set([
+  "me", "myself", "i",
   "name", "names", "tbd", "tbc", "none", "all", "everyone", "attendee", "attendees", "person", "people",
   "team", "staff", "students", "users", "adults", "children", "participants", "guests", "someone",
   "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
@@ -140,8 +150,8 @@ const PERSON_SIGNALS: RegExp[] = [
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/,
   /linkedin\.com\/in\//i,
   /(?<!\d)(?:\+\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/,
-  // "Alicia (Figma)", "Greg (Atlassian, SRE)".
-  /(?<!\p{L})\p{Lu}\p{Ll}+\s+\(\p{Lu}[^)\n]{0,40}\)/u,
+  // "Alicia (Figma)", "Greg (Atlassian, SRE)". Not a sample size: "Undergraduates (N=40)".
+  /(?<!\p{L})\p{Lu}\p{Ll}+\s+\(\p{Lu}[^)\n=]{0,40}\)/u,
   // "Dan from Ramp".
   /(?<!\p{L})\p{Lu}\p{Ll}+\s+from\s+\p{Lu}\p{L}/u,
   // Following up with one person: "introduce me to", "email her".
@@ -194,13 +204,19 @@ function strongContent(head: string): string | null {
   return null;
 }
 
-/** An attendee label with at least one name-like entry, on its own line or the lines under it. */
+/**
+ * An attendee label with a name-like entry, on its own line or the lines under it. A sample
+ * label ("Participants", "Present") needs two names or one full name.
+ */
 function listsAttendees(raw: string[]): boolean {
   for (let i = 0; i < raw.length; i++) {
     const m = ATTENDEE_LABEL.exec(raw[i]);
     if (!m) continue;
-    const entries = m[1].trim() ? [m[1]] : linesUnder(raw, i);
-    if (entries.some(hasNameEntry)) return true;
+    const names = (m[2].trim() ? [m[2]] : linesUnder(raw, i)).flatMap(nameEntries);
+    const enough = SAMPLE_LABELS.has(m[1].toLowerCase())
+      ? names.length >= 2 || names.some((n) => n.split(/\s+/).length >= 2)
+      : names.length >= 1;
+    if (enough) return true;
   }
   return false;
 }
@@ -216,11 +232,12 @@ function linesUnder(raw: string[], at: number): string[] {
   return out;
 }
 
-function hasNameEntry(text: string): boolean {
+/** The name-like entries in a list: "Ana, Raj and Helen Ortiz (PM)" gives three. */
+function nameEntries(text: string): string[] {
   return text
     .split(/[,;&]|\s+(?:and|y|et|und|e)\s+/)
     .map((part) => part.replace(/\([^)]*\)/g, "").replace(/^[\s\-*•·–◦▪]+/, "").replace(/[\s.,;:!]+$/, "").trim())
-    .some((entry) => NAME_ENTRY.test(entry) && !NOT_A_NAME.has(entry.toLowerCase().split(/\s+/)[0]));
+    .filter((entry) => NAME_ENTRY.test(entry) && !entry.toLowerCase().split(/\s+/).some((w) => NOT_A_NAME.has(w)));
 }
 
 /** At least 3 turns from at least 2 distinct speakers, with one speaking more than once. */
