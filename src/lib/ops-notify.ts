@@ -59,8 +59,9 @@ export async function deliverToSlack(d: OpsDelivery, fetchImpl: typeof fetch = f
   if (toCritical) attempts.push(post(critical!, text, fetchImpl));
   if (main) attempts.push(post(main, text, fetchImpl));
   const results = await Promise.allSettled(attempts);
-  if (results.every((r) => r.status === "rejected")) {
-    throw (results[0] as PromiseRejectedResult).reason;
+  const first = results[0];
+  if (first?.status === "rejected" && results.every((r) => r.status === "rejected")) {
+    throw first.reason;
   }
 }
 
