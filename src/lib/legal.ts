@@ -107,8 +107,9 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // never shows an imported conversation's text. Notion: read-only, only what the person shares on
 // Notion's consent screen, a picked page's text through capture, and a chosen people database's
 // mapped columns, filling blanks only.
-export const TERMS_VERSION = "2026-12-19";
-export const LEGAL_LAST_UPDATED = "December 19, 2026";
+// 2026-12-20: Cloud notes reads the title and first lines of recently changed docs to spot notes about people you’ve met (was: meeting notes); a doc is offered only after that check, and nothing is saved without review.
+export const TERMS_VERSION = "2026-12-20";
+export const LEGAL_LAST_UPDATED = "December 20, 2026";
 
 /**
  * Clerk's `legal_accepted_at` from a user.created payload, as an acceptance to record.
@@ -209,7 +210,7 @@ export const GOOGLE_SCOPE_DISCLOSURES: readonly {
   {
     scope: GOOGLE_SCOPES.driveRead,
     permission: "See your Google Drive files (drive.readonly)",
-    use: "Cloud notes: lists your recent Google Docs so you can pick notes to import from inside Orbit, and reads the title and first lines of recently changed Docs to spot meeting notes. A whole Doc is read only when you extract it, or when you turned on automatic extraction. Orbit never changes or deletes anything in your Drive.",
+    use: "Cloud notes: lists your recent Google Docs so you can pick notes to import from inside Orbit, and reads the title and first lines of recently changed Docs to spot notes about people you’ve met. A whole Doc is read only when you extract it, or when you turned on automatic extraction. Orbit never changes or deletes anything in your Drive.",
     askedWhen: "Connect Google Drive on Capture → Drive & OneDrive",
   },
 ];

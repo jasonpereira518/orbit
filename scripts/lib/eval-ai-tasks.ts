@@ -49,7 +49,10 @@ import { calendarEventState, decideCalendarEvents } from "../../src/lib/decision
 import { classifyCalendarEvent } from "../../src/lib/calendar-classify";
 import type { ParsedCalendarEvent } from "../../src/lib/calendar-import";
 import { decide, decideEach } from "../../src/lib/decisions/engine";
-import { CAPTURE_CHECK_TUNING, SKIP_GATE_TUNING, calendarKindQuestion, presenceQuestion } from "../../src/lib/decisions/catalog";
+import { classifyNoteDoc } from "../../src/lib/cloud-notes/detect";
+import { decideNoteDocs } from "../../src/lib/decisions/notes";
+import { triageName } from "../../src/lib/imports/drive-triage";
+import { NOTES_TUNING, CAPTURE_CHECK_TUNING, SKIP_GATE_TUNING, calendarKindQuestion, presenceQuestion } from "../../src/lib/decisions/catalog";
 import { gateProbability, type GateName } from "../../src/lib/decisions/gates";
 import { looksLikeReferral } from "../../src/lib/opportunity-kinds";
 import type { BulkNotePersonPreview } from "../../src/lib/capture/types";
@@ -89,6 +92,7 @@ import type {
   DuplicatesEvalFixture,
   EvalCard,
   MentionsEvalFixture,
+  NotesDetectEvalFixture,
   ChatRoutingEvalFixture,
   CaptureEvalFixture,
   ChatEvalFixture,
@@ -144,6 +148,7 @@ export type TaskName =
   | "duplicates"
   | "mentions"
   | "calendar"
+  | "notes"
   | "capture-checks"
   | "skip-gates"
   | "extension"
@@ -167,6 +172,7 @@ export const TASK_NAMES: TaskName[] = [
   "duplicates",
   "mentions",
   "calendar",
+  "notes",
   "capture-checks",
   "skip-gates",
   "extension",
@@ -674,6 +680,81 @@ export async function runCalendarTask({ userId, limit, log }: RunOpts): Promise<
       lostKeeps,
     },
     ...(bins.length ? { calibration: { "calendar.kind": calibrationBins(bins) } } : {}),
+  };
+}
+
+/* ---------------------------------------------------------------------------- notes --- */
+
+/**
+ * Whether a Drive/OneDrive doc is offered as notes about people the user met: the rules
+ * (`classifyNoteDoc`) call what they can, the decision engine answers the asks
+ * (`decideNoteDocs`), and a doc nobody could answer falls back to `fallbackOffer` — the same
+ * path the cloud-notes scan takes.
+ *
+ * Metrics: `overallAccuracy` = offered matches the label, over all docs. `askPrecision` /
+ * `askRecall` look only at docs the rules asked about (offered notes ÷ offered; offered notes ÷
+ * notes). `wrongOffers` = offered non-notes, all docs. `lostNotes` = notes not offered, except
+ * bot-named docs (the rules skip those on purpose). `rulesWrongYes` = a rules "yes" on a
+ * non-note; must stay 0. Calibration is Jev's P(note) on the asks, against the label.
+ */
+export async function runNotesTask({ userId, limit, log }: RunOpts): Promise<TaskResult> {
+  const fx = fixture<NotesDetectEvalFixture>("ai-notes-detect-eval.json");
+  const cases = fx.docs.slice(0, limit);
+  const engines = await openEngines(userId, { llm: true });
+  const latenciesMs: number[] = [];
+  const misses: string[] = [];
+
+  const verdicts = cases.map((c) => classifyNoteDoc({ name: c.name, head: c.head }));
+  const askIdx = verdicts.flatMap((v, i) => (v.verdict === "ask" ? [i] : []));
+  const answers = await timed(latenciesMs, () => decideNoteDocs(engines, askIdx.map((i) => cases[i])));
+  const answerAt = new Map(askIdx.map((docIndex, n) => [docIndex, answers[n]]));
+
+  let right = 0;
+  let wrongOffers = 0;
+  let lostNotes = 0;
+  let rulesWrongYes = 0;
+  let askedOffered = 0;
+  let askedOfferedNotes = 0;
+  let askedNotes = 0;
+  const bins: Array<{ p: number; label: boolean }> = [];
+
+  cases.forEach((c, i) => {
+    const v = verdicts[i];
+    const a = answerAt.get(i);
+    const offered =
+      v.verdict === "yes" ? true : v.verdict === "no" ? false
+      : a && a.probability !== null ? a.probability >= NOTES_TUNING.offerAtOrAbove
+      : v.fallbackOffer;
+    if (offered === c.note) right += 1;
+    else misses.push(c.id);
+    if (offered && !c.note) wrongOffers += 1;
+    if (!offered && c.note && triageName(c.name).tier !== "bot") lostNotes += 1;
+    if (v.verdict === "yes" && !c.note) rulesWrongYes += 1;
+    if (v.verdict === "ask") {
+      if (c.note) askedNotes += 1;
+      if (offered) {
+        askedOffered += 1;
+        if (c.note) askedOfferedNotes += 1;
+      }
+      if (a && a.engine === "jev" && a.probability !== null) bins.push({ p: a.probability, label: c.note });
+    }
+    const p = a && a.probability !== null ? ` p=${a.probability.toFixed(2)} [${a.engine}]` : "";
+    log(`  ${offered === c.note ? "ok  " : "MISS"} notes/${c.id} offered=${offered} (rules ${v.verdict}, want ${c.note})${p}`);
+  });
+
+  return {
+    cases: cases.length,
+    misses,
+    latenciesMs,
+    metrics: {
+      overallAccuracy: cases.length ? right / cases.length : null,
+      askPrecision: askedOffered ? askedOfferedNotes / askedOffered : null,
+      askRecall: askedNotes ? askedOfferedNotes / askedNotes : null,
+      wrongOffers,
+      lostNotes,
+      rulesWrongYes,
+    },
+    ...(bins.length ? { calibration: { "notes.detect": calibrationBins(bins) } } : {}),
   };
 }
 
@@ -2400,6 +2481,7 @@ export const TASKS: Record<TaskName, (opts: RunOpts) => Promise<TaskResult>> = {
   duplicates: runDuplicatesTask,
   mentions: runMentionsTask,
   calendar: runCalendarTask,
+  notes: runNotesTask,
   "capture-checks": runCaptureChecksTask,
   "skip-gates": runSkipGatesTask,
   extension: runExtensionTask,

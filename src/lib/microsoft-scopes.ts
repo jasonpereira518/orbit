@@ -35,7 +35,7 @@ export const MICROSOFT_SCOPES = {
    * `/me/sendMail` needs no access to what is already in the mailbox (direct-email P3).
    */
   mailSend: `${GRAPH_PREFIX}Mail.Send`,
-  /** Cloud notes: list recent OneDrive files and read the ones that look like meeting notes. */
+  /** Cloud notes: list recent OneDrive files and read the ones that look like notes about people you've met. */
   files: `${GRAPH_PREFIX}Files.Read`,
 } as const;
 

@@ -3,13 +3,14 @@ import { decideEach, type Engines } from "@/lib/decisions/engine";
 
 /**
  * The docs the cloud-notes rules could not call. Jev first, then the person's own fast model;
- * with neither, the rules' `maybe` stands and `offer` is null — the caller decides what an
- * unanswered maybe means.
+ * with neither, `probability` is null — the caller decides what an unanswered ask means.
  */
+export type NoteAnswer = { probability: number | null; engine: "jev" | "llm" | "rules" };
+
 export async function decideNoteDocs(
   engines: Engines,
   docs: ReadonlyArray<{ name: string; head: string }>,
-): Promise<Array<{ offer: boolean | null; engine: "jev" | "llm" | "rules" }>> {
+): Promise<NoteAnswer[]> {
   if (docs.length === 0) return [];
   const decided = await decideEach(
     engines,
@@ -23,7 +24,5 @@ export async function decideNoteDocs(
       question: notesKindQuestion,
     },
   );
-  return decided.map((d) =>
-    d.engine === "rules" ? { offer: null, engine: "rules" } : { offer: d.answer.probability >= NOTES_TUNING.offerAtOrAbove, engine: d.engine },
-  );
+  return decided.map((d) => ({ probability: d.engine === "rules" ? null : d.answer.probability, engine: d.engine }));
 }

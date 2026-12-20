@@ -43,6 +43,10 @@
     "keepAccuracy": { "maxDrop": 0 },
     "lostKeeps": { "maxRise": 0 }
   },
+  "notes": {
+    "lostNotes": { "maxRise": 0 },
+    "overallAccuracy": { "maxDrop": 0 }
+  },
   "skip-gates": {
     "wrongSkips": { "maxRise": 0 },
     "savedShare": { "maxDrop": 0.1 }

@@ -176,6 +176,10 @@ console.log("\nDerived lists");
   }
   check("a retired id still reads as words", aiOperationLabel("capture.transcribe.images") !== "capture.transcribe.images");
   check("an unknown id falls back to itself", aiOperationLabel("mystery.op") === "mystery.op");
+  // Cloud notes looks for notes about people, not only meeting notes (spec 2026-12-20).
+  for (const id of ["notes.detect", "notes.detect.llm"] as const) {
+    check(`${id} says what a note is`, aiOperationLabel(id).includes("notes about people you’ve met"), aiOperationLabel(id));
+  }
 }
 
 if (failures > 0) {

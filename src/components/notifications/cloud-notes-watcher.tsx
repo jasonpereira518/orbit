@@ -21,7 +21,7 @@ const OPEN_CHECK_DELAY_MS = 5_000;
 const SCAN_SETTLE_MS = 20_000;
 
 /**
- * Toasts once when the cloud-notes scan finds meeting notes (Extract for one, Review for
+ * Toasts once when the cloud-notes scan finds notes about people you've met (Extract for one, Review for
  * several), or extracted some on its own. The server stamps each doc as told, so another tab
  * or device never toasts it again; the bell keeps the row until the docs are dealt with.
  */
@@ -69,7 +69,7 @@ export function CloudNotesWatcher() {
 
     if (found.length === 1) {
       const [doc] = found;
-      toast.message(`“${doc.name}” looks like meeting notes`, {
+      toast.message(`“${doc.name}” looks like notes about someone you met`, {
         description: "Extract the people and follow-ups from it?",
         duration: 15_000,
         keep: false,
@@ -95,7 +95,7 @@ export function CloudNotesWatcher() {
         },
       });
     } else if (found.length > 1) {
-      toast.message(`${found.length} docs look like meeting notes`, {
+      toast.message(`${found.length} docs look like notes about people you’ve met`, {
         description: "Review them and extract the ones you want",
         duration: 15_000,
         keep: false,
@@ -106,7 +106,7 @@ export function CloudNotesWatcher() {
       toast.success(
         extracted.length === 1
           ? `Extracting “${extracted[0].name}” from your drive`
-          : `Extracting ${extracted.length} meeting notes from your drive`,
+          : `Extracting ${extracted.length} notes from your drive`,
         {
           description: "You’ll review who’s in them on Capture",
           duration: 15_000,

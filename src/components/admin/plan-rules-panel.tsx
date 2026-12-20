@@ -44,7 +44,7 @@ const FEATURE_INFO: Record<FeatureKey, { label: string; description: string }> =
   events: { label: "Events", description: "Events, attendee lists and the extension's roster (page.events)." },
   findPeople: { label: "Find people", description: "Research people outside the network (page.find and its chat tools)." },
   compose: { label: "Compose email", description: "Write and send email from a contact or ⌘K." },
-  cloudNotes: { label: "Cloud notes", description: "Meeting notes found in Google Drive and OneDrive." },
+  cloudNotes: { label: "Cloud notes", description: "Notes about people you’ve met, found in Google Drive and OneDrive." },
 };
 
 const LIMIT_INFO: Record<LimitField, { label: string; unit: string }> = {

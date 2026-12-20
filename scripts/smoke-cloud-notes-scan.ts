@@ -16,14 +16,18 @@ import {
   claimDueSources,
   claimStaleSourcesForUser,
   MAX_AUTO_EXTRACT,
+  AI_OFFER_REASON,
+  isSureNote,
   MAX_READS,
   scanSource,
   scanStaleCloudNotesForUser,
   type ScanDeps,
 } from "../src/lib/cloud-notes/scan";
-import { NO_ENGINES } from "../src/lib/decisions/engine";
+import type { NoteVerdict } from "../src/lib/cloud-notes/detect";
+import { NO_ENGINES, type Engines } from "../src/lib/decisions/engine";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { scriptedDecider } from "./smoke/scripted-decider";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -71,10 +75,10 @@ async function main() {
   await db.insert(cloudNoteSources).values({ userId: USER, provider: "google" });
 
   const started: string[] = [];
-  const deps = (fetchImpl: typeof fetch, now: Date): ScanDeps => ({
+  const deps = (fetchImpl: typeof fetch, now: Date, engines: Engines = NO_ENGINES): ScanDeps => ({
     now,
     ctxFor: async () => ({ token: "t", fetchImpl }),
-    engines: async () => NO_ENGINES,
+    engines: async () => engines,
     startRuns: async (ids) => void started.push(...ids),
   });
   const rows = () => db.select().from(cloudNoteFiles).where(eq(cloudNoteFiles.userId, USER));
@@ -135,11 +139,56 @@ async function main() {
   all = await rows();
   check("the rest wait as found", all.filter((r) => r.fileId.startsWith("doc-brst") && r.status === "found").length === 2);
 
+  console.log("\nThe new rules in the pass");
+  const setAuto = (on: boolean) => db.update(userSettings).set({ cloudNotesAutoExtract: on ? 1 : 0 }).where(eq(userSettings.userId, USER));
+  const fillers = (tag: string) =>
+    Array.from({ length: MAX_READS }, (_, i) => ({ id: `doc-${tag}-${String(i).padStart(4, "0")}`, name: `Thoughts ${i}`, text: "Some plain words about my week." }));
+  const find = (id: string) => rows().then((rs) => rs.find((r) => r.fileId === id));
+
+  const botPass = fakeDrive([], { s4: { docs: [{ id: "doc-bot-aaaa", name: "Untitled document", text: NOTES }, ...fillers("botf")], next: "s5" } });
+  await scanSource(USER, "google", deps(botPass.fetchImpl, new Date("2026-10-14T11:40:00Z")));
+  check("bot-named docs are read last", !botPass.exported.includes("doc-bot-aaaa"));
+
+  await setAuto(false);
+  const capPass = fakeDrive([], {
+    s5: { docs: [...fillers("capf"), { id: "doc-capstrong-aaaa", name: "Meeting notes – Ana", text: NOTES }, { id: "doc-capweak-aaaa", name: "Biology notes", text: NOTES }], next: "s6" },
+  });
+  await scanSource(USER, "google", deps(capPass.fetchImpl, new Date("2026-10-14T11:45:00Z")));
+  const strong = await find("doc-capstrong-aaaa");
+  check("past the cap a strong title is kept unread", strong?.status === "found" && strong.detectedBy === "rules" && !capPass.exported.includes("doc-capstrong-aaaa"));
+  check("past the cap a weak title is dropped", !(await find("doc-capweak-aaaa")));
+  await setAuto(true);
+
+  const priya = { id: "doc-priya-aaaa", name: "Priya", text: "Met Priya at the Stripe event. She leads platform and wants intros." };
+  const llmHigh = fakeDrive([], { s6: { docs: [priya], next: "s7" } });
+  const rHigh = await scanSource(USER, "google", deps(llmHigh.fetchImpl, new Date("2026-10-14T11:50:00Z"), { jev: null, llm: scriptedDecider(() => 0.95) }));
+  const priyaRow = await find(priya.id);
+  check(
+    "an LLM-offered doc is found but never auto-extracted",
+    priyaRow?.status === "found" && priyaRow.detectedBy === "decision" && priyaRow.reason === AI_OFFER_REASON && rHigh.autoExtracted === 0,
+  );
+
+  const llmLow = fakeDrive([], { s7: { docs: [{ ...priya, id: "doc-priya-bbbb" }], next: "s8" } });
+  await scanSource(USER, "google", deps(llmLow.fetchImpl, new Date("2026-10-14T11:55:00Z"), { jev: null, llm: scriptedDecider(() => 0.1) }));
+  check("below the offer line nothing is filed", !(await find("doc-priya-bbbb")));
+
+  const dan = fakeDrive([], { s8: { docs: [{ id: "doc-dan-aaaa", name: "Dan", text: "Talked to Dan from Ramp about new grad roles today." }], next: "s9" } });
+  const rDan = await scanSource(USER, "google", deps(dan.fetchImpl, new Date("2026-10-14T11:58:00Z"), NO_ENGINES));
+  const danRow = await find("doc-dan-aaaa");
+  check("with no AI a person signal is offered, by rules, not auto-extracted", danRow?.status === "found" && danRow.detectedBy === "rules" && rDan.autoExtracted === 0);
+
+  const ask: NoteVerdict = { verdict: "ask", reason: "x", fallbackOffer: true };
+  check("a rules yes is sure", isSureNote({ verdict: { verdict: "yes", reason: "x", fallbackOffer: false }, answer: null }, null));
+  check("Jev at or above act is sure", isSureNote({ verdict: ask, answer: { engine: "jev", probability: 0.95 } }, 0.9));
+  check("the account model is never sure", !isSureNote({ verdict: ask, answer: { engine: "llm", probability: 0.99 } }, 0.9));
+  check("Jev is not sure while act is off", !isSureNote({ verdict: ask, answer: { engine: "jev", probability: 0.99 } }, null));
+  all = await rows();
+
   console.log("\nThe bell");
   const panel = await loadNotificationPanel(USER, new Date("2026-10-14T12:00:00Z"), { withAlerts: false, cloudNotes: true });
   const row = panel.items.filter((i) => i.kind === "cloud_notes");
   const foundCount = all.filter((r) => r.status === "found").length;
-  check("one row for every doc waiting", row.length === 1 && row[0].title.startsWith(`${foundCount} meeting notes found in Google Drive`), row[0]?.title);
+  check("one row for every doc waiting", row.length === 1 && row[0].title.startsWith(`${foundCount} notes about people found in Google Drive`), row[0]?.title);
   check("the toast feed has the found and the auto-extracted", panel.cloudNotes?.newFound.length === foundCount && panel.cloudNotes.newExtracted.length === 1 + MAX_AUTO_EXTRACT);
   const off = await loadNotificationPanel(USER, new Date(), { withAlerts: false });
   check("no row when the feature is off for the viewer", !off.items.some((i) => i.kind === "cloud_notes") && off.cloudNotes === undefined);
@@ -152,10 +201,10 @@ async function main() {
   check("an hour away claims the drive", opened.join() === "google");
   check("…once: a second open during the scan claims nothing", (await claimStaleSourcesForUser(USER, after(61.5))).length === 0);
   await db.update(cloudNoteSources).set({ leaseUntil: null }).where(eq(cloudNoteSources.userId, USER));
-  const pass5 = fakeDrive([], { s4: { docs: [{ id: "doc-open-aaaa", name: "Intro call", text: NOTES }], next: "s5" } });
+  const pass5 = fakeDrive([], { s9: { docs: [{ id: "doc-open-aaaa", name: "Intro call", text: NOTES }], next: "s10" } });
   const onOpen = await scanStaleCloudNotesForUser(USER, deps(pass5.fetchImpl, after(90)));
   check("the open scan reads the changes and files the new notes", onOpen.scanned === 1 && onOpen.found === 1);
-  check("…and the drive is fresh again", (await source()).lastScanAt?.getTime() === after(90).getTime() && (await source()).cursor === "s5");
+  check("…and the drive is fresh again", (await source()).lastScanAt?.getTime() === after(90).getTime() && (await source()).cursor === "s10");
 
   console.log("\nA dead grant");
   const dead: typeof fetch = async () => new Response("", { status: 401 });

@@ -417,7 +417,7 @@ export async function loadNotificationPanel(
     items.push({
       id: "cloud-notes:found",
       kind: "cloud_notes",
-      title: `${found.length} meeting ${found.length === 1 ? "note" : "notes"} found in ${where}`,
+      title: `${found.length} ${found.length === 1 ? "note" : "notes"} about people found in ${where}`,
       body: found
         .slice(0, 2)
         .map((r) => r.name)

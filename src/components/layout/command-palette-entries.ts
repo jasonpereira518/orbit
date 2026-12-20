@@ -104,7 +104,7 @@ export const ACTIONS: Command[] = [
   {
     id: "action:cloud-notes",
     label: "Capture from Drive or OneDrive notes",
-    hint: "Meeting notes in your cloud files",
+    hint: "Notes about people in your cloud files",
     href: "/capture?mode=cloud",
     surface: CLOUD_NOTES_SURFACE_KEY,
     icon: Cloud,

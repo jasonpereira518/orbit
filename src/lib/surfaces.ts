@@ -313,7 +313,7 @@ const FEATURES: Surface[] = [
     kind: "feature",
     label: "Cloud notes (Drive & OneDrive)",
     description:
-      "Finds meeting notes in Google Drive or OneDrive, offers to extract them, and adds the Drive & OneDrive tab on Capture.",
+      "Finds notes about people you’ve met in Google Drive or OneDrive, offers to extract them, and adds the Drive & OneDrive tab on Capture.",
     // Released for Google's verification review, which has to be able to test drive.readonly
     // (restricted). Until Google approves it, a Google grant shows the unverified-app screen and
     // counts toward the 100-user cap; a new connection is opt-in from Capture.

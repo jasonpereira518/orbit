@@ -14,15 +14,18 @@ import {
 } from "@/lib/cloud-files";
 import { classifyNoteDoc, HEAD_CHARS, type NoteVerdict } from "@/lib/cloud-notes/detect";
 import { extractCloudFiles, startCaptureRuns } from "@/lib/cloud-notes/extract";
-import { openEngines, type Engines } from "@/lib/decisions/engine";
-import { decideNoteDocs } from "@/lib/decisions/notes";
+import { canAct, openEngines, type Engines } from "@/lib/decisions/engine";
+import { NOTES_TUNING } from "@/lib/decisions/catalog";
+import { decideNoteDocs, type NoteAnswer } from "@/lib/decisions/notes";
 import { ReauthRequiredError } from "@/lib/errors";
 import { triageName } from "@/lib/imports/drive-triage";
 
 /**
  * The cloud-notes pass: for each watched drive that is due, read what changed since last time,
- * keep the docs that look like meeting notes as `found` rows, and — when the person turned on
- * auto-extract — queue the new ones as capture jobs to review.
+ * and keep the docs that are notes about people the person met as `found` rows. Rules call the
+ * clear cases; the ones they cannot call go to the AI, and with no AI a doc that names someone
+ * is still offered. Only sure docs (a rules "yes", or an act-level answer from Jev) are queued
+ * as capture jobs to review when the person turned on auto-extract — an AI offer waits as found.
  *
  * The first pass on a drive looks back 30 days (`from_backfill`). Auto-extract never runs on
  * that backlog: the person is offered it once, as one prompt.
@@ -55,7 +58,14 @@ export type ScanDeps = {
 
 export type SourceScanResult = { found: number; autoExtracted: number; read: number };
 
-type Candidate = { file: CloudFile; verdict: NoteVerdict; head: string };
+export const AI_OFFER_REASON = "Reads like notes about someone you met";
+
+type Candidate = { file: CloudFile; verdict: NoteVerdict; head: string; answer: NoteAnswer | null };
+
+/** Sure enough to extract without a click: the rules said yes, or Jev is confident past `act`. */
+export function isSureNote(k: { verdict: NoteVerdict; answer: NoteAnswer | null }, act: number | null): boolean {
+  return k.verdict.verdict === "yes" || (k.answer !== null && canAct(k.answer.engine, k.answer.probability, act));
+}
 
 async function defaultCtx(userId: string, provider: CloudProvider): Promise<CloudCtx> {
   return { token: await cloudAccessToken(userId, provider) };
@@ -118,20 +128,24 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
           .where(and(eq(cloudNoteFiles.userId, userId), eq(cloudNoteFiles.provider, provider), inArray(cloudNoteFiles.fileId, ids)))
       : [];
     const knownIds = new Set(known.map((k) => k.fileId));
-    const fresh = [...byId.values()]
+    // Docs whose name looks bot-made go last, so a flood of "Untitled document" never spends the reads.
+    const tiered = [...byId.values()]
       .filter((f) => !knownIds.has(f.id))
-      .sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
+      .map((file) => ({ file, name: triageName(file.name) }))
+      .filter((f) => f.name.tier !== "negative"); // ruled out by name: never opened
+    const newestFirst = (a: { file: CloudFile }, b: { file: CloudFile }) => b.file.modifiedTime.localeCompare(a.file.modifiedTime);
+    const fresh = [
+      ...tiered.filter((f) => f.name.tier !== "bot").sort(newestFirst),
+      ...tiered.filter((f) => f.name.tier === "bot").sort(newestFirst),
+    ];
 
-    // 3. Classify. A name that rules the doc out is never opened; past the read cap, only a
-    //    name that says notes is kept (ponytail: the rest of a huge change burst is dropped,
-    //    not queued — raise MAX_READS if real drives hit it).
+    // 3. Classify. Past the read cap only a name that says notes is kept, unread (ponytail: the
+    //    rest of a huge change burst is dropped, not queued — raise MAX_READS if real drives hit it).
     const candidates: Candidate[] = [];
     let read = 0;
-    for (const file of fresh) {
-      const name = triageName(file.name);
-      if (name.verdict === "no" && name.why !== "The name gives nothing to go on") continue;
+    for (const { file, name } of fresh) {
       if (read >= MAX_READS) {
-        if (name.verdict === "yes") candidates.push({ file, verdict: { verdict: "yes", reason: name.why }, head: "" });
+        if (name.tier === "strong") candidates.push({ file, verdict: { verdict: "yes", reason: name.why, fallbackOffer: false }, head: "", answer: null });
         continue;
       }
       read++;
@@ -143,22 +157,27 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
         continue; // gone, too big, or unreadable: not notes Orbit can extract anyway
       }
       const verdict = classifyNoteDoc({ name: file.name, head });
-      if (verdict.verdict !== "no") candidates.push({ file, verdict, head });
+      if (verdict.verdict !== "no") candidates.push({ file, verdict, head, answer: null });
     }
 
-    // 4. The maybes go to the decision engine; without one, the rules' fallback stands.
-    const maybes = candidates.filter((c) => c.verdict.verdict === "maybe");
+    // 4. The asks go to the AI. An answer decides (offer at or above the line); no answer falls
+    //    back to what the rules said — offered only on `fallbackOffer`: a person signal in the
+    //    first lines, or a notes-like (weak) title.
+    const asks = candidates.filter((c) => c.verdict.verdict === "ask");
+    const keep = candidates.filter((c) => c.verdict.verdict === "yes");
     const decidedBy = new Map<string, "rules" | "decision">();
-    let keep = candidates.filter((c) => c.verdict.verdict === "yes");
-    if (maybes.length) {
+    if (asks.length) {
       const engines = await (deps.engines ?? ((id: string) => openEngines(id, { llm: true })))(userId);
-      const answers = await decideNoteDocs(engines, maybes.map((m) => ({ name: m.file.name, head: m.head })));
-      maybes.forEach((m, i) => {
-        const a = answers[i];
-        const offer = a?.offer ?? m.verdict.offerWithoutEngine === true;
-        if (!offer) return;
-        if (a && a.offer !== null) decidedBy.set(m.file.id, "decision");
-        keep = [...keep, m];
+      const answers = await decideNoteDocs(engines, asks.map((m) => ({ name: m.file.name, head: m.head })));
+      asks.forEach((m, i) => {
+        const answer = answers[i] ?? null;
+        m.answer = answer;
+        if (answer && answer.probability !== null) {
+          if (answer.probability < NOTES_TUNING.offerAtOrAbove) return;
+          m.verdict = { ...m.verdict, reason: AI_OFFER_REASON };
+          decidedBy.set(m.file.id, "decision");
+        } else if (!m.verdict.fallbackOffer) return;
+        keep.push(m);
       });
     }
 
@@ -184,7 +203,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
           .returning()
       : [];
 
-    // 6. Auto-extract the new ones, never the backlog.
+    // 6. Auto-extract the sure new ones, never the backlog; the offered ones wait as found.
     let autoExtracted = 0;
     if (!fromBackfill && inserted.length) {
       const settings = await db.query.userSettings.findFirst({
@@ -193,7 +212,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
       });
       if (settings?.cloudNotesAutoExtract === 1) {
         const insertedIds = new Set(inserted.map((r) => r.fileId));
-        const picks = keep.filter((c) => insertedIds.has(c.file.id)).slice(0, MAX_AUTO_EXTRACT).map((c) => c.file);
+        const picks = keep.filter((c) => insertedIds.has(c.file.id) && isSureNote(c, NOTES_TUNING.act)).slice(0, MAX_AUTO_EXTRACT).map((c) => c.file);
         const result = await extractCloudFiles(userId, { provider, files: picks, batchGroupId: crypto.randomUUID() }, { ctx }).catch(() => null);
         if (result) {
           autoExtracted = result.queued.length;
