@@ -311,6 +311,27 @@
   "smoke-interaction-edit.ts": [
     "src/components/contacts/interaction-detail-sheet.tsx"
   ],
+  "smoke-job-card-render.ts": [
+    "src/components/notifications/notifications-panel-body.tsx"
+  ],
+  "smoke-job-copy.ts": [
+    "src/components/capture",
+    "src/components/capture/messy-notes-capture.tsx",
+    "src/components/chat/bulk-notes-panel.tsx",
+    "src/components/contacts/refresh-contacts-button.tsx",
+    "src/components/graph/network-graph.tsx",
+    "src/components/imports",
+    "src/components/jobs",
+    "src/components/notifications/notifications-panel-body.tsx",
+    "src/components/onboarding/steps/launch-step.tsx",
+    "src/components/outreach/linkedin-browser-use-dialog.tsx",
+    "src/components/settings/import-history-row.tsx",
+    "src/components/settings/use-recruiter-scan.ts",
+    "src/lib/capture",
+    "src/lib/capture/use-capture-ingest.ts",
+    "src/lib/import-job-runner.ts",
+    "src/lib/jobs/job-copy.ts"
+  ],
   "smoke-landing-anchors.ts": [
     "src/app/theme.css",
     "src/components/landing/landing-page.tsx"
