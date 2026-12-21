@@ -12,6 +12,8 @@
 import { motion } from "motion/react";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { JobIcon } from "@/components/jobs/job-icon";
+import { JobTile, WideProgressBar } from "@/components/jobs/wide-progress-bar";
 
 export function ExtractingStage({
   phase,
@@ -53,7 +55,12 @@ export function ExtractingStage({
       <OrbitSpinner done={phase !== "reading"} failed={phase === "failed"} />
       <div className="space-y-1.5">
         <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">{heading}</h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          {phase === "reading" ? (
+            <JobTile tone="scan" className="size-6 rounded-md">
+              <JobIcon icon="page" className="size-3.5" />
+            </JobTile>
+          ) : null}
           {phase === "failed"
             ? error
             : phase === "found"
@@ -63,6 +70,10 @@ export function ExtractingStage({
                 : "Pulling out each person, and anything with a date on it"}
         </p>
       </div>
+      {phase === "reading" && (
+        // Extraction has no steps to count yet, so the bar moves without a number.
+        <WideProgressBar pct={null} tone="scan" label="Reading your notes" className="max-w-xs" />
+      )}
       {phase === "reading" && (
         <p className="max-w-sm text-xs text-muted-foreground">
           This keeps going if you leave the page — you can come back to it from the bell.

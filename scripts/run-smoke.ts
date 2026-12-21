@@ -355,6 +355,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-import-history-render": "pure",
   "smoke-job-card-render": "pure",
   "smoke-progress-ring": "pure",
+  "smoke-wide-progress-bar": "pure",
   "smoke-import-sources": "pure",
   "smoke-import-queue": "pure",
   "smoke-import-progress-card": "pure",

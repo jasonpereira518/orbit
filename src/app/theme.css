@@ -1252,6 +1252,17 @@
   initial-value: 0deg;
 }
 
+/* The wide progress bar's segment while a job has no number yet (`jobs/wide-progress-bar.tsx`).
+   Reduced motion holds it still where its `left` puts it. */
+@keyframes job-bar-slide {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
 @keyframes send-signal-sweep {
   to {
     --send-sweep: 360deg;

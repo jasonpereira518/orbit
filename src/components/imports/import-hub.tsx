@@ -698,6 +698,7 @@ export function ImportHub({
       {showStandaloneProgress ? (
         <ImportProgress
           {...runningProgress}
+          kind={job?.kind}
           step={job?.step}
           cancelling={Boolean(job?.cancelling)}
           onCancel={cancelImportJob}
