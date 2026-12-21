@@ -58,6 +58,37 @@ const BASELINE = "scripts/smoke-page-shell.baseline.json";
   if (inline > 0) process.exit(1);
 }
 
+// Tabs (docs/brand.md): a row of tabs is SegmentedTabs. None are hand-made elsewhere, so this
+// needs no baseline. Left on record: the Contacts/Recruiters switch (the same look, drawn with
+// links), the integrations dialog's vertical list, and the Outreach hub (consistency PR 12b).
+{
+  const TAB_ALLOW = new Set([
+    "src/components/ui/segmented-control.tsx",
+    "src/components/contacts/people-list-shell.tsx",
+    "src/components/settings/integrations-dialog.tsx",
+    "src/components/outreach/unified-outreach-hub.tsx",
+  ]);
+  let handMade = 0;
+  for (const root of ROOTS) {
+    for (const file of walk(root)) {
+      if (SKIP.some((re) => re.test(file)) || /\/admin\//.test(file) || TAB_ALLOW.has(file)) continue;
+      const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isJsxAttribute(node) && node.name.getText(sf) === "role" &&
+          node.initializer && ts.isStringLiteral(node.initializer) && node.initializer.text === "tablist"
+        ) {
+          handMade += 1;
+          console.error(`  FAIL ${file}: hand-made tab list (use SegmentedTabs)`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  if (handMade > 0) process.exit(1);
+}
+
 const HUES = [
   "slate", "gray", "zinc", "neutral", "stone", "red", "orange", "amber", "yellow", "lime", "green",
   "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",
