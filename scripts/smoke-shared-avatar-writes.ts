@@ -144,13 +144,13 @@ run(async () => {
     check("…and records a negative row", neg !== null && neg.imageUrl === null);
     const callsAfterMiss = sourceCalls.length;
     check("a fresh negative suppresses the next lookup", (await resolveLinkedInPhotoCached("c-n2", li(miss), USER_B)) === null && sourceCalls.length === callsAfterMiss);
-    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(linkedinAvatars.slug, miss));
+    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 31 * 86_400_000), nextCheckAt: new Date(Date.now() - 86_400_000) }).where(eq(linkedinAvatars.slug, miss));
     unavatarHits = true;
     const retried = await resolveLinkedInPhotoCached("c-n3", li(miss), USER_B);
     check("after 30 days it is looked up again", sourceCalls.length > callsAfterMiss && typeof retried === "object" && retried !== null);
 
     console.log("\nStale photos refresh");
-    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000) }).where(eq(linkedinAvatars.slug, hit));
+    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000), nextCheckAt: new Date(Date.now() - 86_400_000) }).where(eq(linkedinAvatars.slug, hit));
     const old = (await row(hit))!.imageUrl!;
     const refreshed = await resolveLinkedInPhotoCached("c-a", li(hit), USER_B);
     const now = await row(hit);
@@ -170,7 +170,7 @@ run(async () => {
     duringLookup = null;
     unavatarHits = true;
     check("a miss never writes an older photo back over a newer one", (await row(raced))?.imageUrl === NEWER && typeof afterRace === "object" && afterRace?.sharedUrl === NEWER, JSON.stringify(await row(raced)));
-    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000) }).where(eq(linkedinAvatars.slug, raced));
+    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000), nextCheckAt: new Date(Date.now() - 86_400_000) }).where(eq(linkedinAvatars.slug, raced));
     unavatarHits = false;
     await resolveLinkedInPhotoCached("c-r", li(raced), USER_A);
     unavatarHits = true;
@@ -302,18 +302,19 @@ run(async () => {
     const keptRow = await contactRow(kept.id);
     check("an extension merge without a photo keeps the stored one", keptRow.profileImageUrl === "https://abc.public.blob.vercel-storage.com/avatars/kept.jpg" && keptRow.profileImageSource === "google", `${keptRow.profileImageUrl} ${keptRow.profileImageSource}`);
 
-    console.log("\nExtension captures pooled to shared database...");
+    console.log("\nExtension captures never pool into shared database (privacy policy)...");
     const pooledSlug = `${P}ext-pooled`;
     let pendingDefer: Promise<void> | null = null;
-    await saveContactFromExtension(
+    const savedExt = await saveContactFromExtension(
       USER_A,
-      { mode: "create", force: true, page: page(li(pooledSlug)), fields: { fullName: "Pooled Extension Contact", linkedinUrl: li(pooledSlug), photoUrl: PROFILE_PHOTO } },
+      { mode: "create", force: true, page: page(li(pooledSlug)), fields: { fullName: "Private Extension Contact", linkedinUrl: li(pooledSlug), photoUrl: PROFILE_PHOTO } },
       (fn) => { pendingDefer = fn(); }
     );
     if (pendingDefer) await pendingDefer;
     const sharedRow = await row(pooledSlug);
-    check("extension LinkedIn photo is adopted into shared database", sharedRow !== null && sharedRow.imageUrl !== null && sharedRow.source === "extension");
-    check("…and Blob key was generated", Boolean(sharedRow?.imageUrl?.includes("avatars-shared/")));
+    const ownRow = await contactRow(savedExt.contact.id);
+    check("extension LinkedIn photo is NOT adopted into shared database", sharedRow === null);
+    check("…and stays strictly on the contact as extension", ownRow.profileImageUrl === PROFILE_PHOTO && ownRow.profileImageSource === "extension");
   } finally {
     globalThis.fetch = realFetch;
     setAvatarBlobClientForTests(null);

@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, linkedinAvatars } from "../src/db/schema";
+import { clientAvatarUrlSql } from "../src/lib/contact-avatar-sql";
 import {
   runMonthlyContactUpkeep,
   usersWithMonthlyUpkeepCandidates,
@@ -132,12 +133,21 @@ async function main() {
     t.check("upkeep updated avatars", stats.avatarsUpdated === 1, `avatarsUpdated: ${stats.avatarsUpdated}`);
     t.check("upkeep fixed handle names", stats.namesFixed === 2, `namesFixed: ${stats.namesFixed}`);
 
-    // Verify contact 1 updates
-    const [c1Updated] = await db.select().from(contacts).where(eq(contacts.id, c1.id));
+    // Verify contact 1 updates (photo lives in shared pool, displayed via clientAvatarUrlSql)
+    const [c1Updated] = await db
+      .select({
+        fullName: contacts.fullName,
+        firstName: contacts.firstName,
+        lastName: contacts.lastName,
+        profileImageCheckedAt: contacts.profileImageCheckedAt,
+        visibleAvatar: clientAvatarUrlSql,
+      })
+      .from(contacts)
+      .where(eq(contacts.id, c1.id));
     t.check("c1 name updated from LinkedIn og:title", c1Updated.fullName === "Satya Nadella", c1Updated.fullName);
     t.check("c1 first name populated", c1Updated.firstName === "Satya", c1Updated.firstName ?? "");
     t.check("c1 last name populated", c1Updated.lastName === "Nadella", c1Updated.lastName ?? "");
-    t.check("c1 avatar updated to LinkedIn photo", c1Updated.profileImageUrl === mockPfpUrl, c1Updated.profileImageUrl ?? "");
+    t.check("c1 avatar resolves via shared pool", c1Updated.visibleAvatar === mockPfpUrl, c1Updated.visibleAvatar ?? "");
     t.check("c1 avatar checked stamp updated", c1Updated.profileImageCheckedAt !== null);
 
     // Verify contact 2 updates
@@ -180,8 +190,14 @@ async function main() {
     const statsB = await runMonthlyContactUpkeep(USER_B);
     t.check("USER_B resolved avatar from shared pool", statsB.avatarsUpdated === 1, `avatarsUpdated: ${statsB.avatarsUpdated}`);
 
-    const [cBUpdated] = await db.select().from(contacts).where(eq(contacts.id, cUserB.id));
-    t.check("cB got shared photo URL", cBUpdated.profileImageUrl === mockPfpUrl, cBUpdated.profileImageUrl ?? "");
+    const [cBUpdated] = await db
+      .select({
+        profileImageUrl: contacts.profileImageUrl,
+        visibleAvatar: clientAvatarUrlSql,
+      })
+      .from(contacts)
+      .where(eq(contacts.id, cUserB.id));
+    t.check("cB resolves shared photo without duplicating onto contact", cBUpdated.visibleAvatar === mockPfpUrl && cBUpdated.profileImageUrl === null, cBUpdated.visibleAvatar ?? "");
 
   } finally {
     globalThis.fetch = originalFetch;
