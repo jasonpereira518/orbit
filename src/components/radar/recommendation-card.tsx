@@ -57,7 +57,7 @@ import {
 } from "@/lib/radar/types";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { bentoWellStyle, CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-chip";
+import { bentoCardStyle, bentoWellStyle, CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-chip";
 import { companyBrandColor } from "@/lib/company-brand";
 import { KIND_ICONS, KIND_STYLES } from "@/components/radar/kind-styles";
 import { DismissMenu } from "@/components/radar/dismiss-menu";
@@ -245,14 +245,13 @@ export function RecommendationCard({
   rec,
   aiAvailable,
   showAiPrompt,
-  priority = false,
   collapseGap = false,
 }: {
   rec: RecommendationCardData;
   aiAvailable: boolean;
   /** Only Today's cards invite writing a why; the rest stay quiet. */
   showAiPrompt: boolean;
-  /** Highlights Today's cards with a calm left-edge priority accent. */
+  /** Kept for caller compatibility; urgency is expressed via the Today lane and each card's own outline. */
   priority?: boolean;
   /** Adds inner `pb-3` so ListView stacks fold both height and vertical gap cleanly. */
   collapseGap?: boolean;
@@ -384,15 +383,10 @@ export function RecommendationCard({
     >
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
-          className="panel relative overflow-hidden transition-[border-color,box-shadow] duration-fast ease-house [@media(hover:hover)]:hover:border-border [@media(hover:hover)]:hover:shadow-md"
+          style={bentoCardStyle(brandColor)}
+          className="radar-bento-card relative overflow-hidden"
           data-recommendation-id={rec.id}
         >
-          {priority && (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute top-4 bottom-4 left-0 z-10 w-[3px] rounded-r-full bg-warning dark:bg-gold"
-            />
-          )}
           <div className="absolute top-2.5 right-2.5 z-10">
             <DismissMenu
               label={`Dismiss the suggestion about ${rec.contactName}`}
@@ -600,7 +594,7 @@ export function RecommendationCard({
             <div
               style={bentoWellStyle(brandColor)}
               className={cn(
-                "flex min-w-0 flex-col justify-between gap-3 border-t border-border/50 p-4 md:border-t-0 md:border-l",
+                "radar-bento-divider flex min-w-0 flex-col justify-between gap-3 border-t p-4 md:border-t-0 md:border-l",
                 !brandColor && "bg-muted/35"
               )}
             >

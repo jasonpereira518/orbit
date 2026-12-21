@@ -8,7 +8,7 @@ import { differenceInCalendarDays, format } from "date-fns";
 import { ArrowRight, BookmarkPlus, Briefcase, CalendarDays, ChevronDown, MessageSquare, Trophy, UserPlus } from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { FollowUpDraftSheetLazy, preloadFollowUpDraftSheet } from "@/components/follow-up/follow-up-draft-sheet-lazy";
-import { bentoWellStyle, CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-chip";
+import { bentoCardStyle, bentoWellStyle, CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-chip";
 import { DismissMenu } from "@/components/radar/dismiss-menu";
 import { ProofChips } from "@/components/radar/proof-chips";
 import { Button } from "@/components/ui/button";
@@ -114,7 +114,8 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
     >
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
-          className="panel relative overflow-hidden transition-[border-color,box-shadow] duration-fast ease-house [@media(hover:hover)]:hover:border-border [@media(hover:hover)]:hover:shadow-md"
+          style={bentoCardStyle(bentoAccent)}
+          className="radar-bento-card relative overflow-hidden"
           data-opportunity-id={find.id}
         >
           <div className="absolute top-2.5 right-2.5 z-10">
@@ -199,7 +200,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
             <div
               style={bentoWellStyle(bentoAccent)}
               className={cn(
-                "flex min-w-0 flex-col justify-between gap-3 border-t border-border/50 p-4 md:border-t-0 md:border-l",
+                "radar-bento-divider flex min-w-0 flex-col justify-between gap-3 border-t p-4 md:border-t-0 md:border-l",
                 !bentoAccent && "bg-muted/35"
               )}
             >

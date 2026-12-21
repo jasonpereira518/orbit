@@ -5,13 +5,22 @@ import { companyBrandColor, companyBrandText } from "@/lib/company-brand";
 import { cn } from "@/lib/utils";
 
 /**
+ * Sets `--card-accent` on a `.radar-bento-card` so its outline, subtle tint, ambient shadow,
+ * hover lift, and internal hairline divider all belong to that card's company or kind color.
+ */
+export function bentoCardStyle(color: string | null | undefined): CSSProperties | undefined {
+  if (!color) return undefined;
+  return { ["--card-accent" as string]: color };
+}
+
+/**
  * Soft bento-style gradient wash tinted by a resolved brand or category hex color.
  * Uses `color-mix` with `transparent` so Light and Dark modes adapt cleanly over `--card`.
  */
 export function bentoWellStyle(color: string | null | undefined): CSSProperties | undefined {
   if (!color) return undefined;
   return {
-    backgroundImage: `linear-gradient(135deg, color-mix(in oklab, ${color} 11%, transparent), color-mix(in oklab, ${color} 3%, transparent))`,
+    backgroundImage: `linear-gradient(135deg, color-mix(in oklab, ${color} 11%, transparent), color-mix(in oklab, ${color} 3.5%, transparent))`,
   };
 }
 
