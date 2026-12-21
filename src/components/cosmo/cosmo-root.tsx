@@ -335,7 +335,7 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
         }}
         // Above dialogs (z-50) so it stays usable with one open; it steps aside instead of covering.
         className={cn(
-          "cosmo-root pointer-events-none fixed z-[51] flex w-[min(20rem,calc(100vw-1.5rem))] gap-2",
+          "cosmo-root pointer-events-none fixed z-[51] flex w-(--orbit-corner-width) gap-2",
           side === "right" ? "items-end" : "items-start",
           height === "top" ? "flex-col-reverse" : "flex-col",
         )}

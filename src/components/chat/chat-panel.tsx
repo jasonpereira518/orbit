@@ -498,9 +498,9 @@ export function ChatPanel({
     busy && !messages.some((m) => m.role === "assistant" && m.streaming);
   const reduceMotion = usePrefersReducedMotion();
   const listRef = useRef<HTMLDivElement>(null);
-  // The composer owns the bottom of the screen here: the corner's cards (jobs, toasts)
-  // rise above it instead of covering Send, and the thread leaves room under its last
-  // message for them (`--orbit-job-stack-height` on the column below).
+  // The composer owns the bottom of the screen here: the corner's cards (Cosmo, jobs, the
+  // survey, toasts) rise above it instead of covering Send, and the thread leaves room
+  // under its last message for them (`--orbit-corner-cards` on the column below).
   const composerAreaRef = useRef<HTMLDivElement>(null);
   useCornerClearanceAbove(composerAreaRef, true);
   const threadEndRef = useRef<HTMLDivElement>(null);
@@ -2190,7 +2190,7 @@ export function ChatPanel({
           >
             <div
               className={cn(
-                "mx-auto flex max-w-3xl flex-col gap-4 pb-[calc(0.5rem+var(--orbit-job-stack-height))]",
+                "mx-auto flex max-w-3xl flex-col gap-4 pb-[calc(0.5rem+var(--orbit-corner-cards))]",
                 // An empty thread centres its prompt in the whole area rather than
                 // hugging the top; once messages exist the column goes back to
                 // top-aligned so the thread reads normally.

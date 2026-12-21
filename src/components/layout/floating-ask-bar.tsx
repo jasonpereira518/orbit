@@ -720,8 +720,10 @@ export function FloatingAskBar() {
   const visible = !hidden || stayVisibleWhileWaiting;
   // Where the pill and the bottom-right corner (job cards, toasts) would meet — a narrow
   // screen, or an open window pushing the corner left — the corner rises above the pill.
-  // Measured against the pill's widest, so opening it never moves the corner, and kept
-  // while the bar hides on scroll, so scrolling never does either.
+  // Measured against the pill's widest and kept while the bar hides on scroll, so on a
+  // desktop neither opening it nor scrolling moves the corner. On a phone the bar is not
+  // there at all until it is opened, so opening it does raise the corner, which then
+  // drops back when it closes.
   useCornerClearanceBesideBar(wrapRef, pillRef, ASK_BAR_OPEN_W, feedbackState !== "capturing");
   // Fetched only once the bar is open: it is mounted on nearly every route, and a closed
   // bar has no business issuing a query. Shares a module-level cache with /chat.

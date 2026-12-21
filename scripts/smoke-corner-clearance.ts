@@ -7,6 +7,7 @@
  *
  * No DOM: `document.documentElement.style` is stubbed with a plain map.
  */
+import { readFileSync } from "node:fs";
 import { checker } from "./smoke/check";
 
 const props = new Map<string, string>();
@@ -20,7 +21,7 @@ const props = new Map<string, string>();
 };
 
 async function main() {
-  const { claimCornerLift, claimCornerShift, claimEdgeRail, liftBesideBar } = await import(
+  const { claimCornerLift, claimBarLift, claimCornerShift, claimEdgeRail, liftBesideBar } = await import(
     "../src/lib/corner-clearance"
   );
   const { PANEL_CORNER_SHIFT_PX, PANEL_INSET_PX, PANEL_MAX_W_PX } = await import(
@@ -45,6 +46,17 @@ async function main() {
   claimCornerLift("capture", null);
   t.check("lift is removed with its last claim", lift() === undefined);
 
+  // A fixed bar's lift is its own store: pages reserve room for it, never for a row's lift
+  // (which moves as the page scrolls, so reserving it made Capture's review scroll forever).
+  const barLift = () => props.get("--orbit-bar-lift");
+  claimCornerLift("capture", 300);
+  claimBarLift("ask-bar", 76);
+  t.check("bar lift and row lift are separate variables", lift() === "300px" && barLift() === "76px");
+  claimCornerLift("capture", null);
+  t.check("releasing the row lift leaves the bar lift", lift() === undefined && barLift() === "76px");
+  claimBarLift("ask-bar", null);
+  t.check("bar lift is removed with its last claim", barLift() === undefined);
+
   const rail = () => props.get("--orbit-rail-clear");
   claimEdgeRail("letters", "var(--orbit-letter-rail-clear)");
   t.check("one rail claim is published by reference", rail() === "max(var(--orbit-letter-rail-clear))", rail());
@@ -64,6 +76,33 @@ async function main() {
   t.check("bar and column overlapping: lift to the bar's top + gap", liftBesideBar({ left: 288, right: 736 }, column, 68, 8) === 76);
   t.check("bar beside the column: no lift", liftBesideBar({ left: 288, right: 684 }, column, 68, 8) === null);
   t.check("bar well clear (a wide screen): no lift", liftBesideBar({ left: 496, right: 944 }, { left: 1100, right: 1420 }, 68, 8) === null);
+
+  // theme.css: nothing a page reserves at its bottom may depend on a row's lift, at any
+  // breakpoint. Follow every custom property the reserve reads, through every declaration.
+  const css = readFileSync("src/app/theme.css", "utf8");
+  const defs = new Map<string, string[]>();
+  for (const m of css.matchAll(/(--orbit-[a-z-]+)\s*:\s*([^;]+);/g)) {
+    defs.set(m[1], [...(defs.get(m[1]) ?? []), m[2]]);
+  }
+  const reach = new Set<string>();
+  const walk = (name: string) => {
+    for (const body of defs.get(name) ?? []) {
+      for (const ref of body.matchAll(/var\((--orbit-[a-z-]+)/g)) {
+        if (!reach.has(ref[1])) {
+          reach.add(ref[1]);
+          walk(ref[1]);
+        }
+      }
+    }
+  };
+  walk("--orbit-corner-reserve");
+  t.check("the page reserve is defined", defs.has("--orbit-corner-reserve"));
+  t.check(
+    "the page reserve never reads --orbit-corner-lift (a row's lift moves with the scroll)",
+    !reach.has("--orbit-corner-lift"),
+    [...reach].join(", ")
+  );
+  t.check("the page reserve does read the bar lift", reach.has("--orbit-bar-lift"));
 
   t.check(
     "panel shift = window width + right inset",

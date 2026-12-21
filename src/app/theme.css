@@ -452,10 +452,16 @@
  * The rule for everything that floats: floating layers never sit on each other,
  * and every control on the page can be scrolled clear of them. The corner column
  * (Cosmo, the job stack, the survey, toasts — in that order, bottom up) is the one
- * that moves: up above a bottom bar or a page's action row (`--orbit-corner-lift`),
- * left of an open window (`--orbit-corner-shift`) or of a page's own edge rail
- * (`--orbit-rail-clear`). The page in turn reserves room at its bottom for the
- * column's cards (`--orbit-corner-reserve`).
+ * that moves: up above a page's action row (`--orbit-corner-lift`) or a bar fixed
+ * along the bottom (`--orbit-bar-lift`), left of an open window (`--orbit-corner-shift`)
+ * or of a page's own edge rail (`--orbit-rail-clear`). The page in turn reserves room at
+ * its bottom for the column's cards (`--orbit-corner-reserve`).
+ *
+ * The reserve is built ONLY from things that hold still while the page scrolls: the
+ * baseline, the bar lift and the cards' settled height. Never from `--orbit-corner-lift`:
+ * that one is measured off in-flow content (Capture's Accept row), so feeding it into the
+ * page's padding made the padding move the row, the row move the lift, and the page
+ * scroll without end.
  *
  * The breakpoint is 48rem (Tailwind's `md`, where `md:hidden` takes the nav
  * away) and NOT sonner's own 600px mobile breakpoint — otherwise toasts in the
@@ -469,9 +475,13 @@
  * bottom-right widget stack, but it means anything the extension DOES need has
  * to go in the block above, and `check:tokens` will not tell you otherwise. */
 :root {
+  /* The column's resting height off the bottom of the screen: 0.5rem above the phone's
+     nav here, 1.25rem from `md` (below). */
+  --orbit-corner-base: calc(var(--orbit-bottom-nav) + 0.5rem);
   --orbit-corner-bottom: max(
-    calc(var(--orbit-bottom-nav) + 0.5rem),
-    var(--orbit-corner-lift)
+    var(--orbit-corner-base),
+    var(--orbit-corner-lift),
+    var(--orbit-bar-lift)
   );
   --orbit-corner-right: 0.75rem;
 
@@ -483,11 +493,22 @@
      baseline and left the phone's cards a nav's height above what they cleared. */
   --orbit-corner-lift: 0px;
 
+  /* The same floor for a bar fixed along the bottom of the screen (the ask bar, where it
+     meets the column: `useCornerClearanceBesideBar`). Its own variable because, unlike a
+     page's row, a fixed bar does not move when the page scrolls, so it is safe to reserve
+     room for (`--orbit-corner-reserve`). */
+  --orbit-bar-lift: 0px;
+
   /* Height the job widget currently occupies, published by the widget itself
      via ResizeObserver, plus the gap a toast should keep off its top edge.
      0px whenever no job is running — which is almost always — so toasts do not
      float above a reserved-but-empty band. */
   --orbit-job-stack-height: 0px;
+
+  /* The same height once it has stopped changing (the widget publishes it a beat after its
+     last resize). What pages reserve room with, so a card sliding in or out does not
+     re-lay the page out on every frame of its animation. */
+  --orbit-job-stack-settled: 0px;
 
   /* Pushed left by an open right-anchored floating window (notifications, feedback) so
      toasts and the job stack sit beside it — see `useCornerShift`. Only applied at `md`
@@ -535,11 +556,18 @@
     var(--orbit-survey-bottom) + var(--orbit-survey-height)
   );
 
-  /* How much of the screen's bottom the corner's cards take right now: what a scrolling
-     page reserves below its content, so its last row can be scrolled above them. Toasts
-     leave on their own and are not counted. */
+  /* The height the corner's cards take above the column's bottom edge: Cosmo, the job
+     widget (settled) and the survey. Toasts leave on their own and are not counted. */
+  --orbit-corner-cards: calc(
+    var(--orbit-cosmo-height) + var(--orbit-job-stack-settled) +
+      var(--orbit-survey-height)
+  );
+
+  /* How much of the screen's bottom the corner's cards take: what a scrolling page
+     reserves below its content, so its last row can be scrolled above them. Built only
+     from values that hold still while the page scrolls (see the note at the top). */
   --orbit-corner-reserve: calc(
-    var(--orbit-stack-bottom) + var(--orbit-job-stack-height)
+    max(var(--orbit-corner-base), var(--orbit-bar-lift)) + var(--orbit-corner-cards)
   );
 
   /* Vertical band the fixed mobile nav occupies, for content that must clear it.
@@ -581,7 +609,7 @@
 
 @media (min-width: 48rem) {
   :root {
-    --orbit-corner-bottom: max(1.25rem, var(--orbit-corner-lift));
+    --orbit-corner-base: 1.25rem;
     --orbit-corner-right: 1.25rem;
     /* An open window pushes the column left of itself; a page's edge rail moves with the
        feedback dock's room, so its clearance counts from there. The larger one wins. */

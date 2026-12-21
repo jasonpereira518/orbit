@@ -25,6 +25,7 @@ import { useEffect, useId, type RefObject } from "react";
 const LIFT_VAR = "--orbit-corner-lift";
 const SHIFT_VAR = "--orbit-corner-shift";
 const DOCK_VAR = "--orbit-dock-w";
+const RAIL_VAR = "--orbit-rail-clear";
 
 /**
  * One ref-counted claim store per CSS variable: the variable holds the MAX of the live
@@ -43,8 +44,20 @@ function claimStore(cssVar: string) {
   };
 }
 
-/** Set (or clear, with null) one claimant's lift. Safe to call every measurement. */
+/**
+ * Set (or clear, with null) one claimant's lift. Safe to call every measurement.
+ *
+ * For rows that are part of the page (Capture's Accept row, the chat composer): they move
+ * when the page scrolls, so pages never reserve room for this lift (theme.css).
+ */
 export const claimCornerLift = claimStore(LIFT_VAR);
+
+/**
+ * The same for a bar fixed along the bottom of the screen (`useCornerClearanceBesideBar`).
+ * Its own store, and its own variable, because a fixed bar holds still while the page
+ * scrolls, so pages DO reserve room for it (`--orbit-corner-reserve`).
+ */
+export const claimBarLift = claimStore("--orbit-bar-lift");
 
 /**
  * Set (or clear, with null) one claimant's leftward shift of the corner.
@@ -82,16 +95,6 @@ export function useCornerShift(px: number, enabled: boolean) {
     claimCornerShift(id, px);
     return () => claimCornerShift(id, null);
   }, [id, px, enabled]);
-}
-
-/** Keep the corner at least `px` up from the bottom of the screen while `px` is non-null. */
-export function useCornerClearance(px: number | null) {
-  const id = useId();
-  useEffect(() => {
-    if (px == null) return;
-    claimCornerLift(id, px);
-    return () => claimCornerLift(id, null);
-  }, [id, px]);
 }
 
 /**
@@ -145,8 +148,6 @@ export function useCornerClearanceAbove(
     };
   }, [id, ref, enabled, gap]);
 }
-
-const RAIL_VAR = "--orbit-rail-clear";
 
 /**
  * Set (or clear, with null) one edge rail's clearance. The values are CSS lengths, usually a
@@ -231,7 +232,7 @@ export function useCornerClearanceBesideBar(
   const id = useId();
   useEffect(() => {
     if (!enabled) {
-      claimCornerLift(id, null);
+      claimBarLift(id, null);
       return;
     }
     let claimed: number | null = null;
@@ -241,7 +242,7 @@ export function useCornerClearanceBesideBar(
       if (!anchor || !row) return;
       const cs = getComputedStyle(anchor);
       if (cs.display === "none") {
-        if (claimed !== null) claimCornerLift(id, (claimed = null));
+        if (claimed !== null) claimBarLift(id, (claimed = null));
         return;
       }
       const box = anchor.getBoundingClientRect();
@@ -256,21 +257,44 @@ export function useCornerClearanceBesideBar(
         gap
       );
       // Only on a change: a claim writes <html>'s style, which the observer below watches.
-      if (lift !== claimed) claimCornerLift(id, (claimed = lift));
+      if (lift !== claimed) claimBarLift(id, (claimed = lift));
+    };
+
+    // At most one measurement a frame, whatever asked for it.
+    let frame = 0;
+    const schedule = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measure();
+        });
+      }
     };
 
     measure();
-    const resize = new ResizeObserver(measure);
+    const resize = new ResizeObserver(schedule);
     if (rowRef.current) resize.observe(rowRef.current);
-    // The column's variables (an open window's shift, the dock, an edge rail) live on <html>.
-    const vars = new MutationObserver(measure);
-    vars.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
-    window.addEventListener("resize", measure);
+    // The column's variables (an open window's shift, the dock, an edge rail) live on
+    // <html>, whose style is also written every scroll and every frame of a card's
+    // animation. Only a change to one of those three is worth a look.
+    const root = document.documentElement;
+    const columnVars = () =>
+      [SHIFT_VAR, DOCK_VAR, RAIL_VAR].map((v) => root.style.getPropertyValue(v)).join("|");
+    let seen = columnVars();
+    const vars = new MutationObserver(() => {
+      const now = columnVars();
+      if (now === seen) return;
+      seen = now;
+      schedule();
+    });
+    vars.observe(root, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", schedule);
     return () => {
       resize.disconnect();
       vars.disconnect();
-      window.removeEventListener("resize", measure);
-      claimCornerLift(id, null);
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(frame);
+      claimBarLift(id, null);
     };
   }, [id, anchorRef, rowRef, maxWidthPx, enabled, gap]);
 }

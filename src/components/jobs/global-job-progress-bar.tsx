@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, type PanInfo } from "motion/react";
 import { usePathname } from "next/navigation";
-import { DUR, EASE_HOUSE } from "@/lib/motion";
+import { DUR, DUR_MS, EASE_HOUSE } from "@/lib/motion";
 import { useEtaCountdown } from "@/lib/use-eta-countdown";
 import { toast } from "@/lib/toast";
 import { MeetingNudgeCard, useMeetingNudgeCard } from "@/components/capture/meeting-nudge";
@@ -20,6 +20,9 @@ import {
 } from "@/lib/background-jobs";
 import { fromBackgroundJob } from "@/lib/jobs/job-view";
 import { JobCard, MoreInBell, cornerJobs, JobStatusIcon } from "@/components/jobs/job-card";
+
+/** A card's layout move is `DUR.slow`; the page's reserve follows once it has landed. */
+const STACK_SETTLE_MS = DUR_MS.slow + 80;
 
 /**
  * Persistent, page-independent progress list for large imports/batches/
@@ -70,24 +73,35 @@ export function GlobalJobProgressBar() {
   // Above the early return on purpose: the effect has to run on the render that
   // drops the widget too, or the reserved band would outlive the last job and
   // leave toasts floating in empty space.
+  //
+  // Twice: live, for the toasts sitting right on top of it, and settled — a beat after the
+  // last resize — for the room pages reserve below their content, so a card sliding in or
+  // out does not re-lay the page out on every frame of its animation.
   useEffect(() => {
     const root = document.documentElement;
     const el = stackRef.current;
     if (!el) {
       root.style.setProperty("--orbit-job-stack-height", "0px");
+      root.style.setProperty("--orbit-job-stack-settled", "0px");
       return;
     }
+    let settle = 0;
     const observer = new ResizeObserver(([entry]) => {
       // Plus the gap a toast should keep off this widget's top edge.
-      root.style.setProperty(
-        "--orbit-job-stack-height",
-        `${entry.contentRect.height + 8}px`
+      const height = `${entry.contentRect.height + 8}px`;
+      root.style.setProperty("--orbit-job-stack-height", height);
+      window.clearTimeout(settle);
+      settle = window.setTimeout(
+        () => root.style.setProperty("--orbit-job-stack-settled", height),
+        STACK_SETTLE_MS
       );
     });
     observer.observe(el);
     return () => {
       observer.disconnect();
+      window.clearTimeout(settle);
       root.style.setProperty("--orbit-job-stack-height", "0px");
+      root.style.setProperty("--orbit-job-stack-settled", "0px");
     };
   }, [jobs.length, more, showMeeting, showNudge, showPrep, showNote]);
 
