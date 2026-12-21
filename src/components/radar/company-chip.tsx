@@ -42,8 +42,9 @@ export function CompanyMonogramBadge({
 }
 
 /**
- * Brand-tinted company pill: soft color-mix background, crisp brand dot, and WCAG-AA
- * contrast-clamped company name via `companyBrandText` (neutral muted styling for monochrome).
+ * Brand-tinted company label matching `DueFollowUpRow` and `SuggestionRow` (`companyBrandText`
+ * inline beside the role), with a crisp brand-color dot so Radar keeps strong visual color cues
+ * without adding extra bordered pills next to status chips.
  */
 export function CompanyPill({
   company,
@@ -57,20 +58,11 @@ export function CompanyPill({
   const rawBrand = companyBrandColor(label);
   const textBrand = companyBrandText(label);
 
-  const pillStyle: CSSProperties | undefined = rawBrand
-    ? {
-        ...textBrand?.style,
-        backgroundColor: `color-mix(in oklab, ${rawBrand} 11%, transparent)`,
-        borderColor: `color-mix(in oklab, ${rawBrand} 26%, transparent)`,
-      }
-    : undefined;
-
   return (
     <span
-      style={pillStyle}
       className={cn(
-        "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs leading-tight font-medium",
-        !rawBrand && "border-border/70 bg-muted/60 text-muted-foreground",
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs leading-tight font-semibold",
+        !rawBrand && "text-muted-foreground",
         className
       )}
     >
@@ -79,7 +71,9 @@ export function CompanyPill({
         style={rawBrand ? { backgroundColor: rawBrand } : undefined}
         className={cn("size-1.5 shrink-0 rounded-full", !rawBrand && "bg-muted-foreground/70")}
       />
-      <span className={cn("truncate", textBrand?.className)}>{label}</span>
+      <span className={cn("truncate", textBrand?.className)} style={textBrand?.style}>
+        {label}
+      </span>
     </span>
   );
 }

@@ -373,9 +373,7 @@ export function RecommendationCard({
     >
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
-          className={cn(
-            "relative overflow-hidden rounded-2xl border border-border/60 bg-card p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
-          )}
+          className="panel relative overflow-hidden p-3.5 transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
           data-recommendation-id={rec.id}
         >
           {priority && (
@@ -409,18 +407,18 @@ export function RecommendationCard({
                     {TIER_SHORT[rec.tier]}
                   </span>
                 )}
-                <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs font-medium", KIND_STYLES[rec.kind])}>
+                <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium tracking-wide uppercase", KIND_STYLES[rec.kind])}>
                   <KindIcon className="size-3 shrink-0" aria-hidden />
                   {KIND_LABELS[rec.kind]}
                 </span>
                 {rec.draft && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-3xs font-medium tracking-wide text-primary uppercase">
                     <PenLine className="size-2.5 shrink-0" aria-hidden />
                     Draft ready
                   </span>
                 )}
                 {rec.secondaryContactName && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-3xs font-medium tracking-wide text-primary uppercase">
                     <Users className="size-3" aria-hidden />
                     {rec.secondaryContactId ? (
                       <IntentLink href={`/contacts/${rec.secondaryContactId}`} className="hover:underline">
@@ -433,10 +431,11 @@ export function RecommendationCard({
                 )}
               </div>
 
-              {/* Role + Brand-tinted Company Pill */}
+              {/* Role + Brand-tinted Company Label (matches Dashboard row convention) */}
               {(rec.title || rec.company) && (
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                   {rec.title && <span>{rec.title}</span>}
+                  {rec.title && rec.company && <span aria-hidden>·</span>}
                   {rec.company && <CompanyPill company={rec.company} />}
                 </div>
               )}

@@ -105,7 +105,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
     >
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
-          className="rounded-2xl border border-border/60 bg-card p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
+          className="panel p-3.5 transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
           data-opportunity-id={find.id}
         >
           <div className="flex items-start gap-3">
@@ -154,16 +154,19 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-ink">{person ? person.fullName : find.title}</h3>
                 {find.bucket === "today" && (
-                  <span className="rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium tracking-wide text-warning uppercase">
+                  <span className="rounded-full bg-warning/15 px-2 py-0.5 text-3xs font-medium tracking-wide text-warning uppercase">
                     Timely
                   </span>
                 )}
-                <span className={cn("rounded-full px-2 py-0.5 text-2xs font-medium", badge.className)}>{badge.label}</span>
+                <span className={cn("rounded-full px-2 py-0.5 text-3xs font-medium tracking-wide uppercase", badge.className)}>
+                  {badge.label}
+                </span>
               </div>
 
               {person && (person.title || person.company) && (
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                   {person.title && <span>{person.title}</span>}
+                  {person.title && person.company && <span aria-hidden>·</span>}
                   {person.company && <CompanyPill company={person.company} />}
                 </div>
               )}
@@ -237,7 +240,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                       <Button
                         type="button"
                         size="sm"
-                        className="h-8 rounded-r-none pr-2 active:scale-[0.97]"
+                        className="h-8 rounded-r-none pr-2"
                         disabled={pending}
                         onPointerEnter={preloadFollowUpDraftSheet}
                         onFocus={preloadFollowUpDraftSheet}
@@ -252,7 +255,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                         <DropdownMenuTrigger
                           disabled={pending}
                           aria-label={`Choose introducer for ${person.fullName}`}
-                          className="inline-flex h-8 items-center rounded-r-md border-l border-primary-foreground/20 bg-primary px-1.5 text-primary-foreground transition-colors hover:bg-primary/90 active:scale-[0.97] disabled:opacity-50"
+                          className="inline-flex h-8 items-center rounded-r-md border-l border-primary-foreground/20 bg-primary px-1.5 text-primary-foreground transition-[background-color,translate] hover:bg-primary/90 active:translate-y-px disabled:opacity-50"
                         >
                           <ChevronDown className="size-3.5" aria-hidden />
                         </DropdownMenuTrigger>

@@ -40,6 +40,7 @@ import { useViewerPlan } from "@/components/viewer-plan";
 import { addInboxPerson, dismissInboxPerson, refreshRadarNow, undoAutopilot } from "@/actions/radar";
 import { clearRadarNew } from "@/lib/app-pulse-store";
 import { friendlyError } from "@/lib/errors";
+import { PRESS, ROW_HOVER_INSET } from "@/lib/interaction";
 import { SPRING_PILL } from "@/lib/motion";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 import type { NetworkStats } from "@/lib/network-stats";
@@ -363,7 +364,7 @@ export function RadarView(props: RadarViewProps) {
                 variant={steerOpen ? "secondary" : "ghost"}
                 aria-expanded={steerOpen}
                 onClick={() => setSteerOpen((v) => !v)}
-                className="h-8 gap-1 px-2 text-xs active:scale-[0.97] sm:px-2.5"
+                className="h-8 gap-1 px-2 text-xs sm:px-2.5"
               >
                 <Compass className="size-3.5 text-primary" aria-hidden />
                 <span>Steer</span>
@@ -394,7 +395,8 @@ export function RadarView(props: RadarViewProps) {
                 aria-current={filter === tab.id ? "true" : undefined}
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  "tap-target shrink-0 rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97]",
+                  "tap-target shrink-0 rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-[color,background-color,translate] duration-fast ease-house",
+                  PRESS,
                   filter === tab.id ? "bg-ink text-background" : "bg-muted/65 text-muted-foreground"
                 )}
               >
@@ -466,7 +468,8 @@ function ModeButton({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "tap-target relative inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-[color,transform] duration-fast ease-house active:scale-[0.97]",
+        "tap-target relative inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-[color,translate] duration-fast ease-house",
+        PRESS,
         active ? "text-ink" : "text-muted-foreground [@media(hover:hover)]:hover:text-ink"
       )}
     >
@@ -503,7 +506,7 @@ function WhatChanged({
       <div className="flex items-center justify-between gap-2">
         <h2
           id="radar-changed-heading"
-          className="flex items-center gap-1.5 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
+          className="eyebrow flex items-center gap-1.5 text-muted-foreground"
         >
           <TrendingUp className="size-3 text-primary" aria-hidden />
           What changed
@@ -518,7 +521,11 @@ function WhatChanged({
               <button
                 type="button"
                 onClick={() => onJump(c.id)}
-                className="tap-target flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg px-1 py-1 text-left transition-[background-color,transform] duration-fast ease-house active:scale-[0.99] [@media(hover:hover)]:hover:bg-background/70"
+                className={cn(
+                  "tap-target flex w-full min-w-0 items-center gap-2 overflow-hidden px-1 py-1 text-left",
+                  ROW_HOVER_INSET,
+                  PRESS
+                )}
               >
                 <div className="relative shrink-0">
                   <ContactAvatar
@@ -575,7 +582,7 @@ function AutopilotDid({
       <div className="flex items-center justify-between gap-2">
         <h2
           id="radar-autopilot-heading"
-          className="flex items-center gap-1.5 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
+          className="eyebrow flex items-center gap-1.5 text-muted-foreground"
         >
           <Wand2 className="size-3 text-primary" aria-hidden />
           Autopilot
@@ -604,7 +611,7 @@ function AutopilotDid({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-6 shrink-0 px-2 text-xs active:scale-[0.97]"
+                className="h-6 shrink-0 px-2 text-xs"
                 disabled={pending}
                 aria-label={`Undo the follow-up with ${a.contactName}`}
                 onClick={() => undo(a.id)}
@@ -652,7 +659,7 @@ function FocusDeck({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 id="radar-focus" className="text-base font-semibold tracking-[-0.015em] text-ink">
+            <h2 id="radar-focus" className="font-heading text-lg font-medium tracking-tight text-ink">
               {heading}
             </h2>
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
@@ -710,7 +717,7 @@ function FocusDeck({
               {s.keys.map((k, j) => (
                 <span key={k}>
                   {j > 0 ? "/" : ""}
-                  <kbd className="rounded bg-muted px-1 font-mono text-2xs text-ink">{k}</kbd>
+                  <kbd className="inline-flex items-center rounded-md bg-muted px-1.5 py-[3px] font-sans text-2xs leading-none font-medium text-ink/75">{k}</kbd>
                 </span>
               ))}{" "}
               {s.label}
@@ -782,7 +789,7 @@ function ListView({
         <section id="radar-today-section" aria-labelledby="radar-today" className="scroll-mt-24">
           <div className="mb-3 flex items-center gap-2.5">
             <Clock className="size-4 shrink-0 text-warning dark:text-gold" aria-hidden />
-            <h2 id="radar-today" className="text-sm font-semibold tracking-wide text-ink uppercase">
+            <h2 id="radar-today" className="font-heading text-lg font-medium tracking-tight text-ink">
               Today
             </h2>
             <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning tabular-nums dark:bg-gold/15 dark:text-gold">
@@ -811,7 +818,7 @@ function ListView({
           <section key={lane} id={`radar-lane-section-${lane}`} aria-labelledby={`radar-lane-${lane}`} className="scroll-mt-24">
             <div className="mb-3 flex items-center gap-2">
               <LaneIcon className={cn("size-4 shrink-0", meta.className)} aria-hidden />
-              <h2 id={`radar-lane-${lane}`} className="text-sm font-semibold tracking-wide text-ink uppercase">
+              <h2 id={`radar-lane-${lane}`} className="font-heading text-lg font-medium tracking-tight text-ink">
                 {LANE_TITLES[lane]}
               </h2>
               <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">

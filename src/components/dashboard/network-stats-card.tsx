@@ -113,10 +113,10 @@ export function NetworkStatsCard({
     // mode keeps the signature starfield.
     <div
       className={cn(
-        "relative overflow-hidden rounded-2xl border",
+        "relative overflow-hidden",
         rail
-          ? "border-border/60 bg-card text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-[#f2c14e]/20 dark:bg-[#03050c] dark:text-[#e8f3f1]"
-          : "border-[#f2c14e]/20 bg-[#03050c] text-[#e8f3f1]"
+          ? "panel text-ink dark:border-[#f2c14e]/20 dark:bg-[#03050c] dark:text-[#e8f3f1]"
+          : "rounded-2xl border border-[#f2c14e]/20 bg-[#03050c] text-[#e8f3f1]"
       )}
     >
     {rail ? (
@@ -141,7 +141,13 @@ export function NetworkStatsCard({
         )}
       >
         <div className="min-w-0">
-          <p className={cn("text-sm font-medium", rail ? "text-ink dark:text-[#e8f3f1]" : "text-[#e8f3f1]")}>
+          <p
+            className={cn(
+              rail
+                ? "font-heading text-base leading-snug font-medium text-ink dark:text-[#e8f3f1]"
+                : "text-sm font-medium text-[#e8f3f1]"
+            )}
+          >
             Your orbit in numbers
           </p>
           <p className={cn("mt-0.5", rail ? "text-xs text-muted-foreground dark:text-[#9aada8]" : "text-sm text-[#9aada8]")}>
