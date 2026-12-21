@@ -1,3 +1,17 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  Briefcase,
+  CalendarClock,
+  CalendarHeart,
+  History,
+  MessageSquareQuote,
+  Reply,
+  Route,
+  Send,
+  Share2,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import type { RecommendationKind } from "@/lib/radar/types";
 
 /** The kind chip's colours, one hue per kind, in the dashboard's pill style. */
@@ -13,4 +27,19 @@ export const KIND_STYLES: Record<RecommendationKind, string> = {
   introduce: "bg-teal-500/15 text-teal-800 dark:text-teal-200",
   ask: "bg-indigo-500/15 text-indigo-800 dark:text-indigo-200",
   share: "bg-rose-500/15 text-rose-800 dark:text-rose-200",
+};
+
+/** Crisp icon paired with each recommendation kind pill. */
+export const KIND_ICONS: Record<RecommendationKind, LucideIcon> = {
+  prep: CalendarClock,
+  heads_up: TrendingUp,
+  follow_up: Reply,
+  warm_path: Route,
+  event_leverage: CalendarHeart,
+  opportunity: Briefcase,
+  reach_out: Send,
+  reconnect: History,
+  introduce: Users,
+  ask: MessageSquareQuote,
+  share: Share2,
 };

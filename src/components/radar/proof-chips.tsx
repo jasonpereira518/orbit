@@ -10,7 +10,7 @@ const SHOWN = 2;
 const QUOTE_MAX = 80;
 
 const chipClass =
-  "inline-flex max-w-full min-w-0 items-baseline gap-1 rounded-xl border border-border/60 bg-muted/40 px-2 py-0.5 text-left text-xs text-muted-foreground";
+  "inline-flex max-w-full min-w-0 items-start gap-1.5 rounded-lg border border-border/55 bg-muted/40 px-2 py-0.5 text-left text-xs text-muted-foreground";
 
 function iconFor(proof: RadarProof | undefined, url: string | null) {
   if (url || proof?.type === "url") return Link2;
@@ -60,18 +60,28 @@ export function ProofChips({ evidence }: { evidence: readonly RadarEvidence[] })
         const when = e.at ? formatDistanceToNow(new Date(e.at), { addSuffix: true }) : null;
         const body = (
           <>
-            <Icon className="size-3 shrink-0 translate-y-0.5" aria-hidden />
+            <Icon className="mt-[0.18rem] size-3 shrink-0" aria-hidden />
             {/* Wraps rather than truncates: a quote cut short is not proof of anything. */}
             <span className="min-w-0 [overflow-wrap:anywhere]">
               {text}
-              {when && <span suppressHydrationWarning> · {when}</span>}
+              {when && (
+                <span className="tabular-nums" suppressHydrationWarning>
+                  {" · "}
+                  {when}
+                </span>
+              )}
             </span>
           </>
         );
         return (
           <li key={`${e.code ?? "e"}-${i}`} className="max-w-full" title={quote ?? undefined}>
             {url ? (
-              <a href={url} target="_blank" rel="noopener noreferrer nofollow" className={`${chipClass} hover:text-ink hover:underline`}>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className={`${chipClass} transition-[color,border-color,background-color] duration-fast ease-house [@media(hover:hover)]:hover:border-border [@media(hover:hover)]:hover:text-ink [@media(hover:hover)]:hover:underline`}
+              >
                 {body}
               </a>
             ) : (

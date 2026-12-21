@@ -9,6 +9,7 @@
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, radarOpportunities } from "@/db/schema";
+import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { isLinkedInProfileUrl } from "@/lib/contact-input";
 import { findOrCreateEventByLink } from "@/lib/events/discovery/record";
@@ -32,7 +33,7 @@ export const OPPORTUNITIES_SHOWN = 6;
 /** A program's reminder lands this long before its deadline (or tomorrow, if that has passed). */
 const PROGRAM_REMIND_DAYS = 7;
 
-export type IntroducerCandidate = { contactId: string; name: string };
+export type IntroducerCandidate = { contactId: string; name: string; avatarUrl?: string | null };
 
 export type OpportunityView = {
   id: string;
@@ -77,25 +78,35 @@ export async function listOpenOpportunities(userId: string, now: Date = new Date
   const allRelatedIds = Array.from(
     new Set(rows.flatMap(({ row }) => row.relatedContactIds ?? []).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))
   );
-  const nameById = new Map<string, string>();
+  const peopleById = new Map<string, { name: string; avatarUrl: string | null }>();
   if (allRelatedIds.length > 0) {
     const relatedContacts = await db
-      .select({ id: contacts.id, fullName: contacts.fullName, preferredName: contacts.preferredName })
+      .select({
+        id: contacts.id,
+        fullName: contacts.fullName,
+        preferredName: contacts.preferredName,
+        avatarUrl: clientAvatarUrlSql,
+      })
       .from(contacts)
       .where(and(eq(contacts.userId, userId), inArray(contacts.id, allRelatedIds)));
     for (const c of relatedContacts) {
-      nameById.set(c.id, (c.preferredName ?? "").trim() || c.fullName);
+      peopleById.set(c.id, {
+        name: (c.preferredName ?? "").trim() || c.fullName,
+        avatarUrl: c.avatarUrl ?? null,
+      });
     }
   }
 
   return rows.map(({ row: r, introName }) => {
     const introId = r.relatedContactIds[0];
-    const introducer = introId && introName ? { contactId: introId, name: introName } : null;
+    const firstInfo = introId ? peopleById.get(introId) : undefined;
+    const introducer: IntroducerCandidate | null =
+      introId && introName ? { contactId: introId, name: introName, avatarUrl: firstInfo?.avatarUrl ?? null } : null;
     const introducers: IntroducerCandidate[] = [];
     for (const cid of r.relatedContactIds ?? []) {
-      const n = nameById.get(cid);
-      if (n && !introducers.some((x) => x.contactId === cid)) {
-        introducers.push({ contactId: cid, name: n });
+      const info = peopleById.get(cid);
+      if (info && !introducers.some((x) => x.contactId === cid)) {
+        introducers.push({ contactId: cid, name: info.name, avatarUrl: info.avatarUrl });
       }
     }
     if (introducers.length === 0 && introducer) introducers.push(introducer);
