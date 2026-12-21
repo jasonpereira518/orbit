@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { kickFreeAvatarSweep, usersWithFreeAvatarCandidates } from "@/lib/avatar-free-sweep";
 import { isInternalRequest } from "@/lib/internal-auth";
 import { resumeLinkedInPhotoQueueIfDue } from "@/lib/linkedin-photo-queue";
 import { runOpsSweep } from "@/lib/ops-sweep";
@@ -25,10 +26,13 @@ export async function POST(request: Request) {
       ? { mainSha: body.mainSha, mainCommittedAt: new Date(body.mainCommittedAt) }
       : null;
 
-  // The LinkedIn photo queue's resume rides this 10-minute schedule too: GitHub drops scheduled
-  // runs, and the hourly process-stalled call alone left paused runs stuck for hours.
+  // The LinkedIn photo queue's auto-start/resume rides this 30-minute schedule too: GitHub drops
+  // scheduled runs, and this keeps avatars filling continuously in the background.
   try {
     await resumeLinkedInPhotoQueueIfDue();
+    for (const pendingUser of await usersWithFreeAvatarCandidates(10)) {
+      await kickFreeAvatarSweep(pendingUser);
+    }
   } catch (err) {
     reportError(err, { where: "job.ops-sweep.linkedin-photo-queue", level: "warning" });
   }
