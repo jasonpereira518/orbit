@@ -595,6 +595,7 @@ function DialogBody({
                     {runningProgress && runningTab === id ? (
                       <ImportProgress
                         {...runningProgress}
+                        kind={job?.kind}
                         cancelling={Boolean(job?.cancelling)}
                         onCancel={cancelImportJob}
                       />

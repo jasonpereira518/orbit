@@ -1437,7 +1437,7 @@ export function NetworkGraph({
                     {refreshProgress.processed}/{refreshProgress.total || "…"}
                   </span>
                 </div>
-                <WideProgressBar pct={progressPct} tone="gold" label="Refreshing constellation" onDark />
+                <WideProgressBar pct={refreshProgress.total > 0 ? progressPct : null} tone="gold" label="Refreshing constellation" onDark />
               </div>
             )}
 

@@ -641,6 +641,13 @@
   "smoke-waitlist-demo-fidelity.ts": [
     "src/components/interest/app-demo/"
   ],
+  "smoke-wide-progress-bar.ts": [
+    "src/components/graph/network-graph.tsx",
+    "src/components/imports/calendar-import-section.tsx",
+    "src/components/imports/import-hub.tsx",
+    "src/components/imports/import-queue-card.tsx",
+    "src/components/settings/integrations-dialog.tsx"
+  ],
   "smoke-writing-instructions.ts": [
     "scripts/fixtures/draft-prompt-goldens.json",
     "src/lib/chat-title.ts",

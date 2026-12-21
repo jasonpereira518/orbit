@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WideProgressBar } from "../src/components/jobs/wide-progress-bar";
 import { ImportProgress } from "../src/components/imports/import-utils";
 import { ExtractingStage } from "../src/components/capture/extracting-stage";
+import { readFileSync } from "node:fs";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -46,6 +47,26 @@ const noKind = renderToStaticMarkup(
   React.createElement(ImportProgress, { done: 3, total: 10, label: "connections", startedAt: Date.now() - 5000 })
 );
 check("an import with no kind reads as a contact import", noKind.includes("bg-import-connections"));
+
+const estimating = renderToStaticMarkup(
+  React.createElement(ImportProgress, { done: 0, total: 10, label: "connections", startedAt: Date.now(), kind: "connections" })
+);
+check("an import still estimating moves rather than sitting empty", estimating.includes("job-bar-slide") && !estimating.includes("aria-valuenow"));
+
+for (const file of [
+  "src/components/imports/import-hub.tsx",
+  "src/components/imports/import-queue-card.tsx",
+  "src/components/imports/calendar-import-section.tsx",
+  "src/components/settings/integrations-dialog.tsx",
+]) {
+  const src = readFileSync(file, "utf8");
+  const calls = [...src.matchAll(/<ImportProgress\b[^>]*>/g)].map((m) => m[0]);
+  check(`${file}: every import panel names its kind`, calls.length > 0 && calls.every((c) => /\bkind=/.test(c)), String(calls.length));
+}
+
+const graph = readFileSync("src/components/graph/network-graph.tsx", "utf8");
+const graphPct = graph.match(/<WideProgressBar pct=\{([^}]*)\} tone="gold" label="Refreshing constellation"/)?.[1] ?? "";
+check("the constellation refresh has no number before its total", /total > 0 \? progressPct : null/.test(graphPct), graphPct);
 
 const reading = renderToStaticMarkup(React.createElement(ExtractingStage, { phase: "reading", meta: "notes.docx" }));
 check("reading: the bar moves without a number", reading.includes("job-bar-slide") && !reading.includes("aria-valuenow"));

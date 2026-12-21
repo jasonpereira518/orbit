@@ -279,7 +279,8 @@ export function ImportProgress({
         </div>
       </div>
 
-      <WideProgressBar pct={pct} tone={visual.tone} label="Import progress" />
+      {/* Until the first row lands it is still estimating: the segment moves rather than an empty bar sitting still. */}
+      <WideProgressBar pct={total > 0 && done > 0 ? pct : null} tone={visual.tone} label="Import progress" />
     </section>
   );
 }
