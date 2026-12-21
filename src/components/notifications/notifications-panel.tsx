@@ -1,6 +1,6 @@
 "use client";
 
-import { ListSkeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import dynamic from "next/dynamic";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import { useEffect, useMemo, useState } from "react";

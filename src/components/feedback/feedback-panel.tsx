@@ -1,6 +1,6 @@
 "use client";
 
-import { ListSkeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import {
   ArrowLeft,
   Bug,

@@ -1,6 +1,6 @@
 "use client";
 
-import { ListSkeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Loader2, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { runToastAction, toast } from "@/lib/toast";

@@ -88,7 +88,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 ## Loading
 
 - A wait that takes a while (reading notes, summarizing a meeting, building Radar's first plan, reading an import) shows `OrbitLoader` (`src/components/brand/orbit-loader.tsx`): the planet and one line on what is happening.
-- A panel waiting for its rows shows `ListSkeleton` (`src/components/ui/skeleton.tsx`), or a page skeleton from `src/components/loading/page-skeletons.tsx`. Never the word "Loading…" on its own; the guard fails on one.
+- A panel waiting for its rows shows `ListSkeleton` (`src/components/ui/list-skeleton.tsx`), or a page skeleton from `src/components/loading/page-skeletons.tsx`. Never the word "Loading…" on its own; the guard fails on one.
 - A button that is working keeps its spinner and says what it is doing ("Saving…", "Loading…" on Load more). The constellation keeps its own loader.
 
 ## The drift guard

@@ -1,6 +1,6 @@
 "use client";
 
-import { ListSkeleton } from "@/components/ui/skeleton";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { useEffect, useState } from "react";
 import { getMyAiUsage } from "@/actions/usage";
 import { formatCostMicros } from "@/lib/ai-pricing";
