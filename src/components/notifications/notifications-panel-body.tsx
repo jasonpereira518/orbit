@@ -5,6 +5,7 @@
  * actions. Its own module so the bell in the app shell (`notifications-panel.tsx`) can load
  * it when the panel first opens rather than in every signed-in page's first load.
  */
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { PriorityChip } from "@/components/reminders/priority-chip";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import type { AppPulse } from "@/lib/app-pulse";
@@ -260,7 +261,7 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
       )}
 
       {loading && !data ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <ListSkeleton rows={4} label="Loading notifications" />
       ) : !hasAnything ? (
         <EmptyState
           art="moon"

@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/skeleton";
 import { formatDay } from "@/lib/dates";
 import { useMemo, useState, useTransition } from "react";
 import { CalendarClock, ChevronDown, CircleHelp, Construction, ListTodo } from "lucide-react";
@@ -280,7 +281,7 @@ function TranscriptDisclosure({ sessionId }: { sessionId: string }) {
       </button>
       {open && (
         <div className="mt-3 max-h-96 space-y-3 overflow-y-auto pr-1 text-sm">
-          {pending && <p className="text-muted-foreground">Loading…</p>}
+          {pending && <ListSkeleton rows={4} label="Loading the transcript" />}
           {error && <p className="text-destructive">{error}</p>}
           {paragraphs.map((p, i) => (
             <div key={i} className="space-y-1">
