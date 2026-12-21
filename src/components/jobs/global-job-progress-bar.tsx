@@ -23,6 +23,8 @@ import { JobCard, MoreInBell, cornerJobs, JobStatusIcon } from "@/components/job
 
 /** A card's layout move is `DUR.slow`; the page's reserve follows once it has landed. */
 const STACK_SETTLE_MS = DUR_MS.slow + 80;
+/** The longest a resizing stack keeps pages waiting for its settled height. */
+const STACK_SETTLE_MAX_MS = 3 * STACK_SETTLE_MS;
 
 /**
  * Persistent, page-independent progress list for large imports/batches/
@@ -86,24 +88,42 @@ export function GlobalJobProgressBar() {
       return;
     }
     let settle = 0;
+    // When the first resize of the current burst came in, so a card that keeps resizing
+    // (a recorder, a ticking timer) cannot hold the settled height back for good.
+    let burstStart = 0;
     const observer = new ResizeObserver(([entry]) => {
       // Plus the gap a toast should keep off this widget's top edge.
       const height = `${entry.contentRect.height + 8}px`;
       root.style.setProperty("--orbit-job-stack-height", height);
       window.clearTimeout(settle);
-      settle = window.setTimeout(
-        () => root.style.setProperty("--orbit-job-stack-settled", height),
-        STACK_SETTLE_MS
-      );
+      const now = performance.now();
+      if (!burstStart) burstStart = now;
+      const settleNow = () => {
+        burstStart = 0;
+        root.style.setProperty("--orbit-job-stack-settled", height);
+      };
+      if (now - burstStart >= STACK_SETTLE_MAX_MS) settleNow();
+      else settle = window.setTimeout(settleNow, STACK_SETTLE_MS);
     });
     observer.observe(el);
+    // Both heights are left as they are: this runs again whenever a job starts or ends, and
+    // the observer of the next run republishes them straight away. Zeroing here dropped the
+    // pages' reserve for a beat on every change, so a page scrolled to its end jumped. The
+    // `!el` branch above and the unmount effect below clear them when the widget really goes.
     return () => {
       observer.disconnect();
       window.clearTimeout(settle);
-      root.style.setProperty("--orbit-job-stack-height", "0px");
-      root.style.setProperty("--orbit-job-stack-settled", "0px");
     };
   }, [jobs.length, more, showMeeting, showNudge, showPrep, showNote]);
+
+  useEffect(
+    () => () => {
+      const root = document.documentElement;
+      root.style.setProperty("--orbit-job-stack-height", "0px");
+      root.style.setProperty("--orbit-job-stack-settled", "0px");
+    },
+    []
+  );
 
   if (jobs.length === 0 && more === 0 && !showMeeting && !showNudge && !showPrep && !showNote) return null;
 

@@ -81,13 +81,13 @@ async function main() {
   // breakpoint. Follow every custom property the reserve reads, through every declaration.
   const css = readFileSync("src/app/theme.css", "utf8");
   const defs = new Map<string, string[]>();
-  for (const m of css.matchAll(/(--orbit-[a-z-]+)\s*:\s*([^;]+);/g)) {
+  for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
     defs.set(m[1], [...(defs.get(m[1]) ?? []), m[2]]);
   }
   const reach = new Set<string>();
   const walk = (name: string) => {
     for (const body of defs.get(name) ?? []) {
-      for (const ref of body.matchAll(/var\((--orbit-[a-z-]+)/g)) {
+      for (const ref of body.matchAll(/var\((--[\w-]+)/g)) {
         if (!reach.has(ref[1])) {
           reach.add(ref[1]);
           walk(ref[1]);
@@ -103,6 +103,17 @@ async function main() {
     [...reach].join(", ")
   );
   t.check("the page reserve does read the bar lift", reach.has("--orbit-bar-lift"));
+
+  // The page side: every bottom padding that clears the corner reads only the reserve, the
+  // settled cards or the nav band, never a variable that a measured row can move.
+  const allowed = new Set(["--orbit-corner-reserve", "--orbit-corner-cards", "--orbit-bottom-nav"]);
+  for (const file of ["src/components/layout/app-shell.tsx", "src/components/chat/chat-panel.tsx"]) {
+    const src = readFileSync(file, "utf8");
+    const padding = [...src.matchAll(/\b(?:md:)?(?:scroll-)?pb-\[([^\]]*)\]/g)].map((m) => m[1]);
+    const read = padding.flatMap((p) => [...p.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+    const stray = read.filter((name) => !allowed.has(name));
+    t.check(`${file}: bottom padding reads only the reserve, the cards or the nav`, stray.length === 0, stray.join(", "));
+  }
 
   t.check(
     "panel shift = window width + right inset",
