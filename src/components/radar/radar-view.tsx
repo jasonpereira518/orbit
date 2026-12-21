@@ -33,7 +33,6 @@ import { RadarSettingsSheet } from "@/components/radar/radar-settings-sheet";
 import { RadarSteeringBar } from "@/components/radar/radar-steering-bar";
 import { RecommendationCard, type RecommendationCardData } from "@/components/radar/recommendation-card";
 import { RefreshRadarButton } from "@/components/radar/refresh-radar-button";
-import { useRadarKeys } from "@/components/radar/use-radar-keys";
 import { useRadarRunProgress } from "@/components/radar/use-radar-run-progress";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useViewerPlan } from "@/components/viewer-plan";
@@ -45,7 +44,6 @@ import { SPRING_PILL } from "@/lib/motion";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 import type { NetworkStats } from "@/lib/network-stats";
 import { briefingHeadline, draftsReady, type ChangeLine } from "@/lib/radar/briefing";
-import { RADAR_SHORTCUTS } from "@/lib/radar/focus-keys";
 import type { OpportunityView } from "@/lib/radar/opportunity-actions";
 import type { RadarColdStart, RadarMomentumStats, RadarPageData, RadarSettingsView } from "@/lib/radar/page-data";
 import { LANE_OF_KIND, LANE_TITLES, RADAR_LANES, type RadarLane } from "@/lib/radar/types";
@@ -317,9 +315,9 @@ export function RadarView(props: RadarViewProps) {
 
   return (
     <div className="grid gap-8 pb-28 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_19.5rem]">
-      <div className="min-w-0 space-y-4">
+      <div className="min-w-0 space-y-3">
         {/* Unified hairline-bottom sticky toolbar (merges Briefing + Steer toggle, zero nested boxes) */}
-        <div className="radar-briefing-bar sticky top-0 z-20 -mx-1 overflow-x-clip border-b border-border/60 bg-background/90 px-1 pt-3.5 pb-2.5 backdrop-blur-md backdrop-saturate-150">
+        <div className="radar-briefing-bar sticky top-0 z-20 -mx-1 overflow-x-clip border-b border-border/50 bg-background/88 px-1 pt-2.5 pb-2 backdrop-blur-md backdrop-saturate-150">
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="min-w-0 flex-1 basis-52">
               <div className="flex min-w-0 items-center gap-2">
@@ -497,6 +495,41 @@ function WhatChanged({
   onJump: (id: string) => void;
   peopleById: Map<string, { avatarUrl: string | null; company: string | null }>;
 }) {
+  // Single update collapses into one sleek inline pill strip so the first card sits higher above the fold.
+  if (changes.length === 1) {
+    const c = changes[0];
+    const person = peopleById.get(c.contactId);
+    return (
+      <section id="radar-changed" aria-label="What changed" className="min-w-0 scroll-mt-24 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => onJump(c.id)}
+          className={cn(
+            "tap-target flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-full bg-muted/45 px-2.5 py-1.5 text-left transition-colors duration-fast ease-house [@media(hover:hover)]:hover:bg-muted/70",
+            PRESS
+          )}
+        >
+          <TrendingUp className="ml-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+          <div className="relative shrink-0">
+            <ContactAvatar
+              contactId={c.contactId}
+              fullName={c.contactName}
+              profileImageUrl={person?.avatarUrl}
+              size="sm"
+              className="size-5"
+            />
+            {person?.company && (
+              <CompanyMonogramBadge company={person.company} className="absolute -right-0.5 -bottom-0.5 size-2.5 text-[0.4rem] ring-1" />
+            )}
+          </div>
+          <p className="min-w-0 flex-1 truncate text-xs text-ink">
+            <span className="font-medium">{c.contactName}</span>
+            <span className="text-muted-foreground"> · {c.label}</span>
+          </p>
+        </button>
+      </section>
+    );
+  }
   return (
     <section
       id="radar-changed"
@@ -649,11 +682,6 @@ function FocusDeck({
       : LANE_TITLES.opportunities;
   const move = (delta: number) => setIndex(Math.max(0, Math.min(count - 1, at + delta)));
 
-  useRadarKeys(true, (command) => {
-    if (command === "next") move(1);
-    else if (command === "prev") move(-1);
-  });
-
   return (
     <section aria-labelledby="radar-focus" className="space-y-3">
       <div className="space-y-2">
@@ -663,7 +691,7 @@ function FocusDeck({
               {heading}
             </h2>
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-              {at + 1} of {count}
+              {at + 1} / {count}
             </span>
           </div>
           <div className="flex items-center gap-1">
@@ -671,7 +699,7 @@ function FocusDeck({
               type="button"
               size="icon"
               variant="outline"
-              className="size-8 active:scale-[0.95]"
+              className="size-8"
               disabled={at === 0}
               aria-label="Previous card"
               onClick={() => move(-1)}
@@ -682,7 +710,7 @@ function FocusDeck({
               type="button"
               size="icon"
               variant="outline"
-              className="size-8 active:scale-[0.95]"
+              className="size-8"
               disabled={at >= count - 1}
               aria-label="Next card"
               onClick={() => move(1)}
@@ -701,30 +729,13 @@ function FocusDeck({
 
       <div>
         {current.kind === "rec" ? (
-          <RecommendationCard key={current.id} rec={current.rec} aiAvailable={aiAvailable} showAiPrompt={inToday} shortcuts priority={inToday} />
+          <RecommendationCard key={current.id} rec={current.rec} aiAvailable={aiAvailable} showAiPrompt={inToday} priority={inToday} />
         ) : (
           <OpportunityCard key={current.id} find={current.find} />
         )}
         {count > 1 && <div aria-hidden className="pointer-events-none mx-3 -mt-1 h-2 rounded-b-xl border-x border-b border-border/45 bg-card/65" />}
         {count > 2 && <div aria-hidden className="pointer-events-none mx-6 h-1.5 rounded-b-xl border-x border-b border-border/35 bg-card/40" />}
       </div>
-
-      {current.kind === "rec" && (
-        <p className="hidden text-xs text-muted-foreground lg:hidden pointer-fine:block">
-          {RADAR_SHORTCUTS.map((s, i) => (
-            <span key={s.label}>
-              {i > 0 ? " · " : ""}
-              {s.keys.map((k, j) => (
-                <span key={k}>
-                  {j > 0 ? "/" : ""}
-                  <kbd className="inline-flex items-center rounded-md bg-muted px-1.5 py-[3px] font-sans text-2xs leading-none font-medium text-ink/75">{k}</kbd>
-                </span>
-              ))}{" "}
-              {s.label}
-            </span>
-          ))}
-        </p>
-      )}
     </section>
   );
 }
@@ -923,7 +934,7 @@ function EmptyState({
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
           Add a few contacts or import your LinkedIn connections, and Radar will start suggesting who to reach out to.
         </p>
-        <Link href="/imports" className={cn(buttonVariants({ variant: "default", size: "sm" }), "mt-4 active:scale-[0.97]")}>
+        <Link href="/imports" className={cn(buttonVariants({ variant: "default", size: "sm" }), "mt-4")}>
           Import your network
         </Link>
       </div>

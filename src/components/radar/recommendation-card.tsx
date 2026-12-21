@@ -62,7 +62,6 @@ import { CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-ch
 import { KIND_ICONS, KIND_STYLES } from "@/components/radar/kind-styles";
 import { DismissMenu } from "@/components/radar/dismiss-menu";
 import { ProofChips } from "@/components/radar/proof-chips";
-import { useRadarKeys } from "@/components/radar/use-radar-keys";
 import { useRecommendationActions } from "@/components/radar/use-recommendation-actions";
 
 /** Reasons that describe the person rather than a fact about now. Shown as quiet chips. */
@@ -110,7 +109,7 @@ export type RecommendationCardData = {
 };
 
 const triggerClass =
-  "tap-target inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-ink transition-[color,background-color,border-color,transform] duration-fast ease-house active:scale-[0.97] disabled:opacity-50 [@media(hover:hover)]:hover:bg-muted";
+  "tap-target inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-ink transition-[color,background-color,border-color,translate] duration-fast ease-house active:translate-y-px disabled:opacity-50 [@media(hover:hover)]:hover:bg-muted";
 
 /**
  * Rich in-card widget for `suggestedCalendarInvite`: dynamic tear-off calendar tile, meeting
@@ -175,10 +174,10 @@ function CalendarInviteWidget({
                     disabled={pending}
                     onClick={() => setSelectedStart(slot.startTime)}
                     className={cn(
-                      "tap-target rounded-md px-2 py-0.5 text-xs tabular-nums transition-[color,background-color,box-shadow,transform] duration-fast ease-house active:scale-[0.97] disabled:opacity-50",
+                      "tap-target rounded-md px-2 py-0.5 text-xs tabular-nums transition-[color,background-color,box-shadow,translate] duration-fast ease-house active:translate-y-px disabled:opacity-50",
                       selected
-                        ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                        : "bg-card text-ink/90 shadow-xs [@media(hover:hover)]:hover:bg-background"
+                        ? "bg-card font-semibold text-primary shadow-xs ring-1 ring-primary/35 dark:bg-primary/20 dark:ring-primary/50"
+                        : "bg-background/60 text-muted-foreground [@media(hover:hover)]:hover:bg-card [@media(hover:hover)]:hover:text-ink"
                     )}
                   >
                     {slot.label}
@@ -197,7 +196,7 @@ function CalendarInviteWidget({
         type="button"
         size="sm"
         variant="default"
-        className="h-8 shrink-0 gap-1.5 active:scale-[0.97]"
+        className="h-8 shrink-0 gap-1.5"
         disabled={pending}
         onClick={() => onConfirm({ startTime: activeSlot.startTime })}
         title={`Send calendar invite for ${activeSlot.label}`}
@@ -235,7 +234,6 @@ export function RecommendationCard({
   rec,
   aiAvailable,
   showAiPrompt,
-  shortcuts = false,
   priority = false,
   collapseGap = false,
 }: {
@@ -243,8 +241,6 @@ export function RecommendationCard({
   aiAvailable: boolean;
   /** Only Today's cards invite writing a why; the rest stay quiet. */
   showAiPrompt: boolean;
-  /** Focus mode's card: `s`, `d`, `z` and `x` act on it. */
-  shortcuts?: boolean;
   /** Highlights Today's cards with a calm left-edge priority accent. */
   priority?: boolean;
   /** Adds inner `pb-3` so ListView stacks fold both height and vertical gap cleanly. */
@@ -270,14 +266,6 @@ export function RecommendationCard({
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
     };
   }, []);
-
-  useRadarKeys(shortcuts && !actions.collapsed, (command) => {
-    if (pending) return;
-    if (command === "schedule") actions.schedule(7);
-    else if (command === "draft") setDraftOpen(true);
-    else if (command === "snooze") actions.snooze("1w");
-    else if (command === "dismiss") actions.dismiss();
-  });
 
   const facts = rec.reasons.filter((r) => r.points > 0 && !CONTEXT_CODES.has(r.code) && !HIDDEN_CODES.has(r.code));
   const context = rec.reasons.filter((r) => CONTEXT_CODES.has(r.code));
@@ -373,7 +361,7 @@ export function RecommendationCard({
     >
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
-          className="panel relative overflow-hidden p-3.5 transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
+          className="panel relative overflow-hidden p-3.5 transition-colors duration-fast ease-house sm:px-4 sm:py-3.5 [@media(hover:hover)]:hover:border-border"
           data-recommendation-id={rec.id}
         >
           {priority && (
@@ -442,9 +430,13 @@ export function RecommendationCard({
 
               {rec.kind === "prep" && !hasCalInvite && <MeetingPrepStrip evidence={rec.evidence} />}
 
-              {lead && <p className="mt-2 text-[0.9rem] leading-snug font-medium text-ink">{lead.label}</p>}
+              {lead && (
+                <p className="mt-1.5 text-[0.9375rem] leading-[1.35] font-medium tracking-[-0.01em] text-ink">
+                  {lead.label}
+                </p>
+              )}
               {facts.slice(1, 3).map((r) => (
-                <p key={r.code} className="mt-1 text-sm leading-relaxed text-ink/75">
+                <p key={r.code} className="mt-0.5 text-[0.8125rem] leading-relaxed text-muted-foreground">
                   {r.label}
                 </p>
               ))}
@@ -507,7 +499,7 @@ export function RecommendationCard({
                         type="button"
                         aria-label={`Copy opener for ${rec.contactName}`}
                         title={copied ? "Copied" : "Copy opener"}
-                        className="tap-target inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.94] [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
+                        className="tap-target inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
                         onClick={() => copyOpener(note.opener)}
                       >
                         {copied ? (
@@ -603,7 +595,7 @@ export function RecommendationCard({
                   size="sm"
                   variant={hasCalInvite ? "outline" : "default"}
                   {...tourAnchor("radar.draft")}
-                  className="h-8 active:scale-[0.97]"
+                  className="h-8"
                   disabled={pending}
                   onPointerEnter={preloadFollowUpDraftSheet}
                   onFocus={preloadFollowUpDraftSheet}
@@ -640,7 +632,7 @@ export function RecommendationCard({
                     aria-label={`More actions for ${rec.contactName}`}
                     title="More actions"
                     disabled={pending}
-                    className="tap-target relative ml-auto inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.95] [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
+                    className="tap-target relative ml-auto inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
                   >
                     <MoreHorizontal className="size-4" aria-hidden />
                   </DropdownMenuTrigger>

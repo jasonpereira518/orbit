@@ -89,7 +89,7 @@ export default async function RadarPage({ searchParams }: { searchParams: Promis
   if (gate) return gate;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="mx-auto max-w-6xl space-y-4">
       <RenderStamp />
       <RadarHeader />
       <div className="reveal-mount" style={{ "--reveal-delay": "90ms" } as React.CSSProperties}>

@@ -162,7 +162,7 @@ export function InboxPeople({ people, onAdd, onDismiss, onChanged }: InboxPeople
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 px-2.5 text-xs active:scale-[0.97]"
+                      className="h-7 px-2.5 text-xs"
                       disabled={busy !== null}
                       aria-label={`Add ${p.name} as a contact`}
                       onClick={() => run(p.key, () => onAdd(p.key))}
@@ -173,7 +173,7 @@ export function InboxPeople({ people, onAdd, onDismiss, onChanged }: InboxPeople
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-7 px-2 text-xs active:scale-[0.97]"
+                      className="h-7 px-2 text-xs"
                       disabled={busy !== null}
                       aria-label={`Dismiss ${p.name}`}
                       onClick={() => run(p.key, () => onDismiss(p.key))}

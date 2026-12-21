@@ -156,7 +156,7 @@ export function RadarSteeringBar({
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {!paused && (
-                  <Button type="button" size="sm" variant="outline" className="h-7 gap-1 bg-background/90 px-2.5 text-xs active:scale-[0.97]" disabled={busy} onClick={scanNow}>
+                  <Button type="button" size="sm" variant="outline" className="h-7 gap-1 bg-background/90 px-2.5 text-xs" disabled={busy} onClick={scanNow}>
                     <Sparkles className="size-3" aria-hidden />
                     {scanning ? "Scanning…" : "Scan web"}
                   </Button>
@@ -187,7 +187,7 @@ export function RadarSteeringBar({
                     placeholder="Add a focus topic…"
                     className="h-8 min-w-0 flex-1 rounded-lg border border-border/70 bg-background px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
-                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1 bg-background px-2.5 text-xs active:scale-[0.97]" disabled={busy || !topicInput.trim()} onClick={addTopic}>
+                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1 bg-background px-2.5 text-xs" disabled={busy || !topicInput.trim()} onClick={addTopic}>
                     <Plus className="size-3" aria-hidden />
                     Add
                   </Button>
@@ -213,7 +213,7 @@ export function RadarSteeringBar({
                     placeholder="Add an organization…"
                     className="h-8 min-w-0 flex-1 rounded-lg border border-border/70 bg-background px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
-                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1 bg-background px-2.5 text-xs active:scale-[0.97]" disabled={busy || !orgInput.trim()} onClick={addOrg}>
+                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1 bg-background px-2.5 text-xs" disabled={busy || !orgInput.trim()} onClick={addOrg}>
                     <Plus className="size-3" aria-hidden />
                     Watch
                   </Button>

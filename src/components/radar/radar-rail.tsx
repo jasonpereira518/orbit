@@ -5,7 +5,6 @@ import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { NetworkStatsCard } from "@/components/dashboard/network-stats-card";
 import { PRESS, ROW_HOVER_INSET } from "@/lib/interaction";
 import type { NetworkStats } from "@/lib/network-stats";
-import { RADAR_SHORTCUTS } from "@/lib/radar/focus-keys";
 import { LANE_TITLES, type RadarLane } from "@/lib/radar/types";
 import { cn } from "@/lib/utils";
 
@@ -30,15 +29,10 @@ export type RadarRailProps = {
   networkStats: NetworkStats | null;
 };
 
-function sentenceCase(label: string): string {
-  if (!label) return label;
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
 /**
  * Sticky right-hand command rail for `/radar` (`lg+`). Single source of lane navigation on
- * desktop (no duplicate tab bar above the cards), Today facepile, sentence-case Focus shortcut
- * legend, and a theme-matched 2-column Orbit numbers card.
+ * desktop (no duplicate tab bar above the cards), Today facepile, and a theme-matched 2-column
+ * Orbit numbers card.
  */
 export function RadarRail({
   mode,
@@ -72,9 +66,9 @@ export function RadarRail({
   ];
 
   return (
-    <aside className="hidden min-w-0 lg:sticky lg:top-16 lg:flex lg:flex-col lg:gap-4" aria-label="Radar overview">
+    <aside className="hidden min-w-0 lg:sticky lg:top-16 lg:flex lg:flex-col lg:gap-3.5" aria-label="Radar overview">
       {total > 0 && (
-        <section className="panel p-4">
+        <section className="panel p-3.5">
           <div className="flex items-center justify-between gap-2 px-1">
             <h2 className="font-heading text-base leading-snug font-medium text-ink">This week</h2>
             {faces.length > 0 && (
@@ -114,7 +108,7 @@ export function RadarRail({
                     "group w-full px-2.5 py-2 text-left disabled:cursor-default disabled:opacity-40",
                     ROW_HOVER_INSET,
                     PRESS,
-                    active ? "bg-muted/85 text-ink" : "text-ink/85"
+                    active ? "bg-accent/70 text-primary dark:bg-primary/15 dark:text-primary" : "text-ink/85"
                   )}
                 >
                   <div className="flex items-center justify-between text-xs">
@@ -122,7 +116,7 @@ export function RadarRail({
                       <Icon className={cn("size-3.5 shrink-0", item.iconClass)} aria-hidden />
                       {item.label}
                     </span>
-                    <span className={cn("tabular-nums", active ? "font-semibold text-ink" : "text-muted-foreground group-hover:text-ink")}>
+                    <span className={cn("tabular-nums", active ? "font-semibold text-primary" : "text-muted-foreground group-hover:text-ink")}>
                       {item.count}
                     </span>
                   </div>
@@ -141,29 +135,6 @@ export function RadarRail({
               );
             })}
           </nav>
-        </section>
-      )}
-
-      {mode === "focus" && (
-        <section className="panel hidden p-4 pointer-fine:block">
-          <h2 className="px-1 font-heading text-base leading-snug font-medium text-ink">Shortcuts</h2>
-          <dl className="mt-2.5 space-y-1.5 px-1 text-xs">
-            {RADAR_SHORTCUTS.map((s) => (
-              <div key={s.label} className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">{sentenceCase(s.label)}</dt>
-                <dd className="flex shrink-0 items-center gap-1">
-                  {s.keys.map((k) => (
-                    <kbd
-                      key={k}
-                      className="inline-flex items-center rounded-md bg-muted px-1.5 py-[3px] font-sans text-2xs leading-none font-medium text-ink/75"
-                    >
-                      {k}
-                    </kbd>
-                  ))}
-                </dd>
-              </div>
-            ))}
-          </dl>
         </section>
       )}
 

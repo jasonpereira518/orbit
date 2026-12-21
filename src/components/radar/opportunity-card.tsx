@@ -279,7 +279,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                     <Button
                       type="button"
                       size="sm"
-                      className="h-8 active:scale-[0.97]"
+                      className="h-8"
                       disabled={pending}
                       onPointerEnter={preloadFollowUpDraftSheet}
                       onFocus={preloadFollowUpDraftSheet}
@@ -293,19 +293,19 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                   type="button"
                   size="sm"
                   variant={person ? "outline" : "default"}
-                  className="h-8 active:scale-[0.97]"
+                  className="h-8"
                   disabled={pending}
                   onClick={save}
                 >
                   {SAVE_LABEL[find.kind]}
                 </Button>
-                <Button type="button" size="sm" variant="outline" className="h-8 gap-1 active:scale-[0.97]" disabled={pending} onClick={track}>
+                <Button type="button" size="sm" variant="outline" className="h-8 gap-1" disabled={pending} onClick={track}>
                   <BookmarkPlus className="size-3.5" aria-hidden />
                   Track
                 </Button>
                 <Link
                   href={`/chat?q=${askOrbitPrompt}`}
-                  className="tap-target inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97] [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
+                  className="tap-target inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
                 >
                   <MessageSquare className="size-3.5" aria-hidden />
                   Ask Orbit
