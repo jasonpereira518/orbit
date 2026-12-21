@@ -147,6 +147,11 @@
   "smoke-contact-profile.ts": [
     "src/lib/contact-profile.ts"
   ],
+  "smoke-corner-clearance.ts": [
+    "src/app/theme.css",
+    "src/components/chat/chat-panel.tsx",
+    "src/components/layout/app-shell.tsx"
+  ],
   "smoke-cron-gates.ts": [
     "src/app/api",
     "src/app/api/a/[id]/route.ts",
