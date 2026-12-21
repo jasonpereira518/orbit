@@ -129,6 +129,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useCornerClearanceAbove } from "@/lib/corner-clearance";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import type { ChatRecommendation } from "@/db/schema";
 import { streamChat, type DoneInfo } from "@/lib/chat-stream-client";
@@ -497,6 +498,11 @@ export function ChatPanel({
     busy && !messages.some((m) => m.role === "assistant" && m.streaming);
   const reduceMotion = usePrefersReducedMotion();
   const listRef = useRef<HTMLDivElement>(null);
+  // The composer owns the bottom of the screen here: the corner's cards (jobs, toasts)
+  // rise above it instead of covering Send, and the thread leaves room under its last
+  // message for them (`--orbit-job-stack-height` on the column below).
+  const composerAreaRef = useRef<HTMLDivElement>(null);
+  useCornerClearanceAbove(composerAreaRef, true);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // A live Orbit Voice call (held by VoiceDock in the layout) takes the message list's place.
@@ -2184,7 +2190,7 @@ export function ChatPanel({
           >
             <div
               className={cn(
-                "mx-auto flex max-w-3xl flex-col gap-4 pb-2",
+                "mx-auto flex max-w-3xl flex-col gap-4 pb-[calc(0.5rem+var(--orbit-job-stack-height))]",
                 // An empty thread centres its prompt in the whole area rather than
                 // hugging the top; once messages exist the column goes back to
                 // top-aligned so the thread reads normally.
@@ -2294,7 +2300,7 @@ export function ChatPanel({
           </div>
           </div>
 
-          <div className="shrink-0 border-t border-border/60 bg-card p-3 sm:p-4">
+          <div ref={composerAreaRef} className="shrink-0 border-t border-border/60 bg-card p-3 sm:p-4">
             {/* `relative`: the `@` type-ahead anchors to this box's top edge, which is the
                 top of the composer pill. */}
             <div className="relative mx-auto max-w-3xl space-y-2.5">

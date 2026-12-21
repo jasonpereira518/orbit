@@ -281,9 +281,9 @@ export function AppShell({
                 ? "overflow-hidden [@media(max-height:500px)]:overflow-y-auto"
                 : "overflow-y-auto overscroll-contain",
               // Focus and scrollIntoView stop clear of the sticky section headers at the top
-              // and the bottom nav and ask bar floating over the bottom (WCAG 2.4.11). The
-              // bottom value is the content's own reserved padding, below.
-              "scroll-pt-12 scroll-pb-[calc(var(--orbit-bottom-nav)+5rem)] md:scroll-pb-24",
+              // and the bottom nav, ask bar and corner cards floating over the bottom (WCAG
+              // 2.4.11). The bottom value is the content's own reserved padding, below.
+              "scroll-pt-12 scroll-pb-[max(calc(var(--orbit-bottom-nav)+5rem),var(--orbit-corner-reserve))] md:scroll-pb-[max(6rem,var(--orbit-corner-reserve))]",
             )}
           >
             <header
@@ -388,10 +388,21 @@ export function AppShell({
                 // rail's gutter if that is larger.
                 "md:pr-[max(5rem,calc(2.5rem+var(--content-rail-gutter,0px)))]",
                 isViewportLocked
-                ? "min-h-0 flex-1 overflow-hidden pb-[var(--orbit-bottom-nav)] md:pb-8 [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible"
-                  : isSettings
-                    ? "flex-1 pb-[var(--orbit-bottom-nav)] md:pb-8"
-                    : "flex-1 pb-[calc(var(--orbit-bottom-nav)+5rem)] md:pb-24",
+                ? cn(
+                    "min-h-0 flex-1 overflow-hidden [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible",
+                    // Reminders and Knowledge fill this box through flex, so reserving the
+                    // corner's cards here ends their panes above them while jobs run. Chat
+                    // and the constellation size themselves from the viewport instead, and
+                    // raise the corner above their own controls.
+                    isReminders || isKnowledge
+                      ? "pb-[max(var(--orbit-bottom-nav),var(--orbit-corner-reserve))] md:pb-[max(2rem,var(--orbit-corner-reserve))]"
+                      : "pb-[var(--orbit-bottom-nav)] md:pb-8",
+                  )
+                  : // A scrolling page also reserves what the corner's cards take
+                    // (`--orbit-corner-reserve`), so its last row scrolls up clear of them.
+                    isSettings
+                    ? "flex-1 pb-[max(var(--orbit-bottom-nav),var(--orbit-corner-reserve))] md:pb-[max(2rem,var(--orbit-corner-reserve))]"
+                    : "flex-1 pb-[max(calc(var(--orbit-bottom-nav)+5rem),var(--orbit-corner-reserve))] md:pb-[max(6rem,var(--orbit-corner-reserve))]",
                 isConstellation && "py-4 md:py-5",
               )}
             >
