@@ -78,7 +78,7 @@ export function EventNotesPanel({
           <div>
             <h3 className="font-medium text-ink">Event notes and learnings</h3>
             <p className="text-xs text-muted-foreground">
-              Jot down key takeaways, impressions, and action items. They show up in Knowledge.
+              Jot down key takeaways, impressions, and action items. Chat can answer from them.
             </p>
           </div>
         </div>
@@ -123,7 +123,7 @@ export function EventNotesPanel({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <Sparkles className="size-3.5 text-primary" />
-          <span>Searchable in <strong>Chat</strong> and listed under <strong>Knowledge</strong>.</span>
+          <span>Searchable in <strong>Chat</strong>.</span>
         </div>
 
         <Link

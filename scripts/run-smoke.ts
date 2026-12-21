@@ -280,7 +280,6 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-event-wall-clock": "pure",
   "smoke-events-page": "pure",
   "smoke-event-linkedin-finder": "pure",
-  "smoke-event-notes-sync": "pure",
   "smoke-event-professional-filter": "pure",
   "smoke-event-recommendations": "pure",
   "smoke-closeness-materialized": "pure",
