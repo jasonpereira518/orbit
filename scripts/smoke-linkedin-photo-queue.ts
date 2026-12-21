@@ -19,6 +19,7 @@ import {
   getLinkedInPhotoQueueMetrics,
   nextPendingSlugs,
   pauseMsFor,
+  resumeLinkedInPhotoQueueIfDue,
   runLinkedInPhotoQueueTick,
   startLinkedInPhotoQueue,
   stopLinkedInPhotoQueue,
@@ -168,6 +169,36 @@ run(async () => {
   check("nothing pending", (await nextPendingSlugs()).length === 0);
   m = await getLinkedInPhotoQueueMetrics();
   check("metrics: done, nothing left, no ETA", m.state === "done" && m.pending === 0 && m.etaMs === null);
+  check("metrics: global coverage counts seeded contacts", m.coverage.totalContacts >= 11 && m.coverage.withPhoto >= 2 && m.coverage.missingPhoto === m.coverage.totalContacts - m.coverage.withPhoto, JSON.stringify(m.coverage));
+
+  console.log("\nFull refresh re-checks existing photos, replaces on hit, and keeps on miss...");
+  const oldE = (await rowOf("e"))?.imageUrl;
+  const oldH = (await rowOf("h"))?.imageUrl;
+  await db.execute(sql`UPDATE linkedin_avatars SET resolved_at = now() - interval '2 days' WHERE slug LIKE ${`${P}%`}`);
+  behaviour = { [`${P}e`]: "hit" };
+  fetched = [];
+  await fallbackLeft(60);
+  const run3 = await startLinkedInPhotoQueue(noKick, { refreshAll: true });
+  res = await runLinkedInPhotoQueueTick(run3, { paceMs: 0, kick: noKick });
+  row = (await db.select().from(cronRuns).where(eq(cronRuns.id, run3)))[0];
+  check("refresh replaced e with the fresh direct photo", (await rowOf("e"))?.imageUrl === photo(`${P}e`) && (await rowOf("e"))?.imageUrl !== oldE, JSON.stringify(await rowOf("e")));
+  check("refresh kept h intact on miss instead of wiping it", (await rowOf("h"))?.imageUrl === oldH, JSON.stringify(await rowOf("h")));
+  check("refresh run finished ok and counted kept existing photo", res === "done" && row.status === "ok" && row.stats.refreshAll === true && Number(row.stats.kept) >= 1, JSON.stringify(row.stats));
+
+  console.log("\nAuto-run starts again after done when new work exists, but respects explicit Stop...");
+  await db.insert(contacts).values({ userId: `${P}u0`, fullName: "newbie", linkedinUrl: `https://www.linkedin.com/in/${P}newbie` });
+  process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test_auto";
+  try {
+    let autoKicked = 0;
+    const autoStarted = await resumeLinkedInPhotoQueueIfDue(Date.now(), { kick: async () => { autoKicked++; } });
+    check("auto-starts after done when pending slugs exist", autoStarted && autoKicked === 1, `${autoStarted} ${autoKicked}`);
+    await stopLinkedInPhotoQueue();
+    let stoppedKicked = 0;
+    const afterStop = await resumeLinkedInPhotoQueueIfDue(Date.now(), { kick: async () => { stoppedKicked++; } });
+    check("respects explicit admin Stop", !afterStop && stoppedKicked === 0, `${afterStop} ${stoppedKicked}`);
+  } finally {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+  }
 
   globalThis.fetch = realFetch;
   setLinkedInScrapeFetchForTests(null);
