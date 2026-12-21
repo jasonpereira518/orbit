@@ -25,6 +25,7 @@ import { useEffect, useId, type RefObject } from "react";
 const LIFT_VAR = "--orbit-corner-lift";
 const SHIFT_VAR = "--orbit-corner-shift";
 const DOCK_VAR = "--orbit-dock-w";
+const RAIL_VAR = "--orbit-rail-clear";
 
 /**
  * One ref-counted claim store per CSS variable: the variable holds the MAX of the live
@@ -43,8 +44,20 @@ function claimStore(cssVar: string) {
   };
 }
 
-/** Set (or clear, with null) one claimant's lift. Safe to call every measurement. */
+/**
+ * Set (or clear, with null) one claimant's lift. Safe to call every measurement.
+ *
+ * For rows that are part of the page (Capture's Accept row, the chat composer): they move
+ * when the page scrolls, so pages never reserve room for this lift (theme.css).
+ */
 export const claimCornerLift = claimStore(LIFT_VAR);
+
+/**
+ * The same for a bar fixed along the bottom of the screen (`useCornerClearanceBesideBar`).
+ * Its own store, and its own variable, because a fixed bar holds still while the page
+ * scrolls, so pages DO reserve room for it (`--orbit-corner-reserve`).
+ */
+export const claimBarLift = claimStore("--orbit-bar-lift");
 
 /**
  * Set (or clear, with null) one claimant's leftward shift of the corner.
@@ -82,16 +95,6 @@ export function useCornerShift(px: number, enabled: boolean) {
     claimCornerShift(id, px);
     return () => claimCornerShift(id, null);
   }, [id, px, enabled]);
-}
-
-/** Raise the corner by a fixed amount for as long as `px` is non-null. */
-export function useCornerClearance(px: number | null) {
-  const id = useId();
-  useEffect(() => {
-    if (px == null) return;
-    claimCornerLift(id, px);
-    return () => claimCornerLift(id, null);
-  }, [id, px]);
 }
 
 /**
@@ -144,4 +147,154 @@ export function useCornerClearanceAbove(
       claimCornerLift(id, null);
     };
   }, [id, ref, enabled, gap]);
+}
+
+/**
+ * Set (or clear, with null) one edge rail's clearance. The values are CSS lengths, usually a
+ * theme.css variable whose size follows the breakpoint, so the store composes them with
+ * `max()` rather than comparing numbers: the corner column stands clear of the widest rail
+ * that is mounted.
+ */
+export const claimEdgeRail = (() => {
+  const claims = new Map<string, string>();
+  return (id: string, css: string | null) => {
+    if (css == null) claims.delete(id);
+    else claims.set(id, css);
+    const root = document.documentElement;
+    if (claims.size) root.style.setProperty(RAIL_VAR, `max(${[...claims.values()].join(", ")})`);
+    else root.style.removeProperty(RAIL_VAR);
+  };
+})();
+
+/**
+ * Keep the corner column (toasts, the job stack, Cosmo, the survey) beside a page's own rail
+ * on the right edge, for as long as the rail is mounted and `enabled` holds. `css` is the
+ * rail's clearance, e.g. `var(--orbit-letter-rail-clear)`.
+ */
+export function useEdgeRailClearance(css: string, enabled = true) {
+  const id = useId();
+  useEffect(() => {
+    if (!enabled) return;
+    claimEdgeRail(id, css);
+    return () => claimEdgeRail(id, null);
+  }, [id, css, enabled]);
+}
+
+type Span = { left: number; right: number };
+
+/**
+ * How far the corner has to rise to clear a bar along the bottom of the screen, or null when
+ * the two do not meet: the bar's span and the corner column's are side by side, or apart.
+ * `barTop` is the bar's top edge measured up from the bottom of the screen.
+ */
+export function liftBesideBar(bar: Span, column: Span, barTop: number, gap: number): number | null {
+  const overlap = Math.min(bar.right, column.right) - Math.max(bar.left, column.left);
+  return overlap > 0 ? Math.ceil(barTop + gap) : null;
+}
+
+let columnProbe: HTMLDivElement | null = null;
+
+/**
+ * Where the corner column stands across the screen right now, whether or not anything is
+ * showing in it. Measured off an invisible box positioned with the column's own variables,
+ * so every shift (an open window, the dock, an edge rail) is already in the answer.
+ */
+export function cornerColumnSpan(): Span {
+  if (!columnProbe || !columnProbe.isConnected) {
+    columnProbe = document.createElement("div");
+    columnProbe.setAttribute("aria-hidden", "true");
+    columnProbe.style.cssText =
+      "position:fixed;bottom:0;height:0;visibility:hidden;pointer-events:none;" +
+      "right:var(--orbit-toast-right);width:var(--orbit-corner-width)";
+    document.body.appendChild(columnProbe);
+  }
+  const r = columnProbe.getBoundingClientRect();
+  return { left: r.left, right: r.right };
+}
+
+/**
+ * Raise the corner above a bar that floats along the bottom of the screen (the ask bar),
+ * but only where the two would meet: a narrow screen, an open window pushing the column
+ * left. Wide screens leave the corner where it is.
+ *
+ * Measured from layout, not from where the bar is painted: `anchorRef` is the bar's fixed,
+ * full-width box (its padding is the bar's own inset), `rowRef` the part that must stay
+ * clear, and `maxWidthPx` the widest the bar gets. So a bar sliding out of view on scroll,
+ * or springing wider as it opens, does not move the corner while it goes.
+ */
+export function useCornerClearanceBesideBar(
+  anchorRef: RefObject<HTMLElement | null>,
+  rowRef: RefObject<HTMLElement | null>,
+  maxWidthPx: number,
+  enabled: boolean,
+  gap = 8
+) {
+  const id = useId();
+  useEffect(() => {
+    if (!enabled) {
+      claimBarLift(id, null);
+      return;
+    }
+    let claimed: number | null = null;
+    const measure = () => {
+      const anchor = anchorRef.current;
+      const row = rowRef.current;
+      if (!anchor || !row) return;
+      const cs = getComputedStyle(anchor);
+      if (cs.display === "none") {
+        if (claimed !== null) claimBarLift(id, (claimed = null));
+        return;
+      }
+      const box = anchor.getBoundingClientRect();
+      const left = box.left + parseFloat(cs.paddingLeft);
+      const right = box.right - parseFloat(cs.paddingRight);
+      const half = Math.min(maxWidthPx, right - left) / 2;
+      const centre = (left + right) / 2;
+      const lift = liftBesideBar(
+        { left: centre - half, right: centre + half },
+        cornerColumnSpan(),
+        parseFloat(cs.bottom) + row.offsetHeight,
+        gap
+      );
+      // Only on a change: a claim writes <html>'s style, which the observer below watches.
+      if (lift !== claimed) claimBarLift(id, (claimed = lift));
+    };
+
+    // At most one measurement a frame, whatever asked for it.
+    let frame = 0;
+    const schedule = () => {
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measure();
+        });
+      }
+    };
+
+    measure();
+    const resize = new ResizeObserver(schedule);
+    if (rowRef.current) resize.observe(rowRef.current);
+    // The column's variables (an open window's shift, the dock, an edge rail) live on
+    // <html>, whose style is also written every scroll and every frame of a card's
+    // animation. Only a change to one of those three is worth a look.
+    const root = document.documentElement;
+    const columnVars = () =>
+      [SHIFT_VAR, DOCK_VAR, RAIL_VAR].map((v) => root.style.getPropertyValue(v)).join("|");
+    let seen = columnVars();
+    const vars = new MutationObserver(() => {
+      const now = columnVars();
+      if (now === seen) return;
+      seen = now;
+      schedule();
+    });
+    vars.observe(root, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", schedule);
+    return () => {
+      resize.disconnect();
+      vars.disconnect();
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(frame);
+      claimBarLift(id, null);
+    };
+  }, [id, anchorRef, rowRef, maxWidthPx, enabled, gap]);
 }

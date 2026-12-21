@@ -19,7 +19,7 @@ import {
 import { decodeGraphPayload } from "@/lib/graph-wire";
 import type { GraphPayload } from "@/components/graph/graph-chart-types";
 import { toast } from "sonner";
-import { useCornerClearance } from "@/lib/corner-clearance";
+import { useCornerClearanceAbove } from "@/lib/corner-clearance";
 import Link from "next/link";
 import { searchDashboardContacts } from "@/actions/search";
 import { GRAPH_DRAW_MAX } from "@/lib/graph/draw-cap";
@@ -331,11 +331,13 @@ export function NetworkGraph({
   const refreshJobIdRef = useRef<string | null>(null);
 
   const fullscreenActive = isFullscreen || cssFullscreen;
-  // In full screen the graph's own Fullscreen/Home pair is the only thing in the
-  // bottom-right corner, and toasts are interactive now — lift the corner clear
-  // of them. Embedded, those controls are absolute inside the card rather than
-  // at the viewport corner, so nothing is needed. See lib/corner-clearance.ts.
-  useCornerClearance(fullscreenActive ? 56 : null);
+  // The map's Fullscreen/Home pair sits in its bottom-right corner, full screen or
+  // embedded, and the screen's corner cards (jobs, toasts) land on exactly that spot —
+  // embedded too, since the card runs to the bottom of the page. The corner rises clear
+  // of the pair's top edge instead; the Key on the left shares the row. See
+  // lib/corner-clearance.ts.
+  const cornerControlsRef = useRef<HTMLDivElement>(null);
+  useCornerClearanceAbove(cornerControlsRef, true);
   const showIntroBehind = introBehind && !compact && !fullscreenActive;
 
   // ⌘/Ctrl+F → constellation search (instead of browser find)
@@ -1512,7 +1514,7 @@ export function NetworkGraph({
             )}
 
             {/* Bottom right — Fullscreen + Home */}
-            <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
+            <div ref={cornerControlsRef} className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
               <Button
                 type="button"
                 size="icon"

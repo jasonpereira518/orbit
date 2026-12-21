@@ -1,5 +1,5 @@
 import { test, expect, type WebSocketRoute } from "@playwright/test";
-import { ensureOnboarded, untilHydrated } from "./helpers";
+import { cornerRightEdge, ensureOnboarded, untilHydrated } from "./helpers";
 import { DEFAULT_VOICE_CONFIG } from "../src/lib/voice/config";
 
 const id = "11111111-1111-4111-8111-111111111111";
@@ -392,7 +392,11 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
     await expect.poll(async () => {
       const box = await cosmo.boundingBox();
       const view = page.viewportSize()!;
-      return Boolean(box && view.height - (box.y + box.height) < 40 && view.width - (box.x + box.width) < 32);
+      // The corner ends at the right edge, or beside the A–Z rail on /contacts.
+      const edge = await cornerRightEdge(page);
+      return Boolean(
+        box && view.height - (box.y + box.height) < 40 && box.x + box.width <= edge && edge - (box.x + box.width) < 32
+      );
     }).toBe(true);
     const docked = test.info().outputPath(`${provider}-docked.png`);
     await page.screenshot({ path: docked });

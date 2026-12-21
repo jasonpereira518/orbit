@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
+import { DUR_MS } from "@/lib/motion";
 import { MeetingNudgeCard, useMeetingNudgeCard } from "@/components/capture/meeting-nudge";
 import { MeetingWidget } from "@/components/capture/meeting-widget";
 import { MeetingPrepCard, useMeetingPrepCard } from "@/components/calendar/meeting-prep-card";
@@ -18,6 +19,11 @@ const CornerJobRows = dynamic(
   () => import("@/components/jobs/corner-job-rows").then((m) => m.CornerJobRows),
   { ssr: false }
 );
+
+/** A card's layout move is `DUR.slow`; the page's reserve follows once it has landed. */
+const STACK_SETTLE_MS = DUR_MS.slow + 80;
+/** The longest a resizing stack keeps pages waiting for its settled height. */
+const STACK_SETTLE_MAX_MS = 3 * STACK_SETTLE_MS;
 
 /**
  * Persistent, page-independent progress list for large imports/batches/
@@ -68,26 +74,55 @@ export function GlobalJobProgressBar() {
   // Above the early return on purpose: the effect has to run on the render that
   // drops the widget too, or the reserved band would outlive the last job and
   // leave toasts floating in empty space.
+  //
+  // Twice: live, for the toasts sitting right on top of it, and settled — a beat after the
+  // last resize — for the room pages reserve below their content, so a card sliding in or
+  // out does not re-lay the page out on every frame of its animation.
   useEffect(() => {
     const root = document.documentElement;
     const el = stackRef.current;
     if (!el) {
       root.style.setProperty("--orbit-job-stack-height", "0px");
+      root.style.setProperty("--orbit-job-stack-settled", "0px");
       return;
     }
+    let settle = 0;
+    // When the first resize of the current burst came in, so a card that keeps resizing
+    // (a recorder, a ticking timer) cannot hold the settled height back for good.
+    let burstStart = 0;
     const observer = new ResizeObserver(([entry]) => {
       // Plus the gap a toast should keep off this widget's top edge.
-      root.style.setProperty(
-        "--orbit-job-stack-height",
-        `${entry.contentRect.height + 8}px`
-      );
+      const height = `${entry.contentRect.height + 8}px`;
+      root.style.setProperty("--orbit-job-stack-height", height);
+      window.clearTimeout(settle);
+      const now = performance.now();
+      if (!burstStart) burstStart = now;
+      const settleNow = () => {
+        burstStart = 0;
+        root.style.setProperty("--orbit-job-stack-settled", height);
+      };
+      if (now - burstStart >= STACK_SETTLE_MAX_MS) settleNow();
+      else settle = window.setTimeout(settleNow, STACK_SETTLE_MS);
     });
     observer.observe(el);
+    // Both heights are left as they are: this runs again whenever a job starts or ends, and
+    // the observer of the next run republishes them straight away. Zeroing here dropped the
+    // pages' reserve for a beat on every change, so a page scrolled to its end jumped. The
+    // `!el` branch above and the unmount effect below clear them when the widget really goes.
     return () => {
       observer.disconnect();
-      root.style.setProperty("--orbit-job-stack-height", "0px");
+      window.clearTimeout(settle);
     };
   }, [jobs.length, more, showMeeting, showNudge, showPrep, showNote]);
+
+  useEffect(
+    () => () => {
+      const root = document.documentElement;
+      root.style.setProperty("--orbit-job-stack-height", "0px");
+      root.style.setProperty("--orbit-job-stack-settled", "0px");
+    },
+    []
+  );
 
   if (jobs.length === 0 && more === 0 && !showMeeting && !showNudge && !showPrep && !showNote) return null;
 
@@ -96,7 +131,7 @@ export function GlobalJobProgressBar() {
       ref={stackRef}
       // Only the cards take presses: the column is as wide as its widest card could be, and a
       // folded note is a small pill at its right edge with the page showing beside it.
-      className="pointer-events-none fixed bottom-(--orbit-stack-bottom) right-(--orbit-toast-right) z-40 flex transition-[right] duration-slow ease-house w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 *:pointer-events-auto"
+      className="pointer-events-none fixed bottom-(--orbit-stack-bottom) right-(--orbit-toast-right) z-40 flex transition-[right] duration-slow ease-house w-(--orbit-corner-width) flex-col gap-2 *:pointer-events-auto"
       role="status"
       aria-live="polite"
     >

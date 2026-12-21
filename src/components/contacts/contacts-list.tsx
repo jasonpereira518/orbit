@@ -66,6 +66,7 @@ import {
   useImportPeopleSeen,
 } from "@/lib/import-highlight-seen";
 import { CONTACT_DELETE_EXPLAINER } from "@/lib/contact-delete-copy";
+import { useEdgeRailClearance } from "@/lib/corner-clearance";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import {
   AVATARS_UPDATED_EVENT,
@@ -1157,6 +1158,10 @@ function AlphabetScrubber({
     };
   }, []);
 
+  // And the corner column (job cards, toasts) stands beside the rail rather than on it, so
+  // both stay whole at every width. theme.css holds the per-breakpoint size.
+  useEdgeRailClearance("var(--orbit-letter-rail-clear)");
+
   function letterFromClientY(clientY: number) {
     const el = railRef.current;
     if (!el) return null;
@@ -1224,7 +1229,10 @@ function AlphabetScrubber({
         }
         onKeyDown={onKeyDown}
         className={cn(
-          "pointer-events-auto relative flex h-[min(70dvh,32rem)] w-7 cursor-ns-resize select-none flex-col items-center justify-between rounded-full border border-border/70 bg-card/95 py-3 shadow-sm backdrop-blur",
+          // Never taller than the space between the bands it keeps clear at top and bottom
+          // (the bell and feedback buttons; the phone's nav), so a short window shrinks it
+          // instead of pushing it under them.
+          "pointer-events-auto relative flex h-[min(70dvh,32rem,calc(100dvh-2*var(--orbit-edge-rail-inset)))] w-7 cursor-ns-resize select-none flex-col items-center justify-between rounded-full border border-border/70 bg-card/95 py-3 shadow-sm backdrop-blur",
           // Thinner on phones, where every pixel of width is the list's; the desktop rail
           // keeps its original size and card shape.
           "md:w-9 md:rounded-2xl md:py-2.5 md:shadow-md",
