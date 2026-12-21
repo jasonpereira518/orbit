@@ -109,9 +109,13 @@ async function main() {
   const allowed = new Set(["--orbit-corner-reserve", "--orbit-corner-cards", "--orbit-bottom-nav"]);
   for (const file of ["src/components/layout/app-shell.tsx", "src/components/chat/chat-panel.tsx"]) {
     const src = readFileSync(file, "utf8");
-    const padding = [...src.matchAll(/\b(?:md:)?(?:scroll-)?pb-\[([^\]]*)\]/g)].map((m) => m[1]);
+    // Both arbitrary-value forms: `pb-[max(…, var(--x))]` and Tailwind v4's `pb-(--x)`.
+    const padding = [...src.matchAll(/\b(?:[a-z]+:)?(?:scroll-)?pb-(?:\[([^\]]*)\]|\((--[\w-]+)\))/g)].map(
+      (m) => m[1] ?? `var(${m[2]})`
+    );
     const read = padding.flatMap((p) => [...p.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
     const stray = read.filter((name) => !allowed.has(name));
+    t.check(`${file}: the padding check found the corner's paddings`, read.length > 0, String(read.length));
     t.check(`${file}: bottom padding reads only the reserve, the cards or the nav`, stray.length === 0, stray.join(", "));
   }
 
