@@ -72,11 +72,15 @@ import {
   AVATAR_BACKFILL_BATCH_SIZE,
   AVATAR_BACKFILL_BUDGET_MS,
   downloadAndPersistAvatar,
+  fetchUnavatarXPhoto,
+  hasBlobStorage,
   isLinkedInProfilePhoto,
   isUnusableAvatarUrl,
   AvatarSourceRateLimitError,
   avatarBackfillOptionsSchema,
 } from "@/lib/contact-avatar";
+import { resolveFreeSocialAvatarCandidateUrl } from "@/lib/avatar-sources";
+import { nextAvatarMissDue, nextAvatarRefreshDue } from "@/lib/avatar-schedule";
 import {
   adoptPhotoIntoSharedPool,
   resolveGravatarCached,
@@ -1323,34 +1327,44 @@ export async function backfillContactAvatars(
         deadline: Date.now() + AVATAR_BACKFILL_BUDGET_MS,
         persistRemote: downloadAndPersistAvatar,
         resolveConnectedAccount,
+        resolveFreeSocial: async (c) => {
+          const url = await resolveFreeSocialAvatarCandidateUrl(c);
+          return url ? downloadAndPersistAvatar(c.id, url) : null;
+        },
+        resolveXAvatar: (contactId, xHandle) => fetchUnavatarXPhoto(contactId, xHandle, userId),
         resolveLinkedIn: (contactId, url) => resolveLinkedInPhotoCached(contactId, url, userId),
         resolveGravatar: resolveGravatarCached,
         resolveApollo,
         sourcesUnavailable,
         save: async (contactId, photoUrl, source) => {
-          // `updatedAt` deliberately left alone, for the reason spelled out on
-          // `setConstellationPin` below: the dashboard and /knowledge both order by
-          // `desc(updated_at)`, and a background photo fetch is an invisible operation. A
-          // fresh LinkedIn import would otherwise shove every contact it created to the top
-          // of "recently updated" purely because their avatars downloaded.
-          //
-          // It is also load-bearing for revertible imports. `revertImport` asks "has the
-          // user edited this contact since the import" by comparing `created_at` against
-          // `updated_at`, and this ran on every page load against exactly the contacts an
-          // import had just created — so an undo found them all "edited", deleted nothing,
-          // and said so. The revert commit claimed this had been verified; the embedding
-          // backfill had been, this had not.
+          // `updatedAt` deliberately left alone (preserves Recent sort & import Undo).
+          // Reset miss streak; only schedule periodic refresh for free `public` sources.
           await db
             .update(contacts)
-            .set({ profileImageUrl: photoUrl, ...(source ? { profileImageSource: source } : {}) })
+            .set({
+              profileImageUrl: photoUrl,
+              profileImageMisses: 0,
+              profileImageDueAt:
+                source === "public" ? nextAvatarRefreshDue("warm") : null,
+              ...(source ? { profileImageSource: source } : {}),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
         markChecked: async (contactId) => {
-          // Deliberately does NOT touch updatedAt: a failed photo lookup is not a
-          // change to the contact, and bumping it would reorder the "recent" sort.
+          // Deliberately does NOT touch updatedAt. Exponential backoff: 14d -> 60d -> 180d.
+          const [cur] = await db
+            .select({ misses: contacts.profileImageMisses })
+            .from(contacts)
+            .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
+            .limit(1);
+          const nextMisses = (cur?.misses ?? 0) + 1;
           await db
             .update(contacts)
-            .set({ profileImageCheckedAt: new Date() })
+            .set({
+              profileImageCheckedAt: new Date(),
+              profileImageMisses: nextMisses,
+              profileImageDueAt: nextAvatarMissDue(nextMisses),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
       }),
@@ -1604,11 +1618,14 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
             if (adopted?.sharedUrl) {
               sharedPhoto = true;
             }
-            // If no blob store, persist locally as data URL
-            const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
-            if (persisted) {
-              profileImageUrl = persisted;
-              profileImageSource = "public";
+            // Only persist a per-contact copy when Blob storage isn't configured (inline mode)
+            // or when pooling didn't land a shared photo.
+            if (!sharedPhoto || !hasBlobStorage()) {
+              const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
+              if (persisted) {
+                profileImageUrl = persisted;
+                profileImageSource = "public";
+              }
             }
           } catch {
             // Fall through to resolveLinkedInPhotoCached

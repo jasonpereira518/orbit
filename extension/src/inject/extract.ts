@@ -11,12 +11,14 @@
  */
 
 import { adapterFor } from "./adapters/registry";
+import { harvestLinkedInAvatars, type HarvestedLinkedInAvatar } from "./adapters/linkedin-avatars";
 import { scanLinkedinPosts, type ScannedPost } from "./adapters/linkedin-scan";
 import type { PageContext } from "./adapters/types";
 
 declare global {
   interface Window {
     __orbitPageContext?: PageContext | { error: string };
+    __orbitLinkedinAvatars?: HarvestedLinkedInAvatar[];
     /**
      * Set by the panel for one click on "Scan this page" (`scanActivePage`), and cleared right
      * after. Without it this script never reads a feed.
@@ -53,4 +55,10 @@ if (typeof scanAsked === "number" && Date.now() - scanAsked < 5_000) {
   window.__orbitScan = scan();
 } else {
   window.__orbitPageContext = run();
+  try {
+    const url = new URL(window.location.href);
+    window.__orbitLinkedinAvatars = harvestLinkedInAvatars(document, url);
+  } catch {
+    window.__orbitLinkedinAvatars = [];
+  }
 }
