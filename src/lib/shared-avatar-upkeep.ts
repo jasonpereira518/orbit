@@ -14,6 +14,7 @@ import {
   avatarSourceDailyLimit,
   downloadAndPersistSharedAvatar,
   hasBlobStorage,
+  hasMicrolinkApiKey,
 } from "@/lib/contact-avatar";
 import { LINKEDIN_HOST_RE, emailAvatarKeySql } from "@/lib/contact-avatar-sql";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
@@ -186,8 +187,7 @@ export async function fillSharedAvatars(
         sharedAllowanceLeft("microlink"),
       ]);
       const unavatarOk = unavatarLeft > SHARED_FILL_RESERVE;
-      const microlinkOk =
-        Boolean(process.env.MICROLINK_API_KEY?.trim()) || microlinkLeft > SHARED_FILL_RESERVE;
+      const microlinkOk = hasMicrolinkApiKey() || microlinkLeft > SHARED_FILL_RESERVE;
       if (!unavatarOk && !microlinkOk) {
         out.deferred = true;
         break;

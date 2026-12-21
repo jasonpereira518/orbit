@@ -157,8 +157,17 @@ export type AvatarQuotaSource = "linkedin_direct" | "unavatar" | "microlink" | "
  * `userId: null` is for tests and scripts only. Direct scraping and extension captures
  * are free and unmetered (concurrency-managed, not vendor-capped).
  */
+function unavatarApiKey(): string | null {
+  const key = process.env.UNAVATAR_API_KEY?.trim();
+  return key || null;
+}
+
+export function hasMicrolinkApiKey(): boolean {
+  return Boolean(process.env.MICROLINK_API_KEY?.trim());
+}
+
 export function avatarSourceDailyLimit(source: "unavatar" | "microlink"): number {
-  if (source === "unavatar" && process.env.UNAVATAR_API_KEY?.trim()) {
+  if (source === "unavatar" && unavatarApiKey()) {
     return 50;
   }
   return RATE_LIMITS.avatarSourceShared.limit;
@@ -178,7 +187,7 @@ export async function claimAvatarSourceLookup(
   const label = source === "unavatar" ? "unavatar.io" : "microlink";
   try {
     await consumeBucket("avatarSource.user", `${source}:${userId}`, RATE_LIMITS.avatarSourceUser);
-    if (!(source === "microlink" && process.env.MICROLINK_API_KEY?.trim())) {
+    if (!(source === "microlink" && hasMicrolinkApiKey())) {
       await consumeBucket("avatarSource.shared", source, {
         limit: avatarSourceDailyLimit(source),
         windowSec: RATE_LIMITS.avatarSourceShared.windowSec,
@@ -495,7 +504,7 @@ async function downloadAndPersistUnavatar(
   unavatarUrl: string,
   deps?: ImageFetchDeps
 ): Promise<string | null> {
-  const apiKey = process.env.UNAVATAR_API_KEY?.trim();
+  const apiKey = unavatarApiKey();
   if (!apiKey) return downloadAndPersist(target, unavatarUrl, deps);
 
   try {

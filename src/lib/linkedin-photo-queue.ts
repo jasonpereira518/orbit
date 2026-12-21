@@ -30,6 +30,7 @@ import {
   AvatarStorageError,
   fetchLinkedInPhoto,
   hasBlobStorage,
+  hasMicrolinkApiKey,
   isLinkedInProfilePhoto,
 } from "@/lib/contact-avatar";
 import { LINKEDIN_HOST_RE } from "@/lib/contact-avatar-sql";
@@ -145,8 +146,7 @@ async function claimFallback(): Promise<{ unavatar: boolean; microlink: boolean 
     sharedAllowanceLeft("microlink"),
   ]);
   const unavatar = unavatarLeft > SHARED_FILL_RESERVE;
-  const microlink =
-    Boolean(process.env.MICROLINK_API_KEY?.trim()) || microlinkLeft > SHARED_FILL_RESERVE;
+  const microlink = hasMicrolinkApiKey() || microlinkLeft > SHARED_FILL_RESERVE;
   if (!unavatar && !microlink) return null;
   try {
     // Shared with the hourly fill: also caps a paid Microlink key, which skips the allowance.
