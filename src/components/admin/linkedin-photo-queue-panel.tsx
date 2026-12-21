@@ -37,7 +37,7 @@ function stateLine(m: LinkedInPhotoQueueMetrics): string {
     case "running":
       return `Running: one person every few seconds.${finishing(m)}`;
     case "fallbacks":
-      return `LinkedIn is refusing us (${refusal(m.run?.lastRefusal)}), so this runs on Unavatar and Microlink: ${m.fallbackLeftToday} lookups left today. LinkedIn is asked again around ${clock(m.run!.directOffUntil!)}.${finishing(m)}`;
+      return `LinkedIn is refusing us (${refusal(m.run?.lastRefusal)}), so this runs on Unavatar (${m.unavatarLeftToday} left) and Microlink (${m.microlinkLeftToday} left) — ${m.fallbackLeftToday} total left today. LinkedIn is asked again around ${clock(m.run!.directOffUntil!)}.${finishing(m)}`;
     case "paused":
       return `Out of today’s lookups${m.run?.lastRefusal ? ` and LinkedIn is refusing us (${refusal(m.run.lastRefusal)})` : ""}. Resumes on its own around ${clock(m.run!.resumeAt!)}.`;
     case "waiting":
@@ -140,7 +140,13 @@ export function LinkedInPhotoQueuePanel({ initial }: { initial: LinkedInPhotoQue
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <MetricTile label="Left" value={m.pending.toLocaleString()} hint="People still to look up" icon={Users} tone={m.pending > 0 ? "accent" : "muted"} />
+          <MetricTile
+            label="Left"
+            value={m.pending.toLocaleString()}
+            hint={`${m.newPending.toLocaleString()} new · ${m.retryPending.toLocaleString()} retry · ${m.refreshDue.toLocaleString()} refresh`}
+            icon={Users}
+            tone={m.pending > 0 ? "accent" : "muted"}
+          />
           <MetricTile label="Found" value={found.toLocaleString()} hint="Photos added this run" icon={Images} />
           <MetricTile label="No photo" value={missed.toLocaleString()} hint="Rechecked in 30 days" icon={ImageOff} tone="muted" />
           <MetricTile

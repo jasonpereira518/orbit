@@ -844,6 +844,16 @@ export const contacts = pgTable(
      */
     profileImageSource: text("profile_image_source"),
     /**
+     * When this contact's avatar is next due a check or refresh (schema v262).
+     * NULL = never checked (due now). Mirrors `workHistoryDueAt`.
+     */
+    profileImageDueAt: timestamp("profile_image_due_at", { withTimezone: true }),
+    /**
+     * Consecutive genuine misses (never incremented on 429/timeout/transient errors).
+     * Drives exponential backoff: 14d -> 60d -> 180d. Reset by a found photo or identifier change.
+     */
+    profileImageMisses: integer("profile_image_misses").default(0).notNull(),
+    /**
      * When this contact's work history is next due a web-search re-check. NULL = never
      * checked, which the sweep treats as due now. Also the sweep's lease: a claim pushes it
      * ten minutes out, so an abandoned claim comes back on its own. Set after every
@@ -5899,24 +5909,31 @@ export const linkedinAvatars = pgTable(
     imageUrl: text("image_url"),
     source: text("source").$type<"linkedin_direct" | "unavatar" | "microlink" | "extension">().notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    checkMisses: integer("check_misses").default(0).notNull(),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     blockedBy: text("blocked_by"),
   },
-  (t) => [index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt)]
+  (t) => [
+    index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt),
+    index("linkedin_avatars_next_check_idx").on(t.nextCheckAt),
+  ]
 );
 
 /**
  * Cross-user photo cache for people found by email (`src/lib/shared-avatars.ts`), the email
  * twin of `linkedinAvatars`: keyed by sha256 of the lowercased, trimmed address, never the
- * address itself. Public lookups (Gravatar) only; never a Google/Outlook mailbox photo, an
+ * address itself. Public lookups (Gravatar, Libravatar) only; never a Google/Outlook mailbox photo, an
  * extension capture or an upload. `imageUrl` null = looked and found nothing. Deleted once no
  * contact in any account has the address; `blockedAt` rows stay (admin takedown).
  */
 export const emailAvatars = pgTable("email_avatars", {
   emailHash: text("email_hash").primaryKey(),
   imageUrl: text("image_url"),
-  source: text("source").$type<"gravatar">().notNull(),
+  source: text("source").$type<"gravatar" | "libravatar">().notNull(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+  checkMisses: integer("check_misses").default(0).notNull(),
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
   blockedBy: text("blocked_by"),
 });

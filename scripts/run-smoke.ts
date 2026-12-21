@@ -137,6 +137,8 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-provider-exhaustive": "pure",
   "smoke-avatar-blob": "pure",
   "smoke-avatar-encode": "pure",
+  "smoke-avatar-schedule": "pure",
+  "smoke-avatar-sources": "pure",
   "smoke-avatar-storage": "pure",
   "smoke-avatar-tiers": "pure",
   "smoke-brand-colors": "pure",

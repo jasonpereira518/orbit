@@ -146,6 +146,8 @@
 @source "../lib/avatar-backfill.ts";
 @source "../lib/avatar-blob.ts";
 @source "../lib/avatar-encode.ts";
+@source "../lib/avatar-schedule.ts";
+@source "../lib/avatar-sources.ts";
 @source "../lib/big-dipper-figure.ts";
 @source "../lib/blob-lazy.ts";
 @source "../lib/bot-check.ts";

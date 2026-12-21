@@ -30,6 +30,7 @@ import {
   AvatarStorageError,
   fetchLinkedInPhoto,
   hasBlobStorage,
+  hasMicrolinkApiKey,
   isLinkedInProfilePhoto,
 } from "@/lib/contact-avatar";
 import { LINKEDIN_HOST_RE } from "@/lib/contact-avatar-sql";
@@ -50,11 +51,11 @@ import {
   upsertSharedAvatar,
 } from "@/lib/shared-avatars";
 
-export const QUEUE_JOB = "avatars.linkedin-queue";
+const QUEUE_JOB = "avatars.linkedin-queue";
 /** Gap between two LinkedIn profile requests: ~15 a minute. */
-export const QUEUE_PACE_MS = 4_000;
+const QUEUE_PACE_MS = 4_000;
 /** Work per tick; the route's ceiling is 300 s. */
-export const QUEUE_TICK_BUDGET_MS = 240_000;
+const QUEUE_TICK_BUDGET_MS = 240_000;
 const LEASE_MS = 300_000;
 const BATCH = 60;
 const BASE_PAUSE_MS = 30 * 60_000;
@@ -84,10 +85,11 @@ function pendingFrom() {
         WHERE la.slug = contacts.linkedin_slug
           AND (la.blocked_at IS NOT NULL
                OR la.image_url IS NOT NULL
-               OR la.resolved_at > now() - make_interval(days => ${AVATAR_RECHECK_DAYS})))`;
+               OR (la.next_check_at IS NOT NULL AND la.next_check_at > now())
+               OR (la.next_check_at IS NULL AND la.resolved_at > now() - make_interval(days => ${AVATAR_RECHECK_DAYS}))))`;
 }
 
-export async function countPendingSlugs(): Promise<number> {
+async function countPendingSlugs(): Promise<number> {
   const db = await getDb();
   const r = await db.execute(sql`SELECT count(DISTINCT linkedin_slug)::int AS n ${pendingFrom()}`);
   return Number(rowsOf<{ n: number }>(r)[0]?.n ?? 0);
@@ -137,16 +139,21 @@ async function claimLease(runId: string, now: number): Promise<QueueStats | null
   return rowsOf<{ stats: QueueStats }>(r)[0]?.stats ?? null;
 }
 
-/** Whether the quota'd fallbacks (Unavatar, Microlink) may take one more lookup. */
-async function claimFallback(): Promise<boolean> {
-  const left = await Promise.all([sharedAllowanceLeft("unavatar"), sharedAllowanceLeft("microlink")]);
-  if (Math.min(...left) <= SHARED_FILL_RESERVE) return false;
+/** Which quota'd fallbacks (Unavatar, Microlink) still have room above the interactive reserve. */
+async function claimFallback(): Promise<{ unavatar: boolean; microlink: boolean } | null> {
+  const [unavatarLeft, microlinkLeft] = await Promise.all([
+    sharedAllowanceLeft("unavatar"),
+    sharedAllowanceLeft("microlink"),
+  ]);
+  const unavatar = unavatarLeft > SHARED_FILL_RESERVE;
+  const microlink = hasMicrolinkApiKey() || microlinkLeft > SHARED_FILL_RESERVE;
+  if (!unavatar && !microlink) return null;
   try {
     // Shared with the hourly fill: also caps a paid Microlink key, which skips the allowance.
     await consumeBucket("avatarFill", "daily", RATE_LIMITS.avatarFill);
-    return true;
+    return { unavatar, microlink };
   } catch (err) {
-    if (isRateLimitedError(err)) return false;
+    if (isRateLimitedError(err)) return null;
     throw err;
   }
 }
@@ -185,16 +192,26 @@ async function resolveSlug(slug: string, st: TickState): Promise<SlugOutcome> {
       st.strikes += 1;
     }
   }
-  if (st.fallbacks && (st.fallbacks = await claimFallback())) {
-    try {
-      const systemId = `system:avatar-queue:${createHash("sha256").update(slug).digest("hex").slice(0, 16)}`;
-      const got = await fetchLinkedInPhoto(`https://www.linkedin.com/in/${slug}`, systemId, { sharedSlug: slug }, { skipDirect: true });
-      if (got && (await adoptSharedPhoto(slug, await getSharedAvatar(slug), got.url, got.source))) return "found";
-      await upsertSharedAvatar({ slug, imageUrl: null, source: "linkedin_direct" });
-      return "missed";
-    } catch (err) {
-      if (!(err instanceof AvatarSourceRateLimitError)) throw err;
+  if (st.fallbacks) {
+    const allowed = await claimFallback();
+    if (!allowed) {
       st.fallbacks = false;
+    } else {
+      try {
+        const systemId = `system:avatar-queue:${createHash("sha256").update(slug).digest("hex").slice(0, 16)}`;
+        const got = await fetchLinkedInPhoto(
+          `https://www.linkedin.com/in/${slug}`,
+          systemId,
+          { sharedSlug: slug },
+          { skipDirect: true, skipUnavatar: !allowed.unavatar, skipMicrolink: !allowed.microlink }
+        );
+        if (got && (await adoptSharedPhoto(slug, await getSharedAvatar(slug), got.url, got.source))) return "found";
+        await upsertSharedAvatar({ slug, imageUrl: null, source: "linkedin_direct" });
+        return "missed";
+      } catch (err) {
+        if (!(err instanceof AvatarSourceRateLimitError)) throw err;
+        st.fallbacks = false;
+      }
     }
   }
   if (!askedLinkedIn) return "blocked";
@@ -269,7 +286,7 @@ export async function runLinkedInPhotoQueueTick(
   return "continue";
 }
 
-export async function kickLinkedInPhotoQueue(runId: string): Promise<void> {
+async function kickLinkedInPhotoQueue(runId: string): Promise<void> {
   try {
     await internalFetch("/api/avatars/linkedin-queue", {
       method: "POST",
@@ -360,8 +377,14 @@ export type LinkedInPhotoQueueMetrics = {
     lastRefusal: number | null;
     error: string | null;
   } | null;
-  /** Fallback (Unavatar/Microlink) lookups the queue may still spend today. */
+  /** Fallback (Unavatar + Microlink) lookups the queue may still spend today. */
   fallbackLeftToday: number;
+  unavatarLeftToday: number;
+  microlinkLeftToday: number;
+  /** Breakdown of pending slugs: brand-new vs. due miss retries vs. due stale refreshes. */
+  newPending: number;
+  retryPending: number;
+  refreshDue: number;
   /** People per hour over the run so far, pauses included, so the estimate stays honest. */
   perHour: number | null;
   /** Estimated ms to clear `pending` at `perHour`, and the moment that lands (epoch ms). */
@@ -370,17 +393,51 @@ export type LinkedInPhotoQueueMetrics = {
 };
 
 export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<LinkedInPhotoQueueMetrics> {
-  const [pending, run, unavatar, microlink, fill] = await Promise.all([
+  const db = await getDb();
+  const [pending, run, unavatar, microlink, fill, breakdown] = await Promise.all([
     countPendingSlugs(),
     latestRun(),
     sharedAllowanceLeft("unavatar"),
     sharedAllowanceLeft("microlink"),
     avatarFillLeft(),
+    db.execute(sql`
+      SELECT
+        count(DISTINCT CASE WHEN la.slug IS NULL THEN contacts.linkedin_slug END)::int AS new_pending,
+        count(DISTINCT CASE WHEN la.slug IS NOT NULL AND la.image_url IS NULL AND la.blocked_at IS NULL AND (la.next_check_at IS NULL OR la.next_check_at <= now()) THEN contacts.linkedin_slug END)::int AS retry_pending,
+        count(DISTINCT CASE WHEN la.slug IS NOT NULL AND la.image_url IS NOT NULL AND la.blocked_at IS NULL AND la.next_check_at IS NOT NULL AND la.next_check_at <= now() THEN contacts.linkedin_slug END)::int AS refresh_due
+      FROM contacts
+      LEFT JOIN linkedin_avatars la ON la.slug = contacts.linkedin_slug
+      WHERE contacts.linkedin_slug IS NOT NULL
+        AND contacts.linkedin_url ~* ${LINKEDIN_HOST_RE}
+        AND ${notTourExample(contacts.source)}
+    `),
   ]);
+  const counts = rowsOf<{ new_pending: number; retry_pending: number; refresh_due: number }>(breakdown)[0];
+  const newPending = Number(counts?.new_pending ?? 0);
+  const retryPending = Number(counts?.retry_pending ?? 0);
+  const refreshDue = Number(counts?.refresh_due ?? 0);
   const blobReady = hasBlobStorage();
-  // The same rule as claimFallback: the shared reserve is kept for interactive lookups.
-  const fallbackLeftToday = Math.max(0, Math.min(unavatar - SHARED_FILL_RESERVE, microlink - SHARED_FILL_RESERVE, fill));
-  if (!run) return { blobReady, pending, state: "idle", run: null, fallbackLeftToday, perHour: null, etaMs: null, finishAt: null };
+  const unavatarLeftToday = Math.max(0, unavatar - SHARED_FILL_RESERVE);
+  const microlinkLeftToday = Math.max(0, microlink - SHARED_FILL_RESERVE);
+  // Total remaining capacity across both independent sources, capped by the daily fill cap.
+  const fallbackLeftToday = Math.max(0, Math.min(unavatarLeftToday + microlinkLeftToday, fill));
+  if (!run) {
+    return {
+      blobReady,
+      pending,
+      state: "idle",
+      run: null,
+      fallbackLeftToday,
+      unavatarLeftToday,
+      microlinkLeftToday,
+      newPending,
+      retryPending,
+      refreshDue,
+      perHour: null,
+      etaMs: null,
+      finishAt: null,
+    };
+  }
 
   const s = run.stats ?? {};
   const found = Number(s.found ?? 0);
@@ -423,6 +480,11 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
       error: run.error,
     },
     fallbackLeftToday,
+    unavatarLeftToday,
+    microlinkLeftToday,
+    newPending,
+    retryPending,
+    refreshDue,
     perHour,
     etaMs,
     finishAt: etaMs ? now + etaMs : null,
