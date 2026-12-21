@@ -28,7 +28,7 @@ const savedResult = {
 };
 
 const ops = (input: Partial<Parameters<typeof captureCardOps>[0]>): CardOp[] =>
-  captureCardOps({ previous: null, job: null, cards: {}, onCapturePage: false, ...input });
+  captureCardOps({ previous: null, job: null, cards: {}, previousCards: {}, onCapturePage: false, ...input });
 
 describe("captureCardOps", () => {
   it("does nothing when the status has not changed", () => {
@@ -122,6 +122,34 @@ describe("captureCardOps", () => {
           { op: "start", id: "capture-extract-B", kind: "capture-extract", label: "Reading your notes", href: "/capture?job=B" },
         ],
       );
+    });
+  });
+
+  describe("rule 2: switching to another capture", () => {
+    it("switching to another capture never calls the previous one Stopped", () => {
+      const result = ops({
+        previous: { id: "A", status: "extracting" },
+        job: job("queued", { id: "B" }),
+        previousCards: { extract: "running" },
+      });
+      assert.deepEqual(result, [
+        { op: "dismiss", id: "capture-extract-A" },
+        { op: "start", id: "capture-extract-B", kind: "capture-extract", label: "Reading your notes", href: "/capture?job=B" },
+      ]);
+      assert.equal(result.some((o) => o.op === "finish" && o.id.endsWith("-A")), false);
+    });
+
+    it("switching while the previous one is saving dismisses both its cards", () => {
+      const result = ops({
+        previous: { id: "A", status: "saving" },
+        job: job("ready", { id: "B" }),
+        previousCards: { extract: "completed", save: "running" },
+      });
+      assert.deepEqual(result, [
+        { op: "dismiss", id: "capture-extract-A" },
+        { op: "dismiss", id: "capture-save-A" },
+      ]);
+      assert.equal(result.some((o) => o.op === "finish"), false);
     });
   });
 

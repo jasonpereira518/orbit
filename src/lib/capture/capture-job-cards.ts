@@ -8,8 +8,9 @@
  *   1. Saved: the save card finishes, and the extract card goes, because the person has
  *      reviewed. Saved on /capture, the save card also leaves the corner: the page shows
  *      the result, and the bell keeps it.
- *   2. The store was cleared, or it moved to another job (Stop, Start over, a new capture):
- *      the previous job's running cards read "Stopped", and its needs-you card goes.
+ *   2. The store was cleared (Stop, Start over): the previous job's running cards read
+ *      "Stopped", and its needs-you card goes. It moved to another job: the previous job's
+ *      cards leave quietly, because its server job keeps going.
  *   3. Try again: a card that is missing or not running starts again, which clears its old
  *      error and puts it back in the corner.
  *   4. Failed: only a card still running fails.
@@ -53,8 +54,11 @@ export function captureCardOps(input: {
   job: CaptureJobView | null;
   /** The current job's cards. */
   cards: CaptureCardStatuses;
-  /** The previous job's cards, read when the store was cleared or moved to another job. */
-  previousCards?: CaptureCardStatuses;
+  /**
+   * The previous job's cards. A cleared store reads "Stopped"; a move to another job leaves
+   * them quietly, because that job's server work keeps going.
+   */
+  previousCards: CaptureCardStatuses;
   onCapturePage: boolean;
 }): CardOp[] {
   const { previous, job, cards, onCapturePage } = input;
@@ -62,14 +66,25 @@ export function captureCardOps(input: {
 
   // Rule 2: the previous job left the store without finishing here.
   if (previous && previous.id !== job?.id) {
-    const before = input.previousCards ?? {};
+    const before = input.previousCards;
+    // Only a cleared store is a Stop. On a switch the server keeps working on the previous
+    // job, so its cards leave quietly rather than claim something was stopped.
+    const stopped = job === null;
     if (before.extract === "running") {
-      ops.push({ op: "finish", id: extractCardId(previous.id), status: "cancelled", resultMessage: STOPPED });
+      if (stopped) {
+        ops.push({ op: "finish", id: extractCardId(previous.id), status: "cancelled", resultMessage: STOPPED });
+      } else {
+        ops.push({ op: "dismiss", id: extractCardId(previous.id) });
+      }
     } else if (before.extract === "completed") {
       ops.push({ op: "dismiss", id: extractCardId(previous.id) });
     }
     if (before.save === "running") {
-      ops.push({ op: "finish", id: saveCardId(previous.id), status: "cancelled", resultMessage: STOPPED });
+      if (stopped) {
+        ops.push({ op: "finish", id: saveCardId(previous.id), status: "cancelled", resultMessage: STOPPED });
+      } else {
+        ops.push({ op: "dismiss", id: saveCardId(previous.id) });
+      }
     }
   }
 
