@@ -20,7 +20,7 @@ function check(label: string, ok: boolean, detail = "") {
 }
 
 const icon = React.createElement("span", { "data-icon": "x" });
-const ring = (props: Partial<React.ComponentProps<typeof ProgressRing>>) =>
+const ring = (props: Partial<Omit<React.ComponentProps<typeof ProgressRing>, "children">>) =>
   renderToStaticMarkup(
     React.createElement(ProgressRing, { pct: null, phase: "running", tone: "connections", label: "Importing", ...props }, icon)
   );

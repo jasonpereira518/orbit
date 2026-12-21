@@ -12,7 +12,7 @@ import { useEtaCountdown } from "@/lib/use-eta-countdown";
 import { toast } from "@/lib/toast";
 import { dismissBackgroundJob, hideBackgroundJobFromWidget, type BackgroundJob } from "@/lib/background-jobs";
 import { fromBackgroundJob } from "@/lib/jobs/job-view";
-import { JobCard, JobStatusIcon, MoreInBell } from "@/components/jobs/job-card";
+import { JobCard, MoreInBell } from "@/components/jobs/job-card";
 
 export function CornerJobRows({ jobs, more }: { jobs: BackgroundJob[]; more: number }) {
   return (
@@ -38,9 +38,6 @@ function JobRow({ job }: { job: BackgroundJob }) {
   const view = fromBackgroundJob(job);
   const etaLabel = useJobEtaLabel(job);
   const [dismiss, setDismiss] = useState<{ exitX: number } | null>(null);
-  // A card that was running when it appeared keeps its progress block to fold it away when
-  // the job ends, rather than dropping it in one frame. One that arrives finished has none.
-  const [mountedRunning] = useState(job.status === "running");
 
   function handleDragEnd(_event: unknown, info: PanInfo) {
     const past =
@@ -76,16 +73,12 @@ function JobRow({ job }: { job: BackgroundJob }) {
       dragElastic={0.7}
       onDragEnd={handleDragEnd}
       style={{ touchAction: "pan-y" }}
-      className="flex items-start gap-2.5 rounded-xl border border-border/70 bg-card/95 p-3 shadow-lg backdrop-blur-md active:cursor-grabbing"
+      className="flex items-center gap-3 rounded-xl border border-border/70 bg-card/95 p-3 shadow-lg backdrop-blur-md active:cursor-grabbing"
     >
-      <div className="mt-0.5 shrink-0">
-        <JobStatusIcon phase={view.phase} density="corner" />
-      </div>
       <JobCard
         job={view}
         density="corner"
         etaLabel={etaLabel}
-        foldProgress={mountedRunning}
         onStop={job.onCancel}
         onDismiss={() => dismissBackgroundJob(job.id)}
         onOpen={() => dismissBackgroundJob(job.id)}

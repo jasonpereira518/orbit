@@ -11,7 +11,8 @@ import { EventNoteCard, MeetingNoteCard, useEventNoteCard, useMeetingNoteCard } 
 import { useMeetingFlow } from "@/components/capture/meeting-session";
 import { retireSettledJobs, useBackgroundJobs } from "@/lib/background-jobs";
 import { fromBackgroundJob } from "@/lib/jobs/job-view";
-import { cornerJobs } from "@/lib/jobs/job-lists";
+import { CORNER_MAX, CORNER_MAX_PHONE, cornerJobs } from "@/lib/jobs/job-lists";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 // The cards load once a job exists: most visits have none, and the card code (icons, copy,
 // the swipe) would otherwise sit in every page's first load.
@@ -47,7 +48,9 @@ export function GlobalJobProgressBar() {
   }, [pathname]);
   const all = useBackgroundJobs().filter((job) => job.kind !== "avatar-backfill");
   const byId = new Map(all.map((job) => [job.id, job]));
-  const { shown, more } = cornerJobs(all.map(fromBackgroundJob), pathname);
+  // Two cards on a phone, three from `md`: the rest wait behind "N more in the bell".
+  const isDesktop = useMediaQuery("(min-width: 48rem)");
+  const { shown, more } = cornerJobs(all.map(fromBackgroundJob), pathname, isDesktop ? CORNER_MAX : CORNER_MAX_PHONE);
   const jobs = shown.flatMap((view) => {
     const job = byId.get(view.id);
     return job ? [job] : [];

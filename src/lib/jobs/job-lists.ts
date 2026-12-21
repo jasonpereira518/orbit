@@ -7,6 +7,8 @@ import type { JobView } from "@/lib/jobs/job-view";
 
 /** The corner never stacks more than this many cards; the rest wait in the bell. */
 export const CORNER_MAX = 3;
+/** Below `md`: a phone has room for two before the cards cover what the page is for. */
+export const CORNER_MAX_PHONE = 2;
 
 /**
  * Which jobs the corner shows, and how many more are waiting in the bell.
@@ -15,7 +17,8 @@ export const CORNER_MAX = 3;
  */
 export function cornerJobs(
   jobs: JobView[],
-  pathname: string
+  pathname: string,
+  max: number = CORNER_MAX
 ): { shown: JobView[]; more: number } {
   const onCapture = pathname.startsWith("/capture");
   const visible = jobs
@@ -35,7 +38,7 @@ export function cornerJobs(
       if (ar !== br) return ar - br;
       return new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime();
     });
-  return { shown: visible.slice(0, CORNER_MAX), more: Math.max(0, visible.length - CORNER_MAX) };
+  return { shown: visible.slice(0, max), more: Math.max(0, visible.length - max) };
 }
 
 /**

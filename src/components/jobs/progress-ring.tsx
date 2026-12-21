@@ -28,7 +28,8 @@ export function ProgressRing({
   tone: JobTone;
   label: string;
   size?: number;
-  children: ReactNode;
+  /** The job's icon, centred in the ring. */
+  children?: ReactNode;
 }) {
   const r = size / 2 - STROKE;
   const c = 2 * Math.PI * r;
