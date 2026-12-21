@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { createContact, ensureOnboarded } from "./helpers";
+import { cornerRightEdge, createContact, ensureOnboarded } from "./helpers";
 
 // Cosmo PR 2: the orb in the corner of every page. Localhost always previews `feature.cosmo`.
 const sessionId = "33333333-3333-4333-8333-333333333333";
@@ -309,7 +309,10 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   expect(connected).toBe(1);
   const box = (await cosmo.boundingBox())!;
   const view = page.viewportSize()!;
-  expect(view.width - (box.x + box.width)).toBeLessThan(32);
+  // In the corner: against the right edge, or beside the A–Z rail on /contacts, never on it.
+  const edge = await cornerRightEdge(page);
+  expect(box.x + box.width).toBeLessThanOrEqual(edge);
+  expect(edge - (box.x + box.width)).toBeLessThan(32);
   expect(view.height - (box.y + box.height)).toBeLessThan(40);
   await expect.poll(cornerHeight).toBeGreaterThanOrEqual(box.height);
   // The corner column is card-wide; only Cosmo's own controls take clicks, not the space beside them.

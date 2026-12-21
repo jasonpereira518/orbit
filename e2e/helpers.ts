@@ -95,3 +95,15 @@ export async function skipConnectIfShown(page: Page, next: Locator) {
   await expect(skip).toHaveCount(1, { timeout: 10_000 });
   await skip.click();
 }
+
+/**
+ * Where the bottom-right corner column ends on the right: the viewport's edge, or the left edge
+ * of the contacts A–Z rail when it is showing, since the column stands beside the rail rather
+ * than on it (theme.css, --orbit-rail-clear).
+ */
+export async function cornerRightEdge(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const rail = document.querySelector('nav[aria-label="Contacts A to Z"]')?.getBoundingClientRect();
+    return rail && rail.width > 0 && rail.height > 0 ? rail.left : window.innerWidth;
+  });
+}
