@@ -117,6 +117,37 @@ function count(file: string, text: string): Counts {
   }
 }
 
+// Form controls (docs/brand.md, "Forms"): a date is picked with DatePickerButton and a choice
+// with the shared Select (`SimpleSelect`), never the browser's own. None are allowed, so this
+// needs no baseline. On record: the event editor's date-and-time fields (the picker has no
+// time yet) and the feedback panel's category box (moves once #880/#881 land).
+{
+  const NATIVE_ALLOW = new Set([
+    "src/components/events/edit-event-dialog.tsx",
+    "src/components/feedback/feedback-panel.tsx",
+  ]);
+  let native = 0;
+  for (const root of ROOTS) {
+    for (const file of walk(root)) {
+      if (SKIP.some((re) => re.test(file)) || /\/admin\//.test(file) || NATIVE_ALLOW.has(file)) continue;
+      const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const visit = (node: ts.Node) => {
+        const tag = ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node) ? node.tagName.getText(sf) : null;
+        const dateType =
+          ts.isJsxAttribute(node) && node.name.getText(sf) === "type" &&
+          node.initializer && ts.isStringLiteral(node.initializer) && /^(date|datetime-local)$/.test(node.initializer.text);
+        if (tag === "select" || dateType) {
+          native += 1;
+          console.error(`  FAIL ${file}: native ${tag === "select" ? "<select>" : "date input"} (use SimpleSelect or DatePickerButton)`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  if (native > 0) process.exit(1);
+}
+
 const current: Record<string, Counts> = {};
 for (const root of ROOTS) {
   for (const file of walk(root).sort()) {

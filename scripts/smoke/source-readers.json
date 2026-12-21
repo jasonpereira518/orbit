@@ -392,7 +392,9 @@
   "smoke-page-shell.ts": [
     "scripts/smoke-page-shell.baseline.json",
     "src/app/(clerk)/(app)",
-    "src/components"
+    "src/components",
+    "src/components/events/edit-event-dialog.tsx",
+    "src/components/feedback/feedback-panel.tsx"
   ],
   "smoke-pcm-worklet.ts": [
     "public/orbit-pcm-worklet.js"

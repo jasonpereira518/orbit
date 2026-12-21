@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -70,6 +71,7 @@ export function ReminderFormFields({
   autoFocusTitle = true,
   compact = false,
   onCancel,
+  inDialog = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -83,9 +85,12 @@ export function ReminderFormFields({
   compact?: boolean;
   /** What Cancel does, when it isn't `onClose` — the detail pane discards edits instead. */
   onCancel?: () => void;
+  /** In ReminderFormDialog: the buttons sit in the dialog's footer band, full size. */
+  inDialog?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useGuardedTransition();
+  const Footer = inDialog ? DialogFooter : "div";
   const [title, setTitle] = useState("");
   const [titleError, setTitleError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -298,24 +303,26 @@ export function ReminderFormFields({
         </div>
       </div>
 
-      <div className="flex justify-end gap-2 pt-1">
+      <Footer className={inDialog ? undefined : "flex justify-end gap-2 pt-1"}>
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size={inDialog ? "default" : "sm"}
           disabled={pending}
           onClick={onCancel ?? onClose}
         >
           Cancel
         </Button>
-        <Button {...tourAnchor("reminders.save")} type="button" size="sm" disabled={pending} onClick={submit}>
-          {pending
-            ? "Saving…"
-            : mode === "edit"
-              ? "Save changes"
-              : "Add reminder"}
+        <Button
+          {...tourAnchor("reminders.save")}
+          type="button"
+          size={inDialog ? "default" : "sm"}
+          disabled={pending}
+          onClick={submit}
+        >
+          {pending ? "Saving…" : mode === "edit" ? "Save" : "Add reminder"}
         </Button>
-      </div>
+      </Footer>
     </div>
   );
 }
@@ -351,6 +358,7 @@ export function ReminderFormDialog({
           defaultListId={defaultListId}
           initial={initial}
           idPrefix="reminder-edit"
+          inDialog
         />
       </DialogContent>
     </Dialog>

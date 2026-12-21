@@ -22,6 +22,7 @@
  * typed — a free-text zone field would be a new way to get the arithmetic wrong.
  */
 import { useState } from "react";
+import { Field } from "@/components/ui/field";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
@@ -94,6 +95,7 @@ export function EditEventDialog({
 
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+  const [titleError, setTitleError] = useState<string | null>(null);
 
   // At the event's own instant: an IANA zone name resolves to a different offset in summer
   // than in winter, and the label has to name the one the fields are actually being read in.
@@ -102,7 +104,7 @@ export function EditEventDialog({
 
   function save() {
     if (!form.title.trim()) {
-      toast.error("Give the event a name first");
+      setTitleError("Give the event a name first");
       return;
     }
     start(async () => {
@@ -158,10 +160,15 @@ export function EditEventDialog({
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <Label htmlFor="e-title">Name</Label>
-            <Input id="e-title" value={form.title} onChange={(e) => set("title")(e.target.value)} className="mt-1" />
-          </div>
+          <Field label="Name" required error={titleError} className="sm:col-span-2">
+            <Input
+              value={form.title}
+              onChange={(e) => {
+                set("title")(e.target.value);
+                setTitleError(null);
+              }}
+            />
+          </Field>
 
           <div>
             <Label htmlFor="e-starts">Starts{zone ? ` (${zone})` : ""}</Label>
