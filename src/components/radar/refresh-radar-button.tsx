@@ -32,7 +32,7 @@ export function RefreshRadarButton({
         type="button"
         size="sm"
         variant="outline"
-        className="relative h-8 min-w-[9.5rem] justify-center overflow-hidden"
+        className="relative h-8 justify-center overflow-hidden px-2.5 sm:min-w-[8.5rem]"
         disabled={busy}
         aria-busy={busy}
         onClick={onClick}

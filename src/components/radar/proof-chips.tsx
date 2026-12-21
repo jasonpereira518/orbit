@@ -10,7 +10,7 @@ const SHOWN = 2;
 const QUOTE_MAX = 80;
 
 const chipClass =
-  "inline-flex max-w-full min-w-0 items-start gap-1.5 rounded-lg border border-border/55 bg-muted/40 px-2 py-0.5 text-left text-xs text-muted-foreground";
+  "inline-flex max-w-full min-w-0 items-start gap-1.5 rounded-md bg-muted/50 px-2 py-0.5 text-left text-xs text-muted-foreground";
 
 function iconFor(proof: RadarProof | undefined, url: string | null) {
   if (url || proof?.type === "url") return Link2;

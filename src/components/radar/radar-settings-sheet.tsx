@@ -267,9 +267,16 @@ export function RadarSettingsSheet({ settings }: { settings: RadarSettingsView }
 
   return (
     <>
-      <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setOpen(true)}>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        aria-label="Radar settings"
+        className="h-8 gap-1.5 px-2 active:scale-[0.97] sm:px-2.5"
+        onClick={() => setOpen(true)}
+      >
         <Settings2 className="size-3.5" aria-hidden />
-        Settings
+        <span className="sr-only sm:not-sr-only">Settings</span>
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="overflow-y-auto">

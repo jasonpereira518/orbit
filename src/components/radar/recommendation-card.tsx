@@ -134,23 +134,23 @@ function CalendarInviteWidget({
   const validDate = !Number.isNaN(activeDate.getTime());
 
   return (
-    <div className="mt-3 flex flex-col gap-3 rounded-xl border border-border/60 bg-muted/30 p-3 sm:flex-row sm:items-center">
-      <div className="flex min-w-0 flex-1 items-start gap-3">
+    <div className="mt-2.5 flex flex-col gap-2.5 rounded-xl bg-muted/45 p-2.5 sm:flex-row sm:items-center sm:px-3">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
         {validDate && (
           <div
-            className="w-12 shrink-0 overflow-hidden rounded-lg border border-border/70 bg-card text-center shadow-xs tabular-nums"
+            className="w-11 shrink-0 overflow-hidden rounded-lg bg-card text-center shadow-xs tabular-nums"
             suppressHydrationWarning
           >
             <div className="bg-primary/10 py-0.5 text-3xs font-semibold tracking-wide text-primary uppercase">
               {format(activeDate, "EEE")}
             </div>
-            <div className="py-1 text-lg leading-none font-semibold text-ink">{format(activeDate, "d")}</div>
+            <div className="py-0.5 text-base leading-none font-semibold text-ink">{format(activeDate, "d")}</div>
           </div>
         )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="truncate text-xs font-semibold text-ink">{invite.title}</p>
-            <span className="rounded-md bg-muted px-1.5 py-0.5 text-3xs font-medium text-muted-foreground tabular-nums">
+            <span className="rounded-md bg-background/80 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground tabular-nums">
               {invite.durationMinutes} min
             </span>
           </div>
@@ -175,10 +175,10 @@ function CalendarInviteWidget({
                     disabled={pending}
                     onClick={() => setSelectedStart(slot.startTime)}
                     className={cn(
-                      "tap-target rounded-md border px-2 py-0.5 text-xs tabular-nums transition-[color,background-color,border-color,transform] duration-fast ease-house active:scale-[0.97] disabled:opacity-50",
+                      "tap-target rounded-md px-2 py-0.5 text-xs tabular-nums transition-[color,background-color,box-shadow,transform] duration-fast ease-house active:scale-[0.97] disabled:opacity-50",
                       selected
-                        ? "border-primary bg-primary/12 font-semibold text-primary"
-                        : "border-border/70 bg-card text-ink [@media(hover:hover)]:hover:bg-muted"
+                        ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                        : "bg-card text-ink/90 shadow-xs [@media(hover:hover)]:hover:bg-background"
                     )}
                   >
                     {slot.label}
@@ -216,8 +216,8 @@ function MeetingPrepStrip({ evidence }: { evidence: readonly RadarEvidence[] }) 
   const date = new Date(upcoming.at);
   if (Number.isNaN(date.getTime())) return null;
   return (
-    <div className="mt-2.5 flex items-center gap-2.5 rounded-xl border border-border/60 bg-muted/30 px-2.5 py-2" suppressHydrationWarning>
-      <div className="w-10 shrink-0 overflow-hidden rounded-lg border border-border/70 bg-card text-center tabular-nums">
+    <div className="mt-2 flex items-center gap-2.5 rounded-xl bg-muted/45 px-2.5 py-2" suppressHydrationWarning>
+      <div className="w-10 shrink-0 overflow-hidden rounded-lg bg-card text-center shadow-xs tabular-nums">
         <div className="bg-sky-500/15 py-0.5 text-3xs leading-tight font-semibold text-sky-800 uppercase dark:text-sky-200">
           {format(date, "EEE")}
         </div>
@@ -374,11 +374,16 @@ export function RecommendationCard({
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
           className={cn(
-            "rounded-xl border border-border/60 bg-card p-3.5 transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border",
-            priority && "border-l-[3px] border-l-warning dark:border-l-gold"
+            "relative overflow-hidden rounded-2xl border border-border/60 bg-card p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
           )}
           data-recommendation-id={rec.id}
         >
+          {priority && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-4 bottom-4 left-0 w-[3px] rounded-r-full bg-warning dark:bg-gold"
+            />
+          )}
           <div className="flex items-start gap-3">
             {/* Avatar + subtle closeness ring + overlapping company color monogram */}
             <div className="relative shrink-0">
@@ -438,9 +443,9 @@ export function RecommendationCard({
 
               {rec.kind === "prep" && !hasCalInvite && <MeetingPrepStrip evidence={rec.evidence} />}
 
-              {lead && <p className="mt-2.5 text-[0.9375rem] leading-snug font-medium text-ink">{lead.label}</p>}
+              {lead && <p className="mt-2 text-[0.9rem] leading-snug font-medium text-ink">{lead.label}</p>}
               {facts.slice(1, 3).map((r) => (
-                <p key={r.code} className="mt-1 text-sm leading-relaxed text-ink/80">
+                <p key={r.code} className="mt-1 text-sm leading-relaxed text-ink/75">
                   {r.label}
                 </p>
               ))}
@@ -477,7 +482,7 @@ export function RecommendationCard({
               )}
 
               {note && (note.why || note.opener || note.nextStep || (note.talkingPoints && note.talkingPoints.length > 0)) ? (
-                <div className="mt-3 rounded-lg border border-border/50 border-l-2 border-l-primary/50 bg-muted/35 px-3 py-2.5 text-sm">
+                <div className="mt-2.5 rounded-xl border-l-2 border-l-primary/50 bg-muted/40 px-3 py-2.5 text-sm">
                   {note.why && (
                     <p className="flex gap-1.5 text-ink/90">
                       <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />

@@ -28,7 +28,7 @@ import { SuccessCheck } from "@/components/motion/success-check";
 import { CompanyMonogramBadge } from "@/components/radar/company-chip";
 import { InboxPeople, type InboxPersonView } from "@/components/radar/inbox-people";
 import { OpportunityCard } from "@/components/radar/opportunity-card";
-import { RadarRail, type RadarRailFace } from "@/components/radar/radar-rail";
+import { RadarRail, type RadarRailFace, type RadarRailFilter } from "@/components/radar/radar-rail";
 import { RadarSettingsSheet } from "@/components/radar/radar-settings-sheet";
 import { RadarSteeringBar } from "@/components/radar/radar-steering-bar";
 import { RecommendationCard, type RecommendationCardData } from "@/components/radar/recommendation-card";
@@ -81,7 +81,7 @@ export type RadarViewProps = {
   coldStart: RadarColdStart | null;
   /** 30-day Radar momentum outcomes. */
   momentum: RadarMomentumStats;
-  /** Context chips shown in the steering bar. */
+  /** Context chips shown in the steering drawer. */
   steeringContext: RadarPageData["steeringContext"];
   /** True when an async batch (`radar.analyst` / `radar.draft`) is enriching cards. */
   enrichingBatch?: boolean;
@@ -99,9 +99,9 @@ type Mode = "focus" | "list";
 const MODE_KEY = "orbit.radar.mode";
 
 const LANE_ICON_META: Record<RadarLane, { icon: typeof MessageCircle; className: string }> = {
-  follow_up: { icon: MessageCircle, className: "bg-chart-1/14 text-chart-1" },
-  connect: { icon: Users, className: "bg-chart-3/14 text-chart-3" },
-  opportunities: { icon: Compass, className: "bg-chart-2/14 text-chart-2" },
+  follow_up: { icon: MessageCircle, className: "text-chart-1" },
+  connect: { icon: Users, className: "text-chart-3" },
+  opportunities: { icon: Compass, className: "text-chart-2" },
 };
 
 function storedMode(): Mode | null {
@@ -143,7 +143,7 @@ export function RadarView(props: RadarViewProps) {
     lastTrigger,
     networkStats = null,
   } = props;
-  // Today first, then the three lanes: the order both layouts and the focus deck walk.
+
   const recommendations = useMemo(() => planOrder(props.recommendations), [props.recommendations]);
   const deckItems = useMemo<DeckItem[]>(() => {
     const todayRecs = recommendations.filter((r) => r.bucket === "today").map((rec) => ({ id: rec.id, kind: "rec" as const, bucket: rec.bucket, rec }));
@@ -152,16 +152,15 @@ export function RadarView(props: RadarViewProps) {
     const laterOpps = opportunities.filter((o) => o.bucket !== "today").map((find) => ({ id: find.id, kind: "opp" as const, bucket: find.bucket, find }));
     return [...todayRecs, ...todayOpps, ...laterRecs, ...laterOpps];
   }, [recommendations, opportunities]);
+
   const { aiReason } = useViewerPlan();
   const router = useRouter();
   const [pending, start] = useTransition();
-  // A run something else started (the nightly pass, another tab) finishing while this page is open.
   const run = useRadarRunProgress((status) => {
     if (status === "failed") toast.error("Couldn’t update Radar just now — try again in a minute");
     else toast.success("Radar is up to date");
     router.refresh();
   });
-  // The bar holds at 100% for a beat when our own refresh lands, before the page swaps in.
   const [landing, setLanding] = useState(false);
   const refreshing = pending || run.watching;
   const percent = landing ? 100 : (run.snap?.progress ?? 0);
@@ -171,7 +170,9 @@ export function RadarView(props: RadarViewProps) {
   const [chosen, setChosen] = useState<Mode | null>(null);
   const mode = chosen ?? arrival;
   const [index, setIndex] = useState(Math.max(0, linked));
-  // "All clear" earns its sweep only when this visit cleared the week, not when it arrived empty.
+  const [filter, setFilter] = useState<RadarRailFilter>("all");
+  const [steerOpen, setSteerOpen] = useState(false);
+
   const [hadCards, setHadCards] = useState(recommendations.length > 0);
   if (recommendations.length > 0 && !hadCards) setHadCards(true);
 
@@ -239,21 +240,25 @@ export function RadarView(props: RadarViewProps) {
       setIndex(i);
       return;
     }
-    const target = document.getElementById(`radar-card-${id}`) ?? document.getElementById(`radar-opp-${id}`);
-    target?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    setFilter("all");
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(`radar-card-${id}`) ?? document.getElementById(`radar-opp-${id}`);
+      target?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    });
   };
 
-  const jumpToSection = (sectionId: string) => {
-    document.getElementById(sectionId)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  };
-
-  const jumpToLane = (target: "today" | RadarLane) => {
+  const handleSelectFilter = (next: RadarRailFilter) => {
     if (mode === "focus") {
+      if (next === "all") {
+        chooseMode("list");
+        setFilter("all");
+        return;
+      }
       const idx =
-        target === "today"
+        next === "today"
           ? deckItems.findIndex((item) => item.bucket === "today")
           : deckItems.findIndex((item) =>
-              item.bucket !== "today" && (item.kind === "rec" ? LANE_OF_KIND[item.rec.kind] === target : target === "opportunities")
+              item.bucket !== "today" && (item.kind === "rec" ? LANE_OF_KIND[item.rec.kind] === next : next === "opportunities")
             );
       if (idx >= 0) {
         setIndex(idx);
@@ -261,8 +266,7 @@ export function RadarView(props: RadarViewProps) {
       }
       chooseMode("list");
     }
-    const sectionId = target === "today" ? "radar-today-section" : `radar-lane-section-${target}`;
-    window.requestAnimationFrame(() => jumpToSection(sectionId));
+    setFilter(next);
   };
 
   const refresh = () =>
@@ -297,73 +301,125 @@ export function RadarView(props: RadarViewProps) {
       : "Building your first plan…";
 
   const hasBothSignals = changes.length > 0 && autopilot.length > 0;
+  const mobileTabs: Array<{ id: RadarRailFilter; label: string; count: number }> = [
+    { id: "all", label: "All", count: counts.total },
+    ...(counts.today > 0 ? [{ id: "today" as const, label: "Today", count: counts.today }] : []),
+    ...(counts.followUp > 0 ? [{ id: "follow_up" as const, label: LANE_TITLES.follow_up, count: counts.followUp }] : []),
+    ...(counts.connect > 0 ? [{ id: "connect" as const, label: LANE_TITLES.connect, count: counts.connect }] : []),
+    ...(counts.opportunities > 0 ? [{ id: "opportunities" as const, label: LANE_TITLES.opportunities, count: counts.opportunities }] : []),
+  ];
+
+  const steerCount =
+    (settings.steering.topics?.length ?? 0) +
+    (settings.steering.targetOrgs?.length ?? 0) +
+    (steeringContext.city ? 1 : 0);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19.5rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_20.5rem]">
-      <div className="min-w-0 space-y-5">
-        {/* Sticky Translucent Briefing Bar */}
-        <div className="radar-briefing-bar sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-background/80 px-3.5 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] backdrop-blur-md backdrop-saturate-150">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span
-                aria-hidden
-                className={cn(
-                  "size-2 shrink-0 rounded-full",
-                  refreshing || enrichingBatch
-                    ? "animate-pulse bg-primary motion-reduce:animate-none"
-                    : settings.paused
-                      ? "bg-warning"
-                      : "bg-success"
-                )}
-              />
-              <p className="truncate text-sm font-semibold text-ink">{headline}</p>
-            </div>
-            <p className="mt-0.5 truncate pl-4 text-xs text-muted-foreground tabular-nums" suppressHydrationWarning>
-              {updatedRef
-                ? `Updated ${formatDistanceToNow(new Date(updatedRef), { addSuffix: true })}${lastTrigger === "event_dirty" ? " (auto-refreshed)" : ""}`
-                : "Reading your network…"}
-              {!refreshing && enrichingBatch && (
-                <span className="text-primary"> · Enriching in background…</span>
-              )}
-              {!refreshing && !enrichingBatch && signalsThisWeek > 0 && (
-                <span>
-                  {" · "}
-                  {signalsThisWeek} new {signalsThisWeek === 1 ? "signal" : "signals"} this week
-                </span>
-              )}
-              {!refreshing && counts.total > 0 && (
-                <span>
-                  {" · "}
-                  {counts.total} open
-                </span>
-              )}
-              {settings.paused && !refreshing && <span className="text-warning"> · Paused</span>}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            {deckItems.length > 0 && (
-              <div role="group" aria-label="Layout" className="relative mr-0.5 inline-flex rounded-lg border border-border/70 bg-card p-0.5">
-                <ModeButton active={mode === "focus"} onClick={() => chooseMode("focus")} icon={Focus} label="Focus" />
-                <ModeButton active={mode === "list"} onClick={() => chooseMode("list")} icon={LayoutList} label="List" />
+    <div className="grid gap-8 pb-28 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_19.5rem]">
+      <div className="min-w-0 space-y-4">
+        {/* Unified hairline-bottom sticky toolbar (merges Briefing + Steer toggle, zero nested boxes) */}
+        <div className="radar-briefing-bar sticky top-0 z-20 -mx-1 overflow-x-clip border-b border-border/60 bg-background/90 px-1 pt-3.5 pb-2.5 backdrop-blur-md backdrop-saturate-150">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="min-w-0 flex-1 basis-52">
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    refreshing || enrichingBatch
+                      ? "animate-pulse bg-primary motion-reduce:animate-none"
+                      : settings.paused
+                        ? "bg-warning"
+                        : "bg-success"
+                  )}
+                />
+                <p className="truncate text-sm font-semibold text-ink">{headline}</p>
               </div>
-            )}
-            <RefreshRadarButton busy={refreshing} percent={percent} onClick={refresh} />
-            <RadarSettingsSheet settings={settings} />
+              <p className="mt-0.5 truncate pl-4 text-xs text-muted-foreground tabular-nums" suppressHydrationWarning>
+                {updatedRef
+                  ? `Updated ${formatDistanceToNow(new Date(updatedRef), { addSuffix: true })}${lastTrigger === "event_dirty" ? " · auto" : ""}`
+                  : "Reading your network…"}
+                {!refreshing && enrichingBatch && <span className="text-primary"> · Enriching…</span>}
+                {!refreshing && !enrichingBatch && signalsThisWeek > 0 && (
+                  <span>
+                    {" · "}
+                    {signalsThisWeek} {signalsThisWeek === 1 ? "signal" : "signals"}
+                  </span>
+                )}
+                {settings.paused && !refreshing && <span className="text-warning"> · Paused</span>}
+              </p>
+            </div>
+
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              {deckItems.length > 0 && (
+                <div role="group" aria-label="Layout" className="relative mr-0.5 inline-flex rounded-lg bg-muted/70 p-0.5">
+                  <ModeButton active={mode === "focus"} onClick={() => chooseMode("focus")} icon={Focus} label="Focus" />
+                  <ModeButton active={mode === "list"} onClick={() => chooseMode("list")} icon={LayoutList} label="List" />
+                </div>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant={steerOpen ? "secondary" : "ghost"}
+                aria-expanded={steerOpen}
+                onClick={() => setSteerOpen((v) => !v)}
+                className="h-8 gap-1 px-2 text-xs active:scale-[0.97] sm:px-2.5"
+              >
+                <Compass className="size-3.5 text-primary" aria-hidden />
+                <span>Steer</span>
+                {steerCount > 0 && <span className="hidden text-2xs text-muted-foreground tabular-nums sm:inline">· {steerCount}</span>}
+              </Button>
+              <RefreshRadarButton busy={refreshing} percent={percent} onClick={refresh} />
+              <RadarSettingsSheet settings={settings} />
+            </div>
           </div>
         </div>
 
-        <RadarSteeringBar steering={settings.steering} context={steeringContext} paused={settings.paused} />
+        {/* Collapsible Steering Drawer (zero height when closed) */}
+        <RadarSteeringBar
+          steering={settings.steering}
+          context={steeringContext}
+          paused={settings.paused}
+          open={steerOpen}
+          onOpenChange={setSteerOpen}
+        />
+
+        {/* Mobile-only filter pills (desktop uses RadarRail as the single navigation source) */}
+        {mode === "list" && mobileTabs.length > 2 && (
+          <nav aria-label="Filter Radar list" className="flex gap-1.5 overflow-x-auto pb-0.5 whitespace-nowrap lg:hidden">
+            {mobileTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={filter === tab.id ? "true" : undefined}
+                onClick={() => setFilter(tab.id)}
+                className={cn(
+                  "tap-target shrink-0 rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97]",
+                  filter === tab.id ? "bg-ink text-background" : "bg-muted/65 text-muted-foreground"
+                )}
+              >
+                {tab.label} <span className="opacity-70">{tab.count}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
         <MomentumStrip momentum={momentum} />
 
+        {/* Compact tonal activity strips (no outer nested border boxes, strict mobile overflow clamping) */}
         {(changes.length > 0 || autopilot.length > 0) && (
-          <div className={cn("grid gap-3", hasBothSignals && "md:grid-cols-2")}>
+          <div className={cn("grid min-w-0 gap-2.5", hasBothSignals && "md:grid-cols-2")}>
             {changes.length > 0 && <WhatChanged changes={changes} onJump={jumpTo} peopleById={peopleById} />}
             {autopilot.length > 0 && <AutopilotDid items={autopilot} peopleById={peopleById} />}
           </div>
         )}
         <InboxPeople people={inboxPeople} onAdd={addInboxPerson} onDismiss={dismissInboxPerson} onChanged={() => router.refresh()} />
 
-        {!aiAvailable && recommendations.length > 0 && <AiKeyNotice feature="draft" reason={aiReason ?? "key_required"} compact />}
+        {!aiAvailable && recommendations.length > 0 && (
+          <div className="min-w-0">
+            <AiKeyNotice feature="draft" reason={aiReason ?? "key_required"} compact />
+          </div>
+        )}
 
         {recommendations.length === 0 && opportunities.length === 0 && lastRunAt === null && hasContacts ? (
           <BuildingFirstPlan />
@@ -372,24 +428,21 @@ export function RadarView(props: RadarViewProps) {
         ) : mode === "focus" && deckItems.length > 0 ? (
           <FocusDeck items={deckItems} index={index} setIndex={setIndex} aiAvailable={aiAvailable} />
         ) : (
-          <ListView recommendations={recommendations} opportunities={opportunities} aiAvailable={aiAvailable} />
+          <ListView recommendations={recommendations} opportunities={opportunities} aiAvailable={aiAvailable} filter={filter} />
         )}
         {coldStart && <HelpRadar coldStart={coldStart} />}
       </div>
 
       <RadarRail
         mode={mode}
+        activeFilter={filter}
+        onSelectFilter={handleSelectFilter}
         todayCount={counts.today}
         draftsCount={counts.drafts}
         followUpCount={counts.followUp}
         connectCount={counts.connect}
         opportunitiesCount={counts.opportunities}
-        changesCount={changes.length}
-        autopilotCount={autopilot.length}
-        inboxCount={inboxPeople.length}
         faces={railFaces}
-        onJumpLane={jumpToLane}
-        onJumpSection={jumpToSection}
         networkStats={networkStats}
       />
     </div>
@@ -421,7 +474,7 @@ function ModeButton({
         <motion.span
           layoutId="radar-mode-pill"
           transition={SPRING_PILL}
-          className="absolute inset-0 rounded-md bg-muted shadow-xs"
+          className="absolute inset-0 rounded-md bg-card shadow-xs"
           aria-hidden
         />
       )}
@@ -431,7 +484,7 @@ function ModeButton({
   );
 }
 
-/** New job moves, headlines and posts, with portraits + company badges; clicking jumps to its card. */
+/** Compact tonal change strip with portraits + strict mobile truncation clamping. */
 function WhatChanged({
   changes,
   onJump,
@@ -445,45 +498,44 @@ function WhatChanged({
     <section
       id="radar-changed"
       aria-labelledby="radar-changed-heading"
-      className="scroll-mt-28 rounded-xl border border-border/60 bg-card px-3.5 py-3"
+      className="min-w-0 scroll-mt-24 overflow-hidden rounded-xl bg-muted/45 px-3 py-2"
     >
-      <h2
-        id="radar-changed-heading"
-        className="flex items-center justify-between text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-      >
-        <span className="flex items-center gap-1.5">
-          <TrendingUp className="size-3.5 text-primary" aria-hidden />
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          id="radar-changed-heading"
+          className="flex items-center gap-1.5 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
+        >
+          <TrendingUp className="size-3 text-primary" aria-hidden />
           What changed
-        </span>
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground tabular-nums">
-          {changes.length}
-        </span>
-      </h2>
-      <ul className="mt-2 space-y-1">
+        </h2>
+        <span className="text-2xs font-medium text-muted-foreground tabular-nums">{changes.length}</span>
+      </div>
+      <ul className="mt-1 space-y-0.5">
         {changes.map((c) => {
           const person = peopleById.get(c.contactId);
           return (
-            <li key={c.id} className="min-w-0">
+            <li key={c.id} className="min-w-0 overflow-hidden">
               <button
                 type="button"
                 onClick={() => onJump(c.id)}
-                className="tap-target flex w-full items-center gap-2.5 rounded-lg p-1 text-left transition-[background-color,transform] duration-fast ease-house active:scale-[0.99] [@media(hover:hover)]:hover:bg-muted/60"
+                className="tap-target flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg px-1 py-1 text-left transition-[background-color,transform] duration-fast ease-house active:scale-[0.99] [@media(hover:hover)]:hover:bg-background/70"
               >
                 <div className="relative shrink-0">
                   <ContactAvatar
                     contactId={c.contactId}
                     fullName={c.contactName}
                     profileImageUrl={person?.avatarUrl}
-                    size="default"
+                    size="sm"
+                    className="size-6"
                   />
                   {person?.company && (
-                    <CompanyMonogramBadge company={person.company} className="absolute -right-0.5 -bottom-0.5 size-3.5 text-[0.5rem]" />
+                    <CompanyMonogramBadge company={person.company} className="absolute -right-0.5 -bottom-0.5 size-3 text-[0.45rem]" />
                   )}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-ink">{c.contactName}</p>
-                  <p className="truncate text-xs text-muted-foreground">{c.label}</p>
-                </div>
+                <p className="min-w-0 flex-1 truncate text-xs text-ink">
+                  <span className="font-medium">{c.contactName}</span>
+                  <span className="text-muted-foreground"> · {c.label}</span>
+                </p>
               </button>
             </li>
           );
@@ -493,7 +545,7 @@ function WhatChanged({
   );
 }
 
-/** What autopilot scheduled this week, each with an Undo that removes the follow-up it set. */
+/** Compact tonal autopilot strip with Undo. */
 function AutopilotDid({
   items,
   peopleById,
@@ -518,45 +570,41 @@ function AutopilotDid({
     <section
       id="radar-autopilot"
       aria-labelledby="radar-autopilot-heading"
-      className="scroll-mt-28 rounded-xl border border-border/60 bg-card px-3.5 py-3"
+      className="min-w-0 scroll-mt-24 overflow-hidden rounded-xl bg-muted/45 px-3 py-2"
     >
-      <h2
-        id="radar-autopilot-heading"
-        className="flex items-center justify-between text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-      >
-        <span className="flex items-center gap-1.5">
-          <Wand2 className="size-3.5 text-primary" aria-hidden />
-          Autopilot did this
-        </span>
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground tabular-nums">
-          {items.length}
-        </span>
-      </h2>
-      <ul className="mt-2 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          id="radar-autopilot-heading"
+          className="flex items-center gap-1.5 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
+        >
+          <Wand2 className="size-3 text-primary" aria-hidden />
+          Autopilot
+        </h2>
+        <span className="text-2xs font-medium text-muted-foreground tabular-nums">{items.length}</span>
+      </div>
+      <ul className="mt-1 space-y-1">
         {items.map((a) => {
           const person = peopleById.get(a.contactId);
           return (
-            <li key={a.id} className="flex items-center gap-2.5 text-sm">
+            <li key={a.id} className="flex min-w-0 items-center gap-2 text-xs">
               <ContactAvatar
                 contactId={a.contactId}
                 fullName={a.contactName}
                 profileImageUrl={person?.avatarUrl}
-                size="default"
-                className="shrink-0"
+                size="sm"
+                className="size-6 shrink-0"
               />
-              <div className="min-w-0 flex-1" suppressHydrationWarning>
-                <Link href={`/contacts/${a.contactId}`} className="block truncate font-medium text-ink hover:text-primary hover:underline">
+              <p className="min-w-0 flex-1 truncate" suppressHydrationWarning>
+                <Link href={`/contacts/${a.contactId}`} className="font-medium text-ink hover:text-primary hover:underline">
                   {a.contactName}
                 </Link>
-                <p className="truncate text-xs text-muted-foreground">
-                  Follow-up set{a.dueDate ? ` · ${formatDay(a.dueDate)}` : ""}
-                </p>
-              </div>
+                <span className="text-muted-foreground"> · {a.dueDate ? formatDay(a.dueDate) : "scheduled"}</span>
+              </p>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                className="h-7 shrink-0 px-2 text-xs active:scale-[0.97]"
+                variant="ghost"
+                className="h-6 shrink-0 px-2 text-xs active:scale-[0.97]"
                 disabled={pending}
                 aria-label={`Undo the follow-up with ${a.contactName}`}
                 onClick={() => undo(a.id)}
@@ -604,7 +652,7 @@ function FocusDeck({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 id="radar-focus" className="text-lg font-medium tracking-[-0.015em] text-ink">
+            <h2 id="radar-focus" className="text-base font-semibold tracking-[-0.015em] text-ink">
               {heading}
             </h2>
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
@@ -650,8 +698,8 @@ function FocusDeck({
         ) : (
           <OpportunityCard key={current.id} find={current.find} />
         )}
-        {count > 1 && <div aria-hidden className="pointer-events-none mx-3 -mt-1 h-2 rounded-b-xl border-x border-b border-border/50 bg-card/65" />}
-        {count > 2 && <div aria-hidden className="pointer-events-none mx-6 h-1.5 rounded-b-xl border-x border-b border-border/40 bg-card/40" />}
+        {count > 1 && <div aria-hidden className="pointer-events-none mx-3 -mt-1 h-2 rounded-b-xl border-x border-b border-border/45 bg-card/65" />}
+        {count > 2 && <div aria-hidden className="pointer-events-none mx-6 h-1.5 rounded-b-xl border-x border-b border-border/35 bg-card/40" />}
       </div>
 
       {current.kind === "rec" && (
@@ -662,7 +710,7 @@ function FocusDeck({
               {s.keys.map((k, j) => (
                 <span key={k}>
                   {j > 0 ? "/" : ""}
-                  <kbd className="rounded border border-border/70 bg-muted px-1 font-mono text-2xs text-ink">{k}</kbd>
+                  <kbd className="rounded bg-muted px-1 font-mono text-2xs text-ink">{k}</kbd>
                 </span>
               ))}{" "}
               {s.label}
@@ -689,7 +737,7 @@ function MomentumStrip({ momentum }: { momentum: RadarMomentumStats }) {
     { label: "Loops closed", value: momentum.loopsClosed },
   ];
   return (
-    <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/55 bg-card px-3.5 py-2.5 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted/40 px-3.5 py-2.5 sm:grid-cols-4">
       {cells.map((cell) => (
         <div key={cell.label} className="min-w-0">
           <p className="truncate text-2xs font-medium text-muted-foreground uppercase">{cell.label}</p>
@@ -706,83 +754,43 @@ function planOrder(recs: readonly RecommendationCardData[]): RecommendationCardD
   return [...today, ...RADAR_LANES.flatMap((lane) => recs.filter((r) => r.bucket !== "today" && LANE_OF_KIND[r.kind] === lane))];
 }
 
-type ListFilter = "all" | "today" | RadarLane;
-
+/** Calm borderless editorial lanes (no outer rectangle around Today; urgency lives on each card). */
 function ListView({
   recommendations,
   opportunities,
   aiAvailable,
+  filter,
 }: {
   recommendations: RecommendationCardData[];
   opportunities: OpportunityView[];
   aiAvailable: boolean;
+  filter: RadarRailFilter;
 }) {
-  const [filter, setFilter] = useState<ListFilter>("all");
   const todayRecs = recommendations.filter((r) => r.bucket === "today");
   const todayOpps = opportunities.filter((o) => o.bucket === "today");
   const restRecs = recommendations.filter((r) => r.bucket !== "today");
   const restOpps = opportunities.filter((o) => o.bucket !== "today");
 
   const todayCount = todayRecs.length + todayOpps.length;
-  const counts: Record<ListFilter, number> = {
-    all: recommendations.length + opportunities.length,
-    today: todayCount,
-    opportunities: restRecs.filter((r) => LANE_OF_KIND[r.kind] === "opportunities").length + restOpps.length,
-    connect: restRecs.filter((r) => LANE_OF_KIND[r.kind] === "connect").length,
-    follow_up: restRecs.filter((r) => LANE_OF_KIND[r.kind] === "follow_up").length,
-  };
-
-  const tabs: Array<{ id: ListFilter; label: string }> = [
-    { id: "all", label: "All" },
-    ...(todayCount > 0 ? [{ id: "today" as const, label: "Act now" }] : []),
-    ...RADAR_LANES.map((lane): { id: ListFilter; label: string } => ({ id: lane, label: LANE_TITLES[lane] })).filter((t) => counts[t.id] > 0),
-  ];
-
   const showToday = (filter === "all" || filter === "today") && todayCount > 0;
   const visibleLanes =
     filter === "today" ? [] : filter === "all" ? RADAR_LANES : RADAR_LANES.filter((l) => l === filter);
 
   return (
     <div className="space-y-6">
-      {tabs.length > 2 && (
-        <div role="tablist" aria-label="Filter Radar list" className="flex flex-wrap items-center gap-1.5">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === tab.id}
-              onClick={() => setFilter(tab.id)}
-              className={cn(
-                "tap-target inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium tabular-nums transition-[color,background-color,border-color,transform] duration-fast ease-house active:scale-[0.97]",
-                filter === tab.id
-                  ? "bg-ink text-background"
-                  : "border border-border/60 bg-card text-muted-foreground [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
-              )}
-            >
-              <span>{tab.label}</span>
-              <span className="opacity-70">{counts[tab.id]}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {showToday && (
-        <section
-          id="radar-today-section"
-          aria-labelledby="radar-today"
-          className="scroll-mt-28 rounded-2xl border border-warning/25 bg-warning-surface/35 p-3.5 sm:p-4 dark:border-gold/25 dark:bg-card/50"
-        >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 id="radar-today" className="flex items-center gap-2 text-sm font-semibold text-ink">
-              <Clock className="size-4 text-warning dark:text-gold" aria-hidden />
+        <section id="radar-today-section" aria-labelledby="radar-today" className="scroll-mt-24">
+          <div className="mb-3 flex items-center gap-2.5">
+            <Clock className="size-4 shrink-0 text-warning dark:text-gold" aria-hidden />
+            <h2 id="radar-today" className="text-sm font-semibold tracking-wide text-ink uppercase">
               Today
-              <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                {todayCount} {todayCount === 1 ? "thing that won’t keep" : "things that won’t keep"}
-              </span>
             </h2>
-            <span className="text-xs text-muted-foreground">Highest urgency</span>
+            <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning tabular-nums dark:bg-gold/15 dark:text-gold">
+              {todayCount}
+            </span>
+            <span className="h-px flex-1 bg-border/60" aria-hidden />
+            <span className="hidden text-xs text-muted-foreground sm:inline">Won’t keep</span>
           </div>
-          {/* No parent space-y: each card folds its own inner pb-3 cleanly. */}
           <div>
             {todayRecs.map((rec) => (
               <RecommendationCard key={rec.id} rec={rec} aiAvailable={aiAvailable} showAiPrompt priority collapseGap />
@@ -800,18 +808,16 @@ function ListView({
         const meta = LANE_ICON_META[lane];
         const LaneIcon = meta.icon;
         return (
-          <section key={lane} id={`radar-lane-section-${lane}`} aria-labelledby={`radar-lane-${lane}`} className="scroll-mt-28">
-            <div className="mb-3 flex items-center gap-2.5">
-              <span className={cn("flex size-6 items-center justify-center rounded-md", meta.className)} aria-hidden>
-                <LaneIcon className="size-3.5" />
-              </span>
-              <h2 id={`radar-lane-${lane}`} className="text-lg font-medium tracking-[-0.015em] text-ink">
+          <section key={lane} id={`radar-lane-section-${lane}`} aria-labelledby={`radar-lane-${lane}`} className="scroll-mt-24">
+            <div className="mb-3 flex items-center gap-2">
+              <LaneIcon className={cn("size-4 shrink-0", meta.className)} aria-hidden />
+              <h2 id={`radar-lane-${lane}`} className="text-sm font-semibold tracking-wide text-ink uppercase">
                 {LANE_TITLES[lane]}
               </h2>
               <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                 {items.length + finds.length}
               </span>
-              <span className="h-px flex-1 bg-border/70" aria-hidden />
+              <span className="h-px flex-1 bg-border/60" aria-hidden />
             </div>
             <div>
               {items.map((rec) => (
@@ -852,7 +858,7 @@ function HelpRadar({ coldStart }: { coldStart: RadarColdStart }) {
   const doneCount = steps.filter((s) => s.done).length;
   if (doneCount === steps.length) return null;
   return (
-    <section aria-labelledby="radar-help" className="rounded-2xl border border-dashed border-border bg-card p-4 sm:p-5">
+    <section aria-labelledby="radar-help" className="rounded-2xl bg-muted/40 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id="radar-help" className="text-sm font-semibold text-ink">
@@ -869,8 +875,8 @@ function HelpRadar({ coldStart }: { coldStart: RadarColdStart }) {
           <li
             key={step.label}
             className={cn(
-              "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs",
-              step.done ? "border-border/60 bg-muted/35" : "border-border/70 bg-background"
+              "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs",
+              step.done ? "bg-background/50" : "bg-card shadow-xs"
             )}
           >
             {step.done ? (
@@ -900,12 +906,11 @@ function EmptyState({
   hasContacts: boolean;
   ranOnce: boolean;
   nextRunAt: string | null;
-  /** The last card of the week was settled on this visit: one radar sweep lands on a check. */
   justCleared: boolean;
 }) {
   if (!hasContacts) {
     return (
-      <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center">
+      <div className="rounded-2xl bg-muted/40 px-6 py-10 text-center">
         <OrbitArt name="dish" size={64} className="mx-auto mb-3 block" />
         <p className="font-[family-name:var(--font-display)] text-xl text-ink">Radar needs people to look at</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
@@ -919,7 +924,7 @@ function EmptyState({
   }
   const next = nextRunAt ? new Date(nextRunAt) : null;
   return (
-    <div className={cn("rounded-2xl border border-border/60 bg-card px-6 py-10 text-center", justCleared && "reveal-mount")}>
+    <div className={cn("rounded-2xl bg-muted/40 px-6 py-10 text-center", justCleared && "reveal-mount")}>
       <span className="relative mx-auto mb-3 block size-16">
         <OrbitArt name="dish" size={64} />
         {justCleared && <SuccessCheck className="absolute -right-1 -bottom-1 size-5" delayMs={1250} />}
@@ -935,14 +940,9 @@ function EmptyState({
 }
 
 const BUILD_STEPS = ["Reading your notes", "Checking who’s moved", "Finding openings", "Picking who matters this week"];
-/** Rechecks this often while the first plan builds, and stops after BUILD_POLL_MAX tries (~60s). */
 const BUILD_POLL_MS = 5_000;
 const BUILD_POLL_MAX = 12;
 
-/**
- * Right after "Turn on Radar": the first plan is building in the background
- * (`turnOnRadar`'s `after()`). Rotates honest step copy and re-reads the page until the run lands.
- */
 function BuildingFirstPlan() {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -957,7 +957,7 @@ function BuildingFirstPlan() {
     return () => window.clearInterval(id);
   }, [router]);
   return (
-    <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center" role="status">
+    <div className="rounded-2xl bg-muted/40 px-6 py-10 text-center" role="status">
       <div className="relative mx-auto mb-5 flex size-20 items-center justify-center" aria-hidden>
         <span className="radar-ring-pulse absolute inset-0 rounded-full border-2 border-primary/50" />
         <span className="radar-ring-pulse radar-ring-pulse-delayed absolute inset-0 rounded-full border-2 border-primary/50" />

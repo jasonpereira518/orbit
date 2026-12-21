@@ -105,7 +105,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
     >
       <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
         <article
-          className="rounded-xl border border-border/60 bg-card p-3.5 transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
+          className="rounded-2xl border border-border/60 bg-card p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors duration-fast ease-house sm:p-4 [@media(hover:hover)]:hover:border-border"
           data-opportunity-id={find.id}
         >
           <div className="flex items-start gap-3">
@@ -189,7 +189,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
               )}
 
               {person && activeIntro && (
-                <div className="mt-2.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/30 px-2.5 py-2">
+                <div className="mt-2.5 inline-flex max-w-full flex-wrap items-center gap-2 rounded-xl bg-muted/45 px-2.5 py-2">
                   <ContactAvatar
                     contactId={activeIntro.contactId}
                     fullName={activeIntro.name}
@@ -207,7 +207,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
               )}
 
               {deadline && daysLeft !== null && (
-                <div className="mt-2.5 max-w-sm rounded-xl border border-border/60 bg-muted/30 px-3 py-2" suppressHydrationWarning>
+                <div className="mt-2.5 max-w-sm rounded-xl bg-muted/45 px-3 py-2" suppressHydrationWarning>
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
                     <span className="font-medium text-ink">Closes {formatDay(deadline)}</span>
                     <span
