@@ -16,6 +16,8 @@ import { ImportsPanel } from "@/components/imports/imports-panel";
 import { requireUserId } from "@/lib/auth";
 import { getEntitlements } from "@/lib/entitlements";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { PageHeader } from "@/components/layout/page-header";
+import { RememberBackHref } from "@/components/layout/back-link";
 import { findEventById } from "@/lib/calendar-events";
 import { userTimeZone } from "@/lib/meeting-context";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
@@ -254,15 +256,19 @@ export default async function CapturePage({
 
 function CaptureHeader({ contactName, debrief = false }: { contactName: string | null; debrief?: boolean }) {
   return (
-    <div>
-      <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">Capture</h1>
-      <p className="mt-1 text-muted-foreground">
-        {debrief
-          ? "Who did you meet? Type names and what you talked about, paste their LinkedIn links, or switch to Voice. Each person becomes a contact with a follow-up."
-          : contactName
-          ? `Log an interaction with ${contactName} — or paste notes that mention others too.`
-          : "Notes, a voice memo, docs from your drive, or your exports. Orbit pulls out each person; you review them one card at a time."}
-      </p>
-    </div>
+    <>
+      {/* So a capture's back link can return to the history as it was left. */}
+      <RememberBackHref />
+      <PageHeader
+        title="Capture"
+        description={
+          debrief
+            ? "Who did you meet? Type names and what you talked about, paste their LinkedIn links, or switch to Voice. Each person becomes a contact with a follow-up."
+            : contactName
+            ? `Log an interaction with ${contactName} — or paste notes that mention others too.`
+            : "Notes, a voice memo, docs from your drive, or your exports. Orbit pulls out each person; you review them one card at a time."
+        }
+      />
+    </>
   );
 }

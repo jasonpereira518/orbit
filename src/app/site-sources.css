@@ -91,6 +91,8 @@
 @source "../components/landing/use-past-hero-pin.ts";
 @source "../components/landing/waitlist-form.tsx";
 @source "../components/layout/app-nav.ts";
+@source "../components/layout/back-link.tsx";
+@source "../components/layout/page-header.tsx";
 @source "../components/loading/page-skeletons.tsx";
 @source "../components/marketing/contact-form.tsx";
 @source "../components/marketing/doc-switcher.tsx";
