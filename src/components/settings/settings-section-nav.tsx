@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SECTION_SCROLL_OFFSET } from "@/components/settings/sections";
 import { cn } from "@/lib/utils";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { useEdgeRailClearance } from "@/lib/corner-clearance";
 
 /** A rail row: one settings group, and the id of the element that anchors it. */
 export type RailSection = { id: string; label: string };
@@ -136,6 +137,9 @@ export function SettingsSectionNav({ sections }: { sections: RailSection[] }) {
   const [dragId, setDragId] = useState<string | null>(null);
 
   const navRef = useRef<HTMLElement>(null);
+  // The corner column (job cards, toasts) stands beside this rail from `xl`, where it shows,
+  // instead of on top of it. theme.css holds the size, 0px below `xl`.
+  useEdgeRailClearance("var(--orbit-section-rail-clear)");
   const itemsRef = useRef(new Map<string, HTMLButtonElement>());
   const labelsRef = useRef(new Map<string, HTMLSpanElement>());
   const centersRef = useRef<Array<{ id: string; center: number }>>(

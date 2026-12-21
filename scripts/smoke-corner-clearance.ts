@@ -1,7 +1,9 @@
 /**
  * The corner-clearance claim stores: each CSS variable holds the MAX of its live claims and
  * is removed when the last one is released. Lift and shift are independent stores, so an
- * open notifications window never clears a page's lift (or the other way round).
+ * open notifications window never clears a page's lift (or the other way round). The edge-rail
+ * store composes CSS lengths with `max()`, and `liftBesideBar` raises the corner only where a
+ * bottom bar and the corner column would meet.
  *
  * No DOM: `document.documentElement.style` is stubbed with a plain map.
  */
@@ -18,7 +20,9 @@ const props = new Map<string, string>();
 };
 
 async function main() {
-  const { claimCornerLift, claimCornerShift } = await import("../src/lib/corner-clearance");
+  const { claimCornerLift, claimCornerShift, claimEdgeRail, liftBesideBar } = await import(
+    "../src/lib/corner-clearance"
+  );
   const { PANEL_CORNER_SHIFT_PX, PANEL_INSET_PX, PANEL_MAX_W_PX } = await import(
     "../src/lib/floating-panel"
   );
@@ -40,6 +44,26 @@ async function main() {
   t.check("releasing shift leaves lift alone", lift() === "120px");
   claimCornerLift("capture", null);
   t.check("lift is removed with its last claim", lift() === undefined);
+
+  const rail = () => props.get("--orbit-rail-clear");
+  claimEdgeRail("letters", "var(--orbit-letter-rail-clear)");
+  t.check("one rail claim is published by reference", rail() === "max(var(--orbit-letter-rail-clear))", rail());
+  claimEdgeRail("sections", "var(--orbit-section-rail-clear)");
+  t.check(
+    "two rails: the corner clears the wider",
+    rail() === "max(var(--orbit-letter-rail-clear), var(--orbit-section-rail-clear))",
+    rail()
+  );
+  claimEdgeRail("letters", null);
+  claimEdgeRail("sections", null);
+  t.check("the rail variable is removed with its last claim", rail() === undefined);
+  t.check("rails leave lift and shift alone", lift() === undefined && shift() === undefined);
+
+  // A 1024px screen: the ask bar at its widest is 288..736, the corner column 684..1004.
+  const column = { left: 684, right: 1004 };
+  t.check("bar and column overlapping: lift to the bar's top + gap", liftBesideBar({ left: 288, right: 736 }, column, 68, 8) === 76);
+  t.check("bar beside the column: no lift", liftBesideBar({ left: 288, right: 684 }, column, 68, 8) === null);
+  t.check("bar well clear (a wide screen): no lift", liftBesideBar({ left: 496, right: 944 }, { left: 1100, right: 1420 }, 68, 8) === null);
 
   t.check(
     "panel shift = window width + right inset",

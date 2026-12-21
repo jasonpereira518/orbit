@@ -66,6 +66,7 @@ import { companyBrandText } from "@/lib/company-brand";
 import { cn } from "@/lib/utils";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
+import { useCornerClearanceBesideBar } from "@/lib/corner-clearance";
 
 /**
  * Split out of the shell's chunk.
@@ -150,6 +151,10 @@ const CONTACT_PATH_RE =
 /** How many fit the bar's panel without crowding out the search results below. */
 const ASK_BAR_SUGGESTIONS = 4;
 
+/** The pill's width at rest, and once it is in use. */
+const ASK_BAR_REST_W = 288;
+const ASK_BAR_OPEN_W = 448;
+
 function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
@@ -179,6 +184,8 @@ export function FloatingAskBar() {
 
   const inputId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
+  /** The pill itself: what the corner's cards must stay clear of. */
+  const pillRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<number | null>(null);
   /** The same id as state, for the "Open in Chat" link — the ref is what async sends read. */
@@ -711,6 +718,11 @@ export function FloatingAskBar() {
 
   const showPanel = open;
   const visible = !hidden || stayVisibleWhileWaiting;
+  // Where the pill and the bottom-right corner (job cards, toasts) would meet — a narrow
+  // screen, or an open window pushing the corner left — the corner rises above the pill.
+  // Measured against the pill's widest, so opening it never moves the corner, and kept
+  // while the bar hides on scroll, so scrolling never does either.
+  useCornerClearanceBesideBar(wrapRef, pillRef, ASK_BAR_OPEN_W, feedbackState !== "capturing");
   // Fetched only once the bar is open: it is mounted on nearly every route, and a closed
   // bar has no business issuing a query. Shares a module-level cache with /chat.
   const personalised = useChatSuggestions(open && !personContextActive);
@@ -780,7 +792,7 @@ export function FloatingAskBar() {
           CSS transition: it picks up from wherever it is when a click lands mid-animation. */}
       <motion.div
         initial={false}
-        animate={{ maxWidth: open || query ? 448 : 288 }}
+        animate={{ maxWidth: open || query ? ASK_BAR_OPEN_W : ASK_BAR_REST_W }}
         transition={
           reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 36, mass: 0.8 }
         }
@@ -1088,6 +1100,7 @@ export function FloatingAskBar() {
         )}
 
         <motion.div
+          ref={pillRef}
           // Files dropped on the pill attach to the question.
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) e.preventDefault();

@@ -445,8 +445,17 @@
  *
  * The mobile baseline clears the fixed nav pill: `layout/mobile-nav.tsx` is
  * `bottom-0` with `pb-[calc(0.875rem+env(safe-area-inset-bottom))]` around a
- * ~55px pill, so ~4.625rem is the occupied band. (0.875rem, not 0.5rem, so the
- * lifted glass lens, which overhangs the pill, clears the screen's bottom edge.)
+ * 64px pill, so 4.875rem is the occupied band (`--orbit-bottom-nav`), and the
+ * corner keeps 0.5rem of air above it. (0.875rem, not 0.5rem, so the lifted
+ * glass lens, which overhangs the pill, clears the screen's bottom edge.)
+ *
+ * The rule for everything that floats: floating layers never sit on each other,
+ * and every control on the page can be scrolled clear of them. The corner column
+ * (Cosmo, the job stack, the survey, toasts — in that order, bottom up) is the one
+ * that moves: up above a bottom bar or a page's action row (`--orbit-corner-lift`),
+ * left of an open window (`--orbit-corner-shift`) or of a page's own edge rail
+ * (`--orbit-rail-clear`). The page in turn reserves room at its bottom for the
+ * column's cards (`--orbit-corner-reserve`).
  *
  * The breakpoint is 48rem (Tailwind's `md`, where `md:hidden` takes the nav
  * away) and NOT sonner's own 600px mobile breakpoint — otherwise toasts in the
@@ -460,14 +469,18 @@
  * bottom-right widget stack, but it means anything the extension DOES need has
  * to go in the block above, and `check:tokens` will not tell you otherwise. */
 :root {
-  --orbit-corner-bottom: calc(
-    var(--orbit-bottom-nav) + var(--orbit-corner-lift)
+  --orbit-corner-bottom: max(
+    calc(var(--orbit-bottom-nav) + 0.5rem),
+    var(--orbit-corner-lift)
   );
   --orbit-corner-right: 0.75rem;
 
   /* Raised by pages that put a primary action in this corner, so a toast can
      never cover it — see `lib/corner-clearance.ts`. Set on <html>, because the
-     toaster is portalled to <body> and a wrapper override would never reach it. */
+     toaster is portalled to <body> and a wrapper override would never reach it.
+     It is a floor, measured up from the bottom of the screen (the action's top edge
+     plus a gap), not an amount added to the baseline: added, it double-counted the
+     baseline and left the phone's cards a nav's height above what they cleared. */
   --orbit-corner-lift: 0px;
 
   /* Height the job widget currently occupies, published by the widget itself
@@ -480,7 +493,18 @@
      toasts and the job stack sit beside it — see `useCornerShift`. Only applied at `md`
      (below), where there is room beside the window. */
   --orbit-corner-shift: 0px;
-  --orbit-toast-right: var(--orbit-corner-right);
+
+  /* How far the corner column stands off a page's own rail on the right edge (the contacts
+     A-Z rail, the settings section rail), so it sits beside the rail instead of on it. A
+     rail claims its clearance while it is mounted (`useEdgeRailClearance`); 0px otherwise. */
+  --orbit-rail-clear: 0px;
+  --orbit-toast-right: calc(var(--orbit-corner-right) + var(--orbit-rail-clear));
+
+  /* The corner column's width: the job cards, the survey and the toasts share both edges. */
+  --orbit-corner-width: min(
+    20rem,
+    calc(100vw - 2 * var(--orbit-corner-right) - var(--orbit-rail-clear))
+  );
 
   /* Width the feedback dock takes from the page (`useDockWidth`). Unlike the shift above,
      this NARROWS the page's content (not its background): `[data-dock-squeeze]` below gives up the room, and the controls
@@ -497,8 +521,24 @@
     var(--orbit-corner-bottom) + var(--orbit-cosmo-height)
   );
 
-  /* Toasts stack ABOVE the job widget, never on it. */
+  /* Height the micro-survey takes above the job widget, published by
+     `surveys/survey-prompt.tsx` (plus its gap); 0px when none is showing. */
+  --orbit-survey-height: 0px;
+
+  /* Where the survey sits: on top of the job widget. */
+  --orbit-survey-bottom: calc(
+    var(--orbit-stack-bottom) + var(--orbit-job-stack-height)
+  );
+
+  /* Toasts stack ABOVE the job widget and the survey, never on them. */
   --orbit-toast-bottom: calc(
+    var(--orbit-survey-bottom) + var(--orbit-survey-height)
+  );
+
+  /* How much of the screen's bottom the corner's cards take right now: what a scrolling
+     page reserves below its content, so its last row can be scrolled above them. Toasts
+     leave on their own and are not counted. */
+  --orbit-corner-reserve: calc(
     var(--orbit-stack-bottom) + var(--orbit-job-stack-height)
   );
 
@@ -513,27 +553,57 @@
 
      Distinct from `--orbit-corner-bottom` above, which anchors floating widgets in the
      corner; this is the band ordinary page content has to stay out of. 0 at `md`, where
-     `md:hidden` takes the nav away. */
-  --orbit-bottom-nav: calc(4.625rem + env(safe-area-inset-bottom));
+     `md:hidden` takes the nav away. Measured again Dec 2026 at 390x844: the nav box is
+     y766-844 (78px), so the old 4.625rem (74px) let the corner's lowest card sit 4px
+     into the pill. */
+  --orbit-bottom-nav: calc(4.875rem + env(safe-area-inset-bottom));
 
-  /* Width the contacts A-Z rail occupies on the right.
+  /* How far the contacts A-Z rail reaches in from the right edge.
      ------------------------------------------------------------------------------
      The rail in `contacts/contacts-list.tsx` is portalled to <body> as
-     `fixed right-2 z-40` around a 2.25rem column, so it floats over whatever the list
-     puts at that screen position — which is the per-row reminder and delete buttons.
-     Reserving the width keeps both: the rail stays usable on a long list, and the row
-     actions move out from under it, rather than hiding the rail on small screens and
-     losing jump-to-letter exactly where the scroll is longest. */
-  --orbit-letter-rail: 3.25rem;
+     `fixed right-1.5 w-7` (phone) / `md:right-4 md:w-9`, so it floats over whatever sits
+     at that screen position. Two things keep out of its way: the list's row actions,
+     through the content gutter (`--content-rail-gutter`), and the corner column, through
+     the clearance below — 0.5rem of air between the rail and the column's right edge. */
+  --orbit-letter-rail: 2.125rem;
+  --orbit-letter-rail-clear: calc(
+    var(--orbit-letter-rail) + 0.5rem - var(--orbit-corner-right)
+  );
+
+  /* The same for the settings section rail (`settings/settings-section-nav.tsx`):
+     `right-2 w-12` closed, and only shown from `xl`. */
+  --orbit-section-rail-clear: 0px;
+
+  /* The band a vertically centred edge rail keeps clear at its top and bottom: the
+     mobile nav here; the bell and feedback buttons from `md` (below). */
+  --orbit-edge-rail-inset: calc(var(--orbit-bottom-nav) + 0.5rem);
 }
 
 @media (min-width: 48rem) {
   :root {
-    --orbit-corner-bottom: calc(1.25rem + var(--orbit-corner-lift));
+    --orbit-corner-bottom: max(1.25rem, var(--orbit-corner-lift));
     --orbit-corner-right: 1.25rem;
-    --orbit-toast-right: calc(var(--orbit-corner-right) + var(--orbit-corner-shift));
+    /* An open window pushes the column left of itself; a page's edge rail moves with the
+       feedback dock's room, so its clearance counts from there. The larger one wins. */
+    --orbit-toast-right: calc(
+      var(--orbit-corner-right) +
+        max(
+          var(--orbit-corner-shift),
+          var(--orbit-dock-w) + var(--orbit-rail-clear)
+        )
+    );
     /* The nav is `md:hidden`, so there is no band to avoid. */
     --orbit-bottom-nav: 0px;
+    --orbit-letter-rail: 3.25rem;
+    /* The bell (top 1.5rem) and the feedback button under it (top 4.75rem), 2.5rem
+       each, end at 7.25rem; plus 0.5rem of air. */
+    --orbit-edge-rail-inset: 7.75rem;
+  }
+}
+
+@media (min-width: 80rem) {
+  :root {
+    --orbit-section-rail-clear: calc(3.5rem + 0.5rem - var(--orbit-corner-right));
   }
 }
 
@@ -3138,6 +3208,21 @@ html [data-sonner-toaster] {
   font-family: inherit;
 }
 
+/* Under 600px sonner stretches the toaster to the full screen width and sizes each toast
+   from the LEFT offset alone (`100% - left * 2`), so the right offset is ignored and a
+   toast ran over whatever the corner keeps clear of on that side (the contacts A-Z rail).
+   Let the two offsets bound the toaster, and the toast fill it: the toast then shares
+   both edges with the job cards, as it does from 600px up. `html` for the same reason
+   as above. */
+@media (max-width: 600px) {
+  html [data-sonner-toaster] {
+    width: auto;
+  }
+  html [data-sonner-toaster] [data-sonner-toast] {
+    width: 100%;
+  }
+}
+
 /* The container is a fixed box the size of the whole stack, including the gaps
    between toasts and the room a collapsed stack reserves — clicks there would
    land on nothing visible. The toasts themselves opt back in.
@@ -3568,10 +3653,12 @@ html[data-celebration-handoff] [data-app-logo] {
 /* The contacts A-Z rail hides itself on short viewports (a landscape phone), so the
  * page must stop reserving room for it at the same height. The rail publishes the
  * gutter as an inline style on the root element, which only an important declaration
- * can override. Keep the 500px threshold in step with the rail's own. */
+ * can override. Keep the 500px threshold in step with the rail's own. The corner column's
+ * clearance goes with it; the rail claims it by reference, so no `!important` is needed. */
 @media (max-height: 500px) {
   :root {
     --content-rail-gutter: 0px !important;
+    --orbit-letter-rail-clear: 0px;
   }
 }
 
