@@ -4,6 +4,17 @@ import type { CSSProperties } from "react";
 import { companyBrandColor, companyBrandText } from "@/lib/company-brand";
 import { cn } from "@/lib/utils";
 
+/**
+ * Soft bento-style gradient wash tinted by a resolved brand or category hex color.
+ * Uses `color-mix` with `transparent` so Light and Dark modes adapt cleanly over `--card`.
+ */
+export function bentoWellStyle(color: string | null | undefined): CSSProperties | undefined {
+  if (!color) return undefined;
+  return {
+    backgroundImage: `linear-gradient(135deg, color-mix(in oklab, ${color} 11%, transparent), color-mix(in oklab, ${color} 3%, transparent))`,
+  };
+}
+
 function companyInitial(company: string): string {
   const trimmed = company.trim();
   const match = trimmed.match(/[A-Za-z0-9]/);
