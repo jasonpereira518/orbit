@@ -144,13 +144,13 @@ run(async () => {
     check("…and records a negative row", neg !== null && neg.imageUrl === null);
     const callsAfterMiss = sourceCalls.length;
     check("a fresh negative suppresses the next lookup", (await resolveLinkedInPhotoCached("c-n2", li(miss), USER_B)) === null && sourceCalls.length === callsAfterMiss);
-    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(linkedinAvatars.slug, miss));
+    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 31 * 86_400_000), nextCheckAt: new Date(Date.now() - 86_400_000) }).where(eq(linkedinAvatars.slug, miss));
     unavatarHits = true;
     const retried = await resolveLinkedInPhotoCached("c-n3", li(miss), USER_B);
     check("after 30 days it is looked up again", sourceCalls.length > callsAfterMiss && typeof retried === "object" && retried !== null);
 
     console.log("\nStale photos refresh");
-    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000) }).where(eq(linkedinAvatars.slug, hit));
+    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000), nextCheckAt: new Date(Date.now() - 86_400_000) }).where(eq(linkedinAvatars.slug, hit));
     const old = (await row(hit))!.imageUrl!;
     const refreshed = await resolveLinkedInPhotoCached("c-a", li(hit), USER_B);
     const now = await row(hit);
@@ -170,7 +170,7 @@ run(async () => {
     duringLookup = null;
     unavatarHits = true;
     check("a miss never writes an older photo back over a newer one", (await row(raced))?.imageUrl === NEWER && typeof afterRace === "object" && afterRace?.sharedUrl === NEWER, JSON.stringify(await row(raced)));
-    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000) }).where(eq(linkedinAvatars.slug, raced));
+    await db.update(linkedinAvatars).set({ resolvedAt: new Date(Date.now() - 181 * 86_400_000), nextCheckAt: new Date(Date.now() - 86_400_000) }).where(eq(linkedinAvatars.slug, raced));
     unavatarHits = false;
     await resolveLinkedInPhotoCached("c-r", li(raced), USER_A);
     unavatarHits = true;

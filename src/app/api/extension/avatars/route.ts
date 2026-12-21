@@ -87,6 +87,4 @@ export const POST = extensionRoute<SyncAvatarsInput, SyncAvatarsResponse>({
   },
 });
 
-export function OPTIONS() {
-  return preflight();
-}
+export const OPTIONS = preflight;
