@@ -36,10 +36,19 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
   | Black hole | not found | disc turns in its tilted plane |
   | Asteroid | something broke | rocks a few degrees, two chips drift |
 
-  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
+  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. The one exception is the solar system: slow planets round a sun, at 160px or larger, never as a loading sign. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
 
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
+```
+- **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears in one place: above "Your sky is empty" on `/graph` when there are no contacts. Dark surfaces only, 160px wide. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/brand/render-solar-system.py -- --out /tmp/solar-system
+```
+
+```bash
+npx tsx scripts/brand/pack-solar-system.ts /tmp/solar-system
 ```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 

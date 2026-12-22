@@ -49,5 +49,10 @@ check("shadePose matches the keyframes", stops.every(([, pct, angle, opacity]) =
 }));
 check("hides on short screens", /@media \(max-height: 480px\)/.test(css));
 
+const flow = readFileSync("src/components/graph/graph-canvas-flow.tsx", "utf8");
+const branch = flow.slice(flow.indexOf("data.summary.total === 0 ?"), flow.indexOf(") : constellationFilterOn &&"));
+check("shown once, only when there are no contacts at all",
+  flow.split("<SolarSystem").length === 2 && branch.includes("<SolarSystem"));
+
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

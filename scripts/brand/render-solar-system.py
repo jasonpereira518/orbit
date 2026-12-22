@@ -4,7 +4,7 @@ A sun, five planets, the Moon and Saturn's ring, each a still of its own that th
 CSS. Dark theme only.
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
-    -P scripts/brand/render-solar-system.py -- --out <dir>
+    --python-exit-code 1 -P scripts/brand/render-solar-system.py -- --out <dir>
 
 Then: npx tsx scripts/brand/pack-solar-system.ts <dir>
 
