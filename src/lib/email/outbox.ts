@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { getDb, rowsOf } from "@/db";
+import { getDb, isUniqueViolation, rowsOf } from "@/db";
 import {
   emailSends,
   gmailConnections,
@@ -129,11 +129,6 @@ export type EnqueueResult =
   | { ok: false; reason: EnqueueRefusal; message: string };
 
 const refuse = (reason: EnqueueRefusal): EnqueueResult => ({ ok: false, reason, message: ENQUEUE_COPY[reason] });
-
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "23505" || e?.cause?.code === "23505";
-}
 
 function cleanSubject(subject: string): string {
   const one = subject.replace(/\s+/g, " ").trim();

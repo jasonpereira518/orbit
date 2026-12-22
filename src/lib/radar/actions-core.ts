@@ -6,7 +6,7 @@
  * next run reads it: that is what makes a dismissal stick overnight.
  */
 import { and, eq, inArray } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, isUniqueViolation } from "@/db";
 import { recommendationFeedback, recommendations } from "@/db/schema";
 import { scheduleEmailEventReminder } from "@/lib/email-intel/reminders";
 import { scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
@@ -172,13 +172,14 @@ export async function markContactReachedOutForUser(userId: string, contactId: st
 /**
  * Reverse a `markContactReachedOutForUser`: the cards it answered are live again without the
  * feedback it recorded, and the nudge is back. The ids come from the client, so only this
- * contact's rows count, and only while they are still as the mark left them.
+ * contact's rows count, and only while they are still as the mark left them. Any failure but
+ * a replaced card is thrown, and running it again finishes the job.
  */
 export async function undoContactReachedOutForUser(userId: string, contactId: string, done: ReachedOut): Promise<void> {
   const db = await getDb();
   // One at a time: a card that can't come back must not hold up the others.
   for (const id of done.recommendationIds) {
-    const restored = await db
+    await db
       .update(recommendations)
       .set({ status: "pending", resolvedAt: null, actedAt: null, updatedAt: new Date() })
       .where(
@@ -189,19 +190,34 @@ export async function undoContactReachedOutForUser(userId: string, contactId: st
           eq(recommendations.status, "accepted")
         )
       )
-      .returning()
-      // The live unique index: a later run already raised this person again.
-      .catch(() => []);
-    if (!restored.length) continue;
-    await db
-      .delete(recommendationFeedback)
-      .where(
-        and(
-          eq(recommendationFeedback.userId, userId),
-          eq(recommendationFeedback.recommendationId, id),
-          eq(recommendationFeedback.action, "accepted")
-        )
-      );
+      .catch((err) => {
+        // The live unique index: a later run already raised this person again.
+        if (!isUniqueViolation(err)) throw err;
+      });
   }
+  // Goes by which cards are live now, not by which this call restored, so a second try still
+  // clears what a first one missed. A replaced card is still accepted and keeps its feedback.
+  await db
+    .delete(recommendationFeedback)
+    .where(
+      and(
+        eq(recommendationFeedback.userId, userId),
+        eq(recommendationFeedback.action, "accepted"),
+        inArray(
+          recommendationFeedback.recommendationId,
+          db
+            .select({ id: recommendations.id })
+            .from(recommendations)
+            .where(
+              and(
+                inArray(recommendations.id, done.recommendationIds),
+                eq(recommendations.userId, userId),
+                eq(recommendations.contactId, contactId),
+                eq(recommendations.status, "pending")
+              )
+            )
+        )
+      )
+    );
   await restoreJobChangeCongratsForUser(userId, contactId, done.suggestionIds);
 }

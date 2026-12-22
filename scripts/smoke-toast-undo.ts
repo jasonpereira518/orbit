@@ -23,7 +23,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   actionItems,
@@ -154,6 +154,19 @@ async function seedTouchable(fullName: string) {
 
 function cardFor(contactId: string, kind: "heads_up" | "reconnect") {
   return { userId: USER, contactId, kind, score: 40, bucket: "today" as const, expiresAt: new Date(Date.now() + 86_400_000), inputsHash: "h" };
+}
+
+/** Run `fn` while the database refuses one kind of write, with an error no constraint raised. */
+async function whileRefusing(event: "update" | "delete", table: string, fn: () => Promise<unknown>) {
+  const db = await getDb();
+  await db.execute(sql`create or replace function refuse_write() returns trigger as $$ begin raise exception 'refused'; end $$ language plpgsql`);
+  await db.execute(sql.raw(`create trigger refuse_write_t before ${event} on ${table} for each row execute function refuse_write()`));
+  try {
+    return await fn();
+  } finally {
+    await db.execute(sql.raw(`drop trigger if exists refuse_write_t on ${table}`));
+    await db.execute(sql`drop function if exists refuse_write()`);
+  }
 }
 
 /** Everything "Mark as sent" and its Undo can change for one contact. */
@@ -636,6 +649,25 @@ async function main() {
       JSON.stringify({ ...after, cards: 0, feedback: 0 }) === JSON.stringify({ ...before, cards: 0, feedback: 0 }), JSON.stringify(after));
   }
 
+  /* ------------------- an Undo that fails halfway says so, and a second one finishes */
+
+  for (const [label, event, table] of [
+    ["the Radar card can't be put back", "update", "recommendations"],
+    ["its feedback can't be removed", "delete", "recommendation_feedback"],
+  ] as const) {
+    const { contact } = await seedTouchable(`Halfway ${event}`);
+    const before = await touchState(contact.id);
+    const { snapshot } = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    const threw = await whileRefusing(event, table, () => undoTouchForUser(USER, snapshot)).then(() => false, () => true);
+    check(`Undo fails when ${label}`, threw);
+    check("…and keeps the logged message", (await touchState(contact.id)).interactions.includes(snapshot.interactionId));
+    const retried = await undoTouchForUser(USER, snapshot).catch(() => ({ restored: false }));
+    check("…so pressing it again reports it restored", retried.restored);
+    const restored = await touchState(contact.id);
+    check("…and puts everything back", JSON.stringify(restored) === JSON.stringify(before),
+      `${JSON.stringify(restored)} vs ${JSON.stringify(before)}`);
+  }
+
   /* ----------------------------- a mark-as-sent snapshot only reaches its own rows */
 
   {
@@ -666,6 +698,11 @@ async function main() {
 
     const { snapshot } = await completeTouchForUser(USER, mine.contact.id, { channel: "email", notes: "Mine" });
     const { snapshot: elsewhere } = await completeTouchForUser(USER, bystander.contact.id, { channel: "email", notes: "Bea" });
+    // Live again, with accepted feedback: what a half-finished Undo for Bea would leave.
+    const [beasCard] = await db.insert(recommendations).values(cardFor(bystander.contact.id, "reconnect")).returning();
+    await db
+      .insert(recommendationFeedback)
+      .values({ userId: USER, contactId: bystander.contact.id, recommendationId: beasCard.id, kind: "reconnect", action: "accepted" });
     const marked = await touchState(mine.contact.id);
     const beaMarked = await touchState(bystander.contact.id);
 
@@ -689,7 +726,7 @@ async function main() {
     await undoTouchForUser(USER, {
       ...snapshot,
       reachedOut: {
-        recommendationIds: [...snapshot.reachedOut.recommendationIds, ...elsewhere.reachedOut.recommendationIds, theirCard.id],
+        recommendationIds: [...snapshot.reachedOut.recommendationIds, ...elsewhere.reachedOut.recommendationIds, beasCard.id, theirCard.id],
         suggestionIds: [...snapshot.reachedOut.suggestionIds, ...elsewhere.reachedOut.suggestionIds],
       },
       cleared: {
