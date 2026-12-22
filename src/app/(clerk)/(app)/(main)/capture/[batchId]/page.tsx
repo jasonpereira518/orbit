@@ -2,6 +2,7 @@ import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { notFound } from "next/navigation";
 import { BellRing, Users } from "lucide-react";
 import { getNoteBatch } from "@/actions/note-batches";
+import { CaptureNotesMarkdown } from "@/components/capture/capture-notes-markdown";
 import { CaptureSourceCard, CapturedAt } from "@/components/capture/capture-source-card";
 import { CAPTURE_METHOD_META } from "@/components/capture/capture-source-meta";
 import { NoteSourceMark } from "@/components/capture/note-source-mark";
@@ -47,6 +48,10 @@ export default async function NoteBatchPage({
       names,
       reminders: batch.result.reminders,
     }) ?? method.label;
+  // Only typed notes are the person's own markdown. Everything else — photos, voice, imported
+  // mail, files, calendar bodies — is shown verbatim: it is the thing to check Orbit's reading
+  // against, and markdown would rewrite `> quotes`, `---` underlines and indents in it.
+  const typed = kinds.length > 0 && kinds.every((k) => k === "text");
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -84,7 +89,7 @@ export default async function NoteBatchPage({
         }
       >
         <CaptureSourceCard
-          kinds={kinds}
+          typedNotes={typed ? <CaptureNotesMarkdown text={batch.sourceText} /> : null}
           sourceText={batch.sourceText}
           photos={batch.photos.map((p) => ({
             id: p.id,
