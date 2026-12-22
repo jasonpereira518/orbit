@@ -19,7 +19,7 @@ export function normalizeSearchQuery(q: string): string {
 }
 
 type NameMatchTier = 0 | 1 | 2 | 3;
-const NO_NAME_MATCH = 3;
+export const NO_NAME_MATCH = 3;
 
 /**
  * What separates the words of a name: "Mary-Jane", "Briana (Simmons) Medley", "O’Malley".

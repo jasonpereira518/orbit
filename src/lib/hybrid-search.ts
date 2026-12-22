@@ -6,9 +6,16 @@ import {
   rowsOf,
 } from "@/db";
 import { contacts, contactEmbeddings } from "@/db/schema";
-import { applyNameMatchPolicy, normalizeSearchQuery } from "@/lib/contact-search-rank";
+import {
+  applyNameMatchPolicy,
+  nameMatchTier,
+  nameMatchTierSql,
+  NO_NAME_MATCH,
+  normalizeSearchQuery,
+} from "@/lib/contact-search-rank";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
+import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, orderCandidates, type Candidate } from "@/lib/search-fit";
 import { parseSearchRequest, type RequestWord, type SearchRequest } from "@/lib/search-request";
@@ -49,7 +56,8 @@ export type HybridSearchOptions = {
   context?: false | (() => Promise<SearchRequest[]>);
   /**
    * Called once with the ids of a first answer, best first, as soon as the word and name arms
-   * are in. The results can still differ: meaning, goals and the name rules come after it.
+   * are in. The results can still differ: meaning and goals come after it, and so does leaving
+   * out people whose notes merely mention a name. One that throws is ignored.
    */
   onInstant?: (ids: string[]) => void;
 };
@@ -377,7 +385,10 @@ function creditedWords(words: RequestWord[], filters: SearchFilters): number[] {
  * who says it nowhere.
  *
  * A place can also be filtered on under a name nobody typed: "SF" as "San Francisco". It is
- * looked for as well then, or nothing would find the people there for the filter to keep.
+ * looked for as well then, or nothing would find the people there for the filter to keep. One
+ * word is enough, since everyone there is credited with it, and it is added to what was typed
+ * rather than taking a typed word's room. Each place is read on its own, because "US" within a
+ * sentence is only "us".
  */
 function readRequest(
   query: string,
@@ -386,10 +397,15 @@ function readRequest(
   const request = parseSearchRequest(query);
   if (!filters) return { request, credited: [] };
   const credited = creditedWords(request.words, filters);
-  const place = filters.locations?.find((value) => value.trim());
-  if (credited.length || !place) return { request, credited };
-  const { words } = parseSearchRequest(`${place} ${query}`);
-  return { request: { ...request, words }, credited: creditedWords(words, filters) };
+  if (credited.length) return { request, credited };
+  const [place] = (filters.locations ?? []).flatMap((value) => parseSearchRequest(value).words.slice(0, 1));
+  if (!place) return { request, credited };
+  return { request: { ...request, words: [...request.words, place] }, credited: [request.words.length] };
+}
+
+/** A name typed on its own, or the start of one, which puts whoever has that name first. */
+function isOneWord(query: string): boolean {
+  return !normalizeSearchQuery(query).includes(" ");
 }
 
 type NameRow = {
@@ -409,6 +425,9 @@ type NameRow = {
  * that, similarity scores are too noisy to be useful) and only when the
  * extension is installed; it exists to catch typos that prefix matching can't
  * ("Ada Lovelase").
+ *
+ * For one word, names come before companies, or forty people at "Law Group" would leave no
+ * room for a Lawrence.
  */
 async function trigramArm(
   userId: string,
@@ -428,6 +447,7 @@ async function trigramArm(
         or lower(coalesce(contacts.company, '')) % ${q})`
     : sql`(lower(contacts.full_name) like ${prefixPattern}
         or lower(coalesce(contacts.company, '')) like ${prefixPattern})`;
+  const namesFirst = isOneWord(query) ? sql`${nameMatchTierSql(query)}, ` : sql``;
   const orderBy = trigramActive
     ? sql`greatest(
         similarity(lower(contacts.full_name), ${q}),
@@ -440,7 +460,7 @@ async function trigramArm(
     where contacts.user_id = ${userId}
       and ${predicate}
       ${filter ? sql`and ${filter}` : sql``}
-    order by ${orderBy}
+    order by ${namesFirst}${orderBy}
     limit ${armLimit}
   `);
   return rowsOf<NameRow>(result);
@@ -534,10 +554,24 @@ function byDeparture(a: WordHit, b: WordHit): number {
 /** What the arms brought back. */
 type Found = { hits: WordHit[]; weights: number[]; named: NameRow[]; meant: MeaningHit[] };
 
-type FoundPerson = Candidate & { fit: number };
+type FoundPerson = Candidate & {
+  fit: number;
+  /** `nameMatchTier` for a one-word search. The semantic arm does not know their name. */
+  nameTier: number;
+  /** Only the semantic arm found them, and it does not look at the filter. */
+  byMeaningOnly: boolean;
+};
 
-/** Everyone any arm found, with what is known of them before their profile is read. */
-function gather(query: string, request: SearchRequest, found: Found): { people: FoundPerson[]; fused: Fused } {
+/**
+ * Everyone any arm found, with what is known of them before their profile is read.
+ * `guaranteed` is what the filter alone makes of each request word: 1 where it covers it.
+ */
+function gather(
+  query: string,
+  request: SearchRequest,
+  guaranteed: number[],
+  found: Found
+): { people: FoundPerson[]; fused: Fused } {
   const { hits, weights, named, meant } = found;
   const idsOf = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
   const fused = fuse([
@@ -552,7 +586,8 @@ function gather(query: string, request: SearchRequest, found: Found): { people: 
   const nameOf = new Map(named.map((row) => [row.id, row]));
   const similarityOf = new Map(meant.map((hit) => [hit.id, hit.similarity]));
   // One word is always worth trying as a name: "an" is a common word, and the start of "Ann".
-  const maybeName = request.looksLikeName || !normalizeSearchQuery(query).includes(" ");
+  const oneWord = isOneWord(query);
+  const maybeName = request.looksLikeName || oneWord;
   const likenessOf = (row: NameRow) =>
     Math.max(...[row.full_name, row.preferred_name, row.company].map((name) => nameLikeness(query, name ?? "")));
 
@@ -561,9 +596,11 @@ function gather(query: string, request: SearchRequest, found: Found): { people: 
     .map(([id], tieRank) => {
       const hit = hitOf.get(id);
       const row = nameOf.get(id);
+      const name = hit ?? (row && { fullName: row.full_name, preferredName: row.preferred_name });
       const person: Candidate = {
         id,
-        places: hit?.places ?? [],
+        // The word arm stops at 200 people, and those the name arm adds have passed the filter too.
+        places: hit?.places ?? (row ? guaranteed : []),
         extra: hit?.extra ?? 0,
         likeness: maybeName && row ? likenessOf(row) : 0,
         similarity: similarityOf.get(id) ?? null,
@@ -574,7 +611,13 @@ function gather(query: string, request: SearchRequest, found: Found): { people: 
       const fit = fitOf(person, weights);
       // Someone whose name is only faintly like what was typed is kept, but comes last, by how
       // alike it is. Closeness and goals would put them past a nearer name, so they do not count.
-      return { ...person, fit, closeness: fit > 0 ? person.closeness : null };
+      return {
+        ...person,
+        fit,
+        closeness: fit > 0 ? person.closeness : null,
+        nameTier: oneWord && name ? nameMatchTier(name.fullName, name.preferredName, query) : NO_NAME_MATCH,
+        byMeaningOnly: !name,
+      };
     });
   return { people, fused };
 }
@@ -587,7 +630,9 @@ function gather(query: string, request: SearchRequest, found: Found): { people: 
 function readGoals(userId: string, context: HybridSearchOptions["context"]): () => Promise<SearchRequest[]> {
   if (context === false) return async () => [];
   // Async, so that one that throws rather than rejects is caught too.
-  const read = (async () => (context ? context() : loadSearchContext(userId)))().catch(() => []);
+  const read = (async () => (context ? context() : loadSearchContext(userId)))().catch(
+    reportAndContinue<SearchRequest[]>({ where: "search.goals", userId }, [])
+  );
   const inTime = async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<SearchRequest[]>((resolve) => {
@@ -642,10 +687,11 @@ export async function hybridSearchContacts(
 
 async function search(userId: string, options: HybridSearchOptions, shared: Shared): Promise<RankedContact[]> {
   const limit = Math.min(Math.max(options.limit ?? 12, 1), 80);
-  /** For each arm but the words, and for how many people are read in full. */
+  /** For each arm but the words, and for how many of the people found are read in full. */
   const armLimit = Math.max(limit * 2, 40);
   const filter = filterCondition(userId, options.filters);
   const { request, credited } = readRequest(options.query, options.filters);
+  const guaranteed = request.words.map((_, i) => (credited.includes(i) ? 1 : 0));
   const useContext = options.context !== false;
 
   const lexical = Promise.all([
@@ -653,8 +699,17 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     trigramArm(userId, options.query, filter, armLimit),
   ]).then(([words, named]) => {
     if (options.onInstant) {
-      const { people } = gather(options.query, request, { ...words, named, meant: [] });
-      options.onInstant(orderCandidates(people, words.weights, useContext).slice(0, limit).map(({ id }) => id));
+      const { people } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
+      const tierOf = new Map(people.map(({ id, nameTier }) => [id, nameTier]));
+      const ids = orderCandidates(people, words.weights, useContext)
+        .map(({ id }) => id)
+        .sort((a, b) => tierOf.get(a)! - tierOf.get(b)!)
+        .slice(0, limit);
+      try {
+        options.onInstant(ids);
+      } catch {
+        // Whoever wanted it early may be gone, which is no reason to lose the results.
+      }
     }
     return { ...words, named };
   });
@@ -662,15 +717,20 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     lexical,
     shared.embedding.then((embedding) => (embedding?.length ? semanticArm(userId, embedding, armLimit) : [])),
   ]);
-  const { people, fused } = gather(options.query, request, { hits, weights, named, meant });
+  const { people, fused } = gather(options.query, request, guaranteed, { hits, weights, named, meant });
 
   let results: RankedContact[] = [];
   if (people.length) {
-    const best = people
-      .sort((a, b) => b.fit - a.fit || (b.closeness ?? -1) - (a.closeness ?? -1))
-      .slice(0, armLimit);
+    // By name first, as `applyNameMatchPolicy` will have it: it can only move up who is read.
+    people.sort((a, b) => a.nameTier - b.nameTier || b.fit - a.fit || (b.closeness ?? -1) - (a.closeness ?? -1));
     // The semantic arm is unfiltered (ANN can't see contact columns), so the filter is applied
-    // again here; reading more than a page leaves enough to fill one after it.
+    // again here. Those it alone found are read besides the rest rather than instead of them,
+    // or a crowd who do not pass the filter could push out everyone who does.
+    const unchecked = (person: FoundPerson) => filter !== null && person.byMeaningOnly;
+    const best = [
+      ...people.filter((person) => !unchecked(person)).slice(0, armLimit),
+      ...people.filter(unchecked).slice(0, armLimit),
+    ];
     const [profiles, goals] = await Promise.all([
       hydrate(userId, best.map(({ id }) => id), fused, filter, options.withProse ?? true),
       shared.goals(),
@@ -680,13 +740,19 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     const read = best.flatMap((person) => {
       const row = profileOf.get(person.id);
       if (!row) return []; // filtered out, or deleted between arm and hydrate
-      return person.fit > 0 ? { ...person, closeness: row.closeness ?? null, goalMatch: goalMatch(row) } : person;
+      // Being here means they pass the filter, so its words are theirs whoever found them.
+      const places = person.byMeaningOnly ? guaranteed : person.places;
+      return person.fit > 0 ? { ...person, places, closeness: row.closeness ?? null, goalMatch: goalMatch(row) } : person;
     });
-    const ordered = orderCandidates(read, weights, useContext).slice(0, limit);
+    const ordered = orderCandidates(read, weights, useContext);
     const scoreOf = new Map(ordered.map(({ id, score }) => [id, score]));
     // Name matches first for a one-word lookup, and a note that merely mentions the name
-    // does not sit beside the person it names. See `applyNameMatchPolicy`.
-    const rows = applyNameMatchPolicy(ordered.map(({ id, fit }) => ({ ...profileOf.get(id)!, fit })), options.query);
+    // does not sit beside the person it names. See `applyNameMatchPolicy`. Before the cut to a
+    // page, so that a page of better matches cannot leave the name out.
+    const rows = applyNameMatchPolicy(
+      ordered.map(({ id, fit }) => ({ ...profileOf.get(id)!, fit })),
+      options.query
+    ).slice(0, limit);
     results = withRelevance(rows, (row) => scoreOf.get(row.id)!);
   }
 

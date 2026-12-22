@@ -49,7 +49,34 @@ function axisVector(axis: number): number[] {
   return v;
 }
 
+/** A unit vector this similar to `axisVector(0)`. */
+function near(similarity: number): number[] {
+  return [similarity, Math.sqrt(1 - similarity ** 2), 0, 0, 0, 0, 0, 0];
+}
+
 type Db = Awaited<ReturnType<typeof getDb>>;
+type Person = Omit<typeof contacts.$inferInsert, "userId" | "fullName"> & { fullName: string; similarity?: number };
+
+/** Adds people to an account of their own, so that a crowd in one check is not in the next. */
+async function addPeople(db: Db, account: string, people: Person[]): Promise<string[]> {
+  const rows = await db.insert(contacts).values(people.map(({ similarity: _similarity, ...person }) => ({ userId: account, ...person }))).returning();
+  const embedded = people.flatMap(({ similarity, fullName }, i) =>
+    similarity === undefined ? [] : [{ userId: account, contactId: rows[i].id, sourceType: "profile" as const, sourceId: rows[i].id, embedding: near(similarity), content: fullName }]
+  );
+  if (embedded.length) await db.insert(contactEmbeddings).values(embedded);
+  return rows.map((row) => row.id);
+}
+
+const crowd = (size: number, person: Omit<Person, "fullName">): Person[] =>
+  Array.from({ length: size }, (_, i) => ({ fullName: `Zz${i} Quorn`, ...person }));
+
+/** How many people the last counted search read in full. */
+function profilesRead(): number[] {
+  return capturedQueries().flatMap((text) => {
+    const ids = /"id" in \(([^)]*)\)/.exec(text);
+    return ids ? [ids[1].split(",").length] : [];
+  });
+}
 
 async function cleanup(db: Db) {
   await db.delete(contactEmbeddings).where(eq(contactEmbeddings.userId, U));
@@ -253,6 +280,9 @@ async function main() {
 
   await ranking(db);
   await namesOnly(db);
+  await namesInACrowd(db);
+  await filterInACrowd(db);
+  await placesAsTyped(db);
   await searchContext(db);
   done("smoke-hybrid-search");
 }
@@ -325,10 +355,15 @@ async function ranking(db: Db) {
     ["never settles", () => new Promise(() => {})],
     ["fails after the search is done", () => new Promise((_, reject) => { failLater = reject; })],
   ];
+  const logged: string[] = [];
+  const { warn } = console;
+  console.warn = (...parts: unknown[]) => void logged.push(parts.map(String).join(" "));
   for (const [how, context] of broken) {
     hits = await search("designer", { context });
     check(`a goals read that ${how} still gives results`, hits.length === 2, names(hits).join(", "));
   }
+  console.warn = warn;
+  check("one that fails is logged, without what was typed", logged.length === 1 && logged[0].includes("no goals today") && !logged[0].includes("designer"), JSON.stringify(logged));
   failLater(new Error("too late to matter"));
   check("no timer is left running", timers() === timersBefore, `${timersBefore} before, ${timers()} after`);
   hits = await search("designer", { embedding: Promise.reject(new Error("no key")) }).catch(() => []);
@@ -383,6 +418,9 @@ async function ranking(db: Db) {
   await search("zzzznobody", { onInstant });
   check("it is given once when nobody is found", same(instant, [[]]), JSON.stringify(instant));
 
+  hits = await search("welder", { onInstant: () => { throw new Error("stream closed"); } }).catch(() => []);
+  check("a callback that throws does not cost the results", hits.length === 2, names(hits).join(", "));
+
   // An over-narrow filter searches twice, and asks for everything else once.
   instant.length = 0;
   startQueryCount();
@@ -409,6 +447,109 @@ async function namesOnly(db: Db) {
   check("an account with no contacts yet finds nobody", (await hybridSearchContacts("smoke-hybrid-new-user", { query: "designer" })).length === 0);
   const hits = await hybridSearchContacts(NAMES_ONLY, { query: "an" });
   check('"an" finds the names it starts, common word or not', same(names(hits).sort(), ["Andrea Cole", "Ann Lee"]) && hits.every((h) => h.fit! > 0.9), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+}
+
+/** One word is a name first, however many people match it better somewhere else. */
+async function namesInACrowd(db: Db) {
+  const legal = { industry: "Legal" };
+  const crowds: Array<[string, string, string, Omit<Person, "fullName">]> = [
+    ["law", "Lawrence Pike", "at a school", { school: "Harvard Law School" }],
+    // These fill the name query too, which looks at companies as well.
+    ["law", "Lawrence Pike", "at a company", { company: "Law Group" }],
+    ["san", "Sandra Pike", "in a place, and closer", { location: "San Francisco", closeness: 90 }],
+    // Surnames the name query does not find: one too short, one too unlike.
+    ["li", "Wei Li", "at a company, and closer", { company: "Li Fung", closeness: 90 }],
+    ["dean", "Ann Deanfield", "as a title", { title: "Dean" }],
+  ];
+  for (const [i, [query, person, where, others]] of crowds.entries()) {
+    const account = `smoke-hybrid-crowd-user-${i}`;
+    const ids = await addPeople(db, account, [...crowd(45, { ...others, ...legal }), { fullName: person, ...legal }]);
+    for (const filters of [null, { industries: ["legal"] }]) {
+      for (const limit of [12, 25]) {
+        const label = `"${query}" finds ${person} before 45 people who have it ${where}, ${limit} a page${filters ? ", filtered" : ""}`;
+        let instant: string[] = [];
+        startQueryCount();
+        const hits = await hybridSearchContacts(account, { query, limit, filters, onInstant: (found) => { instant = found; } });
+        stopQueryCount();
+        check(label, hits[0]?.fullName === person && hits.length === limit && neverRises(hits), names(hits).slice(0, 3).join(", "));
+        check("  in the first answer too", instant[0] === ids[45] && instant.length === limit, String(instant.indexOf(ids[45])));
+        check("  reading no more people than without a name", same(profilesRead(), [Math.min(46, Math.max(limit * 2, 40))]), JSON.stringify(profilesRead()));
+      }
+    }
+  }
+}
+
+/** Meaning is looked up before the filter, so it can bring back a crowd who do not pass it. */
+async function filterInACrowd(db: Db) {
+  const query = "Which founders do I know in Canada?";
+  const filters = { locations: ["Canada", "Toronto"] };
+  const embedding = axisVector(0);
+  const inside = (hits: RankedContact[]) => hits.filter((h) => h.filterMatched && h.location === "Toronto").length;
+
+  for (const [limit, others] of [[12, 60], [60, 150]]) {
+    const account = `smoke-hybrid-filter-user-${limit}`;
+    await addPeople(db, account, [
+      ...crowd(others, { title: "Baker", location: "Lisbon", similarity: 0.45 }),
+      ...crowd(10, { title: "Accountant", location: "Toronto", similarity: 0.2 }),
+    ]);
+    startQueryCount();
+    const hits = await hybridSearchContacts(account, { query, filters, embedding, limit, context: false });
+    stopQueryCount();
+    check(`all 10 who pass the filter are found beside ${others} closer in meaning, ${limit} a page`, inside(hits.slice(0, 10)) === 10, `${inside(hits)} of 10`);
+    check("  reading at most a full meaning query more", profilesRead()[0] <= 2 * Math.max(limit * 2, 40), JSON.stringify(profilesRead()));
+  }
+
+  // More people pass the filter than the word query returns, and the furthest from the user of
+  // them is the best answer. The filter vouches for their "Canada" as it does for everyone's.
+  const account = "smoke-hybrid-filter-user-full";
+  await addPeople(db, account, [
+    ...crowd(249, { title: "Accountant", location: "Toronto", closeness: 50, similarity: 0.1 }),
+    { fullName: "Near Vale", title: "Accountant", location: "Toronto", closeness: 60, similarity: 0.5 },
+    { fullName: "Far Vale", title: "Accountant", location: "Toronto", closeness: 40, similarity: 0.52 },
+  ]);
+  const hits = await hybridSearchContacts(account, { query, filters, embedding, context: false });
+  check("someone the word query had no room for is credited with the filter as well", same(names(hits).slice(0, 2), ["Far Vale", "Near Vale"]), JSON.stringify(hits.slice(0, 3).map((h) => [h.fullName, h.fit])));
+}
+
+/** A place nobody typed is looked for as well, and costs nothing that was typed. */
+async function placesAsTyped(db: Db) {
+  const account = "smoke-hybrid-places-user";
+  await addPeople(db, account, [
+    { fullName: "Ada Birch", location: "US" },
+    { fullName: "Ben Cole", location: "Austin, US" },
+    { fullName: "Cy Dahl", location: "Austin 🇺🇸", title: "Welder" },
+    { fullName: "Di Eng", location: "Lisbon", title: "Welder" },
+  ]);
+  const found = async (query: string, locations: string[]) =>
+    (await hybridSearchContacts(account, { query, filters: { locations } })).filter((h) => h.filterMatched).map((h) => h.fullName).sort();
+  const everyone = ["Ada Birch", "Ben Cole", "Cy Dahl"];
+  for (const query of ["Who do I know in America?", "Who do I know in the US?", ""]) {
+    for (const locations of [["US", "Austin"], ["United States", "US", "Austin"], ["🇺🇸", "Austin", "US"]]) {
+      const people = await found(query, locations);
+      check(`"${query}" with ${locations.join(", ")} finds everyone there`, same(people, everyone), people.join(", "));
+    }
+  }
+  const welders = await found("Which welders do I know there?", ["🇺🇸"]);
+  check("a place without a word in it still filters what was typed", same(welders, ["Cy Dahl"]), welders.join(", "));
+
+  const long = "senior backend payments engineer fintech startup founder SF";
+  const filters = { locations: ["San Francisco"] };
+  const typed = "smoke-hybrid-long-user";
+  await addPeople(db, typed, [
+    { fullName: "Ed Falk", location: "San Francisco", closeness: 90 },
+    { fullName: "Flo Gray", location: "San Francisco", title: "Founder" },
+  ]);
+  const hits = await hybridSearchContacts(typed, { query: long, filters });
+  check("the eighth word typed still counts beside the place", hits[0]?.fullName === "Flo Gray" && hits[0].fit! > 2 * hits[1].fit!, JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+
+  // Eight words, a place and extra terms at once, with more people than get a closer look.
+  const full = "smoke-hybrid-long-user-full";
+  await addPeople(db, full, [
+    ...crowd(450, { location: "San Francisco", title: "Zymurgy", closeness: 90 }),
+    { fullName: "Gus Hale", location: "San Francisco", aiSummary: "Senior backend person." },
+  ]);
+  const first = (await hybridSearchContacts(full, { query: long, filters, expansionTerms: ["zymurgy"] }))[0];
+  check("an extra term is not taken for a typed word when a place is added to eight", first?.fullName === "Gus Hale", first?.fullName);
 }
 
 async function searchContext(db: Db) {

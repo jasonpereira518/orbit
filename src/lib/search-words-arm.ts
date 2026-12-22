@@ -19,6 +19,9 @@ import type { RequestWord, SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
   id: string;
+  /** For the rule that puts names first, which has to hold before anyone's profile is read. */
+  fullName: string;
+  preferredName: string | null;
   closeness: number | null;
   /** Per request word, 0 to 1: how well and where it matched. */
   places: number[];
@@ -203,7 +206,8 @@ const num = (value: number) => sql.raw(String(value));
 const col = (name: string, i: number) => sql.raw(`${name}${i}`);
 /**
  * Who matched what is kept in bit masks: bit i for request word i, and the bit after the last
- * for the extra terms. A request has at most 8 words, so they fit an integer.
+ * for the extra terms. A request has at most 9 words, 8 typed and a place that was only
+ * filtered on, so they fit an integer.
  */
 const bit = (i: number) => 1 << i;
 const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
@@ -212,7 +216,7 @@ const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
  * "rough" is three such masks in one integer, for the words found in a detail, a role and a
  * name. Each is as wide as a full request and its extra terms.
  */
-const MASK_WIDTH = 9;
+const MASK_WIDTH = 10;
 const inDetail = (i: number) => bit(i);
 const inRole = (i: number) => bit(i + MASK_WIDTH);
 const inName = (i: number) => bit(i + 2 * MASK_WIDTH);
@@ -436,14 +440,14 @@ export async function wordsArm(
       ) ranked
     ), top as materialized (
       -- Contacts are joined only here, for those who can still make the shortlist.
-      select matched.*, contacts.closeness, contacts.search_tsv
+      select matched.*, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name
       from scored join matched using (hit, rough)
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${asked.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
       order by scored.typed desc, scored.score desc, ${closerScore}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
-      select top.id, top.closeness, top.left_in,
+      select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
         (top.said | top.tagged | top.tagged_short) > 0 as via_text,
         (top.now_at | top.was_at) > 0 as via_history, top.now_at > 0 as current,
         ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
@@ -464,11 +468,19 @@ export async function wordsArm(
   `);
 
   type Row = Pick<WordHit, "id" | "closeness" | "extra" | "current"> &
-    Record<`p${number}`, number> & { via_text: boolean; via_history: boolean; left_in: number | null };
+    Record<`p${number}`, number> & {
+      full_name: string;
+      preferred_name: string | null;
+      via_text: boolean;
+      via_history: boolean;
+      left_in: number | null;
+    };
   const [row] = rowsOf<Record<`w${number}`, number> & { hits: Row[] | null }>(result);
   return {
     hits: (row.hits ?? []).map((hit) => ({
       id: hit.id,
+      fullName: hit.full_name,
+      preferredName: hit.preferred_name,
       closeness: hit.closeness,
       places: words.map((_, i) => hit[`p${i}`]),
       extra: hit.extra,
