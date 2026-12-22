@@ -14,14 +14,16 @@ function dcg(gradesInOrder: number[]): number {
 export function ndcg(ranked: string[], grades: Grades, k = 10): number {
   const ideal = dcg(Object.values(grades).sort((a, b) => b - a).slice(0, k));
   if (ideal === 0) return 0;
-  return dcg(ranked.slice(0, k).map((email) => grades[email] ?? 0)) / ideal;
+  // A repeat keeps its place but earns nothing, as it would for someone reading the list.
+  const earned = ranked.slice(0, k).map((email, i) => (ranked.indexOf(email) === i ? grades[email] ?? 0 : 0));
+  return dcg(earned) / ideal;
 }
 
 /** The share of graded people in the top k, out of as many as could fit there. */
 export function foundIn(ranked: string[], grades: Grades, k = 12): number {
   const possible = Math.min(Object.keys(grades).length, k);
   if (possible === 0) return 0;
-  return ranked.slice(0, k).filter((email) => email in grades).length / possible;
+  return [...new Set(ranked.slice(0, k))].filter((email) => email in grades).length / possible;
 }
 
 /** Nearest rank: always one of the values given, or 0 when there are none. */

@@ -30,6 +30,14 @@ test("found in 12 divides by what could fit", () => {
   assert.equal(foundIn(["a"], {}), 0);
 });
 
+test("a repeated email counts once, at its first position", () => {
+  const grades: Grades = { a: 3, b: 2 };
+  assert.equal(ndcg(["a", "a"], grades), ndcg(["a", "x"], grades));
+  assert.equal(ndcg(["a", "a", "b"], grades), ndcg(["a", "x", "b"], grades));
+  assert.equal(foundIn(["a", "a"], grades), 0.5);
+  assert.equal(foundIn(["a", "a", "b"], grades, 2), 0.5);
+});
+
 test("percentile takes the nearest rank", () => {
   assert.equal(percentile([5, 1, 4, 2, 3], 95), 5);
   assert.equal(percentile([4, 1, 3, 2], 50), 2);

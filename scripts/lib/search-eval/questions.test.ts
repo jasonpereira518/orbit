@@ -50,6 +50,24 @@ test("a question needs a grade of 2 or 3", () => {
   assertOneProblem(broken("org", { grades: { "a@example.com": 1 } }), "t-org");
 });
 
+test("a grade must be the number 1, 2 or 3", () => {
+  for (const grade of [0, 4, 2.5, "3", null]) {
+    const grades = { "a@example.com": 3, "b@example.com": grade } as unknown as SearchQuestion["grades"];
+    assertOneProblem(broken("org", { grades }), "t-org");
+  }
+});
+
+test("missing grades are a problem, not a crash", () => {
+  for (const kind of ["org", "tie"] as const) {
+    assertOneProblem(broken(kind, { grades: undefined }), `t-${kind}`);
+  }
+});
+
+test("an unknown kind is a problem", () => {
+  const stray = { ...valid()[0], id: "t-stray", kind: "orgs" } as unknown as SearchQuestion;
+  assertOneProblem(questionProblems([...valid(), stray], emails, 1), "t-stray");
+});
+
 test("a context question needs goals or projects", () => {
   assertOneProblem(broken("context", { goals: undefined }), "t-context");
   assertOneProblem(broken("context", { goals: [], projects: [] }), "t-context");

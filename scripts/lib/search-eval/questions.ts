@@ -22,7 +22,7 @@ export function loadQuestions(set: "tuning" | "heldback"): SearchQuestion[] {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
-/** One line per problem; empty when valid. */
+/** One line per problem; empty when valid. The files are JSON, so the types above prove nothing about them. */
 export function questionProblems(
   questions: SearchQuestion[],
   emails: ReadonlySet<string>,
@@ -35,16 +35,26 @@ export function questionProblems(
     if (ids.has(id)) problems.push(`${id}: id is used more than once`);
     ids.add(id);
 
-    const unknown = Object.keys(grades).filter((email) => !emails.has(email));
-    if (unknown.length) problems.push(`${id}: graded emails not in the network: ${unknown.join(", ")}`);
+    if (!KINDS.includes(kind)) problems.push(`${id}: unknown kind ${JSON.stringify(kind)}`);
 
-    if (!Object.values(grades).some((grade) => grade >= 2)) problems.push(`${id}: nobody has a grade of 2 or 3`);
+    if (grades) {
+      const unknown = Object.keys(grades).filter((email) => !emails.has(email));
+      if (unknown.length) problems.push(`${id}: graded emails not in the network: ${unknown.join(", ")}`);
+
+      const misgraded = Object.keys(grades).filter((email) => ![1, 2, 3].includes(grades[email]));
+      if (misgraded.length) problems.push(`${id}: grades that are not 1, 2 or 3: ${misgraded.join(", ")}`);
+
+      if (!Object.values(grades).some((grade) => grade >= 2)) problems.push(`${id}: nobody has a grade of 2 or 3`);
+
+      if (kind === "tie" && Object.keys(grades).length < 2) {
+        problems.push(`${id}: a tie question needs at least two graded people`);
+      }
+    } else {
+      problems.push(`${id}: no grades`);
+    }
 
     if (kind === "context" && !goals?.length && !projects?.length) {
       problems.push(`${id}: a context question needs goals or projects`);
-    }
-    if (kind === "tie" && Object.keys(grades).length < 2) {
-      problems.push(`${id}: a tie question needs at least two graded people`);
     }
   }
 
