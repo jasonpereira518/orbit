@@ -235,7 +235,7 @@ export async function loadTodayDue(userId: string, tz: string, now: Date = new D
   const nowIso = now.toISOString();
   const result = await db.execute(sql`
     with due as (
-      select 'reminder' as kind, reminders.id, reminders.contact_id, reminders.due_date as at,
+      select 'reminder' as kind, reminders.id, reminders.contact_id, reminders.due_date as at, ${dueDaySql(tz)} as day,
              ${reminderTierSql} as tier,
              (reminders.action_kind = 'meet'
                and reminders.due_date >= ${meetingsFrom}::timestamptz
@@ -243,14 +243,18 @@ export async function loadTodayDue(userId: string, tz: string, now: Date = new D
         from reminders
        where ${dueReminderWhereSql(userId, tz, today, now)}
       union all
-      select 'follow-up', contacts.id, contacts.id, contacts.next_follow_up_at, ${followUpTierSql}, false
+      select 'follow-up', contacts.id, contacts.id, contacts.next_follow_up_at,
+             (contacts.next_follow_up_at at time zone ${tz})::date, ${followUpTierSql}, false
         from contacts
        where ${dueFollowUpWhereSql(userId, now)}
     ),
     listed as (select * from due where not meeting),
     top as (
       select * from (
-        select listed.*, row_number() over (partition by coalesce(contact_id, id) order by tier, at, id) as nth
+        -- Due the same day: a reminder has its own words, a follow-up only a name.
+        select listed.*, row_number() over (
+                 partition by coalesce(contact_id, id) order by tier, day, (kind = 'follow-up'), at, id
+               ) as nth
           from listed
       ) each_person
       where nth = 1

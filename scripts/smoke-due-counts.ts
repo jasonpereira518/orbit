@@ -183,6 +183,16 @@ async function main() {
   t.check("while the tile still counts it, as the bell does", day2.reminders === counts2.reminders && day2.reminders === 8, `${day2.reminders} vs ${counts2.reminders}`);
   await db.delete(reminders).where(and(eq(reminders.userId, USER), inArray(reminders.title, ["Send Ada the photos", "Coffee with Grace"])));
 
+  // Due the same day and as important as each other: the reminder's own words say more than
+  // "Follow up with Ada", whichever of the two was saved a moment earlier.
+  const adaShows = async (title: string) => (await loadTodayDue(USER, TZ, now)).items.find((i) => i.contactId === people[0].id)?.title === title;
+  const [adaBefore] = await db.select({ at: contacts.nextFollowUpAt }).from(contacts).where(eq(contacts.id, people[0].id));
+  for (const minutes of [-1, 1]) {
+    await db.insert(reminders).values({ userId: USER, title: "Send Ada the notes", dueDate: new Date(adaBefore.at!.getTime() + minutes * 60_000), status: "pending", priority: "high", contactId: people[0].id });
+    t.check(`a reminder is shown before a bare follow-up due the same day (${minutes > 0 ? "later" : "earlier"} by a minute)`, await adaShows("Send Ada the notes"));
+    await db.delete(reminders).where(and(eq(reminders.userId, USER), eq(reminders.title, "Send Ada the notes")));
+  }
+
   const dash2 = await getDashboardData(USER, { tz: TZ, now });
   t.check("the dashboard hands over that same list", JSON.stringify(dash2.today.items.map((i) => i.id)) === JSON.stringify(day1.items.map((i) => i.id)) && dash2.today.day === now.toISOString().slice(0, 10), JSON.stringify(dash2.today.items.map((i) => i.title)));
   await db.update(contacts).set({ lastInteractionAt: at(-30) }).where(eq(contacts.id, people[0].id));
