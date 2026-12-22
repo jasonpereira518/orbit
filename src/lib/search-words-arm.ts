@@ -5,10 +5,10 @@
  * which holds employers and schools. One statement reads all three, because a word's weight
  * depends on how many people it matches in any of them, and nobody can be ranked without it.
  *
- * It scores twice. The first pass adds up the weights of the words each person matches, which is
- * cheap enough to do for everyone. Only the best few hundred get the second, which looks at where
- * each word matched. Among equals the first pass keeps a name, role or tag ahead of a mention in
- * the notes, and then whoever is closer, so a crowd cannot push the right person out of reach.
+ * It scores twice. The first pass knows only roughly where each word matched, which is cheap
+ * enough to find out for everyone. Only the best few hundred get the second, which looks closely.
+ * Both add up weight times place, word by word, so a crowd that mentions a word in its notes
+ * cannot push out the few who have it as their employer, whatever else they all match.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
@@ -61,6 +61,18 @@ const PLACE = {
 } as const;
 
 /**
+ * The places as the first pass knows them: what an exact match is worth in a name, in a role,
+ * tag or current job, in a detail or past job, and in the notes.
+ */
+const ROUGH = { name: PLACE.exactInA, role: PLACE.exactInB, detail: PLACE.exactInC, notes: PLACE.exactInD } as const;
+
+/**
+ * What an extra term adds in the first pass, times the smallest weight: just less than any word
+ * that was typed, so it settles equals and never beats one.
+ */
+const ROUGH_EXTRA = 0.99 * PLACE.other;
+
+/**
  * Longer than any real word or company name. Without a limit a pasted page reaches Postgres as
  * one phrase, which overflows its stack, and a word over 2 KB is left out of a phrase, which
  * then matches on the words around it.
@@ -111,6 +123,9 @@ function distinct(terms: Term[]): Term[] {
 /** The terms that match one request word, or all the extra terms together. */
 type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[] };
 
+const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
+const inTag = (m: Matcher) => [...m.exact, ...m.stem];
+
 function matcherOf(word: RequestWord): Matcher {
   const form = word.prefix ? startOfWord : wholeWord;
   const stem = clean(word.stem);
@@ -124,33 +139,37 @@ function matcherOf(word: RequestWord): Matcher {
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
     // is looked for too, since a stem cut short ("Müll" of "Müller") is not a whole word.
-    org: !org || org === stem ? form(org) : [...wholeWord(org), ...wholeWord(normalizeCompanyKey(clean(word.text)))],
+    org: !org || org === stem
+      ? form(org)
+      : [org, normalizeCompanyKey(clean(word.text))].filter(picksOutCompany).flatMap(wholeWord),
   };
 }
 
+/** On its own "inc" picks out no company, and neither does the "l" left of "Él". */
+function picksOutCompany(key: string): boolean {
+  return key.replaceAll(" ", "").length >= 2 && !LEGAL_SUFFIXES.has(key);
+}
+
 /** An extra term is another way of saying something, so it matches the way a short form does. */
-function extraMatcherOf(expansionTerms: string[], words: RequestWord[]): Matcher {
-  // One that repeats a word of the request says nothing new, and would pass for another word
-  // the person lacks.
-  const known = new Set(words.flatMap((word) => [word.text, word.stem, `${word.stem}s`, ...word.alts].map(clean)));
-  const terms = expansionTerms
-    .map(clean)
+function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matcher {
+  // One whose every word already finds a word of the request says nothing new, and would pass
+  // for another word the person lacks. "Venture capital" is one too where "vc" was typed.
+  const known = wordMatchers.flatMap(inText);
+  const isRepeat = (term: string) =>
+    known.some(({ phrase }) => phrase === term) ||
+    term.split(" ").every((phrase) => known.some((other) => covers(other, { phrase, prefix: false })));
+  const terms = [...new Set(expansionTerms.map(clean))]
     // "C++" leaves a lone letter, which is mostly found as somebody's initial.
-    .filter((term) => term && !known.has(term) && !/^[a-z]$/.test(term))
+    .filter((term) => term && !isRepeat(term) && !/^[a-z]$/.test(term))
     .slice(0, MAX_EXTRA_TERMS);
-  // On its own "inc" picks out no company, and neither does the "l" left of "Él".
-  const orgs = terms.map(normalizeCompanyKey).filter((key) => key.length >= 2 && !LEGAL_SUFFIXES.has(key));
   return {
     exact: [],
     stem: [],
     short: terms.flatMap(asWritten),
     shortInTag: terms.flatMap(wholeWord),
-    org: orgs.flatMap(wholeWord),
+    org: terms.map(normalizeCompanyKey).filter(picksOutCompany).flatMap(wholeWord),
   };
 }
-
-const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
-const inTag = (m: Matcher) => [...m.exact, ...m.stem];
 
 /** `vector` holds one of the terms, under one of `labels` when given. */
 function says(vector: SQL, terms: Term[], labels = ""): SQL {
@@ -194,6 +213,15 @@ const col = (name: string, i: number) => sql.raw(`${name}${i}`);
 const bit = (i: number) => 1 << i;
 const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
 
+/**
+ * "rough" is three such masks in one integer, for the words found in a detail, a role and a
+ * name. Each is as wide as a full request and its extra terms.
+ */
+const MASK_WIDTH = 9;
+const inDetail = (i: number) => bit(i);
+const inRole = (i: number) => bit(i + MASK_WIDTH);
+const inName = (i: number) => bit(i + 2 * MASK_WIDTH);
+
 /** A bit for each matcher whose terms match. One without terms is left out of the statement. */
 function bitsOf(matchers: Matcher[], termsOf: (m: Matcher) => Term[], matches: (terms: Term[]) => SQL): SQL {
   const bits = matchers.flatMap((m, i) =>
@@ -234,7 +262,8 @@ function placeOf(m: Matcher, i: number): SQL {
  *
  * `filter` is a condition on `contacts`. `credited` are the indexes of the words it already
  * guarantees: everyone passing it matches those in full, even with nothing else to show for
- * it. `expansionTerms` never change a place or a weight; they are reported in `extra`.
+ * it. `expansionTerms` never change a place or a weight. They are reported in `extra`, and count
+ * towards the order as a stand-in for a word the person lacks.
  */
 export async function wordsArm(
   userId: string,
@@ -246,7 +275,7 @@ export async function wordsArm(
   const { filter } = options;
 
   const wordMatchers = words.map(matcherOf);
-  const extraMatcher = extraMatcherOf(options.expansionTerms, words);
+  const extraMatcher = extraMatcherOf(options.expansionTerms, wordMatchers);
   const hasExtra = extraMatcher.short.length > 0;
   const matchers = hasExtra ? [...wordMatchers, extraMatcher] : wordMatchers;
   const wordBits = bit(words.length) - 1;
@@ -256,11 +285,14 @@ export async function wordsArm(
     (bits, _, i) => (filter && options.credited.includes(i) ? bits | bit(i) : bits),
     0
   );
+  /** The words someone has to match to count as found by what was typed. */
+  const asked = words.flatMap((_, i) => (creditedBits & bit(i) ? [] : [i]));
   const forEachWord = (part: (i: number) => SQL, separator: SQL) =>
     sql.join(words.map((_, i) => part(i)), separator);
 
-  // Without a filter a tag or job counts whoever's contact it is on: checking costs a lookup for
-  // each, and a stray link to another account can only move a weight. "top" leaves them out.
+  // Without a filter a tag or job counts whoever's contact it is on, since checking costs a lookup
+  // for each. "top" leaves out anyone from another account, so the most a stray link can do is
+  // move a weight or, in "ahead", take up a place on the shortlist.
   const inFilter = (contactId: SQL) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
   const total =
     // One word is the whole request whatever it weighs, so its people are not worth counting.
@@ -269,8 +301,34 @@ export async function wordsArm(
       : filter
         ? sql`(select count(*) from allowed)`
         : sql`(select count(*) from contacts where contacts.user_id = ${userId})`;
-  const anyWord = wordMatchers.flatMap(inText);
   const tsv = sql`contacts.search_tsv`;
+  /** The highest rough place of each word in someone's text. A credited one counts in full anyway. */
+  const roughInText = asked.length
+    ? sql.join(
+        asked.map((i) => {
+          const labelled = (labels: string) => says(sql`found.search_tsv`, inText(wordMatchers[i]), labels);
+          return sql`case when not ${has("found.said", bit(i))} then 0
+            when ${labelled("AB")} then case when ${labelled("A")} then ${num(inName(i))} else ${num(inRole(i))} end
+            when ${labelled("C")} then ${num(inDetail(i))} else 0 end`;
+        }),
+        sql` | `
+      )
+    : sql`0`;
+  const roughPlace = (i: number) =>
+    creditedBits & bit(i)
+      ? sql`1`
+      : sql`case when ${has("rough", inName(i))} then ${num(ROUGH.name)} when ${has("rough", inRole(i))} then ${num(ROUGH.role)}
+          when ${has("rough", inDetail(i))} then ${num(ROUGH.detail)} when ${has("hit", bit(i))} then ${num(ROUGH.notes)} else 0 end`;
+
+  // Whoever matches something that was typed comes before anyone who only passes the filter or
+  // has an extra term.
+  const typedFirst = asked.length
+    ? sql`greatest(${sql.join(asked.map((i) => sql`placed.${col("p", i)}`), sql`, `)}) > 0 desc, `
+    : sql``;
+  // An extra term stands in for the heaviest word they lack.
+  const standIn = hasExtra
+    ? sql` + placed.extra * greatest(${forEachWord((i) => sql`case when placed.${col("p", i)} = 0 then weights.${col("w", i)} else 0 end`, sql`, `)})`
+    : sql``;
 
   const db = await getDb();
   const result = await db.execute(sql`
@@ -287,25 +345,25 @@ export async function wordsArm(
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
       where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
     ), hits as (
-      -- "strength" is the best place any word matched: 3 a name, 2 a role, tag or current job,
-      -- 1 a detail or past job, 0 the notes. It only orders people whose words weigh the same.
-      select contacts.id, ${
-        // With one matcher, the "where" has already asked.
-        matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
-      } as said,
-        0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        case when ${says(tsv, anyWord, "AB")} then case when ${says(tsv, anyWord, "A")} then 3 else 2 end
-          when ${says(tsv, anyWord, "C")} then 1 else 0 end as strength
-      from contacts ${inFilter(sql`contacts.id`)}
-      where contacts.user_id = ${userId} and ${says(tsv, matchers.flatMap(inText))}
+      select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
+        ${roughInText} as rough
+      from (
+        -- "offset 0" has "said" worked out once a row rather than wherever it is used.
+        select contacts.id, contacts.search_tsv, ${
+          // With one matcher, the "where" has already asked.
+          matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
+        } as said
+        from contacts ${inFilter(sql`contacts.id`)}
+        where contacts.user_id = ${userId} and ${says(tsv, matchers.flatMap(inText))} offset 0
+      ) found
+      -- The rest in the same order: said, tagged, tagged_short, now_at, was_at, left_in, rough.
       union all
-      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null,
-        ${hasExtra ? sql`case when ${has("(tag.tagged | tag.tagged_short)", wordBits)} then 2 else 0 end` : sql`2`}
+      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0
       from tag_matches tag join contact_tags link on link.tag_id = tag.id ${inFilter(sql`link.contact_id`)}
       union all
       select job.contact_id, 0, 0, 0,
         case when job.is_current then found.bits else 0 end, case when job.is_current then 0 else found.bits end,
-        job.end_year, case ${hasExtra ? sql`when not ${has("found.bits", wordBits)} then 0` : sql``} when job.is_current then 2 else 1 end
+        job.end_year, 0
       from (
         -- "offset 0" has the padded name made once a row rather than once a pattern.
         select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
@@ -316,14 +374,15 @@ export async function wordsArm(
       where found.bits > 0
       ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
     ), matched as materialized (
-      select id, max(strength) as strength,
+      select id,
+        bit_or(rough | ((tagged | tagged_short | now_at) << ${num(MASK_WIDTH)}) | was_at) as rough,
         bit_or(said) as said, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short,
         bit_or(now_at) as now_at, bit_or(was_at) as was_at,
         bit_or(said | tagged | tagged_short | now_at | was_at) | ${num(creditedBits)} as hit,
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
       from hits group by id
     ), combinations as materialized (
-      select hit, strength, count(*) as people from matched group by hit, strength
+      select hit, rough, count(*) as people from matched group by hit, rough
     ), weights as materialized (
       select ${forEachWord(
         (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("w", i)}`,
@@ -337,23 +396,23 @@ export async function wordsArm(
         from combinations
       ) counted
     ), scored as materialized (
-      -- "ahead" is how many people come before everyone with this score and strength.
+      -- "ahead" is how many people come before everyone with this score.
       select *, coalesce(sum(people) over (
-        order by score desc, strength desc groups between unbounded preceding and 1 preceding
+        order by score desc groups between unbounded preceding and 1 preceding
       ), 0) as ahead
       from (
-        select hit, strength, people, ${forEachWord((i) => sql`case when ${has("hit", bit(i))} then ${col("w", i)} else 0 end`, sql` + `)}
+        select hit, rough, people, ${forEachWord((i) => sql`${roughPlace(i)} * ${col("w", i)}`, sql` + `)}
           ${hasExtra ? sql`+ case when ${has("hit", extraBit)} and (hit & ${num(wordBits)}) <> ${num(wordBits)}
-              then least(${forEachWord((i) => col("w", i), sql`, `)}) else 0 end` : sql``} as score
+              then ${num(ROUGH_EXTRA)} * least(${forEachWord((i) => col("w", i), sql`, `)}) else 0 end` : sql``} as score
         from combinations, weights
       ) sums
     ), top as materialized (
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv
-      from scored join matched using (hit, strength)
+      from scored join matched using (hit, rough)
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}
       where scored.ahead < ${num(SHORTLIST)}
-      order by scored.score desc, strength desc, contacts.closeness desc nulls last, matched.id
+      order by scored.score desc, contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.closeness, top.left_in,
@@ -368,7 +427,7 @@ export async function wordsArm(
     select weights.*, (
       select json_agg(best) from (
         select placed.* from placed
-        order by ${forEachWord((i) => sql`placed.${col("p", i)} * weights.${col("w", i)}`, sql` + `)} desc,
+        order by ${typedFirst}${forEachWord((i) => sql`placed.${col("p", i)} * weights.${col("w", i)}`, sql` + `)}${standIn} desc,
           placed.closeness desc nulls last, placed.left_in desc nulls first, placed.id
         limit ${num(MAX_HITS)}
       ) best

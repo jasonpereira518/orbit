@@ -40,6 +40,11 @@ async function tagWith(tagId: string, contactId: string) {
   await (await getDb()).insert(contactTags).values({ contactId, tagId });
 }
 
+async function tagEveryone(tagId: string, userId: string) {
+  await (await getDb()).execute(sql`
+    insert into contact_tags (contact_id, tag_id) select id, ${tagId} from contacts where user_id = ${userId}`);
+}
+
 async function addJob(userId: string, contactId: string, { at, current = false, left }: Job) {
   await (await getDb()).insert(contactExperiences).values({
     userId, contactId, kind: "role", organization: at, organizationNormalized: normalizeCompanyKey(at),
@@ -47,15 +52,20 @@ async function addJob(userId: string, contactId: string, { at, current = false, 
   });
 }
 
-/** 450 people at once: more than the statement looks at closely. */
-async function addCrowd(userId: string, column: "company" | "title" | "location" | "notes", value: string) {
+type Trait = "company" | "title" | "industry" | "location" | "notes";
+
+/** By default 450 people at once: more than the statement looks at closely. */
+async function addCrowd(userId: string, traits: Partial<Record<Trait, string>>, size = 450) {
+  const { company = null, title = null, industry = null, location = null, notes = null } = traits;
   await (await getDb()).execute(sql`
-    insert into contacts (user_id, full_name, ${sql.raw(column)})
-    select ${userId}, 'Crowd ' || g, ${value} from generate_series(1, 450) g`);
+    insert into contacts (user_id, full_name, company, title, industry, location, notes)
+    select ${userId}, 'Crowd ' || g, ${company}::text, ${title}::text, ${industry}::text, ${location}::text, ${notes}::text
+    from generate_series(1, ${sql.raw(String(size))}) g`);
 }
 
+let lastIds = 0;
 /** Sorts after every random id, so nobody given one is kept by the luck of the id. */
-const lastId = (n: number) => `ffffffff-ffff-4fff-bfff-fffffffffff${n}`;
+const lastId = () => `ffffffff-ffff-4fff-bfff-fffffffff${(++lastIds).toString(16).padStart(3, "0")}`;
 
 type Options = Partial<Parameters<typeof wordsArm>[2]>;
 const search = (userId: string, query: string, options: Options = {}) =>
@@ -141,6 +151,8 @@ async function whereItMatched() {
   t.check("\"Über\" finds Über and not Berkeley", same(ids(accented), [uber]), show(accented.hits));
   t.check("\"L'Oréal\" finds L'Oréal", same(ids(await search(U, "L'Oréal")), [loreal]));
   t.check("\"Müller\" finds Müller, though its ending is cut", same(ids(await search(U, "Müller")), [muller]));
+  t.check("the one letter left of \"tó\" or \"été\" does not find AT&T",
+    [...ids(await search(U, "tó")), ...ids(await search(U, "été"))].length === 0);
 }
 
 async function weights() {
@@ -171,42 +183,119 @@ async function weights() {
 /** More people match than are looked at closely, and the best of them hold the last ids. */
 async function crowds() {
   const work = fakeUserId("crowd_work");
-  await addCrowd(work, "notes", "Asked about stripe.");
+  await addCrowd(work, { notes: "Asked about stripe." });
   const staff: string[] = [];
-  for (let i = 1; i <= 5; i++) staff.push(await add(work, `Staff ${i}`, { id: lastId(i), company: "Stripe" }));
+  for (let i = 1; i <= 5; i++) staff.push(await add(work, `Staff ${i}`, { id: lastId(), company: "Stripe" }));
   const stripe = await search(work, "stripe");
   t.check("5 people who work at Stripe lead 450 whose notes mention it", same(ids(stripe).slice(0, 5).sort(), staff.sort()));
   t.check("at most 200 come back", stripe.hits.length === 200, String(stripe.hits.length));
 
   const place = fakeUserId("crowd_place");
-  await addCrowd(place, "notes", "Flew via Toronto.");
-  const local = await add(place, "Local", { id: lastId(6), location: "Toronto" });
+  await addCrowd(place, { notes: "Flew via Toronto." });
+  const local = await add(place, "Local", { id: lastId(), location: "Toronto" });
   t.check("someone in Toronto leads 450 whose notes mention it", ids(await search(place, "toronto"))[0] === local);
 
   const equal = fakeUserId("crowd_equal");
-  await addCrowd(equal, "title", "Welder");
-  const friend = await add(equal, "Friend", { id: lastId(7), title: "Welder", closeness: 90 });
+  await addCrowd(equal, { title: "Welder" });
+  const friend = await add(equal, "Friend", { id: lastId(), title: "Welder", closeness: 90 });
   t.check("the closest of 451 equal matches is first", ids(await search(equal, "welder"))[0] === friend);
+  const namesake = await add(equal, "Ann Welder", { id: lastId() });
+  t.check("someone named Welder comes before 451 who are one", ids(await search(equal, "welder"))[0] === namesake);
 
   const club = fakeUserId("crowd_tag");
-  await addCrowd(club, "location", "Porto");
-  const nearest = await add(club, "Nearest", { id: lastId(9), closeness: 90 });
-  const tag = await newTag(club, "Sommelier");
-  await (await getDb()).execute(sql`
-    insert into contact_tags (contact_id, tag_id) select id, ${tag} from contacts where user_id = ${club}`);
+  await addCrowd(club, { location: "Porto" });
+  const nearest = await add(club, "Nearest", { id: lastId(), closeness: 90 });
+  await tagEveryone(await newTag(club, "Sommelier"), club);
   t.check("the closest of 451 people who share only a tag is first", ids(await search(club, "sommelier"))[0] === nearest);
 
   const halves = fakeUserId("crowd_halves");
-  await addCrowd(halves, "title", "Glazier");
-  await addCrowd(halves, "company", "Tiler");
+  await addCrowd(halves, { title: "Glazier" });
+  await addCrowd(halves, { company: "Tiler" });
   const split = await search(halves, "glazier tiler");
   t.check("two crowds that weigh the same do not shut each other out", split.hits.length === 200, String(split.hits.length));
+}
+
+/** The same with several words: a good match on one must not hide a poor match on another. */
+async function crowdsOnSeveralWords() {
+  const leads = (result: { hits: WordHit[] }, best: string[]) =>
+    same(ids(result).slice(0, best.length).sort(), [...best].sort());
+
+  const two = fakeUserId("crowd_two");
+  await addCrowd(two, { title: "Engineer", notes: "Asked about stripe." });
+  const engineers: string[] = [];
+  for (let i = 1; i <= 5; i++) {
+    engineers.push(await add(two, `Staff ${i}`, { id: lastId(), title: "Engineer", company: "Stripe" }));
+  }
+  t.check("5 engineers at Stripe lead 450 engineers whose notes mention it",
+    leads(await search(two, "stripe engineer"), engineers));
+
+  const inside = fakeUserId("crowd_credited");
+  await addCrowd(inside, { company: "Toronto Metro", location: "Toronto", notes: "Asked about stripe." });
+  await tagEveryone(await newTag(inside, "Toronto"), inside);
+  const locals: string[] = [];
+  for (let i = 1; i <= 3; i++) {
+    locals.push(await add(inside, `Staff ${i}`, { id: lastId(), company: "Stripe", location: "Toronto" }));
+  }
+  t.check("a good match on a word the filter guarantees hides nothing either",
+    leads(await search(inside, "stripe toronto", { filter: sql`contacts.location = 'Toronto'`, credited: [1] }), locals));
+
+  const three = fakeUserId("crowd_three");
+  await addCrowd(three, { title: "Engineer", notes: "Asked about stripe in Berlin." });
+  await addCrowd(three, { title: "Engineer", location: "Berlin" }, 60);
+  await addCrowd(three, { title: "Engineer" }, 60);
+  // Enough others that the three words weigh something different.
+  await addCrowd(three, { title: "Baker" }, 1500);
+  const rare = await add(three, "Rare", { id: lastId(), company: "Stripe", notes: "Was an engineer in Berlin." });
+  t.check("someone at Stripe, the rarest of three words, leads 450 who have the commonest as their title",
+    leads(await search(three, "engineer berlin stripe"), [rare]));
 
   const loose = fakeUserId("crowd_extra");
-  await addCrowd(loose, "title", "Quilling teacher");
-  const helped = await add(loose, "Helped", { id: lastId(8), title: "Quill maker", notes: "Payments." });
+  await addCrowd(loose, { title: "Quilling teacher" });
+  const helped = await add(loose, "Helped", { id: lastId(), title: "Quill maker", notes: "Payments." });
   t.check("an extra term keeps someone in reach who lacks a word",
-    ids(await search(loose, "quill zebra", { expansionTerms: ["payments"] }))[0] === helped);
+    leads(await search(loose, "quill zebra", { expansionTerms: ["payments"] }), [helped]));
+
+  const typed = fakeUserId("crowd_typed");
+  await addCrowd(typed, { title: "Payments lead" });
+  const mention = await add(typed, "Mention", { id: lastId(), notes: "Works on fintech." });
+  t.check("someone whose notes hold the typed word leads 450 with only an extra term",
+    leads(await search(typed, "fintech", { expansionTerms: ["payments"] }), [mention]));
+
+  const synonym = fakeUserId("crowd_synonym");
+  await addCrowd(synonym, { industry: "Fintech" }, 250);
+  const backers: string[] = [];
+  for (let i = 1; i <= 5; i++) {
+    backers.push(await add(synonym, `Backer ${i}`, { id: lastId(), title: "Angel backer", notes: "Knows fintech." }));
+  }
+  t.check("5 people an extra term finds for the missing word lead 250 who lack it",
+    leads(await search(synonym, "fintech investors", { expansionTerms: ["angel backer"] }), backers));
+}
+
+/** As many words as a request can have, and extra terms besides: the masks at their fullest. */
+async function eightWords() {
+  const U = fakeUserId("eight");
+  const query = "otter welder lisbon vc robotics kayak paintings zebra";
+  // Found only by the extra term, whose bit sits next to the words' own.
+  await addCrowd(U, { location: "Porto" });
+  await tagEveryone(await newTag(U, "bees"), U);
+  const all = await add(U, "Ann Otter", {
+    title: "Welder, Venture Capital", location: "Lisbon", industry: "Robotic surgery",
+    notes: "Took up kayak, painted a boat, keeps bees.",
+  });
+  const last = await add(U, "Zebra Vance", { jobs: [{ at: "Bees United", current: true }] });
+  const now = await add(U, "Cat Now", { jobs: [{ at: "Zebra Labs", current: true }] });
+  const then = await add(U, "Dan Then", { jobs: [{ at: "Zebra Labs", left: 2019 }] });
+  const extra = await add(U, "Eve Extra", { closeness: 90, jobs: [{ at: "Bees United", current: true }] });
+
+  const eight = await search(U, query, { expansionTerms: ["bees"] });
+  placed("each of 8 words has its own place", eight, all, [1, 0.97, 0.9, 0.85, 0.81, 0.7, 0.6, 0]);
+  placed("a match on the last word stays on it", eight, last, [0, 0, 0, 0, 0, 0, 0, 1]);
+  placed("so does a current job", eight, now, [0, 0, 0, 0, 0, 0, 0, 0.97]);
+  placed("so does a past job", eight, then, [0, 0, 0, 0, 0, 0, 0, 0.85]);
+  placed("an extra term lands on none of the words", eight, extra, [0, 0, 0, 0, 0, 0, 0, 0]);
+  t.check("extra terms beside 8 words", same([all, last, now, extra].map((id) => hitOf(eight, id)?.extra), [0.6, 0.85, 0, 0.85]));
+  t.check("everyone with only an extra term comes after them",
+    same(ids(eight).slice(0, 5).sort(), [all, last, now, then, extra].sort()) && ids(eight)[4] === extra);
 }
 
 async function filters() {
@@ -270,6 +359,15 @@ async function extras() {
     same(await search(U, "designer lisbon", { expansionTerms: ["Co"] }), without));
   t.check("an extra term that repeats a word, its stem or its plural is dropped, and does not use up one of the four",
     same(await search(U, "designer lisbon", { expansionTerms: ["Designer", "design", "designs", "Lisbon!", "Payments"] }), withExtra));
+  const team = fakeUserId("extra_team");
+  const coder = await add(team, "Gil Coder", { title: "Software engineer" });
+  t.check("so is one made up only of words of the request", same(
+    await search(team, "software engineers at Acme", { expansionTerms: ["Software Engineer"] }),
+    await search(team, "software engineers at Acme")));
+  t.check("one with a word of its own is kept",
+    hitOf(await search(team, "software at Acme", { expansionTerms: ["Software Engineer"] }), coder)?.extra === 0.85);
+  t.check("an extra term given twice counts once towards the four",
+    same(await search(U, "designer lisbon", { expansionTerms: ["aa", "AA", "aa!", "bb", "Payments"] }), withExtra));
   t.check("an extra term that repeats a short form is dropped",
     same(await search(U, "vc lisbon", { expansionTerms: ["Venture Capital"] }), await search(U, "vc lisbon")));
 }
@@ -290,16 +388,22 @@ async function hostileText() {
 
   const raw = (text: string, over: Partial<RequestWord> = {}): RequestWord =>
     ({ text, stem: text, prefix: false, alts: [text], orgStem: text, ...over });
+  const quietly = async (words: RequestWord[], expansionTerms: string[]): Promise<string> => {
+    const options = { filter: null, credited: [], expansionTerms };
+    const result = await wordsArm(U, { words, looksLikeName: false }, options).catch((error: unknown) => String(error));
+    const quiet = typeof result !== "string" && result.hits.length === 0 && result.weights.length === 1;
+    return quiet ? "" : show(result);
+  };
   const nasty = ["", " ", "'", "''", "\\", "\\'", "%", "_", "%%", "x' | 'investor", "zz':* | 'investor':*", "!zebra", "zebra <-> !x",
     "(", ":*", "&", "zebra\u0000", "\ud800", "\ufe0f", "z".repeat(3000), `${"z".repeat(3000)} investor`, "who ".repeat(20000)];
   for (const text of nasty) {
     for (const prefix of [false, true]) {
-      const words = [raw(text, { prefix })];
-      const result = await wordsArm(U, { words, looksLikeName: false }, { filter: null, credited: [], expansionTerms: [text] })
-        .catch((error: unknown) => String(error).slice(0, 200));
-      const quiet = typeof result !== "string" && result.hits.length === 0 && result.weights.length === 1;
-      t.check(`a word of ${show(text.slice(0, 24))}${prefix ? " as a prefix" : ""} finds nobody`, quiet, quiet ? "" : show(result));
+      const result = await quietly([raw(text, { prefix })], []);
+      t.check(`a word of ${show(text.slice(0, 24))}${prefix ? " as a prefix" : ""} finds nobody`, result === "", result);
     }
+    // Beside a word that has nothing to do with it, or it would be dropped as a repeat.
+    const result = await quietly([raw("quokka")], [text]);
+    t.check(`an extra term of ${show(text.slice(0, 24))} finds nobody`, result === "", result);
   }
   const mixed = await search(U, "investor", { expansionTerms: ["'", "!!!", "%"] });
   t.check("extra terms with nothing left are dropped", same(ids(mixed), [person]) && mixed.hits[0].extra === 0);
@@ -313,7 +417,7 @@ async function otherAccounts() {
   await add(mine, "Ben Mine", { jobs: [{ at: "Marmot Labs", current: true }] });
   await add(mine, "Cat Mine", { location: "Lisbon" });
   // Enough others that both words are rare, or every weight would sit at its minimum.
-  await addCrowd(mine, "title", "Baker");
+  await addCrowd(mine, { title: "Baker" });
 
   // Without brackets of its own, so that the "or" would reach past the account check.
   const lisbon = sql`contacts.location = 'Porto' or contacts.location = 'Lisbon'`;
@@ -361,6 +465,8 @@ async function main() {
   await whereItMatched();
   await weights();
   await crowds();
+  await crowdsOnSeveralWords();
+  await eightWords();
   await filters();
   await extras();
   await hostileText();
