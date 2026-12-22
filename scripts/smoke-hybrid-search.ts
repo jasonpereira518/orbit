@@ -281,6 +281,7 @@ async function main() {
   await ranking(db);
   await namesOnly(db);
   await namesInACrowd(db);
+  await namesWithAnInitial(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -477,6 +478,29 @@ async function namesInACrowd(db: Db) {
       }
     }
   }
+}
+
+/** A lone letter is the start of another part of the name, not a letter to ignore. */
+async function namesWithAnInitial(db: Db) {
+  const account = "smoke-hybrid-initial-user";
+  const ids = await addPeople(db, account, [
+    ...["Abbott", "Carver", "Lowry", "Marsh"].map((last) => ({ fullName: `Priya ${last}`, closeness: 90 })),
+    { fullName: "Priya Raman", closeness: 5 },
+    { fullName: "Bob Marsh", notes: "Series lead." },
+    { fullName: "Cy Dahl", title: "Series investor" },
+  ]);
+  const search = (query: string) => hybridSearchContacts(account, { query });
+  for (const query of ["priya r", "R. Priya", "Priya R"]) {
+    const hits = await search(query);
+    check(`"${query}" puts Priya Raman before four closer Priyas, and keeps them`, hits[0]?.fullName === "Priya Raman" && hits.length >= 5 && neverRises(hits), names(hits).join(", "));
+  }
+  let hits = await search("priya z");
+  check("a letter that fits nobody changes nothing", hits.length >= 5 && hits.slice(0, 4).every((h) => h.fit === 1 && h.closeness === 90), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+  hits = await search("series b");
+  check("\"series b\" is not a request for a Bob", hits[0]?.fullName === "Cy Dahl", names(hits).join(", "));
+  const instant: string[][] = [];
+  await hybridSearchContacts(account, { query: "priya r", onInstant: (found) => void instant.push(found) });
+  check("the first answer reads the letter too", instant[0]?.[0] === ids[4], String(instant[0]?.indexOf(ids[4])));
 }
 
 /** Meaning is looked up before the filter, so it can bring back a crowd who do not pass it. */

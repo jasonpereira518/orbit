@@ -111,6 +111,11 @@ function letterCount(word: string): number {
   return [...word.replace(/\p{M}/gu, "")].length;
 }
 
+/** An initial, say. In a script without spaces one character is often a whole word. */
+export function isLoneLetter(word: string): boolean {
+  return /^\p{L}\p{M}*$/u.test(word) && !UNSPACED_SCRIPT.test(word);
+}
+
 type TypedWord = {
   text: string;
   /** What is left of "don't" or "isn't": not a word anyone meant. */
@@ -151,8 +156,7 @@ function typedWords(query: string): TypedWord[] {
 function carriesMeaning({ text, negated, notPronoun }: TypedWord): boolean {
   if (negated) return false;
   if (notPronoun) return true;
-  if (/^\p{L}\p{M}*$/u.test(text) && !UNSPACED_SCRIPT.test(text)) return false;
-  return !FTS_STOPWORDS.has(text) && !REQUEST_FILLER.has(text) && !SHORT_FILLER.has(text);
+  return !isLoneLetter(text) && !FTS_STOPWORDS.has(text) && !REQUEST_FILLER.has(text) && !SHORT_FILLER.has(text);
 }
 
 function countsAgainstName({ text, negated }: TypedWord): boolean {

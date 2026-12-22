@@ -17,7 +17,7 @@ import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
-import { fitOf, goalMatcher, nameLikeness, orderCandidates, type Candidate } from "@/lib/search-fit";
+import { fitOf, goalMatcher, initialsMatcher, nameLikeness, orderCandidates, type Candidate } from "@/lib/search-fit";
 import { parseSearchRequest, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { wordsArm, type WordHit } from "@/lib/search-words-arm";
 
@@ -570,14 +570,18 @@ type FoundPerson = Candidate & {
 /**
  * Everyone any arm found, with what is known of them before their profile is read.
  * `guaranteed` is what the filter alone makes of each request word: 1 where it covers it.
+ *
+ * An initial ("priya r") is one more word, at the end of `places` and of the returned `weights`,
+ * which only a name can match. It weighs the least a word does, and is left out when it fits
+ * nobody found.
  */
 function gather(
   query: string,
   request: SearchRequest,
   guaranteed: number[],
   found: Found
-): { people: FoundPerson[]; fused: Fused } {
-  const { hits, weights, named, meant } = found;
+): { people: FoundPerson[]; fused: Fused; weights: number[] } {
+  const { hits, named, meant } = found;
   const idsOf = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
   const fused = fuse([
     // Someone with neither was found through the filter, whose values are in their own text.
@@ -596,16 +600,31 @@ function gather(
   const likenessOf = (row: NameRow) =>
     Math.max(...[row.full_name, row.preferred_name, row.company].map((name) => nameLikeness(query, name ?? "")));
 
+  const personOf = (id: string) => {
+    const row = nameOf.get(id);
+    return hitOf.get(id) ?? (row && { fullName: row.full_name, preferredName: row.preferred_name });
+  };
+  const fitsInitials = request.looksLikeName ? initialsMatcher(query) : null;
+  const fitting = new Set(
+    fitsInitials &&
+      [...fused.keys()].filter((id) => {
+        const name = personOf(id);
+        return name && [name.fullName, name.preferredName ?? ""].some(fitsInitials);
+      })
+  );
+  const weights = fitting.size ? [...found.weights, Math.min(...found.weights)] : found.weights;
+
   const people = [...fused]
     .sort(([, a], [, b]) => b.score - a.score)
     .map(([id], tieRank) => {
       const hit = hitOf.get(id);
       const row = nameOf.get(id);
-      const name = hit ?? (row && { fullName: row.full_name, preferredName: row.preferred_name });
+      const name = personOf(id);
+      // The word arm stops at 200 people, and those the name arm adds have passed the filter too.
+      const places = hit?.places ?? (row ? guaranteed : []);
       const person: Candidate = {
         id,
-        // The word arm stops at 200 people, and those the name arm adds have passed the filter too.
-        places: hit?.places ?? (row ? guaranteed : []),
+        places: fitting.has(id) ? [...places, 1] : places,
         extra: hit?.extra ?? 0,
         likeness: maybeName && row ? likenessOf(row) : 0,
         similarity: similarityOf.get(id) ?? null,
@@ -624,7 +643,7 @@ function gather(
         byMeaningOnly: !name,
       };
     });
-  return { people, fused };
+  return { people, fused, weights };
 }
 
 /**
@@ -704,9 +723,9 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     trigramArm(userId, options.query, filter, armLimit),
   ]).then(([words, named]) => {
     if (options.onInstant) {
-      const { people } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
+      const { people, weights } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
       const tierOf = new Map(people.map(({ id, nameTier }) => [id, nameTier]));
-      const ids = orderCandidates(people, words.weights, useContext)
+      const ids = orderCandidates(people, weights, useContext)
         .map(({ id }) => id)
         .sort((a, b) => tierOf.get(a)! - tierOf.get(b)!)
         .slice(0, limit);
@@ -718,11 +737,11 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     }
     return { ...words, named };
   });
-  const [{ hits, weights, named }, meant] = await Promise.all([
+  const [{ named, ...words }, meant] = await Promise.all([
     lexical,
     shared.embedding.then((embedding) => (embedding?.length ? semanticArm(userId, embedding, armLimit) : [])),
   ]);
-  const { people, fused } = gather(options.query, request, guaranteed, { hits, weights, named, meant });
+  const { people, fused, weights } = gather(options.query, request, guaranteed, { ...words, named, meant });
 
   let results: RankedContact[] = [];
   if (people.length) {

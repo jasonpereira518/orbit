@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contextCap, fitOf, goalMatcher, nameLikeness, orderCandidates, type Candidate, type PersonText } from "@/lib/search-fit";
+import { contextCap, fitOf, goalMatcher, initialsMatcher, nameLikeness, orderCandidates, type Candidate, type PersonText } from "@/lib/search-fit";
 import { parseSearchRequest, type SearchRequest } from "@/lib/search-request";
 
 const w = [4, 2, 1];
@@ -199,6 +199,45 @@ test("names in other scripts, and of one character", () => {
   assert.equal(nameLikeness("李", "李"), 1);
   assert.equal(nameLikeness("伟 李", "李 伟"), 1);
   assert.equal(nameLikeness("李", "王 伟"), 0);
+});
+
+test("a lone letter is the start of another part of the name", () => {
+  const rows: [query: string, name: string, fits: boolean][] = [
+    ["priya r", "Priya Raman", true],
+    ["r priya", "Priya Raman", true],
+    ["J. Tolliver", "Jade Tolliver", true],
+    ["john f kennedy", "John Fitzgerald Kennedy", true],
+    ["Zoë Å", "Zoe Angstrom", true],
+    ["priya r", "Priya Das", false],
+    // The one word it could start is the one already typed.
+    ["priya p", "Priya Das", false],
+    ["ada l", "Ada", false],
+    // Someone who only shares the letter is not who was meant.
+    ["series b", "Bob Marsh", false],
+    ["plan b", "Priya Bose", false],
+    // Without a letter there is nothing to fit, and letters alone are not a name.
+    ["priya raman", "Priya Raman", false],
+    ["j r", "Jade Raman", false],
+  ];
+  for (const [query, name, fits] of rows) assert.equal(initialsMatcher(query)?.(name) ?? false, fits, `${query} / ${name}`);
+});
+
+test("a name typed with an initial is more like the name it fits", () => {
+  assert.ok(nameLikeness("pria r", "Priya Raman") > 0.6);
+  assert.ok(nameLikeness("pria r", "Priya Das") < 0.6);
+  assert.equal(nameLikeness("r priya", "Priya Raman"), 0.95);
+  assert.equal(nameLikeness("priya r", "Priya R"), 1);
+});
+
+test("of two people with every word typed, the one with no other name comes first, by a hair", () => {
+  const named = (id: string, name: string, over: Partial<Candidate> = {}) =>
+    person({ id, places: [1, 1], likeness: nameLikeness("John Smith", name), ...over });
+  const longer = named("longer", "John Michael Smith");
+  const exact = named("exact", "John Smith", { tieRank: 1 });
+  assert.ok(longer.likeness < 1 && longer.likeness > 0.95);
+  assert.deepEqual(ids([longer, exact], [1, 1]), ["exact", "longer"]);
+  // Only a hair: whoever the user is close to is still the likelier one to be meant.
+  assert.deepEqual(ids([exact, { ...longer, closeness: 80 }], [1, 1]), ["longer", "exact"]);
 });
 
 test("an empty query or name is like nothing", () => {

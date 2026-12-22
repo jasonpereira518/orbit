@@ -8,7 +8,7 @@
  * A leaf, like `search-request.ts`: nothing here may import anything that reaches `@/db`.
  */
 import { nameTokens } from "@/lib/names/key";
-import type { RequestWord, SearchRequest } from "@/lib/search-request";
+import { isLoneLetter, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 
 export type Candidate = {
@@ -28,6 +28,10 @@ export type Candidate = {
 };
 
 const NAME_THRESHOLD = 0.6;
+/** How like a name its beginning is, and a name typed with an initial. */
+const STARTED_NAME = 0.95;
+/** A name with every word typed and others besides: only a hair behind the name itself. */
+const LONGER_NAME = 0.99;
 /** A name alone never quite counts as matching every word. */
 const NAME_FIT = 0.98;
 /** Similarity below the floor means nothing; this much above it means all it can. */
@@ -106,9 +110,10 @@ export function orderCandidates(
       const { words, named } = matchOf(c, weights);
       const context = (2 * clamp(c.goalMatch) + clamp(c.closeness, 100) / 100) / 3;
       const score = withMeaning(Math.max(words + cap * context, named + nameCap * context), c.similarity);
-      return { id: c.id, fit: fitOf(c, weights), score, tieRank: rank(c) };
+      return { id: c.id, fit: fitOf(c, weights), score, likeness: clamp(c.likeness), tieRank: rank(c) };
     })
-    .sort((a, b) => b.score - a.score || a.tieRank - b.tieRank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .sort((a, b) =>
+      b.score - a.score || b.likeness - a.likeness || a.tieRank - b.tieRank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map(({ id, fit, score }) => ({ id, fit, score }));
 }
 
@@ -149,6 +154,46 @@ function wordLikeness(a: string, b: string): number {
   return (2 * shared) / (pairs.length + others.length);
 }
 
+/** Lone letters typed beside a word of a name are initials: the "r" of "priya r". */
+function splitInitials(typed: string[]): { parts: string[]; initials: string[] } {
+  const parts = typed.filter((word) => !isLoneLetter(word));
+  return parts.length ? { parts, initials: typed.filter(isLoneLetter) } : { parts: typed, initials: [] };
+}
+
+/** How many of the initials start a word of the name that no other typed word has taken. */
+function initialsFound(initials: string[], parts: string[], words: string[]): number {
+  const free = [...words];
+  for (const part of parts) {
+    const alike = free.map((word) => wordLikeness(part, word));
+    const best = Math.max(0, ...alike);
+    if (best) free.splice(alike.indexOf(best), 1);
+  }
+  let found = 0;
+  for (const initial of initials) {
+    const at = free.findIndex((word) => word.startsWith(initial));
+    if (at < 0) continue;
+    free.splice(at, 1);
+    found++;
+  }
+  return found;
+}
+
+/**
+ * Whether a name fits every initial typed, or null when none was. The words typed beside them
+ * have to be in it too: "series b" is not asking for a Bob.
+ */
+export function initialsMatcher(query: string): ((name: string) => boolean) | null {
+  const { parts, initials } = splitInitials(nameTokens(query));
+  if (!initials.length) return null;
+  return (name) => {
+    const words = nameTokens(name);
+    return (
+      parts.every((part) => words.some((word) => word.startsWith(part))) &&
+      initialsFound(initials, parts, words) === initials.length
+    );
+  };
+}
+
 /** How much a query reads like this name, 0 to 1, allowing for typos. */
 export function nameLikeness(query: string, name: string): number {
   const typed = nameTokens(query);
@@ -157,8 +202,13 @@ export function nameLikeness(query: string, name: string): number {
   const whole = typed.join(" ");
   const full = words.join(" ");
   if (whole === full) return 1;
-  if ([...whole].length >= 2 && [full, ...words].some((part) => part.startsWith(whole))) return 0.95;
-  return sum(typed.map((a) => Math.max(...words.map((b) => wordLikeness(a, b))))) / typed.length;
+  if ([...whole].length >= 2 && [full, ...words].some((part) => part.startsWith(whole))) return STARTED_NAME;
+  const { parts, initials } = splitInitials(typed);
+  const alike = sum(parts.map((a) => Math.max(...words.map((b) => wordLikeness(a, b)))));
+  if (initials.length) {
+    return Math.min(STARTED_NAME, (alike + initialsFound(initials, parts, words)) / typed.length);
+  }
+  return Math.min(words.length > typed.length ? LONGER_NAME : 1, alike / typed.length);
 }
 
 /** Without `notes`: ranking never reads them, so callers need not load them. */
