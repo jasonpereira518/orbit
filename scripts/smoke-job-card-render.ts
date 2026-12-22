@@ -1,8 +1,8 @@
 /**
  * The shared job card, rendered in both densities. Pure tier: no database.
  *
- * Pins: no fake bar for an unknown total, a stopped job reads grey not red, a long title
- * truncates with Stop still reachable, and the corner caps at three.
+ * Pins: the ring never fakes a value for an unknown total, wears the job's color, ends gold,
+ * red or grey; a long title truncates with Stop still reachable, and the corner caps at three.
  *
  * Run: npx tsx scripts/smoke-job-card-render.ts
  */
@@ -10,7 +10,7 @@ import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { JobCard, JobStatusIcon, MoreInBell, bellJobs, cornerJobs } from "../src/components/jobs/job-card";
+import { JobCard, MoreInBell, bellJobs, cornerJobs } from "../src/components/jobs/job-card";
 import type { JobView } from "../src/lib/jobs/job-view";
 
 let failures = 0;
@@ -50,32 +50,30 @@ function html(job: JobView, density: "corner" | "bell") {
 for (const d of densities) {
   console.log(`Density: ${d}`);
   const unknown = html({ ...running, counts: undefined, detail: "2 people so far" }, d);
-  check("unknown total: no progressbar", !unknown.includes('role="progressbar"'));
+  check("unknown total: the ring turns", unknown.includes("animate-spin"));
+  check("unknown total: no made-up value", !unknown.includes("aria-valuenow"));
   check("unknown total: no pulsing placeholder", !unknown.includes("animate-pulse"));
   check("unknown total: says what it is doing", unknown.includes("2 people so far"));
   const zero = html({ ...running, counts: { done: 0, total: 50 } }, d);
-  check(
-    "known total at 0: empty bar shown",
-    zero.includes('role="progressbar"') && zero.includes('aria-valuenow="0"'),
-  );
+  check("known total at 0: an empty ring", zero.includes('role="progressbar"') && zero.includes('aria-valuenow="0"'));
   check("known total at 0: 0 of 50", zero.includes("0 of 50"));
-  // The icon is rendered by each row beside the card, so render both, as the rows do.
-  const withIcon = (job: JobView) =>
-    renderToStaticMarkup(
-      React.createElement(
-        "div",
-        null,
-        React.createElement(JobStatusIcon, { phase: job.phase, density: d }),
-        React.createElement(JobCard, { job, density: d }),
-      ),
-    );
-  const stopped = withIcon({ ...running, phase: "stopped", title: "Stopped" });
+  const counted = html({ ...running, counts: { done: 120, total: 340 } }, d);
+  check("counted: one progressbar, the ring", (counted.match(/role="progressbar"/g) ?? []).length === 1);
+  check("counted: no linear bar", !counted.includes("h-2 overflow-hidden"));
+  check("counted: one status line with count and percent", counted.includes("120 of 340 · 35%"));
+  const calendar = html({ ...running, sourceKind: "calendar-import" }, d);
+  check("the ring wears the job's color", calendar.includes("stroke-import-calendar"));
+  const unknownKind = html({ ...running, sourceKind: "k" }, d);
+  check("an unknown job wears primary", unknownKind.includes("stroke-primary"));
+  const stopped = html({ ...running, phase: "stopped", title: "Stopped" }, d);
   check(
     "stopped is grey, not red",
-    stopped.includes("text-muted-foreground") && !stopped.includes("text-destructive"),
+    stopped.includes("stroke-muted-foreground") && !stopped.includes("stroke-destructive"),
   );
-  const failed = withIcon({ ...running, phase: "failed", title: "Couldn’t finish importing" });
-  check("failed is red", failed.includes("text-destructive"));
+  const failed = html({ ...running, phase: "failed", title: "Couldn’t finish importing" }, d);
+  check("failed is red", failed.includes("stroke-destructive"));
+  const finishedRing = html({ ...running, phase: "done", title: "All set" }, d);
+  check("done ends gold with a check", finishedRing.includes("stroke-gold") && finishedRing.includes("data-ring-check"));
   const finishedDetail = html(
     { ...running, phase: "done", counts: undefined, detail: "48 contacts imported" },
     d,
@@ -94,12 +92,6 @@ for (const d of densities) {
   check(
     `a finished headline ${entrance ? "plays" : "does not replay"} its entrance`,
     done.includes("action-done-in") === entrance,
-  );
-  const stoppedIcon = renderToStaticMarkup(React.createElement(JobStatusIcon, { phase: "stopped", density: d }));
-  const failedIcon = renderToStaticMarkup(React.createElement(JobStatusIcon, { phase: "failed", density: d }));
-  check(
-    `a stopped or failed icon ${entrance ? "swaps in" : "does not replay its swap"}`,
-    stoppedIcon.includes("recorder-swap") === entrance && failedIcon.includes("recorder-swap") === entrance,
   );
 }
 

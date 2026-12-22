@@ -15,6 +15,10 @@ const base: BackgroundJob = {
 };
 
 describe("fromBackgroundJob", () => {
+  it("carries the store's kind as sourceKind, for the job's icon and color", () => {
+    assert.equal(fromBackgroundJob({ ...base, kind: "calendar-import" }).sourceKind, "calendar-import");
+  });
+
   it("maps identity fields", () => {
     const v = fromBackgroundJob(base);
     assert.equal(v.id, "j1");

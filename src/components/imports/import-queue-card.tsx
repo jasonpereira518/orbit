@@ -268,6 +268,7 @@ export function ImportQueueCard({
         {isRunning && job?.progress ? (
           <ImportProgress
             {...job.progress}
+            kind={job.kind}
             step={job.step}
             cancelling={job.cancelling}
             onCancel={stopQueue}

@@ -44,7 +44,7 @@ import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen } from "@/lib/feedback-ev
 import { ExtensionPromo } from "@/components/notifications/extension-promo";
 import { AccountAlerts } from "@/components/notifications/account-alerts";
 import { RowBubble } from "@/components/notifications/row-bubble";
-import { JobCard, JobStatusIcon, bellJobs } from "@/components/jobs/job-card";
+import { JobCard, bellJobs } from "@/components/jobs/job-card";
 import { fromBackgroundJob } from "@/lib/jobs/job-view";
 import { panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
 import {
@@ -613,9 +613,6 @@ function JobRow({
   const view = fromBackgroundJob(job);
   return (
     <div className={ROW}>
-      <IconDisc>
-        <JobStatusIcon phase={view.phase} density="bell" />
-      </IconDisc>
       <JobCard job={view} density="bell" onStop={job.onCancel} onDismiss={onDismiss} onOpen={onNavigate} />
     </div>
   );

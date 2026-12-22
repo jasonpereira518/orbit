@@ -1,5 +1,7 @@
 "use client";
 
+import { JobIcon } from "@/components/jobs/job-icon";
+import { WideProgressBar } from "@/components/jobs/wide-progress-bar";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import {
@@ -1427,17 +1429,15 @@ export function NetworkGraph({
             {refreshing && (
               <div className="absolute left-1/2 top-14 z-30 w-[min(90vw,320px)] -translate-x-1/2 rounded-xl border border-white/10 bg-[#080b12]/95 px-3 py-2.5">
                 <div className="mb-1.5 flex items-center justify-between text-2xs text-white/60">
-                  <span>Refreshing constellation…</span>
+                  <span className="flex items-center gap-1.5">
+                    <JobIcon icon="planet" className="size-3.5 text-gold" />
+                    Refreshing constellation…
+                  </span>
                   <span>
                     {refreshProgress.processed}/{refreshProgress.total || "…"}
                   </span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
+                <WideProgressBar pct={refreshProgress.total > 0 ? progressPct : null} tone="gold" label="Refreshing constellation" onDark />
               </div>
             )}
 

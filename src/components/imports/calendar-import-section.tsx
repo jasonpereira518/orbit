@@ -126,7 +126,7 @@ export function CalendarImportSection({
           Create follow-up reminders for recent past meetings
         </label>
         {pending && !importProgress ? <BusyHint>Working…</BusyHint> : null}
-        {importProgress ? <ImportProgress {...importProgress} /> : null}
+        {importProgress ? <ImportProgress {...importProgress} kind="calendar" /> : null}
         <div className="flex gap-2">
           <Button
             disabled={!calendarText || busy}

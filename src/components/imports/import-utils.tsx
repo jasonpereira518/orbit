@@ -2,6 +2,10 @@
 
 import { type ReactNode, useRef } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
+import { JobIcon } from "@/components/jobs/job-icon";
+import { JobTile, WideProgressBar } from "@/components/jobs/wide-progress-bar";
+import type { ImportJobKind } from "@/lib/import-job-runner";
+import { jobVisualFor } from "@/lib/jobs/job-visual";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fitsInOneRequest } from "@/lib/capture-limits";
@@ -181,6 +185,7 @@ export function ImportProgress({
   onCancel,
   cancelling = false,
   step,
+  kind,
 }: ImportProgressState & {
   onCancel?: () => void;
   cancelling?: boolean;
@@ -189,7 +194,10 @@ export function ImportProgress({
    * including the Settings dialog's — are unchanged.
    */
   step?: { index: number; total: number };
+  /** Which import this is, for its icon and color. None reads as a contact import. */
+  kind?: ImportJobKind;
 }) {
+  const visual = jobVisualFor(`${kind ?? "connections"}-import`);
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   const eta = useEtaCountdown({
     active: !cancelling && done > 0 && done < total,
@@ -212,7 +220,9 @@ export function ImportProgress({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+          <JobTile tone={visual.tone}>
+            <JobIcon icon={visual.icon} className="size-4" />
+          </JobTile>
           <div className="min-w-0">
             {step && step.total > 1 ? (
               <p className="text-[0.7rem] font-medium uppercase tracking-wide text-muted-foreground">
@@ -269,19 +279,8 @@ export function ImportProgress({
         </div>
       </div>
 
-      <div
-        className="h-1.5 overflow-hidden rounded-full bg-border/80"
-        role="progressbar"
-        aria-label="Import progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={pct}
-      >
-        <div
-          className="h-full rounded-full bg-primary transition-[width] duration-slow ease-house"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      {/* Until the first row lands it is still estimating: the segment moves rather than an empty bar sitting still. */}
+      <WideProgressBar pct={total > 0 && done > 0 ? pct : null} tone={visual.tone} label="Import progress" />
     </section>
   );
 }

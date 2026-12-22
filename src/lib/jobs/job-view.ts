@@ -15,6 +15,8 @@ export type JobKind =
 export type JobView = {
   id: string;
   kind: JobKind;
+  /** The background-job store's own `kind` ("calendar-import"), for the job's icon and color. */
+  sourceKind?: string;
   title: string;
   phase: JobPhase;
   step?: { index: number; count: number; label: string };
@@ -52,6 +54,7 @@ export function fromBackgroundJob(job: BackgroundJob): JobView {
   return {
     id: job.id,
     kind: "client",
+    sourceKind: job.kind,
     title: jobHeadline({
       label: job.label,
       phase,

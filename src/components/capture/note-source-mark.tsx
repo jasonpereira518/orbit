@@ -1,7 +1,7 @@
 "use client";
 
-import { Cloud, HardDrive, Mic } from "lucide-react";
-import { GranolaMark, NotionMark } from "@/components/settings/provider-marks";
+import { Cloud, Mic } from "lucide-react";
+import { DriveMark, GranolaMark, NotionMark } from "@/components/settings/provider-marks";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +27,7 @@ export function NoteSourceMark({ source, className }: { source: NoteSource; clas
       // eslint-disable-next-line @next/next/no-img-element -- a static app icon; next/image buys nothing here.
       return <img src="/orbit-logo.png" alt="" aria-hidden className={cn(size, "rounded-full")} />;
     case "drive":
-      return <BrandLogo domain="drive.google.com" name="" className={size} fallback={<HardDrive className={size} aria-hidden />} />;
+      return <DriveMark className={size} />;
     case "onedrive":
       return <BrandLogo domain="onedrive.live.com" name="" className={size} fallback={<Cloud className={size} aria-hidden />} />;
     case "notion":

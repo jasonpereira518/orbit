@@ -17,7 +17,6 @@ import {
   CalendarPlus,
   Contact,
   FileSpreadsheet,
-  HardDrive,
   Loader2,
   MailCheck,
   MessageCircle,
@@ -36,6 +35,7 @@ import { DriveImportCard } from "@/components/imports/drive-import-card";
 import { ImportSourceRow } from "@/components/imports/import-source-row";
 import { CalendarConnectionsCard } from "@/components/imports/calendar-connections-card";
 import { ImportProgress } from "@/components/imports/import-utils";
+import { DriveMark } from "@/components/settings/provider-marks";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LockedFeature } from "@/components/locked-feature";
@@ -687,7 +687,7 @@ export function ImportHub({
               {drivePickerBusy ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
-                <HardDrive className="size-4" />
+                <DriveMark className="size-4" />
               )}
               Choose from Google Drive
             </Button>
@@ -698,6 +698,7 @@ export function ImportHub({
       {showStandaloneProgress ? (
         <ImportProgress
           {...runningProgress}
+          kind={job?.kind}
           step={job?.step}
           cancelling={Boolean(job?.cancelling)}
           onCancel={cancelImportJob}

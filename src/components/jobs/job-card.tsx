@@ -8,9 +8,12 @@ import { RowBubble } from "@/components/notifications/row-bubble";
 import { cn } from "@/lib/utils";
 import { countsLine, type JobPhase } from "@/lib/jobs/job-copy";
 import type { JobView } from "@/lib/jobs/job-view";
+import { jobVisualFor } from "@/lib/jobs/job-visual";
+import { JobIcon } from "@/components/jobs/job-icon";
+import { ProgressRing } from "@/components/jobs/progress-ring";
 
 // The list rules live apart from the cards, so the shell can use them without loading these.
-export { CORNER_MAX, bellJobs, cornerJobs } from "@/lib/jobs/job-lists";
+export { CORNER_MAX, CORNER_MAX_PHONE, bellJobs, cornerJobs } from "@/lib/jobs/job-lists";
 
 /** The corner's last row when it holds more than `CORNER_MAX`: a pill pointing to the bell. */
 export function MoreInBell({ count }: { count: number }) {
@@ -52,45 +55,10 @@ function pctOf(job: JobView): number | null {
   return Math.min(100, Math.round((job.counts!.done / total) * 100));
 }
 
-/**
- * A determinate bar, only when the total is known. With no total there is no bar at all:
- * a made-up fraction would say more than we know. `keep` holds it on screen for the fold
- * after a job ends.
- */
-export function JobBar({
-  job,
-  label,
-  keep = false,
-}: {
-  job: JobView;
-  label: string;
-  keep?: boolean;
-}) {
-  if (job.phase !== "running" && !keep) return null;
-  const pct = pctOf(job);
-  if (pct === null) return null;
-  return (
-    <div
-      className="h-2 overflow-hidden rounded-full bg-border/80"
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pct}
-    >
-      <div
-        className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
-        style={{ width: `${pct}%` }}
-      />
-    </div>
-  );
-}
-
 export function JobCard({
   job,
   density,
   etaLabel,
-  foldProgress = false,
   onStop,
   onDismiss,
   onOpen,
@@ -98,8 +66,6 @@ export function JobCard({
   job: JobView;
   density: "corner" | "bell";
   etaLabel?: string | null;
-  /** Corner only: keep the progress block mounted so it can fold away when the job ends. */
-  foldProgress?: boolean;
   onStop?: () => void;
   onDismiss?: () => void;
   onOpen?: () => void;
@@ -108,9 +74,11 @@ export function JobCard({
   const pct = pctOf(job);
   const known = job.counts?.total ? job.counts : null;
 
-  const statusLine = known
-    ? [countsLine(known.done, known.total), `${pct}%`, etaLabel].filter(Boolean).join(" · ")
-    : (job.detail ?? job.step?.label ?? null);
+  // One status line: the count while it runs, otherwise what it is doing or how it ended.
+  const statusLine =
+    running && known
+      ? [countsLine(known.done, known.total), `${pct}%`, etaLabel].filter(Boolean).join(" · ")
+      : (job.detail ?? (running ? job.step?.label : null) ?? null);
 
   const linked = !!job.href && (job.phase === "needs-you" || job.phase === "done");
   const headlineClass = cn(
@@ -129,31 +97,24 @@ export function JobCard({
     </p>
   );
 
-  const showProgress = running || foldProgress;
-  // The detail gets its own line unless the running status line is already saying it.
-  const detailLine = job.detail && !(showProgress && job.detail === statusLine) ? job.detail : null;
-  const progress = showProgress ? (
-    <div
-      className={cn("grid grid-rows-[1fr]", !running && "job-fold")}
-      aria-hidden={running ? undefined : true}
+  const visual = jobVisualFor(job.sourceKind ?? "");
+  const ring = (
+    <ProgressRing
+      pct={pct}
+      phase={job.phase}
+      tone={visual.tone}
+      label={`${job.title} progress`}
+      size={density === "corner" ? 38 : 34}
     >
-      <div className="min-h-0 overflow-hidden">
-        <div className="space-y-1 pt-1.5">
-          <JobBar job={job} label={`${job.title} progress`} keep={!running} />
-          {statusLine ? (
-            <p className="text-xs tabular-nums text-muted-foreground">{statusLine}</p>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  ) : null;
+      <JobIcon icon={visual.icon} className="size-full" />
+    </ProgressRing>
+  );
 
   const body = (
     <>
       {headline}
-      {progress}
-      {detailLine ? (
-        <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">{detailLine}</p>
+      {statusLine ? (
+        <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">{statusLine}</p>
       ) : null}
     </>
   );
@@ -194,6 +155,7 @@ export function JobCard({
 
   return (
     <>
+      {ring}
       {density === "bell" ? (
         <RowBubble
           lines={[job.title, job.detail ?? ""]}

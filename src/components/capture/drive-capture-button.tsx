@@ -13,10 +13,11 @@
  * Docs go a few at a time, like the notes fan-out, so each parse gets its own request.
  */
 import { useRef, useState } from "react";
-import { HardDrive, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { queueDriveCapture } from "@/actions/capture-drive";
 import { checkDriveReadiness } from "@/actions/drive";
 import { startGmailOAuth } from "@/actions/gmail";
+import { DriveMark } from "@/components/settings/provider-marks";
 import { Button } from "@/components/ui/button";
 import { friendlyError } from "@/lib/errors";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
@@ -163,7 +164,7 @@ export function DriveCaptureButton({
       onFocus={warm}
       onClick={() => void run()}
     >
-      {busy ? <Loader2 className="size-4 animate-spin" /> : <HardDrive className="size-4" />}
+      {busy ? <Loader2 className="size-4 animate-spin" /> : <DriveMark className="size-4" />}
       {progress ? `Adding ${progress.done} of ${progress.total}…` : "From Google Drive"}
     </Button>
   );
