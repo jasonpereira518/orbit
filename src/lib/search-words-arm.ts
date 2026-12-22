@@ -15,7 +15,7 @@ import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { WEAKEST_PLACE } from "@/lib/search-fit";
-import type { Cue, RequestWord, SearchRequest } from "@/lib/search-request";
+import { wordsInFull, type Cue, type RequestWord, type SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
   id: string;
@@ -43,6 +43,13 @@ const SHORTLIST = 400;
 const MAX_EXTRA_TERMS = 4;
 /** So that a word nearly everyone matches still counts for something. */
 const MIN_WEIGHT = 0.5;
+/**
+ * What a light word weighs, as a share of the least any other word does. Enough that among
+ * designers at a company the "experience designer" asked for comes before one who is closer.
+ */
+const LIGHT_SHARE = 0.2;
+/** And all of them together: never as much as one word that means something. */
+const LIGHT_TOTAL = 0.5;
 
 /**
  * What a match is worth. `search_tsv` labels: A name; B company, school, title; C email,
@@ -318,10 +325,13 @@ export async function wordsArm(
   request: SearchRequest,
   options: { filter: SQL | null; credited: number[]; expansionTerms: string[] }
 ): Promise<{ hits: WordHit[]; weights: number[] }> {
-  const { words } = request;
-  if (!words.length) return { hits: [], weights: [] };
+  if (!request.words.length) return { hits: [], weights: [] };
   const { filter } = options;
 
+  const full = new Set(wordsInFull(request.words));
+  // A light word is looked for as typed. Its other forms would cost more than it can settle.
+  const words = request.words.map((word) => (full.has(word) ? word : { ...word, alts: [] }));
+  const isLight = request.words.map((word) => !full.has(word));
   const wordMatchers = words.map(matcherOf);
   const extraMatcher = extraMatcherOf(options.expansionTerms, wordMatchers);
   const hasExtra = extraMatcher.short.length > 0;
@@ -334,8 +344,13 @@ export async function wordsArm(
   );
   /** The words whose past jobs are the best place, not a detail. */
   const leftBits = words.reduce((bits, { cue }, i) => (leftIsBest(cue) ? bits | bit(i) : bits), 0);
-  /** The words someone has to match to count as found by what was typed. */
+  /** The words the filter does not answer. */
   const asked = words.flatMap((_, i) => (creditedBits & bit(i) ? [] : [i]));
+  /** Those someone has to match to count as found by what was typed. */
+  const askedInFull = asked.filter((i) => !isLight[i]);
+  /** Whatever finds people. A light word is only looked for in those the others find. */
+  const finders = matchers.filter((_, i) => !isLight[i]);
+  const finderBits = matchers.reduce((bits, _, i) => (isLight[i] ? bits : bits | bit(i)), 0);
   const forEachWord = (part: (i: number) => SQL, separator: SQL) =>
     sql.join(words.map((_, i) => part(i)), separator);
 
@@ -369,6 +384,12 @@ export async function wordsArm(
       ? [sql`case when ${has("found.said", extraBit)} and ${labelled(extraMatcher, "AB")} then ${num(inRole(words.length))} else 0 end`]
       : []),
   ];
+  const lightShare = Math.min(LIGHT_SHARE, LIGHT_TOTAL / isLight.filter(Boolean).length);
+  /** A word weighs what it is rare, and a light one a small part of the least of the others. */
+  const weightOf = (i: number) =>
+    isLight[i]
+      ? sql`${num(lightShare)} * least(${sql.join([i, ...words.flatMap((_, j) => (isLight[j] ? [] : [j]))].map((j) => col("r", j)), sql`, `)})`
+      : sql`${num(words[i].share ?? 1)} * ${col("r", i)}`;
   const roughPlace = (i: number) =>
     creditedBits & bit(i)
       ? sql`1`
@@ -384,7 +405,7 @@ export async function wordsArm(
   // Both passes rank by the same two things, over a row of places. First, whether anything that
   // was typed matched, rather than only the filter or an extra term.
   const typedIn = (row: string) =>
-    sql`greatest(${sql.join([sql`0`, ...asked.map((i) => col(`${row}.p`, i))], sql`, `)}) > 0`;
+    sql`greatest(${sql.join([sql`0`, ...askedInFull.map((i) => col(`${row}.p`, i))], sql`, `)}) > 0`;
   // Then weight times place, word by word. An extra term may raise one word, the one where
   // that helps most. Each choice is added up in full rather than as a difference from the plain
   // sum, so that rounding can never put someone with a word behind someone without it.
@@ -419,9 +440,9 @@ export async function wordsArm(
     const otherwise = short.length ? place.shortInAB : place.stemInAB;
     return sql`case when not ${has("matched.rough", inName(i) | inRole(i))} then 0 ${bestOf(steps, otherwise)} end`;
   };
-  const closerScore = asked.length
+  const closerScore = askedInFull.length
     ? sql`case when scored.upto > ${num(SHORTLIST)} then ${sql.join(
-        asked.map((i) => sql`${closerPlace(i)} * weights.${col("w", i)}`),
+        askedInFull.map((i) => sql`${closerPlace(i)} * weights.${col("w", i)}`),
         sql` + `
       )} end desc, `
     : sql``;
@@ -439,7 +460,7 @@ export async function wordsArm(
         ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short
       -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
-      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
+      where ${says(sql`tag.words`, finders.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
     ), hits as (
       select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
         ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough
@@ -450,7 +471,7 @@ export async function wordsArm(
           matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
         } as said
         from contacts ${inFilter(sql`contacts.id`)}
-        where contacts.user_id = ${userId} and ${says(tsv, matchers.flatMap(inText))} offset 0
+        where contacts.user_id = ${userId} and ${says(tsv, finders.flatMap(inText))} offset 0
       ) found
       -- The rest in the same order: said, tagged, tagged_short, now_at, was_at, left_in, rough.
       union all
@@ -463,11 +484,11 @@ export async function wordsArm(
       from (
         -- "offset 0" has the padded name made once a row rather than once a pattern.
         select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
-        from contact_experiences where user_id = ${userId} and ${mayWorkAt(matchers.flatMap((m) => m.org))} offset 0
+        from contact_experiences where user_id = ${userId} and ${mayWorkAt(finders.flatMap((m) => m.org))} offset 0
       ) job
       cross join lateral (select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits) found
       ${inFilter(sql`job.contact_id`)}
-      where found.bits > 0
+      where ${has("found.bits", finderBits)}
       ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
     ), matched as materialized (
       select id,
@@ -482,17 +503,20 @@ export async function wordsArm(
     ), combinations as materialized (
       select hit, rough, count(*) as people from matched group by hit, rough
     ), weights as materialized (
-      select ${forEachWord(
-        (i) => sql`${num(words[i].share ?? 1)} * greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("w", i)}`,
-        sql`, `
-      )}
+      select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
       from (
-        select ${total}::float8 as total, ${forEachWord(
-          (i) => sql`coalesce(sum(people) filter (where ${has("hit", bit(i))}), 0)::float8 as ${col("n", i)}`,
+        select ${forEachWord(
+          (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("r", i)}`,
           sql`, `
         )}
-        from combinations
-      ) counted
+        from (
+          select ${total}::float8 as total, ${forEachWord(
+            (i) => sql`coalesce(sum(people) filter (where ${has("hit", bit(i))}), 0)::float8 as ${col("n", i)}`,
+            sql`, `
+          )}
+          from combinations
+        ) counted
+      ) rarity
     ), scored as materialized (
       -- "ahead" is how many people come before everyone with these places, and "upto" counts
       -- them and their equals too.

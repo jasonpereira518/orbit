@@ -18,7 +18,7 @@ import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, type Candidate } from "@/lib/search-fit";
-import { parseSearchRequest, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { wordsArm, type WordHit } from "@/lib/search-words-arm";
 
 export type SearchFilters = {
@@ -406,7 +406,7 @@ function readRequest(
   if (!filters) return { request, credited: [] };
   const credited = creditedWords(request.words, filters);
   if (credited.length) return { request, credited };
-  const [place] = (filters.locations ?? []).flatMap((value) => parseSearchRequest(value).words.slice(0, 1));
+  const [place] = (filters.locations ?? []).flatMap((value) => wordsInFull(parseSearchRequest(value).words).slice(0, 1));
   if (!place) return { request, credited };
   const typed = request.onlyAsking && !request.looksLikeName ? [] : request.words;
   return { request: { ...request, words: [...typed, place] }, credited: [typed.length] };
@@ -577,14 +577,15 @@ type FoundPerson = Candidate & {
  *
  * What a typed name has besides the request's words, such as an initial ("priya r"), is one more
  * word at the end of `places` and of the returned `weights`, which only a name can match. It
- * weighs the least a word does, and is left out when it fits nobody found.
+ * weighs `least`, the least any word that counts in full does, and is left out when it fits
+ * nobody found.
  */
 function gather(
   query: string,
   request: SearchRequest,
   guaranteed: number[],
   found: Found
-): { people: FoundPerson[]; fused: Fused; weights: number[] } {
+): { people: FoundPerson[]; fused: Fused; weights: number[]; least: number } {
   const { hits, named, meant } = found;
   const idsOf = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
   const fused = fuse([
@@ -616,7 +617,9 @@ function gather(
         return name && [name.fullName, name.preferredName ?? ""].some(fitsRest);
       })
   );
-  const weights = fitting.size ? [...found.weights, Math.min(...found.weights)] : found.weights;
+  const inFull = new Set(wordsInFull(request.words));
+  const least = Math.min(...found.weights.filter((_, i) => inFull.has(request.words[i])));
+  const weights = fitting.size ? [...found.weights, least] : found.weights;
 
   const people = [...fused]
     .sort(([, a], [, b]) => b.score - a.score)
@@ -647,7 +650,7 @@ function gather(
         byMeaningOnly: !name,
       };
     });
-  return { people, fused, weights };
+  return { people, fused, weights, least };
 }
 
 /**
@@ -727,9 +730,9 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     trigramArm(userId, options.query, filter, armLimit),
   ]).then(([words, named]) => {
     if (options.onInstant) {
-      const { people, weights } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
+      const { people, weights, least } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
       const tierOf = new Map(people.map(({ id, nameTier }) => [id, nameTier]));
-      const ids = orderCandidates(people, weights, useContext)
+      const ids = orderCandidates(people, weights, useContext, least)
         .map(({ id }) => id)
         .sort((a, b) => tierOf.get(a)! - tierOf.get(b)!)
         .slice(0, limit);
@@ -745,7 +748,7 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     lexical,
     shared.embedding.then((embedding) => (embedding?.length ? semanticArm(userId, embedding, armLimit) : [])),
   ]);
-  const { people, fused, weights } = gather(options.query, request, guaranteed, { ...words, named, meant });
+  const { people, fused, weights, least } = gather(options.query, request, guaranteed, { ...words, named, meant });
 
   let results: RankedContact[] = [];
   if (people.length) {
@@ -772,7 +775,7 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
       const places = person.byMeaningOnly ? guaranteed : person.places;
       return person.fit > 0 ? { ...person, places, closeness: row.closeness ?? null, goalMatch: goalMatch(row) } : person;
     });
-    const ordered = orderCandidates(read, weights, useContext);
+    const ordered = orderCandidates(read, weights, useContext, least);
     const scoreOf = new Map(ordered.map(({ id, score }) => [id, score]));
     // Name matches first for a one-word lookup, and a note that merely mentions the name
     // does not sit beside the person it names. See `applyNameMatchPolicy`. Before the cut to a
@@ -780,7 +783,7 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     const rows = applyNameMatchPolicy(
       ordered.map(({ id, fit }) => ({ ...profileOf.get(id)!, fit })),
       options.query,
-      request.words.flatMap((word) => word.alts)
+      wordsInFull(request.words).flatMap((word) => word.alts)
     ).slice(0, limit);
     results = withRelevance(rows, (row) => scoreOf.get(row.id)!);
   }

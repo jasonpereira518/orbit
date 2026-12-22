@@ -3,11 +3,14 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { GENERAL_WORDS, otherForms, parseSearchRequest, REQUEST_FILLER } from "@/lib/search-request";
+import { GENERAL_WORDS, otherForms, parseSearchRequest, REQUEST_FILLER, wordsInFull } from "@/lib/search-request";
 import { PLACES_IN, SAME_PLACE, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
-const texts = (query: string) => words(query).map((w) => w.text);
+/** The words that count in full. */
+const full = (query: string) => wordsInFull(words(query));
+const texts = (query: string) => full(query).map((w) => w.text);
+const lightOnes = (query: string) => words(query).filter((w) => w.light).map((w) => w.text);
 
 test("keeps the meaningful words, with stems, prefixes and short forms", () => {
   const got = words("VCs investing in healthcare AI");
@@ -20,10 +23,55 @@ test("keeps the meaningful words, with stems, prefixes and short forms", () => {
 test("drops the words of asking", () => {
   assert.deepEqual(texts("can you recommend someone for advice on crypto security?"), ["crypto", "security"]);
   assert.deepEqual(texts("so is it up to us or not, if at all, as by no gardening"), ["gardening"]);
-  for (const filler of [...REQUEST_FILLER, ...GENERAL_WORDS]) assert.deepEqual(texts(`${filler} gardening`), ["gardening"], filler);
+  for (const filler of REQUEST_FILLER) assert.deepEqual(words(`who ${filler} gardening`).map((w) => w.text), ["gardening"], filler);
 });
 
-test("what is said of anyone, or of any job, is not a word to look for", () => {
+test("a general word is looked for lightly, and in full when there is nothing else", () => {
+  for (const word of GENERAL_WORDS) {
+    assert.deepEqual(lightOnes(`${word} gardening`), [word]);
+    assert.deepEqual(texts(`${word} gardening`), ["gardening"], word);
+    assert.deepEqual(texts(word), [word]);
+  }
+  const rows: [query: string, inFull: string[], light: string[]][] = [
+    ["who's looking for a job", ["job"], ["job"]],
+    ["who is between jobs?", ["between", "jobs"], ["between", "jobs"]],
+    ["I'm looking for an experience designer", ["designer"], ["experience"]],
+    ["can someone recommend an expert witness", ["witness"], ["expert"]],
+    ["the Associated Bank", ["bank"], ["associated"]],
+    // Typed both ways it counts in full.
+    ["someone good at Good", ["good"], []],
+  ];
+  for (const [query, inFull, light] of rows) {
+    assert.deepEqual(texts(query), inFull, query);
+    assert.deepEqual(lightOnes(query), light, query);
+  }
+  // They never take the room of the others.
+  const eight = Array.from({ length: 8 }, (_, i) => `topic${i}`);
+  assert.deepEqual(words(`good experience with ${eight.join(" ")}`).map((w) => w.text), eight);
+  assert.deepEqual(words(`good experience with ${eight.slice(1).join(" ")}`).map((w) => w.text), ["good", ...eight.slice(1)]);
+});
+
+test("right after \"at\" or \"from\" a general word is a name, and counts in full", () => {
+  const rows: [string, string[]][] = [
+    ["who works at Via", ["via:org"]],
+    ["who works at Via in New York", ["via:org", "new:near", "york:near"]],
+    ["anyone at Even?", ["even:org"]],
+    ["who works for Just Eat", ["just:org", "eat:org"]],
+    ["people from Associated Bank", ["associated:org", "bank:org"]],
+    ["who used to work at Via?", ["via:past"]],
+    // Not the first of these, but it is the rest that is the bank.
+    ["people from Many Pets", ["pets:org"]],
+    ["someone at another bank", ["bank:org"]],
+    // None of these is.
+    ["anyone at a company in Keswick", ["keswick:in"]],
+    ["anyone at another firm in Keswick", ["keswick:in"]],
+    ["former employees of Quill", ["quill:past"]],
+    ["someone at the top of Quill", ["quill"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
+test("what is said of anyone, or of any job, does not count in full", () => {
   const rows: [string, string[]][] = [
     // Ways of asking.
     ["who should I ask about beekeeping?", ["beekeeping"]],
@@ -174,7 +222,7 @@ test("scripts without spaces keep single letters", () => {
   assert.deepEqual(texts("q gardening"), ["gardening"]);
 });
 
-test("looksLikeName: up to four words, none of them a word of asking", () => {
+test("looksLikeName: up to four words, none of them one that only makes sense in a request", () => {
   const rows: [string, boolean][] = [
     ["Tomas Riviera", true],
     ["Ana Maria Lopez Garcia", true],
@@ -192,20 +240,48 @@ test("looksLikeName: up to four words, none of them a word of asking", () => {
     ["find designers", false],
     ["need a lawyer", false],
     ["AT&T", true],
-    // Dropped as words, and names all the same.
+    // Of little meaning elsewhere, and names all the same.
     ["Courtney Love", true],
     ["Steve Jobs", true],
     ["Jason Good", true],
-    ["about Stripe", false],
-    ["marketing roles", false],
-    ["there now", false],
+    ["Pooja More", true],
+    ["Even Hansen", true],
+    ["Dan Speaks", true],
+    ["Joan Grad", true],
+    ["Ann Need", true],
+    ["Meet Patel", true],
+    ["Help Scout", true],
+    // Nothing tells these from a name, and nobody's name is like them.
+    ["marketing roles", true],
+    ["fintech people", true],
     ["don't Stripe", false],
+    ["designers please", false],
+    ["meet people", false],
+    ["help", false],
   ];
   for (const [query, expected] of rows) {
     assert.equal(parseSearchRequest(query).looksLikeName, expected, query);
   }
-  assert.deepEqual(texts("Mark Best"), ["mark"]);
   assert.deepEqual(texts("who do I know at Stripe?"), ["stripe"]);
+});
+
+test("a word of asking that may be part of a name is looked for lightly", () => {
+  const rows: [query: string, light: string[]][] = [
+    ["Mark Best", ["best"]],
+    ["Ann Need", ["need"]],
+    ["Best Buy", ["best"]],
+    ["Help Scout", ["help"]],
+    ["people from Best Buy", ["best"]],
+    ["who works at Harbor Network", ["network"]],
+    ["anyone at Harbor Works?", ["works"]],
+    // Not here.
+    ["fintech people", []],
+    ["who at Quill works in sales", []],
+    ["anyone at Quill looking for help", []],
+    ["find designers", []],
+    ["designers please", []],
+  ];
+  for (const [query, light] of rows) assert.deepEqual(lightOnes(query), light, query);
 });
 
 test("stems plurals without damaging short words", () => {
@@ -308,7 +384,7 @@ test("a phrase typed in full is found under its other names, whichever of its wo
 });
 
 /** Each word with its cue: "harper:org". */
-const cues = (query: string) => words(query).map((w) => (w.cue ? `${w.text}:${w.cue}` : w.text));
+const cues = (query: string) => full(query).map((w) => (w.cue ? `${w.text}:${w.cue}` : w.text));
 
 test("the small words before a word say what kind of thing it is", () => {
   const rows: [string, string[]][] = [
@@ -352,6 +428,9 @@ test("alumni of a place were once there", () => {
     ["any Carnegie Mellon grads?", ["carnegie:alum", "mellon:alum"]],
     ["Quill alums in Keswick", ["quill:alum", "keswick:in"]],
     ["graduates of Tufts", ["tufts:alum"]],
+    ["Harbor Network alumni", ["harbor:alum", "network:alum"]],
+    ["Via alumni in Boston", ["via:alum", "boston:near"]],
+    ["any good Tufts grads", ["tufts:alum"]],
     ["designers who graduated from Tufts", ["designers", "tufts:alum"]],
     ["who studied at Tufts", ["tufts:alum"]],
     ["she went to Brown", ["brown:alum"]],
@@ -363,7 +442,6 @@ test("alumni of a place were once there", () => {
     ["Bianca Grady", ["bianca", "grady"]],
   ];
   for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
-  assert.equal(parseSearchRequest("Tufts grads").looksLikeName, false);
 });
 
 test("without such a word nothing is said about a word", () => {
@@ -380,7 +458,7 @@ test("without such a word nothing is said about a word", () => {
     ["painters on the left bank", ["painters", "left", "bank"]],
     ["looking for Harper", ["harper"]],
     ["someone like Harper", ["harper"]],
-    ["who joined in", ["who joined in"]],
+    ["who joined in", ["joined"]],
     ["friends with Harper", ["friends", "harper"]],
     ["talk to Harper", ["harper"]],
     ["used car dealer", ["used", "car", "dealer"]],
@@ -421,7 +499,7 @@ test("keeps the first eight words in order, one per stem", () => {
   assert.deepEqual(texts(paste), Array.from({ length: 8 }, (_, i) => `topic${i}`));
 });
 
-const altsOf = (query: string, word = 0) => words(query)[word].alts;
+const altsOf = (query: string, word = 0) => full(query)[word].alts;
 
 test("another way of saying a word is found by the word, its stem or its singular", () => {
   const rows: [query: string, one: string][] = [

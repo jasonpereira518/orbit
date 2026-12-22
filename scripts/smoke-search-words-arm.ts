@@ -177,9 +177,10 @@ async function whatWasSaidOfAWord() {
   ];
   for (const [query, places] of rows) {
     const result = await search(U, query);
-    const got = everyone.map((id) => hitOf(result, id)?.places[0]);
+    const at = parseSearchRequest(query).words.findIndex((word) => word.text === "lincoln");
+    const got = everyone.map((id) => hitOf(result, id)?.places[at]);
     t.check(`"${query}" finds all seven, each worth what it should be`, same(got, places), show(got));
-    t.check("  best first", result.hits.every((h, i) => i === 0 || h.places[0] <= result.hits[i - 1].places[0]), show(result.hits.map((h) => h.places[0])));
+    t.check("  best first", result.hits.every((h, i) => i === 0 || h.places[at] <= result.hits[i - 1].places[at]), show(result.hits.map((h) => h.places[at])));
   }
 
   const sales = fakeUserId("cue_field");
@@ -208,6 +209,30 @@ async function whatWasSaidOfAWord() {
     insert into contacts (user_id, full_name) select ${namesakes}, 'Lincoln ' || g from generate_series(1, 450) g`);
   const employee = await add(namesakes, "Employee", { id: lastId(), company: "Lincoln" });
   t.check("the one at Lincoln leads 450 people of that name", ids(await search(namesakes, "who works at Lincoln"))[0] === employee);
+}
+
+/** "Someone with a background in tax": "background" finds nobody, and settles who comes first. */
+async function lightWords() {
+  const U = fakeUserId("light");
+  const both = await add(U, "Ann Both", { title: "Tax background checks", closeness: 1 });
+  const tax = await add(U, "Ben Tax", { title: "Tax adviser", closeness: 90 });
+  await add(U, "Cat Background", { title: "Background actor", tags: ["background"], jobs: [{ at: "Background Labs", current: true }] });
+  await add(U, "Dan Taxi", { jobs: [{ at: "Taxi Background", current: true }] });
+  const found = await search(U, "someone with a background in tax");
+  t.check("a light word finds nobody by itself, in text, a tag or a job", same(ids(found), [both, tax]), show(found.hits));
+  t.check("and weighs much less than another", found.weights[0] > 0 && found.weights[0] <= found.weights[1] / 4, show(found.weights));
+  const alone = await search(U, "who has a background?");
+  t.check("with nothing else to look for it counts in full", alone.hits.length === 3 && alone.weights[0] >= 0.5, show(alone));
+
+  // However many there are, they come to less than one word that means something.
+  const many = await search(U, "actually maybe just good people doing something with more background in tax");
+  const light = many.weights.slice(0, -1);
+  t.check("many light words together weigh less than one other", light.length > 4 && light.reduce((a, b) => a + b, 0) < many.weights.at(-1)!, show(many.weights));
+
+  const crowd = fakeUserId("light_crowd");
+  await addCrowd(crowd, { title: "Tax adviser" });
+  const last = await add(crowd, "Last", { id: lastId(), title: "Tax background checks" });
+  t.check("someone with both leads 450 with one", ids(await search(crowd, "someone with a background in tax"))[0] === last);
 }
 
 /** "Lawyer" finds an attorney, and "Texas" someone in Austin. */
@@ -637,6 +662,7 @@ async function statements() {
 async function main() {
   await whereItMatched();
   await whatWasSaidOfAWord();
+  await lightWords();
   await otherWaysOfSayingIt();
   await placesOfSeveralWords();
   await weights();

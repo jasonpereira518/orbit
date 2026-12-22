@@ -8,7 +8,7 @@
  * A leaf, like `search-request.ts`: nothing here may import anything that reaches `@/db`.
  */
 import { nameTokens } from "@/lib/names/key";
-import { isLoneLetter, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { isLoneLetter, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 
 export type Candidate = {
@@ -89,19 +89,25 @@ export function fitOf(c: Candidate, weights: number[]): number {
   return withMeaning(Math.max(words, named), c.similarity);
 }
 
-/** The most closeness and goals together can add. */
-export function contextCap(weights: number[]): number {
-  const w = weights.map((weight) => clamp(weight, Number.MAX_SAFE_INTEGER));
-  const total = sum(w);
-  return total ? Math.min(CONTEXT_CAP, (BELOW * WEAKEST_PLACE * Math.min(...w)) / total) : CONTEXT_CAP;
+/**
+ * The most closeness and goals together can add: less than matching one more word. `least` is
+ * what the lightest word that counts in full weighs. Measured by a light word instead, context
+ * would come to nothing in most sentences, since they have one ("someone *like* a baker").
+ */
+export function contextCap(weights: number[], least = Math.min(...weights)): number {
+  const total = sum(weights.map((weight) => clamp(weight, Number.MAX_SAFE_INTEGER)));
+  const one = clamp(least, Number.MAX_SAFE_INTEGER);
+  return total ? Math.min(CONTEXT_CAP, (BELOW * WEAKEST_PLACE * one) / total) : CONTEXT_CAP;
 }
 
+/** Best first. `least` is as in `contextCap`. */
 export function orderCandidates(
   cs: Candidate[],
   weights: number[],
-  useContext: boolean
+  useContext: boolean,
+  least?: number
 ): Array<{ id: string; fit: number; score: number }> {
-  const cap = useContext ? contextCap(weights) : 0;
+  const cap = useContext ? contextCap(weights, least) : 0;
   // A near name is a guess, so context must not carry it past the name typed in full.
   const nameCap = Math.min(cap, BELOW * (1 - NAME_FIT));
   const rank = (c: Candidate) => (Number.isFinite(c.tieRank) ? c.tieRank : Number.MAX_SAFE_INTEGER);
@@ -179,13 +185,13 @@ function initialsFound(initials: string[], parts: string[], words: string[]): nu
 }
 
 /**
- * Whether a name has the parts of it that are not among the words looked for: an initial, or a
- * surname like Best that is a word of asking elsewhere. Null when there is no such part. The
- * others have to be in it too: "series b" is not asking for a Bob.
+ * Whether a name has the parts of it that are not among the words that count in full: an initial,
+ * or a surname like Best or More that says nothing elsewhere. Null when there is no such part.
+ * The others have to be in it too: "series b" is not asking for a Bob.
  */
 export function nameRestMatcher(query: string, words: RequestWord[]): ((name: string) => boolean) | null {
   const { parts, initials } = splitInitials(nameTokens(query));
-  const lookedFor = new Set(words.flatMap((word) => nameTokens(word.text)));
+  const lookedFor = new Set(wordsInFull(words).flatMap((word) => nameTokens(word.text)));
   if (!initials.length && parts.every((part) => lookedFor.has(part))) return null;
   return (name) => {
     const words = nameTokens(name);
@@ -267,13 +273,18 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): (pe
     text: ` ${wordsOf(word.text).join(" ")} `,
     needles: needlesOf(word),
   });
-  const asked = request.words.map(prepare);
+  const asked = wordsInFull(request.words).map(prepare);
   const isAsked = (word: ReturnType<typeof prepare>) =>
     asked.some((other) =>
       other.stem === word.stem || mentions(word.text, other.needles) || mentions(other.text, word.needles));
+  // "Find a new job" is little without its light word, and a longer goal does not need them.
+  const wordsOfGoal = ({ words }: SearchRequest) => {
+    const full = wordsInFull(words);
+    return full.length < WORDS_TO_MATCH ? words : full;
+  };
   const prepared = goals
     .map((goal) =>
-      goal.words
+      wordsOfGoal(goal)
         // "IT" as a goal would otherwise find the "it" of any sentence.
         .filter((word) => !FTS_STOPWORDS.has(word.text))
         .map(prepare)

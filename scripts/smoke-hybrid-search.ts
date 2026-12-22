@@ -283,6 +283,8 @@ async function main() {
   await namesInACrowd(db);
   await namesWithAnInitial(db);
   await namesBesideOtherForms(db);
+  await generalWords(db);
+  await namesOfOrdinaryWords(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -513,6 +515,92 @@ async function namesWithAnInitial(db: Db) {
   const instant: string[][] = [];
   await hybridSearchContacts(account, { query: "priya r", onInstant: (found) => void instant.push(found) });
   check("the first answer reads the letter too", instant[0]?.[0] === ids[4], String(instant[0]?.indexOf(ids[4])));
+}
+
+type Meant = [query: string, first: string, filters?: { companies?: string[]; locations?: string[] }];
+
+/** Checks who comes first, among people who all have part of what is asked for and are closer. */
+async function comesFirst(db: Db, account: string, people: Person[], rows: Meant[]) {
+  await addPeople(db, account, people.map((person) => ({ closeness: 90, ...person })));
+  for (const [query, first, filters] of rows) {
+    const hits = await hybridSearchContacts(account, { query, filters });
+    check(`"${query}"${filters ? ` within ${JSON.stringify(filters)}` : ""} finds ${first} first`,
+      hits[0]?.fullName === first && hits[0].fit! > 0.5, hits.slice(0, 4).map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+  }
+}
+
+/** Words said of any job or company are also some of their names, and sometimes all that was asked. */
+async function generalWords(db: Db) {
+  await comesFirst(db, "smoke-hybrid-general-user", [
+    { fullName: "Dana Wu", company: "Via", location: "Queens, New York", closeness: 5 },
+    { fullName: "Omar Bell", title: "Clerk", location: "New York" },
+    { fullName: "Eli Ito", company: "Even", closeness: 5 },
+    { fullName: "Gia Tan", notes: "Looking for a new job since May.", closeness: 5 },
+    { fullName: "Hal Orr", notes: "Between jobs right now.", closeness: 5 },
+    { fullName: "Ivy Roe", company: "Associated Bank", closeness: 5 },
+    { fullName: "Jon Poe", company: "Harbor Bank" },
+    { fullName: "Kit Rae", title: "Experience Designer", closeness: 5 },
+    { fullName: "Lou Sax", title: "Graphic Designer" },
+    { fullName: "Yan Fry", title: "Experience Designer", company: "Quill", closeness: 0 },
+    { fullName: "Zoe Gil", title: "Graphic Designer", company: "Quill", closeness: 100 },
+    { fullName: "Mia Tay", title: "Employee Relations", closeness: 5 },
+    { fullName: "Ned Urb", title: "Investor Relations" },
+    { fullName: "Oda Vos", title: "Team Lead", company: "Quill", closeness: 5 },
+    { fullName: "Pat Wex", title: "Lead Generation", company: "Quill" },
+    { fullName: "Quy Xan", title: "Expert Witness", closeness: 5 },
+    { fullName: "Ray Yu", title: "Witness Services" },
+    { fullName: "Sol Zed", company: "Thing Testing", closeness: 5 },
+    { fullName: "Tia Abt", title: "Testing Manager" },
+    { fullName: "Una Bly", company: "Many Pets", closeness: 5 },
+    { fullName: "Vic Cho", company: "Royal Pets" },
+    { fullName: "Wyn Dow", company: "Reach Capital", closeness: 5 },
+    { fullName: "Xia Eck", company: "Harbor Capital" },
+  ], [
+    ["who works at Via", "Dana Wu"],
+    ["who works at Via", "Dana Wu", { companies: ["Via"] }],
+    ["who works at Via in New York", "Dana Wu"],
+    ["people from Via in New York", "Dana Wu"],
+    ["anyone at Even?", "Eli Ito"],
+    ["Even", "Eli Ito"],
+    ["who's looking for a job", "Gia Tan"],
+    ["who is between jobs?", "Hal Orr"],
+    ["Associated Bank", "Ivy Roe"],
+    ["who works at Associated Bank", "Ivy Roe"],
+    ["experience designer", "Kit Rae"],
+    ["an experience designer at Quill", "Yan Fry"],
+    ["I'm looking for an experience designer", "Kit Rae"],
+    ["employee relations", "Mia Tay"],
+    ["who works in employee relations?", "Mia Tay"],
+    ["team lead", "Oda Vos"],
+    ["do you know a team lead at Quill?", "Oda Vos"],
+    ["expert witness", "Quy Xan"],
+    ["can someone recommend an expert witness", "Quy Xan"],
+    ["people at Thing Testing", "Sol Zed"],
+    ["who works at Many Pets", "Una Bly"],
+    ["Reach Capital", "Wyn Dow"],
+  ]);
+}
+
+/** Surnames and first names that are words of asking, or say nothing, anywhere else. */
+async function namesOfOrdinaryWords(db: Db) {
+  const account = "smoke-hybrid-ordinary-names-user";
+  const owners = [
+    "Pooja More", "Thomas More", "Even Hansen", "Dan Speaks", "Great Okafor", "Job Tate", "Joan Grad", "Mark Best",
+    "Courtney Love", "Steve Jobs", "Jason Good", "Ann Need", "Meet Patel", "Rosa People", "Lee Wanted", "Ada Still More",
+    "Cruz Nearby", "Ivo Former", "Nia Company", "Said Between", "Rex Before", "Olu Currently",
+  ];
+  const others = ["Abbott", "Baird", "Castle", "Doyle", "Easton", "Fulton", "Garner", "Hobart", "Ingram"];
+  await addPeople(db, account, owners.flatMap((owner) => [
+    ...others.map((surname) => ({ fullName: `${owner.split(" ")[0]} ${surname}`, closeness: 90 })),
+    { fullName: owner, closeness: 1 },
+  ]));
+  for (const owner of owners) {
+    for (const query of [owner, owner.toLowerCase()]) {
+      const hits = await hybridSearchContacts(account, { query, limit: 5 });
+      check(`"${query}" finds that person first, before nine closer of that first name`,
+        hits[0]?.fullName === owner && (hits.length < 2 || hits[1].relevance < 1), hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+    }
+  }
 }
 
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */

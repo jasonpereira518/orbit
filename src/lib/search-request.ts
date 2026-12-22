@@ -37,25 +37,38 @@ export type RequestWord = {
    * Counted in full, the town would outweigh the job asked for there.
    */
   share?: number;
+  /**
+   * A word that mostly says nothing ("someone with a *background* in tax"). It finds nobody while
+   * there are others, and only settles who comes first among people who match those.
+   */
+  light?: true;
 };
 
 export type SearchRequest = {
   words: RequestWord[];
   looksLikeName: boolean;
-  /** Every word was one of asking, so `words` holds only the whole phrase, which few would match. */
+  /** Every word was dropped, so `words` holds only the whole phrase, which few would match. */
   onlyAsking?: true;
 };
 
 const MAX_WORDS = 8;
 const MAX_NAME_WORDS = 4;
 
-/** The words of asking for someone, which say nothing about who. */
+/** The words of asking for someone, which say nothing about who. These are not looked for. */
 export const REQUEST_FILLER: ReadonlySet<string> = new Set([
   "advice", "anyone", "anybody", "best", "connect", "contact", "contacts", "find", "help",
   "intro", "introduce", "introduction", "know", "looking", "meet", "need", "network",
   "people", "person", "please", "recommend", "show", "someone", "somebody", "suggest",
   "talk", "want", "work", "works",
-  // Other forms of the same.
+]);
+
+/**
+ * Words that mostly say nothing: said of any job, company or place, of asking, or joining a
+ * sentence together. Each is also part of some name or title ("Via", "Associated Bank",
+ * "experience designer"), so they are looked for lightly rather than dropped.
+ */
+export const GENERAL_WORDS: ReadonlySet<string> = new Set([
+  // Asking
   "connected", "connecting", "connection", "connections", "finding", "helped", "helpful",
   "helping", "helps", "introductions", "intros", "knew", "meeting", "meets", "met", "needed",
   "needs", "recommendation", "recommendations", "recommended", "suggestion", "suggestions",
@@ -70,18 +83,12 @@ export const REQUEST_FILLER: ReadonlySet<string> = new Set([
   // Whoever it is.
   "called", "everybody", "everyone", "folks", "guys", "individuals", "list", "named", "nobody",
   "whoever", "whos",
-]);
-
-/**
- * Said of any job, company or place, or joining a sentence together. Apart from the words of
- * asking because no company is called one of these: "at Focus" is one, "at a company" is not.
- */
-export const GENERAL_WORDS: ReadonlySet<string> = new Set([
+  // Any job, company or place
   "associated", "attended", "attends", "background", "based", "companies", "company", "degree",
   "department", "doing", "done", "employee", "employees", "employer", "employers", "experience",
   "experienced", "expert", "expertise", "experts", "firm", "firms", "goes", "going", "gone",
-  "graduated", "handles",
-  "industries", "industry", "involved", "job", "jobs", "joined", "lived", "lives", "located",
+  "graduated", "handles", "industries", "industry", "involved", "job", "jobs", "joined", "lived",
+  "lives", "located",
   "organisation", "organisations", "organization", "organizations", "position", "positions",
   "profession", "professionals", "region", "related", "responsible", "role", "roles", "sector",
   "specialise", "specialised", "specialises", "specialising", "specialize", "specialized",
@@ -97,11 +104,17 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "very", "via", "while", "within", "without",
 ]);
 
+/** General words that point at no name even right after "at" or "from": "at another firm". */
+const QUANTIFIERS: ReadonlySet<string> = new Set([
+  "a", "all", "an", "another", "any", "both", "each", "either", "elsewhere", "every", "few", "here", "many",
+  "more", "most", "much", "other", "others", "several", "some", "such", "that", "the", "there", "this",
+]);
+
 const DETERMINERS: ReadonlySet<string> = new Set(["a", "an", "any", "every", "some", "that", "the", "this"]);
 const PRONOUNS: ReadonlySet<string> = new Set(["he", "i", "it", "she", "that", "they", "this", "we", "which", "who", "you"]);
 const WHERE: ReadonlySet<string> = new Set(["around", "at", "by", "here", "in", "near", "nearby", "there"]);
 
-/** Words that say nothing only right after one of these: "the guy who", "who will be", "in charge". */
+/** General words only right after one of these: "the guy who", "who will be", "in charge". */
 const FILLER_AFTER: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["charge", new Set(["in"])],
   ["gal", DETERMINERS],
@@ -132,7 +145,7 @@ const FILLER_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["turn", new Set(["to"])],
 ]);
 
-/** "The wine space", "the Boston area": after a field or a place these add nothing to it. */
+/** "The wine space", "the Boston area": after a field or a place these add little to it. */
 const KIND_OF_PLACE: ReadonlySet<string> = new Set(["area", "arena", "field", "scene", "space", "world"]);
 
 /** Kept apart from `FTS_STOPWORDS`, whose other readers already ignore words this short. */
@@ -140,14 +153,16 @@ const SHORT_FILLER: ReadonlySet<string> = new Set([
   "or", "if", "so", "us", "no", "up", "as", "by",
 ]);
 
-/**
- * Words of asking that are also ordinary parts of names, as in "Mark Best" or "Network
- * Solutions". They are still dropped as words, but do not stop a query reading as a name.
- */
-const FOUND_IN_NAMES: ReadonlySet<string> = new Set([
-  "best", "connect", "contact", "good", "he", "jobs", "kind", "list", "love", "network", "see",
-  "show", "still", "work", "works", "worth",
+/** Words of asking that can be all there is of a name: "Contact" is a company. */
+const NAMES_ALONE: ReadonlySet<string> = new Set(["best", "connect", "contact", "network", "show", "work", "works"]);
+/** Words of asking that nobody and nothing is called. The others are also names: "Mark Best", "Help Scout". */
+const NEVER_A_NAME: ReadonlySet<string> = new Set([
+  "anybody", "anyone", "contacts", "introduce", "introduction", "please", "recommend", "somebody", "someone", "suggest",
 ]);
+/** "Find designers" is asking, and "Ann Need" is a name. */
+const STARTS_ASKING: ReadonlySet<string> = new Set(["find", "know", "need", "want"]);
+/** After a company these are more often what is asked of it: "who at Quill works in sales". */
+const VERBS_OF_ASKING: ReadonlySet<string> = new Set(["find", "know", "looking", "meet", "need", "want", "work", "works"]);
 
 /** "Works for", "went to", "lives in" and "moved to": the verb decides what the next word means. */
 const WORKING: ReadonlySet<string> = new Set(["intern", "interned", "work", "worked", "working", "works"]);
@@ -215,6 +230,12 @@ export function isLoneLetter(word: string): boolean {
   return /^\p{L}\p{M}*$/u.test(word) && !UNSPACED_SCRIPT.test(word);
 }
 
+/** The words that count in full: all but the light ones, or every one when there are no others. */
+export function wordsInFull(words: RequestWord[]): RequestWord[] {
+  const full = words.filter((word) => !word.light);
+  return full.length ? full : words;
+}
+
 /** What the vocabulary has on its single words. */
 const KNOWN_WORDS = new Map<string, Known>();
 
@@ -258,14 +279,22 @@ function typedWords(query: string): TypedWord[] {
   });
 }
 
-function carriesMeaning(typed: TypedWord[], i: number): boolean {
+type Worth = "dropped" | "light" | "full";
+
+/** What the word at `i` is worth looking for, whatever is said of it. */
+function worthOf(typed: TypedWord[], i: number): Worth {
   const { text, negated, notPronoun } = typed[i];
-  if (negated) return false;
-  if (notPronoun) return true;
-  if (isLoneLetter(text) || FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text)) return false;
-  if (GENERAL_WORDS.has(text) || SHORT_FILLER.has(text)) return false;
-  return !FILLER_AFTER.get(text)?.has(typed[i - 1]?.text) && !FILLER_BEFORE.get(text)?.has(typed[i + 1]?.text);
+  if (negated) return "dropped";
+  if (notPronoun) return "full";
+  if (isLoneLetter(text) || FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text) || SHORT_FILLER.has(text)) return "dropped";
+  const isGeneral =
+    GENERAL_WORDS.has(text) ||
+    FILLER_AFTER.get(text)?.has(typed[i - 1]?.text) ||
+    FILLER_BEFORE.get(text)?.has(typed[i + 1]?.text);
+  return isGeneral ? "light" : "full";
 }
+
+const carriesMeaning = (typed: TypedWord[], i: number) => worthOf(typed, i) === "full";
 
 /** What the words around the word at `i` say of those after it, or null when it is no such word. */
 function cueOf(typed: TypedWord[], i: number): Cue | null {
@@ -320,12 +349,26 @@ function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | un
   return next < typed.length && carriesMeaning(typed, next);
 }
 
+type Read = { worth: Worth; cue: Cue | null };
+
+/** The words just before the one at `i` that name one thing: "Harbor Network" of "good Harbor Network alumni". */
+function nameBefore(typed: TypedWord[], read: Read[], i: number): Read[] {
+  let from = i;
+  while (from > 0 && read[from - 1].worth !== "dropped" && !read[from - 1].cue && !QUANTIFIERS.has(typed[from - 1].text)) from--;
+  const words = read.slice(from, i);
+  const first = words.findIndex(({ worth }) => worth === "full");
+  return first < 0 ? words : words.slice(first);
+}
+
 /**
- * For each typed word, whether it is one to look for, and what the words before it say of it.
+ * For each typed word, what it is worth looking for, and what the words before it say of it.
  * `known` is what the vocabulary has on each. It tells a job from a name, and a place from a field.
+ *
+ * A word read for what it says of the next one ("former", "alumni") is still looked for lightly,
+ * since it may have been part of a name after all.
  */
-function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Array<{ kept: boolean; cue: Cue | null }> {
-  const read: Array<{ kept: boolean; cue: Cue | null }> = [];
+function readInContext(typed: TypedWord[], known: Array<Known | undefined>, looksLikeName: boolean): Read[] {
+  const read: Read[] = [];
   const last = typed.length - 1;
   const endsInPast = last > 0 && NO_LONGER_LAST.has(typed[last].text);
   let cue: Cue | null = null;
@@ -333,17 +376,22 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
   let over = endsInPast;
   /** The last word that mattered was "at", or "for" after "works". */
   let right = false;
+  /** The last word that mattered was one like "at" or "from", which a name comes after. */
+  let nameNext = false;
   /** "Ex-Harper bakers" bake today, so the next word is the only one it is said of. */
   let onlyNext = false;
   /** "From" and "went to" are said of a place as much as of a company. */
   let mayBePlace = false;
   typed.forEach(({ text }, i) => {
-    read.push({ kept: false, cue: null });
-    const afterKept = i > 0 && read[i - 1].kept;
+    const worth = worthOf(typed, i);
+    const atMostLight = worth === "dropped" ? worth : "light";
+    read.push({ worth: atMostLight, cue: null });
+    const afterKept = i > 0 && read[i - 1].worth === "full";
     if (endsWhatFollows(typed, i, known)) {
       over = true;
       cue = text === "used" ? null : "past";
       onlyNext = NO_LONGER.has(text);
+      right = nameNext = false;
       return;
     }
     if (TODAY.has(text) && !endsInPast) {
@@ -356,32 +404,50 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
       cue = !over ? given : given === "org" || given === "alum" ? "past" : null;
       onlyNext = false;
       right = text === "at" || text === "for";
+      nameNext = NOT_A_VERB_AFTER.has(text) && (given === "org" || given === "alum");
       mayBePlace = text === "from" || text === "to";
       return;
     }
     // "Tufts grads", and not "graduate students".
-    if (ALUMNI.has(text) && afterKept && !(typed[i + 1] && carriesMeaning(typed, i + 1))) {
-      for (let at = i - 1; at >= 0 && read[at].kept && !read[at].cue; at--) read[at].cue = "alum";
-      cue = null;
+    if (ALUMNI.has(text) && !(typed[i + 1] && carriesMeaning(typed, i + 1))) {
+      const place = nameBefore(typed, read, i);
+      if (place.length) {
+        for (const word of place) Object.assign(word, { worth: "full", cue: "alum" });
+        cue = null;
+        return;
+      }
+    }
+    if (REQUEST_FILLER.has(text) && worth === "dropped" && !typed[i].negated) {
+      const isLast = i === last;
+      const inName = looksLikeName && !(isLast && (text === "people" || text === "person"));
+      const endsName = afterKept && read[i - 1].cue !== null && (isLast || !VERBS_OF_ASKING.has(text));
+      if ((inName || nameNext || endsName) && !NEVER_A_NAME.has(text)) read[i].worth = "light";
+    }
+    // "At the company" and "from another firm" name neither, but "at another bank" is one.
+    if (QUANTIFIERS.has(text)) {
+      right = nameNext = false;
       return;
     }
     // One side of "near Paris and sells insurance" is no place.
     if (JOINING.has(text) && !(text === "and" && cue === "near")) return;
-    // "At Best Buy": nobody asks for anyone's best there, or their contact.
-    const named = right && REQUEST_FILLER.has(text) && text !== "work";
-    right = false;
+    // "At Via" and "at Best Buy": what comes right after is a name, whatever it means elsewhere.
+    const isName = (nameNext && worth === "light") || (right && REQUEST_FILLER.has(text) && text !== "work");
+    right = nameNext = false;
     const adds = !(afterKept && (cue === "in" || cue === "near") && KIND_OF_PLACE.has(text));
     // "User experience" is not somebody's experience, but the "of" in "chief of staff" is still "of".
     const inPhrase = known[i]?.isPhrase && !FTS_STOPWORDS.has(text) && !isLoneLetter(text);
-    const kept = inPhrase || ((named || (carriesMeaning(typed, i) && adds)) && !(endsInPast && i === last));
-    if (!kept) cue = null;
+    const kept = inPhrase || ((isName || (worth === "full" && adds)) && !(endsInPast && i === last));
+    if (!kept) {
+      cue = null;
+      return;
+    }
     // "Keswick-based": a place, unless it is "plant-based".
     const isBase = !cue && typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
     const isPlace =
       known[i]?.isPlace &&
       (isBase || cue === "in" || (mayBePlace && (cue === "org" || cue === "alum") && !startsLongerName(typed, i, known)));
-    read[i] = { kept, cue: isPlace ? "near" : isBase ? "in" : cue };
-    if (onlyNext && kept) {
+    read[i] = { worth: "full", cue: isPlace ? "near" : isBase ? "in" : cue };
+    if (onlyNext) {
       cue = null;
       over = onlyNext = false;
     }
@@ -389,9 +455,15 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
   return read;
 }
 
-function countsAgainstName({ text, negated }: TypedWord): boolean {
-  if (negated || ALUMNI.has(text)) return true;
-  return !FOUND_IN_NAMES.has(text) && (FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text) || GENERAL_WORDS.has(text));
+/** Whether a short query may be a name. General words do not stop it: "Pooja More" is one. */
+function mayBeName(typed: TypedWord[]): boolean {
+  if (typed.length > MAX_NAME_WORDS) return false;
+  if (typed.every(({ text }) => REQUEST_FILLER.has(text))) return typed.every(({ text }) => NAMES_ALONE.has(text));
+  return typed.every(({ text, negated }, i) => {
+    if (negated) return false;
+    if (REQUEST_FILLER.has(text)) return !NEVER_A_NAME.has(text) && !(i === 0 && STARTS_ASKING.has(text));
+    return !FTS_STOPWORDS.has(text);
+  });
 }
 
 function stemOf(word: string): string {
@@ -503,16 +575,16 @@ readVocabulary();
 
 export function parseSearchRequest(query: string): SearchRequest {
   const typed = typedWords(query);
-  const looksLikeName = typed.length <= MAX_NAME_WORDS && !typed.some(countsAgainstName);
+  const looksLikeName = mayBeName(typed);
   const stems = typed.map((word) => stemOf(word.text));
   const known = lookUp(typed, stems);
-  const inContext = readInContext(typed, known);
+  const inContext = readInContext(typed, known, looksLikeName);
 
   const byStem = new Map<string, RequestWord>();
   const placeNames = new Map<Known, RequestWord[]>();
   typed.forEach(({ text }, i) => {
-    const { kept, cue } = inContext[i];
-    if (!kept) return;
+    const { worth, cue } = inContext[i];
+    if (worth === "dropped") return;
     // "India" as the start of a word would be Indiana.
     const isPlace = known[i]?.isPlace === true;
     const stem = isPlace ? text : stems[i];
@@ -520,7 +592,8 @@ export function parseSearchRequest(query: string): SearchRequest {
     const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
     const alts = isEmployer ? [] : known[i]?.forms ?? [];
     const same = byStem.get(stem);
-    if (same) {
+    if (same && !same.light) {
+      if (worth === "light") return;
       same.alts = [...new Set([...same.alts, ...alts])];
       // "Harper at Harper" is a person as much as a company.
       if (same.cue !== (cue ?? undefined)) delete same.cue;
@@ -533,6 +606,7 @@ export function parseSearchRequest(query: string): SearchRequest {
       alts,
       orgStem: orgStemOf(text, stem),
       ...(cue && { cue }),
+      ...(worth === "light" && { light: true }),
     };
     byStem.set(stem, word);
     const place = isPlace && !isEmployer && known[i];
@@ -541,7 +615,11 @@ export function parseSearchRequest(query: string): SearchRequest {
   for (const name of placeNames.values()) {
     if (name.length > 1) for (const word of name) word.share = 1 / name.length;
   }
-  const words = [...byStem.values()].slice(0, MAX_WORDS);
+  // The light words get what room the others leave.
+  const all = [...byStem.values()];
+  const full = all.filter((word) => !word.light).slice(0, MAX_WORDS);
+  const light = all.filter((word) => word.light).slice(0, MAX_WORDS - full.length);
+  const words = all.filter((word) => full.includes(word) || light.includes(word));
   if (words.length) return { words, looksLikeName };
 
   // Every word was dropped ("Contact"), so the phrase itself is all there is to go on.
