@@ -15,8 +15,8 @@ import { cn } from "@/lib/utils";
  * No hooks and no server-only imports, so a client component may render it too.
  */
 // `badge` sits on a person's photo (chat cards); `lg` is a company card's own mark.
-const TILE = { badge: "size-4 rounded-[5px]", sm: "size-5 rounded", md: "size-6 rounded-md", lg: "size-9 rounded-[10px]" } as const;
-const LOGO = { badge: "size-3", sm: "size-3.5", md: "size-4", lg: "size-5" } as const;
+const TILE = { badge: "size-4.5 rounded-[5px]", sm: "size-5 rounded", md: "size-6 rounded-md", lg: "size-11 rounded-xl" } as const;
+const LOGO = { badge: "size-3.5", sm: "size-3.5", md: "size-4", lg: "size-6" } as const;
 const INITIAL = { badge: "text-[0.5625rem]", sm: "text-xs", md: "text-xs", lg: "text-sm" } as const;
 
 export function CompanyMark({
@@ -43,7 +43,7 @@ export function CompanyMark({
       aria-hidden
       className={cn("inline-flex shrink-0 items-center justify-center overflow-hidden", TILE[size], !spec.color && "bg-muted", className)}
       // A badge sits over a photo, so its tint is mixed into an opaque surface, not into nothing.
-      style={spec.color ? { backgroundColor: `color-mix(in srgb, ${spec.color} 14%, ${size === "badge" ? "var(--background)" : "transparent"})` } : undefined}
+      style={spec.color ? { backgroundColor: `color-mix(in srgb, ${spec.color} 14%, ${size === "badge" ? "var(--card)" : "transparent"})` } : undefined}
     >
       {spec.domain ? <BrandLogo key={spec.domain} domain={spec.domain} name="" className={LOGO[size]} fallback={initial} /> : initial}
     </span>

@@ -100,9 +100,9 @@ import type { ChatStep } from "@/lib/chat-stream-protocol";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { ProposedActionsList } from "@/components/chat/proposed-actions";
-import { ContactCard } from "@/components/chat/cards/contact-card";
+import type { AnswerPerson } from "@/components/chat/cards/contact-card";
 import { AnswerToolbar, FollowUps, PeopleFold } from "@/components/chat/cards/answer-body";
-import { photosById, recsForIds, rolesById } from "@/lib/chat-card-data";
+import { photosById, recsForIds, rolesById, type CardPeople } from "@/lib/chat-card-data";
 import type { ChatPerson } from "@/components/chat/chat-markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -230,10 +230,12 @@ type AssistantMessage = {
   followUps?: string[];
   /**
    * The contacts retrieval grounded this answer in. Gives a recommendation card its role and
-   * company, and tells the prose which names are safe to link. Not persisted, so a reloaded
-   * thread falls back to what the recommendation itself carries.
+   * company, and tells the prose which names are safe to link. Not persisted: a reloaded
+   * thread has `cardPeople` instead.
    */
   retrieved?: DoneInfo["retrieved"];
+  /** Everyone this thread's cards name, read with a saved thread and shared by its answers. */
+  cardPeople?: CardPeople;
   /** Every source this answer cited, keyed by its `[eN]` id — see `@/lib/chat-evidence`. */
   evidence?: Record<string, EvidenceSource>;
   /** Actions this answer proposed — see `@/lib/chat-proposed-actions`. */
@@ -927,7 +929,7 @@ export function ChatPanel({
    * swaps the rows in place and leaves all of that as the person has it.
    */
   const applyThread = useCallback((loaded: LoadedThread, { opening }: { opening: boolean }) => {
-    const { thread, messages: rows, sent, versions: loadedVersions, versionSlot: loadedSlot } = loaded;
+    const { thread, messages: rows, sent, people: cardPeople, versions: loadedVersions, versionSlot: loadedSlot } = loaded;
     setThreadId(thread.id);
     setThreadTitle(thread.title);
     setContextNotes(thread.contextNote ?? "");
@@ -965,6 +967,7 @@ export function ChatPanel({
             // It came out of the database, so by definition there is a row to rate.
             persisted: true,
             sentTo: sent[row.id],
+            cardPeople,
           }
     );
     messagesRef.current = next;
@@ -2801,16 +2804,20 @@ const AssistantBubble = memo(function AssistantBubble({
   // of assembled into link text.
   const nameById = useMemo(() => {
     const map = new Map<string, string>();
+    for (const [id, p] of Object.entries(msg.cardPeople ?? {})) map.set(id, p.name);
     for (const c of msg.retrieved ?? []) map.set(c.id, c.fullName);
     for (const r of msg.recommendations) if (r.contact_id) map.set(r.contact_id, r.name);
     return map;
-  }, [msg.retrieved, msg.recommendations]);
+  }, [msg.cardPeople, msg.retrieved, msg.recommendations]);
 
   // Photos learned by the activity steps, so a card shows the same face the orbit did.
-  const photoById = useMemo(() => photosById(msg.steps), [msg.steps]);
+  const photoById = useMemo(() => photosById(msg.steps, msg.cardPeople), [msg.steps, msg.cardPeople]);
 
   // Role and company for a card come from retrieval's own rows, not from the model.
-  const roles = useMemo(() => rolesById(msg.retrieved, msg.blocks), [msg.retrieved, msg.blocks]);
+  const roles = useMemo(
+    () => rolesById(msg.retrieved, msg.blocks, msg.cardPeople),
+    [msg.retrieved, msg.blocks, msg.cardPeople]
+  );
 
   // People the answer placed inline (`::people`) render there, as cards; the grid below keeps
   // only the rest — recruiters, and every recommendation of an answer written before blocks.
@@ -2819,24 +2826,21 @@ const AssistantBubble = memo(function AssistantBubble({
     () => new Map(msg.recommendations.filter((r) => r.contact_id).map((r) => [r.contact_id!, r])),
     [msg.recommendations]
   );
-  const renderCard = (r: ChatRecommendation) => (
-    <ContactCard
-      key={`${msg.id}-${r.recruiter_id || r.contact_id}`}
-      rec={r}
-      question={question}
-      role={r.contact_id ? roles.get(r.contact_id)?.role : undefined}
-      company={r.contact_id ? roles.get(r.contact_id)?.company : undefined}
-      photoUrl={r.contact_id ? photoById.get(r.contact_id) : undefined}
-      // Only a saved answer can send: the server checks the message recommended this
-      // person, and a streamed-but-unsaved one has no row to check against.
-      messageId={msg.persisted ? msg.id : undefined}
-      sentAt={r.contact_id ? msg.sentTo?.[r.contact_id] : undefined}
-    />
-  );
+  const personOf = (r: ChatRecommendation): AnswerPerson => ({
+    rec: r,
+    question,
+    role: r.contact_id ? roles.get(r.contact_id)?.role : undefined,
+    company: r.contact_id ? roles.get(r.contact_id)?.company : undefined,
+    photoUrl: r.contact_id ? photoById.get(r.contact_id) : undefined,
+    // Only a saved answer can send: the server checks the message recommended this
+    // person, and a streamed-but-unsaved one has no row to check against.
+    messageId: msg.persisted ? msg.id : undefined,
+    sentAt: r.contact_id ? msg.sentTo?.[r.contact_id] : undefined,
+  });
   // While streaming the cards come from the blocks the server sent; once saved, from the
   // stored recommendations — the same people, the latter after the server's checks.
   const renderPeople = (ids: string[]) => (
-    <PeopleFold cards={recsForIds(ids, msg.recommendations, msg.blocks).map(renderCard)} />
+    <PeopleFold people={recsForIds(ids, msg.recommendations, msg.blocks).map(personOf)} />
   );
   const renderDraft = (draft: DraftSegment) => (
     <DraftBlock
@@ -2844,6 +2848,8 @@ const AssistantBubble = memo(function AssistantBubble({
       streaming={Boolean(msg.streaming || msg.stopped || msg.failed)}
       messageId={msg.persisted ? msg.id : undefined}
       name={draft.contactId ? nameById.get(draft.contactId) ?? msg.blocks?.people[draft.contactId]?.name ?? null : null}
+      photoUrl={draft.contactId ? photoById.get(draft.contactId) : undefined}
+      company={draft.contactId ? roles.get(draft.contactId)?.company : undefined}
       onSaved={(index, edit) => onDraftSaved?.(msg.id, index, edit)}
     />
   );
@@ -2859,7 +2865,7 @@ const AssistantBubble = memo(function AssistantBubble({
     // from a stranger. The user's own words keep a bubble, so the two are still easy to
     // tell apart while scanning.
     <div className="flex justify-start">
-      <div className="group/answer w-full min-w-0 max-w-[92%] space-y-3">
+      <div className="group/answer w-full min-w-0 space-y-3 sm:max-w-[92%]">
         {steps.length > 0 && (
           <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} />
         )}
@@ -2894,7 +2900,7 @@ const AssistantBubble = memo(function AssistantBubble({
         )}
         {/* People the prose didn't place (recruiters, answers from before blocks): the same
             fold, after the answer rather than ahead of it. */}
-        <PeopleFold cards={gridRecs.map(renderCard)} />
+        <PeopleFold people={gridRecs.map(personOf)} />
         {/* As soon as they stream, beside the answer that proposed them; their controls wait
             for the saved row, since committing needs its real id. */}
         {(msg.proposedActions?.length ?? 0) > 0 && (

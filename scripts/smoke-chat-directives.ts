@@ -16,7 +16,7 @@ import {
   stripInvalidDirectives,
   type ChatBlockList,
 } from "../src/lib/chat-directives";
-import { recsForIds, rolesById } from "../src/lib/chat-card-data";
+import { photosById, recsForIds, rolesById } from "../src/lib/chat-card-data";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -107,6 +107,12 @@ check("a line that is only the company is not said twice", roles.get("c3")?.role
 check("an older stream with no company keeps its line", roles.get("d4")?.role === "Designer" && roles.get("d4")?.company === null, roles.get("d4"));
 const landed = rolesById([{ id: "a1", title: "Partnerships", company: "Ramp Inc" }], roleBlocks);
 check("retrieval's own row wins once the answer lands", landed.get("a1")?.role === "Partnerships" && landed.get("a1")?.company === "Ramp Inc", landed.get("a1"));
+// A reopened chat has neither retrieval's rows nor the stream's blocks: the contact itself fills in.
+const saved = { a1: { name: "Ada", title: "Partnerships", company: "Ramp", photoUrl: "/api/avatars/a1" } };
+const reopened = rolesById(undefined, undefined, saved);
+check("a reopened chat's people keep their role and company", reopened.get("a1")?.role === "Partnerships" && reopened.get("a1")?.company === "Ramp", reopened.get("a1"));
+check("and their photo", photosById(undefined, saved).get("a1") === "/api/avatars/a1");
+check("a live answer's own rows still win", rolesById([{ id: "a1", title: "CEO", company: "Plaid" }], undefined, saved).get("a1")?.company === "Plaid");
 const recs = recsForIds(["a1", "zz"], [{ contact_id: "a1", recruiter_id: null, name: "Ada", reason: "", suggested_action: "", draft_message: "hi" }], roleBlocks);
 check("a saved card with no reason borrows the role line; an unknown id draws nothing", recs.length === 1 && recs[0].reason === "Head of Partnerships · Ramp" && recs[0].draft_message === "hi", recs);
 

@@ -18,12 +18,12 @@ import {
   type ChatReminderCard,
 } from "@/actions/chat-cards";
 import { markReminderDone, rescheduleReminderAction, reopenReminderAction, unsnoozeReminderAction } from "@/actions/reminders";
-import { CHAT_CHIP, ChatCard, ChatChip, KindMark, UndoLine, type CardDensity } from "@/components/chat/cards/chat-card";
+import { ChatButton, ChatCard, KindMark, UndoLine, chatButton, type CardDensity } from "@/components/chat/cards/chat-card";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { PrepBrief } from "@/components/calendar/meeting-prep-card";
 import { CompanyMark } from "@/components/recruiters/company-chip";
 import { ReminderSnoozeMenu } from "@/components/reminders/reminder-snooze-menu";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { toLocalYmd } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import type { AnswerSegment, ChatBlocks } from "@/lib/chat-directives";
@@ -238,22 +238,22 @@ function MeetingCard({ meeting: m, now, density }: { meeting: ChatMeetingCard; n
                 href={m.joinUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={cn(buttonVariants({ size: "sm" }), "relative h-7 tap-target gap-1.5 px-2.5 text-xs")}
+                className={chatButton("primary")}
               >
                 <Video className="size-3.5" aria-hidden />
                 Join
               </a>
             )}
-            <ChatChip onClick={() => void togglePrep()} disabled={prep.kind === "loading"} aria-expanded={prep.kind === "open"}>
+            <ChatButton onClick={() => void togglePrep()} disabled={prep.kind === "loading"} aria-expanded={prep.kind === "open"}>
               {prep.kind === "loading" ? spin : <ClipboardList className="size-3.5" aria-hidden />}
               {prep.kind === "open" ? "Hide prep" : "Prep"}
-            </ChatChip>
+            </ChatButton>
           </>
         ) : canLog ? (
-          <ChatChip onClick={() => setNoteOpen((v) => !v)} disabled={Boolean(busy)} aria-expanded={noteOpen}>
+          <ChatButton onClick={() => setNoteOpen((v) => !v)} disabled={Boolean(busy)} aria-expanded={noteOpen}>
             <NotebookPen className="size-3.5" aria-hidden />
             Log notes
-          </ChatChip>
+          </ChatButton>
         ) : undefined
       }
     >
@@ -386,10 +386,10 @@ function ReminderCard({
       actions={
         done || result ? undefined : (
           <>
-            <ChatChip onClick={() => void finish()} disabled={Boolean(busy)}>
+            <ChatButton onClick={() => void finish()} disabled={Boolean(busy)}>
               {busy === "done" ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
               Done
-            </ChatChip>
+            </ChatButton>
             <ReminderSnoozeMenu
               today={today}
               open={snoozeOpen}
@@ -401,7 +401,7 @@ function ReminderCard({
               disabled={Boolean(busy)}
               icon={busy === "snooze" ? Loader2 : Clock}
               triggerLabel="Snooze"
-              triggerClassName={CHAT_CHIP}
+              triggerClassName={chatButton()}
               align="start"
             />
           </>
@@ -443,7 +443,7 @@ function CompanyCard({ card, density }: { card: ChatCompanyCard; density: CardDe
       }
       subtitle={`${total} ${card.total === 1 ? "person" : "people"} you know`}
       actions={
-        <Link href={`/contacts?company=${encodeURIComponent(card.name)}`} className={CHAT_CHIP}>
+        <Link href={`/contacts?company=${encodeURIComponent(card.name)}`} className={chatButton()}>
           <Users className="size-3.5" aria-hidden />
           See all {total}
         </Link>

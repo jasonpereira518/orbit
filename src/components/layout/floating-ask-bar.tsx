@@ -64,7 +64,7 @@ import type { KeywordSearchHit } from "@/lib/keyword-search";
 import { companyBrandText } from "@/lib/company-brand";
 import { cn } from "@/lib/utils";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { ContactCard } from "@/components/chat/cards/contact-card";
+import type { AnswerPerson } from "@/components/chat/cards/contact-card";
 import { FollowUps, PeopleFold } from "@/components/chat/cards/answer-body";
 import { photosById, recsForIds, rolesById } from "@/lib/chat-card-data";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
@@ -1321,21 +1321,17 @@ const AssistantBubble = memo(function AssistantBubble({
   const listed = msg.recommendations.filter((r) => !r.contact_id || !placed.has(r.contact_id));
   const roles = useMemo(() => rolesById(msg.retrieved, msg.blocks), [msg.retrieved, msg.blocks]);
   const photos = useMemo(() => photosById(msg.steps), [msg.steps]);
-  // The same card as /chat, compact for this narrower panel.
-  const renderCard = (r: ChatRecommendation) => (
-    <ContactCard
-      key={r.recruiter_id || r.contact_id || r.name}
-      rec={r}
-      density="compact"
-      role={r.contact_id ? roles.get(r.contact_id)?.role : undefined}
-      company={r.contact_id ? roles.get(r.contact_id)?.company : undefined}
-      photoUrl={r.contact_id ? photos.get(r.contact_id) : undefined}
-      messageId={msg.messageId ?? undefined}
-    />
-  );
+  // The same list as /chat; the panel's own width sets its layout.
+  const personOf = (r: ChatRecommendation): AnswerPerson => ({
+    rec: r,
+    role: r.contact_id ? roles.get(r.contact_id)?.role : undefined,
+    company: r.contact_id ? roles.get(r.contact_id)?.company : undefined,
+    photoUrl: r.contact_id ? photos.get(r.contact_id) : undefined,
+    messageId: msg.messageId ?? undefined,
+  });
   // While streaming the recommendations have not arrived yet; the block data names them.
   const renderPeople = (ids: string[]) => (
-    <PeopleFold cards={recsForIds(ids, msg.recommendations, msg.blocks).map(renderCard)} />
+    <PeopleFold people={recsForIds(ids, msg.recommendations, msg.blocks).map(personOf)} />
   );
   return (
     <div className="group/answer space-y-2">
@@ -1374,7 +1370,7 @@ const AssistantBubble = memo(function AssistantBubble({
           onSettled={(actionId, next) => onActionSettled(msg.id, actionId, next)}
         />
       )}
-      <PeopleFold cards={listed.map(renderCard)} />
+      <PeopleFold people={listed.map(personOf)} />
       {msg.retrieved.length > 0 &&
         msg.recommendations.length === 0 && (
           <div className="flex flex-wrap gap-1.5">

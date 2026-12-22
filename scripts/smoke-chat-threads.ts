@@ -8,8 +8,9 @@ import "./smoke/_env";
 
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { chatMessages, chatThreads } from "../src/db/schema";
+import { chatMessages, chatThreads, contacts } from "../src/db/schema";
 import { PINNED_THREADS_MAX, pinThread, renameThread, searchThreads, snippetAround } from "../src/lib/chat-threads";
+import { loadCardPeople } from "../src/lib/chat-card-people";
 import { persistAssistantTurn } from "../src/lib/chat-persist";
 import { threadsAfterAnswer } from "../src/lib/chat-answer-landed";
 
@@ -61,6 +62,26 @@ async function main() {
 
     const theirs = await thread(OTHER, "Theirs");
     check("another person's thread is not renamed", (await renameThread(ME, theirs, "Mine now")) === null && (await stored(theirs))?.title === "Theirs");
+  }
+
+  console.log("\nA reopened chat's people");
+  {
+    await db.delete(contacts).where(inArray(contacts.userId, [ME, OTHER]));
+    const add = async (userId: string, fullName: string) =>
+      (await db.insert(contacts).values({ userId, fullName, title: "Engineer", company: "Ramp" }).returning())[0].id;
+    const [placed, drafted, recommended, theirs] = [await add(ME, "Ada Park"), await add(ME, "Ben Cole"), await add(ME, "Cy Dunn"), await add(OTHER, "Not Yours")];
+    const people = await loadCardPeople(ME, [
+      { role: "user", content: `::people[${theirs}]` },
+      {
+        role: "assistant",
+        content: `Two.\n\n::people[${placed},${theirs},not-an-id]\n\n\`\`\`draft email to=${drafted}\nSubject: Hi\n\nHello\n\`\`\``,
+        recommendations: [{ contact_id: recommended, recruiter_id: null, name: "Cy", reason: "", suggested_action: "", draft_message: null }],
+      },
+    ]);
+    check("placed, drafted-to and recommended people come back with role and company", [placed, drafted, recommended].every((id) => people[id]?.title === "Engineer" && people[id]?.company === "Ramp"), JSON.stringify(people));
+    check("another account's contact id returns nothing", !(theirs in people) && Object.keys(people).length === 3);
+    check("an answer naming nobody reads nothing", Object.keys(await loadCardPeople(ME, [{ role: "assistant", content: "Hello." }])).length === 0);
+    await db.delete(contacts).where(inArray(contacts.userId, [ME, OTHER]));
   }
 
   console.log("\nPin");

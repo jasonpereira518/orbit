@@ -35,9 +35,10 @@ const CLUSTER_GAPS: Array<[string, string]> = [
   ["src/components/reminders/suggested-reminders-panel.tsx", "pointer-coarse:gap-4"],
   ["src/components/reminders/reminder-row.tsx", "pointer-coarse:gap-4"],
   ["src/components/reminders/reminder-detail-pane.tsx", "pointer-coarse:gap-4"],
-  // Chat cards: every card's action row, a draft's tools and its rewrite chips.
-  ["src/components/chat/cards/chat-card.tsx", "pointer-coarse:gap-4"],
-  ["src/components/chat/draft-editor.tsx", "pointer-coarse:gap-4"],
+  // Chat cards' one button (`chatButton`) is a real 44px on touch rather than a wider gap:
+  // nothing invisible to overlap, so its rows sit 8px apart. Drafts use the same button.
+  ["src/components/chat/cards/chat-card.tsx", "pointer-coarse:h-11"],
+  ["src/components/chat/cards/chat-card.tsx", "pointer-coarse:w-11"],
 ];
 const SMALL = new Set(["icon-xs", "icon-sm", "icon"]);
 
