@@ -331,12 +331,17 @@ export function retryNote(result: ScrubResult, kind: MessageKind): string | null
 export async function draftWithFormat<T extends { body: string; subject?: string | null }>(
   kind: MessageKind,
   run: (retry: string | null) => Promise<T>,
-  opts: { senderFullName?: string | null } = {}
+  opts: {
+    senderFullName?: string | null;
+    /** The person said something is attached, so the draft may say it too. */
+    attachmentClaimed?: boolean;
+  } = {}
 ): Promise<T> {
   const finish = (draft: T, body: string) =>
     cleaned(draft, kind.startsWith("email") ? fullNameSignOff(body, opts.senderFullName) : body);
   const first = await run(null);
   const scrubbed = scrubDraft(first.body, kind);
+  if (opts.attachmentClaimed) scrubbed.attachment = false;
   const note = retryNote(scrubbed, kind);
   if (!note) return finish(first, scrubbed.text);
   try {

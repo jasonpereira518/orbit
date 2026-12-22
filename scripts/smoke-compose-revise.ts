@@ -171,6 +171,28 @@ async function main() {
     check("…and nothing charged", (await spent(`compose:${USER}`)) === before);
   }
 
+  console.log("\nSaying something is attached...");
+  {
+    const RETRY = "it says something is attached";
+    const ALLOWED = "already said something is attached";
+    const withDeck = { subject: "The deck", body: "Hi Maya, I've attached my deck from the climbing talk. I would love to hear what you think of it." };
+    const kept = "Hi Maya, I've attached my deck. What do you think?";
+    const o = await revise("shorter", { purpose: "p", subject: "s", body: kept }, { text: withDeck });
+    check("their own claim is kept, in one call", o.value?.body === kept && o.sent.length === 1, { calls: o.sent.length, got: o.value ?? said(o) });
+    check("…and the prompt allows it, after the rules that don't", (o.sent[0]?.system.lastIndexOf(ALLOWED) ?? -1) > (o.sent[0]?.system.lastIndexOf("Never say something is attached") ?? 0));
+    const inSubject = await revise("direct", { purpose: "p", subject: "s", body: kept }, { text: { subject: "Deck attached", body: now.body } });
+    check("a claim in the subject counts", inSubject.value?.body === kept && inSubject.sent.length === 1, inSubject.sent.length);
+    const asked = "Hi Maya, how is the new role going? The deck is attached.";
+    const c = await revise("custom", { purpose: "p", subject: "s", body: asked }, { instruction: "say the deck is attached" });
+    check("a claim they asked for is kept, in one call", c.value?.body === asked && c.sent.length === 1, { calls: c.sent.length, got: c.value ?? said(c) });
+    const invented = await revise("warmer", { purpose: "p", subject: "s", body: "Hi Maya, I've attached my resume. How is the team?" });
+    check("a claim the model invents still buys the one retry", invented.sent.length === 2 && invented.sent[1]!.user.includes(RETRY), invented.sent.length);
+    check("…and the prompt never allowed it", invented.sent.length > 0 && invented.sent.every((m) => !m.system.includes(ALLOWED)));
+    const hype = await revise("shorter", { purpose: "p", subject: "s", body: "Hi Maya, I've attached my amazing deck." }, { text: withDeck });
+    check("a hype word still buys a retry, whose note leaves the attachment alone",
+      hype.sent.length === 2 && hype.sent[1]!.user.includes("flattery/hype words: amazing") && !hype.sent[1]!.user.includes(RETRY), hype.sent[1]?.user.slice(-250));
+  }
+
   console.log("\nLinkedIn and text...");
   {
     const long = { subject: "", body: `Hi Maya. ${"A line about the team. ".repeat(40)}` };
