@@ -2,7 +2,7 @@
  * The composer's rules: which tabs are offered, which one opens, and how the drafter hears
  * the "What's this about?" line. Run: npx tsx scripts/smoke-composer-rules.ts
  */
-import { aboutPayload, CHANNEL_LIMIT, channelsFor, missingDetail, openingChannel } from "../src/lib/compose-channels";
+import { aboutPayload, CHANNEL_LIMIT, channelsFor, missingDetail, offeredChannel, openingChannel } from "../src/lib/compose-channels";
 import type { Mailbox, SendCapability } from "../src/lib/email/sender";
 import { pickSendChoice, sendRows, WINDOW_SUPPORT, windowLink } from "../src/lib/email/send-choices";
 import { LINKEDIN_DM_MAX, SMS_MAX } from "../src/lib/message-format";
@@ -35,6 +35,8 @@ check("someone in Cc: email only", channelsFor({ ...person, people: { ...to("ada
 check("someone in Bcc: email only", channelsFor({ ...person, people: { ...to(), bcc: ["bo@y.io"] } }).join() === "email");
 check("a typed address: email only", channelsFor({ ...person, people: to("new@z.io") }).join() === "email");
 check("nobody: email only", channelsFor({ personId: null, personEmails: [], people: to() }).join() === "email");
+check("the opening tab stays when it is offered", offeredChannel("linkedin", channelsFor({ ...person, people: to("ada@x.io") })) === "linkedin");
+check("…and is Email when it isn't", offeredChannel("linkedin", channelsFor({ ...person, people: to("bo@y.io") })) === "email");
 
 console.log("limits and missing details");
 check(

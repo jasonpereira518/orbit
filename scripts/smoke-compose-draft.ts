@@ -10,7 +10,7 @@ import {
   writeComposeDraft,
   type ComposeDraft,
 } from "../src/lib/compose-draft";
-import { clearTab, openTabs, replaceText, toStored, typeText, undoText } from "../src/lib/compose-text";
+import { clearTab, openTabs, putBack, replaceText, toStored, typeText, undoText } from "../src/lib/compose-text";
 import { isDeepStrictEqual } from "node:util";
 import { forgetPreviousAccount } from "../src/lib/local-data-owner";
 
@@ -164,6 +164,27 @@ check(
   const aThenB = toStored(open(toStored(open(null, "A"), bo, "email"), "B"), bo, "email");
   const aba = send(open(aThenB, "A"));
   check("recap A, B, A again, then send: B is left and not A", aba.tabs.email?.body === "Recap B" && !aba.earlier);
+
+  // Undo that steps to another email must not cost the one on screen.
+  const typed = typeText(recap.tabs, "email", { body: "Notes, and my own words" });
+  const stepped = undoText(typed, "email", bo);
+  const returned = undoText(stepped.tabs, "email", ada);
+  check("stepping back to another email sets this one aside", stepped.tabs.email.now.body === "Old body" && returned.tabs.email.now.body === "Notes, and my own words" && returned.people?.to[0] === "bo@y.io");
+  check("…and closing there keeps both", toStored(stepped.tabs, ada, "email").earlier?.[0]?.body === "Notes, and my own words");
+
+  // Undo on the toast after a send, or after "Marked as sent".
+  const gone = (body: string) => ({ ...text(body, "Sent", body), people: bo });
+  const cleared = { tabs: openTabs({ channel: "email", unsent: null, draft: false }).tabs, people: ada };
+  const back1 = putBack(cleared, "email", gone("Sent words"));
+  check("an email taken back is unsent text again, for the same people", isDeepStrictEqual(back1.tabs.email.now, text("Sent words", "Sent", "Sent words")) && back1.people.to[0] === "bo@y.io");
+  const newer = { tabs: replaceText(typeText(cleared.tabs, "email", { body: "Newer" }), "email", { body: "Newer, shorter" }), people: ada };
+  const back2 = putBack(newer, "email", gone("Sent words"));
+  const first2 = undoText(back2.tabs, "email", ada);
+  const second2 = undoText(first2.tabs, "email", ada);
+  check("with a newer email on screen, that one stays, and so do its own Undo steps", back2.tabs.email.now.body === "Newer, shorter" && back2.people === ada && first2.tabs.email.now.body === "Newer" && !first2.people);
+  check("…and the one taken back is the step below them", second2.tabs.email.now.body === "Sent words" && second2.people?.to[0] === "bo@y.io" && second2.tabs.email.undo[0]?.body === "Newer");
+  const dm = putBack({ tabs: typeText(cleared.tabs, "linkedin", { body: "Newer" }), people: ada }, "linkedin", gone("Sent words"));
+  check("on LinkedIn both texts stay in the box, and Undo leaves the newer one", dm.tabs.linkedin.now.body === "Sent words\n\nNewer" && undoText(dm.tabs, "linkedin").tabs.linkedin.now.body === "Newer" && dm.people === ada);
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {

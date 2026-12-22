@@ -46,6 +46,11 @@ export function openingChannel({
   return asked ?? unsent ?? channelFromWords(words) ?? lastUsed ?? COMPOSE_CHANNELS.find((c) => has?.[c]) ?? "email";
 }
 
+/** Whatever tab was asked for or left open, only an offered one can show. */
+export function offeredChannel(channel: ComposeChannel, offered: ComposeChannel[]): ComposeChannel {
+  return offered.includes(channel) ? channel : "email";
+}
+
 const MISSING: Record<ComposeChannel, string> = {
   email: "No email address saved",
   linkedin: "No LinkedIn profile saved",

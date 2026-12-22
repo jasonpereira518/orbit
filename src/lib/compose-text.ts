@@ -71,14 +71,40 @@ export function replaceText(tabs: ComposeTabs, channel: ComposeChannel, next: { 
   };
 }
 
-export function undoText(tabs: ComposeTabs, channel: ComposeChannel): { tabs: ComposeTabs; people: ComposePeople | null } {
-  const { undo } = tabs[channel];
+/** `current`: who the text on screen is for, so it can be set aside when Undo steps to another email. */
+export function undoText(
+  tabs: ComposeTabs,
+  channel: ComposeChannel,
+  current?: ComposePeople
+): { tabs: ComposeTabs; people: ComposePeople | null } {
+  const { now, undo } = tabs[channel];
   const step = undo.at(-1);
   if (!step) return { tabs, people: null };
+  const rest = undo.slice(0, -1);
+  // Another email, not an earlier version of this one: this one takes its place in the line.
+  if (step.people && current && !isBlankText(now)) rest.unshift({ ...now, people: peopleOf(current) });
   return {
-    tabs: { ...tabs, [channel]: { now: textOf(step), undo: undo.slice(0, -1) } },
+    tabs: { ...tabs, [channel]: { now: textOf(step), undo: rest } },
     people: step.people ?? null,
   };
+}
+
+/** Undo of a send, or of "Marked as sent": that message is unsent text again, and so is anything written since. */
+export function putBack(
+  { tabs, people }: { tabs: ComposeTabs; people: ComposePeople },
+  channel: ComposeChannel,
+  sent: ComposeText & { people: ComposePeople }
+): { tabs: ComposeTabs; people: ComposePeople } {
+  const { now, undo } = tabs[channel];
+  const put = (tab: ComposeTabs[ComposeChannel]) => ({ ...tabs, [channel]: tab });
+  if (isBlankText(now)) return { tabs: put({ now: textOf(sent), undo }), people: channel === "email" ? peopleOf(sent.people) : people };
+  if (channel !== "email") {
+    // These tabs set nothing aside, so the two share the box. Undo leaves the newer one alone.
+    return { tabs: put({ now: { ...now, body: `${sent.body}\n\n${now.body}` }, undo: [...undo, now] }), people };
+  }
+  // Under this email's own steps, so Undo still walks back through those first.
+  const at = undo.findLastIndex((s) => s.people) + 1;
+  return { tabs: put({ now, undo: undo.toSpliced(at, 0, { ...textOf(sent), people: peopleOf(sent.people) }) }), people };
 }
 
 /** After a send: empties that tab, and keeps text set aside from another email. */
