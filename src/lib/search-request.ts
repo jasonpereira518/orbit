@@ -16,7 +16,7 @@ export type RequestWord = {
   stem: string;
   /** True when the stem has 4+ letters: match it as a prefix. */
   prefix: boolean;
-  /** Short forms, e.g. "venture capital". */
+  /** Other ways of saying it: "venture capital" for "vc", or "vc" for that phrase typed out. */
   alts: string[];
   /** The stem as company names are stored; null for "inc", "llc"… */
   orgStem: string | null;
@@ -56,7 +56,6 @@ export const SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
   vp: ["vice president"],
   alum: ["alumni"],
   alumni: ["alum"],
-  // One way only: a request is read a word at a time, so "venture capital" is never one key.
   investor: ["venture capital"],
   journalist: ["reporter"],
   reporter: ["journalist"],
@@ -77,6 +76,21 @@ const SHORT_FILLER: ReadonlySet<string> = new Set([
   "or", "if", "so", "us", "no", "up", "as", "by",
 ]);
 
+/**
+ * Words of asking that are also ordinary parts of names, as in "Mark Best" or "Network
+ * Solutions". They are still dropped as words, but do not stop a query reading as a name.
+ */
+const FOUND_IN_NAMES: ReadonlySet<string> = new Set([
+  "best", "connect", "contact", "network", "show", "work", "works",
+]);
+
+/** Ends in "s" without being a plural. */
+const NOT_PLURAL: ReadonlySet<string> = new Set(["news"]);
+
+/** A word, with any contraction stuck to the end of it: "who've", "wouldn't've". */
+const WORD =
+  /([\p{L}\p{M}\p{N}]+)((?:(?:(?<=n)['’‘]t|['’‘](?:ve|re|ll|d|m|s))(?![\p{L}\p{M}\p{N}]))*)/giu;
+
 /** A single character of these is often a whole word or name. */
 const UNSPACED_SCRIPT =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -86,20 +100,78 @@ function letterCount(word: string): number {
   return [...word.replace(/\p{M}/gu, "")].length;
 }
 
-function carriesMeaning(word: string): boolean {
-  if (/^\p{L}\p{M}*$/u.test(word) && !UNSPACED_SCRIPT.test(word)) return false;
-  return !FTS_STOPWORDS.has(word) && !REQUEST_FILLER.has(word) && !SHORT_FILLER.has(word);
+type TypedWord = {
+  text: string;
+  /** What is left of "don't" or "isn't": not a word anyone meant. */
+  negated: boolean;
+  /** Typed as "IT" among lower-case words, or first: the field rather than the pronoun. */
+  field: boolean;
+};
+
+function typedWords(query: string): TypedWord[] {
+  // Composed first, so an accent typed as a separate mark reads the same as one that is not.
+  const composed = query.normalize("NFC");
+  const mixedCase = /\p{Ll}/u.test(composed);
+  return [...composed.matchAll(WORD)]
+    // A mark on its own, such as the one trailing an emoji, is not a word.
+    .filter(([, word]) => /[\p{L}\p{N}]/u.test(word))
+    .map(([, word, ending], i) => {
+      const text = word.toLowerCase().normalize("NFC");
+      return {
+        text,
+        negated: /['’‘]t/i.test(ending),
+        field: text === "it" && (i === 0 || (word === "IT" && mixedCase)),
+      };
+    });
+}
+
+function carriesMeaning({ text, negated, field }: TypedWord): boolean {
+  if (negated) return false;
+  if (field) return true;
+  if (/^\p{L}\p{M}*$/u.test(text) && !UNSPACED_SCRIPT.test(text)) return false;
+  return !FTS_STOPWORDS.has(text) && !REQUEST_FILLER.has(text) && !SHORT_FILLER.has(text);
+}
+
+function countsAgainstName({ text, negated }: TypedWord): boolean {
+  if (negated) return true;
+  return !FOUND_IN_NAMES.has(text) && (FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text));
 }
 
 function stemOf(word: string): string {
+  // "business" and "process" keep their last "s", and no other ending can follow one.
+  if (word.endsWith("ss") || NOT_PLURAL.has(word)) return word;
   const cut = word.replace(/(ings?|ers?|ors?|ies|es|ed|s)$/, "");
-  return letterCount(cut) >= 4 ? cut : word.replace(/s$/, "");
+  if (letterCount(cut) >= 4) return cut;
+  // A short word ending in "s" is a plural only if enough is left ("labs"), or what is left
+  // is a known short form ("vcs"). Otherwise it is the word itself: "aws", "gas", "ios".
+  const singular = word.replace(/s$/, "");
+  return letterCount(singular) >= 3 || Object.hasOwn(SHORT_FORMS, singular) ? singular : word;
 }
 
 function shortForms(word: string, stem: string): string[] {
   // The singular is tried as well because stemming takes "investors" past "investor".
   const key = [word, stem, word.replace(/s$/, "")].find((k) => Object.hasOwn(SHORT_FORMS, k));
   return key ? [...SHORT_FORMS[key]] : [];
+}
+
+/**
+ * For each typed word, the short forms of any phrase it is part of, so that "venture capital"
+ * typed in full also finds a profile that says "VC". Read off the words as typed: a phrase
+ * with something in between is not that phrase.
+ */
+function phraseForms(typed: TypedWord[]): string[][] {
+  const found = typed.map((): string[] => []);
+  for (const [key, values] of Object.entries(SHORT_FORMS)) {
+    for (const value of values) {
+      const phrase = value.split(" ");
+      if (phrase.length < 2) continue;
+      for (let start = 0; start + phrase.length <= typed.length; start++) {
+        if (!phrase.every((word, i) => typed[start + i].text === word)) continue;
+        for (let i = 0; i < phrase.length; i++) found[start + i].push(key);
+      }
+    }
+  }
+  return found;
 }
 
 function orgStemOf(word: string, stem: string): string | null {
@@ -110,37 +182,36 @@ function orgStemOf(word: string, stem: string): string | null {
 }
 
 export function parseSearchRequest(query: string): SearchRequest {
-  // Composed first, so an accent typed as a separate mark reads the same as one that is not.
-  const lower = query.toLowerCase().normalize("NFC");
-  const typed = lower
-    .split(/[^\p{L}\p{M}\p{N}]+/u)
-    // A mark on its own, such as the one trailing an emoji, is not a word.
-    .filter((t) => /[\p{L}\p{N}]/u.test(t));
+  const typed = typedWords(query);
+  const forms = phraseForms(typed);
+  const looksLikeName = typed.length <= MAX_NAME_WORDS && !typed.some(countsAgainstName);
 
   const byStem = new Map<string, RequestWord>();
-  for (const text of typed.filter(carriesMeaning)) {
+  typed.forEach((word, i) => {
+    if (!carriesMeaning(word)) return;
+    const { text } = word;
     const stem = stemOf(text);
-    if (byStem.has(stem)) continue;
+    const kept = byStem.get(stem);
+    if (kept) {
+      kept.alts = [...new Set([...kept.alts, ...forms[i]])];
+      return;
+    }
     byStem.set(stem, {
       text,
       stem,
       prefix: letterCount(stem) >= 4,
-      alts: shortForms(text, stem),
+      alts: [...new Set([...shortForms(text, stem), ...forms[i]])],
       orgStem: orgStemOf(text, stem),
     });
-  }
+  });
   const words = [...byStem.values()].slice(0, MAX_WORDS);
-
-  if (words.length) {
-    const nothingDropped = words.length === typed.length;
-    return { words, looksLikeName: nothingDropped && typed.length <= MAX_NAME_WORDS };
-  }
+  if (words.length) return { words, looksLikeName };
 
   // Every word was dropped ("AT&T"), so the phrase itself is all there is to go on.
-  const phrase = normalizeCompanyKey(lower);
+  const phrase = normalizeCompanyKey(query.normalize("NFC"));
   if (!phrase) return { words: [], looksLikeName: false };
   return {
     words: [{ text: phrase, stem: phrase, prefix: false, alts: [], orgStem: orgStemOf(phrase, phrase) }],
-    looksLikeName: false,
+    looksLikeName,
   };
 }

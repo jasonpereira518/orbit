@@ -54,15 +54,85 @@ test("scripts without spaces keep single letters", () => {
   assert.deepEqual(texts("q gardening"), ["gardening"]);
 });
 
-test("looksLikeName: up to four words and nothing dropped", () => {
-  assert.equal(parseSearchRequest("Tomas Riviera").looksLikeName, true);
-  assert.equal(parseSearchRequest("Ana Maria Lopez Garcia").looksLikeName, true);
-  assert.equal(parseSearchRequest("Ana Maria Lopez Garcia Ruiz").looksLikeName, false);
-  assert.equal(parseSearchRequest("Tomas J Riviera").looksLikeName, false);
-  assert.equal(parseSearchRequest("Riviera Riviera").looksLikeName, false);
-  const asked = parseSearchRequest("who do I know at Stripe?");
-  assert.deepEqual(asked.words.map((w) => w.text), ["stripe"]);
-  assert.equal(asked.looksLikeName, false);
+test("looksLikeName: up to four words, none of them a word of asking", () => {
+  const rows: [string, boolean][] = [
+    ["Tomas Riviera", true],
+    ["Ana Maria Lopez Garcia", true],
+    ["Ana Maria Lopez Garcia Ruiz", false],
+    ["Riviera Riviera", true],
+    ["Mark Best", true],
+    ["Best Buy", true],
+    ["Network Solutions", true],
+    ["Connect Show Work Works", true],
+    ["Contact Energy", true],
+    ["O'Brien", true],
+    ["John F Kennedy", true],
+    ["Plan A", false],
+    ["who do I know at Stripe?", false],
+    ["find designers", false],
+    ["need a lawyer", false],
+    ["AT&T", false],
+    ["don't Stripe", false],
+  ];
+  for (const [query, expected] of rows) {
+    assert.equal(parseSearchRequest(query).looksLikeName, expected, query);
+  }
+  assert.deepEqual(texts("Mark Best"), ["mark"]);
+  assert.deepEqual(texts("who do I know at Stripe?"), ["stripe"]);
+});
+
+test("stems plurals without damaging short words", () => {
+  const rows: [string, string][] = [
+    ["vcs", "vc"], ["vps", "vp"], ["pms", "pm"], ["sres", "sre"], ["labs", "lab"], ["devs", "dev"],
+    ["business", "business"], ["process", "process"],
+    ...["cs", "js", "os", "ms", "aws", "ios", "gas", "bus", "news", "ross", "moss", "boss", "sas"].map(
+      (word): [string, string] => [word, word],
+    ),
+  ];
+  for (const [word, stem] of rows) assert.equal(words(word)[0].stem, stem, word);
+  assert.equal(words("SAS")[0].orgStem, "sas");
+});
+
+test("keeps IT when it reads as the field", () => {
+  const rows: [string, string[]][] = [
+    ["IT support", ["it", "support"]],
+    ["it manager", ["it", "manager"]],
+    ["someone in IT", ["it"]],
+    ["who does it well", ["well"]],
+    ["WHO DOES IT WELL", ["well"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
+});
+
+test("contractions leave no fragments behind", () => {
+  const rows: [string, string[]][] = [
+    ["don't know Stripe", ["stripe"]],
+    ["DON’T know Stripe", ["stripe"]],
+    ["can't won’t isn't wouldn't've gardening", ["gardening"]],
+    ["who've worked at Stripe", ["worked", "stripe"]],
+    ["Ana's you're they’ll Bo'd I'm gardening", ["ana", "bo", "gardening"]],
+    ["Don", ["don"]],
+    ["O'Brien D’Angelo L'Oréal", ["brien", "angelo", "oréal"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
+});
+
+test("a phrase typed in full also finds its short forms", () => {
+  const alts = (query: string) => words(query).map((w) => [w.text, w.alts]);
+  assert.deepEqual(alts("venture capital funds"), [
+    ["venture", ["vc", "investor"]],
+    ["capital", ["vc", "investor"]],
+    ["funds", []],
+  ]);
+  assert.deepEqual(alts("Machine Learning engineer"), [
+    ["machine", ["ml"]],
+    ["learning", ["ml"]],
+    ["engineer", []],
+  ]);
+  assert.deepEqual(alts("machine for learning"), [["machine", []], ["learning", []]]);
+  assert.deepEqual(alts("capital venture"), [["capital", []], ["venture", []]]);
+  // The word kept for a stem still carries what a later repeat of it earned.
+  assert.deepEqual(alts("learned machine learning")[0], ["learned", ["ml"]]);
 });
 
 test("empty input has no words", () => {
@@ -109,13 +179,22 @@ test("no tsquery operator or quote survives", () => {
   }
 });
 
+/** Every specifier a file imports: `from "x"`, `import("x")` and a bare `import "x"`. */
+const importsOf = (source: string) =>
+  [...source.matchAll(/(?:\bfrom|\bimport\s*\(?)\s*["']([^"']+)["']/g)].map((m) => m[1]);
+
+test("the import check sees every form of import", () => {
+  const source = `import a from "a";\nimport "@/db";\nawait import("c");\nexport * from 'd';`;
+  assert.deepEqual(importsOf(source), ["a", "@/db", "c", "d"]);
+});
+
 test("never reaches the database, so a client component can import it", () => {
   const seen = new Set<string>();
   const visit = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
     const source = readFileSync(file, "utf8");
-    for (const [, spec] of source.matchAll(/(?:from|import\()\s*["']([^"']+)["']/g)) {
+    for (const spec of importsOf(source)) {
       assert.ok(!/^@\/db(\/|$)/.test(spec), `${file} imports ${spec}`);
       if (!/^(@\/|\.)/.test(spec)) continue;
       const base = spec.startsWith("@/") ? path.join("src", spec.slice(2)) : path.join(path.dirname(file), spec);
