@@ -69,6 +69,11 @@ check(
 );
 check("Outlook's window is untested, so it is never offered", !WINDOW_SUPPORT.open_outlook.works && rows.every((r) => r.id !== "open_outlook"));
 check("a mailbox that can't send gets no row", sendRows({ ...menu, capability: connected(box("gmail", false)) }).every((r) => r.group === "window"));
+const demo: SendCapability = { ...context, ok: true, provider: "demo", fromEmail: "demo@x.io", remainingToday: 50, mailboxes: [] };
+const demoRows = sendRows({ ...menu, capability: demo });
+check("demo: one Gmail row, then the windows", demoRows.map((r) => `${r.id}:${r.off}`).join() === "gmail:null,open_gmail:null,open_mail:null");
+check("demo: it is the one picked", pickSendChoice(demoRows, null, null)?.id === "gmail");
+check("demo: still one row with mailboxes connected", sendRows({ ...menu, capability: { ...demo, mailboxes: [box("gmail"), box("outlook")] } }).filter((r) => r.group === "orbit").length === 1);
 check("Gmail connected: Orbit sends from it", pickSendChoice(rows, null, "gmail")?.id === "gmail");
 check("nothing connected: Gmail's window", pickSendChoice(sendRows({ ...menu, capability: unconnected }), null, null)?.id === "open_gmail");
 check("the remembered row", pickSendChoice(rows, "open_mail", "gmail")?.id === "open_mail");

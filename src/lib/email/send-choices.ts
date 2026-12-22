@@ -28,9 +28,12 @@ export type SendRow = { id: SendChoice; label: string; group: "orbit" | "window"
 
 export function sendRows(i: { capability: SendCapability; people: ComposePeople; files: number; replying: boolean }): SendRow[] {
   const capped = !i.capability.ok && i.capability.reason === "cap_reached";
-  const orbit = i.capability.mailboxes
-    .filter((m) => m.canSend)
-    .map(({ id }): SendRow => ({ id, label: LABEL[id], group: "orbit", off: capped ? "You’ve reached today’s email limit" : null }));
+  // A demo workspace always sends through the simulated provider, so its one row is only a label.
+  const boxes: MailboxId[] =
+    i.capability.ok && i.capability.provider === "demo"
+      ? ["gmail"]
+      : i.capability.mailboxes.filter((m) => m.canSend).map((m) => m.id);
+  const orbit = boxes.map((id): SendRow => ({ id, label: LABEL[id], group: "orbit", off: capped ? "You’ve reached today’s email limit" : null }));
   const windows = (Object.keys(WINDOW_SUPPORT) as WindowChoice[])
     .filter((id) => WINDOW_SUPPORT[id].works)
     .map((id): SendRow => {
