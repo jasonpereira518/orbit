@@ -13,9 +13,9 @@ const solidClass =
   "relative rounded-full bg-[#e8f3f1] px-3 py-2 text-sm font-medium whitespace-nowrap sm:px-4 text-[#0f3d3e] transition-colors after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-white";
 const ctaSolidClass =
   "inline-flex items-center justify-center rounded-full bg-[#e8f3f1] px-6 py-3 text-sm font-medium text-[#0f3d3e] transition-colors hover:bg-white";
-// Pill, to match the solid CTA it always sits beside. (The header's ghost
+// Pill, to match the solid CTA it always sits beside. Watch demo wears it too. (The header's ghost
 // stays square-ish — it is a bare text link, so its radius never shows.)
-const ctaGhostClass =
+export const ctaGhostClass =
   "inline-flex items-center justify-center rounded-full border border-white/20 bg-white/5 px-6 py-3 text-sm text-[#e8f3f1] transition-colors hover:border-white/35 hover:bg-white/10";
 
 /**
@@ -47,6 +47,8 @@ type Props = {
    * is the same "Open app" as everywhere else.
    */
   primaryOnly?: boolean;
+  /** Drops Sign in and keeps the solid button's normal size, for a row that adds its own second button. */
+  hideSignIn?: boolean;
   /** The signed-out label of the solid button. */
   primaryLabel?: string;
 };
@@ -69,8 +71,10 @@ function AuthControlsView({
   variant,
   mobileVisible = false,
   primaryOnly = false,
+  hideSignIn = false,
   primaryLabel = "Get Started",
 }: Props & { isSignedIn: boolean }) {
+  const showSignIn = !primaryOnly && !hideSignIn;
   const solid =
     variant === "header"
       ? solidClass
@@ -89,7 +93,7 @@ function AuthControlsView({
     const href = demoMode ? "/dashboard" : "/sign-in";
     return (
       <div className={wrapClass}>
-        {!primaryOnly && (
+        {showSignIn && (
           <Link href={href} className={ghost}>
             Sign in
           </Link>
@@ -113,7 +117,7 @@ function AuthControlsView({
 
   return (
     <div className={wrapClass}>
-      {!primaryOnly && (
+      {showSignIn && (
         <Link href="/sign-in" className={ghost}>
           Sign in
         </Link>
