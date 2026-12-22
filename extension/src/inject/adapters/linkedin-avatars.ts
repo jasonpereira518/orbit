@@ -41,27 +41,31 @@ function slugFromHref(raw: string): string | null {
 
 export function harvestLinkedInAvatars(
   doc: Document,
-  pageUrl: URL
+  pageUrl: URL,
+  opts?: { maxItems?: number }
 ): HarvestedLinkedInAvatar[] {
   if (!/(^|\.)linkedin\.com$/i.test(pageUrl.hostname)) return [];
 
+  const maxItems = Math.max(1, Math.min(opts?.maxItems ?? MAX_HARVESTED, 2_000));
   const found = new Map<string, string>();
   const add = (slug: string | null, src: string | null | undefined) => {
-    if (!slug || !src || found.has(slug) || found.size >= MAX_HARVESTED) return;
+    if (!slug || !src || found.has(slug) || found.size >= maxItems) return;
     const trimmed = src.trim();
     if (isProfilePhotoUrl(trimmed)) found.set(slug, trimmed);
   };
+  const imgUrl = (img: HTMLImageElement | null) => img?.currentSrc || img?.src || null;
 
   // 1. Pair profile cards/links containing an avatar image directly inside `a[href*="/in/"]`.
   const links = doc.querySelectorAll<HTMLAnchorElement>('a[href*="/in/"]');
   for (const link of links) {
-    if (found.size >= MAX_HARVESTED) break;
+    if (found.size >= maxItems) break;
     const slug = slugFromHref(link.href);
     if (!slug || found.has(slug)) continue;
 
     const innerImg = link.querySelector<HTMLImageElement>('img[src*="media.licdn.com"]');
-    if (innerImg?.src) {
-      add(slug, innerImg.src);
+    const innerSrc = imgUrl(innerImg);
+    if (innerSrc) {
+      add(slug, innerSrc);
       continue;
     }
 
@@ -78,7 +82,8 @@ export function harvestLinkedInAvatars(
     }
     if (cardSlugs.size !== 1) continue;
     const cardImg = card.querySelector<HTMLImageElement>('img[src*="media.licdn.com"]');
-    if (cardImg?.src) add(slug, cardImg.src);
+    const cardSrc = imgUrl(cardImg);
+    if (cardSrc) add(slug, cardSrc);
   }
 
   // 2. On a profile page itself, fall back to the active URL slug + top-card / meta photo.
@@ -90,7 +95,8 @@ export function harvestLinkedInAvatars(
       const topImg = doc.querySelector<HTMLImageElement>(
         'main section:first-of-type img[src*="media.licdn.com"]'
       );
-      if (topImg?.src) add(pageSlug, topImg.src);
+      const topSrc = imgUrl(topImg);
+      if (topSrc) add(pageSlug, topSrc);
     }
   }
 
