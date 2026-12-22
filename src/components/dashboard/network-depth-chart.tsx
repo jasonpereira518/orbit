@@ -87,7 +87,7 @@ export function NetworkDepthChart({
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="space-y-2.5">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="type-support font-medium">
             Relationship strength
           </p>
           <div className="flex h-3.5 overflow-hidden rounded-full bg-muted/40">
@@ -141,7 +141,7 @@ export function NetworkDepthChart({
 
         <div className="space-y-2.5 border-t border-border/60 pt-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="type-support font-medium">
               Peer connections
             </p>
             {sampled && (
@@ -195,10 +195,10 @@ export function NetworkDepthChart({
 function StatMini({ label, value }: { label: string; value: number }) {
   return (
     <div>
-      <p className="text-3xs uppercase tracking-wide text-muted-foreground">
+      <p className="type-meta">
         {label}
       </p>
-      <p className="mt-0.5 font-[family-name:var(--font-display)] text-xl text-ink">
+      <p className="mt-0.5 font-heading text-xl tabular-nums text-ink">
         {value}
       </p>
     </div>

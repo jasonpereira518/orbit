@@ -586,6 +586,24 @@
   @apply text-xs font-medium tracking-wide uppercase;
 }
 
+/* Text styles by job, so a size is decided once (docs/brand.md, "Text styles"). 12px is the
+ * floor outside a badge. A colour class beside one still wins, as on the night sky. */
+@utility type-lead {
+  @apply font-heading text-[1.625rem] leading-[1.14] font-normal tracking-[-0.013em] text-balance sm:text-4xl sm:leading-[1.12];
+}
+@utility type-section {
+  @apply font-heading text-[1.375rem] leading-7 font-medium text-ink;
+}
+@utility type-row {
+  @apply text-base leading-snug font-medium;
+}
+@utility type-support {
+  @apply text-sm text-muted-foreground;
+}
+@utility type-meta {
+  @apply text-xs text-muted-foreground;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

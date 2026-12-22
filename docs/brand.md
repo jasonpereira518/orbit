@@ -75,6 +75,23 @@ One name for each thing. A page or sheet title uses the same words as the button
 - "…", never three full stops.
 - No "!" in a toast. `scripts/smoke-toast-copy.ts` fails on one.
 
+## Text styles
+
+Five styles by job, in `src/app/theme.css` (2026-12-22). Pick the job, not a size.
+
+| Style | Looks like | For |
+|---|---|---|
+| `type-lead` | Fraunces, 26px on a phone, 36px above | the one sentence a page opens with |
+| `type-section` | Fraunces, 22px | the title over a group of cards |
+| `type-row` | Outfit, 16px, medium | a row's own name |
+| `type-support` | Outfit, 14px, muted | the line under it, or the label of a number |
+| `type-meta` | Outfit, 12px, muted | fine print |
+
+- Nothing outside a badge is smaller than 12px.
+- A small label is a sentence, not capitals. `eyebrow` is for a label that has to stand apart from the text under it, and is rare.
+- Digits that change or line up use `tabular-nums`.
+- The sentence a page opens with comes from `src/lib/page-headline.ts`, worded from the same ranked result as the list below it, so the two always agree.
+
 ## First impressions
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
