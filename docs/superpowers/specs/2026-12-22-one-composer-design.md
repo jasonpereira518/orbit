@@ -257,12 +257,22 @@ Jason asked for browser use. The filled-in windows cover email without one. For 
 
 ### Check first: do the filled-in windows work?
 
-The Gmail and Outlook links are not officially documented, and neither has been tried. Before the menu is built, test both while signed in, with a personal and a work account, a long message, accents, line breaks and an ampersand.
+The Gmail and Outlook links are not officially documented. Before the menu is built, test them while signed in, with a personal and a work account, a long message, accents, line breaks and an ampersand.
 
 - **Gmail:** `https://mail.google.com/mail/?view=cm&fs=1&to=&su=&body=`
 - **Outlook:** `https://outlook.office.com/mail/deeplink/compose?to=&subject=&body=`. People report fields dropped on outlook.live.com, and spaces turned into "+" when signed out.
 
-If one fails, its row is left out and "Open in my mail app" covers it. If a long message is cut off, Orbit fills in To and the subject, copies the message, and says so.
+**Results, Dec 22, 2026.** Nothing was sent, and no test draft was left behind.
+
+| Link | Tested with | What arrived | Longest message |
+|---|---|---|---|
+| Gmail | A personal account | To, Cc, Bcc, subject and message, all intact: accents, `&`, `+`, `#`, `%` and line breaks | 4,000 characters arrived whole. The limit is on the link, not the message: 8,000 characters of link open, 8,300 show a "Bad Request" page instead of Gmail |
+| Outlook | Not tested, at Jason's request | Unknown | Unknown |
+| Mail app (`mailto:`) | Not tested here. It is a web standard, and the app uses these links today | To, Cc, Bcc, subject and message, by the standard | Orbit stops at 2,000 characters of link, a common limit for mail apps |
+
+So "Open in Gmail" is offered, with Cc and Bcc, up to 7,000 characters of link. "Open in Outlook" is left out. Sending from a connected Outlook mailbox is not affected.
+
+If the Gmail or Outlook link fails or is untested, its row is left out and "Open in my mail app" covers it. If a message is too long for the link, Orbit fills in To and the subject, copies the message, and says so.
 
 One thing to accept: with these links, the message text stays in the browser's history on that device.
 
@@ -281,7 +291,7 @@ No email text is stored that isn't stored today, and no new Google or Microsoft 
 
 | PR | What | Waits for |
 |---|---|---|
-| 0 | Test the filled-in windows (no code) | A signed-in Gmail and Outlook |
+| 0 | Test the filled-in windows (no code). Done for Gmail on Dec 22; Outlook left out | A signed-in Gmail |
 | 1 | The composer: tabs, reason line, revisions, send menu, "Did you send it?", free on every plan. Opens from the contact page, related people and everywhere Compose opens today | PR 0 |
 | 2 | The other openers: contacts list, Easy follow-up, Radar, reminders. Delete the old sheet | PR 1 |
 | 3 | Own-words recording, examples, copying check, habits and the voice test, all switched off | PR 1 |
