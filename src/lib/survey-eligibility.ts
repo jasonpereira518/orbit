@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { activatedSql } from "@/lib/activity";
 import { SURVEY_COOLDOWN_DAYS, type SurveyId } from "@/lib/surveys";
@@ -77,17 +77,29 @@ export function chooseSurvey(f: SurveyFacts, now: Date): SurveyId | null {
   return null;
 }
 
+/**
+ * Not something the person did inside the guided tour: "your first capture" must not be the
+ * tour's note about an example person. A tour left open never ends, so until it is exited or
+ * finished the two "you just did X" surveys stay silent; the other two do not read these.
+ */
+function outsideTour(at: SQL): SQL {
+  return sql`NOT (s.tour_started_at IS NOT NULL AND ${at} >= s.tour_started_at
+    AND ${at} <= coalesce(s.tour_completed_at, s.tour_exited_at, 'infinity'::timestamptz))`;
+}
+
 export async function loadSurveyFacts(userId: string, now: Date): Promise<SurveyFacts | null> {
   const db = await getDb();
+  const ownCaptures = sql`FROM capture_jobs j WHERE j.user_id = s.user_id AND j.status = 'saved' AND ${outsideTour(sql`j.created_at`)}`;
+  const ownCompletions = sql`FROM reminders r WHERE r.user_id = s.user_id AND r.completed_at IS NOT NULL AND ${outsideTour(sql`r.completed_at`)}`;
   const res = await db.execute(sql`
     SELECT
       s.created_at,
       s.account_kind,
       ${activatedSql(sql`s.user_id`, sql`s.created_at`)} AS activated,
-      (SELECT min(created_at) FROM capture_jobs WHERE user_id = s.user_id AND status = 'saved') AS first_capture_at,
-      (SELECT count(*)::int FROM capture_jobs WHERE user_id = s.user_id AND status = 'saved') AS captures,
-      (SELECT min(completed_at) FROM reminders WHERE user_id = s.user_id AND completed_at IS NOT NULL) AS first_completion_at,
-      (SELECT count(*)::int FROM reminders WHERE user_id = s.user_id AND completed_at IS NOT NULL) AS completions,
+      (SELECT min(j.created_at) ${ownCaptures}) AS first_capture_at,
+      (SELECT count(*)::int ${ownCaptures}) AS captures,
+      (SELECT min(r.completed_at) ${ownCompletions}) AS first_completion_at,
+      (SELECT count(*)::int ${ownCompletions}) AS completions,
       (SELECT max(occurred_at) FROM product_events WHERE user_id = s.user_id AND name = 'survey_shown') AS last_shown_at
     FROM user_settings s
     WHERE s.user_id = ${userId}
