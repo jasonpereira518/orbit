@@ -7,7 +7,9 @@
  *
  * A leaf, like `search-request.ts`: nothing here may import anything that reaches `@/db`.
  */
+import { nameTokens } from "@/lib/names/key";
 import type { RequestWord, SearchRequest } from "@/lib/search-request";
+import { FTS_STOPWORDS } from "@/lib/search-tokens";
 
 export type Candidate = {
   id: string;
@@ -34,8 +36,8 @@ const MEANING_RANGE = 0.45;
 /** How much of what a person lacks meaning can make up. */
 const MEANING_SHARE = 0.5;
 const CONTEXT_CAP = 0.12;
-/** The lowest place any match gets. */
-const WEAKEST_PLACE = 0.6;
+/** The lowest place any match gets; the word statement takes its own lowest from here. */
+export const WEAKEST_PLACE = 0.6;
 /** Keeps context strictly below what the weakest matched word adds. */
 const BELOW = 0.99;
 
@@ -65,11 +67,22 @@ function wordsShare(places: number[], extra: number, weights: number[]): number 
 const meaningOf = (similarity: number | null) =>
   similarity !== null && Number.isFinite(similarity) ? clamp((similarity - MEANING_FLOOR) / MEANING_RANGE) : 0;
 
-export function fitOf(c: Candidate, weights: number[]): number {
+/** The two ways of matching what was typed: by its words, and as a name. */
+function matchOf(c: Candidate, weights: number[]): { words: number; named: number } {
   const likeness = clamp(c.likeness);
-  const named = likeness >= NAME_THRESHOLD ? NAME_FIT * likeness : 0;
-  const base = Math.max(wordsShare(c.places, c.extra, weights), named);
-  return base + (1 - base) * MEANING_SHARE * meaningOf(c.similarity);
+  return {
+    words: wordsShare(c.places, c.extra, weights),
+    named: likeness >= NAME_THRESHOLD ? NAME_FIT * likeness : 0,
+  };
+}
+
+/** Meaning makes up part of what is left, so more of it never takes anything away. */
+const withMeaning = (value: number, similarity: number | null) =>
+  value + Math.max(0, 1 - value) * MEANING_SHARE * meaningOf(similarity);
+
+export function fitOf(c: Candidate, weights: number[]): number {
+  const { words, named } = matchOf(c, weights);
+  return withMeaning(Math.max(words, named), c.similarity);
 }
 
 /** The most closeness and goals together can add. */
@@ -85,14 +98,15 @@ export function orderCandidates(
   useContext: boolean
 ): Array<{ id: string; fit: number; score: number }> {
   const cap = useContext ? contextCap(weights) : 0;
+  // A near name is a guess, so context must not carry it past the name typed in full.
+  const nameCap = Math.min(cap, BELOW * (1 - NAME_FIT));
   const rank = (c: Candidate) => (Number.isFinite(c.tieRank) ? c.tieRank : Number.MAX_SAFE_INTEGER);
   return cs
     .map((c) => {
-      const fit = fitOf(c, weights);
+      const { words, named } = matchOf(c, weights);
       const context = (2 * clamp(c.goalMatch) + clamp(c.closeness, 100) / 100) / 3;
-      // Meaning shrinks what one more matched word adds, so it has to shrink context with it.
-      const score = fit + (1 - MEANING_SHARE * meaningOf(c.similarity)) * cap * context;
-      return { id: c.id, fit, score, tieRank: rank(c) };
+      const score = withMeaning(Math.max(words + cap * context, named + nameCap * context), c.similarity);
+      return { id: c.id, fit: fitOf(c, weights), score, tieRank: rank(c) };
     })
     .sort((a, b) => b.score - a.score || a.tieRank - b.tieRank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map(({ id, fit, score }) => ({ id, fit, score }));
@@ -106,6 +120,10 @@ function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
 }
 
+/**
+ * For goals, which follow the search in keeping the marks that `nameTokens` drops, so that a
+ * word in another script is not matched by a different one.
+ */
 function wordsOf(text: string): string[] {
   return fold(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 }
@@ -133,8 +151,8 @@ function wordLikeness(a: string, b: string): number {
 
 /** How much a query reads like this name, 0 to 1, allowing for typos. */
 export function nameLikeness(query: string, name: string): number {
-  const typed = wordsOf(query);
-  const words = wordsOf(name);
+  const typed = nameTokens(query);
+  const words = nameTokens(name);
   if (!typed.length || !words.length) return 0;
   const whole = typed.join(" ");
   const full = words.join(" ");
@@ -165,29 +183,56 @@ const WORDS_TO_MATCH = 3;
 function textOf(person: PersonText): string {
   const { title, company, school, industry, location, howMet, aiSummary, tags = [] } = person;
   const fields = [title, company, school, industry, location, howMet, aiSummary, ...tags];
-  return ` ${fields.map((field) => wordsOf(field ?? "").join(" ")).join(" | ")} `;
+  // One pass over everything, which is several times quicker than one for each field.
+  const words = fold(fields.map((field) => field ?? "").join("|")).replace(/[^\p{L}\p{M}\p{N}|]+/gu, " ");
+  return ` ${words.replaceAll("|", " | ")} `;
 }
 
-/** The same rule as the search, so that "art" is in "arts" and not in "startup". */
-function mentions(text: string, { text: typed, stem, prefix, alts }: RequestWord): boolean {
-  const has = (term: string, ending = " ") => {
+/** What to look for in a text to find one word, by the search's own rule. */
+function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
+  const needle = (term: string, ending = " ") => {
     const phrase = wordsOf(term).join(" ");
-    return phrase !== "" && text.includes(` ${phrase}${ending}`);
+    return phrase ? [` ${phrase}${ending}`] : [];
   };
-  return has(typed) || (prefix ? has(stem, "") : has(stem) || has(`${stem}s`)) || alts.some((alt) => has(alt));
+  const [start] = prefix ? needle(stem, "") : [];
+  const stemmed = prefix ? [] : [...needle(stem), ...needle(`${stem}s`)];
+  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((alt) => needle(alt))])];
+  // Whatever begins with a prefix stem is found by looking for the stem, so is not looked for again.
+  return start ? [start, ...all.filter((other) => !other.startsWith(start))] : all;
 }
+
+const mentions = (text: string, needles: string[]) => needles.some((needle) => text.includes(needle));
 
 /**
  * How well a person answers one of the user's goals or projects, 0 to 1. Words the request
  * already has are left out, since fit counts them.
+ *
+ * The goals are prepared once, for every person to be checked against.
  */
-export function goalMatch(person: PersonText, goals: SearchRequest[], request: SearchRequest): number {
-  const asked = new Set(request.words.map((word) => fold(word.stem)));
-  const text = textOf(person);
-  return goals.reduce((best, goal) => {
-    const words = goal.words.filter((word) => !asked.has(fold(word.stem)));
-    if (!words.length) return best;
-    const matched = words.filter((word) => mentions(text, word)).length;
-    return Math.max(best, Math.min(1, matched / Math.min(WORDS_TO_MATCH, words.length)));
-  }, 0);
+export function goalMatcher(goals: SearchRequest[], request: SearchRequest): (person: PersonText) => number {
+  const prepare = (word: RequestWord) => ({
+    stem: fold(word.stem),
+    text: ` ${wordsOf(word.text).join(" ")} `,
+    needles: needlesOf(word),
+  });
+  const asked = request.words.map(prepare);
+  const isAsked = (word: ReturnType<typeof prepare>) =>
+    asked.some((other) =>
+      other.stem === word.stem || mentions(word.text, other.needles) || mentions(other.text, word.needles));
+  const prepared = goals
+    .map((goal) =>
+      goal.words
+        // "IT" as a goal would otherwise find the "it" of any sentence.
+        .filter((word) => !FTS_STOPWORDS.has(word.text))
+        .map(prepare)
+        .filter((word) => !isAsked(word))
+        .map((word) => word.needles))
+    .filter((words) => words.length);
+  return (person) => {
+    const text = textOf(person);
+    return prepared.reduce((best, words) => {
+      const matched = words.filter((needles) => mentions(text, needles)).length;
+      return Math.max(best, Math.min(1, matched / Math.min(WORDS_TO_MATCH, words.length)));
+    }, 0);
+  };
 }

@@ -14,6 +14,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
+import { WEAKEST_PLACE } from "@/lib/search-fit";
 import type { RequestWord, SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
@@ -57,7 +58,7 @@ const PLACE = {
   pastJob: 0.85,
   stemInC: 0.81,
   exactInD: 0.7,
-  other: 0.6,
+  other: WEAKEST_PLACE,
 } as const;
 
 /**
