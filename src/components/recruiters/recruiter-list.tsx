@@ -69,6 +69,7 @@ export function RecruiterList({
           <IntentLink
             {...tourAnchor("recruiters.row")}
             href={`/recruiters/${r.id}`}
+            prefetchOnRest
             className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-muted/40"
           >
             <div className="min-w-0">

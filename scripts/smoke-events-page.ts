@@ -98,8 +98,11 @@ function main() {
     check("an upcoming one does not", !html(React.createElement(EventCard, { event: nobody })).includes("/capture?eventId="));
     check("nor a past one with people logged", !html(React.createElement(EventCard, { event: { ...base, role: "attended" as const }, past: true })).includes("/capture?eventId="));
     // `/events/[id]` has a loading.tsx: a plain Link would show it for 300 ms on every open.
-    const parts = React.Children.toArray(BareEventCard({ event: nobody }).props.children) as React.ReactElement<{ href?: string }>[];
-    check("the card opens a page prefetched on hover", parts.find((p) => p.props.href === `/events/${base.id}`)?.type === IntentLink);
+    const parts = React.Children.toArray(BareEventCard({ event: nobody }).props.children) as React.ReactElement<React.ComponentProps<typeof IntentLink>>[];
+    const link = parts.find((p) => p.props.href === `/events/${base.id}`);
+    check("the card opens a page prefetched on hover", link?.type === IntentLink);
+    // An event page can read every contact, and a pointer crosses many cards on its way to one.
+    check("  once the pointer rests on it", link?.props.prefetchOnRest === true);
   }
 
   console.log("\nnav and surface registration");

@@ -13,13 +13,22 @@ import {
   type AppRouterInstance,
 } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { IntentLink } from "@/components/ui/intent-link";
+import { LIST_INTENT_DELAY_MS } from "@/lib/intent-prefetch";
 
 type LinkProps = ComponentProps<typeof IntentLink>;
 const EVENTS = ["onPointerEnter", "onFocus", "onTouchStart"] as const;
+const HANDLERS = [...EVENTS, "onPointerLeave"] as const;
 
-// Just enough of a DOM for react-dom to commit a tree of `null`.
+// Just enough of a DOM for react-dom to commit a tree of `null`. The timers are looked up on
+// each call, so a test's mocked clock reaches the link.
 const g = globalThis as Record<string, unknown>;
-g.window ??= { event: undefined, HTMLIFrameElement: class {}, document: { activeElement: null } };
+g.window ??= {
+  event: undefined,
+  HTMLIFrameElement: class {},
+  document: { activeElement: null },
+  setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+  clearTimeout: (id: NodeJS.Timeout) => clearTimeout(id),
+};
 const noop = () => {};
 function fakeContainer(): Element {
   const doc = { nodeType: 9, addEventListener: noop, removeEventListener: noop };
@@ -39,7 +48,7 @@ function mount(props: LinkProps) {
   const root = createRoot(fakeContainer());
   flushSync(() => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(Harness))));
   const link = () => rendered[rendered.length - 1].props;
-  const fire = (name: (typeof EVENTS)[number], event: unknown = {}) =>
+  const fire = (name: (typeof HANDLERS)[number], event: unknown = {}) =>
     flushSync(() => (link()[name] as (e: unknown) => void)(event));
   return { prefetched, link, fire };
 }
@@ -80,9 +89,10 @@ describe("IntentLink", () => {
       onPointerEnter: (e) => seen.push(["onPointerEnter", e]),
       onFocus: (e) => seen.push(["onFocus", e]),
       onTouchStart: (e) => seen.push(["onTouchStart", e]),
+      onPointerLeave: (e) => seen.push(["onPointerLeave", e]),
     });
-    for (const name of EVENTS) fire(name, `${name} event`);
-    assert.deepEqual(seen, EVENTS.map((name) => [name, `${name} event`]));
+    for (const name of HANDLERS) fire(name, `${name} event`);
+    assert.deepEqual(seen, HANDLERS.map((name) => [name, `${name} event`]));
   });
 
   it("passes an object href through without prefetching it", () => {
@@ -91,5 +101,47 @@ describe("IntentLink", () => {
     for (const name of EVENTS) fire(name);
     assert.deepEqual(prefetched, []);
     assert.equal(link().href, href);
+  });
+});
+
+describe("IntentLink prefetchOnRest", () => {
+  const page = ["/events/1", { kind: "full" }];
+
+  it("waits until the pointer has rested on the link", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { prefetched, fire } = mount({ href: "/events/1", prefetchOnRest: true });
+    fire("onPointerEnter");
+    t.mock.timers.tick(LIST_INTENT_DELAY_MS - 1);
+    assert.deepEqual(prefetched, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(prefetched, [page]);
+  });
+
+  it("asks for nothing when the pointer only crosses it", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { prefetched, fire } = mount({ href: "/events/1", prefetchOnRest: true });
+    fire("onPointerEnter");
+    t.mock.timers.tick(LIST_INTENT_DELAY_MS - 1);
+    fire("onPointerLeave");
+    t.mock.timers.tick(LIST_INTENT_DELAY_MS);
+    assert.deepEqual(prefetched, []);
+  });
+
+  // A tap and a click both enter the link first, so the wait is already running.
+  for (const name of ["onFocus", "onTouchStart"] as const) {
+    it(`${name} asks at once, and only once`, (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout"] });
+      const { prefetched, fire } = mount({ href: "/events/1", prefetchOnRest: true });
+      fire("onPointerEnter");
+      fire(name);
+      assert.deepEqual(prefetched, [page]);
+      t.mock.timers.tick(LIST_INTENT_DELAY_MS);
+      assert.deepEqual(prefetched, [page]);
+    });
+  }
+
+  it("does not reach the <Link>, which would put it on the <a>", () => {
+    const { link } = mount({ href: "/events/1", prefetchOnRest: true });
+    assert.equal("prefetchOnRest" in link(), false);
   });
 });

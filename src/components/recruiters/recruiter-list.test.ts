@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 // EmptyState draws with a CSS module.
 import "../../../scripts/lib/css-modules-stub";
-import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Children, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import Link from "next/link";
 import { RecruiterList } from "@/components/recruiters/recruiter-list";
 import { IntentLink } from "@/components/ui/intent-link";
@@ -38,9 +38,11 @@ function linkTo(href: string, node: ReactNode): ReactElement | undefined {
 
 describe("RecruiterList", () => {
   // `/recruiters/[id]` has a `loading.tsx`: a plain Link would show it for 300 ms on every open.
-  it("opens a recruiter from a page prefetched on hover", () => {
+  it("opens a recruiter from a page prefetched once the pointer rests on the row", () => {
     const list = RecruiterList({ recruiters: [recruiter], emptyMessage: "None yet" });
-    assert.equal(linkTo("/recruiters/r1", list)?.type, IntentLink);
+    const row = linkTo("/recruiters/r1", list);
+    assert.equal(row?.type, IntentLink);
+    assert.equal((row?.props as ComponentProps<typeof IntentLink>).prefetchOnRest, true);
   });
 
   it("leaves Clear search a plain link", () => {
