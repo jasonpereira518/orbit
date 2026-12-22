@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
+import { formatTime } from "@/lib/dates";
 import {
   bulkSendMailMergeAction,
   getOutreachSendQuotaAction,
@@ -112,9 +113,9 @@ export function MailMergeDialog({
           templateBody: bodyTemplate,
         });
 
-        toast.success(`Sent ${res.sent} mail merge messages successfully!`);
+        toast.success(`Sent ${res.sent} ${res.sent === 1 ? "email" : "emails"}`);
         if (res.failed > 0) {
-          toast.error(`${res.failed} sends couldn’t go out`);
+          toast.error(`${res.failed} ${res.failed === 1 ? "email" : "emails"} couldn’t go out`);
         }
         setOpen(false);
         onSent?.();
@@ -126,6 +127,7 @@ export function MailMergeDialog({
 
   const quota = quotaData?.quota;
   const sendsRequested = selectedProspects.length;
+  const sendCount = Math.min(sendsRequested, quota?.remaining ?? sendsRequested);
   const isOverQuota = quota ? sendsRequested > quota.remaining : false;
 
   return (
@@ -138,7 +140,7 @@ export function MailMergeDialog({
         className="h-8 text-xs gap-1.5 rounded-full"
       >
         <Mail className="h-3.5 w-3.5" />
-        Mass Mail Merge
+        Mail merge
         {selectedProspects.length > 0 && (
           <span className="ml-0.5 rounded-full bg-primary-foreground/20 px-1.5 py-0.5 text-3xs font-semibold">
             {selectedProspects.length}
@@ -147,28 +149,27 @@ export function MailMergeDialog({
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <div className="flex items-center justify-between">
-              <DialogTitle className="flex items-center gap-2 text-xl font-[family-name:var(--font-display)]">
-                <Send className="h-5 w-5 text-primary" />
-                Mass Mail Merge Send
-              </DialogTitle>
-              <Badge variant="outline">{selectedProspects.length} Recipients</Badge>
+            <div className="flex items-center gap-2">
+              <DialogTitle>Send a mail merge</DialogTitle>
+              <Badge variant="outline">
+                {selectedProspects.length} {selectedProspects.length === 1 ? "recipient" : "recipients"}
+              </Badge>
             </div>
           </DialogHeader>
 
-          <div className="space-y-5 pt-1">
+          <div className="space-y-5">
             {/* 5-Hour Quota Strip */}
             {quota && (
               <div className="rounded-xl border border-border/80 bg-muted/40 p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-ink flex items-center gap-1.5">
                     <Gauge className="h-4 w-4 text-primary" />
-                    5-Hour Rolling Send Quota
+                    Sends in this 5-hour window
                   </span>
-                  <Badge variant="outline" className="capitalize text-3xs">
-                    {quota.plan} Plan ({quota.limit} limit)
+                  <Badge variant="outline" className="text-3xs">
+                    <span className="capitalize">{quota.plan}</span> plan ({quota.limit} limit)
                   </Badge>
                 </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -177,19 +178,19 @@ export function MailMergeDialog({
                   </span>
                   <span className="flex items-center gap-1">
                     <Clock className="h-3 w-3" />
-                    Resets at {new Date(quota.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                    Resets at {formatTime(quota.resetsAt)}
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-border overflow-hidden">
                   <div
                     className={`h-full transition-all ${
-                      quota.remaining === 0 ? "bg-red-500" : quota.remaining < 10 ? "bg-amber-500" : "bg-emerald-500"
+                      quota.remaining === 0 ? "bg-destructive" : quota.remaining < 10 ? "bg-warning" : "bg-primary"
                     }`}
                     style={{ width: `${Math.min(100, (quota.used / quota.limit) * 100)}%` }}
                   />
                 </div>
                 {isOverQuota && (
-                  <p className="text-2xs text-amber-600 dark:text-amber-400 flex items-center gap-1 pt-0.5">
+                  <p className="text-2xs text-warning flex items-center gap-1 pt-0.5">
                     <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                     You selected {sendsRequested} prospects, but have {quota.remaining} sends remaining in this 5-hour window.
                   </p>
@@ -200,7 +201,7 @@ export function MailMergeDialog({
             {/* Account Selector */}
             <div className="space-y-2">
               <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Send From Account
+                Send from account
               </Label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
@@ -214,10 +215,10 @@ export function MailMergeDialog({
                 >
                   <div className="flex items-center justify-between w-full">
                     <span className="font-semibold text-ink flex items-center gap-1.5">
-                      <Inbox className="h-3.5 w-3.5 text-red-500" /> Gmail
+                      <Inbox className="h-3.5 w-3.5 text-primary" /> Gmail
                     </span>
                     {quotaData?.providers.gmail.connected && (
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <span className="h-2 w-2 rounded-full bg-success" />
                     )}
                   </div>
                   <span className="mt-1 text-2xs truncate w-full">
@@ -236,10 +237,10 @@ export function MailMergeDialog({
                 >
                   <div className="flex items-center justify-between w-full">
                     <span className="font-semibold text-ink flex items-center gap-1.5">
-                      <Inbox className="h-3.5 w-3.5 text-blue-500" /> Outlook
+                      <Inbox className="h-3.5 w-3.5 text-primary" /> Outlook
                     </span>
                     {quotaData?.providers.outlook.connected && (
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                      <span className="h-2 w-2 rounded-full bg-success" />
                     )}
                   </div>
                   <span className="mt-1 text-2xs truncate w-full">
@@ -258,23 +259,23 @@ export function MailMergeDialog({
                 >
                   <div className="flex items-center justify-between w-full">
                     <span className="font-semibold text-ink flex items-center gap-1.5">
-                      <Mail className="h-3.5 w-3.5 text-primary" /> Orbit Resend
+                      <Mail className="h-3.5 w-3.5 text-primary" /> Orbit
                     </span>
                   </div>
-                  <span className="mt-1 text-2xs">System / Custom SMTP</span>
+                  <span className="mt-1 text-2xs">Not from your mailbox</span>
                 </button>
               </div>
             </div>
 
             {/* Template Variables Pills */}
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">Insert Mail Merge Variable:</Label>
+              <Label className="text-xs text-muted-foreground">Insert a variable</Label>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { tag: "first_name", label: "First Name" },
+                  { tag: "first_name", label: "First name" },
                   { tag: "company", label: "Company" },
-                  { tag: "title", label: "Job Title" },
-                  { tag: "recent_signal", label: "Recent News / Signal" },
+                  { tag: "title", label: "Job title" },
+                  { tag: "recent_signal", label: "Recent news" },
                 ].map(({ tag, label }) => (
                   <button
                     key={tag}
@@ -302,7 +303,7 @@ export function MailMergeDialog({
               </div>
 
               <div>
-                <Label htmlFor="mm-body" className="text-xs">Message Template</Label>
+                <Label htmlFor="mm-body" className="text-xs">Message template</Label>
                 <Textarea
                   id="mm-body"
                   rows={5}
@@ -318,7 +319,7 @@ export function MailMergeDialog({
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-ink flex items-center gap-1.5">
                   <UserCheck className="h-3.5 w-3.5 text-primary" />
-                  Live Recipient Preview ({previewIndex + 1} of {selectedProspects.length})
+                  Preview ({previewIndex + 1} of {selectedProspects.length})
                 </span>
                 <div className="flex gap-1">
                   <Button
@@ -356,22 +357,17 @@ export function MailMergeDialog({
               </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex justify-end gap-2 pt-2 border-t border-border/70">
-              <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                disabled={pending || quota?.remaining === 0}
-                onClick={handleSend}
-                className="bg-primary text-primary-foreground hover:bg-primary/90 gap-1.5"
-              >
-                {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                Send {Math.min(sendsRequested, quota?.remaining ?? sendsRequested)} Emails
-              </Button>
-            </div>
           </div>
+
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={pending || quota?.remaining === 0} onClick={handleSend}>
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              Send {sendCount} {sendCount === 1 ? "email" : "emails"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
