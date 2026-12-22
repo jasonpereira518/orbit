@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { inspect } from "node:util";
 import type { hybridSearchContacts, RankedContact } from "../../../src/lib/hybrid-search";
 import { noteQuery } from "../../../src/lib/query-counter";
 import type { SearchQuestion } from "./questions";
@@ -40,19 +41,32 @@ test("the right person first scores 1 and nobody at all scores 0", async () => {
   assert.equal(report.rows.find((row) => row.side === "new")?.first, null);
 });
 
-test("the sides take turns going first, after one unrecorded call each", async () => {
-  const calls: Side[] = [];
+test("who goes first changes with every question and again every round", async () => {
+  const calls: Array<{ side: Side; question: string }> = [];
   const recording =
     (side: Side): Ranker =>
-    async () => {
-      calls.push(side);
+    async (_userId, { query }) => {
+      calls.push({ side, question: query });
       return [];
     };
   await run({ today: recording("today"), new: recording("new") }, { rounds: 2 });
-  assert.deepEqual(calls, [
-    "today", "new",
-    ...Array.from({ length: 4 }, () => ["today", "new", "new", "today"]).flat(),
-  ]);
+
+  // One unrecorded call per side comes before the rounds.
+  assert.deepEqual(calls.slice(0, 2).map((call) => call.side), ["today", "new"]);
+  const sides = calls.slice(2).map((call) => call.side);
+  const first = ["today", "new", "new", "today", "today", "new", "new", "today"];
+  const second = ["new", "today", "today", "new", "new", "today", "today", "new"];
+  assert.deepEqual(sides, [...first, ...second]);
+
+  // A question's place in the list must not decide who goes first on it.
+  for (const { question } of questions) {
+    const firsts = calls
+      .slice(2)
+      .filter((call) => call.question === question)
+      .filter((_, i) => i % 2 === 0)
+      .map((call) => call.side);
+    assert.deepEqual(firsts.sort(), ["new", "today"], question);
+  }
 });
 
 test("only the search itself is counted, and it is asked what chat asks", async () => {
@@ -87,4 +101,92 @@ test("a hidden question counts in the totals and is never named", async () => {
   assert.ok(shown.includes("who knows about org"));
   assert.ok(shown.startsWith(hidden), "the totals are the same with nothing hidden");
   assert.match(hidden, /best person first\s+0\.000\s+1\.000/);
+});
+
+// A failed query quotes its parameters, and those hold the question or the goals. Held-back
+// questions are run too, where nobody working on the search may read them.
+const secretText = ["who keeps a zebra", "raise a zebra farm", "zoe@zebra.example"];
+
+function queryFailure() {
+  const cause = Object.assign(new Error(`bad input near ${secretText[2]}`), { code: "22P02" });
+  return new Error(`Failed query: select 1\nparams: ${secretText.join(",")}`, { cause });
+}
+
+const failing: Ranker = async () => {
+  throw queryFailure();
+};
+
+async function failureOf(work: Promise<unknown>): Promise<Error> {
+  try {
+    await work;
+  } catch (error) {
+    return error as Error;
+  }
+  return assert.fail("nothing failed");
+}
+
+function assertNothingQuoted(error: Error) {
+  for (const text of [error.message, error.stack ?? "", inspect(error, { depth: 10 })]) {
+    for (const secret of [...secretText, "zebra", "who knows", "q-name", "Failed query"]) {
+      assert.ok(!text.includes(secret), `${secret} in ${error.message}`);
+    }
+  }
+  assert.equal(error.cause, undefined);
+}
+
+test("a failed search says which side and the SQLSTATE, and quotes nothing", async () => {
+  // The warm-up call asks today first.
+  const warmUp = await failureOf(run({ today: failing, new: returning() }));
+  assertNothingQuoted(warmUp);
+  assert.equal(warmUp.message, "The today search failed (SQLSTATE 22P02).");
+
+  const fresh = await failureOf(run({ today: returning(), new: failing }));
+  assertNothingQuoted(fresh);
+  assert.equal(fresh.message, "The new search failed (SQLSTATE 22P02).");
+
+  let calls = 0;
+  const later: Ranker = async () => {
+    if (++calls > 2) throw new Error(secretText.join(" "));
+    return [];
+  };
+  const measured = await failureOf(run({ today: later, new: returning() }));
+  assertNothingQuoted(measured);
+  assert.equal(measured.message, "The today search failed.");
+});
+
+test("a failed embedding or goal write quotes nothing either", async (t) => {
+  const embedding = await failureOf(
+    run(
+      { today: returning(), new: returning() },
+      {
+        embed: async () => {
+          throw queryFailure();
+        },
+      }
+    )
+  );
+  assertNothingQuoted(embedding);
+  assert.equal(embedding.message, "embedding failed (SQLSTATE 22P02).");
+
+  // With no folder for a throwaway database, writing goals refuses before opening anything.
+  const before = process.env.ORBIT_PGLITE_DIR;
+  delete process.env.ORBIT_PGLITE_DIR;
+  t.after(() => {
+    if (before !== undefined) process.env.ORBIT_PGLITE_DIR = before;
+  });
+  const withGoals = [{ ...questions[0], goals: [secretText[1]] }];
+  const goals = await failureOf(run({ today: returning(), new: returning() }, { questions: withGoals }));
+  assertNothingQuoted(goals);
+  assert.equal(goals.message, "setting the goals failed.");
+});
+
+test("a question that may be named keeps its id and the original message", async () => {
+  const error = await failureOf(
+    run({ today: failing, new: returning() }, { mayName: new Set(["q-name"]) })
+  );
+  assert.equal(error.message, `The today search failed (SQLSTATE 22P02). q-name: ${queryFailure().message}`);
+  assert.equal(error.cause, undefined);
+
+  const unnamed = await failureOf(run({ today: failing, new: returning() }, { mayName: new Set(["q-org"]) }));
+  assertNothingQuoted(unnamed);
 });

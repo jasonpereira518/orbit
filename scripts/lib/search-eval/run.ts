@@ -21,6 +21,12 @@ export type EvalRow = { side: Side; id: string; kind: Kind; question: string; fi
 export type EvalReport = Record<Side, SideReport> & { rows: EvalRow[] };
 
 const SIDES: readonly Side[] = ["today", "new"];
+/** A SQLSTATE is five digits and capitals with a digit among them, unlike Node's codes such as EPIPE. */
+function sqlState(error: unknown): string | undefined {
+  const { code, cause } = (error ?? {}) as { code?: unknown; cause?: { code?: unknown } };
+  return [code, cause?.code].find((c): c is string => typeof c === "string" && /^(?=.*\d)[0-9A-Z]{5}$/.test(c));
+}
+
 /** As many as chat asks for (`CANDIDATE_POOL` in chat-retrieval), so the order scored is one chat sees. */
 const LIMIT = 60;
 
@@ -33,8 +39,10 @@ export async function runSearchEval(input: {
   rounds?: number;
   /** Left out, the search runs without meaning matches. */
   embed?: (question: string) => Promise<number[] | null>;
+  /** Ids of the questions a failure may quote. Left out, it quotes none. */
+  mayName?: ReadonlySet<string>;
 }): Promise<EvalReport> {
-  const { userId, idByEmail, questions, rankers, rounds = 1, embed } = input;
+  const { userId, idByEmail, questions, rankers, rounds = 1, embed, mayName } = input;
   const emailById = new Map([...idByEmail].map(([email, id]) => [id, email]));
   const times: Record<Side, number[]> = { today: [], new: [] };
   const statements: Record<Side, number> = { today: 0, new: 0 };
@@ -42,32 +50,47 @@ export async function runSearchEval(input: {
 
   const noContext = JSON.stringify([[], []]);
   let context = noContext;
-  async function prepare({ question, goals = [], projects = [] }: SearchQuestion) {
+  // A failed query quotes its parameters: the question, or the goals. A held-back one must not
+  // reach a log, so nothing of the original error is kept unless the question may be named.
+  async function guarded<T>(what: string, { id }: SearchQuestion, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      const code = sqlState(error);
+      const named = mayName?.has(id) ? ` ${id}: ${error instanceof Error ? error.message : String(error)}` : "";
+      throw new Error(`${what} failed${code ? ` (SQLSTATE ${code})` : ""}.${named}`);
+    }
+  }
+
+  async function prepare(asked: SearchQuestion) {
+    const { question, goals = [], projects = [] } = asked;
     const wanted = JSON.stringify([goals, projects]);
     if (wanted !== context) {
-      await setQuestionContext(userId, { goals, projects });
+      await guarded("setting the goals", asked, () => setQuestionContext(userId, { goals, projects }));
       context = wanted;
     }
-    return { query: question, embedding: embed ? await embed(question) : null, limit: LIMIT };
+    const embedding = embed ? await guarded("embedding", asked, () => embed(question)) : null;
+    return { query: question, embedding, limit: LIMIT };
   }
+  const search = (side: Side, asked: SearchQuestion, options: Awaited<ReturnType<typeof prepare>>) =>
+    guarded(`The ${side} search`, asked, () => rankers[side](userId, options));
 
   // The first search of a process loads code and fills caches, which is not what a search costs.
   if (questions.length) {
     const options = await prepare(questions[0]);
-    for (const side of SIDES) await rankers[side](userId, options);
+    for (const side of SIDES) await search(side, questions[0], options);
   }
 
-  let turn = 0;
   for (let round = 0; round < rounds; round += 1) {
-    for (const question of questions) {
+    for (const [index, question] of questions.entries()) {
       const options = await prepare(question);
-      // Whoever goes second finds the database warmer, so the two take turns.
-      const order = turn % 2 === 0 ? SIDES : [...SIDES].reverse();
-      turn += 1;
+      // Whoever goes second finds the database warmer. The turn changes with the question and
+      // again with the round, so over two rounds each side goes first once on every question.
+      const order = (round + index) % 2 === 0 ? SIDES : [...SIDES].reverse();
       for (const side of order) {
         startQueryCount({ captureText: false });
         const start = performance.now();
-        const found = await rankers[side](userId, options);
+        const found = await search(side, question, options);
         times[side].push(performance.now() - start);
         statements[side] = Math.max(statements[side], stopQueryCount());
 

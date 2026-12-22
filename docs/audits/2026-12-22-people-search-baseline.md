@@ -54,13 +54,13 @@ been wrong. Each search issued at most 4 SQL statements at 340 and at 5,000 peop
 To fill it in, on an otherwise idle computer, one command at a time:
 
 ```bash
-npm run eval:search -- --rounds 5
+npm run eval:search -- --rounds 6
 npm run eval:search -- --size 5000
 npm run eval:search -- --size 50000
 ```
 
 At 340 every question is timed. Above that, the first five tuning questions of each kind (40) are,
-for 3 rounds, and no scores are printed: an added person can match a question by accident.
+for 4 rounds, and no scores are printed: an added person can match a question by accident.
 
 ## Where this was run
 

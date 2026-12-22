@@ -12,7 +12,12 @@
  * printed either: whoever has read them cannot tune the search fairly.
  *
  * Runs on a temporary PGlite folder that it removes. No AI key is used, so no meaning matches.
+ *
+ * The benchmark itself runs in a second copy of this script. PGlite can hold the event loop for
+ * minutes, so a process using it cannot react to Ctrl+C; the first copy only waits, and can
+ * remove the folder.
  */
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +30,8 @@ const SIZES = [340, 5000, 50000] as const;
 const SETS = ["tuning", "heldback", "all"] as const;
 /** Above 340, how many tuning questions of each kind are timed. */
 const TIMED_PER_KIND = 5;
+/** Set for the second copy, to the folder the first one made. */
+const FOLDER = "ORBIT_EVAL_SEARCH_FOLDER";
 
 function readArgs() {
   const { values } = parseArgs({
@@ -43,21 +50,19 @@ function readArgs() {
   if (!graded && values.set && set !== "tuning") {
     throw new Error("Above 340 people only tuning questions are timed. Leave --set out.");
   }
-  const rounds = Number(values.rounds ?? (graded ? 1 : 3));
-  if (!Number.isInteger(rounds) || rounds < 1) throw new Error("--rounds must be a whole number, 1 or more.");
+  const rounds = Number(values.rounds ?? (graded ? 1 : 4));
+  // The sides swap who goes first each round, so an odd number would favour one of them.
+  if (!Number.isInteger(rounds) || rounds < 1 || (rounds > 1 && rounds % 2)) {
+    throw new Error("--rounds must be 1 or an even number.");
+  }
   if (values.json && !(graded && set === "all")) {
     throw new Error("--json records both sets at 340 people. Leave out --size and --set.");
   }
   return { size, set, graded, rounds, json: values.json };
 }
 
-async function main() {
-  const { size, set, graded, rounds, json } = readArgs();
-  if (process.env.DATABASE_URL) throw new Error("Unset DATABASE_URL first. This runs on a throwaway local database.");
-  const folder = mkdtempSync(path.join(tmpdir(), "orbit-eval-search-"));
-  process.env.ORBIT_PGLITE_DIR = folder;
-
-  // Imported only now, so the database cannot open anywhere but in that folder.
+async function benchmark({ size, set, graded, rounds, json }: ReturnType<typeof readArgs>) {
+  // Imported only here, where ORBIT_PGLITE_DIR already points at the throwaway folder.
   const { closeDb, getDb } = await import("../src/db");
   try {
     const { sql } = await import("drizzle-orm");
@@ -84,6 +89,7 @@ async function main() {
       questions,
       rankers: { today: legacyHybridSearchContacts, new: hybridSearchContacts },
       rounds,
+      mayName: new Set(tuning.map((q) => q.id)),
     });
 
     const hidden = new Set(heldback.map((q) => q.id));
@@ -108,14 +114,46 @@ async function main() {
       console.log(`\nScores written to ${json}`);
     }
   } finally {
-    // Closed first: Windows will not remove a folder whose files are open.
     await closeDb();
+  }
+}
+
+/** Runs the benchmark in a second copy of this script, and removes its folder however that ends. */
+async function inThrowawayFolder(): Promise<number> {
+  const folder = mkdtempSync(path.join(tmpdir(), "orbit-eval-search-"));
+  try {
+    const child = spawn(process.execPath, ["--import", "tsx", process.argv[1], ...process.argv.slice(2)], {
+      stdio: "inherit",
+      env: { ...process.env, ORBIT_PGLITE_DIR: folder, [FOLDER]: folder },
+    });
+    let interrupted = false;
+    const stop = () => {
+      interrupted = true;
+      child.kill();
+    };
+    process.on("SIGINT", stop);
+    process.on("SIGTERM", stop);
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.on("error", reject);
+      child.on("exit", resolve);
+    });
+    return interrupted ? 130 : (code ?? 1);
+  } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
+async function main(): Promise<number> {
+  const args = readArgs();
+  if (process.env.DATABASE_URL) throw new Error("Unset DATABASE_URL first. This runs on a throwaway local database.");
+  const folder = process.env[FOLDER];
+  if (!folder) return inThrowawayFolder();
+  await benchmark(args);
+  return 0;
+}
+
 main()
-  .then(() => process.exit(0))
+  .then((code) => process.exit(code))
   .catch((err) => {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

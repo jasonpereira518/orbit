@@ -4,6 +4,10 @@
  *
  * It must stay independent of that file, which is free to change: only types come from
  * there. Delete this file once the comparison is no longer wanted.
+ *
+ * Some things are still shared with the live code, and changing any of them changes "today"
+ * too: `contentTokens`, `applyNameMatchPolicy`, `normalizeCompanyKey`, `formatVectorLiteral`,
+ * `cosineSimilarity`, and how the `search_tsv` column is built.
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {

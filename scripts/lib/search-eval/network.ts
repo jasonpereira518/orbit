@@ -44,6 +44,7 @@ export function namedPeople(): EvalPerson[] {
 /**
  * The search breaks ties on the contact's id, so a random one would reorder tied people at
  * every seeding and move the scores. Made from the email, the order is arbitrary but fixed.
+ * The id does not depend on the account, so only one account per database can be seeded.
  */
 function fixedId(email: string): string {
   const hex = createHash("sha256").update(email).digest("hex");
