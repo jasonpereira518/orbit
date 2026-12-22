@@ -96,28 +96,48 @@ function startOfWord(phrase: string): Term[] {
   return phrase ? [{ phrase, prefix: true }] : [];
 }
 
+/** Everything `b` finds, `a` finds as well. */
+function covers(a: Term, b: Term): boolean {
+  return a.prefix ? b.phrase.startsWith(a.phrase) : !b.prefix && a.phrase === b.phrase;
+}
+
+/** Without the terms that another one covers, which would only be checked twice. */
+function distinct(terms: Term[]): Term[] {
+  return terms.filter(
+    (term, i) => !terms.some((other, j) => i !== j && covers(other, term) && (j < i || !covers(term, other)))
+  );
+}
+
 /** The terms that match one request word, or all the extra terms together. */
 type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[] };
 
 function matcherOf(word: RequestWord): Matcher {
   const form = word.prefix ? startOfWord : wholeWord;
+  const stem = clean(word.stem);
   const short = word.alts.map(clean);
+  const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
   return {
     exact: asWritten(clean(word.text)),
-    stem: form(clean(word.stem)),
+    stem: form(stem),
     short: short.flatMap(asWritten),
     shortInTag: short.flatMap(wholeWord),
-    org: form(normalizeCompanyKey(clean(word.orgStem ?? ""))),
+    // Company names are stored without the letters outside a to z. What that leaves of "Über"
+    // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
+    // is looked for too, since a stem cut short ("Müll" of "Müller") is not a whole word.
+    org: !org || org === stem ? form(org) : [...wholeWord(org), ...wholeWord(normalizeCompanyKey(clean(word.text)))],
   };
 }
 
 /** An extra term is another way of saying something, so it matches the way a short form does. */
-function extraMatcherOf(expansionTerms: string[]): Matcher {
+function extraMatcherOf(expansionTerms: string[], words: RequestWord[]): Matcher {
+  // One that repeats a word of the request says nothing new, and would pass for another word
+  // the person lacks.
+  const known = new Set(words.flatMap((word) => [word.text, word.stem, `${word.stem}s`, ...word.alts].map(clean)));
   const terms = expansionTerms
-    .slice(0, MAX_EXTRA_TERMS)
     .map(clean)
     // "C++" leaves a lone letter, which is mostly found as somebody's initial.
-    .filter((term) => !/^[a-z]$/.test(term));
+    .filter((term) => term && !known.has(term) && !/^[a-z]$/.test(term))
+    .slice(0, MAX_EXTRA_TERMS);
   // On its own "inc" picks out no company, and neither does the "l" left of "Él".
   const orgs = terms.map(normalizeCompanyKey).filter((key) => key.length >= 2 && !LEGAL_SUFFIXES.has(key));
   return {
@@ -135,7 +155,7 @@ const inTag = (m: Matcher) => [...m.exact, ...m.stem];
 /** `vector` holds one of the terms, under one of `labels` when given. */
 function says(vector: SQL, terms: Term[], labels = ""): SQL {
   if (!terms.length) return sql`false`;
-  const query = terms
+  const query = distinct(terms)
     .map(({ phrase, prefix }) => {
       const flags = `${prefix ? "*" : ""}${labels}`;
       return flags ? `'${phrase}':${flags}` : `'${phrase}'`;
@@ -151,8 +171,18 @@ function says(vector: SQL, terms: Term[], labels = ""): SQL {
  */
 function worksAt(terms: Term[]): SQL {
   if (!terms.length) return sql`false`;
-  const patterns = terms.map(({ phrase, prefix }) => `% ${escapeLike(phrase)}${prefix ? "" : " "}%`);
+  const patterns = distinct(terms).map(({ phrase, prefix }) => `% ${escapeLike(phrase)}${prefix ? "" : " "}%`);
   return sql`(${sql.join(patterns.map((pattern) => sql`job.org like ${pattern}`), sql` or `)})`;
+}
+
+/**
+ * A quick look that lets through everyone `worksAt` does, and a few more. Nearly every row
+ * fails it, which spares them the padding and the closer checks.
+ */
+function mayWorkAt(terms: Term[]): SQL {
+  if (!terms.length) return sql`false`;
+  const phrases = distinct(terms.map(({ phrase }) => ({ phrase, prefix: true }))).map(({ phrase }) => phrase);
+  return sql`(${sql.join(phrases.map((phrase) => sql`organization_normalized like ${`%${escapeLike(phrase)}%`}`), sql` or `)})`;
 }
 
 const num = (value: number) => sql.raw(String(value));
@@ -164,30 +194,34 @@ const col = (name: string, i: number) => sql.raw(`${name}${i}`);
 const bit = (i: number) => 1 << i;
 const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
 
-function bitsOf(matchers: Matcher[], matches: (m: Matcher) => SQL): SQL {
-  return sql`(${sql.join(
-    matchers.map((m, i) => sql`case when ${matches(m)} then ${num(bit(i))} else 0 end`),
-    sql` | `
-  )})`;
+/** A bit for each matcher whose terms match. One without terms is left out of the statement. */
+function bitsOf(matchers: Matcher[], termsOf: (m: Matcher) => Term[], matches: (terms: Term[]) => SQL): SQL {
+  const bits = matchers.flatMap((m, i) =>
+    termsOf(m).length ? [sql`case when ${matches(termsOf(m))} then ${num(bit(i))} else 0 end`] : []
+  );
+  return bits.length ? sql`(${sql.join(bits, sql` | `)})` : sql`0`;
 }
 
 /** The highest place that applies to one matcher, or 0 for someone it does not match. */
 function placeOf(m: Matcher, i: number): SQL {
-  const tsv = sql`contacts.search_tsv`;
-  const steps: Array<[place: number, applies: SQL]> = [
-    [PLACE.exactInA, says(tsv, m.exact, "A")],
-    [PLACE.exactInB, says(tsv, m.exact, "B")],
+  type Step = [place: number, applies: SQL];
+  const inLabels = (place: number, terms: Term[], labels: string): Step[] =>
+    terms.length ? [[place, says(sql`top.search_tsv`, terms, labels)]] : [];
+  const steps: Step[] = [
     [PLACE.tag, has("top.tagged", bit(i))],
     [PLACE.currentJob, has("top.now_at", bit(i))],
-    [PLACE.exactInC, says(tsv, m.exact, "C")],
-    [PLACE.stemInAB, says(tsv, m.stem, "AB")],
-    [PLACE.shortInAB, says(tsv, m.short, "AB")],
     [PLACE.shortInTag, has("top.tagged_short", bit(i))],
     [PLACE.pastJob, has("top.was_at", bit(i))],
-    [PLACE.stemInC, says(tsv, m.stem, "C")],
-    [PLACE.exactInD, says(tsv, m.exact, "D")],
+    ...inLabels(PLACE.exactInA, m.exact, "A"),
+    ...inLabels(PLACE.exactInB, m.exact, "B"),
+    ...inLabels(PLACE.exactInC, m.exact, "C"),
+    ...inLabels(PLACE.stemInAB, m.stem, "AB"),
+    ...inLabels(PLACE.shortInAB, m.short, "AB"),
+    ...inLabels(PLACE.stemInC, m.stem, "C"),
+    ...inLabels(PLACE.exactInD, m.exact, "D"),
   ];
-  // The first condition that holds decides, so the order has to follow the values.
+  // The first condition that holds decides, so the order has to follow the values. Among
+  // equals the bits stay first, being quicker to check than text.
   steps.sort(([a], [b]) => b - a);
   return sql`case when not ${has("top.hit", bit(i))} then 0 ${sql.join(
     steps.map(([place, applies]) => sql`when ${applies} then ${num(place)}`),
@@ -212,8 +246,9 @@ export async function wordsArm(
   const { filter } = options;
 
   const wordMatchers = words.map(matcherOf);
-  const extraMatcher = extraMatcherOf(options.expansionTerms);
-  const matchers = [...wordMatchers, extraMatcher];
+  const extraMatcher = extraMatcherOf(options.expansionTerms, words);
+  const hasExtra = extraMatcher.short.length > 0;
+  const matchers = hasExtra ? [...wordMatchers, extraMatcher] : wordMatchers;
   const wordBits = bit(words.length) - 1;
   const extraBit = bit(words.length);
   // Without a filter nothing is guaranteed.
@@ -224,12 +259,9 @@ export async function wordsArm(
   const forEachWord = (part: (i: number) => SQL, separator: SQL) =>
     sql.join(words.map((_, i) => part(i)), separator);
 
-  // Whose tags and jobs count. contact_tags has no user_id of its own, so the contact's keeps a
-  // stray link to someone else's contact out of the counts as well as out of the results.
-  const ownedBy = (contactId: SQL) =>
-    filter
-      ? sql`join allowed person on person.id = ${contactId}`
-      : sql`join contacts person on person.id = ${contactId} and person.user_id = ${userId}`;
+  // Without a filter a tag or job counts whoever's contact it is on: checking costs a lookup for
+  // each, and a stray link to another account can only move a weight. "top" leaves them out.
+  const inFilter = (contactId: SQL) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
   const total =
     // One word is the whole request whatever it weighs, so its people are not worth counting.
     words.length === 1
@@ -245,50 +277,53 @@ export async function wordsArm(
     with ${
       filter
         ? sql`allowed as materialized (
-      select contacts.id, contacts.closeness from contacts where contacts.user_id = ${userId} and (${filter})
+      select contacts.id from contacts where contacts.user_id = ${userId} and (${filter})
     ), `
         : sql``
     }tag_matches as materialized (
-      select tag.id, ${bitsOf(matchers, (m) => says(sql`tag.words`, inTag(m)))} as tagged,
-        ${bitsOf(matchers, (m) => says(sql`tag.words`, m.shortInTag))} as tagged_short
+      select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
+        ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short
       -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
       where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
     ), hits as (
       -- "strength" is the best place any word matched: 3 a name, 2 a role, tag or current job,
       -- 1 a detail or past job, 0 the notes. It only orders people whose words weigh the same.
-      select contacts.id, contacts.closeness, ${bitsOf(matchers, (m) => says(tsv, inText(m)))} as said,
+      select contacts.id, ${
+        // With one matcher, the "where" has already asked.
+        matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
+      } as said,
         0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        case when ${says(tsv, anyWord, "A")} then 3 when ${says(tsv, anyWord, "B")} then 2
+        case when ${says(tsv, anyWord, "AB")} then case when ${says(tsv, anyWord, "A")} then 3 else 2 end
           when ${says(tsv, anyWord, "C")} then 1 else 0 end as strength
-      from contacts ${filter ? sql`join allowed on allowed.id = contacts.id` : sql``}
+      from contacts ${inFilter(sql`contacts.id`)}
       where contacts.user_id = ${userId} and ${says(tsv, matchers.flatMap(inText))}
       union all
-      select person.id, person.closeness, 0, tag.tagged, tag.tagged_short, 0, 0, null,
-        case when ${has("(tag.tagged | tag.tagged_short)", wordBits)} then 2 else 0 end
-      from tag_matches tag join contact_tags link on link.tag_id = tag.id ${ownedBy(sql`link.contact_id`)}
+      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null,
+        ${hasExtra ? sql`case when ${has("(tag.tagged | tag.tagged_short)", wordBits)} then 2 else 0 end` : sql`2`}
+      from tag_matches tag join contact_tags link on link.tag_id = tag.id ${inFilter(sql`link.contact_id`)}
       union all
-      select person.id, person.closeness, 0, 0, 0,
+      select job.contact_id, 0, 0, 0,
         case when job.is_current then found.bits else 0 end, case when job.is_current then 0 else found.bits end,
-        job.end_year, case when not ${has("found.bits", wordBits)} then 0 when job.is_current then 2 else 1 end
+        job.end_year, case ${hasExtra ? sql`when not ${has("found.bits", wordBits)} then 0` : sql``} when job.is_current then 2 else 1 end
       from (
         -- "offset 0" has the padded name made once a row rather than once a pattern.
         select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
-        from contact_experiences where user_id = ${userId} offset 0
+        from contact_experiences where user_id = ${userId} and ${mayWorkAt(matchers.flatMap((m) => m.org))} offset 0
       ) job
-      cross join lateral (select ${bitsOf(matchers, (m) => worksAt(m.org))} as bits) found
-      ${ownedBy(sql`job.contact_id`)}
-      where ${worksAt(matchers.flatMap((m) => m.org))}
-      ${creditedBits ? sql`union all select id, closeness, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
+      cross join lateral (select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits) found
+      ${inFilter(sql`job.contact_id`)}
+      where found.bits > 0
+      ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
     ), matched as materialized (
-      select id, max(closeness) as closeness, max(strength) as strength,
+      select id, max(strength) as strength,
         bit_or(said) as said, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short,
         bit_or(now_at) as now_at, bit_or(was_at) as was_at,
         bit_or(said | tagged | tagged_short | now_at | was_at) | ${num(creditedBits)} as hit,
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
       from hits group by id
     ), combinations as materialized (
-      select hit, count(*) as people from matched group by hit
+      select hit, strength, count(*) as people from matched group by hit, strength
     ), weights as materialized (
       select ${forEachWord(
         (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("w", i)}`,
@@ -301,50 +336,60 @@ export async function wordsArm(
         )}
         from combinations
       ) counted
-    ), top as materialized (
-      select matched.* from matched join (
-        select hit, ${forEachWord((i) => sql`case when ${has("hit", bit(i))} then ${col("w", i)} else 0 end`, sql` + `)}
-          + case when ${has("hit", extraBit)} and (hit & ${num(wordBits)}) <> ${num(wordBits)}
-              then least(${forEachWord((i) => col("w", i), sql`, `)}) else 0 end as score
+    ), scored as materialized (
+      -- "ahead" is how many people come before everyone with this score and strength.
+      select *, coalesce(sum(people) over (
+        order by score desc, strength desc groups between unbounded preceding and 1 preceding
+      ), 0) as ahead
+      from (
+        select hit, strength, people, ${forEachWord((i) => sql`case when ${has("hit", bit(i))} then ${col("w", i)} else 0 end`, sql` + `)}
+          ${hasExtra ? sql`+ case when ${has("hit", extraBit)} and (hit & ${num(wordBits)}) <> ${num(wordBits)}
+              then least(${forEachWord((i) => col("w", i), sql`, `)}) else 0 end` : sql``} as score
         from combinations, weights
-      ) scored using (hit)
-      order by scored.score desc, matched.strength desc, matched.closeness desc nulls last, matched.id
+      ) sums
+    ), top as materialized (
+      -- Contacts are joined only here, for those who can still make the shortlist.
+      select matched.*, contacts.closeness, contacts.search_tsv
+      from scored join matched using (hit, strength)
+      join contacts on contacts.id = matched.id and contacts.user_id = ${userId}
+      where scored.ahead < ${num(SHORTLIST)}
+      order by scored.score desc, strength desc, contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
-    )
-    -- Counting without a group gives one row even over nobody, so "weights" always has its row,
-    -- with a column per request word. The left join keeps that row, with no person beside it,
-    -- when there are no hits.
-    select placed.*, weights.*
-    from weights left join (
-      select contacts.id, contacts.closeness, top.left_in,
+    ), placed as materialized (
+      select top.id, top.closeness, top.left_in,
         (top.said | top.tagged | top.tagged_short) > 0 as via_text,
         (top.now_at | top.was_at) > 0 as via_history, top.now_at > 0 as current,
-        least(${placeOf(extraMatcher, words.length)}, ${num(PLACE.shortInAB)})::float8 as extra,
-        ${forEachWord(
-          (i) => (creditedBits & bit(i) ? sql`1::float8 as ${col("p", i)}` : sql`(${placeOf(wordMatchers[i], i)})::float8 as ${col("p", i)}`),
-          sql`, `
-        )}
-      from top join contacts on contacts.id = top.id and contacts.user_id = ${userId}
-    ) placed on true
-    order by ${forEachWord((i) => sql`placed.${col("p", i)} * weights.${col("w", i)}`, sql` + `)} desc,
-      placed.closeness desc nulls last, placed.left_in desc nulls first, placed.id
-    limit ${num(MAX_HITS)}
+        ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
+        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : placeOf(wordMatchers[i], i)} as ${col("p", i)}`, sql`, `)}
+      from top
+    )
+    -- Counting without a group gives one row even over nobody, so "weights" always has its row,
+    -- with a column per request word. The hits are one value beside it, null when there are none.
+    select weights.*, (
+      select json_agg(best) from (
+        select placed.* from placed
+        order by ${forEachWord((i) => sql`placed.${col("p", i)} * weights.${col("w", i)}`, sql` + `)} desc,
+          placed.closeness desc nulls last, placed.left_in desc nulls first, placed.id
+        limit ${num(MAX_HITS)}
+      ) best
+    ) as hits
+    from weights
   `);
 
-  const rows = rowsOf<Record<string, unknown>>(result);
+  type Row = Pick<WordHit, "id" | "closeness" | "extra" | "current"> &
+    Record<`p${number}`, number> & { via_text: boolean; via_history: boolean; left_in: number | null };
+  const [row] = rowsOf<Record<`w${number}`, number> & { hits: Row[] | null }>(result);
   return {
-    hits: rows
-      .filter((row) => row.id !== null)
-      .map((row) => ({
-        id: String(row.id),
-        closeness: row.closeness === null ? null : Number(row.closeness),
-        places: words.map((_, i) => Number(row[`p${i}`])),
-        extra: Number(row.extra),
-        viaText: row.via_text === true,
-        viaHistory: row.via_history === true,
-        current: row.current === true,
-        leftIn: row.left_in === null ? null : Number(row.left_in),
-      })),
-    weights: words.map((_, i) => Number(rows[0][`w${i}`])),
+    hits: (row.hits ?? []).map((hit) => ({
+      id: hit.id,
+      closeness: hit.closeness,
+      places: words.map((_, i) => hit[`p${i}`]),
+      extra: hit.extra,
+      viaText: hit.via_text,
+      viaHistory: hit.via_history,
+      current: hit.current,
+      leftIn: hit.left_in,
+    })),
+    weights: words.map((_, i) => Number(row[`w${i}`])),
   };
 }

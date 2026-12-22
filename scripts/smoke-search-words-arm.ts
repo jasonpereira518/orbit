@@ -131,6 +131,16 @@ async function whereItMatched() {
   await add(U, "Wes Acme", { jobs: [{ at: "Acme Inc", current: true }] });
   t.check("\"AT&T\" finds the company and nothing that ends like it", same(ids(await search(U, "AT&T")), [att]));
   t.check("\"Inc\" matches no company", (await search(U, "Widgets Inc")).hits.length === 0);
+
+  // Companies are stored without the accented letters: "ber", "l or al", "m ller".
+  const uber = await add(U, "Xan Ride", { jobs: [{ at: "Über", current: true }] });
+  const loreal = await add(U, "Yve Beauty", { jobs: [{ at: "L'Oréal", current: true }] });
+  const muller = await add(U, "Zed Dairy", { jobs: [{ at: "Müller Group", current: true }] });
+  await add(U, "Abe Campus", { jobs: [{ at: "Berkeley", current: true }] });
+  const accented = await search(U, "Über");
+  t.check("\"Über\" finds Über and not Berkeley", same(ids(accented), [uber]), show(accented.hits));
+  t.check("\"L'Oréal\" finds L'Oréal", same(ids(await search(U, "L'Oréal")), [loreal]));
+  t.check("\"Müller\" finds Müller, though its ending is cut", same(ids(await search(U, "Müller")), [muller]));
 }
 
 async function weights() {
@@ -177,6 +187,20 @@ async function crowds() {
   await addCrowd(equal, "title", "Welder");
   const friend = await add(equal, "Friend", { id: lastId(7), title: "Welder", closeness: 90 });
   t.check("the closest of 451 equal matches is first", ids(await search(equal, "welder"))[0] === friend);
+
+  const club = fakeUserId("crowd_tag");
+  await addCrowd(club, "location", "Porto");
+  const nearest = await add(club, "Nearest", { id: lastId(9), closeness: 90 });
+  const tag = await newTag(club, "Sommelier");
+  await (await getDb()).execute(sql`
+    insert into contact_tags (contact_id, tag_id) select id, ${tag} from contacts where user_id = ${club}`);
+  t.check("the closest of 451 people who share only a tag is first", ids(await search(club, "sommelier"))[0] === nearest);
+
+  const halves = fakeUserId("crowd_halves");
+  await addCrowd(halves, "title", "Glazier");
+  await addCrowd(halves, "company", "Tiler");
+  const split = await search(halves, "glazier tiler");
+  t.check("two crowds that weigh the same do not shut each other out", split.hits.length === 200, String(split.hits.length));
 
   const loose = fakeUserId("crowd_extra");
   await addCrowd(loose, "title", "Quilling teacher");
@@ -227,6 +251,7 @@ async function extras() {
   const job = await add(U, "Cat Job", { jobs: [{ at: "Payments Co", current: true }] });
   const plain = await add(U, "Dan Plain", { title: "Designer" });
   await add(U, "Eve C. Else", { title: "Teacher" });
+  await add(U, "Fay Fund", { title: "Venture Capital" });
 
   const without = await search(U, "designer lisbon");
   const withExtra = await search(U, "designer lisbon", { expansionTerms: ["Payments"] });
@@ -243,6 +268,10 @@ async function extras() {
     same(await search(U, "designer lisbon", { expansionTerms: ["C++"] }), without));
   t.check("an extra term that is only a legal suffix matches no company",
     same(await search(U, "designer lisbon", { expansionTerms: ["Co"] }), without));
+  t.check("an extra term that repeats a word, its stem or its plural is dropped, and does not use up one of the four",
+    same(await search(U, "designer lisbon", { expansionTerms: ["Designer", "design", "designs", "Lisbon!", "Payments"] }), withExtra));
+  t.check("an extra term that repeats a short form is dropped",
+    same(await search(U, "vc lisbon", { expansionTerms: ["Venture Capital"] }), await search(U, "vc lisbon")));
 }
 
 /** Whatever is typed, or a model makes up, is words to look for and never part of the query. */
@@ -294,16 +323,25 @@ async function otherAccounts() {
     await search(mine, "marmot"),
   ];
   const before = await look();
+  const strangers: string[] = [];
   for (let i = 0; i < 6; i++) {
-    const stranger = await add(theirs, `Stranger ${i}`, {
+    strangers.push(await add(theirs, `Stranger ${i}`, {
       title: "Marmot fan", location: "Lisbon", tags: ["marmot", "fan"], jobs: [{ at: "Marmot Labs", current: true }], closeness: 100,
-    });
-    // Rows that cross accounts should never be written. If one is, it still shows nobody.
-    await tagWith(tag, stranger);
-    await addJob(mine, stranger, { at: "Marmot Labs", current: true });
+    }));
   }
   const after = await look();
   t.check("another account changes neither hits nor weights", same(before, after), `${show(before)} became ${show(after)}`);
+
+  // Rows that cross accounts should never be written. If one is, it may move a weight, but it
+  // still shows nobody.
+  for (const stranger of strangers) {
+    await tagWith(tag, stranger);
+    await addJob(mine, stranger, { at: "Marmot Labs", current: true });
+  }
+  const crossed = await look();
+  const found = (results: { hits: WordHit[] }[]) => results.map((result) => ids(result).sort());
+  t.check("a stray link to another account shows nobody from it", same(found(crossed), found(before)), show(found(crossed)));
+  t.check("under a filter it changes nothing at all", same(crossed[1], before[1]), show(crossed[1]));
   t.check("the other account finds its own six", (await search(theirs, "marmot")).hits.length === 6);
 }
 
