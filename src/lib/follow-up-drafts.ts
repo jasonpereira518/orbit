@@ -420,6 +420,8 @@ ${senderBlock ? "- Write from the sender's own background where it makes the ask
       !guarded.text.trim() ||
       // A link or address that nobody on this side wrote is the exfiltration `chat-refine` guards.
       gainedReach(said, `${subject}\n${guarded.text}`) ||
+      // The retry is one chance, on an email's body only; an invented claim must not get past it.
+      (!attachmentClaimed && claimsAttachment(`${subject}\n${guarded.text}`)) ||
       (revise.how === "shorter" && charLength(guarded.text) >= charLength(revise.body))
     ) {
       throw new UserFacingError(REVISE_FAILED);

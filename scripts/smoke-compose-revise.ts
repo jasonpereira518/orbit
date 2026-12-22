@@ -188,6 +188,11 @@ async function main() {
     const invented = await revise("warmer", { purpose: "p", subject: "s", body: "Hi Maya, I've attached my resume. How is the team?" });
     check("a claim the model invents still buys the one retry", invented.sent.length === 2 && invented.sent[1]!.user.includes(RETRY), invented.sent.length);
     check("…and the prompt never allowed it", invented.sent.length > 0 && invented.sent.every((m) => !m.system.includes(ALLOWED)));
+    check("…and is refused when the retry makes it again", refused(invented), invented.value ?? said(invented));
+    const onLinkedIn = await revise("warmer", { purpose: "p", body: "Hi Maya, I've attached my resume. How is the team?" }, { channel: "linkedin" });
+    check("an invented claim on LinkedIn is refused", refused(onLinkedIn), onLinkedIn.value ?? said(onLinkedIn));
+    const inventedSubject = await revise("custom", { purpose: "p", subject: "Resume attached", body: "Hi Maya, coffee?" }, { instruction: "ask for coffee" });
+    check("an invented claim in the subject is refused", refused(inventedSubject), inventedSubject.value ?? said(inventedSubject));
     const hype = await revise("shorter", { purpose: "p", subject: "s", body: "Hi Maya, I've attached my amazing deck." }, { text: withDeck });
     check("a hype word still buys a retry, whose note leaves the attachment alone",
       hype.sent.length === 2 && hype.sent[1]!.user.includes("flattery/hype words: amazing") && !hype.sent[1]!.user.includes(RETRY), hype.sent[1]?.user.slice(-250));

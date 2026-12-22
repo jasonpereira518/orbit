@@ -72,7 +72,7 @@ export const composeDraftInputSchema = z
     channel: z.enum(COMPOSE_CHANNELS),
     /** The opener's reason, a hint to the drafter. */
     about: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
-    /** What the person typed, used as given. */
+    /** What the person typed. Only its first line, cut to 140 characters, is used (`normalizePurpose`). */
     purpose: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
     reminderId: lookupId.optional(),
     reuse: z.boolean().optional(),
