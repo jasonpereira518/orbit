@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { SimpleSelect } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
 import { type OutlookConnectionStatus, type OutlookScanStatus } from "@/actions/outlook";
 import { type RecruitingCycle } from "@/lib/recruiter-scan-state";
@@ -104,17 +105,18 @@ export function OutlookImportPanel({
             </Button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <SimpleSelect
                 value={cycle}
-                onChange={(e) => setCycle(e.target.value as RecruitingCycle)}
+                onValueChange={(v) => setCycle(v as RecruitingCycle)}
                 disabled={busy || running}
-                className="h-9 rounded-lg border border-input bg-card px-2.5 text-xs text-foreground"
+                className="w-auto text-xs"
                 aria-label="Recruiting cycle window"
-              >
-                <option value="current">Current cycle (Auto)</option>
-                <option value="july">Fall cycle (Since Jul 1)</option>
-                <option value="january">Spring cycle (Since Jan 1)</option>
-              </select>
+                options={[
+                  { value: "current", label: "Current cycle (auto)" },
+                  { value: "july", label: "Fall cycle (since Jul 1)" },
+                  { value: "january", label: "Spring cycle (since Jan 1)" },
+                ]}
+              />
               <Button
                 disabled={busy || running}
                 onClick={() => startTransition(() => runStart({ cycle }))}

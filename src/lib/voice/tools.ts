@@ -15,11 +15,13 @@ import { ASK_CHAT_TOOL, LOOK_AT_SCREEN_TOOL, OPEN_PAGE_TOOL, POINT_AT_TOOL, CLIC
 export function voiceSink(
   scope: Record<string, Array<[string, string]>>,
   timeZone: string,
+  /** The call is in a temporary chat: `remember` is refused, as it is in Chat. */
+  temporary = false,
 ) {
   const seen = Object.fromEntries(
     SCOPE_KINDS.map((k) => [k, new Map(scope[k] ?? [])]),
   ) as Partial<ProposalScope>;
-  return createProposalSink(seen, { timeZone });
+  return createProposalSink(seen, { timeZone, temporary });
 }
 /**
  * Everything Chat can read, so a call can advise from the same knowledge: dossiers,

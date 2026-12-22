@@ -844,6 +844,16 @@ export const contacts = pgTable(
      */
     profileImageSource: text("profile_image_source"),
     /**
+     * When this contact's avatar is next due a check or refresh (schema v262).
+     * NULL = never checked (due now). Mirrors `workHistoryDueAt`.
+     */
+    profileImageDueAt: timestamp("profile_image_due_at", { withTimezone: true }),
+    /**
+     * Consecutive genuine misses (never incremented on 429/timeout/transient errors).
+     * Drives exponential backoff: 14d -> 60d -> 180d. Reset by a found photo or identifier change.
+     */
+    profileImageMisses: integer("profile_image_misses").default(0).notNull(),
+    /**
      * When this contact's work history is next due a web-search re-check. NULL = never
      * checked, which the sweep treats as due now. Also the sweep's lease: a claim pushes it
      * ten minutes out, so an abandoned claim comes back on its own. Set after every
@@ -1259,6 +1269,17 @@ export const contactTouchCounts = pgTable("contact_touch_counts", {
   messageOutbound: integer("message_outbound").default(0).notNull(),
   messageUndirected: integer("message_undirected").default(0).notNull(),
   total: integer("total").default(0).notNull(),
+});
+
+/**
+ * A per-user counter that moves whenever anything the constellation draws changes, kept by
+ * row triggers (`CONSTELLATION_VERSION_DDL` in `src/db/index.ts`). Never written by the app:
+ * read by `readConstellationVersion` so a refetch can skip an unchanged network.
+ */
+export const constellationVersions = pgTable("constellation_versions", {
+  userId: text("user_id").primaryKey(),
+  seq: bigint("seq", { mode: "number" }).default(0).notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const userGoals = pgTable(
@@ -4156,6 +4177,13 @@ export const chatThreads = pgTable(
     pendingSteer: jsonb("pending_steer").$type<{ turnId: string; notes: { id: string; text: string }[] }>(),
     /** When the person pinned this conversation to the top of their history; null when not pinned. */
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /** When the person archived it: out of the history list and search, in the Archived view. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * Set on a temporary chat: never listed, searched or remembered from, deleted when the
+     * person leaves it, and by `listChatThreads` once this time passes. See `@/lib/chat-threads`.
+     */
+    temporaryUntil: timestamp("temporary_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -5888,24 +5916,31 @@ export const linkedinAvatars = pgTable(
     imageUrl: text("image_url"),
     source: text("source").$type<"linkedin_direct" | "unavatar" | "microlink" | "extension">().notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    checkMisses: integer("check_misses").default(0).notNull(),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     blockedBy: text("blocked_by"),
   },
-  (t) => [index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt)]
+  (t) => [
+    index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt),
+    index("linkedin_avatars_next_check_idx").on(t.nextCheckAt),
+  ]
 );
 
 /**
  * Cross-user photo cache for people found by email (`src/lib/shared-avatars.ts`), the email
  * twin of `linkedinAvatars`: keyed by sha256 of the lowercased, trimmed address, never the
- * address itself. Public lookups (Gravatar) only; never a Google/Outlook mailbox photo, an
+ * address itself. Public lookups (Gravatar, Libravatar) only; never a Google/Outlook mailbox photo, an
  * extension capture or an upload. `imageUrl` null = looked and found nothing. Deleted once no
  * contact in any account has the address; `blockedAt` rows stay (admin takedown).
  */
 export const emailAvatars = pgTable("email_avatars", {
   emailHash: text("email_hash").primaryKey(),
   imageUrl: text("image_url"),
-  source: text("source").$type<"gravatar">().notNull(),
+  source: text("source").$type<"gravatar" | "libravatar">().notNull(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+  checkMisses: integer("check_misses").default(0).notNull(),
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
   blockedBy: text("blocked_by"),
 });

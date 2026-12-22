@@ -15,21 +15,51 @@ import { requireUserForSurface } from "@/lib/plan-guards";
 import { reportError } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
-import { constellationRefreshInputSchema } from "@/lib/graph/refresh-input";
+import { constellationRefreshInputSchema, graphVersionInputSchema } from "@/lib/graph/refresh-input";
+import { constellationVersionToken, readConstellationSeq } from "@/lib/constellation-version";
+import { getConstellationConfig } from "@/lib/constellation-config";
 
 export type { GraphCluster, UserSocialLinks } from "@/lib/graph-data";
 
-export async function getGraphData() {
-  const userId = await requireUserForSurface("page.graph");
+/**
+ * The chart's payload, stamped with the version it answers to, or null when `known` is that
+ * version already: nothing the chart draws has changed, so the network is not read again.
+ *
+ * The version is read first and the network after, never together: a write that lands between
+ * the two then leaves the token older than the data, so the next check fetches once more, never
+ * the reverse, which would hide that write until the next one.
+ */
+async function versionedGraph(userId: string, known: string | null) {
+  const [seq, config] = await Promise.all([readConstellationSeq(userId), getConstellationConfig()]);
+  const version = constellationVersionToken(seq, config);
+  if (known !== null && known === version) return null;
   // Handed over un-awaited: the Clerk profile round trip runs alongside the contact scan.
   const data = await traced(
     "graph.load",
-    () => loadGraphData(userId, { profile: getDisplayProfile() }),
+    () => loadGraphData(userId, { profile: getDisplayProfile(), version }),
     { userId }
   );
   // Crosses the boundary in the compact columnar form; `NetworkGraph` decodes it (see
   // lib/graph-wire.ts). `loadGraphData` itself stays object-shaped for the query-budget smokes.
   return encodeGraphPayload(data);
+}
+
+export async function getGraphData() {
+  const userId = await requireUserForSurface("page.graph");
+  const wire = await versionedGraph(userId, null);
+  if (!wire) throw new Error("unreachable: an unconditional graph read returned nothing");
+  return wire;
+}
+
+/**
+ * The chart's refetch on coming back to the tab: the payload if anything changed since
+ * `known` (the `summary.version` it holds), else null.
+ */
+export async function refreshGraphData(known: unknown) {
+  const parsed = parseInput(graphVersionInputSchema, known, "graph.refreshGraphData");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const userId = await requireUserForSurface("page.graph");
+  return versionedGraph(userId, parsed.value ?? null);
 }
 
 /**

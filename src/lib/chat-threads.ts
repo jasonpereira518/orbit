@@ -1,16 +1,47 @@
-import { and, count, eq, isNotNull, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { chatThreads } from "@/db/schema";
 import { escapeLike } from "@/lib/contact-search-rank";
 
 /**
- * What the person does to a saved conversation: rename it, pin it, find it again.
+ * What the person does to a saved conversation: rename it, pin it, archive it, find it again.
  *
  * Each takes the user id and scopes every statement by it, so a thread id from another
  * account matches nothing. The server actions in `@/actions/chat` are thin wrappers.
  */
 export const THREAD_TITLE_MAX = 120;
 export const PINNED_THREADS_MAX = 20;
+/**
+ * How long a temporary chat outlives a tab that never said goodbye. The panel deletes one as
+ * soon as the person leaves it; this is the backstop for a closed tab or a chat left while it
+ * was still answering.
+ */
+export const TEMPORARY_CHAT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Archive or unarchive. Archiving also unpins: the pinned list is part of the history list,
+ * and an archived chat is out of it. `updated_at` is left alone, as for a pin.
+ */
+export async function archiveThread(userId: string, threadId: string, archived: boolean): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .update(chatThreads)
+    .set(archived ? { archivedAt: new Date(), pinnedAt: null } : { archivedAt: null })
+    .where(and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)))
+    .returning();
+  return rows.length > 0;
+}
+
+/** Temporary chats past their time. Their messages go with them (`ON DELETE CASCADE`). */
+export async function deleteExpiredTemporaryThreads(userId: string, now = new Date()): Promise<void> {
+  const db = await getDb();
+  await db
+    .delete(chatThreads)
+    .where(and(eq(chatThreads.userId, userId), lt(chatThreads.temporaryUntil, now)));
+}
+
+/** The history list's rule for which chats it may show: not archived, not temporary. */
+export const listedThread = () => and(isNull(chatThreads.archivedAt), isNull(chatThreads.temporaryUntil));
 const SEARCH_LIMIT = 20;
 const SNIPPET_RADIUS = 50;
 
@@ -99,6 +130,7 @@ export async function searchThreads(userId: string, query: string): Promise<Thre
     .where(
       and(
         eq(chatThreads.userId, userId),
+        listedThread(),
         isNotNull(chatThreads.title),
         sql`btrim(chat_threads.title) <> ''`,
         sql`(chat_threads.title ILIKE ${pattern} OR EXISTS (${matching}))`

@@ -1,9 +1,3 @@
-import { isGooglePurpose, missingScopeMessage } from "@/lib/google-scopes";
-import { extraConnectionDenial, type Plan, type PlanConfig } from "@/lib/plans/plan-config";
-import {
-  isMicrosoftPurpose,
-  missingScopeMessage as missingMicrosoftScopeMessage,
-} from "@/lib/microsoft-scopes";
 import { AI_ACCESS_MESSAGES, MANAGED_PROVIDER_FAILURE_MESSAGE } from "@/lib/ai-access-copy";
 
 /**
@@ -23,6 +17,33 @@ export const OFFLINE_MESSAGE =
 
 /** An abort or a timeout, from the browser or from a provider. */
 export const TIMEOUT_MESSAGE = "That took too long — try again in a moment";
+
+/** The database is refusing every query, so nothing in Orbit works until that ends. */
+export const DATABASE_OUTAGE_MESSAGE =
+  "Orbit is temporarily unavailable — try again in a little while";
+
+/**
+ * The same news for the error screen. Kept here, not in `ErrorFallback`: every error boundary
+ * bundles its own copy of that component, and the landing page loads three of them.
+ */
+export const DATABASE_OUTAGE_SCREEN = {
+  label: "Temporarily unavailable",
+  title: "Orbit is down right now",
+  body: "This is on our side, not yours. Try again in a little while.",
+};
+
+/**
+ * Set as the `digest` of a database outage (`markDatabaseOutage` in `report-error.ts`). In
+ * production the digest is the only part of a server error the browser is given, and Next.js
+ * keeps one that is already there instead of hashing its own, so a fixed value is how an error
+ * screen or a toast can tell "Orbit is down" from "this page broke".
+ */
+export const DATABASE_OUTAGE_DIGEST = "ORBIT_DATABASE_OUTAGE";
+
+/** Whether an error was marked as a database outage. Reads the mark only, so it works in the browser. */
+export function isDatabaseOutage(err: unknown): boolean {
+  return (err as { digest?: unknown } | null | undefined)?.digest === DATABASE_OUTAGE_DIGEST;
+}
 
 /** A provider stream that ended mid-answer. Thrown from `lib/ai.ts`. */
 export const AI_INCOMPLETE_MESSAGE = "The AI’s answer got cut off — try again";
@@ -328,6 +349,7 @@ const OWN_WORDS = new Set<string>([
   AI_KEY_REJECTED_MESSAGE,
   OFFLINE_MESSAGE,
   TIMEOUT_MESSAGE,
+  DATABASE_OUTAGE_MESSAGE,
   AI_INCOMPLETE_MESSAGE,
   ...AI_PROVIDER_LABELS.flatMap((label) =>
     Object.values(AI_FAILURE_COPY).map((template) => template(label))
@@ -430,10 +452,12 @@ export function isNetworkError(err: unknown): boolean {
  *
  * So this inverts the default. The caller's `fallback` IS the message, and the only
  * things that override it are the few worth saying more specifically: Orbit's own
- * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout.
+ * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout, a database outage.
  */
 export function friendlyError(err: unknown, fallback: string): string {
   if (isUserFacingError(err)) return err.message;
+  // Before the digest branch: in production the digest is all that is left of an outage.
+  if (isDatabaseOutage(err)) return DATABASE_OUTAGE_MESSAGE;
   const raw = rawMessage(err);
 
   // A digest can still carry the real error as its cause; run that through the same
@@ -571,49 +595,4 @@ export function isRefreshRejection(status: number, body: string): boolean {
   return /invalid_grant|invalid_client|unauthorized_client|interaction_required|consent_required|login_required|invalid_rapt/i.test(
     body
   );
-}
-
-/**
- * What to show when an OAuth connection comes back from the provider without working.
- *
- * The callback routes put a `reason` in the redirect URL. Two very different things
- * arrive there: an OAuth protocol code from the provider — `access_denied` means the
- * person clicked Cancel on the consent screen — and, before this change, raw
- * `err.message` from a failed token exchange, which then reached a toast verbatim.
- *
- * A cancellation is not a failure. It gets a quiet message rather than a red error, and
- * so is also not filed under "Missed" in the notification center as though something
- * had broken. Everything else goes through `friendlyError`.
- */
-export function describeOAuthReason(
-  reason: string | null | undefined,
-  provider: string,
-  purpose?: string | null,
-  /** The effective plan table (`useViewerPlan().planConfig`), so a plan-limit refusal names the right plans. */
-  config?: Record<Plan, PlanConfig>
-): { cancelled: boolean; message: string } {
-  if (reason === "access_denied") {
-    return {
-      cancelled: true,
-      message: `${provider} connection cancelled — connect again whenever you’re ready`,
-    };
-  }
-  if (reason === "plan_limit") {
-    return { cancelled: false, message: extraConnectionDenial(config) };
-  }
-  if (reason === "missing_scope") {
-    // The purpose names overlap ("contacts", "calendar", "recruiter_scan"), so the provider
-    // the caller is talking about — not the purpose alone — picks the wording.
-    const microsoft = /outlook|microsoft/i.test(provider);
-    return {
-      cancelled: false,
-      message: microsoft
-        ? missingMicrosoftScopeMessage(isMicrosoftPurpose(purpose) ? purpose : null)
-        : missingScopeMessage(isGooglePurpose(purpose) ? purpose : null),
-    };
-  }
-  return {
-    cancelled: false,
-    message: friendlyError(reason, `Couldn’t connect ${provider} — try again?`),
-  };
 }

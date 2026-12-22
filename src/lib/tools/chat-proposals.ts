@@ -58,7 +58,8 @@ export type ProposalSink = {
 
 export function createProposalSink(
   seen: Partial<{ [K in keyof ProposalScope]: ReadonlyMap<string, string> }>,
-  opts: { timeZone?: string } = {}
+  /** `temporary`: the turn is in a temporary chat, which keeps nothing for later chats. */
+  opts: { timeZone?: string; temporary?: boolean } = {}
 ): ProposalSink {
   const timeZone = opts.timeZone ?? "UTC";
   const scope = Object.fromEntries(SCOPE_KINDS.map((kind) => [kind, new Map(seen[kind] ?? [])])) as MutableScope;
@@ -149,6 +150,12 @@ export function createProposalSink(
     propose(toolName, input) {
       const write = CHAT_WRITES.find((w) => w.name === toolName);
       if (!write) return { ok: false, error: `No change called ${toolName}.` };
+      if (opts.temporary && toolName === "remember") {
+        return {
+          ok: false,
+          error: "This is a temporary chat: nothing from it is remembered. Tell the user so; they can say it again in an ordinary chat.",
+        };
+      }
       if (proposals.length >= MAX_PROPOSALS) {
         return { ok: false, error: `This answer already proposes ${MAX_PROPOSALS} changes; that is the most one answer may.` };
       }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
 import { useMemo, useState, useTransition } from "react";
 import { AlertTriangle, Loader2, Mail, Send, Trash2 } from "lucide-react";
 import {
@@ -89,18 +90,13 @@ export function ComposeWorkspace({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="compose-intent">Message intent</Label>
-            <select
+            <SimpleSelect
               id="compose-intent"
-              className="flex h-9 w-full max-w-sm rounded-lg border border-input bg-transparent px-3 text-sm"
+              className="max-w-sm"
               value={intent}
-              onChange={(e) => setIntent(e.target.value)}
-            >
-              {intents.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onValueChange={setIntent}
+              options={intents}
+            />
           </div>
         </section>
 

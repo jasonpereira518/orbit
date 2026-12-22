@@ -69,6 +69,13 @@ export async function loadGraphData(
   options: {
     profile: Promise<UserProfile | null> | UserProfile | null;
     scope?: GraphScope;
+    /**
+     * The version token this payload answers to (`constellation-version.ts`), read BEFORE the
+     * reads below so a write landing between them leaves the token behind the data, never ahead.
+     * Carried in `summary.version` for the chart's next conditional refetch; absent, the payload
+     * is exactly what it was.
+     */
+    version?: string;
   }
 ) {
   const db = await getDb();
@@ -240,6 +247,7 @@ export async function loadGraphData(
       // Scoring was left to a background recalibration, so some or all of these contacts read
       // as unscored for now. The chart says so and fetches again shortly.
       ...(scores.pending ? { scoresPending: true as const } : {}),
+      ...(options.version ? { version: options.version } : {}),
     },
   };
 }

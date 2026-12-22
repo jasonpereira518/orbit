@@ -47,6 +47,8 @@ type Props = {
    * is the same "Open app" as everywhere else.
    */
   primaryOnly?: boolean;
+  /** Drops Sign in and keeps the solid button's normal size, for a row that adds its own second button. */
+  hideSignIn?: boolean;
   /** The signed-out label of the solid button. */
   primaryLabel?: string;
 };
@@ -69,8 +71,10 @@ function AuthControlsView({
   variant,
   mobileVisible = false,
   primaryOnly = false,
+  hideSignIn = false,
   primaryLabel = "Get Started",
 }: Props & { isSignedIn: boolean }) {
+  const showSignIn = !primaryOnly && !hideSignIn;
   const solid =
     variant === "header"
       ? solidClass
@@ -89,7 +93,7 @@ function AuthControlsView({
     const href = demoMode ? "/dashboard" : "/sign-in";
     return (
       <div className={wrapClass}>
-        {!primaryOnly && (
+        {showSignIn && (
           <Link href={href} className={ghost}>
             Sign in
           </Link>
@@ -113,7 +117,7 @@ function AuthControlsView({
 
   return (
     <div className={wrapClass}>
-      {!primaryOnly && (
+      {showSignIn && (
         <Link href="/sign-in" className={ghost}>
           Sign in
         </Link>

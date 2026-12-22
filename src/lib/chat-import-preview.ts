@@ -87,6 +87,12 @@ export type ChatPreviewResult = {
     }>;
   }>;
   estimate: { micros: number; model: string } | null;
+  /**
+   * Whether Orbit's AI will read these once imported (Settings → AI, "Read imported messages";
+   * `relationship_engine_enabled`). False: no estimate, and the screen says the messages are
+   * saved and not read.
+   */
+  aiReading: boolean;
 };
 /** Test seam: the smoke passes the gate's answer. The actions never pass it. */
 type Gate = { surfaceLive?: boolean };
@@ -191,7 +197,7 @@ export async function buildChatPreview(
   const [settings, meetingSelf, existing] = await Promise.all([
     db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
-      columns: { chatSelfNames: true },
+      columns: { chatSelfNames: true, relationshipEngineEnabled: true },
     }),
     loadMeetingSelf(userId),
     db.query.contacts.findMany({
@@ -373,7 +379,8 @@ export async function buildChatPreview(
     return { key: c.key, suggestedSelfKey: ownerKeys[0] ?? null, ownerKeys, participants };
   });
 
-  return { conversations, estimate: await estimateFor(userId, nonOwnerShares) };
+  const aiReading = (settings?.relationshipEngineEnabled ?? 1) !== 0;
+  return { conversations, aiReading, estimate: aiReading ? await estimateFor(userId, nonOwnerShares) : null };
 }
 
 /**

@@ -1,6 +1,7 @@
 "use client";
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
@@ -12,7 +13,6 @@ import { confirmBulkCapture, parseBulkCaptureNotes } from "@/actions/capture";
 import { logInteraction } from "@/actions/contacts";
 import { undoNoteBatch } from "@/actions/note-batches";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FIELD_BARE,
@@ -360,12 +360,11 @@ export function LogInteractionSheet({
           <div className="space-y-2">
             <Label htmlFor="log-interaction-date">When</Label>
             <div className="flex items-center gap-2">
-              <Input
+              <DatePickerButton
                 id="log-interaction-date"
-                type="date"
-                className="flex-1"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+                className="flex-1 justify-start font-normal"
+                value={date || null}
+                onSelect={setDate}
               />
               <Button
                 type="button"

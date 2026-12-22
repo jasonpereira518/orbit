@@ -1,6 +1,7 @@
 "use client";
 
 import { PriorityChip } from "@/components/reminders/priority-chip";
+import { SimpleSelect } from "@/components/ui/select";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
@@ -258,16 +259,12 @@ export function ReminderCard({
 
           {showListMove && lists && lists.length > 1 && (
             <div className="mt-2">
-              <label className="sr-only" htmlFor={`move-${id}`}>
-                Move to list
-              </label>
-              <select
-                id={`move-${id}`}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-xs"
+              <SimpleSelect
+                aria-label="Move to list"
+                className="w-auto text-xs"
                 disabled={moving}
                 value={listId ?? ""}
-                onChange={(e) => {
-                  const next = e.target.value;
+                onValueChange={(next) => {
                   if (!next || next === listId) return;
                   const previous = listId;
                   const nextName = lists.find((l) => l.id === next)?.name;
@@ -284,13 +281,8 @@ export function ReminderCard({
                     }).then(() => undefined)
                   );
                 }}
-              >
-                {lists.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+                options={lists.map((l) => ({ value: l.id, label: l.name }))}
+              />
             </div>
           )}
         </div>

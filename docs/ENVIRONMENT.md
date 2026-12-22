@@ -103,6 +103,7 @@ Prod = Vercel Production, GH = GitHub Actions.
 | `EVENTBRITE_CLIENT_ID`, `EVENTBRITE_CLIENT_SECRET`, `EVENTBRITE_REDIRECT_URI` | optional | connect unavailable; redirect defaults to `APP_BASE_URL/api/events/eventbrite/callback` | all | — |
 | `HUBSPOT_CLIENT_ID`, `HUBSPOT_CLIENT_SECRET` | optional (HubSpot is `availability: "planned"` in `lib/connectors/registry.ts`) | "not configured" | — | — |
 | `APOLLO_API_KEY` | **effectively unused**: read only for plans with `hostedEnrichment`, which no plan has (`lib/apollo.ts`); users bring their own key | users' own Apollo key in Settings | — | — |
+| `UNAVATAR_API_KEY` | optional | free tier (50/day instead of 25/day anonymous; attribution required by Unavatar free tier) | Prod | — |
 | `MICROLINK_API_KEY` | optional | free tier, slower LinkedIn photo backfill | Prod | — |
 | `BLOB_READ_WRITE_TOKEN` (or `BLOB_STORE_ID` + `VERCEL_OIDC_TOKEN`) | expected | photos stored inline on the row | P, Prod | presence |
 | `NEXT_PUBLIC_EXTENSION_URL` | optional | "Add to Chrome" shows as coming soon | all | — |

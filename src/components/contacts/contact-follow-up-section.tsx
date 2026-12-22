@@ -346,6 +346,7 @@ export function ContactFollowUpSection({
               </Button>
             ))}
             <DatePickerButton
+              label="Calendar"
               value={scheduledYmd}
               disabled={scheduling}
               minDate={new Date()}

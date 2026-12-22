@@ -98,8 +98,20 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // 2026-11-18 (draft-edit learning): Orbit keeps your newest 30 edited drafts (its draft next to
 // what you sent) and has your AI provider write down changes you made in at least three, as up
 // to five rules future drafts follow; turning it off deletes both.
-export const TERMS_VERSION = "2026-11-18";
-export const LEGAL_LAST_UPDATED = "November 18, 2026";
+// 2026-12-19 (chat imports and Notion, ahead of their release): what a WhatsApp or iMessage
+// import reads and keeps (the messages' time, sender label and text; never the file or its
+// attachments), where it is kept (contacts' timelines; the import holds the messages only while it
+// runs, then just who each conversation was with), how AI and search use it, and how undo removes it;
+// that "Read imported messages" in Settings → AI turns the background reading of LinkedIn,
+// WhatsApp and iMessage messages off; that the operator console
+// never shows an imported conversation's text. Notion: read-only, only what the person shares on
+// Notion's consent screen, a picked page's text through capture, and a chosen people database's
+// mapped columns, filling blanks only.
+// 2026-12-21 (free automatic photo lookups): Libravatar (one-way SHA-256 email hash),
+// Bluesky, Mastodon, GitHub profile URLs, personal website JSON-LD Person metadata, and
+// Unavatar X handle fallback. Social/website and extension photos stay strictly per-account.
+export const TERMS_VERSION = "2026-12-21";
+export const LEGAL_LAST_UPDATED = "December 21, 2026";
 
 /**
  * Clerk's `legal_accepted_at` from a user.created payload, as an acceptance to record.

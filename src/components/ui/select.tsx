@@ -4,6 +4,7 @@ import * as React from "react"
 import { Select as SelectPrimitive } from "@base-ui/react/select"
 
 import { cn } from "@/lib/utils"
+import { useFieldControl } from "@/components/ui/field"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
 const Select = SelectPrimitive.Root
@@ -151,7 +152,58 @@ function SelectScrollDownButton({
   )
 }
 
+/**
+ * A plain dropdown of labelled options: the shared Select with its parts put together, for
+ * anywhere a native <select> would do. An empty value shows `placeholder`; an option whose
+ * value is "" lets someone choose "none" again. Inside a `Field` it takes the field's id.
+ */
+function SimpleSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  size,
+  disabled,
+  className,
+  ...control
+}: {
+  value: string
+  onValueChange: (value: string) => void
+  options: ReadonlyArray<{ value: string; label: string }>
+  placeholder?: string
+  size?: "sm" | "default"
+  disabled?: boolean
+  className?: string
+  id?: string
+  "aria-label"?: string
+  "aria-describedby"?: string
+  "aria-invalid"?: React.AriaAttributes["aria-invalid"]
+}) {
+  const field = useFieldControl(control)
+  const chosen = value !== "" && options.some((o) => o.value === value) ? value : null
+  return (
+    <Select
+      value={chosen}
+      onValueChange={(next) => onValueChange(next == null ? "" : String(next))}
+      items={options}
+      disabled={disabled}
+    >
+      <SelectTrigger size={size} className={cn("w-full", className)} {...field}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false} className="p-1">
+        {options.map((o, i) => (
+          <SelectItem key={`${i}:${o.value}`} value={o.value} className="py-1.5 pl-2">
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export {
+  SimpleSelect,
   Select,
   SelectContent,
   SelectItem,

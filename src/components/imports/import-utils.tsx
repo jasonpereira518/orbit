@@ -1,5 +1,6 @@
 "use client";
 
+import { OrbitLoader } from "@/components/brand/orbit-loader";
 import { type ReactNode, useRef } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -351,10 +352,5 @@ export function ConnectedImportSkeleton({ id, title }: { id: string; title: stri
 }
 
 export function BusyHint({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="size-3.5 shrink-0 animate-spin" />
-      <span>{children}</span>
-    </div>
-  );
+  return <OrbitLoader label={children} />;
 }

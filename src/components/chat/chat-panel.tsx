@@ -22,6 +22,7 @@ import {
   Download,
   History,
   Loader2,
+  MessageCircleDashed,
   NotebookPen,
   Paperclip,
   Telescope,
@@ -35,11 +36,14 @@ import { ChatThreadProvider } from "@/components/chat/chat-thread-context";
 import { ComposerTip } from "@/components/chat/composer-tip";
 import { WritingInstructionsField } from "@/components/chat/writing-instructions-field";
 import { ChatMemoriesField } from "@/components/chat/chat-memories-field";
-import { describeOAuthReason, friendlyError } from "@/lib/errors";
+import { friendlyError } from "@/lib/errors";
+import { describeOAuthReason } from "@/lib/oauth-return";
 import {
+  archiveChatThread,
   createChatThread,
   deleteChatThread,
   getChatThread,
+  listArchivedChatThreads,
   listChatThreads,
   pinChatThread,
   renameChatThread,
@@ -343,6 +347,12 @@ export function ChatPanel({
   );
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
+  /**
+   * The chat on screen is temporary: kept out of history, search, export and memory, and
+   * deleted when the person leaves it (see `discardTemporary`).
+   */
+  const [temporary, setTemporary] = useState(false);
+  const temporaryRef = useRef(false);
   /**
    * A NEW server list — the page re-rendered (`FreshOnArrival` refreshing a copy that came
    * out of the router cache, or any other `router.refresh()`) — replaces the one on screen.
@@ -738,6 +748,7 @@ export function ChatPanel({
   const threadIdRef = useRef(threadId);
   useLayoutEffect(() => {
     threadIdRef.current = threadId;
+    temporaryRef.current = temporary;
   });
 
   /**
@@ -852,13 +863,16 @@ export function ChatPanel({
   const ensureThread = useCallback(async () => {
     if (threadId) return threadId;
     const seq = loadSeqRef.current;
-    const created = await createChatThread();
+    const asTemporary = temporaryRef.current;
+    const created = await createChatThread(asTemporary);
     // A choice made before the chat had an id belongs to this chat.
     writeChatWebChoice(created.id, modeRef.current.web);
     if (viewIsCurrent(seq)) {
       setThreadId(created.id);
       setThreadTitle(created.title);
     }
+    // A temporary chat is never listed.
+    if (asTemporary) return created.id;
     setThreads((prev) => [
       {
         id: created.id,
@@ -901,6 +915,28 @@ export function ChatPanel({
 
 
   /**
+   * The person is leaving a temporary chat for `nextId` (null: a new chat, or the page): it is
+   * deleted now, messages and all. Reopening the same chat is not leaving it.
+   */
+  const discardTemporary = useCallback(
+    (nextId: string | null) => {
+      const id = threadIdRef.current;
+      if (!temporaryRef.current || !id || id === nextId) return;
+      temporaryRef.current = false;
+      // Off now, not when the next chat loads: a failed load must not leave a gone chat flagged.
+      setTemporary(false);
+      // ponytail: one left mid-answer stays until its 24-hour expiry, so the answer has a
+      // row to land in; deleting it would end the turn the person chose to leave running.
+      if (liveTurn(id)) return;
+      threadPrefetch.forget(id);
+      markThreadSeen(id);
+      void deleteChatThread(id).catch(() => {});
+    },
+    [threadPrefetch]
+  );
+  useEffect(() => () => discardTemporary(null), [discardTemporary]);
+
+  /**
    * The screen is about to show another chat (or reload this one). Bumping the sequence is
    * what detaches a running answer: each send checks it before touching the screen, so the
    * answer keeps going on the server and in the history list's dot, and only the flags that
@@ -930,6 +966,7 @@ export function ChatPanel({
     const { thread, messages: rows, sent, versions: loadedVersions, versionSlot: loadedSlot } = loaded;
     setThreadId(thread.id);
     setThreadTitle(thread.title);
+    setTemporary(Boolean(thread.temporaryUntil));
     setContextNotes(thread.contextNote ?? "");
     setVersions(loadedVersions);
     setVersionSlot(loadedSlot);
@@ -984,6 +1021,7 @@ export function ChatPanel({
    * the `?thread=` return) always reads fresh.
    */
   const loadThread = useCallback(async (id: string, opts?: { prefetched?: boolean }) => {
+    discardTemporary(id);
     const seq = leaveView();
     const taken = opts?.prefetched ? threadPrefetch.take(id) : null;
     const ready = taken && "value" in taken && taken.value?.thread.id === id ? taken.value : null;
@@ -1066,7 +1104,7 @@ export function ChatPanel({
       // An overtaken load leaves the spinner to the one that overtook it.
       if (seq === loadSeqRef.current) setLoadingThread(false);
     }
-  }, [applyThread, leaveView, threadPrefetch]);
+  }, [applyThread, discardTemporary, leaveView, threadPrefetch]);
 
   // Back on Chat mid-call: open the call's thread so the call docks beside its own history.
   useEffect(() => {
@@ -1154,11 +1192,13 @@ export function ChatPanel({
    * (see `leaveView`). The chat gets its row when its first question is sent, so clicking
    * New chat and walking away leaves nothing behind in history.
    */
-  const startNewChat = useCallback(() => {
+  const beginChat = useCallback((asTemporary: boolean) => {
+    discardTemporary(null);
     leaveView();
     setLoadingThread(false);
     setThreadId(null);
     setThreadTitle(null);
+    setTemporary(asTemporary);
     setMessages([]);
     setVersions([]);
     setVersionSlot(null);
@@ -1168,7 +1208,9 @@ export function ChatPanel({
     resetContext();
     stickToBottomRef.current = true;
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [clearComposer, leaveView, resetContext]);
+  }, [clearComposer, discardTemporary, leaveView, resetContext]);
+  const startNewChat = useCallback(() => beginChat(false), [beginChat]);
+  const startTemporaryChat = useCallback(() => beginChat(true), [beginChat]);
 
   const removeThread = useCallback(
     (id: string) => {
@@ -1217,6 +1259,7 @@ export function ChatPanel({
       const seq = loadSeqRef.current;
       const here = () => viewIsCurrent(seq);
       const createdHere = !threadId;
+      const asTemporary = temporaryRef.current;
       // A queued message brings its own files; a typed one takes what is in the composer.
       // Still reading: wait, rather than send the question without the file it is about.
       const fromComposer = !opts?.attachments;
@@ -1404,7 +1447,8 @@ export function ChatPanel({
               const headerTitle = headerTitleAfterAnswer(activeId, threadIdRef.current, info.title);
               if (headerTitle) setThreadTitle(headerTitle);
               const landedAt = new Date();
-              setThreads((prev) => threadsAfterAnswer(prev, activeId, info.title, landedAt));
+              // A temporary chat's answer never puts it in the list.
+              if (!asTemporary) setThreads((prev) => threadsAfterAnswer(prev, activeId, info.title, landedAt));
             },
             onError: (message) => {
               // A stop is the user's own doing, not a failure: keep whatever arrived and
@@ -1895,6 +1939,27 @@ export function ChatPanel({
       .catch(() => toast.error("Couldn’t pin that chat — try again?"));
   }, []);
 
+  /**
+   * Archive a chat out of the list (an open one stays open), or bring one back from the
+   * Archived view, which re-reads the list so it lands in its place by date.
+   */
+  const archiveThread = useCallback(
+    (id: string, archived: boolean) => {
+      void archiveChatThread(id, archived)
+        .then((res) => {
+          if (!res.ok) throw new Error("archive refused");
+          if (archived) {
+            setThreads((prev) => prev.filter((t) => t.id !== id));
+            toast.success("Chat archived");
+          } else {
+            void refreshThreads();
+          }
+        })
+        .catch(() => toast.error(archived ? "Couldn’t archive that chat — try again?" : "Couldn’t unarchive that chat — try again?"));
+    },
+    [refreshThreads]
+  );
+
   /** The conversation on screen as Markdown. Built on demand: it is only needed on a click. */
   const exportMarkdown = () =>
     chatAsMarkdown(
@@ -2011,6 +2076,11 @@ export function ChatPanel({
           onRename={renameThread}
           onPin={pinThread}
           onSearch={searchChatThreads}
+          onArchive={archiveThread}
+          onLoadArchived={listArchivedChatThreads}
+          // A toggle, as `aria-pressed` says: pressed again, it is back to an ordinary chat.
+          onNewTemporary={temporary ? startNewChat : startTemporaryChat}
+          temporaryActive={temporary}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2.5 sm:px-4">
@@ -2106,7 +2176,7 @@ export function ChatPanel({
               {headerTitle}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              Questions about people in your network
+              {temporary ? "Temporary chat — not saved to history or memory" : "Questions about people in your network"}
             </p>
           </div>
 
@@ -2120,8 +2190,19 @@ export function ChatPanel({
             <Plus className="size-4" />
             <span className="max-sm:sr-only">New chat</span>
           </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className={cn("shrink-0 md:hidden", temporary ? "text-primary" : "text-muted-foreground")}
+            aria-label="Temporary chat"
+            aria-pressed={temporary}
+            onClick={temporary ? startNewChat : startTemporaryChat}
+          >
+            <MessageCircleDashed className="size-4" />
+          </Button>
 
-          {messages.length > 0 && (
+          {messages.length > 0 && !temporary && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -2298,6 +2379,12 @@ export function ChatPanel({
             {/* `relative`: the `@` type-ahead anchors to this box's top edge, which is the
                 top of the composer pill. */}
             <div className="relative mx-auto max-w-3xl space-y-2.5">
+              {temporary && (
+                <p className="flex w-fit items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground">
+                  <MessageCircleDashed className="size-3.5" aria-hidden />
+                  Not saved
+                </p>
+              )}
               {queued.length > 0 && (
                 <ul aria-label="Queued messages" aria-live="polite" className="space-y-1">
                   {queued.map((item) => (
