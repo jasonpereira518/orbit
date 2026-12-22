@@ -43,12 +43,54 @@ export function audienceRole(text: string, terms: string[]) {
   return profile.topics.some(t => terms.some(term => stem(term) === stem(t))) &&
     profile.roles.some(r => r === "distribution" || r === "adopter");
 }
+
+// Pull substantive terms from across the whole request. Long questions often
+// put the second discipline after the first eight tokens of a keyword search.
+export function expertiseTerms(text: string) {
+  const words = text.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+  const generic = /^(?:recommend|suggest|compare|comparison|questions?|please|designing|separate|different|distinct|experts?|contact\w*|specialists?|potential|planning|explain|feedback|discuss|someone|before|after|both|each|between|versus|could|would|want|like|into|your|just|their|from|first|second|about|with|what|when|which|have|that|this|should|help|them|need|using|next|steps?|approach|give|also|best|know|review|validate|test|advice|learn|useful|working|talk|more|make|good|ideas?|people|network|look|then|might|meet|strong|evidence|recorded|already|check|active|offer\w*|where|person|actual|actually|role\w*|project|product|user\w*|expertise|together|conversations?)$/;
+  return [...new Set(words.filter(w => (w.length >= 4 || /^[a-z]{3}$/.test(w) && /\b(sre|rag|api|smb|mts|b2b|b2c|llm)\b/.test(w)) && !generic.test(w)))].slice(0, 24);
+}
+
+function root(word: string) {
+  return word.replace(/ies$/, "y").replace(/(ing|ers?|ed|s)$/, "");
+}
+
+// Greedily cover distinct terms. A second person with the same matching
+// title should not outrank the only person with evidence for the other role.
+export function complementaryExperts<T extends { id: string; title: string | null; notes: string | null; keyFacts: string[] }>(
+  terms: string[], pool: T[],
+) {
+  const remaining = new Set(terms.map(root));
+  const freq = new Map<string, number>();
+  const rows = [...new Map(pool.map(c => [c.id, c])).values()].map(c => {
+    const words = new Set([c.title, c.notes?.slice(0, 1600), ...c.keyFacts.slice(0, 6)]
+      .join(" ").toLowerCase().match(/[\p{L}\d]+/gu)?.map(root));
+    const hits = [...remaining].filter(t => t.length >= 3 && words.has(t));
+    for (const t of hits) freq.set(t, (freq.get(t) ?? 0) + 1);
+    return {c, hits};
+  });
+  const chosen: T[] = [];
+  while (chosen.length < 3 && remaining.size) {
+    let best = 0;
+    let pick: typeof rows[number] | undefined;
+    for (const row of rows) {
+      const score = row.hits.reduce((n,t) => n + (remaining.has(t) ? 1 / Math.sqrt(freq.get(t)!) : 0), 0);
+      if (score > best) { best = score; pick = row; }
+    }
+    if (!pick) break;
+    chosen.push(pick.c);
+    for (const t of pick.hits) remaining.delete(t);
+  }
+  return chosen;
+}
 export function strategyPlan(q: string, userId: string) {
-  if (!strategyEnabled(userId) || /\b(draft|rewrite|compose|translate|summarize)\b/i.test(q)) return null;
+  if (!strategyEnabled(userId) || /\b(rewrite|compose|translate|summarize)\b/i.test(q) ||
+    (/\bdraft\b/i.test(q) && !/\b(who|which contacts?)\b.*\b(review|critique|read|check)\b.*\bdraft\b/i.test(q))) return null;
   // A topic is not an intent. Preserve lookup, count and explicit external
   // research requests even when they happen to mention an industry or role.
   const advice = /\b(who (can|could|should|might|would)|how (can|could|should|do|would)|what (can|could|should|would)|help (me|us)|strateg\w*|overlook\w*|next steps?|recommend\w*|suggest\w*|introduce|collaborat\w*|opportunities|warm (path|intro)|best (way|route)|looking for|i (need|want|plan)|we (need|want|plan))\b/i;
-  const alternate = /\b(who else|compare (?:my|our|the|two)|can i still|what (?:type|kind) of help|strongest routes?|design partners?|intro(?:duction)? (?:to|for))\b/i;
+  const alternate = /\b(who else|compare (?:my|our|the|two)|can i still|what (?:type|kind) of help|strongest routes?|design partners?|intro(?:duction)? (?:to|for)|who (?:to ask|would be|is best)|which (?:two |of my )?(?:people|contacts?|experts?) (?:can|could|should|would)|how (?:might|do) we|connect me|who offered)\b/i;
   const route = /\b(intro(?:duction)?s?|referrals?|introduce)\b/i.test(q) && /\b(ask|offered|apply|applied|application|follow up|path|closed|changed|possible)\b/i.test(q);
   if (!(advice.test(q) || alternate.test(q) || route) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
   const growth = /\b(users?|activation|activated|onboarding|adoption|customers?|grow\w*|traction|launch\w*|distribution|go.to.market|cohorts?|design partners?|product trials?)\b/i.test(
@@ -89,6 +131,8 @@ export function strategyGuidance(q: string, plan: StrategyPlan) {
   const compare = /\b(compare|each|versus|vs|different|separate|order|before|sequence|combine|combining|complementary|together)\b/i.test(q);
   const verify = /\b(what exactly|what did|promise\w*|guarantee\w*|still|evidence|offered|committed)\b/i.test(q);
   return [
+    "Start with the decision, then one short line per relevant person. Match each requested specialty to direct evidence in notes or work history before relying on a title. If a role is unsupported leave it open. Do not fill it with an unrelated person. Skip summaries, repeated names and generic follow-up offers.",
+    "Answer in about 90–140 words for advice, fewer for a simple fact. Honor explicit detail requests. For personal offers use the dated note, including conditions and limits. Geographic requests require evidence for that place.",
     "Answer every part of the last question directly. Use the smallest set of people covering the requested roles. One best match per role unless asked for alternatives. Drop tangential contacts even if highly ranked. Avoid repeating an overview and a list.",
     "For each person give the precise recorded work, project or offer that makes them relevant, immediately followed by its [eN] citation. Separate proposed actions from recorded facts. Never invent familiarity, access, willingness, or a connection between contacts.",
     verify && "Answer the evidence question first. Quote the relevant terms briefly with date and citation when available, identify the limit of what is established and avoid unsolicited plans.",

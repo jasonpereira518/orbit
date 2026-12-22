@@ -8,7 +8,7 @@ import { factLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
 import { backfillStrategy, strategyContext, decideProject, sweepStrategy } from "../src/lib/strategy-store";
-import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder } from "../src/lib/strategy";
+import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder, complementaryExperts, expertiseTerms } from "../src/lib/strategy";
 import { listActiveProjectsForUser } from "../src/lib/projects/store";
 import { resolvePassage } from "../src/lib/chat-evidence-snippet";
 
@@ -126,6 +126,12 @@ async function main() {
   assert(!(await strategyContext(userId)).some(p => p.id === "interest:career"));
   await assert.rejects(decideProject(userId + "-other", project.id, "confirmed", ""));
   assert.equal(strategyPlan("Draft an email to Stripe about MTS opportunities", userId), null);
+  assert(strategyPlan("Who could critique my draft proposal?", userId));
+  const areas = expertiseTerms("I need someone with experience teaching ceramics to work with a different specialist in furnace engineering");
+  const profiles = ["teaching ceramics", "teaching ceramics", "furnace engineering"].map((notes,i) =>
+    ({id:String(i), title:null, notes, keyFacts: []}));
+  assert.deepEqual(complementaryExperts(areas, profiles).map(c => c.id).sort(), ["0", "2"]);
+  assert.deepEqual(complementaryExperts(["unrelated"], profiles), []);
   assert.equal(strategyPlan("How many engineers are hiring?", userId), null);
   assert.equal(strategyPlan("What did Sam say about the job?", userId), null);
   const implied = strategyPlan("I applied for MTS. What changed with the Acme intro?", userId)!;

@@ -104,6 +104,7 @@ import type {
   ResearchEvalFixture,
   TranscribeEvalFixture,
 } from "./eval-ai-fixtures";
+import { strategySuite } from "./eval-ai-fixtures";
 import {
   characterErrorRate,
   count,
@@ -1555,7 +1556,7 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
   }
   if (strategyOnly && process.argv.includes("--blind-suite")) {
     if (!historical || !withdrawal) throw Error("The blind suite requires --network large --with-history --with-withdrawal");
-    const suite = fixture<ChatEvalFixture>(process.argv.includes("--validation") ? "strategy-validation-eval.json" : process.argv.includes("--holdout") ? "strategy-holdout-eval.json" : "strategy-blind-eval.json").cases;
+    const suite = fixture<ChatEvalFixture>("strategy-" + strategySuite() + "-eval.json").cases;
     const part = process.argv.indexOf("--blind-part");
     const start = part < 0 ? 0 : (Number(process.argv[part+1])-1)*20;
     if (![0,20].includes(start)) throw Error("Expected --blind-part 1 or 2");

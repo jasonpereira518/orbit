@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -514,6 +514,13 @@ async function retrieveRankedContacts(
     ? recentProject(await routing.priorTurns.catch(() => []))
     : null;
   const audience = audienceTerms(projectTurn?.content ?? "");
+  const expertise = strategy ? expertiseTerms([q, ...audience].join(" ")) : [];
+  const expertiseP = expertise.length >= 2
+    ? hybridSearchContacts(userId, {
+        query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4),
+        filters: parsedQuery.filters, limit: 24,
+      }).catch(() => [] as RankedContact[])
+    : Promise.resolve([] as RankedContact[]);
   // An investor's sector focus can be recorded in notes while their
   // employer is classified under venture capital. Preserve other constraints.
   const capitalP = strategy?.funding && !strategy.growth && !strategy.career &&
@@ -588,6 +595,11 @@ async function retrieveRankedContacts(
   const { contacts: ranked, engine: rankEngine } = ranks
     ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal, useHybridOrder(userId, !!decider))
     : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: null };
+  if (expertise.length >= 2) {
+    const experts = complementaryExperts(expertise, [...candidates, ...await expertiseP].filter(c => c.filterMatched));
+    const missing = experts.filter(c => !ranked.some(r => r.id === c.id));
+    if (missing.length) ranked.splice(Math.min(ranked.length, FINAL_CONTACT_COUNT - missing.length), missing.length, ...missing);
+  }
   const specialists = (await capitalP).filter(c => {
     const role = [c.title,c.industry,...c.tags].join(" ");
     const profile = [c.notes,c.aiSummary,...c.keyFacts].join(" ").toLowerCase();

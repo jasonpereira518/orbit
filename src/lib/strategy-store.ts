@@ -275,7 +275,10 @@ export async function strategicEvidence(
 ) {
   const db = await getDb();
   const projects = plan.growth ? (await (context ?? strategyContext(userId))).filter(p => p.source !== "chat" && ["confirmed", "inferred", "edited"].includes(p.decision)) : [];
-  const terms = [...new Set([...plan.terms, ...projects.slice(0, 3).flatMap(p => topics(p.detail || [p.title, ...p.topics].join(" ")))])];
+  // Keep the original word too. A derived place stem is only a search
+  // hint, never evidence of location or eligibility.
+  const places = plan.terms.filter(t => t.length >= 7 && t.endsWith("ian")).map(t => t.slice(0,-3));
+  const terms = [...new Set([...plan.terms, ...places, ...projects.slice(0, 3).flatMap(p => topics(p.detail || [p.title, ...p.topics].join(" ")))])];
   const target = (plan.target ?? plan.internalEmployer)?.toLowerCase();
   // Bring in live opportunity records independently of the contact shortlist.
   // The actual interaction, not the opportunity label, is the citable evidence.

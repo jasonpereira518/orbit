@@ -66,6 +66,7 @@
  * PGlite at a throwaway directory, so this never contends with a dev server.
  */
 import "./smoke/_env";
+import { strategySuite } from "./lib/eval-ai-fixtures";
 import { parse as parseEnv } from "dotenv";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -315,7 +316,7 @@ function fixtureDigest(): string {
     // The research task's cases, and the notes both it and eval-retrieval seed.
     "ai-research-eval.json", "passage-search-eval.json", "ai-relationship-eval.json",
     "chat-large-network-eval.json",
-    ...(process.argv.includes("--blind-suite") ? [process.argv.includes("--validation") ? "strategy-validation-eval.json" : process.argv.includes("--holdout") ? "strategy-holdout-eval.json" : "strategy-blind-eval.json"] : []),
+    ...(process.argv.includes("--blind-suite") ? ["strategy-" + strategySuite() + "-eval.json"] : []),
     // The decision-model tasks' own fixtures.
     "ai-chat-routing-eval.json", "ai-duplicates-eval.json", "ai-mentions-eval.json",
     "ai-calendar-eval.json", "ai-capture-checks-eval.json", "ai-skip-gates-eval.json",

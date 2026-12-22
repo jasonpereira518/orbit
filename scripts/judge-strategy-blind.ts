@@ -6,20 +6,20 @@ import { parse } from "dotenv";
 import { createHash, randomInt } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import type { TaskResult } from "./lib/eval-ai-tasks";
-import type { ChatEvalFixture } from "./lib/eval-ai-fixtures";
+import { strategySuite, type ChatEvalFixture } from "./lib/eval-ai-fixtures";
 
 type Answer = NonNullable<TaskResult["strategyAnswers"]>[number];
 type Run = { label: string; model: string; fixtures: string; runs: number; network: string;
   tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>}} };
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
-const validation = process.argv.includes("--validation");
-const holdout = validation || process.argv.includes("--holdout");
+const suiteName = strategySuite();
+const holdout = suiteName !== "blind";
 const prior = process.argv.includes("--vs-prior");
-if (prior && !holdout) throw Error("--vs-prior requires --holdout");
-const dir = validation ? "docs/ai-evals/validation/" : holdout ? "docs/ai-evals/holdout/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
+if (prior && !holdout) throw Error("--vs-prior requires a holdout suite");
+const dir = holdout ? "docs/ai-evals/" + suiteName + "/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
-const suite: ChatEvalFixture = fixture(validation ? "strategy-validation" : holdout ? "strategy-holdout" : "strategy-blind");
+const suite: ChatEvalFixture = fixture("strategy-" + suiteName);
 const large = fixture("chat-large-network");
 const records = {
   contacts: [...fixture("contact-search").contacts, ...large.contacts].map(p =>
