@@ -380,6 +380,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-locked-participant": "pure",
   "smoke-log-hygiene": "pure",
   "smoke-marketing-footer": "pure",
+  "smoke-auth-sky": "pure",
   "smoke-mention-picks": "pure",
   "smoke-mention-resolution": "pure",
   "smoke-note-parse-schema": "pure",
