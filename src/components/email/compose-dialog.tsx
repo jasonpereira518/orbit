@@ -18,8 +18,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatUploadSize } from "@/lib/capture-limits";
-import { clearComposeDraft, composeDraftKey, readComposeDraft, writeComposeDraft } from "@/lib/compose-draft";
+import {
+  clearComposeDraft,
+  composeDraftKey,
+  readComposeDraft,
+  writeComposeDraft,
+  type ComposeDraft,
+} from "@/lib/compose-draft";
 import type { ComposeRequest } from "@/lib/compose-events";
+import type { ComposePeople } from "@/lib/compose-text";
 import { attachmentPrefixFor, BLOB_ACCESS, isBlockedFilename, safeFilename } from "@/lib/email/attachment-paths";
 import type { ComposeContext, ComposeRecipient } from "@/lib/email/compose";
 import { MAX_ATTACHMENTS, maxAttachmentBytesFor } from "@/lib/email/config";
@@ -31,6 +38,12 @@ import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { DraftLinkWarning } from "@/components/follow-up/draft-link-warning";
 import { recordDraftOutcome } from "@/actions/settings";
+
+// ponytail: this window has the email tab only, so a write replaces the whole stored record.
+// Nothing stores other tabs until the three-tab window replaces this one (it must use toStored).
+function emailDraft({ subject, body, ...people }: ComposePeople & { subject: string; body: string }): ComposeDraft {
+  return { ...people, channel: "email", tabs: { email: { subject, body, aiBody: null } } };
+}
 
 /**
  * Write an email and send it from the user's own mailbox. It goes out after a 10-second undo
@@ -83,13 +96,14 @@ export function ComposeDialog({
         setCtx(c ?? "unavailable");
         const handed = Boolean(request.to?.length || request.subject || request.body || request.fresh);
         const saved = handed ? null : readComposeDraft(window.localStorage, key);
-        if (saved) {
+        const text = saved?.tabs.email;
+        if (saved && text) {
           setTo(saved.to);
           setCc(saved.cc);
           setBcc(saved.bcc);
           setShowCopies(saved.cc.length + saved.bcc.length > 0);
-          setSubject(saved.subject);
-          setBody(saved.body);
+          setSubject(text.subject);
+          setBody(text.body);
         } else if (!request.to?.length && c?.contact?.emails[0]) {
           setTo([c.contact.emails[0]]);
         }
@@ -107,7 +121,7 @@ export function ComposeDialog({
   // Keep the draft as it's typed, once the saved one (if any) has been restored.
   useEffect(() => {
     if (ctx === null || ctx === "unavailable") return;
-    writeComposeDraft(window.localStorage, key, { to, cc, bcc, subject, body });
+    writeComposeDraft(window.localStorage, key, emailDraft({ to, cc, bcc, subject, body }));
   }, [ctx, key, to, cc, bcc, subject, body]);
 
   const ready = ctx !== null && ctx !== "unavailable" ? ctx : null;
@@ -232,7 +246,7 @@ export function ComposeDialog({
             : {}),
           onUndone: () => {
             // Nothing went out: keep what was written so it can be fixed and sent again.
-            writeComposeDraft(window.localStorage, key, snapshot);
+            writeComposeDraft(window.localStorage, key, emailDraft(snapshot));
             router.refresh();
           },
         });
