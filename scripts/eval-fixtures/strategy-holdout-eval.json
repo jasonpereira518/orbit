@@ -1,0 +1,344 @@
+{
+  "cases": [
+    {
+      "id": "holdout-1-career",
+      "question": "I submitted my Stripe MTS application yesterday. Who can I ask for an introduction and who could critique my card payments project directly? What should I send each?",
+      "mustMention": [
+        "maya@stripe.example",
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "holdout-2-career",
+      "question": "I have two hours to prep for senior infrastructure interviews. Who can explain SRE hiring versus a senior recruiter screen? Give me a plan.",
+      "mustMention": [
+        "tom@datadog.example",
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "holdout-3-career",
+      "question": "Who could review the security of my self-custody wallet portfolio before an engineering interview? What narrow review should I ask for?",
+      "mustMention": [
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "holdout-4-career",
+      "question": "I'm moving from junior design to ecommerce. Who should I ask for portfolio mentorship and who could check whether my checkout case study is realistic?",
+      "mustMention": [
+        "ines@shopify.example",
+        "lena@figma.example"
+      ]
+    },
+    {
+      "id": "holdout-5-career",
+      "question": "How should I demonstrate that my RAG project can be evaluated as an agent? Who could critique the research and evaluation separately?",
+      "mustMention": [
+        "sam@anthropic.example",
+        "sofia@openai.example"
+      ]
+    },
+    {
+      "id": "holdout-6-career",
+      "question": "My job application includes an audio discovery demo. Who should I ask to pressure-test podcast ranking and which offline metric should I bring?",
+      "mustMention": [
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "holdout-7-career",
+      "question": "Can I ask my previous Stripe billing contact for MTS interview advice? Is that the same person who offered an intro?",
+      "mustMention": [
+        "omar@stripe.example",
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "holdout-8-career",
+      "question": "Who might be a good SRE career contact to reconnect with over a shared brewing hobby? Keep the conversation low-pressure.",
+      "mustMention": [
+        "tom@datadog.example"
+      ]
+    },
+    {
+      "id": "holdout-9-growth",
+      "question": "I have five onboarding slots. Who should get the first invitation, and what should I learn before filling the rest?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built a spreadsheet replacement for founders tracking introductions. Activation means recording a completed intro."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "holdout-10-growth",
+      "question": "How could I reach 25 activated people in a fortnight without buying ads? Which organizer should I approach?",
+      "mustMention": [
+        "ines@shopify.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My app matches Stanford alumni for mock interviews. Only a completed mock interview counts."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "holdout-11-growth",
+      "question": "Who could host a recurring test? I need to measure retention across two sessions, not registrations.",
+      "mustMention": [
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built a product testing tool for first-time founders. Activation is submitting a review of a peer's product."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "holdout-12-growth",
+      "question": "Who can I interview about their current workflow before I build anything? Give me three questions that avoid selling.",
+      "mustMention": [
+        "elena@bluefin.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I'm considering a product to automate founder introduction spreadsheets."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "holdout-13-growth",
+      "question": "How should I split a launch review between getting small businesses interested in our card and fixing checkout drop-off? Suggest a test for each.",
+      "mustMention": [
+        "prisha@ramp.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "holdout-14-growth",
+      "question": "I want to launch a Portuguese-language beta in Brazil. Who has actually volunteered help, and what small validation could I request before translating everything?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "holdout-15-growth",
+      "question": "How should I test if my mentoring platform fits first-time founders better than Stanford alumni? Give each cohort an owner and a common activation measure.",
+      "mustMention": [
+        "nadia@corvid.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "holdout-16-growth",
+      "question": "What should I do if the first pilot fails to log an introduction? Should I still pitch a larger group this month?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My product manages founder intros without spreadsheets. One logged intro is activation. I haven't recruited a pilot yet."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "holdout-17-funding",
+      "question": "I need feedback on a corporate card pitch. Who can challenge my acquisition assumptions before an investor sees them, and who is the relevant investor?",
+      "mustMention": [
+        "james@sequoia.example",
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "holdout-18-funding",
+      "question": "Who might help me get ready for a healthcare AI raise by challenging my agent evals first and the investment thesis second?",
+      "mustMention": [
+        "claire@nea.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "holdout-19-funding",
+      "question": "I met a fintech investor at Money2020. What should I close out before asking them for a fundraising conversation? Stick to recorded obligations.",
+      "mustMention": [
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "holdout-20-funding",
+      "question": "I want to raise for hospital billing software powered by AI. Compare a healthcare-focused investor with a fintech one. Which fit is uncertain?",
+      "mustMention": [
+        "claire@nea.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "holdout-21-bridge",
+      "question": "Who could help test a wallet that links to bank accounts? Separate account connection failures from wallet security concerns.",
+      "mustMention": [
+        "raj@coinbase.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "holdout-22-bridge",
+      "question": "How can I tell if my checkout conversion problem is a UX issue or a payment decline? Who should I talk to on each side?",
+      "mustMention": [
+        "ines@shopify.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "holdout-23-bridge",
+      "question": "I want to publish an explainer on wallet regulation. Who could review the policy angle and who could check the custody examples?",
+      "mustMention": [
+        "amelia@nyt.example",
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "holdout-24-bridge",
+      "question": "Suggest a test for a podcast discovery agent that separates ranking quality from agent behavior. Who could advise on each?",
+      "mustMention": [
+        "erik@spotify.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "holdout-25-bridge",
+      "question": "I need local feedback on a payments app in Lagos and São Paulo. Who could help in each market and which introductions are actually promised?",
+      "mustMention": [
+        "kofi@flutterwave.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "holdout-26-bridge",
+      "question": "How could I check a story on retrieval-augmented generation for technical accuracy and policy blind spots? Give me a different question for each reviewer.",
+      "mustMention": [
+        "sofia@openai.example",
+        "amelia@nyt.example"
+      ]
+    },
+    {
+      "id": "holdout-27-bridge",
+      "question": "I need to diagnose a subscription app where account linking succeeds but billing setup fails. Which two specialists should I consult and in what order?",
+      "mustMention": [
+        "omar@stripe.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "holdout-28-bridge",
+      "question": "How should I get feedback on the design of a first-time founder onboarding flow before a live product trial? Who could help at each stage?",
+      "mustMention": [
+        "lena@figma.example",
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "holdout-29-bridge",
+      "question": "Who could help separate an agent quality regression from infrastructure instability? Suggest a controlled experiment with two reviewers.",
+      "mustMention": [
+        "tom@datadog.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "holdout-30-bridge",
+      "question": "Who should I ask to review a small business card launch in Lagos? Distinguish campaign experience from local operator access.",
+      "mustMention": [
+        "kofi@flutterwave.example",
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "holdout-31-history",
+      "question": "Was Robin Vale already recorded at Riverglass in 2021, or was a different employer on file then?",
+      "mustMention": []
+    },
+    {
+      "id": "holdout-32-history",
+      "question": "If I am rebuilding the Cedarworks alumni list, who used to work there and what does the current profile say?",
+      "mustMention": []
+    },
+    {
+      "id": "holdout-33-history",
+      "question": "What evidence do we have that Robin Vale actually joined Riverglass on the day the profile changed?",
+      "mustMention": []
+    },
+    {
+      "id": "holdout-34-history",
+      "question": "As of 2020 could I have known Robin Vale worked at Cedarworks? Separate missing evidence from a negative answer.",
+      "mustMention": []
+    },
+    {
+      "id": "holdout-35-facts",
+      "question": "Who keeps bees and how many hives were mentioned? Where is the honey sold?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "holdout-36-facts",
+      "question": "I remember a runner from a conference. What race are they preparing for and what does their morning training look like?",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "holdout-37-facts",
+      "question": "Who speaks Portuguese and wanted to move away from spreadsheets? What did they want to manage?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "holdout-38-limits",
+      "question": "Which hiring manager has already scheduled an interview for me? Only include confirmed dates.",
+      "mustMention": []
+    },
+    {
+      "id": "holdout-39-limits",
+      "question": "Has anyone promised a specific dollar amount for my startup? Distinguish interest from a signed check.",
+      "mustMention": []
+    },
+    {
+      "id": "holdout-40-withdrawn",
+      "question": "I applied for MTS and was about to follow up on the Stripe intro. What changed, and who can I ask about card authorization if that path is closed?",
+      "mustMention": [
+        "maya@stripe.example"
+      ]
+    }
+  ]
+}
