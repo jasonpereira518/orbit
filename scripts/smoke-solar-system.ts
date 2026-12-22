@@ -47,12 +47,18 @@ check("shadePose matches the keyframes", stops.every(([, pct, angle, opacity]) =
   const pose = shadePose(Number(pct) * 3.6);
   return Math.abs(pose.angle - Number(angle)) < 0.05 && Math.abs(pose.opacity - Number(opacity)) < 0.005;
 }));
+check("the square starts at the left edge, whatever the text alignment", /\.square\s*\{[^}]*\bleft:\s*0;/.test(css));
 check("hides on short screens", /@media \(max-height: 480px\)/.test(css));
 
 const flow = readFileSync("src/components/graph/graph-canvas-flow.tsx", "utf8");
-const branch = flow.slice(flow.indexOf("data.summary.total === 0 ?"), flow.indexOf(") : constellationFilterOn &&"));
+const from = flow.indexOf("data.summary.total === 0 ?");
+const to = flow.indexOf(") : constellationFilterOn &&");
+const branch = flow.slice(from, to);
 check("shown once, only when there are no contacts at all",
-  flow.split("<SolarSystem").length === 2 && branch.includes("<SolarSystem"));
+  from > -1 && to > from && flow.split("<SolarSystem").length === 2 && branch.includes("<SolarSystem"));
+check("only the no-contacts card moves down on phones",
+  flow.split("max-md:translate-y-[22px]").length === 2 &&
+    /data\.summary\.total === 0 && "max-md:translate-y-\[22px\]"/.test(flow));
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);
