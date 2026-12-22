@@ -216,6 +216,45 @@ test("stems plurals without damaging short words", () => {
   assert.equal(words("SAS")[0].orgStem, "sas");
 });
 
+/** Whether a word of a profile is found by the first word of a query. */
+const finds = (query: string, inProfile: string) => {
+  const { text, stem, prefix } = words(query)[0];
+  return inProfile === text || inProfile === `${stem}s` || (prefix ? inProfile.startsWith(stem) : inProfile === stem);
+};
+
+test("a word's ending is not cut where that leaves the start of another word", () => {
+  const rows: [query: string, found: string[], not: string[]][] = [
+    ["officers", ["officer", "officers"], ["office", "offices"]],
+    ["founders", ["founder", "founders"], ["foundation", "found"]],
+    ["engineers", ["engineer", "engineering"], ["engine", "engines"]],
+    ["junior", ["junior"], ["juniper"]],
+    ["doctors", ["doctor"], ["doctorate", "doctoral"]],
+    ["sales", ["sales"], ["salesforce", "salem"]],
+    ["product", ["product", "products"], ["production", "productivity"]],
+    ["interns", ["intern"], ["international", "internet"]],
+    ["mentors", ["mentor", "mentoring"], ["mental"]],
+    ["director", ["directors"], ["directly"]],
+    // A place is whole, or India would be in Indiana.
+    ["India", ["india"], ["indiana", "indianapolis"]],
+    // And where nothing goes wrong the ending is cut as before.
+    ["managers", ["manager", "management"], []],
+    ["designers", ["design", "designer"], []],
+    ["recruiters", ["recruiting"], []],
+  ];
+  for (const [query, found, not] of rows) {
+    for (const word of found) assert.ok(finds(query, word), `${query} finds ${word}`);
+    for (const word of not) assert.ok(!finds(query, word), `${query} does not find ${word}`);
+  }
+});
+
+test("a science finds whoever practises it, and the other way round", () => {
+  for (const [a, b] of [["biologists", "biology"], ["cardiology", "cardiologist"], ["psychiatrist", "psychiatry"], ["economist", "economics"]]) {
+    assert.ok(finds(a, b), `${a} finds ${b}`);
+    assert.ok(finds(b, a), `${b} finds ${a}`);
+  }
+  assert.ok(!finds("ecology", "economics"));
+});
+
 test("keeps IT when it reads as the field", () => {
   const rows: [string, string[]][] = [
     ["IT support", ["it", "support"]],

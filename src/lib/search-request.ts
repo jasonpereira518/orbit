@@ -166,7 +166,18 @@ const KNOWN_FROM: ReadonlySet<string> = new Set([
 const JOINING: ReadonlySet<string> = new Set(["a", "an", "and", "both", "either", "greater", "of", "or", "the"]);
 
 /** Ends in "s" without being a plural. */
-const NOT_PLURAL: ReadonlySet<string> = new Set(["news"]);
+const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sales"]);
+
+/** What is left of these without their ending starts other words: "office", "Juniper", "mental". */
+const KEEPS_ENDING: ReadonlySet<string> = new Set([
+  "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer", "director",
+  "engineer", "founder", "house", "housing", "junior", "mentor", "officer", "reporter", "senior",
+  "singer", "state", "store", "tailor", "trade", "trader", "trading",
+]);
+/** These start other words as they are: "doctorate", "mechanical", "production", "Salesforce". */
+const WHOLE_WORDS: ReadonlySet<string> = new Set([
+  "author", "doctor", "intern", "mechanic", "physics", "product", "sales",
+]);
 
 /**
  * A word, with any contraction stuck to the end of it: "who've", "wouldn't've". Letters joined by
@@ -348,6 +359,11 @@ function stemOf(word: string): string {
   if (word.includes(" ")) return word;
   // "business" and "process" keep their last "s", and no other ending can follow one.
   if (word.endsWith("ss") || NOT_PLURAL.has(word)) return word;
+  const one = word.replace(/s$/, "");
+  if (KEEPS_ENDING.has(one) || WHOLE_WORDS.has(one)) return one;
+  // "Biology" and "biologist", "economics" and "economist", "psychiatry" and "psychiatrist".
+  const science = /^(.{2,}(?:olog|onom|iatr))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
+  if (science) return science[1];
   const cut = word.replace(/(ings?|ers?|ors?|ies|es|ed|s)$/, "");
   if (letterCount(cut) >= 4) return cut;
   // A short word ending in "s" is a plural only if enough is left ("labs"), or what is left
@@ -448,9 +464,11 @@ export function parseSearchRequest(query: string): SearchRequest {
   typed.forEach(({ text }, i) => {
     const { kept, cue } = inContext[i];
     if (!kept) return;
-    const stem = stems[i];
+    // "India" as the start of a word would be Indiana.
+    const isPlace = known[i]?.isPlace === true;
+    const stem = isPlace ? text : stems[i];
     // Of Air Canada and Bank of America the place is only part of the name.
-    const isEmployer = known[i]?.isPlace && (cue === "org" || cue === "past");
+    const isEmployer = isPlace && (cue === "org" || cue === "past");
     const alts = isEmployer ? [] : known[i]?.forms ?? [];
     const same = byStem.get(stem);
     if (same) {
@@ -462,7 +480,7 @@ export function parseSearchRequest(query: string): SearchRequest {
     byStem.set(stem, {
       text,
       stem,
-      prefix: !stem.includes(" ") && letterCount(stem) >= 4,
+      prefix: !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4,
       alts,
       orgStem: orgStemOf(text, stem),
       ...(cue && { cue }),
