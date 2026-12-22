@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion, type PanInfo } from "motion/react";
 import { Loader2, X, XCircle } from "lucide-react";
 import { SuccessCheck } from "@/components/motion/success-check";
@@ -11,7 +12,7 @@ import { useEtaCountdown } from "@/lib/use-eta-countdown";
 import { toast } from "@/lib/toast";
 import { MeetingNudgeCard, useMeetingNudgeCard } from "@/components/capture/meeting-nudge";
 import { MeetingWidget } from "@/components/capture/meeting-widget";
-import { MeetingPrepCard, useMeetingPrepCard } from "@/components/calendar/meeting-prep-card";
+import { useMeetingPrepCard } from "@/lib/use-meeting-prep-card";
 import { EventNoteCard, MeetingNoteCard, useEventNoteCard, useMeetingNoteCard } from "@/components/calendar/meeting-note-card";
 import { useMeetingFlow } from "@/components/capture/meeting-session";
 import {
@@ -20,6 +21,12 @@ import {
   useBackgroundJobs,
   type BackgroundJob,
 } from "@/lib/background-jobs";
+
+// Shown for a few minutes before a meeting, so it stays out of every page's first load.
+const MeetingPrepCard = dynamic(
+  () => import("@/components/calendar/meeting-prep-card").then((m) => m.MeetingPrepCard),
+  { ssr: false },
+);
 
 /**
  * Persistent, page-independent progress list for large imports/batches/
