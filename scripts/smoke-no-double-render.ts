@@ -11,7 +11,8 @@
  * component lives on, so this pins both halves:
  *   - the client no longer refreshes in those places;
  *   - the server still revalidates `/contacts/{id}` in `logInteractionForUser`,
- *     `confirmBulkCapture` and `updateContactForUser`.
+ *     `confirmBulkCapture` and `updateContactForUser`, and `/reminders` and `/dashboard` in
+ *     every reminder action those pages call, the Undo inverses included.
  * If a revalidate is ever removed, this fails and says which refresh has to come back.
  *
  * Pure (reads source). Run: npx tsx scripts/smoke-no-double-render.ts
@@ -37,6 +38,19 @@ function fnBody(src: string, name: string): string {
   const next = rest.search(/\n\s*(?:export\s+)?(?:async\s+)?function\s+\w+\s*\(/);
   return next < 0 ? rest : rest.slice(0, next);
 }
+/** The values (not types) a component imports from an actions module: the actions it can call. */
+function actionsFrom(src: string, module: string): string[] {
+  const names = src.match(new RegExp(`import \\{([^}]*)\\} from "${module}"`))?.[1] ?? "";
+  return names.split(",").map((n) => n.trim()).filter((n) => n && !n.startsWith("type "));
+}
+/** A direct `router.refresh()`, or one handed to `runToastAction` as its `refresh` option. */
+const REFRESHES = /router\.refresh\(|\brefresh:/;
+
+const REMINDERS_STAGE = "src/components/reminders/reminders-stage.tsx";
+const DASHBOARD_REMINDER_BUTTONS = [
+  "src/components/reminders/reminder-done-snooze.tsx",
+  "src/components/dashboard/generate-follow-ups-button.tsx",
+];
 
 console.log("Client: no second render after a revalidating action...");
 {
@@ -68,6 +82,26 @@ console.log("Client: no second render after a revalidating action...");
     ["interaction detail sheet: no router.refresh()", "src/components/contacts/interaction-detail-sheet.tsx"],
   ] as const) {
     check(label, !/router\.refresh\(\)/.test(read(file)));
+  }
+  // A failed or queued-offline action re-rendered nothing, and a bulk one can fail after some
+  // rows changed, so there the full refresh stays.
+  const stage = read(REMINDERS_STAGE);
+  for (const name of ["doneOne", "reopenOne", "snoozeOne", "deleteOne", "runBulk", "snoozeBacklog"]) {
+    const body = fnBody(stage, name);
+    check(`reminders page, ${name}: after a success or an Undo, only the counts are re-read`, /\brefresh: refreshCounts,/.test(body));
+    check(
+      `reminders page, ${name}: the page is re-read only when the action did not go through`,
+      /if \(res === undefined\) resync\(\);/.test(body) &&
+        (body.match(/\bresync\(\)/g) ?? []).length === 1 &&
+        !/router\.refresh\(|\brefresh\(\)/.test(body)
+    );
+  }
+  const counts = fnBody(stage, "refreshCounts");
+  check("reminders page: refreshCounts reads the pulse and not the page", /refreshPulse\(true\)/.test(counts) && !/router\.refresh\(/.test(counts));
+  const resync = fnBody(stage, "resync");
+  check("reminders page: resync reads both", /router\.refresh\(\)/.test(resync) && /refreshCounts\(\)/.test(resync));
+  for (const path of DASHBOARD_REMINDER_BUTTONS) {
+    check(`${path}: no refresh after its action`, !REFRESHES.test(read(path)));
   }
 }
 
@@ -138,6 +172,20 @@ console.log("\nServer: the actions still revalidate the page those components li
     "confirmBulkCapture revalidates every saved contact's page (else restore the AI save's refresh)",
     /for \(const id of out\.contactIds\) revalidatePath\(`\/contacts\/\$\{id\}`\)/.test(fnBody(capture, "confirmBulkCapture"))
   );
+
+  const paths = fnBody(read("src/lib/reminder-paths.ts"), "revalidateReminderPaths");
+  check("revalidateReminderPaths covers /reminders and /dashboard", /"\/reminders"/.test(paths) && /"\/dashboard"/.test(paths));
+  const reminders = read("src/actions/reminders.ts");
+  for (const path of [REMINDERS_STAGE, ...DASHBOARD_REMINDER_BUTTONS]) {
+    // Read from the component, so one that starts calling another action is held to this too.
+    const called = actionsFrom(read(path), "@/actions/reminders").filter((n) => n !== "loadRemindersPage");
+    check(`${path}: its reminder actions are found`, called.length > 0);
+    for (const name of called) {
+      // This inverse replays its batches through the bulk one, which revalidates.
+      const revalidates = name === "undoSnoozeOverdueFromNotes" ? /\bundoBulkReminderAction\(/ : /^\s*revalidateReminderPaths\(/m;
+      check(`${name} revalidates (else restore the refresh in ${path})`, revalidates.test(fnBody(reminders, name)));
+    }
+  }
 }
 
 console.log(failures === 0 ? "\nAll double-render checks passed." : `\n${failures} check(s) FAILED.`);
