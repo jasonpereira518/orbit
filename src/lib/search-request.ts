@@ -156,17 +156,19 @@ function shortForms(word: string, stem: string): string[] {
 
 /**
  * For each typed word, the short forms of any phrase it is part of, so that "venture capital"
- * typed in full also finds a profile that says "VC". Read off the words as typed: a phrase
- * with something in between is not that phrase.
+ * typed in full also finds a profile that says "VC". Words are compared on their stems, since
+ * people mostly type the plural ("product managers"). They are read before any is dropped, so
+ * a phrase with something in between is not that phrase.
  */
 function phraseForms(typed: TypedWord[]): string[][] {
   const found = typed.map((): string[] => []);
+  const stems = typed.map((word) => stemOf(word.text));
   for (const [key, values] of Object.entries(SHORT_FORMS)) {
     for (const value of values) {
-      const phrase = value.split(" ");
+      const phrase = value.split(" ").map(stemOf);
       if (phrase.length < 2) continue;
       for (let start = 0; start + phrase.length <= typed.length; start++) {
-        if (!phrase.every((word, i) => typed[start + i].text === word)) continue;
+        if (!phrase.every((stem, i) => stems[start + i] === stem)) continue;
         for (let i = 0; i < phrase.length; i++) found[start + i].push(key);
       }
     }

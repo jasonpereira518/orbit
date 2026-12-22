@@ -131,6 +131,12 @@ test("a phrase typed in full also finds its short forms", () => {
   ]);
   assert.deepEqual(alts("machine for learning"), [["machine", []], ["learning", []]]);
   assert.deepEqual(alts("capital venture"), [["capital", []], ["venture", []]]);
+  // Word by word on stems, since people mostly type the plural.
+  assert.deepEqual(alts("product managers"), [["product", ["pm"]], ["managers", ["pm"]]]);
+  assert.deepEqual(alts("software engineers"), [["software", ["swe"]], ["engineers", ["swe"]]]);
+  assert.deepEqual(alts("venture capitalists"), [["venture", []], ["capitalists", []]]);
+  assert.deepEqual(alts("managers product"), [["managers", []], ["product", []]]);
+  assert.deepEqual(alts("product and managers"), [["product", []], ["managers", []]]);
   // The word kept for a stem still carries what a later repeat of it earned.
   assert.deepEqual(alts("learned machine learning")[0], ["learned", ["ml"]]);
 });
