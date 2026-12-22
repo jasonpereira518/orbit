@@ -328,6 +328,21 @@ export async function wordsArm(
       : sql``
   }`;
 
+  // The first pass takes "Marketing" for "mark" and "Venture Capital" for "VC". Where the
+  // shortlist ends among people it ranks as equals, those with more of the request as typed get
+  // in first. In a tag or a current job any form is worth as much as that. It reads text again,
+  // so only those equals are asked, and only about words with another form worth telling apart.
+  // A detail and the notes are left as they are: there, a crowd with another form of the word can
+  // still keep out the few who have the word itself.
+  const otherForms = asked.filter((i) => words[i].prefix || words[i].stem !== words[i].text || words[i].alts.length > 0);
+  const asTyped = otherForms.length
+    ? sql`case when scored.upto > ${num(SHORTLIST)} then ${sql.join(
+        otherForms.map((i) => sql`case when ${has("(matched.tagged | matched.now_at)", bit(i))}
+            or ${says(tsv, wordMatchers[i].exact, "AB")} then weights.${col("w", i)} else 0 end`),
+        sql` + `
+      )} end desc, `
+    : sql``;
+
   const db = await getDb();
   const result = await db.execute(sql`
     with ${
@@ -394,10 +409,11 @@ export async function wordsArm(
         from combinations
       ) counted
     ), scored as materialized (
-      -- "ahead" is how many people come before everyone with these places.
+      -- "ahead" is how many people come before everyone with these places, and "upto" counts
+      -- them and their equals too.
       select *, coalesce(sum(people) over (
         order by typed desc, score desc groups between unbounded preceding and 1 preceding
-      ), 0) as ahead
+      ), 0) as ahead, sum(people) over (order by typed desc, score desc) as upto
       from (
         select hit, rough, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
         from (
@@ -409,9 +425,9 @@ export async function wordsArm(
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv
       from scored join matched using (hit, rough)
-      join contacts on contacts.id = matched.id and contacts.user_id = ${userId}
+      join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${otherForms.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
-      order by scored.typed desc, scored.score desc, contacts.closeness desc nulls last, matched.id
+      order by scored.typed desc, scored.score desc, ${asTyped}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.closeness, top.left_in,

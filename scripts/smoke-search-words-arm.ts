@@ -291,6 +291,38 @@ async function crowdsOnSeveralWords() {
 }
 
 /** As many words as a request can have, and extra terms besides: the masks at their fullest. */
+/** The first pass cannot tell the word as typed from another form of it, or from a short form. */
+async function crowdsInAnotherForm() {
+  const mark = fakeUserId("crowd_mark");
+  await addCrowd(mark, { title: "Marketing Manager" });
+  const foods = await add(mark, "Foods", { id: lastId(), company: "Mark Foods" });
+  t.check("\"mark\" finds the one at Mark Foods before 450 marketing managers", ids(await search(mark, "mark"))[0] === foods);
+
+  const vc = fakeUserId("crowd_vc");
+  await addCrowd(vc, { title: "Venture Capital" });
+  const short: string[] = [];
+  for (let i = 1; i <= 5; i++) short.push(await add(vc, `Short ${i}`, { id: lastId(), title: "VC" }));
+  t.check("\"VC\" finds 5 titled VC before 450 titled Venture Capital",
+    same(ids(await search(vc, "VC")).slice(0, 5).sort(), short.sort()));
+
+  const two = fakeUserId("crowd_forms");
+  await addCrowd(two, { title: "Marketing baker" });
+  // Enough others that "baker" weighs less than "mark", and both more than the least a word can.
+  await addCrowd(two, { title: "Baker" }, 100);
+  await addCrowd(two, { title: "Cook" });
+  const owner = await add(two, "Owner", { id: lastId(), company: "Mark Bakery" });
+  t.check("having the heavier word as typed counts for more than having the lighter one",
+    ids(await search(two, "mark baker"))[0] === owner);
+
+  // A tag and a current job are worth what the word itself is in a role.
+  const firm = fakeUserId("crowd_firm");
+  await addCrowd(firm, { company: "Sterling" });
+  const tagged = await add(firm, "Tagged", { id: lastId(), tags: ["Sterling"], closeness: 90 });
+  const employed = await add(firm, "Employed", { id: lastId(), jobs: [{ at: "Sterling", current: true }], closeness: 80 });
+  t.check("the closest two, by a tag and by a current job, lead 450 with the word as their company",
+    same(ids(await search(firm, "sterling")).slice(0, 2), [tagged, employed]));
+}
+
 async function eightWords() {
   const U = fakeUserId("eight");
   const query = "otter welder lisbon vc robotics kayak paintings zebra";
@@ -485,6 +517,7 @@ async function main() {
   await weights();
   await crowds();
   await crowdsOnSeveralWords();
+  await crowdsInAnotherForm();
   await eightWords();
   await filters();
   await extras();
