@@ -233,6 +233,12 @@ test("a word's ending is not cut where that leaves the start of another word", (
     ["founders", ["founder", "founders"], ["foundation", "found"]],
     ["engineers", ["engineer", "engineering"], ["engine", "engines"]],
     ["junior", ["junior"], ["juniper"]],
+    ["former CEO of Nike", ["former"], ["format", "formal", "formula"]],
+    ["barbers", ["barber", "barbers"], ["barbara", "barbados"]],
+    ["pastors", ["pastor"], ["pastry", "pasta"]],
+    ["planes", ["plane"], ["planner", "planning"]],
+    ["parties", ["party"], ["partner", "partnerships"]],
+    ["studies", ["study", "studying"], ["student", "studio"]],
     ["doctors", ["doctor"], ["doctorate", "doctoral"]],
     ["sales", ["sales"], ["salesforce", "salem"]],
     ["product", ["product", "products"], ["production", "productivity"]],
@@ -245,6 +251,8 @@ test("a word's ending is not cut where that leaves the start of another word", (
     ["managers", ["manager", "management"], []],
     ["designers", ["design", "designer"], []],
     ["recruiters", ["recruiting"], []],
+    ["bakeries", ["baker", "bakery"], []],
+    ["charities", ["charity", "charitable"], []],
   ];
   for (const [query, found, not] of rows) {
     for (const word of found) assert.ok(finds(query, word), `${query} finds ${word}`);

@@ -527,11 +527,15 @@ async function namesBesideOtherForms(db: Db) {
     { fullName: "Dev Nash", notes: "His sister is a baker." },
     { fullName: "Austin Webb" },
     { fullName: "Eli Frost", location: "Georgetown", school: "Austin College" },
+    { fullName: "Cologne Vale" },
+    { fullName: "Finn Marsh", location: "Köln, Germany" },
+    { fullName: "Gus Lane", notes: "Flies through Köln." },
   ]);
   const rows: [query: string, expected: string[]][] = [
     ["pe", ["Peter Hall", "Ada Moss"]],
     ["baker", ["Sam Baker", "Cleo Dunn"]],
     ["austin", ["Austin Webb", "Eli Frost"]],
+    ["cologne", ["Cologne Vale", "Finn Marsh"]],
   ];
   for (const [query, expected] of rows) {
     const found = names(await hybridSearchContacts(account, { query }));

@@ -190,7 +190,7 @@ function proseOnly(row: NamePolicyRow, q: string, otherForms: readonly string[])
   if (row.matchedArms.includes("semantic") || row.matchedArms.includes("experience")) return false;
   const fields = [row.company, row.title, row.school, row.email, row.location, row.industry, ...row.tags, ...row.keyFacts];
   const says = (text: string | null, form: string) =>
-    ` ${(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.includes(` ${form} `);
+    ` ${(text ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")} `.includes(` ${form} `);
   return !fields.some((f) => wordStarts(f, q) || otherForms.some((form) => says(f, form)));
 }
 

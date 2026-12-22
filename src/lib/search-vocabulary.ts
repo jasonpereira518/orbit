@@ -6,7 +6,8 @@
  * time, so none may bring in people who were not meant. "Vet" finds veterinarians, but nobody
  * who asks for a veterinarian means an army vet, so that goes one way.
  *
- * All of it is lower-case words, with no other marks than accents. A leaf, like `search-tokens.ts`: it imports nothing.
+ * All of it is lower-case words, with no other marks than accents. A leaf, like
+ * `search-tokens.ts`: it imports nothing.
  */
 
 /** Each finds all the others in its group. */

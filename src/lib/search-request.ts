@@ -73,8 +73,9 @@ export const REQUEST_FILLER: ReadonlySet<string> = new Set([
  */
 export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "associated", "attended", "attends", "background", "based", "companies", "company", "degree",
-  "department", "doing", "done", "employee", "employees", "employer", "employers", "experience", "experienced", "expert",
-  "expertise", "experts", "firm", "firms", "goes", "going", "gone", "graduated", "handles",
+  "department", "doing", "done", "employee", "employees", "employer", "employers", "experience",
+  "experienced", "expert", "expertise", "experts", "firm", "firms", "goes", "going", "gone",
+  "graduated", "handles",
   "industries", "industry", "involved", "job", "jobs", "joined", "lived", "lives", "located",
   "organisation", "organisations", "organization", "organizations", "position", "positions",
   "profession", "professionals", "region", "related", "responsible", "role", "roles", "sector",
@@ -85,8 +86,8 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "during", "each", "either", "else", "elsewhere", "even", "ever", "every", "everything", "few",
   "he", "her", "here", "him", "his", "into", "just", "kind", "kinds", "lately", "lot", "lots",
   "many", "maybe", "might", "more", "most", "much", "must", "near", "nearby", "not", "now",
-  "often", "only", "other", "others", "own", "perhaps", "previously", "really", "recently", "regarding",
-  "several", "she", "some", "something", "somewhere", "sort", "sorts", "still", "stuff", "such",
+  "often", "only", "other", "others", "own", "perhaps", "previously", "really", "recently",
+  "regarding", "several", "she", "some", "something", "somewhere", "sort", "sorts", "still", "stuff", "such",
   "than", "then", "there", "thing", "things", "through", "today", "too", "until", "usually",
   "very", "via", "while", "within", "without",
 ]);
@@ -175,9 +176,10 @@ const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sales"]);
 
 /** What is left of these without their ending starts other words: "office", "Juniper", "mental". */
 const KEEPS_ENDING: ReadonlySet<string> = new Set([
-  "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer", "director",
-  "engineer", "founder", "house", "housing", "junior", "mentor", "officer", "reporter", "senior",
-  "singer", "state", "store", "tailor", "trade", "trader", "trading",
+  "barber", "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer",
+  "director", "engineer", "former", "founder", "house", "housing", "junior", "mentor", "officer",
+  "party", "pastor", "plane", "reporter", "senior", "singer", "state", "store", "study", "tailor",
+  "trade", "trader", "trading",
 ]);
 /** These start other words as they are: "doctorate", "mechanical", "production", "Salesforce". */
 const WHOLE_WORDS: ReadonlySet<string> = new Set([
@@ -394,6 +396,8 @@ function stemOf(word: string): string {
   const one = word.replace(/(?<=ch|sh|x)es$|s$/, "");
   if (one.length < word.length - 1) return one;
   if (KEEPS_ENDING.has(one) || WHOLE_WORDS.has(one)) return one;
+  const endingInY = word.replace(/ies$/, "y");
+  if (KEEPS_ENDING.has(endingInY)) return endingInY;
   // "Biology" and "biologist", "economics" and "economist", "psychiatry" and "psychiatrist".
   const science = /^(.{2,}(?:olog|onom|iatr))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
   if (science) return science[1];
@@ -405,14 +409,20 @@ function stemOf(word: string): string {
   return letterCount(singular) >= 3 || KNOWN_WORDS.has(singular) ? singular : word;
 }
 
+/** What the lists hold for each term, itself included. */
+const LISTED = new Map<string, string[]>();
+for (const group of [...SAME_WORK, ...SAME_PLACE]) {
+  for (const term of group) LISTED.set(term, [...(LISTED.get(term) ?? []), ...group]);
+}
+for (const [term, forms] of [...Object.entries(WIDER_WORK), ...Object.entries(PLACES_IN)]) {
+  LISTED.set(term, [...(LISTED.get(term) ?? []), ...forms]);
+}
+
 /** Every other way of saying a term, without those that would find nothing the others do not. */
 export function otherForms(term: string): string[] {
-  const forms = [
-    ...[...SAME_WORK, ...SAME_PLACE].filter((group) => group.includes(term)).flat(),
-    ...[WIDER_WORK, PLACES_IN].flatMap((wider) => (Object.hasOwn(wider, term) ? wider[term] : [])),
-  ];
+  const forms = [...new Set(LISTED.get(term))].filter((form) => form !== term);
   const isIn = (part: string, whole: string) => part !== whole && ` ${whole} `.includes(` ${part} `);
-  return [...new Set(forms)].filter((form) => form !== term && !isIn(term, form) && !forms.some((other) => isIn(other, form)));
+  return forms.filter((form) => !isIn(term, form) && !forms.some((other) => isIn(other, form)));
 }
 
 type Known = {
