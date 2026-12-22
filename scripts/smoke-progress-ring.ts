@@ -11,6 +11,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProgressRing } from "../src/components/jobs/progress-ring";
 import { JobIcon } from "../src/components/jobs/job-icon";
+import { NoteSourceMark } from "../src/components/capture/note-source-mark";
 import type { JobIconKey } from "../src/lib/jobs/job-visual";
 
 let failures = 0;
@@ -81,6 +82,12 @@ for (const key of keys) {
 // Drive's own triangle, drawn here. Looking it up by domain returns Google's "G" instead.
 const drive = renderToStaticMarkup(React.createElement(JobIcon, { icon: "drive" }));
 check("Drive wears its own logo, not a looked-up favicon", drive.includes('data-mark="drive"') && !drive.includes("/api/logos/"));
+
+const driveNote = renderToStaticMarkup(React.createElement(NoteSourceMark, { source: "drive", className: "size-4" }));
+check(
+  "notes from Drive wear the same logo on Capture and Meetings",
+  driveNote.includes('data-mark="drive"') && !driveNote.includes("/api/logos/") && driveNote.includes("size-4")
+);
 
 if (failures) {
   console.error(`\n${failures} progress-ring check(s) failed`);
