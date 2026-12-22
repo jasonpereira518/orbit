@@ -1,28 +1,67 @@
-import { and, eq, gte, inArray, isNull, lte, ne, or, sql, type AnyColumn } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, ne, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   aiSuggestions,
   chatMessages,
   chatThreads,
   companies,
+  contactIdentities,
   contactMerges,
   contacts,
+  eventCompanies,
+  importJobRows,
+  imports,
   noteBatches,
   reminders,
   suggestedReminders,
+  targetCompanies,
   userSettings,
 } from "@/db/schema";
 import { markCohortDirty } from "@/lib/closeness-materialize";
 import { normalizeCompanyKey } from "@/lib/company-name";
 import { deleteNoteBatchForUser } from "@/lib/note-batch-save";
-import { EXAMPLE_COMPANY_NAMES, EXAMPLE_FULL_NAMES } from "@/lib/onboarding-examples/cast";
+import { EXAMPLE_COMPANY_NAMES, EXAMPLE_FULL_NAMES, TOUR_EXAMPLE_NOTE } from "@/lib/onboarding-examples/cast";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
+import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 
 /**
- * When the example people were on stage: the only time an unmarked row with an example's name
- * can be the tour's own. `since` alone is not that. It is when the tour first started, it
- * outlives the tour, and a restart, a replay, a resume or an old tab can call the removal weeks
- * later, with real people added in between.
+ * Tells the tour's own capture from any other: a capture is saved under the hash of its text,
+ * and typed notes are stored as typed. The whole note, not a note that contains it: the box is
+ * the person's to edit, and "also met Jordan Kim" added to it names somebody real.
+ */
+const TOUR_NOTE_HASH = hashSourceNote(TOUR_EXAMPLE_NOTE);
+
+const textArray = (values: readonly string[]): SQL =>
+  sql`ARRAY[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[]`;
+
+/**
+ * Somebody real is on this contact: a row of one of the person's imports landed on it, or it
+ * holds an identifier that only the person or a sync could have put there. Neither merges into
+ * the contact it matches, it writes on it, so no merge record says so.
+ *
+ * Not counted, because Orbit files them by itself: what the seed planted, the build's backfill
+ * of a contact's own columns, and a LinkedIn link found by a web lookup (the review card's,
+ * saved with the contact, or research's, which leaves only its field stamp).
+ */
+const holdsRealData = sql`(
+  EXISTS (
+    SELECT 1 FROM ${contactIdentities} i
+    WHERE i.contact_id = ${contacts.id}
+      AND coalesce(i.source, '') NOT IN (${TOUR_EXAMPLE_SOURCE}, 'backfill')
+      AND NOT (i.kind = 'linkedin_slug' AND (i.source = 'ai_capture'
+        OR (i.source IS NULL AND ${contacts.fieldSources} #>> '{linkedinUrl,s}' = 'web')))
+  )
+  OR EXISTS (
+    SELECT 1 FROM ${imports} f JOIN ${importJobRows} l ON l.import_id = f.id
+    WHERE f.user_id = ${contacts.userId} AND l.contact_id = ${contacts.id}
+  )
+)`;
+
+/**
+ * When the example people were on stage: the only time an unmarked row can be the tour's own.
+ * `since` alone is not that. It is when the tour first started, it outlives the tour, and a
+ * restart, a replay, a resume or an old tab can call the removal weeks later, with real people
+ * added in between.
  *
  *  - No example left: they were taken already (or never planted), so there is no window.
  *  - It opens when the oldest example left was planted; a resumed tour plants them again.
@@ -54,26 +93,28 @@ async function stageWindow(
  * mentions, reminders, chunks, embeddings and tags all cascade from the contact. Two
  * things need care beyond that:
  *
- *  - A merge. Someone may have merged a real person into an example (or the reverse) during
- *    the tour. An example that WON a merge holds real data now, so it is unmarked rather
- *    than deleted; `contact-merge.ts` already refuses to relabel a real winner as an
- *    example, and this is the belt to that brace.
+ *  - A real person inside an example. Someone may have merged one into an example (or the
+ *    reverse) during the tour, or an import may have landed on one (`holdsRealData`). Such an
+ *    example is unmarked rather than deleted; `contact-merge.ts` already refuses to relabel a
+ *    real winner as an example, and this is the belt to that brace.
  *  - A twin. The Capture stop pre-fills a note about an example person. If the matcher
- *    missed and created a fresh, unmarked contact with the same name during the tour
- *    (`stageWindow`), that twin is an example in every way that matters and goes too.
+ *    missed, that note created a fresh, unmarked contact with the same name, which is an
+ *    example in every way that matters and goes too. The capture is the proof: a tour can stay
+ *    open for days, so a cast name and a date alone would also match a real namesake.
  *
  * Rows that reference a deleted contact through a `set null` key (suggested reminders,
  * pending AI suggestions) are deleted first rather than left as headless tombstones.
  *
  * The tour also leaves things that no key ties to a contact (audit ONBOARD-8):
- *  - A capture about the examples (the Capture stop's note). A note batch whose every
- *    participant is an example goes, with its "From notes" reminders that carry no person; a
- *    batch that also saved a real person is the person's history and stays.
- *  - The Chat stop's conversation. A thread started during the tour (`stageWindow`) whose
- *    questions name an example person or company goes; without `since` no thread is touched.
+ *  - Its captures: the Capture stop's note, and the line the log stop asks for on an example's
+ *    own page. They go when every participant is an example, with their "From notes" reminders
+ *    that carry no person. Any other note is the person's writing and stays, even when the
+ *    matcher found nobody but an example in it.
+ *  - The Chat stop's conversation. A thread started during the tour (`stageWindow`) goes when
+ *    every question in it names an example person or company and none names somebody who is
+ *    still here; without `since` no thread is touched.
  *
- * The twin and the chat are told from real ones only by a name and a date, and a deleted
- * contact does not come back, so a doubtful one stays.
+ * Nothing deleted here comes back, so whatever is in doubt stays.
  */
 export async function removeTourExamples(
   userId: string,
@@ -92,7 +133,11 @@ export async function removeTourExamples(
       .select({ id: contactMerges.winnerContactId })
       .from(contactMerges)
       .where(and(eq(contactMerges.userId, userId), inArray(contactMerges.winnerContactId, ids)));
-    const keep = new Set(winners.map((w) => w.id));
+    const filled = await db
+      .select({ id: contacts.id })
+      .from(contacts)
+      .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids), holdsRealData));
+    const keep = new Set([...winners, ...filled].map((c) => c.id));
     if (keep.size) {
       await db
         .update(contacts)
@@ -101,6 +146,8 @@ export async function removeTourExamples(
       ids = ids.filter((id) => !keep.has(id));
     }
   }
+
+  const examples = ids;
 
   const onStage = opts.since ? await stageWindow(userId, new Date(opts.since), marked) : null;
   const whileOnStage = (createdAt: AnyColumn) =>
@@ -118,12 +165,18 @@ export async function removeTourExamples(
             sql`lower(btrim(${contacts.fullName}))`,
             EXAMPLE_FULL_NAMES.map((n) => n.toLowerCase()),
           ),
+          sql`EXISTS (
+            SELECT 1 FROM ${noteBatches} b
+            WHERE b.user_id = ${userId} AND b.source_hash = ${TOUR_NOTE_HASH}
+              AND b.result -> 'participants' @> jsonb_build_array(jsonb_build_object('contactId', ${contacts.id}::text, 'created', true))
+          )`,
+          sql`NOT ${holdsRealData}`,
           // An ex-example that won a merge has been unmarked above precisely because it now
           // holds a real person's data; its cast name must not pull it back in here.
           sql`NOT EXISTS (SELECT 1 FROM ${contactMerges} m WHERE m.user_id = ${userId} AND m.winner_contact_id = ${contacts.id})`,
         ),
       );
-    for (const t of twins) if (!ids.includes(t.id)) ids.push(t.id);
+    ids = [...ids, ...twins.map((t) => t.id)];
   }
 
   // Read before the contacts go: the batch result is a snapshot, but the ids are what match.
@@ -135,13 +188,20 @@ export async function removeTourExamples(
           and(
             eq(noteBatches.userId, userId),
             whileOnStage(noteBatches.createdAt),
+            or(
+              eq(noteBatches.sourceHash, TOUR_NOTE_HASH),
+              // The log stop's line. The person put it on the example themselves, no matcher did;
+              // a meeting recorded from the same page is not what the stop asks for.
+              and(
+                eq(noteBatches.entryPoint, "profile"),
+                inArray(noteBatches.seedContactId, examples),
+                sql`${noteBatches.result} -> 'meeting' IS NULL`,
+              ),
+            ),
             sql`jsonb_array_length(coalesce(${noteBatches.result} -> 'participants', '[]'::jsonb)) > 0`,
             sql`NOT EXISTS (
               SELECT 1 FROM jsonb_array_elements(${noteBatches.result} -> 'participants') p
-              WHERE coalesce(p ->> 'contactId', '') <> ALL(ARRAY[${sql.join(
-                ids.map((id) => sql`${id}`),
-                sql`, `,
-              )}]::text[])
+              WHERE coalesce(p ->> 'contactId', '') <> ALL(${textArray(ids)})
             )`,
           ),
         )
@@ -155,10 +215,7 @@ export async function removeTourExamples(
       and(
         eq(aiSuggestions.userId, userId),
         eq(aiSuggestions.status, "pending"),
-        sql`${aiSuggestions.relatedContactIds} ?| ARRAY[${sql.join(
-          ids.map((id) => sql`${id}`),
-          sql`, `,
-        )}]::text[]`,
+        sql`${aiSuggestions.relatedContactIds} ?| ${textArray(ids)}`,
       ),
     );
     await db.delete(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)));
@@ -174,29 +231,38 @@ export async function removeTourExamples(
   }
 
   if (onStage) {
-    const names = [...EXAMPLE_FULL_NAMES, ...EXAMPLE_COMPANY_NAMES].map((n) => `%${n}%`);
+    // Somebody of that name is still here (a real namesake, or an example that was kept), so a
+    // question about them is about a real person.
+    const patterns = (names: readonly string[]) => textArray(names.map((n) => `%${n}%`));
+    const namesakes = await db
+      .select({ fullName: contacts.fullName })
+      .from(contacts)
+      .where(and(eq(contacts.userId, userId), sql`${contacts.fullName} ILIKE ANY(${patterns(EXAMPLE_FULL_NAMES)})`));
+    const stillHere = EXAMPLE_FULL_NAMES.filter((n) => namesakes.some((c) => c.fullName.toLowerCase().includes(n.toLowerCase())));
+    const questions = sql`SELECT 1 FROM ${chatMessages} m
+      WHERE m.thread_id = ${chatThreads.id} AND m.user_id = ${userId} AND m.role = 'user'`;
     await db.delete(chatThreads).where(
       and(
         eq(chatThreads.userId, userId),
         whileOnStage(chatThreads.createdAt),
-        sql`EXISTS (
-          SELECT 1 FROM ${chatMessages} m
-          WHERE m.thread_id = ${chatThreads.id} AND m.user_id = ${userId} AND m.role = 'user'
-            AND m.content ILIKE ANY(ARRAY[${sql.join(
-              names.map((n) => sql`${n}`),
-              sql`, `,
-            )}]::text[])
-        )`,
+        sql`EXISTS (${questions})`,
+        sql`NOT EXISTS (${questions} AND (
+          m.content ILIKE ANY(${patterns(stillHere)})
+          OR NOT m.content ILIKE ANY(${patterns([...EXAMPLE_FULL_NAMES, ...EXAMPLE_COMPANY_NAMES])})
+        ))`,
       ),
     );
   }
 
-  // The cast's companies, once nobody is left at them.
+  // The cast's companies, once nothing points at them: a person there, or the person's own list
+  // of targets and an event's employers, which both go with the company.
   await db.delete(companies).where(
     and(
       eq(companies.userId, userId),
       inArray(companies.nameNormalized, EXAMPLE_COMPANY_NAMES.map(normalizeCompanyKey)),
       sql`NOT EXISTS (SELECT 1 FROM ${contacts} c WHERE c.company_id = ${companies.id})`,
+      sql`NOT EXISTS (SELECT 1 FROM ${targetCompanies} t WHERE t.company_id = ${companies.id})`,
+      sql`NOT EXISTS (SELECT 1 FROM ${eventCompanies} e WHERE e.company_id = ${companies.id})`,
     ),
   );
 
