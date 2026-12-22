@@ -41,6 +41,15 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
 ```
+- **Landing comet** (2026-12-22): a small grey rock in gold dust, with a thin icy-blue gas tail and a gold dust tail, in the landing page's "Before it goes cold" section only (`src/components/landing/comet-streak.tsx`). It moves with the scroll and only with it: in from far off, slowly past with the person's name under it, then out high on the right. When the page stops, it glides to rest and everything holds still. Its path, both tails and the dust share one line (`--tilt` in `comet-streak.css`), and its size and the ends of its path come from the window, so it is the same flight on every screen. The tails stream, stretch and bend with its speed, and a little dust along its path is pushed aside (`comet-flight.ts` decides, `comet-gl.ts` draws). Reduced motion rests it with the name showing, and without WebGL the still pictures fly instead. It is a scene, not an icon: the comet above keeps its own drawing. Always dark. To re-render the rock, then simulate the tails (needs Python with numpy, scipy and Pillow):
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/brand/landing-comet-rock.py -- /tmp
+```
+
+```bash
+python3 scripts/brand/landing-comet-tails.py /tmp
+```
 - **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears only on `/graph`, in two places: above "Your sky is empty" when there are no contacts (160px wide, hidden on windows too short to fit it), and beside the progress bar while the constellation refreshes (`small`, 96px). Dark surfaces only. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
 
 ```bash

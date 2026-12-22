@@ -59,6 +59,9 @@
 @source "../components/interest/tier-art.tsx";
 @source "../components/interest/tier-celebration.tsx";
 @source "../components/interest/waitlist-skeleton.tsx";
+@source "../components/landing/comet-flight.ts";
+@source "../components/landing/comet-gl.ts";
+@source "../components/landing/comet-sky.tsx";
 @source "../components/landing/comet-streak.tsx";
 @source "../components/landing/constellation-figure.tsx";
 @source "../components/landing/early-access-pill.tsx";

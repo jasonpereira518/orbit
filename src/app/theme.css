@@ -2718,8 +2718,9 @@ html[data-motion="reduce"] .constellation-starfield-drift {
 .scene-constellations {
   --scene-size: max(47rem, min(110svh, 60rem));
 }
+/* Without its padding, which the browser adds on top (likewise the two below). */
 .scene-comets {
-  --scene-size: 36rem;
+  --scene-size: 24rem;
 }
 /* The Earth-journey scene opts out of the skip entirely, so it needs no
  * --scene-size. Its height comes from the pin wrapper's explicit PIN_SVH
@@ -2748,7 +2749,7 @@ html[data-motion="reduce"] .constellation-starfield-drift {
     --scene-size: 1020px;
   }
   .scene-comets {
-    --scene-size: 540px;
+    --scene-size: 370px;
   }
   .scene-features {
     --scene-size: 2900px;
@@ -2759,7 +2760,7 @@ html[data-motion="reduce"] .constellation-starfield-drift {
 }
 
 /* Below md the mobile pass changed these scenes' heights: constellations lost
- * ~200px of padding, while comets (badge wraps to its own line) and finale
+ * ~200px of padding, while comets (the comet sits under the card below lg) and finale
  * (closing CTA is now visible, stacked) grew. Measured at 320/375/767 with
  * content-visibility forced visible, then biased up to the tallest in range —
  * under-estimating is what makes scroll anchoring jump past a section.
@@ -2769,7 +2770,7 @@ html[data-motion="reduce"] .constellation-starfield-drift {
     --scene-size: 840px;
   }
   .scene-comets {
-    --scene-size: 660px;
+    --scene-size: 410px;
   }
   .scene-features {
     --scene-size: 3500px;

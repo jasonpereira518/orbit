@@ -54,7 +54,7 @@ export function SceneComets() {
   return (
     <section
       aria-labelledby="reminders-heading"
-      className="landing-scene scene-comets relative z-10 px-8 py-24 md:px-10"
+      className="landing-scene scene-comets relative z-10 px-8 pt-24 pb-[calc(9.5rem+28vw)] md:px-10 lg:pb-24"
     >
       <CometStreak />
       {/* relative: paints the copy over the comet layer, which comes first. */}

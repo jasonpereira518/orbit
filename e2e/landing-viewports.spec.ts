@@ -28,6 +28,16 @@ async function scrollTo(page: Page, y: number) {
   await page.waitForTimeout(600);
 }
 
+/** Twice: the first scroll swaps the sections above from estimated to real heights. */
+async function scrollToComet(page: Page) {
+  for (let pass = 0; pass < 2; pass++) {
+    const y = await page
+      .locator(".comet")
+      .evaluate((el) => el.getBoundingClientRect().top + window.scrollY - window.innerHeight / 2);
+    await scrollTo(page, y);
+  }
+}
+
 for (const size of SIZES) {
   test.describe(`${size.width}x${size.height}`, () => {
     test.use({ viewport: size });
@@ -106,6 +116,79 @@ for (const size of SIZES) {
           expect(overlap, `waitlist pill overlaps finale button ${i}`).toBe(false);
         }).toPass({ timeout: 5_000 });
       }
+    });
+
+    test("the comet flies through with the scroll and only with it, its name clear of the card", async ({ page }) => {
+      await page.goto("/");
+      await scrollToComet(page);
+      // Its flight loads after the page.
+      await expect(page.locator(".comet-body")).toHaveAttribute("style", /translate3d/, { timeout: 20_000 });
+      /** The middle of the rock, across the window and down its section. */
+      const rock = () =>
+        page.locator(".comet-rock").evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const top = el.closest(".scene-comets")!.getBoundingClientRect().top;
+          return { x: (r.left + r.right) / 2, down: (r.top + r.bottom) / 2 - top };
+        });
+      /** Puts the comet's resting point this far down the window, and lets it glide to a stop. */
+      const holdAt = async (down: number) => {
+        await page.evaluate((to) => {
+          const at = document.querySelector(".comet")!.getBoundingClientRect().top;
+          window.scrollBy(0, at - to * window.innerHeight);
+        }, down);
+        // Counted in frames, not time: a busy machine draws few of them.
+        await page.evaluate(async () => {
+          const el = document.querySelector(".comet-rock")!;
+          let x = NaN;
+          for (let still = 0; still < 12; ) {
+            await new Promise(requestAnimationFrame);
+            const now = el.getBoundingClientRect().left;
+            still = now === x ? still + 1 : 0;
+            x = now;
+          }
+        });
+        return rock();
+      };
+
+      const card = ".scene-comets .landing-glass";
+      const tilt = await page.locator(".comet").evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue("--tilt")));
+      let previous = { x: -Infinity, down: 0 };
+      let named = 0;
+      for (const down of [0.8, 0.65, 0.5, 0.42, 0.1]) {
+        const at = await holdAt(down);
+        expect(at.x, "scrolling on moves it on").toBeGreaterThan(previous.x);
+        if (previous.down) {
+          const heading = (Math.atan2(at.down - previous.down, at.x - previous.x) * 180) / Math.PI;
+          expect(Math.abs(heading - tilt), "the tails lie along its path").toBeLessThan(1);
+        }
+        previous = at;
+        const name = page.locator("[data-comet-name]");
+        if ((await name.evaluate((el) => Number(el.style.opacity))) === 0) continue;
+        named++;
+        const label = await rect(page, "[data-comet-name]");
+        const box = await rect(page, card);
+        expect(label.left, "name stays in the window").toBeGreaterThanOrEqual(0);
+        expect(label.right, "name stays in the window").toBeLessThanOrEqual(size.width);
+        expect(label.bottom, "name stays in its section").toBeLessThanOrEqual((await rect(page, ".scene-comets")).bottom);
+        expect(label.left > box.right || label.top > box.bottom, "name clears the card").toBe(true);
+      }
+      expect(named, "the name is up from early on until it nears the side").toBe(4);
+      expect(previous.x, "it leaves the window").toBeGreaterThan(size.width);
+    });
+
+    test("with motion turned down the comet rests, named", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await scrollToComet(page);
+      const name = page.locator("[data-comet-name]");
+      await expect(name).toBeVisible();
+      const before = await rect(page, ".comet-rock");
+      await page.waitForTimeout(400);
+      expect(await rect(page, ".comet-rock")).toEqual(before);
+      const label = await rect(page, "[data-comet-name]");
+      const card = await rect(page, ".scene-comets .landing-glass");
+      expect(label.right, "name stays in the window").toBeLessThanOrEqual(size.width);
+      expect(label.left > card.right || label.top > card.bottom, "name clears the card").toBe(true);
     });
   });
 }
