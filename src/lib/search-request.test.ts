@@ -22,13 +22,51 @@ test("drops the words of asking", () => {
   for (const filler of REQUEST_FILLER) assert.deepEqual(texts(`${filler} gardening`), ["gardening"], filler);
 });
 
-test("a query with nothing left is one word, the whole phrase", () => {
-  assert.deepEqual(words("AT&T"), [
-    { text: "at t", stem: "at t", prefix: false, alts: [], orgStem: "at t" },
-  ]);
-  assert.deepEqual(words("who can help me?"), [
-    { text: "who can help me", stem: "who can help me", prefix: false, alts: [], orgStem: "who can help me" },
-  ]);
+test("a query with nothing left is one word, the whole phrase, and says so", () => {
+  const phrase = "who can help me";
+  assert.deepEqual(parseSearchRequest("who can help me?"), {
+    words: [{ text: phrase, stem: phrase, prefix: false, alts: [], orgStem: phrase }],
+    looksLikeName: false,
+    onlyAsking: true,
+  });
+  // One of these is all there is of a company's name.
+  assert.deepEqual(texts("Contact"), ["contact"]);
+  assert.equal(parseSearchRequest("who knows Stripe?").onlyAsking, undefined);
+});
+
+test("letters joined by an ampersand are one word", () => {
+  assert.deepEqual(words("AT&T"), [{ text: "at t", stem: "at t", prefix: false, alts: [], orgStem: "at t" }]);
+  assert.deepEqual(texts("who works at AT&T?"), ["at t"]);
+  assert.deepEqual(texts("At&t engineers"), ["at t", "engineers"]);
+  assert.deepEqual(texts("an M&A lawyer"), ["m a", "lawyer"]);
+  assert.deepEqual(texts("head of R&D"), ["head", "r d"]);
+  // Two whole words are still two.
+  assert.deepEqual(texts("Marks&Spencer"), ["marks", "spencer"]);
+  assert.deepEqual(texts("sales & marketing"), ["sales", "marketing"]);
+  assert.deepEqual(texts("Q & gardening"), ["gardening"]);
+});
+
+test("an abbreviation we know may have dots in it", () => {
+  assert.deepEqual(texts("A.I. people"), ["ai"]);
+  assert.deepEqual(texts("a Ph.D. in chemistry"), ["phd", "chemistry"]);
+  assert.deepEqual(texts("the V.P. of sales"), ["vp", "sales"]);
+  // Initials are not one, nor is a file name or the end of a sentence.
+  assert.deepEqual(texts("J.R. Tolliver"), ["tolliver"]);
+  assert.deepEqual(texts("Node.js"), ["node", "js"]);
+  assert.deepEqual(texts("likes tea. Hi."), ["likes", "tea", "hi"]);
+});
+
+test("the US is a place, and us is not", () => {
+  const rows: [string, string[]][] = [
+    ["who do I know in the US?", ["us"]],
+    ["who do I know in the us", ["us"]],
+    ["designers in the U.S.", ["designers", "us"]],
+    ["US based designers", ["us", "based", "designers"]],
+    ["who can help us", ["who can help us"]],
+    ["WHO CAN HELP US HIRE", ["hire"]],
+    ["introduce us to designers", ["designers"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
 });
 
 test("legal suffixes are never matched against company names", () => {
@@ -71,7 +109,7 @@ test("looksLikeName: up to four words, none of them a word of asking", () => {
     ["who do I know at Stripe?", false],
     ["find designers", false],
     ["need a lawyer", false],
-    ["AT&T", false],
+    ["AT&T", true],
     ["don't Stripe", false],
   ];
   for (const [query, expected] of rows) {

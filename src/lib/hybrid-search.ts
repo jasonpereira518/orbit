@@ -388,7 +388,11 @@ function creditedWords(words: RequestWord[], filters: SearchFilters): number[] {
  * looked for as well then, or nothing would find the people there for the filter to keep. One
  * word is enough, since everyone there is credited with it, and it is added to what was typed
  * rather than taking a typed word's room. Each place is read on its own, because "US" within a
- * sentence is only "us".
+ * sentence may be only "us".
+ *
+ * When all that was typed is words of asking, the place is the whole request. Left beside it,
+ * the sentence would be a word nobody has, and would make everyone there look like a poor fit.
+ * A company can be named like that too ("Connect"), so what reads as a name is kept.
  */
 function readRequest(
   query: string,
@@ -400,7 +404,8 @@ function readRequest(
   if (credited.length) return { request, credited };
   const [place] = (filters.locations ?? []).flatMap((value) => parseSearchRequest(value).words.slice(0, 1));
   if (!place) return { request, credited };
-  return { request: { ...request, words: [...request.words, place] }, credited: [request.words.length] };
+  const typed = request.onlyAsking && !request.looksLikeName ? [] : request.words;
+  return { request: { ...request, words: [...typed, place] }, credited: [typed.length] };
 }
 
 /** A name typed on its own, or the start of one, which puts whoever has that name first. */

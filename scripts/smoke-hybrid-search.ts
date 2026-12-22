@@ -529,8 +529,25 @@ async function placesAsTyped(db: Db) {
       check(`"${query}" with ${locations.join(", ")} finds everyone there`, same(people, everyone), people.join(", "));
     }
   }
+  // Asking for nobody in particular must not leave the sentence itself as a word nobody has.
+  for (const [query, locations] of [["Who do I know in the US?", ["US", "Austin"]], ["Who can help us?", ["US", "Austin"]], ["who should I meet in the US", ["United States", "US", "Austin"]]] as const) {
+    const [first] = await hybridSearchContacts(account, { query, filters: { locations: [...locations] } });
+    check(`"${query}" fits whoever is there in full`, first?.fit === 1, String(first?.fit));
+  }
   const welders = await found("Which welders do I know there?", ["🇺🇸"]);
   check("a place without a word in it still filters what was typed", same(welders, ["Cy Dahl"]), welders.join(", "));
+
+  // A name made only of words of asking, or of single letters, is still what was asked for.
+  const firms = "smoke-hybrid-firms-user";
+  await addPeople(db, firms, [
+    { fullName: "Gil Hart", location: "San Francisco", closeness: 90 },
+    { fullName: "Hal Ives", location: "San Francisco", company: "AT&T" },
+    { fullName: "Ida Jett", location: "San Francisco", company: "Connect" },
+  ]);
+  for (const [query, person] of [["AT&T", "Hal Ives"], ["who works at AT&T?", "Hal Ives"], ["Connect", "Ida Jett"]]) {
+    const [first] = await hybridSearchContacts(firms, { query, filters: { locations: ["San Francisco"] } });
+    check(`"${query}" with a place still finds who works there`, first?.fullName === person, `${first?.fullName} ${first?.fit}`);
+  }
 
   const long = "senior backend payments engineer fintech startup founder SF";
   const filters = { locations: ["San Francisco"] };

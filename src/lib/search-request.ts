@@ -22,7 +22,12 @@ export type RequestWord = {
   orgStem: string | null;
 };
 
-export type SearchRequest = { words: RequestWord[]; looksLikeName: boolean };
+export type SearchRequest = {
+  words: RequestWord[];
+  looksLikeName: boolean;
+  /** Every word was one of asking, so `words` holds only the whole phrase, which few would match. */
+  onlyAsking?: true;
+};
 
 const MAX_WORDS = 8;
 const MAX_NAME_WORDS = 4;
@@ -87,9 +92,15 @@ const FOUND_IN_NAMES: ReadonlySet<string> = new Set([
 /** Ends in "s" without being a plural. */
 const NOT_PLURAL: ReadonlySet<string> = new Set(["news"]);
 
-/** A word, with any contraction stuck to the end of it: "who've", "wouldn't've". */
+/**
+ * A word, with any contraction stuck to the end of it: "who've", "wouldn't've". Letters joined by
+ * an ampersand are one word, since each means nothing alone: "AT&T", "R&D".
+ */
 const WORD =
-  /([\p{L}\p{M}\p{N}]+)((?:(?:(?<=n)['’‘]t|['’‘](?:ve|re|ll|d|m|s))(?![\p{L}\p{M}\p{N}]))*)/giu;
+  /((?<![\p{L}\p{M}\p{N}])[\p{L}\p{N}]{1,2}(?:&[\p{L}\p{N}]{1,2})+(?![\p{L}\p{M}\p{N}&])|[\p{L}\p{M}\p{N}]+)((?:(?:(?<=n)['’‘]t|['’‘](?:ve|re|ll|d|m|s))(?![\p{L}\p{M}\p{N}]))*)/giu;
+
+/** "U.S." or "Ph.D.", and also "J.R.", which `withoutDots` leaves alone. */
+const DOTTED = /(?<![\p{L}\p{M}\p{N}])(?:\p{L}{1,2}\.)+\p{L}{1,2}(?![\p{L}\p{M}\p{N}])\.?/gu;
 
 /** A single character of these is often a whole word or name. */
 const UNSPACED_SCRIPT =
@@ -104,30 +115,42 @@ type TypedWord = {
   text: string;
   /** What is left of "don't" or "isn't": not a word anyone meant. */
   negated: boolean;
-  /** Typed as "IT" among lower-case words, or first: the field rather than the pronoun. */
-  field: boolean;
+  /** A pronoun typed as a name for something: IT the field, or the US. */
+  notPronoun: boolean;
 };
+
+/** An abbreviation as it is listed here, which is without its dots. */
+function withoutDots(typed: string): string {
+  return typed.replace(DOTTED, (match) => {
+    const letters = match.replaceAll(".", "");
+    const word = letters.toLowerCase();
+    return word === "us" || Object.hasOwn(SHORT_FORMS, word) ? `${letters.toUpperCase()} ` : match;
+  });
+}
 
 function typedWords(query: string): TypedWord[] {
   // Composed first, so an accent typed as a separate mark reads the same as one that is not.
-  const composed = query.normalize("NFC");
+  const composed = withoutDots(query.normalize("NFC"));
   const mixedCase = /\p{Ll}/u.test(composed);
-  return [...composed.matchAll(WORD)]
+  const found = [...composed.matchAll(WORD)]
     // A mark on its own, such as the one trailing an emoji, is not a word.
-    .filter(([, word]) => /[\p{L}\p{N}]/u.test(word))
-    .map(([, word, ending], i) => {
-      const text = word.toLowerCase().normalize("NFC");
-      return {
-        text,
-        negated: /['’‘]t/i.test(ending),
-        field: text === "it" && (i === 0 || (word === "IT" && mixedCase)),
-      };
-    });
+    .filter(([, word]) => /[\p{L}\p{N}]/u.test(word));
+  return found.map(([, word, ending], i) => {
+    const text = word.toLowerCase().normalize("NFC").replaceAll("&", " ");
+    const inCapitals = mixedCase && word === word.toUpperCase();
+    return {
+      text,
+      negated: /['’‘]t/i.test(ending),
+      notPronoun:
+        (text === "it" && (i === 0 || inCapitals)) ||
+        (text === "us" && (inCapitals || found[i - 1]?.[1].toLowerCase() === "the")),
+    };
+  });
 }
 
-function carriesMeaning({ text, negated, field }: TypedWord): boolean {
+function carriesMeaning({ text, negated, notPronoun }: TypedWord): boolean {
   if (negated) return false;
-  if (field) return true;
+  if (notPronoun) return true;
   if (/^\p{L}\p{M}*$/u.test(text) && !UNSPACED_SCRIPT.test(text)) return false;
   return !FTS_STOPWORDS.has(text) && !REQUEST_FILLER.has(text) && !SHORT_FILLER.has(text);
 }
@@ -138,6 +161,7 @@ function countsAgainstName({ text, negated }: TypedWord): boolean {
 }
 
 function stemOf(word: string): string {
+  if (word.includes(" ")) return word;
   // "business" and "process" keep their last "s", and no other ending can follow one.
   if (word.endsWith("ss") || NOT_PLURAL.has(word)) return word;
   const cut = word.replace(/(ings?|ers?|ors?|ies|es|ed|s)$/, "");
@@ -201,7 +225,7 @@ export function parseSearchRequest(query: string): SearchRequest {
     byStem.set(stem, {
       text,
       stem,
-      prefix: letterCount(stem) >= 4,
+      prefix: !stem.includes(" ") && letterCount(stem) >= 4,
       alts: [...new Set([...shortForms(text, stem), ...forms[i]])],
       orgStem: orgStemOf(text, stem),
     });
@@ -209,11 +233,12 @@ export function parseSearchRequest(query: string): SearchRequest {
   const words = [...byStem.values()].slice(0, MAX_WORDS);
   if (words.length) return { words, looksLikeName };
 
-  // Every word was dropped ("AT&T"), so the phrase itself is all there is to go on.
+  // Every word was dropped ("Contact"), so the phrase itself is all there is to go on.
   const phrase = normalizeCompanyKey(query.normalize("NFC"));
   if (!phrase) return { words: [], looksLikeName: false };
   return {
     words: [{ text: phrase, stem: phrase, prefix: false, alts: [], orgStem: orgStemOf(phrase, phrase) }],
     looksLikeName,
+    onlyAsking: true,
   };
 }
