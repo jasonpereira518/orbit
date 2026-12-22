@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { HeroSolarCamera } from "@/components/landing/hero-solar-system";
 
 /**
@@ -38,13 +38,29 @@ function SolarPlaceholder() {
   );
 }
 
-/** Hold heavy hero chunks until after load + idle (capped by timeout). */
+/** Set once this tab has had its idle moment. */
+let hadIdle = false;
+const neverChanges = () => () => {};
+
+/**
+ * Hold heavy hero chunks until after load + idle (capped by timeout). A tab waits once: on a
+ * later client-side page the chunks are here, and the sky carries over in the page's first
+ * frame (`lib/sky-handoff.ts`). Read as a store so a page that hydrates still starts empty.
+ */
 function useAfterIdle(timeoutMs = 2_000) {
+  const waited = useSyncExternalStore(
+    neverChanges,
+    () => hadIdle,
+    () => false
+  );
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let idleId: number | undefined;
     let timeoutId: number | undefined;
-    const go = () => setReady(true);
+    const go = () => {
+      hadIdle = true;
+      setReady(true);
+    };
     const start = () => {
       if (typeof window.requestIdleCallback === "function") {
         idleId = window.requestIdleCallback(go, { timeout: timeoutMs });
@@ -62,7 +78,7 @@ function useAfterIdle(timeoutMs = 2_000) {
       window.removeEventListener("load", start);
     };
   }, [timeoutMs]);
-  return ready;
+  return ready || waited;
 }
 
 /**

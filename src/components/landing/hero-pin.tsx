@@ -171,8 +171,9 @@ export const HeroPin = forwardRef<
           * which read as a top-heavy hero with dead space under the system. */}
         <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-center px-8 py-4 md:px-10 md:pb-10 md:pt-4">
           <div className="mx-auto grid w-full max-w-6xl items-center gap-4 sm:gap-6 md:-translate-y-6 md:gap-10 hero-split:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] hero-split:gap-12">
+            {/* Above the planets, which cross behind the words on the way back from sign-in. */}
             <motion.div
-              className="max-w-3xl"
+              className="relative z-[1] max-w-3xl"
               style={
                 reduced
                   ? undefined

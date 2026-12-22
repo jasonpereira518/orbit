@@ -23,12 +23,16 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <span className="font-heading text-[17px] tracking-tight">Orbit</span>
         </Link>
       </header>
-      {/* The landing hero's columns, so the planets sit where they do on the landing page. */}
+      {/* The landing hero's columns, mirrored: the planets cross to the left as the form takes
+          their place (src/lib/sky-handoff.ts). The form stays first for the keyboard. */}
       <main
         id="main-content"
-        className="relative z-10 mx-auto grid min-h-dvh w-full max-w-[77rem] items-center gap-12 px-5 py-19 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:px-10"
+        className="group/auth relative z-10 mx-auto grid min-h-dvh w-full max-w-[77rem] items-center gap-12 px-5 py-19 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:px-10"
       >
-        <div className="flex min-w-0 justify-center lg:justify-start">{children}</div>
+        {/* While planets glide out from behind it, the form fades in; typing works throughout. */}
+        <div className="relative z-10 flex min-w-0 justify-center group-has-[[data-gliding]]/auth:animate-[landing-fade_500ms_ease-in-out_both] lg:justify-end">
+          {children}
+        </div>
         <AuthSolarSystem />
       </main>
     </div>

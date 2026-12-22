@@ -12,7 +12,7 @@
 - **Narrower than 1024px, phones included:** the stars with the form centred. No solar system. A 400px form beside planets is cramped below 1024px, and a phone has no room.
 - **Logo and "Orbit"** at the top left, linking to the landing page, as on `/upgrade`. These pages have no logo and no way back today.
 - **The form** wears Orbit's existing dark colours for everyone. The person's own theme returns when they reach the app.
-- **Which side:** planets on the right (Jason, 2026-12-22). The first drawing had them on the left; the landing page has them on the right, so they stay on the same side when someone clicks "Sign in".
+- **Which side:** changed later the same day to planets on the LEFT, with a glide from the landing page: see 2026-12-22-sign-in-glide-design.md. The first choice was planets on the right (Jason, 2026-12-22). The first drawing had them on the left; the landing page has them on the right, so they stay on the same side when someone clicks "Sign in".
 
 ## Pages covered
 

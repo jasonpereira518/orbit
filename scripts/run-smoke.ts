@@ -381,6 +381,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-log-hygiene": "pure",
   "smoke-marketing-footer": "pure",
   "smoke-auth-sky": "pure",
+  "smoke-sky-handoff": "pure",
   "smoke-mention-picks": "pure",
   "smoke-mention-resolution": "pure",
   "smoke-note-parse-schema": "pure",

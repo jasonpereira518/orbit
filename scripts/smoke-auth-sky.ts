@@ -110,6 +110,24 @@ check(
   "the form comes before the planets",
   html.indexOf('id="form"') > 0 && html.indexOf('id="form"') < html.indexOf("data-auth-planets"),
 );
+const planetsTag = html.match(/<div data-auth-planets[^>]*>/)?.[0] ?? "";
+check("the planets stand on the left of the form", planetsTag.includes("lg:order-first"), planetsTag);
+check("the wider column is the planets' one", html.includes("lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]"));
+check("the form keeps to the right", /class="[^"]*lg:justify-end[^"]*"><i id="form"/.test(html));
+const formTag = html.match(/<div class="[^"]*">(?=<i id="form")/)?.[0] ?? "";
+check(
+  "the form fades in only while planets glide",
+  /<main[^>]*\bgroup\/auth\b/.test(html) && /group-has-\[\[data-gliding\]\]\/auth:animate-/.test(formTag),
+  formTag,
+);
+check(
+  "the planets pass behind the form",
+  /class="(?=[^"]*\brelative\b)[^"]*\bz-10\b[^"]*"><i id="form"/.test(html) && !/\bz-/.test(planetsTag),
+);
+check(
+  "and behind the landing page's words on the way back",
+  /<motion\.div\s+className="relative z-\[1\] max-w-3xl"/.test(read("src/components/landing/hero-pin.tsx")),
+);
 check("the server sends no planet pictures", !html.includes("/landing/planets/"));
 
 console.log("\nA sky that fails to load");

@@ -79,6 +79,7 @@
     "src/app/theme.css",
     "src/components/auth/auth-scenery.tsx",
     "src/components/auth/invite-signed-in-notice.tsx",
+    "src/components/landing/hero-pin.tsx",
     "src/components/theme-provider.tsx"
   ],
   "smoke-behavior-golden.ts": [

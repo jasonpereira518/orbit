@@ -37,8 +37,9 @@ export function AuthSky() {
 }
 
 /**
- * The landing page's solar system, beside the form from `lg` up. It is mounted only when
- * there is room, not hidden with CSS: a hidden one would still download every planet.
+ * The landing page's solar system, to the left of the form from `lg` up; someone coming from
+ * the landing page sees it glide across. It is mounted only when there is room, not hidden
+ * with CSS: a hidden one would still download every planet.
  */
 export function AuthSolarSystem() {
   const wide = useMediaQuery("(min-width: 1024px)");
@@ -46,7 +47,7 @@ export function AuthSolarSystem() {
     <div
       data-auth-planets
       aria-hidden
-      className="pointer-events-none hidden w-full max-w-[min(100%,35rem,calc(100svh-11rem))] justify-self-end lg:block"
+      className="pointer-events-none hidden w-full max-w-[min(100%,35rem,calc(100svh-11rem))] justify-self-start lg:order-first lg:block"
     >
       <SceneryBoundary>{wide ? <LandingSolarSystem /> : null}</SceneryBoundary>
     </div>
