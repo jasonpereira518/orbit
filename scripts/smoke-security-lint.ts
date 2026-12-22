@@ -126,6 +126,14 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "`policy.windowSec` is a number from the RATE_LIMITS constants.",
   "src/lib/retention.ts :: timeExpr":
     "`timeExpr` is a literal column expression passed by the sweep's own call sites.",
+  "src/lib/search-words-arm.ts :: String(value)":
+    "a number: a constant from this file (places, weights, limits) or a bit mask made by shifting 1 by a word's index.",
+  "src/lib/search-words-arm.ts :: `${name}${i}`":
+    "`name` is a literal in this file (\"w\", \"n\", \"p\", \"roughly.p\", \"placed.p\") and `i` is a word's array index.",
+  "src/lib/search-words-arm.ts :: `(${mask} & ${bits}) > 0`":
+    "`mask` is a column name written as a literal at every call and `bits` is a mask made from word indexes.",
+  "src/lib/search-words-arm.ts :: row":
+    "one of two literals, \"roughly\" or \"placed\", the aliases inside this statement.",
   "src/lib/search.ts :: table === \"memory_chunks\" ? \"memory_chunks\" : \"contact_embeddings\"":
     "a ternary between two table-name literals.",
   "src/lib/user-data.ts :: BILLING_DETAIL_PERSONAL_KEYS.map((k) => `'${k}'`).join(\" - \")":
