@@ -80,7 +80,7 @@ run(async () => {
   console.log("\nwhat a person does inside the guided tour is not asked about");
   const T = "smoke-survey-tour-user";
   const cleanTour = async () => {
-    for (const t of ["capture_jobs", "reminders", "user_settings"]) await db.execute(sql`DELETE FROM ${sql.raw(t)} WHERE user_id = ${T}`);
+    for (const t of ["capture_jobs", "reminders", "contacts", "user_settings"]) await db.execute(sql`DELETE FROM ${sql.raw(t)} WHERE user_id = ${T}`);
   };
   await cleanTour();
   const at = Date.now();
@@ -91,10 +91,13 @@ run(async () => {
     return { f, due: chooseSurvey(f, new Date(at)) };
   };
   const counted = ({ f, due }: Awaited<ReturnType<typeof read>>) => `captures ${f.savedCaptures}, completions ${f.completions}, due ${due}`;
-  // The Capture stop's note and the Reminders stop's tick, ten minutes into a running tour.
+  const captureAt = (when: Date) => db.execute(sql`INSERT INTO capture_jobs (user_id, source_kind, status, created_at) VALUES (${T}, 'text', 'saved', ${when})`);
+  const tickAt = (when: Date) => db.execute(sql`INSERT INTO reminders (user_id, title, created_at, completed_at) VALUES (${T}, 'y', ${daysAgo(12)}, ${when})`);
+  // The Capture stop's note, and the Reminders stop's tick on an example person, ten minutes in.
   await db.execute(sql`INSERT INTO user_settings (user_id, created_at, tour_started_at) VALUES (${T}, ${minsAgo(40)}, ${minsAgo(30)})`);
-  await db.execute(sql`INSERT INTO capture_jobs (user_id, source_kind, status, created_at) VALUES (${T}, 'text', 'saved', ${minsAgo(20)})`);
-  await db.execute(sql`INSERT INTO reminders (user_id, title, created_at, completed_at) VALUES (${T}, 'x', ${minsAgo(30)}, ${minsAgo(15)})`);
+  await captureAt(minsAgo(20));
+  await db.execute(sql`WITH c AS (INSERT INTO contacts (user_id, full_name, source) VALUES (${T}, 'Priya Natarajan', 'tour-example') RETURNING id)
+    INSERT INTO reminders (user_id, contact_id, title, created_at, completed_at) SELECT ${T}, id, 'x', ${minsAgo(30)}, ${minsAgo(15)} FROM c`);
   const none = (r: Awaited<ReturnType<typeof read>>) =>
     r.f.savedCaptures === 0 && r.f.firstSavedCaptureAt === null && r.f.completions === 0 && r.f.firstCompletionAt === null && r.due === null;
   const running = await read();
@@ -106,20 +109,41 @@ run(async () => {
   const finished = await read();
   check("once it is finished", none(finished), counted(finished));
   // The first real capture after it is the first capture.
-  await db.execute(sql`INSERT INTO capture_jobs (user_id, source_kind, status, created_at) VALUES (${T}, 'text', 'saved', ${minsAgo(5)})`);
+  await captureAt(minsAgo(5));
   const real = await read();
   check("the first capture after it is the one asked about", real.f.savedCaptures === 1 && real.f.firstSavedCaptureAt?.getTime() === minsAgo(5).getTime() && real.due === "post_first_capture", counted(real));
-  await db.execute(sql`INSERT INTO reminders (user_id, title, created_at, completed_at) VALUES (${T}, 'y', ${minsAgo(30)}, ${minsAgo(4)})`);
+  await tickAt(minsAgo(4));
   const ticked = await read();
   check("and so is the first follow-up completed after it", ticked.f.completions === 1 && ticked.due === "followup_useful", counted(ticked));
   // Someone who never took the tour is asked exactly as before.
   await db.execute(sql`UPDATE user_settings SET tour_started_at = NULL, tour_completed_at = NULL WHERE user_id = ${T}`);
   const never = await read();
-  check("without a tour everything counts", never.f.savedCaptures === 2 && never.f.completions === 2, counted(never));
+  check("without a tour every capture counts", never.f.savedCaptures === 2 && never.f.completions === 1, counted(never));
   // A tour left open for good must not silence the survey for people who did not get going.
-  await db.execute(sql`UPDATE user_settings SET created_at = ${daysAgo(8)}, tour_started_at = ${daysAgo(8)} WHERE user_id = ${T}`);
+  await cleanTour();
+  await db.execute(sql`INSERT INTO user_settings (user_id, created_at, tour_started_at) VALUES (${T}, ${daysAgo(8)}, ${daysAgo(8)})`);
+  await captureAt(daysAgo(8));
   const abandoned = await read();
   check("a week-old account with an abandoned tour is still due the day-7 survey", !abandoned.f.activated && abandoned.due === "day7_not_activated", counted(abandoned));
+  // A tour left open while the person got on with it: only its own capture is not theirs, so
+  // nobody with twenty captures is told they just saved their first.
+  await cleanTour();
+  await db.execute(sql`INSERT INTO user_settings (user_id, created_at, tour_started_at, tour_exited_at) VALUES (${T}, ${daysAgo(12)}, ${daysAgo(12)}, ${minsAgo(60)})`);
+  for (let i = 0; i < 20; i++) await captureAt(minsAgo(120 + i * 700));
+  await captureAt(minsAgo(5));
+  const busy = await read();
+  check("twenty captures into a tour left open, the next one is not the first", busy.f.savedCaptures === 20 && busy.due === null, counted(busy));
+  for (let i = 0; i < 8; i++) await tickAt(minsAgo(120 + i * 700));
+  await tickAt(minsAgo(4));
+  const steady = await read();
+  check("nor is their ninth completed follow-up", steady.f.completions === 9 && steady.due === null, counted(steady));
+  // Two captures in a tour still running: the second is the person's first, and is dated as theirs.
+  await cleanTour();
+  await db.execute(sql`INSERT INTO user_settings (user_id, created_at, tour_started_at) VALUES (${T}, ${daysAgo(3)}, ${daysAgo(3)})`);
+  await captureAt(daysAgo(3));
+  await captureAt(minsAgo(5));
+  const second = await read();
+  check("the first real capture is asked about while the tour is still open", second.f.savedCaptures === 1 && second.f.firstSavedCaptureAt?.getTime() === minsAgo(5).getTime() && second.due === "post_first_capture", counted(second));
   await cleanTour();
 
   if (failures > 0) {

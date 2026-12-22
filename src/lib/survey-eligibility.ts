@@ -1,6 +1,7 @@
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { activatedSql } from "@/lib/activity";
+import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 import { SURVEY_COOLDOWN_DAYS, type SurveyId } from "@/lib/surveys";
 
 /**
@@ -78,28 +79,32 @@ export function chooseSurvey(f: SurveyFacts, now: Date): SurveyId | null {
 }
 
 /**
- * Not something the person did inside the guided tour: "your first capture" must not be the
- * tour's note about an example person. A tour left open never ends, so until it is exited or
- * finished the two "you just did X" surveys stay silent; the other two do not read these.
+ * What the person did themselves, for the two "you just did X" surveys: "your first capture"
+ * must not be the tour's note about an example person, nor a follow-up ticked on one.
+ *
+ * Only the tour's own act is left out, not all that happened while it was open. That can be
+ * weeks, and somebody with twenty captures must not be told they just saved their first. For
+ * captures the tour's own is taken to be the first one made during it.
  */
-function outsideTour(at: SQL): SQL {
-  return sql`NOT (s.tour_started_at IS NOT NULL AND ${at} >= s.tour_started_at
-    AND ${at} <= coalesce(s.tour_completed_at, s.tour_exited_at, 'infinity'::timestamptz))`;
-}
+const OWN_CAPTURES = sql`FROM capture_jobs j WHERE j.user_id = s.user_id AND j.status = 'saved'
+  AND j.id IS DISTINCT FROM (
+    SELECT t.id FROM capture_jobs t WHERE t.user_id = s.user_id AND t.status = 'saved' AND t.created_at >= s.tour_started_at
+      AND t.created_at <= coalesce(s.tour_completed_at, s.tour_exited_at, 'infinity'::timestamptz)
+    ORDER BY t.created_at, t.id LIMIT 1)`;
+const OWN_COMPLETIONS = sql`FROM reminders r WHERE r.user_id = s.user_id AND r.completed_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM contacts tc WHERE tc.id = r.contact_id AND tc.source = ${TOUR_EXAMPLE_SOURCE})`;
 
 export async function loadSurveyFacts(userId: string, now: Date): Promise<SurveyFacts | null> {
   const db = await getDb();
-  const ownCaptures = sql`FROM capture_jobs j WHERE j.user_id = s.user_id AND j.status = 'saved' AND ${outsideTour(sql`j.created_at`)}`;
-  const ownCompletions = sql`FROM reminders r WHERE r.user_id = s.user_id AND r.completed_at IS NOT NULL AND ${outsideTour(sql`r.completed_at`)}`;
   const res = await db.execute(sql`
     SELECT
       s.created_at,
       s.account_kind,
       ${activatedSql(sql`s.user_id`, sql`s.created_at`)} AS activated,
-      (SELECT min(j.created_at) ${ownCaptures}) AS first_capture_at,
-      (SELECT count(*)::int ${ownCaptures}) AS captures,
-      (SELECT min(r.completed_at) ${ownCompletions}) AS first_completion_at,
-      (SELECT count(*)::int ${ownCompletions}) AS completions,
+      (SELECT min(j.created_at) ${OWN_CAPTURES}) AS first_capture_at,
+      (SELECT count(*)::int ${OWN_CAPTURES}) AS captures,
+      (SELECT min(r.completed_at) ${OWN_COMPLETIONS}) AS first_completion_at,
+      (SELECT count(*)::int ${OWN_COMPLETIONS}) AS completions,
       (SELECT max(occurred_at) FROM product_events WHERE user_id = s.user_id AND name = 'survey_shown') AS last_shown_at
     FROM user_settings s
     WHERE s.user_id = ${userId}
