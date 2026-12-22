@@ -32,6 +32,7 @@
     "ext:build": "npm --prefix extension run build",
     "ext:zip": "npm --prefix extension run zip",
     "eval:retrieval": "tsx scripts/eval-retrieval.ts",
+    "eval:search": "tsx scripts/eval-search.ts",
     "test:unit": "node --import tsx --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "check:cycles": "node scripts/check-cycles.mjs",
     "check:sources": "node scripts/list-source-readers.mjs",

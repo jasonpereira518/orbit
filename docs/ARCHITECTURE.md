@@ -237,7 +237,8 @@ scripts). No Clerk keys on `next dev` means demo mode, with a seeded workspace (
 - `e2e/*.spec.ts`: Playwright against `next dev` in demo mode (`ORBIT_DEMO_DATA=off`, so accounts start empty)
   with a stub AI server (`e2e/ai-stub-server.mjs`, wired in through the Gemini SDK's `GOOGLE_GEMINI_BASE_URL`).
 - `npm run test:unit`: `node:test` unit tests (`src/**/*.test.ts`, `scripts/**/*.test.ts`) run through tsx.
-- `npm run eval:retrieval`: retrieval quality on fixtures. AI evals are in `scripts/eval-ai.ts` and
+- `npm run eval:search`: people search on graded questions, the live ranking beside a frozen copy of the
+  earlier one. `npm run eval:retrieval`: note passage search. AI evals are in `scripts/eval-ai.ts` and
   `docs/ai-evals/`.
 
 ## Decision records
