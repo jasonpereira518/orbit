@@ -32,6 +32,7 @@ Working rules:
 - Read the relevant guide in `node_modules/next/dist/docs/` before writing Next.js code. Use Graphify before grep for code structure.
 - Set up once: `npm ci --engine-strict=false` inside the worktree. Never link another checkout's `node_modules`.
 - PGlite allows one process at a time per data folder. Every script here uses its own temporary folder.
+- `run-smoke.ts --only` needs the full `smoke-…` name. A short one selects nothing and still exits 0. Smokes named below without the prefix are `smoke-<name>`.
 - A new `scripts/smoke-*.ts` must be added to `MANIFEST` in `scripts/run-smoke.ts` in the same commit, or the whole suite refuses to run. It imports `./smoke/_env` first.
 - After changing which files a smoke reads by path: `node scripts/list-source-readers.mjs --update`.
 - Before each commit: `npm run typecheck && npm run lint`. End commit messages with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
@@ -252,7 +253,7 @@ t.check(`${set}: people found in 12 is not below today's`, now.overall.found12 >
 ```
 
   Then over all 120: each kind's `bestFirst` is not below today's; the new side is not below the recorded floors in `people-search-baseline.json` (Task 10 raises them); and `report.new.maxStatements <= report.today.maxStatements + 1`. No check reads a clock.
-- [ ] **Step 2: Prove it can fail.** Temporarily reverse the new side's results and run `npx tsx scripts/run-smoke.ts --only people-search-ranking`. Expected: FAIL, naming the numbers. Undo it.
+- [ ] **Step 2: Prove it can fail.** Temporarily reverse the new side's results and run `npx tsx scripts/run-smoke.ts --only smoke-people-search-ranking`. Expected: FAIL, naming the numbers. Undo it.
 - [ ] **Step 3: Run it.** Expected: PASS, in under 60 seconds.
 - [ ] **Step 4: Run the suite.** `npm run test:check`, `npm run check:sources`, `npm run test:unit`, `npm test`. Expected: only failures that `origin/main` also has.
 - [ ] **Step 5: Commit.** `test(search): gate people search order in CI`
@@ -392,7 +393,7 @@ Notes for the builder:
   - an extra term sets `extra` and leaves `places` and `weights` unchanged;
   - every input in the last row of Task 6's table resolves without an error (Review Focus 1);
   - the second account's contacts, tags and jobs change neither hits nor weights.
-- [ ] **Step 2: Run it.** `npx tsx scripts/run-smoke.ts --only search-words-arm`. Expected: FAIL.
+- [ ] **Step 2: Run it.** `npx tsx scripts/run-smoke.ts --only smoke-search-words-arm`. Expected: FAIL.
 - [ ] **Step 3: Implement `wordsArm`.** Read rows with `rowsOf`, never `result.rows`.
 - [ ] **Step 4: Run it.** Expected: PASS.
 - [ ] **Step 5: Commit.** `feat(search): weigh text, tag and work-history matches in one statement`
@@ -517,7 +518,7 @@ How it fits together:
   - an account with no goals and contacts holding only a name finds "Zoë Ångström" and "李伟" first when typed as stored (Review Focus 4 and 5);
   - `onInstant` fires exactly once, before a pending embedding resolves;
   - a filtered search that triggers the recall guard reads goals once.
-- [ ] **Step 2: Run it.** `npx tsx scripts/run-smoke.ts --only hybrid-search`. Expected: the new checks FAIL.
+- [ ] **Step 2: Run it.** `npx tsx scripts/run-smoke.ts --only smoke-hybrid-search`. Expected: the new checks FAIL.
 - [ ] **Step 3: Implement,** then run it again. Expected: PASS, old checks included.
 - [ ] **Step 4: Run every smoke that pins search,** splitting them across parallel shells: `contact-search-rank`, `contact-profile`, `contacts-search-enrichment`, `contacts-search-paging`, `latency-depth`, `page-budgets`, `email-intel-search-chat` and the other `email-intel-*`, `chat-lanes`, `chat-retrieval`, `chat-pipeline`, `people-search-ranking`. An expected order may change only with a one-line reason in the smoke and in the pull request. Filters, tenant scoping, name-first and statement ceilings may not change.
 - [ ] **Step 5: Commit.** `feat(search): rank people by how much of the request they match`
@@ -532,7 +533,7 @@ How it fits together:
 - [ ] **Step 2: Run the held-back set once.** `npm run eval:search -- --set heldback`. Targets: best person first at least 80% and at least 20 points above today's; nDCG@10 at least 0.85. Over all 15 per kind (`--set all`): no kind worse than today. If one is missed, one more round of step 1 is allowed, on tuning questions only. Then stop and bring Jason the numbers.
 - [ ] **Step 3: Time it** at 340, 5,000 and 50,000 with `--rounds 5`, one size at a time. Target: median and p95 no higher than today's in the same run, at every size. If missed, remember the account's contact count in memory for 60 seconds, which removes one count per search. If still missed, stop and bring Jason the numbers.
 - [ ] **Step 4: Record how production differs.** Local PGlite runs one statement at a time; Neon runs today's word and history statements side by side. In a timing probe of five searches, against today's two added together, the new statement was between 17 ms faster and 6 ms slower at 5,000 people, and at 50,000 it was faster on three, level on one and 23 ms slower on one. Against the slower of the two alone, which is closer to Neon, it was 7–25 ms slower at 5,000, and between 137 ms faster and 116 ms slower at 50,000. The note must say this has not been measured on Neon. Measuring it needs a throwaway Neon branch with made-up people, and Jason's yes first.
-- [ ] **Step 5: Raise the floors** in `people-search-baseline.json` to the new scores. Run `npx tsx scripts/run-smoke.ts --only people-search-ranking`. Expected: PASS.
+- [ ] **Step 5: Raise the floors** in `people-search-baseline.json` to the new scores. Run `npx tsx scripts/run-smoke.ts --only smoke-people-search-ranking`. Expected: PASS.
 - [ ] **Step 6: Write the note:** order and speed tables, every constant changed and why, every smoke expectation changed and why, what was not measured.
 - [ ] **Step 7: Commit.** `perf(search): tune the people ranking and raise its CI floor`
 
