@@ -324,6 +324,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-email-actions": "pure",
   "smoke-email-no-resend": "pure",
   "smoke-compose-draft": "pure",
+  "smoke-composer-rules": "pure",
   "smoke-graph-canvas": "pure",
   "smoke-constellation-modules": "pure",
   "smoke-constellation-open-report": "pure",

@@ -72,7 +72,7 @@ async function main() {
   try {
     const [maya] = await db
       .insert(schema.contacts)
-      .values({ userId: USER, fullName: "Maya Lin", firstName: "Maya", email: "Maya@Work.io", followUpStatus: "due", nextFollowUpAt: new Date() })
+      .values({ userId: USER, fullName: "Maya Lin", firstName: "Maya", email: "Maya@Work.io", followUpStatus: "due", nextFollowUpAt: new Date(), linkedinUrl: "https://www.linkedin.com/in/maya-lin", phone: "+1 555 0100" })
       .returning();
     await db.insert(schema.contactIdentities).values({ userId: USER, contactId: maya!.id, kind: "email", value: "maya@home.io" });
     const [sam] = await db.insert(schema.contacts).values({ userId: USER, fullName: "Sam Ortiz", email: "sam@work.io" }).returning();
@@ -86,6 +86,25 @@ async function main() {
       JSON.stringify(noConn?.contact?.emails) === JSON.stringify(["maya@work.io", "maya@home.io"]),
       JSON.stringify(noConn?.contact?.emails)
     );
+    check(
+      "their LinkedIn and phone",
+      noConn?.contact?.linkedinUrl === "https://www.linkedin.com/in/maya-lin" && noConn.contact.phone === "+1 555 0100",
+      JSON.stringify(noConn?.contact)
+    );
+    check("no history, no last channel", noConn?.contact?.lastChannel === null);
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
+    await db.insert(schema.interactions).values(
+      (["email", "linkedin_message", "note"] as const).map((interactionType, i) => ({
+        userId: USER,
+        contactId: maya!.id,
+        interactionType,
+        interactionDate: daysAgo(3 - i),
+      }))
+    );
+    const lastChannel = (await getComposeContext(USER, maya!.id))?.contact?.lastChannel;
+    check("the newest message says where, a newer note doesn't", lastChannel === "linkedin", String(lastChannel));
+    // The send checks below count Maya's history.
+    await db.delete(schema.interactions).where(eq(schema.interactions.contactId, maya!.id));
     check("someone else's contact gives no context", (await getComposeContext(USER, foreign!.id)) === null);
     check("compose without a contact works", (await getComposeContext(USER, null))?.contact === null);
 

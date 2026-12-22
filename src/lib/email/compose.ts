@@ -4,6 +4,7 @@ import {
   contactIdentities,
   contacts,
   emailSends,
+  interactions,
   type EmailAttachmentRef,
   type EmailFailureKind,
   type EmailOrigin,
@@ -12,6 +13,7 @@ import { DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
 import { SEND_SUBJECT_MAX } from "@/lib/chat-send";
 import { hasBlobTokenInEnv } from "@/lib/contact-avatar";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
+import type { ComposeChannel } from "@/lib/compose-text";
 import { contactSearchCondition } from "@/lib/contact-search-rank";
 import { verifyAttachmentRefs, type AttachmentFailure, type AttachmentInput } from "@/lib/email/attachments";
 import { UNDO_DELAY_MS } from "@/lib/email/config";
@@ -23,6 +25,7 @@ import {
   type ReplyTarget,
   type ResolvedReply,
 } from "@/lib/email/reply-targets";
+import { channelFromHistory } from "@/lib/message-format";
 import { getSendCapability, resolveSender, type MailboxId, type SendCapability } from "@/lib/email/sender";
 import { loadEmailSettings } from "@/lib/email/settings";
 import { appendSignature } from "@/lib/email/signature";
@@ -54,6 +57,10 @@ export type ComposeContext = {
     avatarUrl: string | null;
     /** Primary email first, then identity emails; lowercased and deduped. */
     emails: string[];
+    linkedinUrl: string | null;
+    phone: string | null;
+    /** Where the two of you last wrote to each other. */
+    lastChannel: ComposeChannel | null;
   } | null;
 };
 
@@ -70,21 +77,33 @@ export async function getComposeContext(userId: string, contactId: string | null
       preferredName: contacts.preferredName,
       firstName: contacts.firstName,
       email: contacts.email,
+      linkedinUrl: contacts.linkedinUrl,
+      phone: contacts.phone,
       avatarUrl: clientAvatarUrlSql.as("avatar_url"),
     })
     .from(contacts)
     .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
   if (!row) return null;
-  const identities = await db
-    .select({ value: contactIdentities.value })
-    .from(contactIdentities)
-    .where(
-      and(
-        eq(contactIdentities.userId, userId),
-        eq(contactIdentities.contactId, contactId),
-        eq(contactIdentities.kind, "email")
-      )
-    );
+  // Only once the contact is confirmed as this user's.
+  const [identities, recent, replyTargets] = await Promise.all([
+    db
+      .select({ value: contactIdentities.value })
+      .from(contactIdentities)
+      .where(
+        and(
+          eq(contactIdentities.userId, userId),
+          eq(contactIdentities.contactId, contactId),
+          eq(contactIdentities.kind, "email")
+        )
+      ),
+    db
+      .select({ type: interactions.interactionType })
+      .from(interactions)
+      .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)))
+      .orderBy(desc(interactions.interactionDate))
+      .limit(25),
+    listReplyTargets(userId, contactId),
+  ]);
   const emails: string[] = [];
   for (const e of [row.email, ...identities.map((i) => i.value)]) {
     const v = e?.trim().toLowerCase();
@@ -94,14 +113,16 @@ export async function getComposeContext(userId: string, contactId: string | null
     capability,
     signature,
     attachmentsAvailable,
-    // Only once the contact is confirmed as this user's.
-    replyTargets: await listReplyTargets(userId, contactId),
+    replyTargets,
     contact: {
       id: row.id,
       name: row.preferredName || row.fullName,
       firstName: row.firstName,
       avatarUrl: row.avatarUrl,
       emails,
+      linkedinUrl: row.linkedinUrl,
+      phone: row.phone,
+      lastChannel: channelFromHistory(recent.map((r) => r.type)),
     },
   };
 }
