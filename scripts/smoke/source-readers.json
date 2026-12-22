@@ -430,6 +430,10 @@
     "src/actions/reminders.ts",
     "src/lib/plan-guards.ts"
   ],
+  "smoke-progress-ring.ts": [
+    "src/components/capture/drive-capture-button.tsx",
+    "src/components/imports/import-hub.tsx"
+  ],
   "smoke-provider-exhaustive.ts": [
     "scripts/smoke-admin-health.ts",
     "scripts/smoke-admin-roster.ts",

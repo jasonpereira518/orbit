@@ -9,6 +9,7 @@
 import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 import { ProgressRing } from "../src/components/jobs/progress-ring";
 import { JobIcon } from "../src/components/jobs/job-icon";
 import { NoteSourceMark } from "../src/components/capture/note-source-mark";
@@ -88,6 +89,11 @@ check(
   "notes from Drive wear the same logo on Capture and Meetings",
   driveNote.includes('data-mark="drive"') && !driveNote.includes("/api/logos/") && driveNote.includes("size-4")
 );
+
+for (const file of ["src/components/capture/drive-capture-button.tsx", "src/components/imports/import-hub.tsx"]) {
+  const src = readFileSync(file, "utf8");
+  check(`${file}: the Google Drive button wears the logo`, src.includes("<DriveMark") && !src.includes("<HardDrive"));
+}
 
 if (failures) {
   console.error(`\n${failures} progress-ring check(s) failed`);
