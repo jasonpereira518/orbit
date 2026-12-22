@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 import styles from "./solar-system.module.css";
 
 /**
- * The solar system above an empty sky: a gold sun and five planets slowly going round it. Planets
+ * The solar system above an empty sky, and `small` beside the refresh progress on the same page: a
+ * gold sun and five planets slowly going round it. Planets
  * are stills from public/brand/solar-system, moved by CSS with transform and opacity only. No
  * hooks, so it renders in server and client components alike. Dark surfaces only. Decorative, so
  * always `aria-hidden`.
@@ -89,12 +90,14 @@ function Planet({ name, radius, orbit, lap, start }: (typeof PLANETS)[number]) {
   );
 }
 
-export function SolarSystem({ className }: { className?: string }) {
+export function SolarSystem({ small = false, className }: { small?: boolean; className?: string }) {
+  // One id per size: both can be on the page at once, and a hidden copy's gradient draws nothing.
+  const line = small ? "orbit-solar-line-small" : "orbit-solar-line";
   return (
-    <span aria-hidden className={cn(styles.sky, className)}>
+    <span aria-hidden className={cn(styles.sky, small && styles.small, className)}>
       <span className={styles.square}>
         <svg className={styles.fill} viewBox="-200 -200 400 400" style={{ transform: `rotate(${ROLL}deg)` }}>
-          <linearGradient id="orbit-solar-line" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={line} x1="0" y1="0" x2="0" y2="1">
             <stop stopColor="#d4b469" stopOpacity={0.051} />
             <stop offset="1" stopColor="#d4b469" stopOpacity={0.34} />
           </linearGradient>
@@ -104,7 +107,7 @@ export function SolarSystem({ className }: { className?: string }) {
               rx={orbit * 100}
               ry={(orbit * 100 * K).toFixed(2)}
               fill="none"
-              stroke="url(#orbit-solar-line)"
+              stroke={`url(#${line})`}
               vectorEffect="non-scaling-stroke"
             />
           ))}

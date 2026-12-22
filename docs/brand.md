@@ -41,7 +41,7 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
 ```
-- **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears in one place: above "Your sky is empty" on `/graph` when there are no contacts. Dark surfaces only, 160px wide, and hidden on windows too short to fit it. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
+- **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears only on `/graph`, in two places: above "Your sky is empty" when there are no contacts (160px wide, hidden on windows too short to fit it), and beside the progress bar while the constellation refreshes (`small`, 96px). Dark surfaces only. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/brand/render-solar-system.py -- --out /tmp/solar-system
