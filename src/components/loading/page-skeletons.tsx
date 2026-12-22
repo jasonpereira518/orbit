@@ -557,16 +557,32 @@ export function OnboardingPageSkeleton() {
   );
 }
 
+/**
+ * Holds the sign-in form's place in the night-sky frame ((auth)/layout.tsx). The size is the
+ * form's own, measured: 350 by 449 on a phone, 400 by 409 wider, so nothing jumps when it
+ * arrives.
+ */
 export function AuthPageSkeleton() {
   return (
-    <LoadingRegion label="Loading sign-in" className="flex min-h-dvh items-center justify-center bg-background p-6">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="space-y-2 text-center">
-          <Skeleton className="mx-auto h-8 w-24" />
-          <Skeleton className="mx-auto h-4 w-48" />
-        </div>
-        <Skeleton className="h-80 w-full rounded-xl" />
+    <LoadingRegion
+      label="Loading sign-in"
+      className="flex h-[28rem] w-[min(25rem,calc(100vw-2.5rem))] flex-col gap-6 rounded-xl border border-border bg-card p-8 min-[30em]:h-[25.5rem]"
+    >
+      <div className="space-y-2">
+        <Skeleton className="mx-auto h-6 w-32" />
+        <Skeleton className="mx-auto h-4 w-56 max-w-full" />
       </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
+      </div>
+      <Skeleton className="h-px w-full" />
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-8 w-full" />
+      </div>
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="mx-auto mt-auto h-4 w-44" />
     </LoadingRegion>
   );
 }

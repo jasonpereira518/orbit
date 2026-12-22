@@ -8,6 +8,11 @@
  * Pure: renders and reads files, no database. Run: npx tsx scripts/smoke-auth-sky.ts
  */
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import AuthLayout from "../src/app/(clerk)/(auth)/layout";
+import { SceneryBoundary } from "../src/components/auth/auth-scenery";
+import { AuthPageSkeleton } from "../src/components/loading/page-skeletons";
 import { clerkAppearance, clerkAuthAppearance } from "../src/lib/clerk-appearance";
 import { contrastRatio, MIN_CONTRAST } from "../src/lib/contrast";
 import { forcedThemeFor } from "../src/lib/forced-theme";
@@ -16,6 +21,9 @@ const PAGES = [
   "src/app/(clerk)/(auth)/sign-in/[[...sign-in]]/page.tsx",
   "src/app/(clerk)/(auth)/sign-up/[[...sign-up]]/page.tsx",
 ];
+const ERROR = "src/app/(clerk)/(auth)/error.tsx";
+const INVITE = "src/components/auth/invite-signed-in-notice.tsx";
+const SCENERY = "src/components/auth/auth-scenery.tsx";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -89,6 +97,40 @@ check("other Clerk windows are unchanged", !("formFieldInput" in clerkAppearance
 for (const page of PAGES) {
   check(`${page} uses it`, read(page).includes("appearance={clerkAuthAppearance}"));
 }
+
+console.log("\nThe frame");
+const html = renderToStaticMarkup(createElement(AuthLayout, null, createElement("i", { id: "form" })));
+check("the page is the night sky", html.includes("landing-root") && html.includes("bg-night-sky"));
+check(
+  "the logo leads home",
+  /<a[^>]*aria-label="Orbit home"[^>]*href="\/"|<a[^>]*href="\/"[^>]*aria-label="Orbit home"/.test(html),
+);
+check("one main landmark", html.split('<main id="main-content"').length === 2);
+check(
+  "the form comes before the planets",
+  html.indexOf('id="form"') > 0 && html.indexOf('id="form"') < html.indexOf("data-auth-planets"),
+);
+check("the server sends no planet pictures", !html.includes("/landing/planets/"));
+
+console.log("\nA sky that fails to load");
+const broken = new SceneryBoundary({ children: "sky" });
+check("a sky that loads is drawn", broken.render() === "sky");
+broken.state = SceneryBoundary.getDerivedStateFromError();
+check("a sky that fails draws nothing", broken.render() === null);
+check("both pieces are guarded", read(SCENERY).split("<SceneryBoundary>").length === 3);
+
+console.log("\nEvery page draws only its own card");
+for (const file of [...PAGES, INVITE]) {
+  check(`${file} leaves the page to the frame`, !/min-h-dvh|bg-background/.test(read(file)));
+}
+for (const page of PAGES) {
+  check(`${page} holds the form's place`, read(page).includes("fallback={<AuthPageSkeleton />}"));
+}
+for (const file of [...PAGES, INVITE, ERROR]) {
+  check(`${file} puts its message on a card`, read(file).includes("bg-card"));
+}
+const placeholder = renderToStaticMarkup(createElement(AuthPageSkeleton));
+check("the placeholder is a card, not a page", placeholder.includes("bg-card") && !/min-h-dvh|bg-background/.test(placeholder));
 
 if (failures) {
   console.error(`\nFAILED: ${failures} check(s).`);

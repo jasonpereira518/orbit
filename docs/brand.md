@@ -68,7 +68,7 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 ## First impressions
 
-Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
+Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins. The frame is `src/app/(clerk)/(auth)/layout.tsx`; a page in that group draws only its own card.
 
 ## Page frame
 

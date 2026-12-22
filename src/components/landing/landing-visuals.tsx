@@ -6,7 +6,7 @@ import type { HeroSolarCamera } from "@/components/landing/hero-solar-system";
 
 /**
  * Callers: landing-page.tsx, hero-pin.tsx, marketing-doc.tsx, interest/page.tsx,
- * pricing/page.tsx, upgrade/page.tsx. Defers heavy starfield/solar chunks until idle so
+ * pricing/page.tsx, upgrade/page.tsx, auth-scenery.tsx. Defers heavy starfield/solar chunks until idle so
  * cold `/` LCP copy wins the connection. User: "Implement the plan as specified..."
  */
 
