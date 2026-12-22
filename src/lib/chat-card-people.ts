@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { contacts, type ChatRecommendation } from "@/db/schema";
+import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { draftContactIdsIn } from "@/lib/chat-draft-block";
 import type { CardPerson } from "@/lib/chat-card-data";
 import { peopleIdsIn } from "@/lib/chat-directives";
@@ -16,13 +17,19 @@ import { isUuid } from "@/lib/input/ids";
  */
 export async function loadCardPeople(
   userId: string,
-  messages: ReadonlyArray<{ role: string; content: string; recommendations?: ChatRecommendation[] | null }>
+  messages: ReadonlyArray<{
+    role: string;
+    content: string;
+    recommendations?: ChatRecommendation[] | null;
+    proposedActions?: StoredProposedAction[] | null;
+  }>
 ): Promise<Record<string, CardPerson>> {
   const ids = new Set<string>();
   for (const m of messages) {
     if (m.role !== "assistant") continue;
     for (const id of [...peopleIdsIn(m.content), ...draftContactIdsIn(m.content)]) ids.add(id);
     for (const r of m.recommendations ?? []) if (r.contact_id) ids.add(r.contact_id);
+    for (const a of m.proposedActions ?? []) if (a.contactId) ids.add(a.contactId);
   }
   // Directive ids are the model's text: one that is not a uuid would fail the whole query.
   const wanted = [...ids].filter(isUuid);

@@ -5,7 +5,6 @@ import Link from "next/link";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { CardDensity } from "@/components/chat/cards/chat-card";
 import { ChatThingBlock } from "@/components/chat/cards/thing-cards";
 import { SourceChip } from "@/components/chat/source-chip";
 import type { EvidenceSource } from "@/lib/chat-evidence";
@@ -246,7 +245,6 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   streaming = false,
   renderPeople,
   renderDraft,
-  density = "full",
 }: {
   children: string;
   className?: string;
@@ -267,8 +265,6 @@ export const ChatMarkdown = memo(function ChatMarkdown({
    * something editable. Without it the block shows as the plain code it is in the text.
    */
   renderDraft?: (draft: Extract<AnswerSegment, { kind: "draft" }>) => ReactNode;
-  /** How roomy the meeting, reminder and company cards are: the ask bar's are `compact`. */
-  density?: CardDensity;
 }) {
   // Keyed on the names and hrefs, not the array's identity: the caller builds a fresh array
   // each render, and rebuilding the components would remount every rendered node.
@@ -324,7 +320,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
           return renderDraft ? <div key={i}>{renderDraft(segment)}</div> : markdown(segment.raw, i);
         }
         if (segment.kind === "meeting" || segment.kind === "reminder" || segment.kind === "company") {
-          return <ChatThingBlock key={i} segment={segment} blocks={blocks} density={density} />;
+          return <ChatThingBlock key={i} segment={segment} blocks={blocks} />;
         }
         return renderPeople ? <div key={i}>{renderPeople(segment.ids)}</div> : null;
       })}

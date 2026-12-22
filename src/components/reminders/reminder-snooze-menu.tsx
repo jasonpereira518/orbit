@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Clock } from "lucide-react";
 import { MonthCalendar, toLocalYmd } from "@/components/ui/date-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -38,7 +38,7 @@ export function ReminderSnoozeMenu({
   disabled?: boolean;
   triggerClassName?: string;
   /** Visible text; omit for an icon-only trigger. */
-  triggerLabel?: string;
+  triggerLabel?: ReactNode;
   align?: "start" | "center" | "end";
 }) {
   const presets = snoozePresets(today);

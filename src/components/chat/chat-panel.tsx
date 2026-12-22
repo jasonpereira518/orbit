@@ -2996,6 +2996,7 @@ const AssistantBubble = memo(function AssistantBubble({
             actions={msg.proposedActions!}
             nameById={nameById}
             photoById={photoById}
+            roleById={roles}
             pending={!msg.persisted}
             onSettled={(actionId, next) => onActionSettled?.(msg.id, actionId, next)}
           />

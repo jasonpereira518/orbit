@@ -2,6 +2,7 @@
 
 import {
   AlarmClock,
+  ArrowUpRight,
   Briefcase,
   Flag,
   GraduationCap,
@@ -9,9 +10,9 @@ import {
   Megaphone,
   Mic,
   Radar,
-  Settings2,
   Target,
   Bell,
+  Brain,
   Calendar,
   CalendarClock,
   CalendarPlus,
@@ -30,16 +31,16 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { addMeetingToCalendar, commitProposedAction, dismissProposedAction, undoProposedAction } from "@/actions/chat-actions";
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
-import { CardAction, ChatCard, KindMark, PersonMark } from "@/components/chat/cards/chat-card";
+import { CardAction, ChatButton, ChatPanel, ChatRow, KindMark, PersonMark } from "@/components/chat/cards/chat-card";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { SuccessCheck } from "@/components/motion/success-check";
 import { cn } from "@/lib/utils";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
-import { Button } from "@/components/ui/button";
+import { changeLines, changeVerb } from "@/lib/chat-change-copy";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { toast } from "@/lib/toast";
 import { integrationHref } from "@/components/settings/sections";
@@ -64,6 +65,7 @@ const TOOL_ICON: Record<string, typeof NotebookPen> = {
   create_event: CalendarPlus,
   mark_spoke_to: MessageCircle,
   delete_event: Trash2,
+  remember: Brain,
   add_goal: Target,
   remove_goal: Target,
   set_schools: GraduationCap,
@@ -83,7 +85,6 @@ const TOOL_ICON: Record<string, typeof NotebookPen> = {
   link_meeting_to_event: Mic,
   discard_meeting: Trash2,
   draft_email: Mail,
-  set_writing_instructions: Settings2,
   set_radar_autopilot: Radar,
 };
 
@@ -107,10 +108,16 @@ async function commitOne(messageId: string, action: StoredProposedAction): Promi
   return { ...action, status: "proposed" };
 }
 
+/** What a settled or working change says under its title. */
+function StatusLine({ children, arrive = false }: { children: ReactNode; arrive?: boolean }) {
+  return <p className={cn("mt-0.5 flex items-center gap-1.5 text-sm text-muted-foreground", arrive && "action-done-in")}>{children}</p>;
+}
+
 /**
- * A card per change a chat answer proposed, with the exact sentence of what will happen.
- * Confirm is the only path to the real write; Dismiss and a reload leave it untouched. A done
- * card whose commit stored an inverse offers Undo. A destructive one says what will be lost.
+ * One change a chat answer proposed, as one row: the exact words of what will happen, a button
+ * that names it ("Set reminder") and a cross. That button is the only path to the real write;
+ * the cross and a reload leave it untouched. A done one whose commit stored an inverse offers
+ * Undo. A destructive one says it can't be undone.
  *
  * Local `busy` covers the click-to-response gap; what persists is the row's own `status`,
  * passed back from the server on success and failure, so a reload shows the true state.
@@ -120,6 +127,7 @@ export function ProposedActionsCard({
   action,
   contactName,
   photoUrl,
+  company,
   pending = false,
   onSettled,
 }: {
@@ -129,6 +137,8 @@ export function ProposedActionsCard({
   contactName?: string | null;
   /** Their stored photo, when the answer's activity learned it. */
   photoUrl?: string | null;
+  /** Where they work, for the logo on their photo. */
+  company?: string | null;
   /**
    * The card streamed in before its answer was saved. It shows straight away, so the person
    * reads it beside the answer that proposed it, but every control waits: committing needs the
@@ -216,130 +226,112 @@ export function ProposedActionsCard({
     setBusy(false);
   }
 
+  const { title, detail } = changeLines(action);
+  const open = action.status === "proposed";
+  const spin = <Loader2 className="animate-spin" aria-hidden />;
+
   return (
-    <ChatCard
-      tone={destructive && action.status === "proposed" ? "destructive" : "default"}
-      mark={
-        contactId ? (
-          <PersonMark contactId={contactId} name={contactName ?? ""} photoUrl={photoUrl} />
-        ) : (
-          <KindMark icon={Icon} tone={destructive ? "destructive" : "neutral"} />
-        )
-      }
-      // The exact sentence of what will happen: read, not skimmed, so not in bold.
-      title={<p className="font-normal">{action.preview}</p>}
-    >
-      <div className="flex flex-wrap items-center gap-2 pointer-coarse:gap-4">
-        {action.status === "proposed" && draft && (
-          <>
-            <Button type="button" size="sm" onClick={() => setSending(true)} disabled={busy} aria-label={`Review and send: ${action.preview}`}>
-              <Mail className="size-3.5" aria-hidden />
-              Review and send…
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy} aria-label={`Dismiss: ${action.preview}`}>
-              <X className="size-3.5" aria-hidden />
-              Dismiss
-            </Button>
-            {/* The dialog shows From, To and Subject and sends only on its own button; this
-                card only learns afterwards that it went, and marks itself done. */}
-            <GmailSendDialog
-              open={sending}
-              onOpenChange={setSending}
-              messageId={messageId}
-              contactId={draft.contactId}
-              name={contactName ?? ""}
-              body={draft.body}
-              onSent={() => {
-                setSending(false);
-                void commitOne(messageId, action).then(onSettled);
-              }}
-            />
-          </>
-        )}
-        {action.status === "proposed" && !draft && (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              variant={destructive ? "destructive" : "default"}
-              onClick={confirm}
-              disabled={busy}
-              aria-label={`${destructive ? "Confirm and delete" : "Confirm"}: ${action.preview}`}
-            >
-              {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-              {destructive ? "Delete" : "Confirm"}
-            </Button>
-            <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy} aria-label={`Dismiss: ${action.preview}`}>
-              <X className="size-3.5" aria-hidden />
-              Dismiss
-            </Button>
-          </>
-        )}
-        {action.status === "committing" && (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden /> Working…
-          </span>
-        )}
-        {action.status === "done" && (
-          <span className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", sawPending && "action-done-in")}>
-            {sawPending ? <SuccessCheck className="size-3.5" delayMs={40} /> : <Check className="size-3.5 text-primary" aria-hidden />}
-            {action.autoApplied ? "Done for you" : "Done"}
-            {resultHref && (
-              <>
-                {" · "}
-                <Link href={resultHref} className="text-primary underline underline-offset-2">
-                  View
+    <ChatPanel>
+      <ChatRow
+        mark={
+          contactId ? (
+            <PersonMark contactId={contactId} name={contactName ?? ""} photoUrl={photoUrl} company={company} />
+          ) : (
+            <KindMark icon={Icon} tone={destructive ? "destructive" : "neutral"} />
+          )
+        }
+        title={<span className={cn(!open && action.status !== "done" && "text-muted-foreground")}>{title}</span>}
+        actions={
+          open ? (
+            <>
+              <ChatButton
+                kind={destructive ? "danger" : "primary"}
+                onClick={draft ? () => setSending(true) : confirm}
+                disabled={busy}
+                aria-label={`${changeVerb(action.args.tool)}: ${action.preview}`}
+              >
+                {busyAction ? spin : <Icon aria-hidden />}
+                {changeVerb(action.args.tool)}
+              </ChatButton>
+              {destructive ? (
+                <ChatButton kind="bare" onClick={dismiss} disabled={busy} aria-label={`Keep, don’t do this: ${action.preview}`}>
+                  <X aria-hidden /> Keep
+                </ChatButton>
+              ) : (
+                <CardAction label={`Dismiss: ${action.preview}`} title="Dismiss" onClick={dismiss} disabled={busy}>
+                  <X aria-hidden />
+                </CardAction>
+              )}
+            </>
+          ) : action.status === "done" && (action.undo || offerCalendar) ? (
+            <>
+              {offerCalendar && (
+                <ChatButton onClick={addToCalendar} disabled={busy} aria-label={`Add to calendar: ${action.preview}`}>
+                  <CalendarPlus aria-hidden /> Add to calendar
+                </ChatButton>
+              )}
+              {action.undo && (
+                <ChatButton onClick={undo} disabled={busy} aria-label={`Undo: ${action.preview}`}>
+                  {busyAction ? spin : <Undo2 aria-hidden />} Undo
+                </ChatButton>
+              )}
+            </>
+          ) : undefined
+        }
+      >
+        {detail && <p className="mt-0.5 text-sm break-words text-muted-foreground">{detail}</p>}
+        <div aria-live="polite">
+          {action.status === "committing" && (
+            <StatusLine>
+              <Loader2 className="size-4 animate-spin" aria-hidden /> Working…
+            </StatusLine>
+          )}
+          {action.status === "undoing" && (
+            <StatusLine>
+              <Loader2 className="size-4 animate-spin" aria-hidden /> Undoing…
+            </StatusLine>
+          )}
+          {action.status === "done" && (
+            <StatusLine arrive={sawPending}>
+              {sawPending ? <SuccessCheck className="size-4" delayMs={40} /> : <Check className="size-4 text-primary" aria-hidden />}
+              {action.autoApplied ? "Done for you" : "Done"}
+              {resultHref && (
+                <Link
+                  href={resultHref}
+                  aria-label={`View: ${action.preview}`}
+                  className="relative inline-flex tap-target items-center gap-1 pl-1.5 font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  <ArrowUpRight className="size-4" aria-hidden /> View
                 </Link>
-              </>
-            )}
-            {action.undo && (
-              <>
-                {" · "}
-                <button
-                  type="button"
-                  onClick={undo}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1 text-primary underline underline-offset-2 disabled:opacity-50"
-                  aria-label={`Undo: ${action.preview}`}
-                >
-                  {busy ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Undo2 className="size-3" aria-hidden />}
-                  Undo
-                </button>
-              </>
-            )}
-            {offerCalendar && (
-              <>
-                {" · "}
-                <button
-                  type="button"
-                  onClick={addToCalendar}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1 text-primary underline underline-offset-2 disabled:opacity-50"
-                  aria-label={`Add to calendar: ${action.preview}`}
-                >
-                  <CalendarPlus className="size-3" aria-hidden />
-                  Add to calendar
-                </button>
-              </>
-            )}
-          </span>
-        )}
-        {action.status === "undoing" && (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden /> Undoing…
-          </span>
-        )}
-        {action.status === "undone" && <span className="text-xs text-muted-foreground">Undone</span>}
-        {action.status === "dismissed" && <span className="text-xs text-muted-foreground">Dismissed</span>}
-        {pending && action.status === "proposed" && (
-          <span className="text-xs text-muted-foreground">Saving the answer…</span>
-        )}
-      </div>
-    </ChatCard>
+              )}
+            </StatusLine>
+          )}
+          {action.status === "undone" && <StatusLine>Undone</StatusLine>}
+          {action.status === "dismissed" && <StatusLine>{destructive ? "Kept" : "Dismissed"}</StatusLine>}
+          {pending && open && <StatusLine>Saving the answer…</StatusLine>}
+        </div>
+      </ChatRow>
+      {/* The dialog shows From, To and Subject and sends only on its own button; this card only
+          learns afterwards that it went, and marks itself done. */}
+      {open && draft && (
+        <GmailSendDialog
+          open={sending}
+          onOpenChange={setSending}
+          messageId={messageId}
+          contactId={draft.contactId}
+          name={contactName ?? ""}
+          body={draft.body}
+          onSent={() => {
+            setSending(false);
+            void commitOne(messageId, action).then(onSettled);
+          }}
+        />
+      )}
+    </ChatPanel>
   );
 }
 
-/** What the one-line summary calls a kind of change ("2 reminders · 1 note"). */
+/** What the one-line summary calls a kind of change ("2 reminders, 1 note"). */
 const NOUN: Record<string, readonly [string, string]> = {
   create_reminder: ["reminder", "reminders"],
   schedule_follow_up: ["follow-up", "follow-ups"],
@@ -357,9 +349,8 @@ const NOUN: Record<string, readonly [string, string]> = {
   add_goal: ["goal", "goals"],
 };
 const OTHER = ["other change", "other changes"] as const;
-const REMINDERISH = new Set(["create_reminder", "schedule_follow_up", "complete_reminder", "snooze_reminder", "reschedule_reminder"]);
 
-function kindSummary(actions: StoredProposedAction[], sep: string): string {
+function kindSummary(actions: StoredProposedAction[]): string {
   const counts = new Map<readonly [string, string], number>();
   for (const a of actions) {
     const noun = NOUN[a.args.tool] ?? OTHER;
@@ -370,18 +361,18 @@ function kindSummary(actions: StoredProposedAction[], sep: string): string {
       const [one, many] = noun === OTHER && counts.size === 1 ? ["change", "changes"] : noun;
       return `${n} ${n === 1 ? one : many}`;
     })
-    .join(sep);
+    .join(", ");
 }
 
-/** Confirm all may take it: no send dialog, nothing lost, not already applied for them. */
+/** Apply may take it: no send dialog, nothing lost, not already applied for them. */
 function batchable(action: StoredProposedAction): boolean {
   return !action.destructive && !draftOf(action) && !action.autoApplied;
 }
 
 /**
- * Two or more plain changes as one line: their faces, "5 suggested changes", what kinds, and
- * Apply all. The chevron opens a checklist to untick any first; unticked ones are dismissed as
- * skipped. Applying commits one at a time and stops at the first failure, the rest stay
+ * Two or more plain changes as one line: their faces, "5 changes ready", what kinds, and Apply,
+ * which counts what is ticked. The chevron opens the checklist to untick any first; unticked
+ * ones are dismissed as skipped. Applying commits one at a time and stops at the first failure, the rest stay
  * waiting. Once settled the line says what was done, with one Undo for all of it.
  */
 function ProposedActionsBundle({
@@ -452,97 +443,91 @@ function ProposedActionsBundle({
 
   const settled = waiting.length === 0;
   const title = !settled
-    ? `${waiting.length} suggested ${waiting.length === 1 ? "change" : "changes"}`
+    ? `${waiting.length} ${waiting.length === 1 ? "change" : "changes"} ready`
     : done.length > 0
-      ? `Done: ${kindSummary(done, ", ")}`
+      ? `${done.length} ${done.length === 1 ? "change" : "changes"} made`
       : undone > 0
         ? "Undone, nothing changed"
-        : "Skipped";
-  const subtitle = !settled
-    ? [kindSummary(waiting, " · "), done.length > 0 && `${done.length} done`].filter(Boolean).join(" · ")
-    : [skipped > 0 && `skipped ${skipped}`, undone > 0 && done.length > 0 && `undid ${undone}`].filter(Boolean).join(" · ");
-
-  const commit = !settled ? (
-    <Button type="button" size="sm" onClick={apply} disabled={busy || chosen.length === 0}>
-      {progress ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-      {chosen.length === waiting.length ? `Apply all ${chosen.length}` : `Apply ${chosen.length}`}
-    </Button>
-  ) : undoable.length > 0 ? (
-    <button
-      type="button"
-      onClick={undoAll}
-      disabled={busy}
-      className="relative inline-flex tap-target items-center gap-1 px-1 text-xs text-primary underline underline-offset-2 disabled:opacity-50"
-    >
-      {progress ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Undo2 className="size-3" aria-hidden />}
-      Undo
-    </button>
-  ) : null;
+        : "Skipped, nothing changed";
+  const subtitle = [
+    kindSummary(settled ? done : waiting),
+    !settled && done.length > 0 && `${done.length} done`,
+    skipped > 0 && done.length > 0 && `${skipped} skipped`,
+    undone > 0 && done.length > 0 && `${undone} undone`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const spin = <Loader2 className="animate-spin" aria-hidden />;
 
   return (
-    <ChatCard
-      className="@container"
-      mark={
-        faces.length > 0 ? (
-          <span className="flex shrink-0 items-center" aria-hidden>
-            {faces.slice(0, 4).map((id, i) => (
-              <ContactAvatar
-                key={id}
-                contactId={id}
-                fullName={nameById.get(id) ?? ""}
-                profileImageUrl={photoById?.get(id)}
-                size="sm"
-                className={cn("size-7 ring-2 ring-background", i > 0 && "-ml-2.5")}
-              />
-            ))}
-          </span>
-        ) : (
-          <KindMark icon={ListChecks} />
-        )
-      }
-      title={title}
-      subtitle={subtitle || undefined}
-      trailing={
-        <div className="flex shrink-0 items-center gap-1">
-          <CardAction
-            label={open ? "Hide the changes" : "Review the changes"}
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setOpen((v) => !v)}
-          >
-            <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
-          </CardAction>
-          <span className="hidden @md:contents">{commit}</span>
-        </div>
-      }
-    >
-      {/* Narrow (the ask bar): the button drops to its own row so the title keeps its width.
-          display:none, not empty, on wide cards, so it adds no gap. */}
-      {commit && <div className="flex @md:hidden">{commit}</div>}
-      <span className="sr-only" role="status" aria-live="polite">
-        {progress ?? ""}
-      </span>
-      {pending && !settled && <p className="text-xs text-muted-foreground">Saving the answer…</p>}
+    <ChatPanel>
+      <ChatRow
+        mark={
+          settled && done.length > 0 ? (
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-primary dark:bg-foreground/[0.07]">
+              <Check className="size-5" aria-hidden />
+            </span>
+          ) : faces.length > 0 ? (
+            <span className="flex shrink-0 items-center" aria-hidden>
+              {faces.slice(0, 3).map((id, i) => (
+                <ContactAvatar
+                  key={id}
+                  contactId={id}
+                  fullName={nameById.get(id) ?? ""}
+                  profileImageUrl={photoById?.get(id)}
+                  size="sm"
+                  className={cn("size-9 ring-2 ring-card dark:ring-muted", i > 0 && "-ml-2.5")}
+                />
+              ))}
+            </span>
+          ) : (
+            <KindMark icon={ListChecks} />
+          )
+        }
+        title={title}
+        actions={
+          <>
+            {!settled ? (
+              <ChatButton kind="primary" onClick={apply} disabled={busy || chosen.length === 0}>
+                {progress ? spin : <Check aria-hidden />} Apply {chosen.length}
+              </ChatButton>
+            ) : undoable.length > 0 ? (
+              <ChatButton onClick={undoAll} disabled={busy}>
+                {progress ? spin : <Undo2 aria-hidden />} Undo
+              </ChatButton>
+            ) : null}
+            <CardAction
+              label={open ? "Hide the changes" : "Review the changes"}
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen((v) => !v)}
+            >
+              <ChevronDown className={cn("transition-transform duration-200 ease-house motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
+            </CardAction>
+          </>
+        }
+      >
+        {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
+        <span className="sr-only" role="status" aria-live="polite">
+          {progress ?? ""}
+        </span>
+        {pending && !settled && <StatusLine>Saving the answer…</StatusLine>}
+      </ChatRow>
       {open && (
-        <ul id={listId} className="-mx-1 flex flex-col">
+        <ul id={listId} className="divide-y">
           {actions.map((a) => {
-            const Icon = TOOL_ICON[a.args.tool] ?? NotebookPen;
-            const proposed = a.status === "proposed";
-            const on = proposed && !off.has(a.id);
-            const tile = (
-              <span
-                className={cn(
-                  "flex size-6 shrink-0 items-center justify-center rounded-md",
-                  REMINDERISH.has(a.args.tool) ? "bg-gold/15 text-gold-ink" : "bg-muted text-muted-foreground"
-                )}
-              >
-                <Icon className="size-3.5" aria-hidden />
+            const on = !off.has(a.id);
+            const { title: what, detail } = changeLines(a);
+            const words = (
+              <span className="min-w-0 flex-1 text-[0.9375rem] leading-snug break-words">
+                {what}
+                {detail && <span className="text-sm text-muted-foreground"> · {detail}</span>}
               </span>
             );
             return (
               <li key={a.id}>
-                {proposed ? (
-                  <label className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1.5 hover:bg-muted/60">
+                {a.status === "proposed" ? (
+                  <label className={cn("flex min-h-11 cursor-pointer items-center gap-3.5 px-4 py-2 transition-colors hover:bg-muted/50 dark:hover:bg-foreground/5", !on && "text-muted-foreground")}>
                     <input
                       type="checkbox"
                       checked={on}
@@ -555,18 +540,14 @@ function ProposedActionsBundle({
                           return next;
                         })
                       }
-                      className="size-4 shrink-0 accent-primary"
+                      className="mx-1 size-4.5 shrink-0 accent-primary"
                     />
-                    {tile}
-                    <span className={cn("min-w-0 flex-1 text-sm", on ? "text-foreground" : "text-muted-foreground line-through")}>
-                      {a.preview}
-                    </span>
+                    {words}
                   </label>
                 ) : (
-                  <div className="flex min-h-9 items-center gap-2.5 px-1 py-1.5">
-                    {tile}
-                    <span className="min-w-0 flex-1 text-sm text-muted-foreground">{a.preview}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                  <div className="flex min-h-11 items-center gap-3 px-4 py-2 text-muted-foreground">
+                    {words}
+                    <span className="shrink-0 text-sm">
                       {a.status === "done" ? "Done" : a.status === "dismissed" ? "Skipped" : a.status === "undone" ? "Undone" : "Working…"}
                     </span>
                   </div>
@@ -576,7 +557,7 @@ function ProposedActionsBundle({
           })}
         </ul>
       )}
-    </ChatCard>
+    </ChatPanel>
   );
 }
 
@@ -589,6 +570,7 @@ export function ProposedActionsList({
   actions,
   nameById,
   photoById,
+  roleById,
   pending = false,
   onSettled,
 }: {
@@ -597,6 +579,8 @@ export function ProposedActionsList({
   nameById: ReadonlyMap<string, string>;
   /** Photos the answer's activity learned, keyed by contact id. */
   photoById?: ReadonlyMap<string, string>;
+  /** Where each person works (`rolesById`), for the logo on a lone change's photo. */
+  roleById?: ReadonlyMap<string, { company: string | null }>;
   /** Still streaming: the cards show, their controls wait for the saved row. See the card. */
   pending?: boolean;
   onSettled: (actionId: string, next: StoredProposedAction) => void;
@@ -610,7 +594,7 @@ export function ProposedActionsList({
   return (
     <div className="flex flex-col gap-2">
       {anyAutoApplied && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Chat made the small changes below itself, as you allowed — each has Undo.{" "}
           <Link href={integrationHref("ai")} className="text-primary underline underline-offset-2">
             Change this
@@ -636,6 +620,7 @@ export function ProposedActionsList({
             action={action}
             contactName={contactId ? nameById.get(contactId) : null}
             photoUrl={contactId ? photoById?.get(contactId) : null}
+            company={contactId ? roleById?.get(contactId)?.company : null}
             pending={pending}
             onSettled={(next) => onSettled(action.id, next)}
           />

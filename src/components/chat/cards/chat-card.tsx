@@ -10,75 +10,93 @@ import { cn } from "@/lib/utils";
 /** The one surface every chat card and panel sits on. Dark steps down from the chat's own panel. */
 const SURFACE = "rounded-[18px] border bg-card dark:bg-muted";
 
-/**
- * The one card every chat answer draws for a thing: drafts, confirm cards, meetings, reminders
- * and companies (people share a `ChatPanel`). One shell, one mark on the left (a circle for a
- * person, a rounded square for a thing) and at most one filled button. `/chat` uses `full`; the
- * ask bar's narrower panel uses `compact`.
- */
-export type CardDensity = "full" | "compact";
-
+/** One thing on its own surface: a message draft. Everything else shares a `ChatPanel`, in rows. */
 export function ChatCard({
   mark,
   title,
   subtitle,
   trailing,
-  actions,
   children,
-  density = "full",
-  tone = "default",
   className,
   ...rest
 }: {
   mark?: ReactNode;
   title?: ReactNode;
   subtitle?: ReactNode;
-  /** Beside the title, at the far edge: an Open link, a time pill. */
+  /** Beside the title, at the far edge. */
   trailing?: ReactNode;
-  /** The card's controls, in one row along the bottom. */
-  actions?: ReactNode;
   children?: ReactNode;
-  density?: CardDensity;
-  /** A destructive confirm card wears a red edge until it is settled. */
-  tone?: "default" | "destructive";
 } & Omit<ComponentProps<"div">, "title">) {
   return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col",
-        SURFACE,
-        density === "compact" ? "gap-2.5 px-3.5 py-3" : "gap-3 px-4 py-3.5",
-        tone === "destructive" && "border-destructive/40",
-        className
-      )}
-      {...rest}
-    >
-      {(mark || title) && (
-        <div className="flex min-w-0 items-center gap-3">
-          {mark}
-          <div className="min-w-0 flex-1">
-            {title && <div className="min-w-0 text-base leading-snug font-medium text-foreground">{title}</div>}
-            {subtitle && <div className="truncate text-sm text-muted-foreground">{subtitle}</div>}
-          </div>
-          {trailing}
+    <div className={cn("flex min-w-0 flex-col gap-3 px-4 py-3.5", SURFACE, className)} {...rest}>
+      <div className="flex min-w-0 items-center gap-3">
+        {mark}
+        <div className="min-w-0 flex-1">
+          {title && <div className="min-w-0 text-base leading-snug font-medium text-foreground">{title}</div>}
+          {subtitle && <div className="truncate text-sm text-muted-foreground">{subtitle}</div>}
         </div>
-      )}
+        {trailing}
+      </div>
       {children}
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-/** Several of one kind in one surface, a line between each (chat's people). */
+/** One surface, a line between each row: an answer's people, meetings, reminders, a company, changes. */
 export function ChatPanel({ children, className, ...rest }: ComponentProps<"div">) {
   return (
-    <div className={cn("divide-y overflow-hidden", SURFACE, className)} {...rest}>
+    <div className={cn("@container shrink-0 divide-y overflow-hidden", SURFACE, className)} {...rest}>
       {children}
     </div>
   );
 }
 
-const MARK_SIZE: Record<CardDensity, string> = { full: "size-11", compact: "size-10" };
+/**
+ * One thing in a panel: its mark, its words, its buttons at the far edge. Where the panel is
+ * narrow (a phone, the ask bar) the buttons drop under the words; `inline` keeps a single small
+ * one beside them. At most one filled button a row.
+ */
+export function ChatRow({
+  mark,
+  title,
+  actions,
+  inline = false,
+  below,
+  children,
+  className,
+  ...rest
+}: {
+  mark: ReactNode;
+  title: ReactNode;
+  actions?: ReactNode;
+  inline?: boolean;
+  /** What an action opens: full width, under the row. */
+  below?: ReactNode;
+  /** The lines under the title. */
+  children?: ReactNode;
+} & Omit<ComponentProps<"div">, "title">) {
+  return (
+    <div className={cn("px-4 py-3.5", className)} {...rest}>
+      <div
+        className={cn(
+          "grid gap-x-3",
+          inline
+            ? "grid-cols-[auto_minmax(0,1fr)_auto] items-center"
+            : "grid-cols-[auto_minmax(0,1fr)] items-start @md:grid-cols-[auto_minmax(0,1fr)_auto] @md:items-center"
+        )}
+      >
+        {mark}
+        <div className="min-w-0">
+          <div className="text-base leading-snug font-medium break-words text-foreground">{title}</div>
+          {children}
+        </div>
+        {actions && <div className={cn("flex items-center gap-2", !inline && "col-start-2 mt-3 flex-wrap @md:col-start-3 @md:mt-0")}>{actions}</div>}
+      </div>
+      {below}
+    </div>
+  );
+}
+
 
 /** A person: their photo (or the illustration), with their company's logo as a badge on the corner. */
 export function PersonMark({
@@ -86,13 +104,11 @@ export function PersonMark({
   name,
   photoUrl,
   company,
-  density = "full",
 }: {
   contactId?: string | null;
   name: string;
   photoUrl?: string | null;
   company?: string | null;
-  density?: CardDensity;
 }) {
   return (
     // inline-flex, not inline: inside a profile link this span is not a flex item, and an
@@ -103,7 +119,7 @@ export function PersonMark({
         fullName={name}
         profileImageUrl={photoUrl}
         size="sm"
-        className={MARK_SIZE[density]}
+        className="size-11"
       />
       {company && (
         <CompanyMark name={company} size="badge" className="absolute -right-1 -bottom-0.5 ring-2 ring-card dark:ring-muted" />
@@ -114,24 +130,19 @@ export function PersonMark({
 
 const KIND_TONE = {
   neutral: "bg-muted text-muted-foreground dark:bg-foreground/[0.07]",
-  meeting: "bg-kind-meeting/12 text-kind-meeting-ink",
-  reminder: "bg-gold/15 text-gold-ink",
-  overdue: "bg-warning-surface text-warning",
   destructive: "bg-destructive/10 text-destructive",
 } as const;
 
-/** A thing (a meeting, a reminder, a kind of change): an icon on a tinted rounded square. */
+/** A thing with no face (a kind of change, a draft to nobody yet): an icon on a rounded square. */
 export function KindMark({
   icon: Icon,
   tone = "neutral",
-  density = "full",
 }: {
   icon: LucideIcon;
   tone?: keyof typeof KIND_TONE;
-  density?: CardDensity;
 }) {
   return (
-    <span className={cn("flex shrink-0 items-center justify-center rounded-xl", MARK_SIZE[density], KIND_TONE[tone])}>
+    <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", KIND_TONE[tone])}>
       <Icon className="size-5" aria-hidden />
     </span>
   );
@@ -140,6 +151,7 @@ export function KindMark({
 const BUTTON_KIND = {
   line: "border bg-card text-foreground hover:bg-muted dark:bg-transparent dark:hover:bg-foreground/5",
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
+  danger: "border border-destructive/40 text-destructive hover:bg-destructive/10",
   bare: "text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-foreground/5",
 } as const;
 

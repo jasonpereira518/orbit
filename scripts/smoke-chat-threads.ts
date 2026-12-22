@@ -78,17 +78,19 @@ async function main() {
     await db.delete(contacts).where(inArray(contacts.userId, [ME, OTHER]));
     const add = async (userId: string, fullName: string) =>
       (await db.insert(contacts).values({ userId, fullName, title: "Engineer", company: "Ramp" }).returning())[0].id;
-    const [placed, drafted, recommended, theirs] = [await add(ME, "Ada Park"), await add(ME, "Ben Cole"), await add(ME, "Cy Dunn"), await add(OTHER, "Not Yours")];
+    const [placed, drafted, recommended, changed, theirs] = [await add(ME, "Ada Park"), await add(ME, "Ben Cole"), await add(ME, "Cy Dunn"), await add(ME, "Di Eads"), await add(OTHER, "Not Yours")];
+    const change = (contactId: string | null) => ({ id: "a", args: { kind: "tool" as const, tool: "add_tags", input: {} }, preview: "Tag", status: "proposed" as const, contactId });
     const people = await loadCardPeople(ME, [
       { role: "user", content: `::people[${theirs}]` },
       {
         role: "assistant",
         content: `Two.\n\n::people[${placed},${theirs},not-an-id]\n\n\`\`\`draft email to=${drafted}\nSubject: Hi\n\nHello\n\`\`\``,
         recommendations: [{ contact_id: recommended, recruiter_id: null, name: "Cy", reason: "", suggested_action: "", draft_message: null }],
+        proposedActions: [change(changed), change(theirs), change(null)],
       },
     ]);
-    check("placed, drafted-to and recommended people come back with role and company", [placed, drafted, recommended].every((id) => people[id]?.title === "Engineer" && people[id]?.company === "Ramp"), JSON.stringify(people));
-    check("another account's contact id returns nothing", !(theirs in people) && Object.keys(people).length === 3);
+    check("placed, drafted-to, recommended and to-be-changed people come back with role and company", [placed, drafted, recommended, changed].every((id) => people[id]?.title === "Engineer" && people[id]?.company === "Ramp"), JSON.stringify(people));
+    check("another account's contact id returns nothing", !(theirs in people) && Object.keys(people).length === 4);
     check("an answer naming nobody reads nothing", Object.keys(await loadCardPeople(ME, [{ role: "assistant", content: "Hello." }])).length === 0);
     await db.delete(contacts).where(inArray(contacts.userId, [ME, OTHER]));
   }
