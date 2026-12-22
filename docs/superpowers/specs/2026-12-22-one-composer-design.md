@@ -100,7 +100,7 @@ A draft Orbit already has (Radar's overnight one, or a stored one for the same c
 - The first three change only the message. Your own words may change the subject too.
 - The format rules and hard bans apply to the result.
 - While it works, the text stays readable and can't be edited. If it fails, the text is unchanged and the reason shows under the buttons.
-- Undo goes back one step at a time, through revisions and "Draft again", for as long as the window is open. It brings back your own edits as they were.
+- Undo goes back one step at a time, through revisions and "Draft again", for as long as the window is open. It brings back your own edits as they were. After closing, one step is kept for each message: the last text you had a hand in before Orbit replaced it.
 
 **The voice line.** It says what the draft was modelled on (see The engine):
 
