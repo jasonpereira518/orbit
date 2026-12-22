@@ -390,11 +390,14 @@ async function ranking(db: Db) {
   const tara = hits.find((h) => h.fullName === "Tara Quill");
   check("someone in Toronto is found for Canada, as text", tara?.filterMatched === true && tara.fit === 1 && same(tara.matchedArms, ["fts"]), JSON.stringify(tara && [tara.filterMatched, tara.fit, tara.matchedArms]));
   hits = await search("Who do I know in Canada?");
-  check("but not without the filter", !hits.some((h) => h.fullName === "Tara Quill"), names(hits).join(", "));
+  check("and without the filter too, after whoever says Canada", same(names(hits), ["Lena Frost", "Tara Quill"]) && hits[1].fit! < 1, JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
   hits = await search("Who do I know in New York?", { filters: { locations: ["New York", "Brooklyn"] } });
   check("each word of a two-word place counts", hits[0]?.fullName === "Sol Reyes" && hits[0].fit === 1, JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
   hits = await search("Who do I know in SF?", { filters: { locations: ["San Francisco"] } });
   check("a place typed another way still finds who lives there", hits.some((h) => h.fullName === "Uma Price" && h.filterMatched && same(h.matchedArms, ["fts"])), JSON.stringify(hits.map((h) => [h.fullName, h.filterMatched, h.matchedArms])));
+  check("and in full, though the filter has it under its other name", hits[0]?.fit === 1, String(hits[0]?.fit));
+  hits = await search("Who do I know in the Pampas?", { filters: { locations: ["San Francisco"] } });
+  check("a place with no other name we know is looked for beside it", hits.some((h) => h.fullName === "Uma Price" && h.fit! < 1), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
   hits = await search("quasar", { filters: { companies: ["Quasar"] } });
   check("a past employer that is also the filter is still history", same(hits.map((h) => [h.fullName, h.filterMatched, h.matchedArms]), [["Theo Banks", true, ["experience"]]]), JSON.stringify(hits.map((h) => [h.fullName, h.filterMatched, h.matchedArms])));
 
@@ -581,7 +584,7 @@ async function placesAsTyped(db: Db) {
     check(`"${query}" with a place still finds who works there`, first?.fullName === person, `${first?.fullName} ${first?.fit}`);
   }
 
-  const long = "senior backend payments engineer fintech startup founder SF";
+  const long = "senior backend payments engineer fintech startup founder Bayside";
   const filters = { locations: ["San Francisco"] };
   const typed = "smoke-hybrid-long-user";
   await addPeople(db, typed, [

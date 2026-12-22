@@ -372,11 +372,15 @@ export async function listContactsMatching(
   };
 }
 
-/** The words the filter already answers: those found, by stem, in one of its values. */
+/**
+ * The words the filter already answers: those found, by stem, in one of its values, and those
+ * for which one of its values is another way of saying them ("SF" for San Francisco).
+ */
 function creditedWords(words: RequestWord[], filters: SearchFilters): number[] {
   const values = Object.values(filters).flatMap((list) => list ?? []);
   const stems = new Set(values.flatMap((value) => parseSearchRequest(value).words.map((word) => word.stem)));
-  return words.flatMap((word, i) => (stems.has(word.stem) ? [i] : []));
+  const asWritten = new Set(values.map((value) => value.trim().toLowerCase()));
+  return words.flatMap((word, i) => (stems.has(word.stem) || word.alts.some((form) => asWritten.has(form)) ? [i] : []));
 }
 
 /**
@@ -384,7 +388,7 @@ function creditedWords(words: RequestWord[], filters: SearchFilters): number[] {
  * country is filtered on as itself plus its cities, so "Canada" counts for the Toronto contact
  * who says it nowhere.
  *
- * A place can also be filtered on under a name nobody typed: "SF" as "San Francisco". It is
+ * A place can also be filtered on under a name nobody typed: "the valley" as "San Jose". It is
  * looked for as well then, or nothing would find the people there for the filter to keep. One
  * word is enough, since everyone there is credited with it, and it is added to what was typed
  * rather than taking a typed word's room. Each place is read on its own, because "US" within a

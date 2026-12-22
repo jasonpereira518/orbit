@@ -58,6 +58,7 @@ const PLACE = {
   stemInAB: 0.9,
   shortInAB: 0.85,
   shortInTag: 0.85,
+  shortInC: 0.85,
   pastJob: 0.85,
   stemInC: 0.81,
   exactInD: 0.7,
@@ -90,8 +91,11 @@ const roleLabels = (cue?: Cue) => (cue ? "B" : "AB");
  */
 const MAX_TERM_LENGTH = 100;
 
-/** A cleaned word or phrase. `prefix` also takes the longer words it starts. */
-type Term = { phrase: string; prefix: boolean };
+/**
+ * A cleaned word or phrase. `prefix` also takes the longer words it starts. `notName` leaves out
+ * names, as every other way of saying a word does: Sam Baker is not a pastry chef.
+ */
+type Term = { phrase: string; prefix: boolean; notName?: boolean };
 
 /**
  * Letters, digits and single spaces only, so nothing in a term can end the quotes it is put in
@@ -121,6 +125,7 @@ function startOfWord(phrase: string): Term[] {
 
 /** Everything `b` finds, `a` finds as well. */
 function covers(a: Term, b: Term): boolean {
+  if (a.notName && !b.notName) return false;
   return a.prefix ? b.phrase.startsWith(a.phrase) : !b.prefix && a.phrase === b.phrase;
 }
 
@@ -146,7 +151,7 @@ function matcherOf(word: RequestWord): Matcher {
     cue: word.cue,
     exact: asWritten(clean(word.text)),
     stem: form(stem),
-    short: short.flatMap(asWritten),
+    short: short.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
     shortInTag: short.flatMap(wholeWord),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
@@ -185,13 +190,15 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
 
 /** `vector` holds one of the terms, under one of `labels` when given. */
 function says(vector: SQL, terms: Term[], labels = ""): SQL {
-  if (!terms.length) return sql`false`;
   const query = distinct(terms)
-    .map(({ phrase, prefix }) => {
-      const flags = `${prefix ? "*" : ""}${labels}`;
+    .flatMap(({ phrase, prefix, notName }) => {
+      const allowed = notName ? (labels || "ABCD").replace("A", "") : labels;
+      if (notName && !allowed) return [];
+      const flags = `${prefix ? "*" : ""}${allowed}`;
       return flags ? `'${phrase}':${flags}` : `'${phrase}'`;
     })
     .join(" | ");
+  if (!query) return sql`false`;
   return sql`${vector} @@ to_tsquery('simple', ${query})`;
 }
 
@@ -286,6 +293,7 @@ function placeOf(m: Matcher, i: number): SQL {
       ...inLabels(place.exactInC, m.exact, "C"),
       ...inLabels(place.stemInAB, m.stem, role),
       ...inLabels(place.shortInAB, m.short, role),
+      ...inLabels(place.shortInC, m.short, "C"),
       ...inLabels(place.stemInC, m.stem, "C"),
       ...inLabels(place.exactInD, m.exact, "D"),
     ],

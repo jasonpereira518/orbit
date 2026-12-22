@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { GENERAL_WORDS, parseSearchRequest, REQUEST_FILLER, SHORT_FORMS } from "@/lib/search-request";
+import { GENERAL_WORDS, otherForms, parseSearchRequest, REQUEST_FILLER } from "@/lib/search-request";
+import { PLACES_IN, SAME_PLACE, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
 const texts = (query: string) => words(query).map((w) => w.text);
@@ -13,7 +14,7 @@ test("keeps the meaningful words, with stems, prefixes and short forms", () => {
   assert.deepEqual(got.map((w) => w.text), ["vcs", "investing", "healthcare", "ai"]);
   assert.deepEqual(got.map((w) => w.stem), ["vc", "invest", "healthcare", "ai"]);
   assert.deepEqual(got.map((w) => w.prefix), [false, true, true, false]);
-  assert.deepEqual(got[0].alts, ["venture capital"]);
+  assert.ok(got[0].alts.includes("venture capital"));
 });
 
 test("drops the words of asking", () => {
@@ -239,28 +240,19 @@ test("contractions leave no fragments behind", () => {
   for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
 });
 
-test("a phrase typed in full also finds its short forms", () => {
-  const alts = (query: string) => words(query).map((w) => [w.text, w.alts]);
-  assert.deepEqual(alts("venture capital funds"), [
-    ["venture", ["vc", "investor"]],
-    ["capital", ["vc", "investor"]],
-    ["funds", []],
-  ]);
-  assert.deepEqual(alts("Machine Learning engineer"), [
-    ["machine", ["ml"]],
-    ["learning", ["ml"]],
-    ["engineer", []],
-  ]);
-  assert.deepEqual(alts("machine for learning"), [["machine", []], ["learning", []]]);
-  assert.deepEqual(alts("capital venture"), [["capital", []], ["venture", []]]);
+test("a phrase typed in full is found under its other names, whichever of its words is typed first", () => {
+  const found = (query: string, one: string) => words(query).map((w) => w.alts.includes(one));
+  assert.deepEqual(found("venture capital funds", "vc"), [true, true, false]);
+  assert.deepEqual(found("Machine Learning engineer", "ml"), [true, true, false]);
+  assert.deepEqual(found("machine for learning", "ml"), [false, false]);
+  assert.deepEqual(found("capital venture", "vc"), [false, false]);
   // Word by word on stems, since people mostly type the plural.
-  assert.deepEqual(alts("product managers"), [["product", ["pm"]], ["managers", ["pm"]]]);
-  assert.deepEqual(alts("software engineers"), [["software", ["swe"]], ["engineers", ["swe"]]]);
-  assert.deepEqual(alts("venture capitalists"), [["venture", []], ["capitalists", []]]);
-  assert.deepEqual(alts("managers product"), [["managers", []], ["product", []]]);
-  assert.deepEqual(alts("product and managers"), [["product", []], ["managers", []]]);
+  assert.deepEqual(found("product managers", "pm"), [true, true]);
+  assert.deepEqual(found("software engineers", "swe"), [true, true]);
+  assert.deepEqual(found("managers product", "pm"), [false, false]);
+  assert.deepEqual(found("product and managers", "pm"), [false, false]);
   // The word kept for a stem still carries what a later repeat of it earned.
-  assert.deepEqual(alts("learned machine learning")[0], ["learned", ["ml"]]);
+  assert.deepEqual(found("learned machine learning", "ml"), [true, true]);
 });
 
 /** Each word with its cue: "harper:org". */
@@ -278,16 +270,16 @@ test("the small words before a word say what kind of thing it is", () => {
     ["people from the University of Sterling", ["university:org", "sterling:org"]],
     ["designers at Quill or Harper who like tea", ["designers", "quill:org", "harper:org", "tea"]],
     // A place, or a field.
-    ["plumbers in Paris or Lyon", ["plumbers", "paris:in", "lyon:in"]],
+    ["plumbers in Aston or Keswick", ["plumbers", "aston:in", "keswick:in"]],
     ["who is in insurance", ["insurance:in"]],
     ["welders in the north at Quill", ["welders", "north:in", "quill:org"]],
     // A place.
     ["bakers near Bristol", ["bakers", "bristol:near"]],
     ["bakers based in Bristol", ["bakers", "bristol:near"]],
     ["who lives in Florence and sells insurance", ["florence:near", "sells", "insurance"]],
-    ["in the greater Bristol area", ["bristol:in"]],
-    ["Bristol-based bakers", ["bristol:in", "bakers"]],
-    ["bakers, London based", ["bakers", "london:in"]],
+    ["in the greater Keswick area", ["keswick:in"]],
+    ["Keswick-based bakers", ["keswick:in", "bakers"]],
+    ["bakers, Keswick based", ["bakers", "keswick:in"]],
     ["who moved to Lincoln", ["moved", "lincoln:near"]],
     // Somewhere they no longer are.
     ["who used to work at Quill", ["quill:past"]],
@@ -343,7 +335,7 @@ test("a word of asking right after \"at\" is a company", () => {
   assert.deepEqual(cues("who works for Contact Energy"), ["contact:org", "energy:org"]);
   assert.deepEqual(cues("anyone at Quill looking for help"), ["quill:org"]);
   assert.deepEqual(cues("someone at work who bakes"), ["bakes"]);
-  assert.deepEqual(cues("anyone at a company in Bristol"), ["bristol:in"]);
+  assert.deepEqual(cues("anyone at a company in Keswick"), ["keswick:in"]);
 });
 
 test("empty input has no words", () => {
@@ -358,25 +350,103 @@ test("keeps the first eight words in order, one per stem", () => {
   assert.deepEqual(texts(paste), Array.from({ length: 8 }, (_, i) => `topic${i}`));
 });
 
-test("short forms are found by the word, its stem or its singular", () => {
-  const alts = (query: string) => words(query)[0].alts;
-  assert.deepEqual(alts("CTOs"), ["chief technology officer"]);
-  assert.deepEqual(alts("reporter"), ["journalist"]);
-  assert.deepEqual(alts("reporters"), ["journalist"]);
-  assert.deepEqual(alts("journalists"), ["reporter"]);
-  assert.deepEqual(alts("investors"), ["venture capital"]);
-  assert.deepEqual(alts("alumni"), ["alum"]);
-  assert.deepEqual(alts("alums"), ["alumni"]);
-  assert.deepEqual(alts("tech"), ["technology"]);
-  assert.deepEqual(alts("technology"), ["tech"]);
-  assert.deepEqual(alts("reports"), []);
-  assert.deepEqual(alts("constructor"), []);
+const altsOf = (query: string, word = 0) => words(query)[word].alts;
+
+test("another way of saying a word is found by the word, its stem or its singular", () => {
+  const rows: [query: string, one: string][] = [
+    ["CTOs", "chief technology officer"], ["reporter", "journalist"], ["reporters", "journalist"],
+    ["investors", "venture capital"], ["alumni", "alum"], ["alums", "alumni"], ["tech", "technology"],
+    ["VCs", "venture capital"],
+  ];
+  for (const [query, one] of rows) assert.ok(altsOf(query).includes(one), query);
+  assert.deepEqual(altsOf("reports"), []);
+  assert.deepEqual(altsOf("constructor"), []);
 });
 
-test("every short form is plain lower-case words", () => {
-  for (const [key, values] of Object.entries(SHORT_FORMS)) {
-    assert.match(key, /^[a-z]+$/);
-    for (const value of values) assert.match(value, /^[a-z]+( [a-z]+)*$/, key);
+test("jobs are found under their other names", () => {
+  const rows: [query: string, word: number, some: string[]][] = [
+    ["a good attorney", 0, ["lawyer", "counsel", "legal"]],
+    ["physicians in Leeds", 0, ["doctor"]],
+    ["anyone who's a realtor", 0, ["estate agent", "real estate"]],
+    ["an estate agent", 1, ["realtor"]],
+    ["coders", 0, ["software engineer", "developer"]],
+    ["infosec people", 0, ["cybersecurity"]],
+    ["a cop", 0, ["police"]],
+    ["a sound engineer", 1, ["music producer"]],
+    ["head of people ops", 1, ["human resources"]],
+    ["M&A bankers", 0, ["mergers and acquisitions"]],
+    ["mergers & acquisitions", 1, ["m a"]],
+  ];
+  for (const [query, word, some] of rows) {
+    for (const one of some) assert.ok(altsOf(query, word).includes(one), `${query}: ${one}`);
+  }
+});
+
+test("a longer name is not read as the shorter one inside it", () => {
+  // Nobody who asks for these means a programmer, a police officer or anyone in finance.
+  assert.ok(!altsOf("real estate developer", 2).includes("programmer"));
+  assert.ok(altsOf("real estate developer", 2).includes("property developer"));
+  assert.ok(!altsOf("private detective", 1).includes("police"));
+  assert.deepEqual(cues("New York Times reporters"), ["new", "york", "times", "reporters"]);
+  assert.ok(!altsOf("New York Times reporters").includes("nyc"));
+  assert.ok(!altsOf("a physical therapist", 1).includes("counselor"));
+});
+
+test("someone who does a thing is whoever has the job of doing it", () => {
+  const rows: [query: string, word: number, one: string][] = [
+    ["someone who manages products", 0, "pm"],
+    ["who drives trucks", 1, "trucker"],
+    ["anyone who drives a taxi", 0, "chauffeur"],
+    ["somebody developing software", 0, "programmer"],
+    ["who designs interiors", 0, "interior decorator"],
+  ];
+  for (const [query, word, one] of rows) assert.ok(altsOf(query, word).includes(one), query);
+  assert.deepEqual(altsOf("managers product"), []);
+  assert.deepEqual(altsOf("agents and trucks"), []);
+});
+
+test("a wider place is found by the places in it, and by its other names", () => {
+  const rows: [query: string, one: string][] = [
+    ["designers in Texas", "austin"], ["designers in Germany", "berlin"], ["designers in Scandinavia", "oslo"],
+    ["designers in NYC", "new york"], ["designers in the UK", "london"], ["designers in the U.S.", "united states"],
+    ["designers in Southern California", "san diego"], ["designers in Silicon Valley", "palo alto"],
+  ];
+  for (const [query, one] of rows) assert.ok(altsOf(query, 1).includes(one), query);
+  // Whoever names the city does not mean the rest of the country.
+  assert.deepEqual(altsOf("designers in Berlin", 1), []);
+  assert.ok(!altsOf("designers in Los Angeles", 1).includes("la"), "La Jolla, La Paz");
+  assert.ok(!altsOf("designers in America", 1).includes("us"), "\"joined us for lunch\"");
+});
+
+test("\"in\" says a place where the word is one we know, and leaves a field alone", () => {
+  assert.deepEqual(cues("anyone in Texas"), ["texas:near"]);
+  assert.deepEqual(cues("anyone in New York"), ["new:near", "york:near"]);
+  assert.deepEqual(cues("London-based bakers"), ["london:near", "bakers"]);
+  assert.deepEqual(cues("anyone in law"), ["law:in"]);
+  assert.deepEqual(cues("anyone in real estate"), ["real:in", "estate:in"]);
+  // Nobody is "at" a country or "from" a company there, but "at" one named after it they are.
+  assert.deepEqual(cues("anyone from Germany"), ["germany:near"]);
+  assert.deepEqual(cues("who went to Lisbon"), ["lisbon:near"]);
+  assert.deepEqual(cues("anyone at Texas Instruments"), ["texas:org", "instruments:org"]);
+  assert.deepEqual(altsOf("who works for Air Canada", 1), []);
+  assert.deepEqual(altsOf("anyone at Bank of America", 1), []);
+  assert.deepEqual(altsOf("used to work at Air France", 1), []);
+  assert.deepEqual(cues("anyone at NYU"), ["nyu:org"]);
+  assert.ok(altsOf("anyone at NYU").includes("new york university"));
+});
+
+test("the vocabulary is plain words, and no word has more than six other forms", () => {
+  const lists = [...SAME_WORK, ...SAME_PLACE, ...[WIDER_WORK, PLACES_IN].flatMap((wider) => Object.entries(wider).map(([key, forms]) => [key, ...forms]))];
+  for (const list of lists) {
+    assert.ok(list.length > 1, list.join());
+    assert.equal(new Set(list).size, list.length, list.join());
+    for (const form of list) assert.match(form, /^[a-z][a-z0-9]*( [a-z0-9]+)*$/, list.join());
+  }
+  for (const term of new Set(lists.map(([key]) => key).concat([...SAME_WORK, ...SAME_PLACE].flat()))) {
+    const forms = otherForms(term);
+    assert.ok(forms.length > 0, `${term} finds nothing else`);
+    assert.ok(forms.length <= 6, `${term}: ${forms.join(", ")}`);
+    assert.ok(!forms.includes(term), term);
   }
 });
 

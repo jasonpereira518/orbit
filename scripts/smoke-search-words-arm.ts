@@ -208,6 +208,32 @@ async function whatWasSaidOfAWord() {
   t.check("the one at Lincoln leads 450 people of that name", ids(await search(namesakes, "who works at Lincoln"))[0] === employee);
 }
 
+/** "Lawyer" finds an attorney, and "Texas" someone in Austin. */
+async function otherWaysOfSayingIt() {
+  const U = fakeUserId("other_forms");
+  const baker = await add(U, "Sam Baker", { title: "Welder" });
+  const bakes = await add(U, "Ann Reed", { title: "Baker at the corner" });
+  const pastry = await search(U, "a pastry chef");
+  placed("another form counts in a title", pastry, bakes, [0.85, 0.85]);
+  t.check("and never in a name", !hitOf(pastry, baker), show(ids(pastry)));
+  t.check("the word itself still finds the name", ids(await search(U, "baker"))[0] === baker);
+
+  const industry = await add(U, "Ben Reed", { industry: "legal" });
+  const notes = await add(U, "Cat Reed", { notes: "Studied for the attorney exam." });
+  const lawyers = await search(U, "lawyers");
+  placed("in an industry it counts as in a title", lawyers, industry, [0.85]);
+  placed("in the notes for the least", lawyers, notes, [0.6]);
+
+  const austin = await add(U, "Dan Reed", { location: "Austin" });
+  const texas = await add(U, "Eve Reed", { location: "Texas" });
+  const grill = await add(U, "Fay Reed", { company: "Texas Grill", location: "Oslo" });
+  const inTexas = await search(U, "who is in Texas");
+  t.check("the place itself, then a city in it, then a company named after it",
+    same(ids(inTexas), [texas, austin, grill]), show(inTexas.hits.map((h) => [h.fullName, h.places])));
+  placed("a city in it counts as another form in a title", inTexas, austin, [0.85]);
+  t.check("a city does not find the whole state", same(ids(await search(U, "who is in Austin")), [austin]));
+}
+
 async function weights() {
   const U = fakeUserId("weights");
   const one = await add(U, "Ann One", { title: "Designer" });
@@ -443,10 +469,10 @@ async function filters() {
   const plain = await search(U, "fintech", { filter: toronto });
   t.check("a filter alone brings in nobody who matches no word", same([...ids(plain)].sort(), [fits, tagged, worked].sort()));
 
-  const country = await search(U, "canada", { filter: toronto, credited: [0] });
+  const province = await search(U, "ontario", { filter: toronto, credited: [0] });
   t.check("when every word is credited, everyone passing the filter is a hit",
-    same([...ids(country)].sort(), [only, fits, tagged, worked].sort()));
-  t.check("a credited word is neither a text nor a history match", country.hits.every((hit) => !hit.viaText && !hit.viaHistory));
+    same([...ids(province)].sort(), [only, fits, tagged, worked].sort()));
+  t.check("a credited word is neither a text nor a history match", province.hits.every((hit) => !hit.viaText && !hit.viaHistory));
 
   const stray = await search(U, "fintech", { filter: toronto, credited: [1, 31, 32, -1, 0.5] });
   t.check("a credited index outside the words is ignored", same(stray, plain), show(stray));
@@ -586,6 +612,7 @@ async function statements() {
 async function main() {
   await whereItMatched();
   await whatWasSaidOfAWord();
+  await otherWaysOfSayingIt();
   await weights();
   await crowds();
   await crowdsOnSeveralWords();

@@ -9,6 +9,7 @@
  */
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
+import { PLACES_IN, SAME_PLACE, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
 
 /**
  * What the small words before a word say it is, for a match in the right place to count for more:
@@ -41,42 +42,6 @@ export type SearchRequest = {
 
 const MAX_WORDS = 8;
 const MAX_NAME_WORDS = 4;
-
-/**
- * Looked up by the word, its stem and its singular. General work vocabulary only, and every
- * value plain lower-case words.
- */
-export const SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
-  ai: ["artificial intelligence"],
-  ceo: ["chief executive officer"],
-  cfo: ["chief financial officer"],
-  cio: ["chief information officer"],
-  cmo: ["chief marketing officer"],
-  coo: ["chief operating officer"],
-  cto: ["chief technology officer"],
-  hr: ["human resources"],
-  ml: ["machine learning"],
-  ops: ["operations"],
-  pe: ["private equity"],
-  phd: ["doctorate"],
-  pm: ["product manager", "project manager"],
-  pr: ["public relations"],
-  qa: ["quality assurance"],
-  rag: ["retrieval augmented generation"],
-  sre: ["site reliability"],
-  swe: ["software engineer"],
-  ui: ["user interface"],
-  ux: ["user experience"],
-  vc: ["venture capital"],
-  vp: ["vice president"],
-  alum: ["alumni"],
-  alumni: ["alum"],
-  investor: ["venture capital"],
-  journalist: ["reporter"],
-  reporter: ["journalist"],
-  tech: ["technology"],
-  technology: ["tech"],
-};
 
 /** The words of asking for someone, which say nothing about who. */
 export const REQUEST_FILLER: ReadonlySet<string> = new Set([
@@ -227,6 +192,9 @@ export function isLoneLetter(word: string): boolean {
   return /^\p{L}\p{M}*$/u.test(word) && !UNSPACED_SCRIPT.test(word);
 }
 
+/** What the vocabulary has on its single words. */
+const KNOWN_WORDS = new Map<string, Known>();
+
 type TypedWord = {
   text: string;
   /** What is left of "don't" or "isn't": not a word anyone meant. */
@@ -237,12 +205,12 @@ type TypedWord = {
   hyphened: boolean;
 };
 
-/** An abbreviation as it is listed here, which is without its dots. */
+/** An abbreviation as the vocabulary has it, which is without its dots. */
 function withoutDots(typed: string): string {
   return typed.replace(DOTTED, (match) => {
     const letters = match.replaceAll(".", "");
     const word = letters.toLowerCase();
-    return word === "us" || Object.hasOwn(SHORT_FORMS, word) ? `${letters.toUpperCase()} ` : match;
+    return KNOWN_WORDS.has(word) ? `${letters.toUpperCase()} ` : match;
   });
 }
 
@@ -306,7 +274,7 @@ function cueOf(typed: TypedWord[], i: number): Cue | null {
  * someone the user knows: nothing records those as past, but notes do ("Former teacher"), so
  * there "former" is a word to look for.
  */
-function endsWhatFollows(typed: TypedWord[], i: number, isKnown: (i: number) => boolean): boolean {
+function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
   const { text, hyphened } = typed[i];
   const next = typed[i + 1];
   if (!next) return false;
@@ -315,19 +283,14 @@ function endsWhatFollows(typed: TypedWord[], i: number, isKnown: (i: number) => 
   if (text === "left") return i > 0 && !hyphened && !NOT_A_VERB_AFTER.has(typed[i - 1].text) && carriesMeaning(typed, i + 1);
   if (!NO_LONGER.has(text) || ["my", "our"].includes(typed[i - 1]?.text)) return false;
   const subject = typed.findIndex((word, at) => at > i && !JOINING.has(word.text));
-  return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || isKnown(subject));
+  return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || (known[subject] && !known[subject].isPlace));
 }
 
 /**
  * For each typed word, whether it is one to look for, and what the words before it say of it.
- * `isKnown` tells a word of `SHORT_FORMS`, a job or a field, from a name, and `inPhrase` a word
- * that is part of such a phrase, which it is not dropped from: "user experience".
+ * `known` is what the vocabulary has on each. It tells a job from a name, and a place from a field.
  */
-function readInContext(
-  typed: TypedWord[],
-  isKnown: (i: number) => boolean,
-  inPhrase: (i: number) => boolean
-): Array<{ kept: boolean; cue: Cue | null }> {
+function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Array<{ kept: boolean; cue: Cue | null }> {
   const last = typed.length - 1;
   const endsInPast = last > 0 && NO_LONGER_LAST.has(typed[last].text);
   let cue: Cue | null = null;
@@ -335,11 +298,13 @@ function readInContext(
   let over = endsInPast;
   /** The last word that mattered was "at", or "for" after "works". */
   let right = false;
+  /** "From" and "went to" are said of a place as much as of a company. */
+  let mayBePlace = false;
   let keptLast = false;
   return typed.map(({ text }, i) => {
     const afterKept = keptLast;
     keptLast = false;
-    if (endsWhatFollows(typed, i, isKnown)) {
+    if (endsWhatFollows(typed, i, known)) {
       over = true;
       cue = text === "used" ? null : "past";
       return { kept: false, cue: null };
@@ -353,6 +318,7 @@ function readInContext(
       // Where someone used to live is not where they are, and nothing says so but their notes.
       cue = !over ? given : given === "org" ? "past" : null;
       right = text === "at" || text === "for";
+      mayBePlace = text === "in" || text === "around" || text === "from" || text === "to";
       return { kept: false, cue: null };
     }
     // One side of "near Paris and sells insurance" is no place.
@@ -361,12 +327,15 @@ function readInContext(
     const named = right && REQUEST_FILLER.has(text) && text !== "work";
     right = false;
     const adds = !(afterKept && (cue === "in" || cue === "near") && KIND_OF_PLACE.has(text));
-    const kept = inPhrase(i) || ((named || (carriesMeaning(typed, i) && adds)) && !(endsInPast && i === last));
+    // "User experience" is not somebody's experience, but the "of" in "chief of staff" is still "of".
+    const inPhrase = known[i]?.isPhrase && !FTS_STOPWORDS.has(text) && !isLoneLetter(text);
+    const kept = inPhrase || ((named || (carriesMeaning(typed, i) && adds)) && !(endsInPast && i === last));
     if (!kept) cue = null;
     keptLast = kept;
-    // "Bristol-based": a place, unless it is "plant-based", so nothing else is worth less for it.
+    // "Keswick-based": a place, unless it is "plant-based".
     const isBase = typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
-    return { kept, cue: cue ?? (isBase ? "in" : null) };
+    if (!cue && isBase) return { kept, cue: known[i]?.isPlace ? "near" : "in" };
+    return { kept, cue: mayBePlace && (cue === "in" || cue === "org") && known[i]?.isPlace ? "near" : cue };
   });
 }
 
@@ -384,33 +353,77 @@ function stemOf(word: string): string {
   // A short word ending in "s" is a plural only if enough is left ("labs"), or what is left
   // is a known short form ("vcs"). Otherwise it is the word itself: "aws", "gas", "ios".
   const singular = word.replace(/s$/, "");
-  return letterCount(singular) >= 3 || Object.hasOwn(SHORT_FORMS, singular) ? singular : word;
+  return letterCount(singular) >= 3 || KNOWN_WORDS.has(singular) ? singular : word;
 }
 
-function shortForms(word: string, stem: string): string[] {
-  // The singular is tried as well because stemming takes "investors" past "investor".
-  const key = [word, stem, word.replace(/s$/, "")].find((k) => Object.hasOwn(SHORT_FORMS, k));
-  return key ? [...SHORT_FORMS[key]] : [];
+/** Every other way of saying a term, without those that would find nothing the others do not. */
+export function otherForms(term: string): string[] {
+  const forms = [
+    ...[...SAME_WORK, ...SAME_PLACE].filter((group) => group.includes(term)).flat(),
+    ...[WIDER_WORK, PLACES_IN].flatMap((wider) => (Object.hasOwn(wider, term) ? wider[term] : [])),
+  ];
+  const isIn = (part: string, whole: string) => part !== whole && ` ${whole} `.includes(` ${part} `);
+  return [...new Set(forms)].filter((form) => form !== term && !isIn(term, form) && !forms.some((other) => isIn(other, form)));
 }
+
+type Known = {
+  /** The other ways of saying it. */
+  forms: string[];
+  isPlace: boolean;
+  /** Its words mean something only together: "user experience". */
+  isPhrase: boolean;
+};
+
+const isAgent = (word: string) => /(?:e|o)rs?$/.test(word);
 
 /**
- * For each typed word, the short forms of any phrase it is part of, so that "venture capital"
- * typed in full also finds a profile that says "VC". Words are compared on their stems, since
- * people mostly type the plural ("product managers"). They are read before any is dropped, so
- * a phrase with something in between is not that phrase.
+ * The vocabulary as it is looked up. Phrases go by their stems, since people mostly type the
+ * plural ("product managers"), and someone who "manages products" is one of them too.
  */
-function phraseForms(typed: TypedWord[]): string[][] {
-  const found = typed.map((): string[] => []);
-  const stems = typed.map((word) => stemOf(word.text));
-  for (const [key, values] of Object.entries(SHORT_FORMS)) {
-    for (const value of values) {
-      const phrase = value.split(" ").map(stemOf);
-      if (phrase.length < 2) continue;
-      for (let start = 0; start + phrase.length <= typed.length; start++) {
-        if (!phrase.every((stem, i) => stems[start + i] === stem)) continue;
-        for (let i = 0; i < phrase.length; i++) found[start + i].push(key);
-      }
+const KNOWN_PHRASES = new Map<string, Known>();
+const PHRASES_VERB_FIRST = new Map<string, Known>();
+let longestPhrase = 1;
+
+function readVocabulary(): void {
+  const places = new Set([...SAME_PLACE.flat(), ...Object.keys(PLACES_IN), ...Object.values(PLACES_IN).flat()]);
+  for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places])) {
+    const parts = term.split(" ");
+    const known = { forms: otherForms(term), isPlace: places.has(term), isPhrase: parts.length > 1 };
+    if (!known.isPhrase) {
+      KNOWN_WORDS.set(term, known);
+      continue;
     }
+    longestPhrase = Math.max(longestPhrase, parts.length);
+    const stems = parts.map(stemOf);
+    KNOWN_PHRASES.set(stems.join(" "), known);
+    if (parts.length === 2 && isAgent(parts[1])) PHRASES_VERB_FIRST.set(`${stems[1]} ${stems[0]}`, known);
+  }
+}
+
+/** For each typed word, what is known of it, or of the longest phrase it is part of. */
+function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
+  const found: Array<Known | undefined> = typed.map(() => undefined);
+  for (let start = 0; start < typed.length; ) {
+    let length = Math.min(longestPhrase, typed.length - start);
+    // Of one word only "at t" and the like can be a phrase.
+    while (length > 0 && !KNOWN_PHRASES.has(stems.slice(start, start + length).join(" "))) length--;
+    if (length > 0) {
+      found.fill(KNOWN_PHRASES.get(stems.slice(start, start + length).join(" ")), start, start + length);
+      start += length;
+      continue;
+    }
+    const word = typed[start].text;
+    // "Drives a truck"
+    const object = ["a", "an", "the"].includes(typed[start + 1]?.text) ? start + 2 : start + 1;
+    const doer = isAgent(word) ? undefined : PHRASES_VERB_FIRST.get(`${stems[start]} ${stems[object]}`);
+    if (doer) {
+      found[start] = found[object] = doer;
+      start = object + 1;
+      continue;
+    }
+    // The singular is tried as well because stemming takes "investors" past "investor".
+    const key = [word, stems[start], word.replace(/s$/, "")].find((k) => KNOWN_WORDS.has(k));
+    found[start++] = key === undefined ? undefined : KNOWN_WORDS.get(key);
   }
   return found;
 }
@@ -422,23 +435,26 @@ function orgStemOf(word: string, stem: string): string | null {
   return key;
 }
 
+readVocabulary();
+
 export function parseSearchRequest(query: string): SearchRequest {
   const typed = typedWords(query);
-  const forms = phraseForms(typed);
   const looksLikeName = typed.length <= MAX_NAME_WORDS && !typed.some(countsAgainstName);
   const stems = typed.map((word) => stemOf(word.text));
-  const inPhrase = (i: number) => forms[i].length > 0;
-  const isKnown = (i: number) => inPhrase(i) || shortForms(typed[i].text, stems[i]).length > 0;
-  const inContext = readInContext(typed, isKnown, inPhrase);
+  const known = lookUp(typed, stems);
+  const inContext = readInContext(typed, known);
 
   const byStem = new Map<string, RequestWord>();
   typed.forEach(({ text }, i) => {
     const { kept, cue } = inContext[i];
     if (!kept) return;
     const stem = stems[i];
+    // Of Air Canada and Bank of America the place is only part of the name.
+    const isEmployer = known[i]?.isPlace && (cue === "org" || cue === "past");
+    const alts = isEmployer ? [] : known[i]?.forms ?? [];
     const same = byStem.get(stem);
     if (same) {
-      same.alts = [...new Set([...same.alts, ...forms[i]])];
+      same.alts = [...new Set([...same.alts, ...alts])];
       // "Harper at Harper" is a person as much as a company.
       if (same.cue !== (cue ?? undefined)) delete same.cue;
       return;
@@ -447,7 +463,7 @@ export function parseSearchRequest(query: string): SearchRequest {
       text,
       stem,
       prefix: !stem.includes(" ") && letterCount(stem) >= 4,
-      alts: [...new Set([...shortForms(text, stem), ...forms[i]])],
+      alts,
       orgStem: orgStemOf(text, stem),
       ...(cue && { cue }),
     });
