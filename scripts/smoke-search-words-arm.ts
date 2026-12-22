@@ -52,14 +52,14 @@ async function addJob(userId: string, contactId: string, { at, current = false, 
   });
 }
 
-type Trait = "company" | "title" | "industry" | "location" | "notes";
+type Trait = "company" | "title" | "school" | "industry" | "location" | "notes";
 
 /** By default 450 people at once: more than the statement looks at closely. */
 async function addCrowd(userId: string, traits: Partial<Record<Trait, string>>, size = 450) {
-  const { company = null, title = null, industry = null, location = null, notes = null } = traits;
+  const { company = null, title = null, school = null, industry = null, location = null, notes = null } = traits;
   await (await getDb()).execute(sql`
-    insert into contacts (user_id, full_name, company, title, industry, location, notes)
-    select ${userId}, 'Crowd ' || g, ${company}::text, ${title}::text, ${industry}::text, ${location}::text, ${notes}::text
+    insert into contacts (user_id, full_name, company, title, school, industry, location, notes)
+    select ${userId}, 'Crowd ' || g, ${company}::text, ${title}::text, ${school}::text, ${industry}::text, ${location}::text, ${notes}::text
     from generate_series(1, ${sql.raw(String(size))}) g`);
 }
 
@@ -290,7 +290,6 @@ async function crowdsOnSeveralWords() {
     leads(await search(only, "zebra", { expansionTerms: ["payments"] }), paying));
 }
 
-/** As many words as a request can have, and extra terms besides: the masks at their fullest. */
 /** The first pass cannot tell the word as typed from another form of it, or from a short form. */
 async function crowdsInAnotherForm() {
   const mark = fakeUserId("crowd_mark");
@@ -302,8 +301,17 @@ async function crowdsInAnotherForm() {
   await addCrowd(vc, { title: "Venture Capital" });
   const short: string[] = [];
   for (let i = 1; i <= 5; i++) short.push(await add(vc, `Short ${i}`, { id: lastId(), title: "VC" }));
-  t.check("\"VC\" finds 5 titled VC before 450 titled Venture Capital",
-    same(ids(await search(vc, "VC")).slice(0, 5).sort(), short.sort()));
+  for (const query of ["VC", "VCs"]) {
+    t.check(`"${query}" finds 5 titled VC before 450 titled Venture Capital`,
+      same(ids(await search(vc, query)).slice(0, 5).sort(), [...short].sort()));
+  }
+
+  const art = fakeUserId("crowd_art");
+  await addCrowd(art, { school: "College of Arts and Sciences" });
+  const directors: string[] = [];
+  for (let i = 1; i <= 5; i++) directors.push(await add(art, `Director ${i}`, { id: lastId(), title: "Art Director" }));
+  t.check("\"art\" finds 5 art directors before 450 from a College of Arts",
+    same(ids(await search(art, "art")).slice(0, 5).sort(), directors.sort()));
 
   const two = fakeUserId("crowd_forms");
   await addCrowd(two, { title: "Marketing baker" });
@@ -323,6 +331,7 @@ async function crowdsInAnotherForm() {
     same(ids(await search(firm, "sterling")).slice(0, 2), [tagged, employed]));
 }
 
+/** As many words as a request can have, and extra terms besides: the masks at their fullest. */
 async function eightWords() {
   const U = fakeUserId("eight");
   const query = "otter welder lisbon vc robotics kayak paintings zebra";

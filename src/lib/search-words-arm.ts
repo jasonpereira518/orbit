@@ -329,16 +329,25 @@ export async function wordsArm(
   }`;
 
   // The first pass takes "Marketing" for "mark" and "Venture Capital" for "VC". Where the
-  // shortlist ends among people it ranks as equals, those with more of the request as typed get
-  // in first. In a tag or a current job any form is worth as much as that. It reads text again,
-  // so only those equals are asked, and only about words with another form worth telling apart.
-  // A detail and the notes are left as they are: there, a crowd with another form of the word can
-  // still keep out the few who have the word itself.
-  const otherForms = asked.filter((i) => words[i].prefix || words[i].stem !== words[i].text || words[i].alts.length > 0);
-  const asTyped = otherForms.length
+  // shortlist ends among people it ranks as equals, the places the second pass would give in a
+  // name or role decide who gets in. That reads text again, so only those equals are asked.
+  // It settles nothing else, so a crowd can still keep out the few with the word itself: when
+  // the crowd ranks above them (450 people named Johnson and one at John Deere, for "john"), or
+  // when all of them have it only in a detail or the notes.
+  const closerPlace = (i: number) => {
+    const { exact, stem, short } = wordMatchers[i];
+    // Without a short form, whoever does not have the word as typed has another form of it.
+    const otherwise = short.length
+      ? sql`when ${says(tsv, stem, "AB")} then ${num(PLACE.stemInAB)} else ${num(PLACE.shortInAB)}`
+      : sql`else ${num(PLACE.stemInAB)}`;
+    // A tag or a current job is worth as much in any form.
+    return sql`case when not ${has("matched.rough", inName(i) | inRole(i))} then 0
+          when ${has("(matched.tagged | matched.now_at)", bit(i))} or ${says(tsv, exact, "AB")} then ${num(PLACE.exactInB)}
+          ${otherwise} end`;
+  };
+  const closerScore = asked.length
     ? sql`case when scored.upto > ${num(SHORTLIST)} then ${sql.join(
-        otherForms.map((i) => sql`case when ${has("(matched.tagged | matched.now_at)", bit(i))}
-            or ${says(tsv, wordMatchers[i].exact, "AB")} then weights.${col("w", i)} else 0 end`),
+        asked.map((i) => sql`${closerPlace(i)} * weights.${col("w", i)}`),
         sql` + `
       )} end desc, `
     : sql``;
@@ -425,9 +434,9 @@ export async function wordsArm(
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv
       from scored join matched using (hit, rough)
-      join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${otherForms.length ? sql` cross join weights` : sql``}
+      join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${asked.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
-      order by scored.typed desc, scored.score desc, ${asTyped}contacts.closeness desc nulls last, matched.id
+      order by scored.typed desc, scored.score desc, ${closerScore}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.closeness, top.left_in,
