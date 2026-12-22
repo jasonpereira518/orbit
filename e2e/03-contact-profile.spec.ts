@@ -38,7 +38,7 @@ test("the profile's back link returns to the search it was opened from", async (
 
   // The label only changes once the client knows where it came from, so waiting for it
   // also waits for hydration.
-  await page.getByRole("link", { name: "← Back to results" }).click({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Back to results" }).click({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/contacts\?(.*&)?q=Easley/);
   await expect(page.locator("a[data-row-link]", { hasText: "Annie Easley" }).first()).toBeVisible();
 });

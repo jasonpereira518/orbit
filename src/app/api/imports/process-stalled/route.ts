@@ -21,6 +21,7 @@ import { pruneUnattachedCapturePhotos } from "@/lib/capture-photos";
 import { hasBlobStorage } from "@/lib/contact-avatar";
 import { fillSharedAvatars, sweepOrphanedSharedAvatars } from "@/lib/shared-avatar-upkeep";
 import { isLinkedInPhotoQueueRunning, resumeLinkedInPhotoQueueIfDue } from "@/lib/linkedin-photo-queue";
+import { kickFreeAvatarSweep, usersWithFreeAvatarCandidates } from "@/lib/avatar-free-sweep";
 import { sweepPublicWorkHistory } from "@/lib/public-work-history";
 import { sweepEmailAttachments } from "@/lib/email/attachments";
 import { runRetentionSweeps } from "@/lib/retention";
@@ -173,6 +174,8 @@ export async function GET(request: Request) {
     sharedAvatarsSwept: 0,
     /** The admin LinkedIn photo queue was kicked: its pause ended or its chain was lost. */
     linkedinPhotoQueueResumed: false,
+    /** Users handed to the free Tier 0–2 avatar sweep backstop. */
+    freeAvatarSweepsKicked: 0,
     publicWorkHistorySwept: 0,
     cohortsRecalibrated: 0,
     embeddingsBackfilled: 0,
@@ -504,9 +507,19 @@ export async function GET(request: Request) {
       reportError(err, { where: "job.process-stalled.linkedin-photo-queue" });
     }
 
+    if (stage("free-avatar-sweep-kicks")) try {
+      // Backstop for dropped post-import kicks (runs free Tier 0–2 sources only, zero quota).
+      for (const pendingUser of await usersWithFreeAvatarCandidates(10)) {
+        await kickFreeAvatarSweep(pendingUser);
+        stats.freeAvatarSweepsKicked += 1;
+      }
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.free-avatar-sweep-kicks" });
+    }
+
     if (stage("shared-avatar-fill")) try {
-      // A little of the shared photo pool each hour, most-shared slugs first. Last, with the
-      // orphan sweep: lookups are slow, and must never push the stages above past maxDuration.
+      // A little of the shared photo pool each hour, multi-account & round-robin first.
       // Skipped while the admin photo queue runs: it covers the same slugs and allowances.
       const fill = (await isLinkedInPhotoQueueRunning())
         ? { found: 0, missed: 0, deferred: false }
@@ -520,7 +533,11 @@ export async function GET(request: Request) {
     }
 
     if (stage("shared-avatar-sweep")) try {
-      stats.sharedAvatarsSwept = await sweepOrphanedSharedAvatars();
+      // Once daily (UTC hour 4) still meets the privacy policy's "within a day" guarantee
+      // while eliminating 23 of 24 full-table SHA-256 anti-join scans per day.
+      if (new Date().getUTCHours() === 4) {
+        stats.sharedAvatarsSwept = await sweepOrphanedSharedAvatars();
+      }
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.shared-avatar-sweep" });

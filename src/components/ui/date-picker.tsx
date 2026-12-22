@@ -14,7 +14,8 @@ import {
   startOfMonth,
   startOfWeek,
 } from "date-fns";
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { formatDay } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { useFieldControl } from "@/components/ui/field";
 import {
@@ -80,6 +81,17 @@ export function MonthCalendar({
           {format(month, "MMMM yyyy")}
         </p>
         <div className="flex items-center gap-0.5">
+          {/* By the year too: a day met or logged years back is otherwise dozens of clicks. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="rounded-full text-muted-foreground"
+            aria-label="Previous year"
+            onClick={() => onMonthChange(addMonths(month, -12))}
+          >
+            <ChevronsLeft className="size-4" />
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -99,6 +111,16 @@ export function MonthCalendar({
             onClick={() => onMonthChange(addMonths(month, 1))}
           >
             <ChevronRight className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="rounded-full text-muted-foreground"
+            aria-label="Next year"
+            onClick={() => onMonthChange(addMonths(month, 12))}
+          >
+            <ChevronsRight className="size-4" />
           </Button>
         </div>
       </div>
@@ -160,7 +182,8 @@ export function DatePickerButton({
   onClear,
   disabled,
   minDate,
-  label = "Calendar",
+  label,
+  placeholder = "Pick a date",
   className,
   ...control
 }: {
@@ -170,10 +193,13 @@ export function DatePickerButton({
   onClear?: () => void;
   disabled?: boolean;
   minDate?: Date | null;
+  /** The button's text. Left out, it shows the chosen day ("Mon, Nov 2") or `placeholder`. */
   label?: string;
+  placeholder?: string;
   className?: string;
   /** For a `<label htmlFor>`; inside a `Field` the id comes from the field. */
   id?: string;
+  "aria-label"?: string;
   "aria-describedby"?: string;
   "aria-invalid"?: React.AriaAttributes["aria-invalid"];
 }) {
@@ -200,17 +226,17 @@ export function DatePickerButton({
         disabled={disabled}
         {...field}
         aria-describedby={
-          [field.id ? valueId : null, describedBy].filter(Boolean).join(" ") ||
+          [field.id || field["aria-label"] ? valueId : null, describedBy].filter(Boolean).join(" ") ||
           undefined
         }
         className={cn(
           "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-sm font-medium transition-colors",
-          "hover:bg-muted disabled:pointer-events-none disabled:opacity-50",
+          "hover:bg-muted disabled:pointer-events-none disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50",
           className
         )}
       >
         <Calendar className="size-3.5" />
-        <span id={valueId}>{label}</span>
+        <span id={valueId}>{label ?? (selected ? formatDay(selected) : placeholder)}</span>
       </PopoverTrigger>
       <PopoverContent
         align="start"

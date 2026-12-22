@@ -48,6 +48,7 @@ import type {
   GraphChartProps,
   GraphPayload,
 } from "@/components/graph/graph-chart-types";
+import { SolarSystem } from "@/components/brand/solar-system";
 import { setCameraMoving, setSkyDrift } from "@/components/graph/camera-motion";
 import { WindowStarCanvas } from "@/components/graph/window-star-canvas";
 import { useGraphLayout } from "@/components/graph/use-graph-layout";
@@ -80,6 +81,7 @@ import { STAR_HIT_PAD, starSize, starSubtitle, starVisual, zoomRelief } from "@/
 import { markGraphViewportReady } from "@/lib/graph/intro-signal";
 import { markOpenStage } from "@/lib/graph/open-marks";
 import { markFirstPaintThenInteractive } from "@/lib/graph/open-marks-paint";
+import { SMALL_SKY_QUERY } from "@/components/graph/use-small-sky";
 import { CAMERA_MS, DUR_MS } from "@/lib/motion";
 
 /**
@@ -894,11 +896,21 @@ function GraphCanvasInner({
    * safety timer — since neither does anything but set this flag. A ready signal can only END
    * an intro run, never start one.
    */
+  // Read through a ref: the open is reported once, for the stars drawn when it settled, and a
+  // later data change must not re-run this effect.
+  const drawnCountRef = useRef(data.contacts.length);
+  useEffect(() => {
+    drawnCountRef.current = data.contacts.length;
+  }, [data.contacts.length]);
   useEffect(() => {
     if (!viewportReady) return;
     markGraphViewportReady();
-    markFirstPaintThenInteractive();
-  }, [viewportReady]);
+    markFirstPaintThenInteractive({
+      contactCount: drawnCountRef.current,
+      smallViewport: window.matchMedia(SMALL_SKY_QUERY).matches,
+      report: !compact,
+    });
+  }, [viewportReady, compact]);
 
   // The entrance plays once per arrival; drop the class afterwards so a star scrolled back
   // into view (and so remounted, under onlyRenderVisibleElements) does not replay it.
@@ -2553,9 +2565,16 @@ function GraphCanvasInner({
       */}
       {isEmpty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="pointer-events-auto max-w-sm rounded-2xl border border-white/10 bg-[#080b12]/90 px-6 py-5 text-center shadow-xl">
+          {/* No contacts: on phones the lower spot keeps the taller card between the search row and the bottom controls. */}
+          <div
+            className={cn(
+              "pointer-events-auto max-w-sm rounded-2xl border border-white/10 bg-[#080b12]/90 px-6 py-5 text-center shadow-xl",
+              data.summary.total === 0 && "max-md:translate-y-[22px]",
+            )}
+          >
             {data.summary.total === 0 ? (
               <>
+                <SolarSystem className="mx-auto -mt-3 mb-1" />
                 <p className="font-[family-name:var(--font-display)] text-lg text-white">
                   Your sky is empty
                 </p>

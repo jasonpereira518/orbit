@@ -42,6 +42,7 @@ import {
   chatThreads,
   orbitVoiceSessions,
   closenessCohorts,
+  constellationVersions,
   companies,
   connectorConnections,
   connectorOutbox,
@@ -933,6 +934,10 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
       })
     : undefined;
   await db.delete(userSettings).where(eq(userSettings.userId, userId));
+  // The constellation's change counter (`constellation_versions`). Kept by triggers on the
+  // contacts, tags and goals the steps before this one deleted, each of which moved it, so it
+  // goes last: deleted any earlier, those deletes would have written it straight back.
+  await db.delete(constellationVersions).where(eq(constellationVersions.userId, userId));
   if (preserved) {
     await db.insert(userSettings).values({ userId, ...preserved });
   }

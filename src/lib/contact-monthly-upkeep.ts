@@ -11,7 +11,7 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import {
-  fetchGravatarPhotoUrl,
+  downloadAndPersistAvatar,
   isLinkedInProfilePhoto,
   isUnusableAvatarUrl,
 } from "@/lib/contact-avatar";
@@ -23,8 +23,10 @@ import {
   adoptPhotoIntoSharedPool,
   getSharedAvatar,
   isSharedFresh,
+  resolveGravatarCached,
   resolveLinkedInPhotoCached,
   sharedPhotoSlug,
+  type ProfileImageSource,
 } from "@/lib/shared-avatars";
 import {
   guessName,
@@ -37,9 +39,10 @@ import { updateContactForUser } from "@/lib/contact-writes";
 import { internalFetch } from "@/lib/internal-auth";
 import { reportError } from "@/lib/report-error";
 import { notTourExample } from "@/lib/onboarding-examples/sql";
+import { nextAvatarMissDue } from "@/lib/avatar-schedule";
 import { splitName } from "@/lib/names/parse";
 
-export const MONTHLY_UPKEEP_BATCH = 100;
+const MONTHLY_UPKEEP_BATCH = 100;
 const UPKEEP_BUDGET_MS = 60_000;
 
 export type MonthlyUpkeepStats = {
@@ -65,17 +68,24 @@ const DEFAULT_DEPS: MonthlyUpkeepDeps = {
  * - Stale, missing, or generic/placeholder avatar with an identifier to check
  * - OR a handle-like name that can be resolved
  */
-export function monthlyUpkeepCandidatePredicate(userId: string) {
+function monthlyUpkeepCandidatePredicate(userId: string) {
   const hasLinkedIn = sql`${contacts.linkedinUrl} IS NOT NULL AND btrim(${contacts.linkedinUrl}) <> ''`;
   const hasEmail = sql`${contacts.email} IS NOT NULL AND btrim(${contacts.email}) <> ''`;
 
-  const needsAvatar = or(
-    isNull(contacts.profileImageUrl),
-    sql`btrim(${contacts.profileImageUrl}) = ''`,
-    sql`${contacts.profileImageUrl} LIKE 'orbit:no-photo:%'`,
-    sql`${contacts.profileImageUrl} LIKE '%static.licdn.com/aero%'`,
-    sql`${contacts.profileImageCheckedAt} IS NULL`,
-    sql`${contacts.profileImageCheckedAt} < now() - interval '30 days'`
+  const needsAvatar = and(
+    // Never periodically re-check manual uploads, synced mailbox photos, or extension captures.
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'upload'`,
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'google'`,
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'outlook'`,
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'extension'`,
+    or(
+      isNull(contacts.profileImageUrl),
+      sql`btrim(${contacts.profileImageUrl}) = ''`,
+      sql`${contacts.profileImageUrl} LIKE 'orbit:no-photo:%'`,
+      sql`${contacts.profileImageUrl} LIKE '%static.licdn.com/aero%'`,
+      sql`(${contacts.profileImageDueAt} IS NOT NULL AND ${contacts.profileImageDueAt} <= now())`,
+      sql`(${contacts.profileImageDueAt} IS NULL AND (${contacts.profileImageCheckedAt} IS NULL OR ${contacts.profileImageCheckedAt} < now() - interval '30 days'))`
+    )
   );
 
   const needsName = handleCandidateSql();
@@ -113,7 +123,10 @@ export async function runMonthlyContactUpkeep(
       company: contacts.company,
       title: contacts.title,
       profileImageUrl: contacts.profileImageUrl,
+      profileImageSource: contacts.profileImageSource,
       profileImageCheckedAt: contacts.profileImageCheckedAt,
+      profileImageDueAt: contacts.profileImageDueAt,
+      profileImageMisses: contacts.profileImageMisses,
       nameGuess: contacts.nameGuess,
     })
     .from(contacts)
@@ -141,11 +154,25 @@ export async function runMonthlyContactUpkeep(
     stats.checked++;
 
     const slug = sharedPhotoSlug(c.linkedinUrl);
+    const currentAvatarUnusable = isUnusableAvatarUrl(c.profileImageUrl);
+    const nonPeriodicSource =
+      c.profileImageSource === "upload" ||
+      c.profileImageSource === "google" ||
+      c.profileImageSource === "outlook" ||
+      c.profileImageSource === "extension";
+    const avatarDue = c.profileImageDueAt
+      ? c.profileImageDueAt.getTime() <= Date.now()
+      : !c.profileImageCheckedAt ||
+        Date.now() - c.profileImageCheckedAt.getTime() > 30 * 86_400_000;
+    const shouldCheckAvatar = !nonPeriodicSource && (currentAvatarUnusable || avatarDue);
     let resolvedLinkedInName: string | null = null;
     let resolvedLinkedInPhoto: string | null = null;
 
-    // 1. Direct LinkedIn metadata fetch (returns BOTH profile picture and verified real name)
-    if (slug && !isLinkedInDirectRateLimited()) {
+    // 1. Direct LinkedIn metadata fetch only when needed (missing avatar or handle name) —
+    // avoids hammering LinkedIn for contacts that already have valid/protected photos.
+    const needsLinkedInMeta =
+      slug && !isLinkedInDirectRateLimited() && (shouldCheckAvatar || isHandle(c.fullName, c.email));
+    if (needsLinkedInMeta) {
       try {
         const meta = await fetchLinkedInMetadataDirect(slug);
         if (meta?.fullName) {
@@ -161,55 +188,97 @@ export async function runMonthlyContactUpkeep(
       }
     }
 
-    // 2. Avatar upkeep: check if avatar is missing, generic, or broken
-    const currentAvatarUnusable = isUnusableAvatarUrl(c.profileImageUrl);
-    const avatarStale =
-      !c.profileImageCheckedAt ||
-      Date.now() - c.profileImageCheckedAt.getTime() > 30 * 86_400_000;
+    // 2. Avatar upkeep: check only when eligible (never touches upload/google/outlook/extension)
+    if (shouldCheckAvatar) {
+      let newPhotoUrl: string | null = null;
+      let newPhotoSource: ProfileImageSource | undefined;
+      let sharedPhoto = false;
 
-    if (currentAvatarUnusable || avatarStale) {
-      let newPhotoUrl: string | null = resolvedLinkedInPhoto;
-
-      // Check shared database cache first
-      if (!newPhotoUrl && slug) {
+      // Check shared database cache first (already displayed via sharedAvatarUrlSql)
+      if (slug) {
         const sharedRow = await getSharedAvatar(slug);
-        if (sharedRow?.imageUrl && isSharedFresh(sharedRow)) {
-          newPhotoUrl = sharedRow.imageUrl;
+        if (sharedRow?.imageUrl && !sharedRow.blockedAt && isSharedFresh(sharedRow)) {
+          sharedPhoto = true;
+        }
+      }
+
+      // If direct scrape returned a LinkedIn photo, it was already adopted into the shared pool above.
+      if (!sharedPhoto && resolvedLinkedInPhoto && slug) {
+        const sharedAfter = await getSharedAvatar(slug);
+        if (sharedAfter?.imageUrl && !sharedAfter.blockedAt) {
+          sharedPhoto = true;
+        } else {
+          // Never store raw expiring media.licdn.com URLs directly on contacts.
+          newPhotoUrl = await downloadAndPersistAvatar(c.id, resolvedLinkedInPhoto).catch(() => null);
+          if (newPhotoUrl) newPhotoSource = "public";
         }
       }
 
       // If still missing, try cache-first resolution ladder
-      if (!newPhotoUrl && c.linkedinUrl) {
+      if (!sharedPhoto && !newPhotoUrl && c.linkedinUrl) {
         try {
           const res = await resolveLinkedInPhotoCached(c.id, c.linkedinUrl, userId);
-          if (typeof res === "string") newPhotoUrl = res;
-          else if (res?.sharedUrl) newPhotoUrl = res.sharedUrl;
+          if (typeof res === "string") {
+            newPhotoUrl = res;
+            newPhotoSource = "public";
+          } else if (res?.sharedUrl) {
+            sharedPhoto = true;
+          }
         } catch {
           // Rate limit or miss: continue
         }
       }
 
-      // Gravatar fallback for contacts with email
-      if (!newPhotoUrl && c.email) {
-        newPhotoUrl = await fetchGravatarPhotoUrl(c.id, c.email).catch(() => null);
+      // Gravatar/Libravatar pooled fallback for contacts with email
+      if (!sharedPhoto && !newPhotoUrl && c.email) {
+        try {
+          const res = await resolveGravatarCached(c.id, c.email);
+          if (typeof res === "string") {
+            newPhotoUrl = res;
+            newPhotoSource = "gravatar";
+          } else if (res?.sharedUrl) {
+            sharedPhoto = true;
+          }
+        } catch {
+          // Miss is normal
+        }
       }
 
+      // Never bump updatedAt on background avatar upkeep (preserves Recent sort & import Undo).
       if (newPhotoUrl && newPhotoUrl !== c.profileImageUrl) {
         await db
           .update(contacts)
           .set({
             profileImageUrl: newPhotoUrl,
+            ...(newPhotoSource ? { profileImageSource: newPhotoSource } : {}),
             profileImageCheckedAt: new Date(),
-            updatedAt: new Date(),
+            profileImageMisses: 0,
+            profileImageDueAt: null,
           })
           .where(and(eq(contacts.id, c.id), eq(contacts.userId, userId)));
         stats.avatarsUpdated++;
       } else {
-        // Stamp checked at so we don't hammer upstream until next monthly cycle
-        await db
-          .update(contacts)
-          .set({ profileImageCheckedAt: new Date() })
-          .where(and(eq(contacts.id, c.id), eq(contacts.userId, userId)));
+        if (sharedPhoto) {
+          stats.avatarsUpdated++;
+          await db
+            .update(contacts)
+            .set({
+              profileImageCheckedAt: new Date(),
+              profileImageMisses: 0,
+              profileImageDueAt: null,
+            })
+            .where(and(eq(contacts.id, c.id), eq(contacts.userId, userId)));
+        } else {
+          const nextMisses = (c.profileImageMisses ?? 0) + 1;
+          await db
+            .update(contacts)
+            .set({
+              profileImageCheckedAt: new Date(),
+              profileImageMisses: nextMisses,
+              profileImageDueAt: nextAvatarMissDue(nextMisses),
+            })
+            .where(and(eq(contacts.id, c.id), eq(contacts.userId, userId)));
+        }
       }
     }
 
@@ -286,13 +355,19 @@ export async function usersWithMonthlyUpkeepCandidates(limit: number): Promise<s
               sql`${contacts.linkedinUrl} IS NOT NULL AND btrim(${contacts.linkedinUrl}) <> ''`,
               sql`${contacts.email} IS NOT NULL AND btrim(${contacts.email}) <> ''`
             ),
-            or(
-              isNull(contacts.profileImageUrl),
-              sql`btrim(${contacts.profileImageUrl}) = ''`,
-              sql`${contacts.profileImageUrl} LIKE 'orbit:no-photo:%'`,
-              sql`${contacts.profileImageUrl} LIKE '%static.licdn.com/aero%'`,
-              sql`${contacts.profileImageCheckedAt} IS NULL`,
-              sql`${contacts.profileImageCheckedAt} < now() - interval '30 days'`
+            and(
+              sql`${contacts.profileImageSource} IS DISTINCT FROM 'upload'`,
+              sql`${contacts.profileImageSource} IS DISTINCT FROM 'google'`,
+              sql`${contacts.profileImageSource} IS DISTINCT FROM 'outlook'`,
+              sql`${contacts.profileImageSource} IS DISTINCT FROM 'extension'`,
+              or(
+                isNull(contacts.profileImageUrl),
+                sql`btrim(${contacts.profileImageUrl}) = ''`,
+                sql`${contacts.profileImageUrl} LIKE 'orbit:no-photo:%'`,
+                sql`${contacts.profileImageUrl} LIKE '%static.licdn.com/aero%'`,
+                sql`(${contacts.profileImageDueAt} IS NOT NULL AND ${contacts.profileImageDueAt} <= now())`,
+                sql`(${contacts.profileImageDueAt} IS NULL AND (${contacts.profileImageCheckedAt} IS NULL OR ${contacts.profileImageCheckedAt} < now() - interval '30 days'))`
+              )
             )
           ),
           handleCandidateSql()

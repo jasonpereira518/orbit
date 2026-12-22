@@ -147,6 +147,12 @@ Format per event: **fires when** / **must not fire when** / **read by**. Propert
 - Read by: Search adoption by surface; zero-result rate.
 - Added: v187.
 
+## constellation_opened
+- Fires when: the constellation on `/graph` becomes interactive after an open (`reportConstellationOpen` in `src/lib/graph/open-report.ts`, from the `interactive` stage mark). `viewport` is `small` for the phone query (`SMALL_SKY_QUERY`), else `large`; `size` buckets the stars drawn (`lt100`, `lt1k`, `lt5k`, `5k_plus`); `cold` is whether the chart's code had to be fetched for this open; `warp` whether the intro played; `data_to_paint_ms` is payload received to first painted frame and `paint_to_interactive_ms` first frame to the next idle, both clamped to 600,000. Client event, through the `event` beacon kind. Once per open.
+- Must not fire when: the dashboard preview renders the chart, a filter or refetch re-lays out an open chart, or the open was not measured from its data arriving.
+- Read by: Constellation load time by screen and network size.
+- Added: v257.
+
 ## notification_shown
 - Fires when: `showDesktopNotification` delivers a desktop notification (service worker or page Notification). `kind` is `due` (the due-items watcher), `meeting` (the meeting nudge) or `test` (Settings' test and welcome notifications). Client event, through the `event` beacon kind.
 - Must not fire when: the preference is off, permission is not granted, or the id was already notified.
@@ -194,6 +200,12 @@ Format per event: **fires when** / **must not fire when** / **read by**. Propert
 - Must not fire when: an error nobody saw, or a toast (toasts are not wired).
 - Read by: Failures that touched users.
 - Added: v181.
+
+## constellation_recovered
+- Fires when: a constellation code chunk (`src/components/graph/constellation-modules.ts`) failed to download and the user never saw an error: `chunk_retry` when a re-attempt succeeded, `stale_reload` just before the one guarded reload of a tab whose chunk URLs no longer exist (usually a deploy while it was open). Client event, through the `event` beacon kind (`sendBeacon`, so it survives the reload).
+- Must not fire when: the failure reached the error screen (that is `error_shown` with `where: boundary.graph`, `error_kind: chunk_load`), or a chunk that loaded first time.
+- Read by: Constellation load health.
+- Added: v257.
 
 ## sync_failed
 - Fires when: a Google, Outlook or iCloud calendar/contacts connection's sync stops for good: a dead grant (disarmed at once), or the failure that spends the last retry (`MAX_SYNC_FAILURES`). Recorded by `runSyncPass`. Luma, Eventbrite and the event iCal feeds (`event_provider_connections`) record it the same way from `markEventSyncResult`, with provider `ics_feed` for the iCal kinds. Calendar subscriptions (`/imports` ICS URLs) have no terminal state (a failing feed just waits out the stale window), so they record nothing; the recruiter inbox scans are not recorded either.

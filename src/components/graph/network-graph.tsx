@@ -13,7 +13,7 @@ import {
 import {
   getFullGraphData,
   getGraphContactDetail,
-  getGraphData,
+  refreshGraphData,
   refreshConstellationBatch,
 } from "@/actions/graph";
 import { decodeGraphPayload } from "@/lib/graph-wire";
@@ -45,8 +45,10 @@ import {
 import { contactStarData, type GraphNodeData } from "@/lib/graph-layout";
 import { selectionForContact } from "@/lib/graph/sky-selection";
 import { Starfield } from "@/components/graph/constellation-starfield";
+import { SolarSystem } from "@/components/brand/solar-system";
 import { useSmallSky } from "@/components/graph/use-small-sky";
 import { useSkyRenderer } from "@/components/graph/use-sky-renderer";
+import { prepareSkyLayout } from "@/lib/graph/prepare-sky-layout";
 import {
   buildContactHaystackIndex,
   findClusterMatch,
@@ -264,9 +266,52 @@ export function NetworkGraph({
   // impurity the compiler-era lint (rightly) flags, and "when did we last fetch" is a fact
   // about the commit, not the render.
   const lastFetchAt = useRef(0);
+
+  /**
+   * Swap in a payload that arrived while the chart is on screen, laid out first.
+   *
+   * `setData` straight away meant the chart's next render laid the new sky out synchronously
+   * (`useGraphLayout`), one long task that froze a large chart every time the tab regained focus.
+   * The layout is computed in slices first and `apply` runs once it is cached. At most one adoption
+   * is pending: a newer payload, a scope switch or the Refresh loop cancels the older one, so a slow
+   * precompute can never land a payload over a newer view.
+   */
+  const adoptAbort = useRef<AbortController | null>(null);
+  const cancelAdopt = useCallback(() => {
+    adoptAbort.current?.abort();
+    adoptAbort.current = null;
+  }, []);
+  const adopt = useCallback(
+    (payload: GraphPayload, apply: () => void) => {
+      cancelAdopt();
+      const ctrl = new AbortController();
+      adoptAbort.current = ctrl;
+      void prepareSkyLayout(payload, ctrl.signal).then(() => {
+        if (ctrl.signal.aborted) return;
+        adoptAbort.current = null;
+        apply();
+      });
+    },
+    [cancelAdopt]
+  );
+  useEffect(() => cancelAdopt, [cancelAdopt]);
+
+  /**
+   * The server re-rendered /graph (a write elsewhere called `revalidatePath("/graph")`) and handed
+   * this mounted chart a new payload. Adopted in place, so selection, filters and camera survive;
+   * `useState(initialData)` alone ignored it. In the "show all" view only the engaged cache is
+   * refreshed: the view on screen is not swapped out from under the viewer.
+   */
+  const adoptedInitial = useRef(initialData);
   useEffect(() => {
-    if (initialData) lastFetchAt.current = Date.now();
-  }, [initialData]);
+    if (!initialData) return;
+    lastFetchAt.current = Date.now();
+    if (initialData === adoptedInitial.current) return;
+    adoptedInitial.current = initialData;
+    scopeCache.current.engaged = initialData;
+    if (showAllStarsRef.current) return;
+    adopt(initialData, () => setData(initialData));
+  }, [initialData, adopt]);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reframeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -390,20 +435,25 @@ export function NetworkGraph({
     if (!force && Date.now() - lastFetchAt.current < GRAPH_REFETCH_MIN_MS) {
       return;
     }
-    getGraphData()
+    // Sends the version this chart was built from, so an unchanged network comes back as
+    // null for the price of one row instead of the whole drawn network (constellation-
+    // version.ts). A forced fetch (scores still calculating) always takes the payload.
+    const known = force ? null : (scopeCache.current.engaged?.summary.version ?? null);
+    refreshGraphData(known)
       .then((wire) => {
-        const payload = decodeGraphPayload(wire);
         lastFetchAt.current = Date.now();
+        if (!wire) return;
+        const payload = decodeGraphPayload(wire);
         scopeCache.current.engaged = payload;
         // The wider set is now stale too, but re-fetching it here would defeat the point of
         // not loading it — drop it and let the next "show all" pay for a fresh one.
         scopeCache.current.all = null;
         if (!showAllStarsRef.current) {
-          setData(payload);
+          adopt(payload, () => setData(payload));
         }
       })
       .catch(console.error);
-  }, []);
+  }, [adopt]);
 
   /**
    * Switch between the people you know and everyone.
@@ -411,8 +461,14 @@ export function NetworkGraph({
    * The wider payload is fetched on demand and cached for the session; going back is free.
    * A failure leaves the toggle where it was rather than showing a half-empty chart.
    */
+  const scopeSeq = useRef(0);
   const setScope = useCallback((wantAll: boolean) => {
+    // Every switch supersedes what came before it: a pending adoption, and a "show all" fetch
+    // still in flight, which used to land and switch the view back after the viewer had left it.
+    const seq = ++scopeSeq.current;
+    cancelAdopt();
     if (!wantAll) {
+      setLoadingAll(false);
       // Drop the full network on the way out, rather than keeping it for a cheap trip back.
       //
       // That trip back was the point of caching it, and it is being given up deliberately: the
@@ -442,18 +498,26 @@ export function NetworkGraph({
     setLoadingAll(true);
     getFullGraphData()
       .then((wire) => {
+        if (seq !== scopeSeq.current) return;
         const payload = decodeGraphPayload(wire);
-        scopeCache.current.all = payload;
-        showAllStarsRef.current = true;
-        setShowAllStars(true);
-        setData(payload);
+        // The widest payload this chart ever draws, so the one most worth laying out in slices;
+        // the toggle keeps showing its loading state until the sky is ready to swap.
+        adopt(payload, () => {
+          if (seq !== scopeSeq.current) return;
+          scopeCache.current.all = payload;
+          showAllStarsRef.current = true;
+          setShowAllStars(true);
+          setData(payload);
+          setLoadingAll(false);
+        });
       })
       .catch((err) => {
+        if (seq !== scopeSeq.current) return;
         console.error(err);
         toast.error("Couldn’t load the rest of your network — try again?");
-      })
-      .finally(() => setLoadingAll(false));
-  }, []);
+        setLoadingAll(false);
+      });
+  }, [adopt, cancelAdopt]);
 
   /**
    * Hand the scope control to the header toggle, which lives outside this tree.
@@ -891,7 +955,9 @@ export function NetworkGraph({
           lastFetchAt.current = Date.now();
           // Updated in place: the chart keeps its camera and its mounted stars, and only the
           // people this batch changed re-render. It used to remount the whole sky per batch,
-          // replaying every star's entrance and snapping the view home each time.
+          // replaying every star's entrance and snapping the view home each time. A pending
+          // adoption would otherwise land an older payload over this batch.
+          cancelAdopt();
           setData(result.graph);
         }
         if (result.total === 0) break;
@@ -911,7 +977,7 @@ export function NetworkGraph({
       refreshJobIdRef.current = null;
       setRefreshing(false);
     }
-  }, [refreshing, plan, creditsResetAt, planConfig]);
+  }, [refreshing, plan, creditsResetAt, planConfig, cancelAdopt]);
 
   const cometContacts = useMemo(() => {
     if (!data) return [];
@@ -1357,18 +1423,21 @@ export function NetworkGraph({
 
             {/* Refresh progress */}
             {refreshing && (
-              <div className="absolute left-1/2 top-14 z-30 w-[min(90vw,320px)] -translate-x-1/2 rounded-xl border border-white/10 bg-[#080b12]/95 px-3 py-2.5">
-                <div className="mb-1.5 flex items-center justify-between text-2xs text-white/60">
-                  <span>Refreshing constellation…</span>
-                  <span>
-                    {refreshProgress.processed}/{refreshProgress.total || "…"}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
-                    style={{ width: `${progressPct}%` }}
-                  />
+              <div className="absolute left-1/2 top-14 z-30 flex w-[min(90vw,320px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[#080b12] px-3 py-2">
+                <SolarSystem small />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs text-white/60">
+                    <span>Refreshing constellation…</span>
+                    <span className="tabular-nums">
+                      {refreshProgress.processed}/{refreshProgress.total || "…"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
                 </div>
               </div>
             )}

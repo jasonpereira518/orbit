@@ -12,6 +12,7 @@
  * page. See that file for the phases and for why nothing extracts until Finish is confirmed.
  */
 
+import { OrbitLoader } from "@/components/brand/orbit-loader";
 import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { speakerDisplayNames } from "@/lib/speaker-display";
@@ -257,16 +258,17 @@ function PanelBody({
             </div>
           </div>
         ) : (
-          <div aria-live="polite" className="flex items-center gap-3 text-sm text-muted-foreground">
-            <Loader2 className="size-5 animate-spin text-primary" />
-            {s.phase === "pausing"
-              ? "Saving where you left off…"
-              : s.phase === "finishing"
-                ? s.pendingCount > 0
-                  ? `Finishing the transcript — ${s.pendingCount} part${s.pendingCount === 1 ? "" : "s"} left…`
-                  : "Finishing the transcript…"
-                : "Summarizing the meeting and pulling out people, next steps, blockers and questions…"}
-          </div>
+          <OrbitLoader
+            label={
+              s.phase === "pausing"
+                ? "Saving where you left off…"
+                : s.phase === "finishing"
+                  ? s.pendingCount > 0
+                    ? `Finishing the transcript — ${s.pendingCount} part${s.pendingCount === 1 ? "" : "s"} left…`
+                    : "Finishing the transcript…"
+                  : "Summarizing the meeting and pulling out people, next steps, blockers and questions…"
+            }
+          />
         )}
         {discardConfirm}
       </div>

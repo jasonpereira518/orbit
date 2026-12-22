@@ -1,6 +1,7 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
+import { SimpleSelect } from "@/components/ui/select";
 import { useRouter } from "next/navigation";
 import { setCompanyHidden, setCompanyStage } from "@/actions/recruiting";
 import { playOfferSupernova } from "@/components/recruiters/offer-supernova";
@@ -61,6 +62,7 @@ export function CompanyActions({
   const [hiding, startHide] = useTransition();
   const { move, pending: moving } = useMoveCompany();
   const pending = hiding || moving;
+  const stageBox = useRef<HTMLDivElement>(null);
 
   function hide() {
     startHide(async () => {
@@ -77,22 +79,20 @@ export function CompanyActions({
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <select
-        aria-label={`Stage for ${name}`}
-        value={stage}
-        disabled={pending}
-        onChange={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          move(companyKey, name, stage, e.target.value as RecruiterStage, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
-        }}
-        className="h-8 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground"
-      >
-        {RECRUITER_STAGES.map((s) => (
-          <option key={s} value={s}>
-            {STAGE_LABELS[s]}
-          </option>
-        ))}
-      </select>
+      {/* The move animates out from the dropdown, so measure its box. */}
+      <div ref={stageBox} className="min-w-0 flex-1">
+        <SimpleSelect
+          aria-label={`Stage for ${name}`}
+          value={stage}
+          disabled={pending}
+          className="text-xs"
+          onValueChange={(next) => {
+            const r = stageBox.current?.getBoundingClientRect();
+            move(companyKey, name, stage, next as RecruiterStage, r && { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+          }}
+          options={RECRUITER_STAGES.map((s) => ({ value: s, label: STAGE_LABELS[s] }))}
+        />
+      </div>
       <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={hide}>
         Not a job
       </Button>

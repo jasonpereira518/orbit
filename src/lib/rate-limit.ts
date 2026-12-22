@@ -97,6 +97,7 @@ const BUCKET_LABELS: Record<string, string> = {
   "interest.welcome": "welcome email",
   "interest.progress": "progress check",
   "avatar.resolve": "photo lookup",
+  "avatarSource.cooldown": "photo lookup cooldown",
   "lifetime-confirm": "checkout check",
   "poll.vote": "vote",
   "poll.results": "results check",

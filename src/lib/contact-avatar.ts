@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getVercelOidcTokenSync } from "@vercel/oidc";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/db";
+import { rateLimitBuckets } from "@/db/schema";
 import { putAvatarBlob, putSharedAvatarBlob } from "@/lib/avatar-blob";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { linkedinSlug } from "@/lib/duplicates";
@@ -17,6 +20,7 @@ import {
   isDurableAvatarUrl,
   isUnfetchableImageUrl,
 } from "@/lib/contact-avatar-url";
+import { libravatarAvatarUrl } from "@/lib/avatar-sources";
 
 export {
   hasFreshNoPhotoMarker,
@@ -153,6 +157,28 @@ export type AvatarQuotaSource = "linkedin_direct" | "unavatar" | "microlink" | "
  * `userId: null` is for tests and scripts only. Direct scraping and extension captures
  * are free and unmetered (concurrency-managed, not vendor-capped).
  */
+function unavatarApiKey(): string | null {
+  const key = process.env.UNAVATAR_API_KEY?.trim();
+  return key || null;
+}
+
+export function hasMicrolinkApiKey(): boolean {
+  return Boolean(process.env.MICROLINK_API_KEY?.trim());
+}
+
+export function avatarSourceDailyLimit(source: "unavatar" | "microlink"): number {
+  if (source === "unavatar" && unavatarApiKey()) {
+    return 50;
+  }
+  return RATE_LIMITS.avatarSourceShared.limit;
+}
+
+/**
+ * Takes one lookup from the user's daily slice and from the app-wide allowance for this
+ * source. Returns the deferral to throw when either is spent, or null to go ahead.
+ * `userId: null` is for tests and scripts only. Direct scraping and extension captures
+ * are free and unmetered (concurrency-managed, not vendor-capped).
+ */
 export async function claimAvatarSourceLookup(
   source: AvatarQuotaSource,
   userId: string | null
@@ -161,8 +187,11 @@ export async function claimAvatarSourceLookup(
   const label = source === "unavatar" ? "unavatar.io" : "microlink";
   try {
     await consumeBucket("avatarSource.user", `${source}:${userId}`, RATE_LIMITS.avatarSourceUser);
-    if (!(source === "microlink" && process.env.MICROLINK_API_KEY?.trim())) {
-      await consumeBucket("avatarSource.shared", source, RATE_LIMITS.avatarSourceShared);
+    if (!(source === "microlink" && hasMicrolinkApiKey())) {
+      await consumeBucket("avatarSource.shared", source, {
+        limit: avatarSourceDailyLimit(source),
+        windowSec: RATE_LIMITS.avatarSourceShared.windowSec,
+      });
     }
     return null;
   } catch (err) {
@@ -299,13 +328,43 @@ export function isLinkedInProfilePhoto(url: string): boolean {
 /** Where a resolved photo is stored: the contact's own object, or the shared pool's. */
 export type AvatarTarget = { contactId: string } | { sharedSlug: string };
 
+const LINKEDIN_DIRECT_COOLDOWN_BUCKET = "avatarSource.cooldown:linkedin_direct";
+const LINKEDIN_DIRECT_COOLDOWN_WINDOW_SEC = 1800; // 30 minutes across cold lambdas
+
+async function isLinkedInDirectCooldownActive(now = Date.now()): Promise<boolean> {
+  if (isLinkedInDirectRateLimited(now)) return true;
+  try {
+    const db = await getDb();
+    const [row] = await db
+      .select({ windowStartedAt: rateLimitBuckets.windowStartedAt })
+      .from(rateLimitBuckets)
+      .where(eq(rateLimitBuckets.bucket, LINKEDIN_DIRECT_COOLDOWN_BUCKET))
+      .limit(1);
+    if (!row) return false;
+    return now - row.windowStartedAt.getTime() < LINKEDIN_DIRECT_COOLDOWN_WINDOW_SEC * 1000;
+  } catch {
+    return false;
+  }
+}
+
+async function recordLinkedInDirectCooldown(): Promise<void> {
+  try {
+    await consumeBucket("avatarSource.cooldown", "linkedin_direct", {
+      limit: 1,
+      windowSec: LINKEDIN_DIRECT_COOLDOWN_WINDOW_SEC,
+    });
+  } catch {
+    // Already latched or DB unavailable; in-memory cooldown still applies.
+  }
+}
+
 /** {@link fetchLinkedInPhotoUrl}, also saying which tier found the photo, stored at `target`. */
 export async function fetchLinkedInPhoto(
   linkedinUrl: string,
   userId: string | null,
   target: AvatarTarget,
-  /** `skipDirect`: the caller already asked LinkedIn directly (the photo queue); go straight to the quota'd tiers. */
-  opts?: { skipDirect?: boolean }
+  /** `skipDirect` / `skipUnavatar` / `skipMicrolink`: let callers skip an already-tried or exhausted tier. */
+  opts?: { skipDirect?: boolean; skipUnavatar?: boolean; skipMicrolink?: boolean }
 ): Promise<{ url: string; source: AvatarQuotaSource } | null> {
   // A shared-pool photo is stored under `sharedSlug`, so it must be looked up by exactly that
   // slug too. Re-deriving it from the URL can name a different person (`/IN/a/in/b`).
@@ -315,7 +374,8 @@ export async function fetchLinkedInPhoto(
   let deferred: AvatarSourceRateLimitError | null = null;
 
   // Tier 1: Direct LinkedIn public profile scrape (100% free, zero third-party quota)
-  if (!opts?.skipDirect && !isLinkedInDirectRateLimited()) {
+  const skipDirectCheck = opts?.skipDirect || (userId !== null && (await isLinkedInDirectCooldownActive()));
+  if (!skipDirectCheck && !isLinkedInDirectRateLimited()) {
     try {
       const directImageUrl = await fetchLinkedInOgImageDirect(slug);
       if (directImageUrl && ("contactId" in target || isLinkedInProfilePhoto(directImageUrl))) {
@@ -324,6 +384,7 @@ export async function fetchLinkedInPhoto(
       }
     } catch (err) {
       if (err instanceof LinkedInDirectRateLimitError) {
+        if (userId !== null) await recordLinkedInDirectCooldown();
         deferred = new AvatarSourceRateLimitError(err.resetAt, "linkedin_direct");
       } else if (err instanceof AvatarStorageError) {
         throw err;
@@ -331,27 +392,33 @@ export async function fetchLinkedInPhoto(
     }
   }
 
-  // Tier 2: Free tier Unavatar (25 anonymous lookups a day)
-  if (Date.now() < unavatarCooldownUntil) {
-    deferred = new AvatarSourceRateLimitError(unavatarCooldownUntil, "unavatar.io");
-  } else {
-    const budget = await claimAvatarSourceLookup("unavatar", userId);
-    if (budget) {
-      deferred = budget;
+  // Tier 2: Free tier Unavatar (25 anonymous lookups a day, or 50 with UNAVATAR_API_KEY)
+  if (!opts?.skipUnavatar) {
+    if (Date.now() < unavatarCooldownUntil) {
+      deferred = new AvatarSourceRateLimitError(unavatarCooldownUntil, "unavatar.io");
     } else {
-      const unavatarUrl = `https://unavatar.io/linkedin/${encodeURIComponent(slug)}?fallback=false`;
-      try {
-        const fromUnavatar = await downloadAndPersist(target, unavatarUrl);
-        if (fromUnavatar) return { url: fromUnavatar, source: "unavatar" };
-      } catch (err) {
-        if (!(err instanceof AvatarSourceRateLimitError)) throw err;
-        noteUnavatarRateLimit(err.resetAt);
-        deferred = err;
+      const budget = await claimAvatarSourceLookup("unavatar", userId);
+      if (budget) {
+        deferred = budget;
+      } else {
+        const unavatarUrl = `https://unavatar.io/linkedin/${encodeURIComponent(slug)}?fallback=false`;
+        try {
+          const fromUnavatar = await downloadAndPersistUnavatar(target, unavatarUrl);
+          if (fromUnavatar) return { url: fromUnavatar, source: "unavatar" };
+        } catch (err) {
+          if (!(err instanceof AvatarSourceRateLimitError)) throw err;
+          noteUnavatarRateLimit(err.resetAt);
+          deferred = err;
+        }
       }
     }
   }
 
   // Tier 3: Microlink fallback (metered tier)
+  if (opts?.skipMicrolink) {
+    if (deferred) throw deferred;
+    return null;
+  }
   if (isMicrolinkRateLimited()) {
     throw new MicrolinkRateLimitError(getMicrolinkCooldownUntil());
   }
@@ -397,7 +464,88 @@ export async function fetchGravatarPhotoUrl(
   const normalized = email.trim().toLowerCase();
   if (!normalized.includes("@")) return null;
   const hash = createHash("sha256").update(normalized, "utf8").digest("hex");
-  return downloadAndPersistAvatar(contactId, gravatarAvatarUrl(hash));
+  return (
+    (await downloadAndPersistAvatar(contactId, gravatarAvatarUrl(hash))) ??
+    (await downloadAndPersistAvatar(contactId, libravatarAvatarUrl(hash)))
+  );
+}
+
+/**
+ * Fetch an X/Twitter avatar via Unavatar (Tier 3: consumes Unavatar quota, kept per-contact).
+ */
+export async function fetchUnavatarXPhoto(
+  contactId: string,
+  xHandle: string,
+  userId: string | null
+): Promise<string | null> {
+  const handle = xHandle.trim().replace(/^@+/, "").toLowerCase();
+  if (!handle || !/^[a-z0-9_]{1,15}$/.test(handle)) return null;
+  if (Date.now() < unavatarCooldownUntil) {
+    throw new AvatarSourceRateLimitError(unavatarCooldownUntil, "unavatar.io");
+  }
+  const budget = await claimAvatarSourceLookup("unavatar", userId);
+  if (budget) throw budget;
+  const unavatarUrl = `https://unavatar.io/x/${encodeURIComponent(handle)}?fallback=false`;
+  try {
+    return await downloadAndPersistUnavatar({ contactId }, unavatarUrl);
+  } catch (err) {
+    if (err instanceof AvatarSourceRateLimitError) noteUnavatarRateLimit(err.resetAt);
+    throw err;
+  }
+}
+
+/**
+ * Fetch from `unavatar.io`, attaching `UNAVATAR_API_KEY` strictly on the `unavatar.io` hop.
+ * Any redirect returned by Unavatar is followed via `downloadImageBytes` (guardedFetch) with
+ * NO API key header so the credential can never leak to third-party CDNs.
+ */
+async function downloadAndPersistUnavatar(
+  target: AvatarTarget,
+  unavatarUrl: string,
+  deps?: ImageFetchDeps
+): Promise<string | null> {
+  const apiKey = unavatarApiKey();
+  if (!apiKey) return downloadAndPersist(target, unavatarUrl, deps);
+
+  try {
+    const parsed = new URL(unavatarUrl);
+    if (parsed.protocol !== "https:" || parsed.hostname !== "unavatar.io") {
+      return null;
+    }
+    const res = await fetch(parsed.toString(), {
+      headers: {
+        "x-api-key": apiKey,
+        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (res.status === 429) {
+      throw new AvatarSourceRateLimitError(parseRateLimitReset(res), "unavatar.io");
+    }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => {});
+      const location = res.headers.get("location");
+      if (!location) return null;
+      const nextUrl = new URL(location, parsed).href;
+      return downloadAndPersist(target, nextUrl, deps);
+    }
+    if (!res.ok) return null;
+
+    const contentType = (res.headers.get("content-type") || "image/jpeg")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    if (!contentType.startsWith("image/") || isVectorContentType(contentType)) return null;
+    const buf = await readBodyCapped(res, MAX_DOWNLOAD_BYTES);
+    if (!buf || buf.byteLength === 0 || looksLikeSvg(buf)) return null;
+    return persistAvatar(target, buf, contentType, unavatarUrl);
+  } catch (err) {
+    if (err instanceof AvatarSourceRateLimitError || err instanceof AvatarStorageError) throw err;
+    return null;
+  }
 }
 
 /** Gravatar's image URL for an address's sha256 (lowercased, trimmed); `d=404`, see above. */

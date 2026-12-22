@@ -1,6 +1,7 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -361,11 +362,11 @@ export function InteractionDetailSheet({
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-interaction-date">Date</Label>
-              <Input
+              <DatePickerButton
                 id="edit-interaction-date"
-                type="date"
-                value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
+                className="w-full justify-start font-normal"
+                value={formDate || null}
+                onSelect={setFormDate}
               />
             </div>
             <div className="space-y-2">

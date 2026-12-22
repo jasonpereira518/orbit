@@ -1,5 +1,5 @@
 {
-  "liveUserIdTables": 101,
+  "liveUserIdTables": 102,
   "missing": [
     "contact_opportunities",
     "contact_touch_counts",
@@ -8,6 +8,7 @@
   "missingFromCountsAndExports": [
     "billing_events",
     "cloud_note_sources",
+    "constellation_versions",
     "contact_opportunities",
     "contact_touch_counts",
     "credit_accounts",

@@ -224,7 +224,12 @@ export async function callVoiceTool(
     throw new UserFacingError(
       "This voice session has reached its lookup limit. Start a new conversation",
     );
-  const sink = voiceSink(session.scope, session.timeZone);
+  // A call in a temporary chat keeps nothing for later chats, as typed turns there don't.
+  const thread = await db.query.chatThreads.findFirst({
+    where: and(eq(chatThreads.id, session.threadId), eq(chatThreads.userId, userId)),
+    columns: { temporaryUntil: true },
+  });
+  const sink = voiceSink(session.scope, session.timeZone, Boolean(thread?.temporaryUntil));
   const tool = (await voiceToolsFor(userId, sink)).find(
     (t) => t.name === toolName,
   );
