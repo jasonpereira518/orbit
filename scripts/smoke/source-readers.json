@@ -385,6 +385,8 @@
     "src/actions/capture.ts",
     "src/actions/contacts.ts",
     "src/actions/duplicates.ts",
+    "src/actions/goals.ts",
+    "src/actions/reminders.ts",
     "src/app/(clerk)/(app)/(main)/contacts/page.tsx",
     "src/components/contacts/constellation-pin-button.tsx",
     "src/components/contacts/contact-brief-card.tsx",
@@ -396,7 +398,14 @@
     "src/components/contacts/duplicate-review-list.tsx",
     "src/components/contacts/interaction-detail-sheet.tsx",
     "src/components/contacts/log-interaction-sheet.tsx",
-    "src/lib/contact-writes.ts"
+    "src/components/dashboard/generate-follow-ups-button.tsx",
+    "src/components/reminders/reminder-done-snooze.tsx",
+    "src/components/reminders/reminders-stage.tsx",
+    "src/components/settings/delete-data-dialog.tsx",
+    "src/components/settings/goals-settings.tsx",
+    "src/components/settings/target-companies-settings.tsx",
+    "src/lib/contact-writes.ts",
+    "src/lib/reminder-paths.ts"
   ],
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
