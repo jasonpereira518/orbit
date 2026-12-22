@@ -82,6 +82,12 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
 - A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
 
+## Tabs
+
+- A row of tabs is `SegmentedTabs` (`src/components/ui/segmented-control.tsx`): a bordered card, the chosen tab on a primary pill, arrow keys between tabs, labels in sentence case. `sm` in a panel or card, `md` on a page. The guard fails on a hand-made tab list.
+- A tab someone would want back after a reload or Back keeps its choice in the address (`replaceSearchParam`): Capture's `?mode=`, Events' `?tab=`. A tab inside a panel does not.
+- Choosing a setting's value is `SegmentedControl` in settings, a radio group, not tabs. Filters that narrow a list (Meetings' source pills) stay pills.
+
 ## Rules for signed-in pages
 
 - Gold is ambient only (glows, icons, dots). It is never a control.

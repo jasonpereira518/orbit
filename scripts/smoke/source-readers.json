@@ -393,7 +393,11 @@
     "scripts/smoke-page-shell.baseline.json",
     "src/app/(clerk)/(app)",
     "src/components",
-    "src/components/chat/source-chip.tsx"
+    "src/components/chat/source-chip.tsx",
+    "src/components/contacts/people-list-shell.tsx",
+    "src/components/outreach/unified-outreach-hub.tsx",
+    "src/components/settings/integrations-dialog.tsx",
+    "src/components/ui/segmented-control.tsx"
   ],
   "smoke-pcm-worklet.ts": [
     "public/orbit-pcm-worklet.js"
