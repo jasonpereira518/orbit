@@ -66,6 +66,7 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
     attachments: input.attachments?.slice(0, 11),
     scheduledFor: input.scheduledFor,
     replyTo: input.replyTo,
+    origin: input.origin,
   });
   // A scheduled send is the drain's to deliver; after() would sleep until then inside this action.
   if (result.ok && !result.scheduled) scheduleDispatch(result.sendId, new Date(result.sendAt));

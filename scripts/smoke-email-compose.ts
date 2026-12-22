@@ -20,9 +20,10 @@ import {
   searchRecipients,
   sendComposed,
 } from "../src/lib/email/compose";
+import { composeSendInputSchema } from "../src/lib/email/action-input";
 import { attachmentPrefixFor } from "../src/lib/email/attachment-paths";
 import { setAttachmentBlobClientForTests } from "../src/lib/email/attachments";
-import { dispatchEmailSend } from "../src/lib/email/outbox";
+import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
 import { setProviderOverride } from "../src/lib/email/providers";
 import type { MailProvider, OutboundMessage, ProviderSendOptions } from "../src/lib/email/providers/types";
 import { saveEmailSignature } from "../src/lib/email/settings";
@@ -292,6 +293,75 @@ async function main() {
     const pendingReply = (await listContactPendingSends(USER, maya!.id)).find((p) => retriedReply.ok && p.id === retriedReply.sendId);
     check("a pending reply carries a copy key for Edit", retriedReply.ok && pendingReply?.replyKey === `copy:${retriedReply.sendId}`, JSON.stringify(pendingReply));
     check("a plain pending send has none", (await listContactPendingSends(USER, maya!.id)).filter((p) => p.id !== (retriedReply.ok ? retriedReply.sendId : "")).every((p) => p.replyKey === null));
+    console.log("follow-up origin");
+    // Nothing from the earlier scenarios may go out in the middle of these.
+    await flush();
+    const due = new Date();
+    await db.update(schema.contacts).set({ followUpStatus: "due", nextFollowUpAt: due }).where(eq(schema.contacts.id, maya!.id));
+    await db.insert(schema.reminders).values(
+      ["Send Maya the deck", "Ask Maya about June"].map((title) => ({ userId: USER, contactId: maya!.id, title, dueDate: due, status: "pending" as const }))
+    );
+    const [card] = await db
+      .insert(schema.recommendations)
+      .values({ userId: USER, contactId: maya!.id, kind: "heads_up", score: 40, bucket: "today", expiresAt: new Date(Date.now() + 86_400_000), inputsHash: "h" })
+      .returning();
+    const followUpState = async () => {
+      const rs = await db.select({ status: schema.reminders.status }).from(schema.reminders).where(eq(schema.reminders.contactId, maya!.id));
+      const c = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, maya!.id) });
+      const r = await db.query.recommendations.findFirst({ where: eq(schema.recommendations.id, card!.id) });
+      return { reminders: rs.map((x) => x.status).join(), status: c?.followUpStatus, due: c?.nextFollowUpAt?.getTime() ?? null, radar: r?.status };
+    };
+    const untouched = JSON.stringify({ reminders: "pending,pending", status: "due", due: due.getTime(), radar: "pending" });
+    const send = async (over: Partial<Parameters<typeof sendComposed>[1]> = {}) => {
+      await resetBucket();
+      const res = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "", body: "Hi", contactId: maya!.id, fromName: null, origin: "follow_up", ...over });
+      if (!res.ok) throw new Error(`send refused: ${JSON.stringify(res)}`);
+      const [sendRow] = await db.select().from(schema.emailSends).where(eq(schema.emailSends.id, res.sendId));
+      return sendRow!;
+    };
+
+    const undone = await send();
+    check("a follow-up can be undone", (await cancelEmailSend(USER, undone.id)) === "canceled");
+    await flush();
+    check("an undone follow-up leaves everything due", JSON.stringify(await followUpState()) === untouched, JSON.stringify(await followUpState()));
+
+    // Each of these is queued as an ordinary email, then taken back so the state stays put.
+    const notHonoured = async (label: string, over: Parameters<typeof send>[0]) => {
+      const r = await send(over);
+      check(label, r.origin === "compose", `${r.origin} ${r.subject}`);
+      await cancelEmailSend(USER, r.id);
+      return r;
+    };
+    const samOnly = await notHonoured("their id with someone else's address is an ordinary email", { to: ["sam@work.io"] });
+    check("an ordinary email keeps an empty subject", samOnly.subject === "(no subject)", samOnly.subject);
+    await notHonoured("being in Cc or Bcc doesn't count", { to: ["sam@work.io"], cc: ["maya@work.io"], bcc: ["maya@home.io"] });
+    await notHonoured("another account's contact is an ordinary email", { to: ["maya@else.io"], contactId: foreign!.id });
+    await notHonoured("a contact id that isn't one is an ordinary email", { contactId: "nope" });
+    await notHonoured("no contact is an ordinary email", { contactId: null });
+    const byIdentity = await send({ to: [" Maya@Home.io "], subject: "Mine" });
+    check("an identity address counts, however it is typed", byIdentity.origin === "follow_up" && byIdentity.subject === "Mine", `${byIdentity.origin} ${byIdentity.subject}`);
+    await cancelEmailSend(USER, byIdentity.id);
+
+    const followUp = await send();
+    check("stored as a follow-up for them", followUp.origin === "follow_up" && followUp.originRef === maya!.id, `${followUp.origin} ${followUp.originRef}`);
+    check("a blank subject says who it follows up with", followUp.subject === "Following up · Maya Lin", followUp.subject);
+    check("while queued, everything is still due", JSON.stringify(await followUpState()) === untouched, JSON.stringify(await followUpState()));
+    await flush();
+    const done = await followUpState();
+    check("once sent, both reminders are done", done.reminders === "done,done", done.reminders);
+    check("the follow-up is cleared", done.due === null && done.status === "none", JSON.stringify(done));
+    check("their Radar card is answered", done.radar === "accepted", done.radar);
+
+    const reply2 = await send({ replyTo: `orbit:${followUp.id}` });
+    check("a reply keeps its thread's subject", reply2.subject === "Re: Following up · Maya Lin", reply2.subject);
+    await cancelEmailSend(USER, reply2.id);
+
+    const base = { to: ["maya@work.io"] };
+    check(
+      "the client may ask for compose or follow_up only",
+      ["compose", "follow_up"].every((origin) => composeSendInputSchema.safeParse({ ...base, origin }).success) &&
+        ["chat", "agent", "recruiter", "digest"].every((origin) => !composeSendInputSchema.safeParse({ ...base, origin }).success)
+    );
   } finally {
     setAttachmentBlobClientForTests(null);
     setProviderOverride("gmail", null);

@@ -62,6 +62,8 @@ export const composeSendInputSchema = z
     scheduledFor: z.string().max(64).optional(),
     /** A reply key from the compose context; one longer than this was never a real one. */
     replyTo: z.string().max(600).optional(),
+    /** The only origins a client may ask for; the rest are set server-side. */
+    origin: z.enum(["compose", "follow_up"]).optional(),
   })
   .strict();
 

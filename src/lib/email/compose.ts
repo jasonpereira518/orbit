@@ -18,6 +18,7 @@ import { contactSearchCondition } from "@/lib/contact-search-rank";
 import { verifyAttachmentRefs, type AttachmentFailure, type AttachmentInput } from "@/lib/email/attachments";
 import { UNDO_DELAY_MS } from "@/lib/email/config";
 import { ENQUEUE_COPY, enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
+import { normalizeRecipients } from "@/lib/email/recipients";
 import {
   listReplyTargets,
   replySubject,
@@ -25,6 +26,7 @@ import {
   type ReplyTarget,
   type ResolvedReply,
 } from "@/lib/email/reply-targets";
+import { isUuid } from "@/lib/ids";
 import { channelFromHistory } from "@/lib/message-format";
 import { getSendCapability, resolveSender, type MailboxId, type SendCapability } from "@/lib/email/sender";
 import { loadEmailSettings } from "@/lib/email/settings";
@@ -64,6 +66,27 @@ export type ComposeContext = {
   } | null;
 };
 
+/** A contact's addresses: primary email first, then identity emails; lowercased and deduped. */
+async function contactAddresses(userId: string, contactId: string, primary: string | null): Promise<string[]> {
+  const db = await getDb();
+  const identities = await db
+    .select({ value: contactIdentities.value })
+    .from(contactIdentities)
+    .where(
+      and(
+        eq(contactIdentities.userId, userId),
+        eq(contactIdentities.contactId, contactId),
+        eq(contactIdentities.kind, "email")
+      )
+    );
+  const emails: string[] = [];
+  for (const e of [primary, ...identities.map((i) => i.value)]) {
+    const v = e?.trim().toLowerCase();
+    if (v && !emails.includes(v)) emails.push(v);
+  }
+  return emails;
+}
+
 /** Null for a contact that isn't this user's. */
 export async function getComposeContext(userId: string, contactId: string | null): Promise<ComposeContext | null> {
   const db = await getDb();
@@ -85,17 +108,8 @@ export async function getComposeContext(userId: string, contactId: string | null
     .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
   if (!row) return null;
   // Only once the contact is confirmed as this user's.
-  const [identities, recent, replyTargets] = await Promise.all([
-    db
-      .select({ value: contactIdentities.value })
-      .from(contactIdentities)
-      .where(
-        and(
-          eq(contactIdentities.userId, userId),
-          eq(contactIdentities.contactId, contactId),
-          eq(contactIdentities.kind, "email")
-        )
-      ),
+  const [emails, recent, replyTargets] = await Promise.all([
+    contactAddresses(userId, contactId, row.email),
     db
       .select({ type: interactions.interactionType })
       .from(interactions)
@@ -104,11 +118,6 @@ export async function getComposeContext(userId: string, contactId: string | null
       .limit(25),
     listReplyTargets(userId, contactId),
   ]);
-  const emails: string[] = [];
-  for (const e of [row.email, ...identities.map((i) => i.value)]) {
-    const v = e?.trim().toLowerCase();
-    if (v && !emails.includes(v)) emails.push(v);
-  }
   return {
     capability,
     signature,
@@ -192,6 +201,8 @@ export type ComposeInput = {
   scheduledFor?: string;
   /** A reply key from ComposeContext.replyTargets or a pending row's replyKey (P5). */
   replyTo?: string;
+  /** `follow_up` is honoured only for this contact's own address; omitted = `compose`. */
+  origin?: "compose" | "follow_up";
 };
 
 export type ComposeResult =
@@ -211,6 +222,25 @@ const ATTACHMENT_REFUSAL: Record<AttachmentFailure["reason"], EnqueueRefusal> = 
   blocked_type: "blocked_type",
   not_found: "file_missing",
 };
+
+/**
+ * The name a follow-up goes to, or null when it isn't one: the contact has to be this user's,
+ * with one of their addresses in To. Sending a follow-up closes that person's reminders, so
+ * the client's word isn't enough.
+ */
+async function followUpName(userId: string, contactId: string | null, to: string[]): Promise<string | null> {
+  if (!isUuid(contactId)) return null;
+  const recipients = normalizeRecipients({ to });
+  if (!recipients.ok) return null;
+  const db = await getDb();
+  const contact = await db.query.contacts.findFirst({
+    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
+    columns: { email: true, fullName: true, preferredName: true },
+  });
+  if (!contact) return null;
+  const emails = await contactAddresses(userId, contactId, contact.email);
+  return recipients.to.some((a) => emails.includes(a)) ? contact.preferredName || contact.fullName : null;
+}
 
 /** Queue a composed email: cleaned, signed, sent after the undo window. */
 export async function sendComposed(userId: string, input: ComposeInput): Promise<ComposeResult> {
@@ -250,17 +280,18 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     }
   }
   const { signature } = await loadEmailSettings(userId);
+  const followUp = input.origin === "follow_up" ? await followUpName(userId, input.contactId, input.to) : null;
   const queued = await enqueueEmail(userId, {
     to: input.to,
     cc: input.cc,
     bcc: input.bcc,
-    subject: reply ? replySubject(reply.subject) : subject,
+    subject: reply ? replySubject(reply.subject) : subject || (followUp ? `Following up · ${followUp}` : ""),
     bodyText: appendSignature(body, signature),
     inReplyToRfcId: reply?.rfcMessageId ?? null,
     inReplyToSendId: reply?.inReplyToSendId ?? null,
     threadId,
     fromName: input.fromName,
-    origin: "compose",
+    origin: followUp ? "follow_up" : "compose",
     originRef: input.contactId,
     provider: input.provider,
     delayMs: UNDO_DELAY_MS,
