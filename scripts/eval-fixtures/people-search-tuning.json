@@ -195,19 +195,12 @@
     "grades": { "hana@notion.example": 3, "beatrix@thistledown.example": 3 }
   },
   {
-    "id": "t-topic-9", "kind": "topic", "question": "podcasts",
-    "grades": { "ngozi@canalside.example": 3, "erik@spotify.example": 2 }
+    "id": "t-topic-9", "kind": "topic", "question": "who mentors designers?",
+    "grades": { "lena@figma.example": 3 }
   },
   {
-    "id": "t-topic-10", "kind": "topic", "question": "who knows about supply chains?",
-    "grades": {
-      "d002@distractor.example": 3, "d044@distractor.example": 3, "d047@distractor.example": 3, "d067@distractor.example": 3, "d094@distractor.example": 3,
-      "d117@distractor.example": 3, "d118@distractor.example": 3, "d139@distractor.example": 3, "d147@distractor.example": 3, "d168@distractor.example": 3,
-      "d169@distractor.example": 3, "d181@distractor.example": 3, "d254@distractor.example": 3, "d257@distractor.example": 3, "d258@distractor.example": 3,
-      "d267@distractor.example": 3, "d277@distractor.example": 3, "d290@distractor.example": 3, "elena@bluefin.example": 2, "d179@distractor.example": 2,
-      "d210@distractor.example": 2, "d218@distractor.example": 2, "d140@distractor.example": 1, "d155@distractor.example": 1, "d167@distractor.example": 1,
-      "d282@distractor.example": 1
-    }
+    "id": "t-topic-10", "kind": "topic", "question": "who's hiring SREs",
+    "grades": { "tom@datadog.example": 3, "hana@notion.example": 1 }
   },
   {
     "id": "t-synonym-1", "kind": "synonym", "question": "someone who can help me hire site reliability engineers",
@@ -256,8 +249,8 @@
     "grades": { "jasper@lindholm.example": 3 }
   },
   {
-    "id": "t-notes-1", "kind": "notes", "question": "who mentors designers?",
-    "grades": { "lena@figma.example": 3 }
+    "id": "t-notes-1", "kind": "notes", "question": "who's training for a marathon?",
+    "grades": { "marcus@tallgrass.example": 3 }
   },
   {
     "id": "t-notes-2", "kind": "notes", "question": "who did I meet at Money2020?",
@@ -268,8 +261,8 @@
     "grades": { "ines@shopify.example": 3 }
   },
   {
-    "id": "t-notes-4", "kind": "notes", "question": "who's hiring SREs",
-    "grades": { "tom@datadog.example": 3, "hana@notion.example": 1 }
+    "id": "t-notes-4", "kind": "notes", "question": "who helped with our billing integration?",
+    "grades": { "omar@stripe.example": 3 }
   },
   {
     "id": "t-notes-5", "kind": "notes", "question": "rock climbing",

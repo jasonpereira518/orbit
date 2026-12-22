@@ -54,9 +54,10 @@ function jobRows(userId: string, contactId: string, jobs: Job[]): Array<typeof c
 
 /** Both functions below delete what the account holds, so neither may reach a database anyone uses. */
 function assertThrowawayDatabase(): void {
-  if (process.env.DATABASE_URL) {
-    throw new Error("The search benchmark only runs on a throwaway local database. Unset DATABASE_URL first.");
-  }
+  const only = "The search benchmark only runs on a throwaway local database.";
+  if (process.env.DATABASE_URL) throw new Error(`${only} Unset DATABASE_URL first.`);
+  // Without it the database opens in .data/pglite, where a developer's own contacts are.
+  if (!process.env.ORBIT_PGLITE_DIR) throw new Error(`${only} Set ORBIT_PGLITE_DIR to a temporary folder first.`);
 }
 
 function inBatches<T>(rows: T[]): T[][] {

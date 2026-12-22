@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { namedPeople, seedSearchNetwork, setQuestionContext } from "./network";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { namedPeople, seedSearchNetwork, setQuestionContext, type EvalPerson } from "./network";
 import { loadQuestions, questionProblems } from "./questions";
 
 const people = namedPeople();
@@ -20,16 +22,40 @@ test("facts recorded in a later note are on the profile", () => {
   assert.match(nadia?.notes ?? "", /keeps bees/);
 });
 
-test("seeding refuses to touch a real database", async (t) => {
-  const before = process.env.DATABASE_URL;
-  t.after(() => {
-    if (before === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = before;
-  });
-  process.env.DATABASE_URL = "postgres://nobody@database.invalid/none";
-  await assert.rejects(seedSearchNetwork("eval", 340), /throwaway local database/);
-  await assert.rejects(setQuestionContext("eval", {}), /throwaway local database/);
-});
+const nowhere = path.join(tmpdir(), "orbit-search-eval-never-created");
+
+/** Checks that both functions refuse to run with these settings, then puts the real ones back. */
+async function assertRefused(
+  t: TestContext,
+  settings: Record<"DATABASE_URL" | "ORBIT_PGLITE_DIR", string | undefined>,
+  message: RegExp
+) {
+  const before = { DATABASE_URL: process.env.DATABASE_URL, ORBIT_PGLITE_DIR: process.env.ORBIT_PGLITE_DIR };
+  const apply = (values: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  t.after(() => apply(before));
+  apply(settings);
+  // The default data folder is under the working directory. Should the check ever go
+  // missing, this keeps the test itself from emptying it.
+  t.mock.method(process, "cwd", () => nowhere);
+
+  await assert.rejects(seedSearchNetwork("eval", 340), message);
+  await assert.rejects(setQuestionContext("eval", {}), message);
+}
+
+test("seeding refuses a remote database", (t) =>
+  assertRefused(
+    t,
+    { DATABASE_URL: "postgres://nobody@database.invalid/none", ORBIT_PGLITE_DIR: nowhere },
+    /Unset DATABASE_URL/
+  ));
+
+test("seeding refuses a developer's own local data", (t) =>
+  assertRefused(t, { DATABASE_URL: undefined, ORBIT_PGLITE_DIR: undefined }, /Set ORBIT_PGLITE_DIR/));
 
 test("the tuning questions are sound", () => {
   assert.deepEqual(questionProblems(loadQuestions("tuning"), emails, 10), []);
@@ -48,4 +74,27 @@ test("a tie question's best answer is the closer of two people who are otherwise
     assert.equal(closer.closeness, 80, id);
     assert.deepEqual(twin?.rest, closer.rest, id);
   }
+});
+
+test("a notes question can only be answered from the notes", () => {
+  const common = new Set(["what", "when", "where", "which", "whose", "could", "would", "should", "does", "have", "with",
+    "from", "about", "that", "this", "their", "them", "they", "some", "someone", "anyone", "people", "know"]);
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  // A profile tagged "mentor" gives away "mentors", so one word starting with the other counts. Not
+  // for one or two letters, or the "A" in "Texas A&M" would give away every word that starts with a.
+  const has = (text: string, word: string) =>
+    words(text).some((w) => w.startsWith(word) || (w.length > 2 && word.startsWith(w)));
+  const besidesNotes = (p: EvalPerson) =>
+    [p.fullName, p.title, p.company, p.school, p.industry, p.location, ...p.tags,
+      ...(p.jobs ?? []).flatMap((job) => [job.title, job.organization])].join(" ");
+
+  const givenAway = loadQuestions("tuning").filter((q) => q.kind === "notes").flatMap(({ id, question, grades }) => {
+    const top = Math.max(...Object.values(grades));
+    const best = people.filter((p) => grades[p.email] === top);
+    const distinctive = words(question).filter((word) => word.length > 3 && !common.has(word));
+    return distinctive
+      .filter((word) => best.some((p) => has(p.notes, word) && has(besidesNotes(p), word)))
+      .map((word) => `${id}: ${word}`);
+  });
+  assert.deepEqual(givenAway, []);
 });
