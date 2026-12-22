@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { namedPeople } from "./network";
+import { namedPeople, seedSearchNetwork, setQuestionContext } from "./network";
 import { loadQuestions, questionProblems } from "./questions";
 
 const people = namedPeople();
@@ -18,6 +18,17 @@ test("the network is the same every time", () => {
 test("facts recorded in a later note are on the profile", () => {
   const nadia = people.find((p) => p.email === "nadia@corvid.example");
   assert.match(nadia?.notes ?? "", /keeps bees/);
+});
+
+test("seeding refuses to touch a real database", async (t) => {
+  const before = process.env.DATABASE_URL;
+  t.after(() => {
+    if (before === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = before;
+  });
+  process.env.DATABASE_URL = "postgres://nobody@database.invalid/none";
+  await assert.rejects(seedSearchNetwork("eval", 340), /throwaway local database/);
+  await assert.rejects(setQuestionContext("eval", {}), /throwaway local database/);
 });
 
 test("the tuning questions are sound", () => {

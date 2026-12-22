@@ -52,6 +52,13 @@ function jobRows(userId: string, contactId: string, jobs: Job[]): Array<typeof c
   }));
 }
 
+/** Both functions below delete what the account holds, so neither may reach a database anyone uses. */
+function assertThrowawayDatabase(): void {
+  if (process.env.DATABASE_URL) {
+    throw new Error("The search benchmark only runs on a throwaway local database. Unset DATABASE_URL first.");
+  }
+}
+
 function inBatches<T>(rows: T[]): T[][] {
   return Array.from({ length: Math.ceil(rows.length / BATCH) }, (_, i) => rows.slice(i * BATCH, (i + 1) * BATCH));
 }
@@ -69,6 +76,7 @@ async function insertContacts(rows: Array<typeof contacts.$inferInsert>): Promis
 
 /** Empties the account, then seeds the 340 and filler up to `size`. Returns contact id by email for the 340. */
 export async function seedSearchNetwork(userId: string, size: 340 | 5000 | 50000): Promise<Map<string, string>> {
+  assertThrowawayDatabase();
   const db = await getDb();
 
   // Tag links and jobs go with their contact.
@@ -117,6 +125,7 @@ export async function setQuestionContext(
   userId: string,
   { goals = [], projects = [] }: Pick<SearchQuestion, "goals" | "projects">
 ): Promise<void> {
+  assertThrowawayDatabase();
   const db = await getDb();
   const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 

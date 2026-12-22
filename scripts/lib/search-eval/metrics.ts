@@ -19,11 +19,15 @@ export function ndcg(ranked: string[], grades: Grades, k = 10): number {
   return dcg(earned) / ideal;
 }
 
-/** The share of graded people in the top k, out of as many as could fit there. */
+/**
+ * The share of the right people (graded 2 or 3) in the top k, out of as many as could fit there.
+ * Someone graded 1 only partly fits, so listing them or leaving them out changes nothing.
+ */
 export function foundIn(ranked: string[], grades: Grades, k = 12): number {
-  const possible = Math.min(Object.keys(grades).length, k);
-  if (possible === 0) return 0;
-  return [...new Set(ranked.slice(0, k))].filter((email) => email in grades).length / possible;
+  const right = Object.keys(grades).filter((email) => grades[email] >= 2);
+  if (right.length === 0) return 0;
+  const top = ranked.slice(0, k);
+  return right.filter((email) => top.includes(email)).length / Math.min(right.length, k);
 }
 
 /** Nearest rank: always one of the values given, or 0 when there are none. */
