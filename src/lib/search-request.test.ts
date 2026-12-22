@@ -33,6 +33,7 @@ test("what is said of anyone, or of any job, is not a word to look for", () => {
     ["who's worth meeting in Oslo", ["oslo"]],
     ["get me some introductions to architects", ["architects"]],
     ["who might I call about a leak?", ["leak"]],
+    ["what's the name of that florist", ["florist"]],
     ["who can I learn the cello from", ["cello"]],
     // Ways of saying what someone does.
     ["someone who bakes for a living", ["bakes"]],
@@ -141,11 +142,13 @@ test("the US is a place, and us is not", () => {
     ["who do I know in the us", ["us"]],
     ["designers in the U.S.", ["designers", "us"]],
     ["US based designers", ["us", "designers"]],
+    ["US", ["us"]],
     ["who can help us", ["who can help us"]],
     ["WHO CAN HELP US HIRE", ["hire"]],
     ["introduce us to designers", ["designers"]],
   ];
   for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
+  assert.ok(altsOf("US").includes("united states"));
 });
 
 test("legal suffixes are never matched against company names", () => {
@@ -323,9 +326,10 @@ test("the small words before a word say what kind of thing it is", () => {
     // Somewhere they no longer are.
     ["who used to work at Quill", ["quill:past"]],
     ["used to run design at Quill", ["run", "design", "quill:past"]],
-    ["ex-Quill bakers", ["quill:past", "bakers:past"]],
+    ["ex-Quill bakers", ["quill:past", "bakers"]],
     ["ex Quill", ["quill:past"]],
-    ["former Quill staff", ["quill:past", "staff:past"]],
+    ["former Quill designers in Keswick", ["quill:past", "designers", "keswick:in"]],
+    ["people who left Morgan Reed", ["morgan:past", "reed:past"]],
     ["former employees of Quill", ["quill:past"]],
     ["formerly at Quill, now at Harper", ["quill:past", "harper:org"]],
     ["people who left Quill", ["quill:past"]],
@@ -473,6 +477,9 @@ test("a wider place is found by the places in it, and by its other names", () =>
     ["designers in Southern California", "san diego"], ["designers in Silicon Valley", "palo alto"],
   ];
   for (const [query, one] of rows) assert.ok(altsOf(query, 1).includes(one), query);
+  // Many are written with their accents.
+  assert.ok(altsOf("designers in Zurich", 1).includes("zürich"));
+  assert.ok(altsOf("designers in São Paulo", 1).includes("sao paulo"));
   // Whoever names the city does not mean the rest of the country.
   assert.deepEqual(altsOf("designers in Berlin", 1), []);
   assert.ok(!altsOf("designers in Los Angeles", 1).includes("la"), "La Jolla, La Paz");
@@ -488,6 +495,11 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
   // Nobody is "at" a country or "from" a company there, but "at" one named after it they are.
   assert.deepEqual(cues("anyone from Germany"), ["germany:near"]);
   assert.deepEqual(cues("who went to Lisbon"), ["lisbon:near"]);
+  // Unless it only starts the name of one.
+  assert.deepEqual(cues("friends from Durham University"), ["friends", "durham:org", "university:org"]);
+  assert.deepEqual(cues("people from Boston Consulting"), ["boston:org", "consulting:org"]);
+  assert.deepEqual(cues("who went to Georgia State"), ["georgia:alum", "state:alum"]);
+  assert.deepEqual(cues("people from New York who paint"), ["new:near", "york:near", "paint"]);
   assert.deepEqual(cues("anyone at Texas Instruments"), ["texas:org", "instruments:org"]);
   assert.deepEqual(altsOf("who works for Air Canada", 1), []);
   assert.deepEqual(altsOf("anyone at Bank of America", 1), []);
@@ -501,7 +513,10 @@ test("the vocabulary is plain words, and no word has more than six other forms",
   for (const list of lists) {
     assert.ok(list.length > 1, list.join());
     assert.equal(new Set(list).size, list.length, list.join());
-    for (const form of list) assert.match(form, /^[a-z][a-z0-9]*( [a-z0-9]+)*$/, list.join());
+    for (const form of list) {
+      assert.match(form, /^\p{L}[\p{L}0-9]*( [\p{L}0-9]+)*$/u, list.join());
+      assert.equal(form, form.normalize("NFC").toLowerCase(), list.join());
+    }
   }
   for (const term of new Set(lists.map(([key]) => key).concat([...SAME_WORK, ...SAME_PLACE].flat()))) {
     const forms = otherForms(term);

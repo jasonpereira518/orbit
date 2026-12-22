@@ -6,7 +6,7 @@
  * time, so none may bring in people who were not meant. "Vet" finds veterinarians, but nobody
  * who asks for a veterinarian means an army vet, so that goes one way.
  *
- * All of it is plain lower-case words. A leaf, like `search-tokens.ts`: it imports nothing.
+ * All of it is lower-case words, with no other marks than accents. A leaf, like `search-tokens.ts`: it imports nothing.
  */
 
 /** Each finds all the others in its group. */
@@ -336,6 +336,16 @@ export const SAME_PLACE: ReadonlyArray<readonly string[]> = [
   ["united arab emirates", "uae"],
   ["netherlands", "holland"],
   ["czech republic", "czechia"],
+  // As written there
+  ["bogota", "bogotá"],
+  ["cologne", "köln"],
+  ["krakow", "kraków"],
+  ["medellin", "medellín"],
+  ["montreal", "montréal"],
+  ["munich", "münchen"],
+  ["quebec", "québec"],
+  ["sao paulo", "são paulo"],
+  ["zurich", "zürich"],
 ];
 
 /**

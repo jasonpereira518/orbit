@@ -57,7 +57,7 @@ export const REQUEST_FILLER: ReadonlySet<string> = new Set([
   "talking", "wanted", "wants", "worked", "working",
   // Getting hold of someone, and what for.
   "answer", "answers", "ask", "asking", "chat", "chatting", "discuss", "feedback", "get", "got",
-  "learn", "look", "looks", "question", "questions", "reach", "remember", "see", "seeking",
+  "learn", "look", "looks", "name", "question", "questions", "reach", "remember", "see", "seeking",
   "speak", "speaks", "tell", "think", "trying", "understand", "understands",
   // Someone good at it, or fond of it.
   "able", "enjoy", "enjoys", "good", "great", "interested", "knowledgeable", "like", "likes",
@@ -245,7 +245,7 @@ function typedWords(query: string): TypedWord[] {
       negated: /['’‘]t/i.test(ending),
       notPronoun:
         (text === "it" && (i === 0 || inCapitals)) ||
-        (text === "us" && (inCapitals || found[i - 1]?.[1].toLowerCase() === "the")),
+        (text === "us" && (inCapitals || found.length === 1 || found[i - 1]?.[1].toLowerCase() === "the")),
       hyphened: composed[index - 1] === "-" || composed[index + length] === "-",
     };
   });
@@ -306,6 +306,13 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
   return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || (known[subject] && !known[subject].isPlace));
 }
 
+/** The place at `i` goes on into a name that is no place: Durham University, Boston Consulting. */
+function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
+  let next = i + 1;
+  while (next < typed.length && known[next] === known[i]) next++;
+  return next < typed.length && carriesMeaning(typed, next);
+}
+
 /**
  * For each typed word, whether it is one to look for, and what the words before it say of it.
  * `known` is what the vocabulary has on each. It tells a job from a name, and a place from a field.
@@ -319,6 +326,8 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
   let over = endsInPast;
   /** The last word that mattered was "at", or "for" after "works". */
   let right = false;
+  /** "Ex-Harper bakers" bake today, so the next word is the only one it is said of. */
+  let onlyNext = false;
   /** "From" and "went to" are said of a place as much as of a company. */
   let mayBePlace = false;
   typed.forEach(({ text }, i) => {
@@ -327,6 +336,7 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
     if (endsWhatFollows(typed, i, known)) {
       over = true;
       cue = text === "used" ? null : "past";
+      onlyNext = NO_LONGER.has(text);
       return;
     }
     if (TODAY.has(text) && !endsInPast) {
@@ -337,8 +347,9 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
     if (given) {
       // Where someone used to live is not where they are, and nothing says so but their notes.
       cue = !over ? given : given === "org" || given === "alum" ? "past" : null;
+      onlyNext = false;
       right = text === "at" || text === "for";
-      mayBePlace = text === "in" || text === "around" || text === "from" || text === "to";
+      mayBePlace = text === "from" || text === "to";
       return;
     }
     // "Tufts grads", and not "graduate students".
@@ -359,8 +370,14 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
     if (!kept) cue = null;
     // "Keswick-based": a place, unless it is "plant-based".
     const isBase = !cue && typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
-    const isPlace = known[i]?.isPlace && (isBase || (mayBePlace && cue && cue !== "past"));
+    const isPlace =
+      known[i]?.isPlace &&
+      (isBase || cue === "in" || (mayBePlace && (cue === "org" || cue === "alum") && !startsLongerName(typed, i, known)));
     read[i] = { kept, cue: isPlace ? "near" : isBase ? "in" : cue };
+    if (onlyNext && kept) {
+      cue = null;
+      over = onlyNext = false;
+    }
   });
   return read;
 }
