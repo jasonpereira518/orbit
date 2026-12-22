@@ -8,7 +8,7 @@ import { factLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
 import { backfillStrategy, strategyContext, decideProject, sweepStrategy } from "../src/lib/strategy-store";
-import { strategyPlan, publicStrategyLookup } from "../src/lib/strategy";
+import { strategyPlan, publicStrategyLookup, strategyGuidance } from "../src/lib/strategy";
 import { listActiveProjectsForUser } from "../src/lib/projects/store";
 import { resolvePassage } from "../src/lib/chat-evidence-snippet";
 
@@ -123,6 +123,14 @@ async function main() {
   assert.equal(facts.passages[0]?.sourceId, seller.id);
   assert(facts.passages[0].location?.revision);
   assert(strategyPlan("Who can help me recruit a first cohort?", userId)?.growth);
+  const mixed = "Who should I ask about a growth marketer before meeting a seed investor?";
+  const mixedPlan = strategyPlan(mixed, userId)!;
+  assert(mixedPlan.funding && !mixedPlan.growth);
+  assert.doesNotMatch(strategyGuidance(mixed, mixedPlan), /activation event/);
+  const comparison = "Who could help diagnose two different reliability failures?";
+  const advice = strategyGuidance(comparison, strategyPlan(comparison, userId)!);
+  assert.match(advice, /failure to reproduce/);
+  assert.match(advice, /own best expert/);
   process.env.ORBIT_STRATEGY_USERS = "pilot";
   assert.equal(strategyPlan(stripe, userId), null);
   assert(strategyPlan(stripe, "pilot"));

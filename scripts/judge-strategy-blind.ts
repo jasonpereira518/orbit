@@ -13,7 +13,7 @@ type Run = { label: string; model: string; fixtures: string; runs: number; netwo
   tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>}} };
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
-const dir = "docs/ai-evals/";
+const dir = process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
 const suite: ChatEvalFixture = fixture("strategy-blind");
 const large = fixture("chat-large-network");
@@ -34,7 +34,8 @@ const instructions = [
   "A tie means no meaningful quality difference, including when both fail. Give the single decisive reason in under 45 words. Return JSON {winner:'A'|'B'|'tie',reason:string}.",
 ].join(" ");
 const live = process.argv.includes("--live");
-const key = live ? parse(readFileSync(".env.local")).OPENAI_API_KEY : undefined;
+const keyIndex = process.argv.indexOf("--keys-from");
+const key = live ? parse(readFileSync(keyIndex < 0 ? ".env.local" : process.argv[keyIndex+1])).OPENAI_API_KEY : undefined;
 if (live && !key) throw Error("Missing evaluation key");
 function load(variant: string) {
   const runs = [1,2].map(i => {
