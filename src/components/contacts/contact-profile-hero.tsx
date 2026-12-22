@@ -386,10 +386,10 @@ export function ContactProfileHero({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5">
         <BackLink
           fallbackHref="/contacts"
-          label="← Contacts"
-          filteredLabel="← Back to results"
+          label="Contacts"
+          filteredLabel="Back to results"
           viewParams={LIST_VIEW_PARAMS}
-          className="col-start-1 row-start-1 justify-self-start text-sm text-muted-foreground hover:underline"
+          className="col-start-1 row-start-1 justify-self-start"
         />
 
         <div

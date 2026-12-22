@@ -59,11 +59,9 @@ export function RemindersStageSkeleton() {
       data-fill-route
       className="flex min-h-0 flex-1 flex-col gap-4"
     >
-      <div className="flex shrink-0 items-center justify-between">
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-          Reminders
-        </h1>
-      </div>
+      {/* Drawn here, not with PageHeader: this file is imported by the marketing pages'
+          loading.tsx, and PageHeader brings BackLink's router code into their bundle. */}
+      <h1 className="shrink-0 font-heading text-3xl text-ink">Reminders</h1>
       <div className="flex min-h-0 flex-1 gap-4 xl:gap-5">
         <div className="hidden w-52 shrink-0 space-y-1 lg:block">
           {Array.from({ length: 4 }).map((_, i) => (
