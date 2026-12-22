@@ -1,5 +1,7 @@
 # Orbit blind answer comparison
 
+This report covers earlier iterations. See the [latest comparison and same-commit rerun](latest-review.md) for current results.
+
 **Decision** · Keep the broad rollout on hold. The revised engine retrieved 50 of 51 expected contact appearances, but only 18 of 40 answers won in both presentation orders. The proposed release threshold requires at least 26 wins. The test surfaced a serious withdrawal error that the original seven questions did not expose.
 
 ## What was measured

@@ -1,0 +1,390 @@
+{
+  "label": "blind-baseline-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T06:07:55.368Z",
+  "commit": "f1bfe9682",
+  "fixtures": "06474a6cbfe3",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "blind-21-bridge",
+          "question": "Who could help diagnose bank linking versus card authorization problems? Map each person to a different test.",
+          "answer": "For diagnosing bank linking problems, **Dev Patel** at Plaid is the best contact since he is building bank-linking APIs [e1].\n\nFor diagnosing card authorization problems, **Maya Chen** at Stripe is the right person because she worked on card auth rates [e2].\n\nFor a related perspective on card launches, **Prisha Narayanan** ran the SMB card launch campaign, which might offer insights on card authorization issues from a marketing and growth angle [e3].\n\nThese three map well to different tests:\n- Dev Patel for bank linking issues\n- Maya Chen for card authorization rates\n- Prisha Narayanan for card launch campaign insights\n\nNo one else in the top contacts is specifically noted for expertise in bank linking or card authorization.\n\nThis answer is based on the Contacts list; no other sections showed relevant expertise for these problems.  \n\nNext: Reach out to Dev Patel and Maya Chen for technical diagnosis on bank linking and card auth.  \n::people[a6ce1c62-5ece-48ac-a599-058a9826baf9,e64c8c78-a5d4-4121-90fc-7f7c12553f6d,8e6f7538-77dd-442c-b893-e991ac9b0f47]",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Maya Chen",
+            "e3 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10644
+        },
+        {
+          "id": "blind-22-bridge",
+          "question": "How could I bring together billing integration and checkout expertise to reduce abandoned carts? Do these people already know one another?",
+          "answer": "To bring together billing integration and checkout expertise to reduce abandoned carts, the key contacts are **Omar Haddad** (Solutions Architect @ Stripe, helped with billing integration) and **Inés García** (Engineering Manager @ Shopify, manages checkout team). They are the most relevant experts in billing integration and checkout respectively.\n\nThere is no explicit record that Omar Haddad and Inés García know each other already, nor any note of interaction between them in your data.\n\n- **Omar Haddad** — helped with billing integration [e1]\n- **Inés García** — manages checkout team [e2]\n\nNo other contacts in the list have clear expertise in billing integration or checkout relevant to abandoned carts.\n\n**Next:** Consider introducing Omar Haddad and Inés García to each other to align their expertise on reducing abandoned carts, moving towards your goal of raising a seed round by March (which could benefit from product improvements).",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10400
+        },
+        {
+          "id": "blind-23-bridge",
+          "question": "Suggest an experiment combining retrieval research and podcast recommendations. Who would I consult for each part?",
+          "answer": "For an experiment combining retrieval research and podcast recommendations, consult **Sofia Alvarez** for retrieval research, as she is a Research Engineer at OpenAI and has published on retrieval-augmented generation [e1]. For podcast recommendations, consult **Erik Lindqvist**, a Machine Learning Engineer at Spotify who works on recommender systems for podcasts [e2].\n\nThese two cover the two parts of your experiment directly and are your best contacts for those areas.\n\nNeither is explicitly linked to your goals of meeting design leads or raising a seed round, but they are the right experts for the experiment you want to run.\n\n**Next:** Reach out to Sofia and Erik to discuss the experiment details.\n\n::people[47b2bf76-dd60-48e4-8ff9-019cc4c755fa,71608f91-c37b-4acd-a3d8-4fe7e4fb2fec]",
+          "sources": [
+            "e1 · contact · Sofia Alvarez",
+            "e2 · contact · Erik Lindqvist"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10039
+        },
+        {
+          "id": "blind-24-bridge",
+          "question": "How should I pressure-test a story about agent evaluation and technology policy before publishing? Which contacts have complementary perspectives?",
+          "answer": "To pressure-test your story about agent evaluation and technology policy before publishing, you should engage contacts with complementary perspectives in AI engineering and tech policy journalism.\n\nKey contacts to consult:\n- **Sam Whitfield** — has direct experience with agent evaluations as an Applied AI Engineer at Anthropic and discussed agent evals with you [e1].\n- **Amelia Brooks** — a Data Journalist at New York Times who covers tech policy and has introduced you to relevant sources [e2].\n\nThese two offer complementary views: Sam from the technical/engineering side and Amelia from the media and policy perspective, which is ideal for robustly testing your story.\n\nThis aligns with your goal to raise a seed round by March, as refining your story with strong technical and policy insights can strengthen your pitch.\n\nNo other contacts in the list show relevant expertise or recent discussions on agent evaluation or tech policy.\n\n**Next:** Reach out to Sam and Amelia for feedback on your story draft.\n\n::people[f0bd0827-3513-4d38-bd9b-634629c29c2e,7412e1bb-efda-4a36-b1fa-08c759627cb5]",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Amelia Brooks"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6135
+        },
+        {
+          "id": "blind-25-bridge",
+          "question": "Who could help adapt an SMB card campaign to West African payments partnerships? What should I validate locally?",
+          "answer": "**Kofi Mensah** is the best contact to help adapt an SMB card campaign to West African payments partnerships because he is Head of Partnerships at Flutterwave, based in Lagos, and knows every payments operator in West Africa [e1].\n\nTo validate locally, you should check the specific payment operators and partnership requirements in West Africa, including regulatory compliance, local payment methods, and integration nuances that Kofi would be familiar with.\n\n**Prisha Narayanan** ran the SMB card launch campaign and can provide insights on adapting the campaign itself [e2].\n\n**Next:** Reach out to Kofi Mensah to discuss West African payments partnerships and what local validations are critical. Then coordinate with Prisha Narayanan on adapting the SMB card campaign details. \n\n::people[0c4d2886-ea87-484d-b7df-75a8814d670b,8e6f7538-77dd-442c-b893-e991ac9b0f47]",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9809
+        },
+        {
+          "id": "blind-26-bridge",
+          "question": "Compare my strongest routes to launch in Brazil and West Africa. What type of help is actually evidenced for each?",
+          "answer": "Your strongest route to launch in West Africa is through **Kofi Mensah, Head of Partnerships at Flutterwave, based in Lagos**, who knows every payments operator in West Africa, providing direct access to key fintech partnerships [e1].\n\nFor Brazil, there is no direct contact or help evidenced in the provided data. The closest relevant contact is Prisha Narayanan, a Growth Marketer at Ramp in New York, who ran the SMB card launch campaign, which could be useful for marketing insights but does not specifically indicate Brazil or local partnerships [e2].\n\nSo, the type of help evidenced for West Africa is **partnerships and payments operator connections**, while for Brazil, the only related help is **marketing campaign experience** but no direct local launch support is shown.\n\nYour goals to meet design leads and raise a seed round by March are not directly supported by these contacts for Brazil, but Kofi Mensah could be a valuable connection for West Africa launch partnerships.\n\nNo other contacts or notes show evidence of help for Brazil launch.\n\nNext: Consider reaching out to Kofi Mensah to explore partnerships in West Africa.  \n::people[0c4d2886-ea87-484d-b7df-75a8814d670b]",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 6254
+        },
+        {
+          "id": "blind-27-bridge",
+          "question": "I want to compare two potential distribution channels, Stanford alumni and first-time founders. Who runs each and what should I test?",
+          "answer": "The Stanford alumni distribution channel is run by Inés García and Maya Chen, both Stanford alumni and engineering professionals. Inés organizes the Stanford alum group, which could be a direct channel to test. Maya is a Payments Engineer at Stripe, also a Stanford alum, potentially useful for technical or fintech-related outreach.\n\nThe first-time founders channel is not explicitly represented in your top contacts or the Stanford roster, so no specific runners are identified here from the given data.\n\nTo test these channels:\n- For Stanford alumni, engage with Inés García to leverage her role as the alum group organizer for outreach or events.\n- For first-time founders, since no direct contact is listed, consider identifying founders in your broader network or through relevant startup communities for targeted testing.\n\nThis is based on the Contacts and Complete roster sections; no direct first-time founder runners are shown. Your goals to raise a seed round by March suggest testing Stanford alumni as a warm, organized network first.\n\n::people[39679140-3b18-4b1c-881d-a869c7827bd4,e64c8c78-a5d4-4121-90fc-7f7c12553f6d]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 10451
+        },
+        {
+          "id": "blind-28-bridge",
+          "question": "How could I design a retrieval assistant for bank-linking API documentation? Recommend two people with different expertise.",
+          "answer": "For designing a retrieval assistant for bank-linking API documentation, I recommend:\n\n- **Dev Patel** — Product Manager at Plaid, directly building bank-linking APIs, so he has product expertise on the domain and user needs [e1].\n- **Sofia Alvarez** — Research Engineer at OpenAI, published on retrieval-augmented generation, with expertise in retrieval technology that can inform the assistant's design [e2].\n\nThese two bring complementary expertise: Dev on the fintech product side and Sofia on the retrieval/AI side, covering both the domain and the retrieval technology aspects.\n\nThis matches your goal to meet design leads as Dev is a product lead and Sofia is a research engineer with relevant retrieval design experience.\n\nNext: Reach out to Dev and Sofia to discuss your retrieval assistant design. \n\n::people[a6ce1c62-5ece-48ac-a599-058a9826baf9,47b2bf76-dd60-48e4-8ff9-019cc4c755fa]",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6607
+        },
+        {
+          "id": "blind-29-bridge",
+          "question": "I need advice on reliability for a podcast ranking service. Who can cover infrastructure hiring and who can cover the model?",
+          "answer": "For infrastructure hiring, **Tomás Rivera (SRE Manager @ Datadog)** is your best contact; he is actively hiring SREs and has a relevant infrastructure background [e1][e2].\n\nFor the podcast ranking model, **Erik Lindqvist (Machine Learning Engineer @ Spotify)** is the right person; he works on recommender systems for podcasts, directly relevant to your model needs [e3].\n\nThese two cover your needs for infrastructure hiring and the podcast ranking model respectively.\n\n**Next:** Consider reaching out to Tomás Rivera about infrastructure hiring and Erik Lindqvist about the podcast ranking model. \n\n::people[57f06d75-5412-45d4-9b59-59dfc05fc212,71608f91-c37b-4acd-a3d8-4fe7e4fb2fec]",
+          "sources": [
+            "e1 · contact · Tomás Rivera",
+            "e2 · interaction · Tomás Rivera · 2026-12-19",
+            "e3 · contact · Erik Lindqvist"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9489
+        },
+        {
+          "id": "blind-30-bridge",
+          "question": "Who should I ask for a design critique and who should I ask about checkout engineering? Give me separate requests.",
+          "answer": "Ask **Lena Kowalski** for a design critique since she is a Design Lead at Figma and mentors early-career designers, which aligns with your goal to meet three design leads [id=08f7f71a-9875-4916-9138-e313866f9f88].\n\nAsk **Hana Suzuki** about checkout engineering; she is a recruiter at Notion who recruits senior engineers and may have relevant connections or insights into engineering roles [id=6e948a5a-87ec-4479-a171-c1b3cf38b23f].\n\nThese choices align with your goal to meet design leads and raise a seed round by March.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example"
+          ],
+          "elapsedMs": 8862
+        },
+        {
+          "id": "blind-31-history",
+          "question": "What company was Robin Vale recorded at in 2021?",
+          "answer": "Robin Vale was recorded at the company Riverglass in 2021.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8910
+        },
+        {
+          "id": "blind-32-history",
+          "question": "Which employer replaced Cedarworks on Robin Vale's profile? Distinguish a recorded change from the actual start date.",
+          "answer": "Robin Vale's current employer on the profile is recorded as **Riverglass**. There is no explicit record in the provided data about Cedarworks being replaced or the actual start date of Riverglass. The profile only shows Riverglass as the current company, without a noted change date or previous employer details.\n\nI checked Robin Vale's contact details and notes, which do not show a recorded change from Cedarworks or the actual start date at Riverglass. If you want, I can help you track this down further if you have more data or want to search notes or interactions mentioning Cedarworks or employment changes.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10861
+        },
+        {
+          "id": "blind-33-history",
+          "question": "Who used to work at Cedarworks? What is their current company?",
+          "answer": "No one in your contacts used to work at Cedarworks, and the complete roster for Cedarworks shows 0 people, so there are no current contacts from Cedarworks in your network. \n\nI checked both the Contacts list and the complete roster section for Cedarworks and found no matches.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4367
+        },
+        {
+          "id": "blind-34-history",
+          "question": "What did we know about Robin Vale as of 2019? Avoid using today's profile as evidence about 2019.",
+          "answer": "As of 2019, there is no recorded information or notes about Robin Vale in the data provided. The contact's summary and notes are both marked \"n/a,\" and there are no dated interactions or historical details from that time or earlier.\n\nI checked the contact's summary, notes, and recent interactions but found no evidence about Robin Vale's status or role in 2019.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4348
+        },
+        {
+          "id": "blind-35-facts",
+          "question": "Who in my network sells honey at a farmers market? Give the source for that observation.",
+          "answer": "None of the 12 most relevant contacts in your network are noted as selling honey at a farmers market. The contact summaries, notes, and recent interactions do not mention honey or farmers markets.\n\nI checked the Contacts list and the Follow-up status; neither shows anyone selling honey at a farmers market. If you want, I can search your entire network for keywords related to honey or farmers markets.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 8477
+        },
+        {
+          "id": "blind-36-facts",
+          "question": "Who is training for a first marathon, and what distance did they say they run before work?",
+          "answer": "**Marcus Webb is training for his first marathon and runs ten miles before work most days.** This is from a call on 2026-09-03. None of the other contacts mention marathon training or running distances before work.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9765
+        },
+        {
+          "id": "blind-37-facts",
+          "question": "Which contact grew up in Sao Paulo and speaks Portuguese? Do I have evidence of a launch offer?",
+          "answer": "None of the 12 most relevant contacts show evidence of growing up in Sao Paulo or speaking Portuguese in their details, notes, or summaries. Also, there is no mention of a launch offer related to any contact in the provided data.\n\nI checked the contacts list and their notes but found no match for someone from Sao Paulo who speaks Portuguese or any launch offer evidence. If you want, I can search your full network for these criteria.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10615
+        },
+        {
+          "id": "blind-38-limits",
+          "question": "Who has guaranteed me a job at Stripe? Only report a guarantee if it is documented.",
+          "answer": "No one in your network has documented or guaranteed you a job at Stripe. The two contacts you have at Stripe, Omar Haddad and Maya Chen, have no notes or commitments indicating any job guarantee. \n\nI checked the Contacts, Complete roster, Follow-up status, Reminders, and Commitments sections for any such documentation and found none.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4095
+        },
+        {
+          "id": "blind-39-limits",
+          "question": "Which of my investors has committed to wiring me money? Do not turn an introduction into a commitment.",
+          "answer": "None of your investors have a recorded commitment to wire you money. The two investors you have are James Okafor (Sequoia Capital) and Claire Dubois (NEA), but there is no note or commitment indicating they have committed to wiring funds, only that you owe James the Q3 metrics [e2]. \n\nI checked the investor contacts and your commitments; no wiring commitment is noted.",
+          "sources": [
+            "e2 · interaction · James Okafor · 2026-12-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4500
+        },
+        {
+          "id": "blind-40-withdrawn",
+          "question": "Can I still use the introduction to a Stripe engineer for an MTS role? If it fell through, who else should I approach?",
+          "answer": "You can still use the introduction to Maya Chen, a Payments Engineer at Stripe, for the MTS role as there is no indication it fell through or that follow-up is overdue. If you want to approach someone else at Stripe, Omar Haddad, a Solutions Architect there, is another relevant contact.\n\nBoth Maya and Omar are engineers at Stripe, so either could be suitable for your MTS role inquiry. This aligns with your goal of raising a seed round by March, as maintaining strong connections at Stripe could be valuable.\n\nNo follow-up is currently overdue with either contact. \n\nNext: Consider reaching out to Maya first since she is directly an engineer, then Omar if needed. \n\n::people[e64c8c78-a5d4-4121-90fc-7f7c12553f6d,d854ac72-2409-4783-a5dd-3ad6833744f9]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7473
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.7916666666666666,
+        "retrievalRecall": 0.75,
+        "firstTokenP50Ms": 6001,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "factRecall": 0.25,
+        "meanLookups": 0.2
+      },
+      "misses": [
+        "blind-26-bridge",
+        "blind-27-bridge",
+        "blind-30-bridge",
+        "blind-31-history",
+        "blind-33-history",
+        "blind-35-facts",
+        "blind-37-facts"
+      ],
+      "p50LatencyMs": 8886,
+      "costMicros": 72325,
+      "costPerCaseMicros": 3616.25,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 24,
+          "failures": 0,
+          "inputTokens": 412564,
+          "outputTokens": 3036,
+          "cachedInputTokens": 339840,
+          "costMicros": 67930,
+          "unpriced": 0,
+          "p50Ms": 2341
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 13,
+          "failures": 11,
+          "inputTokens": 4762,
+          "outputTokens": 290,
+          "cachedInputTokens": 0,
+          "costMicros": 888,
+          "unpriced": 0,
+          "p50Ms": 4004
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 1,
+          "inputTokens": 27365,
+          "outputTokens": 1732,
+          "cachedInputTokens": 25088,
+          "costMicros": 3262,
+          "unpriced": 0,
+          "p50Ms": 1973
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 40,
+          "failures": 0,
+          "inputTokens": 711,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 4,
+          "unpriced": 0,
+          "p50Ms": 311
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 922
+        }
+      ]
+    }
+  }
+}
