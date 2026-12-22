@@ -4,7 +4,7 @@ import Link from "next/link";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { onReconnect, useConnectivity } from "@/lib/connectivity-store";
-import { isDatabaseOutage, isNetworkError } from "@/lib/errors";
+import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError } from "@/lib/errors";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { cn } from "@/lib/utils";
 import { reportClientError } from "@/lib/sentry-lazy";
@@ -49,7 +49,7 @@ export function ErrorFallback({
   const offline = status !== "online" || isNetworkError(error);
   // Orbit's own database is refusing queries: every page is down, so "this page failed" would be
   // wrong, and the digest is a fixed marker rather than a reference worth quoting.
-  const outage = !offline && isDatabaseOutage(error);
+  const outage = !offline && isDatabaseOutage(error) ? DATABASE_OUTAGE_SCREEN : null;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The page under the pointer just vanished: put keyboard and screen-reader focus on the
@@ -86,7 +86,7 @@ export function ErrorFallback({
         <OrbitArt name={offline ? "satellite" : "asteroid"} size={96} className="mb-1" />
       </Suspense>
       <p className="text-sm font-medium text-ink">
-        {offline ? "No connection" : outage ? "Temporarily unavailable" : "Something went wrong"}
+        {offline ? "No connection" : outage ? outage.label : "Something went wrong"}
       </p>
       <h1
         ref={headingRef}
@@ -98,14 +98,14 @@ export function ErrorFallback({
             ? "Can’t reach Orbit"
             : "You’re offline"
           : outage
-            ? "Orbit is down right now"
+            ? outage.title
             : "We hit a snag"}
       </h1>
       <p className="text-muted-foreground">
         {offline
           ? "This page needs a connection to load. It’ll try again on its own as soon as you’re back."
           : outage
-            ? "This is on our side, not yours. Try again in a little while."
+            ? outage.body
             : "This page failed to load. You can try again or head back."}
       </p>
       {error.digest && !outage ? (

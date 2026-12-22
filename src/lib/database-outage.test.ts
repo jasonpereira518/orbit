@@ -14,6 +14,7 @@ import {
   friendlyError,
   isDatabaseOutage,
 } from "@/lib/errors";
+import { markDatabaseOutage } from "@/lib/report-error";
 
 const FALLBACK = "That didn’t save — try again?";
 const QUOTA_BODY = JSON.stringify({
@@ -75,13 +76,14 @@ describe("while the database refuses every query", () => {
   });
 });
 
-describe("isDatabaseOutage", () => {
+describe("marking an outage", () => {
+  const marked = (err: unknown) => isDatabaseOutage(markDatabaseOutage(err));
   const neon = (message: string) => Object.assign(new Error(message), { name: "NeonDbError" });
   const refused = neon(`Server error (HTTP status 402): ${QUOTA_BODY}`);
 
   it("knows Neon's 402, bare or wrapped by drizzle", () => {
-    assert.equal(isDatabaseOutage(refused), true);
-    assert.equal(isDatabaseOutage(new DrizzleQueryError("select 1", [], refused)), true);
+    assert.equal(marked(refused), true);
+    assert.equal(marked(new DrizzleQueryError("select 1", [], refused)), true);
   });
 
   it("knows the digest, which is all production sends the browser", () => {
@@ -103,20 +105,20 @@ describe("isDatabaseOutage", () => {
       null,
       "402",
     ];
-    for (const err of others) assert.equal(isDatabaseOutage(err), false, String(err));
+    for (const err of others) assert.equal(marked(err), false, String(err));
   });
 
   it("survives an error that is its own cause", () => {
     const loop = new Error("loop");
     loop.cause = loop;
-    assert.equal(isDatabaseOutage(loop), false);
+    assert.equal(marked(loop), false);
   });
 });
 
 describe("friendlyError during an outage", () => {
   it("says Orbit is unavailable instead of blaming the thing the person was doing", () => {
     const err = Object.assign(new Error("Server error (HTTP status 402): {}"), { name: "NeonDbError" });
-    assert.equal(friendlyError(err, FALLBACK), DATABASE_OUTAGE_MESSAGE);
+    assert.equal(friendlyError(markDatabaseOutage(err), FALLBACK), DATABASE_OUTAGE_MESSAGE);
     assert.equal(friendlyError(DATABASE_OUTAGE_MESSAGE, FALLBACK), DATABASE_OUTAGE_MESSAGE);
   });
 });

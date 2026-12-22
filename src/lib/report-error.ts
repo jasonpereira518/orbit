@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { friendlyError, isQuietFailureMessage, isUserFacingError, withReference } from "@/lib/errors";
+import {
+  DATABASE_OUTAGE_DIGEST,
+  friendlyError,
+  isQuietFailureMessage,
+  isUserFacingError,
+  withReference,
+} from "@/lib/errors";
 import { scrubText } from "@/lib/sentry-scrub";
 
 /**
@@ -92,6 +98,33 @@ function isRateLimit(err: unknown): boolean {
   return err instanceof Error && err.name === "RateLimitedError" && Boolean(err.message);
 }
 
+/**
+ * Whether Neon is refusing queries outright: HTTP 402, which it answers to every statement once
+ * the plan's quota is spent (the Nov and Dec 2026 outages, Sentry ORBIT-1B). The driver gives the
+ * status only in its message, and drizzle wraps the driver's error as a `cause`. Keyed on the
+ * driver's error name too: an AI provider out of credit is also a 402, and is not Orbit being down.
+ */
+function isNeonRefusal(err: unknown): boolean {
+  let current = err;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    if (current.name === "NeonDbError" && current.message.startsWith("Server error (HTTP status 402)")) {
+      return true;
+    }
+    current = current.cause;
+  }
+  return false;
+}
+
+/**
+ * The same error back, carrying `DATABASE_OUTAGE_DIGEST` when the database is refusing queries.
+ * For `throw`. Here rather than in `errors.ts` because browsers load that file, and only the
+ * server ever sees the driver's error.
+ */
+export function markDatabaseOutage(err: unknown): unknown {
+  if (isNeonRefusal(err)) (err as Error & { digest?: string }).digest = DATABASE_OUTAGE_DIGEST;
+  return err;
+}
+
 /** Report a caught error. Returns the reference to show the person (8 characters). */
 export function reportError(err: unknown, ctx: ReportContext): string {
   const level: ReportLevel = ctx.level ?? "error";
@@ -131,7 +164,7 @@ export function reportedFailure(
   ctx: ReportContext
 ): { error: string; ref: string | null } {
   if (isUserFacingError(err) || isRateLimit(err)) return { error: (err as Error).message, ref: null };
-  const message = friendlyError(err, fallback);
+  const message = friendlyError(markDatabaseOutage(err), fallback);
   if (isQuietFailureMessage(message)) return { error: message, ref: null };
   const ref = reportError(err, { ...ctx, level: ctx.level ?? (message === fallback ? "error" : "warning") });
   return { error: withReference(message, ref), ref };

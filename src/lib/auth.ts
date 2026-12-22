@@ -3,9 +3,8 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { isClerkConfigured, isDemoMode } from "@/lib/demo-account";
 import { ensureLocalDemoData } from "@/lib/demo-data/ensure";
-import { markDatabaseOutage } from "@/lib/errors";
 import { needsOnboarding } from "@/lib/onboarding";
-import { reportAndContinue } from "@/lib/report-error";
+import { markDatabaseOutage, reportAndContinue } from "@/lib/report-error";
 import { isHeldByStealth } from "@/lib/site-access";
 import { ensureUserSettings } from "@/lib/user-settings";
 
