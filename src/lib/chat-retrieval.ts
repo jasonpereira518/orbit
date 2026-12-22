@@ -269,6 +269,7 @@ export async function understandQuery(
    * and who the user is (for "my company").
    */
   context: {
+    compact?: boolean;
     today?: string;
     /** The user's zone: when given, the parse is told the user's date and weekday, not UTC's. */
     timeZone?: string;
@@ -315,13 +316,21 @@ export async function understandQuery(
           temperature: 0,
           maxOutputTokens: 512,
           signal,
-          system: UNDERSTAND_SYSTEM,
+          // The question embedding is already running. For a self-contained
+          // question avoid generating the same query twice and embedding it again.
+          system: context.compact ? UNDERSTAND_SYSTEM + [
+            "",
+            "Compact JSON overrides the output format above. Always return shape and intent with needs_research, attention and recruiters booleans. Keep calendar, availability, calendarWindow, person, time and explicit filters when applicable. Omit false optional flags and empty fields.",
+            "Omit semanticQuery. Only output standaloneQuery to resolve a reference to a previous turn, never to repeat the question. Include up to three short expansionTerms only if they add useful synonyms. When matching different experts, do not make one role's sector or employer a requirement for everyone.",
+          ].join("\n") : UNDERSTAND_SYSTEM,
           user: `${todayBlock}${aboutBlock}${goalsBlock}${historyBlock}Question: ${question}`,
         }),
       UNDERSTAND_TIMEOUT_MS,
       context.signal
     );
-    return sanitizeParsedQuery(parseAiJson(content), question);
+    const parsed = sanitizeParsedQuery(parseAiJson(content), question);
+    if (context.compact) parsed.semanticQuery = parsed.standaloneQuery ?? question;
+    return parsed;
   } catch {
     return fallback;
   }

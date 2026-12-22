@@ -126,6 +126,7 @@ export type TaskResult = {
   strategyAnswers?: Array<{
     id: string; question: string; answer: string; sources: string[]; calls: string[];
     missing: string[]; citationCount: number; unknownCitations: number; elapsedMs: number;
+    firstTokenMs?: number | null; retried?: boolean;
     history?: string | null;
   }>;
   metrics: TaskMetrics;
@@ -1559,7 +1560,8 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
     const suite = fixture<ChatEvalFixture>("strategy-" + strategySuite() + "-eval.json").cases;
     const part = process.argv.indexOf("--blind-part");
     const start = part < 0 ? 0 : (Number(process.argv[part+1])-1)*20;
-    if (![0,20].includes(start)) throw Error("Expected --blind-part 1 or 2");
+    if (!Number.isInteger(start) || start % 20 || start < 0 || start >= suite.length)
+      throw Error("Expected a valid one-based --blind-part");
     cases.splice(0, cases.length, ...suite.slice(start, part < 0 ? undefined : start+20).slice(0,limit));
     const subset = process.argv.indexOf("--blind-cases");
     if (subset >= 0) {
@@ -1613,7 +1615,10 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
           await db.insert(chatMessages).values({ threadId, userId, role: turn.role, content: turn.content });
         }
       }
-      const { ctx, result } = await timed(latenciesMs, async () => {
+      const questionStart = Date.now();
+      let firstToken: number | null = null;
+      let retried = false;
+      const runQuestion = async () => {
         const requestStartedAt = Date.now();
         const ctx = await prepareChatContext(userId, c.question, { threadId });
         let firstAt: number | null = null;
@@ -1625,9 +1630,24 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
           },
           requestStartedAt,
         });
-        if (firstAt !== null && result.run.calls.length === 0) firstTokenMs.push(firstAt - requestStartedAt);
+        if (firstAt !== null && result.run.calls.length === 0) {
+          firstToken = firstAt - questionStart;
+          firstTokenMs.push(firstToken);
+        }
         lookupsPerCase.push(result.run.calls.filter((c) => !chatWriteNamed(c.call.name)).length);
         return { ctx, result };
+      };
+      const { ctx, result } = await timed(latenciesMs, async () => {
+        try {
+          return await runQuestion();
+        } catch (error) {
+          // Synthetic-only retry. Include the failed attempt in elapsed time.
+          if (!strategyOnly || !process.argv.includes("--extended") ||
+              !(error instanceof Error) || !error.message.includes("Configure Clerk API keys")) throw error;
+          log("  RETRY " + c.id + " after local Clerk failure");
+          retried = true;
+          return runQuestion();
+        }
       });
       // People placed as `::people` cards count as named, exactly like the old JSON tail's
       // recommendations; an id there the prompt never offered is an invented person.
@@ -1657,6 +1677,7 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
             return !p || (!mentions(result.answer ?? "",p.fullName) && !recommended.has(p.id));
           }),
           elapsedMs: latenciesMs[latenciesMs.length-1],
+          firstTokenMs: firstToken, retried,
         });
       }
       const why: string[] = [];

@@ -42,14 +42,15 @@ const keyIndex = process.argv.indexOf("--keys-from");
 const key = live ? parse(readFileSync(keyIndex < 0 ? ".env.local" : process.argv[keyIndex+1])).OPENAI_API_KEY : undefined;
 if (live && !key) throw Error("Missing evaluation key");
 function load(variant: string) {
-  const runs = [1,2].map(i => {
+  const runs = Array.from({length: Math.ceil(suite.cases.length/20)}, (_,part) => {
+    const i = part + 1;
     const label = "blind-"+variant+"-"+i;
     const run: Run = JSON.parse(readFileSync(dir+label+".json","utf8"));
     if (run.label !== label || run.runs !== 1 || run.network !== "large") throw Error("Unexpected run");
     return run;
   });
   const answers = runs.flatMap(r => r.tasks.chat.strategyAnswers);
-  if (answers.length !== 40 || suite.cases.length !== 40 ||
+  if (answers.length !== suite.cases.length || suite.cases.length !== (suiteName === "extended" ? 80 : 40) ||
     answers.some((v,i) => v.id !== suite.cases[i].id || v.question !== suite.cases[i].question))
     throw Error("Missing or mismatched synthetic cases for "+variant);
   return {runs,answers};
@@ -130,7 +131,7 @@ async function main() {
     return {required, named:required-answers.reduce((n,a)=>n+a.missing.length,0),
       unknownCitations:answers.reduce((n,a)=>n+a.unknownCitations,0),
       invalidCards:runs.reduce((n,r)=>n+r.tasks.chat.metrics.inventedDirectiveIds,0),
-      medianMs:(times[19]+times[20])/2,p95Ms:times[37],
+      medianMs:(times[times.length/2-1]+times[times.length/2])/2,p95Ms:times[Math.ceil(times.length*.95)-1],
       costMicros:runs.reduce((n,r)=>n+r.tasks.chat.costMicros,0)};
   });
   const report={summary,baseline:metrics[0],candidate:metrics[1],

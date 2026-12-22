@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -487,7 +487,7 @@ async function retrieveRankedContacts(
       (routing?.timeZone ?? Promise.resolve(undefined)).catch(() => undefined),
     ])
       .then(([priorTurns, timeZone]) =>
-        understandQuery(userId, q, activeGoals, complete, { priorTurns, userSchools, aboutUser, timeZone, signal: routing?.signal })
+        understandQuery(userId, q, activeGoals, complete, { priorTurns, userSchools, aboutUser, timeZone, signal: routing?.signal, compact: quickPlanEnabled(userId) })
       )
       .then((parsed) => {
         routing?.onParsed(parsed);
@@ -558,7 +558,7 @@ async function retrieveRankedContacts(
   steps.start("search", `Searching for ${asked.subject}`);
   const candidates = await hybridSearchContacts(userId, {
     query: searchQuery,
-    embedding: await semanticEmbedding(userId, searchQuery, parsedQuery.semanticQuery, queryEmbedding, access),
+    embedding: await semanticEmbedding(userId, quickPlanEnabled(userId) ? q : searchQuery, parsedQuery.semanticQuery, queryEmbedding, access),
     filters: parsedQuery.filters,
     expansionTerms: parsedQuery.expansionTerms,
     limit: CANDIDATE_POOL,

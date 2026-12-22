@@ -12,6 +12,9 @@ const roles = {
 export type Role = keyof typeof roles;
 export const roleNames = Object.keys(roles) as Role[];
 export const strategyEnabled = (userId: string) => strategySettings(userId).chat;
+export const quickPlanEnabled = (userId: string) =>
+  strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK === "on" &&
+  process.env.ORBIT_STRATEGY_QUICK_PLAN === "on";
 // Promote a short list of strong matches, keeping hybrid search order for
 // remaining slots. Dedicated rankers retain their own fallback.
 export function useHybridOrder(userId: string, hasDecider: boolean) {

@@ -30,7 +30,7 @@ import { createProposalSink, proposerTools } from "@/lib/tools/chat-proposals";
 import { createAutoApplyGate, EXPLICIT_ASK_RE, rollBackApplied, type AutoApplyGate } from "@/lib/chat-auto-apply";
 import { randomUUID } from "node:crypto";
 import { createToolDriver, type ModelTool, type ToolCall, type ToolDriver } from "@/lib/ai-tools";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance, quickPlanEnabled } from "./strategy";
 import type { AiAccess } from "@/lib/ai-access";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import { cleanMemoryText } from "./chat-memory-text";
@@ -415,6 +415,7 @@ export async function answerWithLookups(
   const userPrompt = [
     contextPrompt,
     plan && strategyGuidance(ctx.q, plan),
+    quickPlanEnabled(userId) && "If supplied records answer the question, answer directly without redundant lookups. For a fact, give the answer and its dated source in one or two sentences. For advice, use one compact line per role: evidence with citation, then an actionable ask. Add only the requested sequence, decision or experiment. Avoid restating the question or repeating a name in a closing summary. Preserve all conditions, uncertainties and requested detail.",
     plan && /\bintro(?:duction)?s?\b/i.test(ctx.q) && "Verify who explicitly offered to introduce the user, to whom, and under what conditions. Being introduced to someone is not an offer by them. An employee or previous collaborator alone is not an introduction path.",
     history && "Lead with the historical result. Do not describe current search results or headcounts as historical evidence. Distinguish the record date from a real-world employment date. If prior knowledge is missing, say only what the dated observations support.",
     ctx.notePassages?.some(p => p.location?.disposition === "withdrawal") && "A cited cancellation supersedes the original offer even if its prerequisite was met. Lead with the cancellation and its date. Do not recommend contacting that person for the withdrawn introduction.",
