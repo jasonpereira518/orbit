@@ -412,12 +412,16 @@ export async function answerWithLookups(
     seekingPilot ? "A design partner means an early customer who experiences the specific problem. Rank explicit pilot interest above job titles, designers, community owners and follow-up dates. Verify fit and name the matching evidence." : "",
     history ? "Cite each historical fact with the matching [eN] above. Use effective dates for past state, observed dates for what was known. A profile update date is when the record changed, never proof of a job start or departure date. Snapshots are partial. Do not project today's profile into the past or treat inferred facts as confirmed." : "",
   ].join("\n") : prompt.user;
+  const decisions = quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_DECISIONS === "on";
   const userPrompt = [
     contextPrompt,
     plan && strategyGuidance(ctx.q, plan),
     quickPlanEnabled(userId) && "If supplied records answer the question, answer directly without redundant lookups. For a fact, give the answer and its dated source in one or two sentences. For advice, use one compact line per role: evidence with citation, then an actionable ask. Add only the requested sequence, decision or experiment. Avoid restating the question or repeating a name in a closing summary. Preserve all conditions, uncertainties and requested detail.",
     plan && /\bintro(?:duction)?s?\b/i.test(ctx.q) && "Verify who explicitly offered to introduce the user, to whom, and under what conditions. Being introduced to someone is not an offer by them. An employee or previous collaborator alone is not an introduction path.",
     history && "Lead with the historical result. Do not describe current search results or headcounts as historical evidence. Distinguish the record date from a real-world employment date. If prior knowledge is missing, say only what the dated observations support.",
+    decisions && "Check each claim against its own record before answering. Prefer first-hand notes about concrete work or commitments over industry labels and incidental mentions. Quote only the decisive phrase with its citation directly beside it. Never merge two people's facts. Never draft a message unless requested.",
+    decisions && history && "Use 'recorded as' for every employer. Never use started, joined, moved or left with a snapshot date. Distinguish unknown from false. Skip dates altogether unless needed to answer.",
+    decisions && plan && "Answer as a decision. Name the strongest supported option first, pinpoint the evidence that makes this person a better fit and give one narrowly scoped question they can answer. For two roles, show how the first answer changes what to ask next. For a test, include an observable outcome and a decision for success AND failure. Omit weak backups and generic logistics. Aim for 2–4 short sentences unless the task requires more.",
     ctx.notePassages?.some(p => p.location?.disposition === "withdrawal") && "A cited cancellation supersedes the original offer even if its prerequisite was met. Lead with the cancellation and its date. Do not recommend contacting that person for the withdrawn introduction.",
   ].filter(Boolean).join("\n");
   const mode = options.mode ?? "quick";

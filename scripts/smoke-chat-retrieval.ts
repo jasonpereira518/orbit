@@ -96,6 +96,16 @@ async function main() {
     compact: true, priorTurns: [{ role: "user", content: "Tell me about Amelia Brooks" }],
   });
   check("compact plan embeds a resolved follow-up", resolved.semanticQuery === "Where is Amelia Brooks moving?");
+  const originalDecisions = process.env.ORBIT_STRATEGY_DECISIONS;
+  process.env.ORBIT_STRATEGY_DECISIONS = "on";
+  const sparseIntent = await understandQuery("u1", "Who recruits in London?", [],
+    (async () => JSON.stringify({s:"list", i:["recruiters"], filters:{locations:["London"]}})) as never,
+    {compact:true});
+  check("compact intent flags retain shape and filters", sparseIntent.shape === "list" &&
+    sparseIntent.intent?.recruiters === true && !sparseIntent.intent.needsResearch &&
+    sparseIntent.filters.locations?.[0] === "London");
+  if (originalDecisions === undefined) delete process.env.ORBIT_STRATEGY_DECISIONS;
+  else process.env.ORBIT_STRATEGY_DECISIONS = originalDecisions;
   check(
     "no rewrite when the parse echoes the question",
     sanitizeParsedQuery({ standaloneQuery: "who knows rust?", semanticQuery: "x" }, "who knows rust?").standaloneQuery === undefined

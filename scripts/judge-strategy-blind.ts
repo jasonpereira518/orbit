@@ -14,13 +14,14 @@ type Run = { label: string; model: string; fixtures: string; runs: number; netwo
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
 const suiteName = strategySuite();
+const largeSuite = suiteName === "extended" || suiteName === "transfer";
 const holdout = suiteName !== "blind";
 const prior = process.argv.includes("--vs-prior");
 const regression = process.argv.includes("--coverage-regression");
 if (regression && (prior || suiteName !== "coverage")) throw Error("Use --coverage-regression with --coverage alone");
 if (holdout && process.argv.includes("--revised")) throw Error("--revised only applies to the original blind suite");
 const control = process.argv.includes("--prior-vs-baseline");
-if (control && (prior || suiteName !== "extended")) throw Error("Use --prior-vs-baseline with --extended alone");
+if (control && (prior || !largeSuite)) throw Error("Use --prior-vs-baseline with an 80-case suite");
 if (prior && !holdout) throw Error("--vs-prior requires a holdout suite");
 const dir = regression ? "docs/ai-evals/coverage-regression/" : holdout ? "docs/ai-evals/" + suiteName + "/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
@@ -64,7 +65,7 @@ function load(variant: string) {
     if (row?.question === c.question) return row;
     // Never send empty answers to the judge or silently shrink the denominator.
     // A shared infrastructure failure must also be present in a separate retry.
-    if (!row && (suiteName === "extended" || regression) && run.tasks.chat.cases === 20 && run.tasks.chat.misses.includes(c.id)) {
+    if (!row && (largeSuite || regression) && run.tasks.chat.cases === 20 && run.tasks.chat.misses.includes(c.id)) {
       const retry: Run = JSON.parse(readFileSync(dir+"recovery-"+run.label+".json","utf8"));
       if (retry.label !== "recovery-"+run.label || retry.model !== run.model || retry.fixtures !== run.fixtures ||
           retry.commit !== run.commit || retry.tasks.chat.cases !== 1 || retry.runs !== 1 || retry.network !== run.network)
@@ -80,7 +81,7 @@ function load(variant: string) {
     throw Error("Mismatched or missing case "+c.id);
   });
   if (new Set(raw.map(a=>a.id)).size !== raw.length || raw.some(a=>!suite.cases.some(c=>c.id===a.id && c.question===a.question))
-      || suite.cases.length !== (suiteName === "extended" ? 80 : 40))
+      || suite.cases.length !== (largeSuite ? 80 : 40))
     throw Error("Missing or mismatched synthetic cases for "+variant);
   return {runs,answers};
 }

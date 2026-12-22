@@ -318,7 +318,10 @@ export async function understandQuery(
           signal,
           // The question embedding is already running. For a self-contained
           // question avoid generating the same query twice and embedding it again.
-          system: context.compact ? UNDERSTAND_SYSTEM + [
+          system: context.compact && process.env.ORBIT_STRATEGY_DECISIONS === "on" ? UNDERSTAND_SYSTEM + [
+            "",
+            "Sparse JSON format replaces the above schema. Use s for shape and i for a list of ONLY true intent keys. Example: {\"s\":\"open\",\"i\":[]}. Include filters, person, time and calendarWindow with original keys whenever applicable. Omit semanticQuery. Include standaloneQuery only for a resolved follow-up. Include expansionTerms only for important synonyms. No other fields.",
+          ].join("\n") : context.compact ? UNDERSTAND_SYSTEM + [
             "",
             "Compact JSON overrides the output format above. Always return shape and intent with needs_research, attention and recruiters booleans. Keep calendar, availability, calendarWindow, person, time and explicit filters when applicable. Omit false optional flags and empty fields.",
             "Omit semanticQuery. Only output standaloneQuery to resolve a reference to a previous turn, never to repeat the question. Include up to three short expansionTerms only if they add useful synonyms. When matching different experts, do not make one role's sector or employer a requirement for everyone.",
@@ -328,7 +331,16 @@ export async function understandQuery(
       UNDERSTAND_TIMEOUT_MS,
       context.signal
     );
-    const parsed = sanitizeParsedQuery(parseAiJson(content), question);
+    const raw = parseAiJson(content);
+    if (context.compact && process.env.ORBIT_STRATEGY_DECISIONS === "on" &&
+        raw && typeof raw === "object" && "s" in raw && "i" in raw && Array.isArray(raw.i)) {
+      const flags = new Set(raw.i);
+      return sanitizeParsedQuery({
+        ...raw, shape: raw.s, semanticQuery: "standaloneQuery" in raw ? raw.standaloneQuery : question,
+        intent: Object.fromEntries(["needs_research","attention","recruiters","calendar","availability"].map(k=>[k,flags.has(k)])),
+      }, question);
+    }
+    const parsed = sanitizeParsedQuery(raw, question);
     if (context.compact) parsed.semanticQuery = parsed.standaloneQuery ?? question;
     return parsed;
   } catch {

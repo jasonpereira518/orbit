@@ -95,7 +95,10 @@ export function strategyPlan(q: string, userId: string) {
   const advice = /\b(who (can|could|should|might|would)|how (can|could|should|do|would)|what (can|could|should|would)|help (me|us)|strateg\w*|overlook\w*|next steps?|recommend\w*|suggest\w*|introduce|collaborat\w*|opportunities|warm (path|intro)|best (way|route)|looking for|i (need|want|plan)|we (need|want|plan))\b/i;
   const alternate = /\b(who else|compare (?:my|our|the|two)|can i still|what (?:type|kind) of help|strongest routes?|design partners?|intro(?:duction)? (?:to|for)|who (?:to ask|would be|is best)|which (?:two |of my )?(?:people|contacts?|experts?) (?:can|could|should|would)|how (?:might|do) we|connect me|who offered)\b/i;
   const route = /\b(intro(?:duction)?s?|referrals?|introduce)\b/i.test(q) && /\b(ask|offered|apply|applied|application|follow up|path|closed|changed|possible)\b/i.test(q);
-  if (!(advice.test(q) || alternate.test(q) || route) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
+  const decision = process.env.ORBIT_STRATEGY_DECISIONS === "on" &&
+    /\b(which (?:person|contact|two|pair|route|people|investor|expert|connection)|who (?:has|knows|runs|works|fits|offered|is|would)|whom|anyone (?:who|in)|prioriti[sz]e|put me in touch|pick (?:one|two)|worth asking|first move|complementary|right person|best fit|best contact|where should|what order)\b/i.test(q) &&
+    /\b(ask|advi\w+|connect\w*|help|review|reach|pilot|test|start|approach|interview|intro\w*|feedback|learn|choose|first|order|decision|contact|recommend\w*|consult)\b/i.test(q);
+  if (!(advice.test(q) || alternate.test(q) || route || decision) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
   const growth = /\b(users?|activation|activated|onboarding|adoption|customers?|grow\w*|traction|launch\w*|distribution|go.to.market|cohorts?|design partners?|product trials?)\b/i.test(
     q.replace(/\bgrowth (marketer|lead|manager|specialist|engineer)s?\b/gi, ""));
   const career = /\b(mts|roles?|intern\w*|jobs?|careers?|openings?|hiring|recruiters?|referrals?|interviews?|opportunities at)\b/i.test(q)
