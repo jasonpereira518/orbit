@@ -236,6 +236,29 @@ async function otherWaysOfSayingIt() {
   t.check("a city does not find the whole state", same(ids(await search(U, "who is in Austin")), [austin]));
 }
 
+/** However long the town's name is, whoever has the job elsewhere comes before those only living there. */
+async function placesOfSeveralWords() {
+  const U = fakeUserId("several_words");
+  const towns = ["San Francisco", "Salt Lake City", "New York"];
+  const jobs = ["Welder", "Florist", "Landscape Gardener"];
+  for (const [i, town] of towns.entries()) {
+    const job = jobs[i];
+    const both = await add(U, `Ann Both${i}`, { title: job, location: town });
+    const elsewhere = await add(U, `Ben Job${i}`, { title: job, location: "Oslo" });
+    const locals = await Promise.all([1, 2, 3].map((n) => add(U, `Cat Local${i}${n}`, { title: "Clerk", location: town })));
+    const found = await search(U, `a ${job} in ${town}`);
+    t.check(`a ${job} elsewhere comes before a clerk in ${town}`,
+      same(ids(found).slice(0, 2), [both, elsewhere]) && locals.every((id) => ids(found).includes(id)),
+      show(found.hits.map((h) => [h.fullName, h.places])));
+  }
+  // Two words we know nothing of are two reasons to be found.
+  const quill = await add(U, "Dan Reed", { company: "Harper Quill" });
+  await add(U, "Eve Reed", { title: "Baker" });
+  await add(U, "Fay Reed", { company: "Harper" });
+  t.check("a company we do not know still counts for each of its words",
+    ids(await search(U, "bakers at Harper Quill"))[0] === quill);
+}
+
 async function weights() {
   const U = fakeUserId("weights");
   const one = await add(U, "Ann One", { title: "Designer" });
@@ -615,6 +638,7 @@ async function main() {
   await whereItMatched();
   await whatWasSaidOfAWord();
   await otherWaysOfSayingIt();
+  await placesOfSeveralWords();
   await weights();
   await crowds();
   await crowdsOnSeveralWords();

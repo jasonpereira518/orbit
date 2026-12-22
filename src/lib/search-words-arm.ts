@@ -483,7 +483,7 @@ export async function wordsArm(
       select hit, rough, count(*) as people from matched group by hit, rough
     ), weights as materialized (
       select ${forEachWord(
-        (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("w", i)}`,
+        (i) => sql`${num(words[i].share ?? 1)} * greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("w", i)}`,
         sql`, `
       )}
       from (

@@ -32,6 +32,11 @@ export type RequestWord = {
   /** The stem as company names are stored; null for "inc", "llc"… */
   orgStem: string | null;
   cue?: Cue;
+  /**
+   * For a word of a place, its part of the whole name: a third for each of "Salt Lake City".
+   * Counted in full, the town would outweigh the job asked for there.
+   */
+  share?: number;
 };
 
 export type SearchRequest = {
@@ -504,6 +509,7 @@ export function parseSearchRequest(query: string): SearchRequest {
   const inContext = readInContext(typed, known);
 
   const byStem = new Map<string, RequestWord>();
+  const placeNames = new Map<Known, RequestWord[]>();
   typed.forEach(({ text }, i) => {
     const { kept, cue } = inContext[i];
     if (!kept) return;
@@ -520,15 +526,21 @@ export function parseSearchRequest(query: string): SearchRequest {
       if (same.cue !== (cue ?? undefined)) delete same.cue;
       return;
     }
-    byStem.set(stem, {
+    const word: RequestWord = {
       text,
       stem,
       prefix: !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4,
       alts,
       orgStem: orgStemOf(text, stem),
       ...(cue && { cue }),
-    });
+    };
+    byStem.set(stem, word);
+    const place = isPlace && !isEmployer && known[i];
+    if (place) placeNames.set(place, [...(placeNames.get(place) ?? []), word]);
   });
+  for (const name of placeNames.values()) {
+    if (name.length > 1) for (const word of name) word.share = 1 / name.length;
+  }
   const words = [...byStem.values()].slice(0, MAX_WORDS);
   if (words.length) return { words, looksLikeName };
 

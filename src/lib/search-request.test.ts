@@ -455,6 +455,25 @@ test("jobs are found under their other names", () => {
   }
 });
 
+test("a place counts as one word however many its name has", () => {
+  const shares = (query: string) => words(query).map((w) => Number((w.share ?? 1).toFixed(2)));
+  const rows: [query: string, expected: number[]][] = [
+    ["welders in San Francisco", [1, 0.5, 0.5]],
+    ["a florist in Salt Lake City", [1, 0.33, 0.33, 0.33]],
+    ["New York florists", [0.5, 0.5, 1]],
+    ["anyone from the Bay Area?", [0.5, 0.5]],
+    ["welders in Oslo", [1, 1]],
+    // Each word of a job says something: an office manager is something like a product manager.
+    ["product managers in New York", [1, 1, 0.5, 0.5]],
+    ["private equity lawyers", [1, 1, 1]],
+    // Two words we know nothing of may be two things, and a company is not the place in its name.
+    ["Harper Quill bakers", [1, 1, 1]],
+    ["anyone at New York Life", [1, 1, 1]],
+    ["New York Times reporters", [1, 1, 1, 1]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(shares(query), expected, query);
+});
+
 test("a longer name is not read as the shorter one inside it", () => {
   // Nobody who asks for these means a programmer, a police officer or anyone in finance.
   assert.ok(!altsOf("real estate developer", 2).includes("programmer"));
