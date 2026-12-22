@@ -1,4 +1,5 @@
 /** The made-up network the people search benchmark runs on: 340 people whose fit is graded, plus filler for size. */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
@@ -38,6 +39,15 @@ export function namedPeople(): EvalPerson[] {
   }));
 
   return [...base, ...largePeople, ...generateDistractors(large, base).contacts, ...added];
+}
+
+/**
+ * The search breaks ties on the contact's id, so a random one would reorder tied people at
+ * every seeding and move the scores. Made from the email, the order is arbitrary but fixed.
+ */
+function fixedId(email: string): string {
+  const hex = createHash("sha256").update(email).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 function jobRows(userId: string, contactId: string, jobs: Job[]): Array<typeof contactExperiences.$inferInsert> {
@@ -88,7 +98,7 @@ export async function seedSearchNetwork(userId: string, size: 340 | 5000 | 50000
   const people = namedPeople();
   const ids = await insertContacts(
     people.map(({ email, fullName, company, title, school, industry, location, notes, closeness }) => ({
-      userId, email, fullName, company, title, school, industry, location, notes, closeness,
+      id: fixedId(email), userId, email, fullName, company, title, school, industry, location, notes, closeness,
     }))
   );
   const idByEmail = new Map(people.map((p, i) => [p.email, ids[i]]));

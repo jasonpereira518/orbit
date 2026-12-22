@@ -19,7 +19,14 @@ export type SearchQuestion = {
 
 export function loadQuestions(set: "tuning" | "heldback"): SearchQuestion[] {
   const file = path.join(process.cwd(), "scripts", "eval-fixtures", `people-search-${set}.json`);
-  return JSON.parse(readFileSync(file, "utf8"));
+  const text = readFileSync(file, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Without the parser's own message: it quotes the text around the fault, which for the
+    // held-back file is a question nobody working on the search may see.
+    throw new Error(`${file} is not valid JSON`);
+  }
 }
 
 /** One line per problem; empty when valid. The files are JSON, so the types above prove nothing about them. */

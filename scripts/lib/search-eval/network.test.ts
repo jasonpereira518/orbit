@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { isDeepStrictEqual } from "node:util";
+import { closeDb } from "../../../src/db";
 import { namedPeople, seedSearchNetwork, setQuestionContext, type EvalPerson } from "./network";
 import { loadQuestions, questionProblems, type SearchQuestion } from "./questions";
 
@@ -57,6 +60,23 @@ test("seeding refuses a remote database", (t) =>
 test("seeding refuses a developer's own local data", (t) =>
   assertRefused(t, { DATABASE_URL: undefined, ORBIT_PGLITE_DIR: undefined }, /Set ORBIT_PGLITE_DIR/));
 
+// The search breaks ties on the contact's id. Random ids would order tied people afresh at
+// every seeding, and the same search would score differently from one run to the next.
+test("everyone keeps the same id from one seeding to the next", async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "orbit-search-eval-"));
+  const before = process.env.ORBIT_PGLITE_DIR;
+  process.env.ORBIT_PGLITE_DIR = folder;
+  t.after(async () => {
+    await closeDb();
+    if (before === undefined) delete process.env.ORBIT_PGLITE_DIR;
+    else process.env.ORBIT_PGLITE_DIR = before;
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  const first = await seedSearchNetwork("eval", 340);
+  assert.deepEqual(await seedSearchNetwork("eval", 340), first);
+});
+
 test("the tuning questions are sound", () => {
   assert.deepEqual(questionProblems(loadQuestions("tuning"), emails, 10), []);
 });
@@ -79,18 +99,21 @@ test("no held-back question is also a tuning question", () => {
   assert.deepEqual(heldback.filter((q) => tuningTexts.has(plain(q.question))).map((q) => q.id), []);
 });
 
+// Held-back questions are checked here too, so a failure names the id only. That rules out
+// deepEqual on a person, which prints both sides.
 test("a tie question's best answer is the closer of two people who are otherwise the same", () => {
   const profile = (email: string) => {
     const { fullName, email: _, closeness, ...rest } = people.find((p) => p.email === email)!;
     return { fullName, closeness, rest };
   };
-  for (const { id, grades } of loadQuestions("tuning").filter((q) => q.kind === "tie")) {
+  const ties = [...loadQuestions("tuning"), ...loadQuestions("heldback")].filter((q) => q.kind === "tie");
+  for (const { id, grades } of ties) {
     const best = Object.keys(grades).filter((email) => grades[email] === 3);
     assert.equal(best.length, 1, id);
     const closer = profile(best[0]);
     const twin = Object.keys(grades).map(profile).find((p) => p.closeness === 20);
     assert.equal(closer.closeness, 80, id);
-    assert.deepEqual(twin?.rest, closer.rest, id);
+    assert.ok(isDeepStrictEqual(twin?.rest, closer.rest), id);
   }
 });
 

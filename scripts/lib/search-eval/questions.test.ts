@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { inspect } from "node:util";
 import { KINDS, loadQuestions, questionProblems, type SearchQuestion } from "./questions";
 
 const emails = new Set(["a@example.com", "b@example.com"]);
@@ -92,4 +93,24 @@ test("loadQuestions reads the bare array for the set asked for", (t) => {
   writeFileSync(path.join(fixtures, "people-search-heldback.json"), JSON.stringify(valid()));
   t.mock.method(process, "cwd", () => dir);
   assert.deepEqual(loadQuestions("heldback"), valid());
+});
+
+// The parser quotes the text around a fault, which would show a held-back question to
+// whoever ran the tests.
+test("a file that is not JSON is reported by name, with nothing from inside it", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "orbit-search-eval-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fixtures = path.join(dir, "scripts", "eval-fixtures");
+  mkdirSync(fixtures, { recursive: true });
+  const file = path.join(fixtures, "people-search-heldback.json");
+  writeFileSync(file, '[{"question": "zebra farrier" oops}]');
+  t.mock.method(process, "cwd", () => dir);
+  assert.throws(
+    () => loadQuestions("heldback"),
+    (error: Error) => {
+      assert.equal(error.message, `${file} is not valid JSON`);
+      assert.doesNotMatch(inspect(error), /zebra|farrier|oops/);
+      return true;
+    }
+  );
 });
