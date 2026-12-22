@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, ne, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   aiSuggestions,
@@ -35,25 +35,34 @@ const textArray = (values: readonly string[]): SQL =>
   sql`ARRAY[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[]`;
 
 /**
- * Somebody real is on this contact: a row of one of the person's imports landed on it, or it
- * holds an identifier that only the person or a sync could have put there. Neither merges into
- * the contact it matches, it writes on it, so no merge record says so.
+ * Somebody real is on this contact: a row of one of the person's imports landed on it, it holds
+ * an identifier that only the person or a sync could have put there, or the person set its name,
+ * company or title themselves. None of these merges into the contact, each writes on it, so no
+ * merge record says so. The edit form sends the name on every save, so any save there counts.
  *
  * Not counted, because Orbit files them by itself: what the seed planted, the build's backfill
  * of a contact's own columns, and a LinkedIn link found by a web lookup (the review card's,
  * saved with the contact, or research's, which leaves only its field stamp).
+ *
+ * Every nullable value is coalesced. A link typed by hand has no source, and a bare `=` on it is
+ * NULL, which drops the row from this test and, under the `NOT` below, a copy from that one.
  */
 const holdsRealData = sql`(
   EXISTS (
     SELECT 1 FROM ${contactIdentities} i
     WHERE i.contact_id = ${contacts.id}
       AND coalesce(i.source, '') NOT IN (${TOUR_EXAMPLE_SOURCE}, 'backfill')
-      AND NOT (i.kind = 'linkedin_slug' AND (i.source = 'ai_capture'
-        OR (i.source IS NULL AND ${contacts.fieldSources} #>> '{linkedinUrl,s}' = 'web')))
+      AND NOT (i.kind = 'linkedin_slug' AND (coalesce(i.source, '') = 'ai_capture'
+        OR (i.source IS NULL AND coalesce(${contacts.fieldSources} #>> '{linkedinUrl,s}', '') = 'web')))
   )
   OR EXISTS (
     SELECT 1 FROM ${imports} f JOIN ${importJobRows} l ON l.import_id = f.id
     WHERE f.user_id = ${contacts.userId} AND l.contact_id = ${contacts.id}
+  )
+  OR 'user' IN (
+    coalesce(${contacts.nameGuess} ->> 'source', ''),
+    coalesce(${contacts.fieldSources} #>> '{company,s}', ''),
+    coalesce(${contacts.fieldSources} #>> '{title,s}', '')
   )
 )`;
 
@@ -94,7 +103,7 @@ async function stageWindow(
  * things need care beyond that:
  *
  *  - A real person inside an example. Someone may have merged one into an example (or the
- *    reverse) during the tour, or an import may have landed on one (`holdsRealData`). Such an
+ *    reverse) during the tour, edited one, or had an import land on it (`holdsRealData`). Such an
  *    example is unmarked rather than deleted; `contact-merge.ts` already refuses to relabel a
  *    real winner as an example, and this is the belt to that brace.
  *  - A twin. The Capture stop pre-fills a note about an example person. If the matcher
@@ -108,8 +117,9 @@ async function stageWindow(
  * The tour also leaves things that no key ties to a contact (audit ONBOARD-8):
  *  - Its captures: the Capture stop's note, and the line the log stop asks for on an example's
  *    own page. They go when every participant is an example, with their "From notes" reminders
- *    that carry no person. Any other note is the person's writing and stays, even when the
- *    matcher found nobody but an example in it.
+ *    that carry no person. A line stays when it set a reminder or mentioned somebody that is not
+ *    on a removed example. Any other note is the person's writing and stays with its reminders,
+ *    even when the matcher found nobody but an example in it.
  *  - The Chat stop's conversation. A thread started during the tour (`stageWindow`) goes when
  *    every question in it names an example person or company and none names somebody who is
  *    still here; without `since` no thread is touched.
@@ -190,12 +200,21 @@ export async function removeTourExamples(
             whileOnStage(noteBatches.createdAt),
             or(
               eq(noteBatches.sourceHash, TOUR_NOTE_HASH),
-              // The log stop's line. The person put it on the example themselves, no matcher did;
-              // a meeting recorded from the same page is not what the stop asks for.
+              // The log stop's line. The person put it on the example themselves, no matcher did.
+              // The Capture page opened from an example is filed the same way, so the line must
+              // be about examples only; and a recorded meeting is not what the stop asks for.
               and(
                 eq(noteBatches.entryPoint, "profile"),
                 inArray(noteBatches.seedContactId, examples),
                 sql`${noteBatches.result} -> 'meeting' IS NULL`,
+                sql`NOT EXISTS (
+                  SELECT 1 FROM jsonb_array_elements(
+                    coalesce(${noteBatches.result} -> 'reminders', '[]'::jsonb)
+                    || coalesce(${noteBatches.result} -> 'mentions', '[]'::jsonb)
+                    || coalesce(${noteBatches.result} -> 'unresolvedMentions', '[]'::jsonb)
+                  ) r
+                  WHERE coalesce(r ->> 'contactId', '') <> ALL(${textArray(ids)})
+                )`,
               ),
             ),
             sql`jsonb_array_length(coalesce(${noteBatches.result} -> 'participants', '[]'::jsonb)) > 0`,
@@ -206,6 +225,7 @@ export async function removeTourExamples(
           ),
         )
     : [];
+  const batchIds = tourBatches.map((b) => b.id);
 
   if (ids.length) {
     await db
@@ -218,11 +238,23 @@ export async function removeTourExamples(
         sql`${aiSuggestions.relatedContactIds} ?| ${textArray(ids)}`,
       ),
     );
+    // A reminder from a note that stays is the person's, whoever the matcher put it on. It would
+    // go with the contact, so it is kept with nobody on it.
+    await db
+      .update(reminders)
+      .set({ contactId: null })
+      .where(
+        and(
+          eq(reminders.userId, userId),
+          inArray(reminders.contactId, ids),
+          isNotNull(reminders.noteBatchId),
+          notInArray(reminders.noteBatchId, batchIds),
+        ),
+      );
     await db.delete(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)));
   }
 
-  if (tourBatches.length) {
-    const batchIds = tourBatches.map((b) => b.id);
+  if (batchIds.length) {
     // The example's own reminders cascaded with it; these are the ones saved with no person.
     await db
       .delete(reminders)

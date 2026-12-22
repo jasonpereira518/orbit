@@ -45,7 +45,7 @@ import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import { contactHeadroomForUser, contactUsageForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { addTargetCompany } from "../src/lib/events/target-companies";
 import { runImportJobById } from "../src/lib/import-job-dispatch";
-import { saveNoteBatch, type NoteBatchParticipantInput, type SaveNoteBatchInput } from "../src/lib/note-batch-save";
+import { saveNoteBatch, type NoteBatchCommitmentInput, type NoteBatchParticipantInput, type SaveNoteBatchInput } from "../src/lib/note-batch-save";
 import { needsOnboarding } from "../src/lib/onboarding";
 import { EXAMPLE_PEOPLE, TOUR_EXAMPLE_NOTE } from "../src/lib/onboarding-examples/cast";
 import { TOUR_EXAMPLE_SOURCE } from "../src/lib/onboarding-examples/marker";
@@ -54,6 +54,7 @@ import { seedTourExamples } from "../src/lib/onboarding-examples/seed";
 import { countTourExamples } from "../src/lib/onboarding-examples/status";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 import { hashSourceNote, isoDay } from "../src/lib/suggested-reminder-utils";
+import { chatWriteNamed } from "../src/lib/tools/chat-writes";
 import { purgeUserData } from "../src/lib/user-data";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -108,6 +109,12 @@ const card = (name: string, mergeContactId: string | null = null, linkedinUrl: s
     relevance: null, tags: [], summary: `Chat with ${name}`, key_facts: [], opportunities: [], implied_next_steps: [],
     shared_interests: [], suggested_next_message: null, confidence: 0.9, interaction_date: null, low_confidence_fields: [],
   },
+});
+
+/** A dated commitment as a review sends it: the name the note gave, and no contact id. */
+const commitment = (title: string, personName: string | null): NoteBatchCommitmentInput => ({
+  title, personName, description: null, rawDatePhrase: "by Friday", dueDateIso: isoDay(new Date()), yearInferred: false,
+  actionKind: "task", confidenceScore: 80, sourceExcerpt: title, dateBasis: "relative", anchorIso: isoDay(new Date()),
 });
 
 /** A capture through the real save path, the one the Capture page and a profile's log sheet use. */
@@ -194,6 +201,7 @@ async function removalDoors() {
   const tour = await import("../src/actions/tour");
   const { completeOnboarding, resetOnboarding } = await import("../src/actions/onboarding");
   const { removeOnboardingExamples } = await import("../src/actions/onboarding-examples");
+  const { createContactDetailed, updateContact } = await import("../src/actions/contacts");
   const db = await getDb();
 
   /** Moves everything the account has, and its tour, three weeks into the past. */
@@ -399,9 +407,9 @@ async function removalDoors() {
       const priya = await example("Priya");
       const grace = await example("Grace");
       const landed = await runImport("contacts_file", [
-        { kind: "contacts_file_contact", fullName: "Priya Natarajan", firstName: "Priya", lastName: "Natarajan", company: "Initech",
+        { kind: "contacts_file_contact", fullName: "Priya Natarajan", firstName: "Priya", lastName: "Natarajan", company: "",
           title: "Software Engineer", email: "priya@initech.test", phone: "+14155550123", linkedinUrl: "", notes: "" },
-        { kind: "contacts_file_contact", fullName: "Grace Holloway", firstName: "Grace", lastName: "Holloway", company: "Globex",
+        { kind: "contacts_file_contact", fullName: "Grace Holloway", firstName: "Grace", lastName: "Holloway", company: "",
           title: "Professor of Computer Science", email: "", phone: "", linkedinUrl: "", notes: "" },
       ]);
       expect("the import matched the examples", landed[0] === priya && landed[1] === grace);
@@ -414,6 +422,38 @@ async function removalDoors() {
       await updateContactForUser(DEMO, sam, { phone: "+14155550125" }, { by: "user", skipRevalidate: true, skipEmbedding: true, skipSummary: true });
       await tour.finishTour();
       return missing({ Sam: [contacts, sam] });
+    }],
+    ["open tour: examples turned into real people in the edit form", async () => {
+      await tour.startInAppTour();
+      const [sam, marcus] = [await example("Sam"), await example("Marcus")];
+      await updateContact(sam, { fullName: "Dana Reyes", firstName: "Dana", lastName: "Reyes", company: "Acme", title: "VP Sales", notes: "My first manager" });
+      await updateContact(marcus, { fullName: "Marcus Bell", firstName: "Marcus", lastName: "Bell", notes: "Plays squash on Tuesdays" });
+      await tour.finishTour();
+      return missing({ "Dana Reyes": [contacts, sam], "their Marcus Bell": [contacts, marcus] });
+    }],
+    ["open tour: a real person added in the form, who has an example's name and title", async () => {
+      await tour.startInAppTour();
+      await createContactDetailed({ fullName: "Priya Natarajan", company: "Initech", title: "Software Engineer", notes: "College roommate" }, { typedName: true });
+      const [typed] = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, DEMO), sql`${contacts.notes} LIKE '%College roommate%'`));
+      await tour.finishTour();
+      return missing({ "what was typed about her": [contacts, typed.id] });
+    }],
+    ["open tour: an example's job changed from the chat", async () => {
+      await tour.startInAppTour();
+      const [marcus, sam] = [await example("Marcus"), await example("Sam")];
+      await chatWriteNamed("update_contact")!.commit(DEMO, { contactId: marcus, company: "Acme" }, { messageId: randomUUID(), actionId: "a1" });
+      await chatWriteNamed("update_contact")!.commit(DEMO, { contactId: sam, title: "VP Sales" }, { messageId: randomUUID(), actionId: "a2" });
+      await tour.finishTour();
+      return missing({ "Marcus at Acme": [contacts, marcus], "Sam, VP Sales": [contacts, sam] });
+    }],
+    ["open tour: a LinkedIn link typed onto an example and onto the tour's copy", async () => {
+      await tour.startInAppTour();
+      const marcus = await example("Marcus");
+      const copy = await saveTourCopy(DEMO);
+      await updateContact(marcus, { linkedinUrl: "https://www.linkedin.com/in/marcus-bell-real" });
+      await updateContact(copy.id, { linkedinUrl: "https://www.linkedin.com/in/priya-natarajan-real" });
+      await tour.finishTour();
+      return missing({ Marcus: [contacts, marcus], "the copy": [contacts, copy.id] });
     }],
     ["open tour: WhatsApp chats filed on an example and on the tour's copy", async () => {
       await tour.startInAppTour();
@@ -435,10 +475,30 @@ async function removalDoors() {
     }],
     ["open tour: a real note the matcher put on an example", async () => {
       await tour.startInAppTour();
-      const out = await saveNote(DEMO, "Marcus Bell from the climbing gym is moving to Berlin.", [card("Marcus Bell", await example("Marcus"))]);
-      const [reminder] = await db.insert(reminders).values({ userId: DEMO, contactId: null, title: "Find him a flat", noteBatchId: out.batchId }).returning();
+      const marcus = await example("Marcus");
+      const out = await saveNote(DEMO, "Marcus Bell from the climbing gym is moving to Berlin. Call him by Friday. Find a flat by Friday.", [card("Marcus Bell", marcus)], {
+        commitments: [commitment("Call Marcus", "Marcus Bell"), commitment("Find a flat", null)],
+      });
+      const [call, flat] = out.result.reminders;
+      expect("one reminder is on the example, one on nobody", call.contactId === marcus && flat.contactId === null);
       await tour.finishTour();
-      return missing({ capture: [noteBatches, out.batchId], reminder: [reminders, reminder.id] });
+      return missing({ capture: [noteBatches, out.batchId], "the reminder about him": [reminders, call.id], "the other reminder": [reminders, flat.id] });
+    }],
+    ["open tour: notes from an example's page that are also about somebody else", async () => {
+      await tour.startInAppTour();
+      const priya = await example("Priya");
+      const [ada] = await db.insert(contacts).values({ userId: DEMO, fullName: "Ada Real", source: "linkedin" }).returning();
+      const fromHerPage = (text: string, over: Partial<SaveNoteBatchInput>) =>
+        saveNote(DEMO, text, [card("Priya Natarajan", priya)], { entryPoint: "profile", seedContactId: priya, ...over });
+      const mention = (text: string, contactId: string | null) => ({ text, contactId, context: text, nearPerson: "Priya Natarajan", confidence: contactId ? 1 : 0, matchedBy: contactId ? ("user_pick" as const) : null });
+      const passport = await fromHerPage("She reminded me to renew my passport by Friday.", { commitments: [commitment("Renew my passport", null)] });
+      const linked = await fromHerPage("She put me in touch with Ada Real.", { mentions: [mention("Ada Real", ada.id)] });
+      const unknown = await fromHerPage("Dana Reyes at Acme handles the visas.", { mentions: [mention("Dana Reyes", null)] });
+      await tour.finishTour();
+      return missing({
+        "the passport note": [noteBatches, passport.batchId], "its reminder": [reminders, passport.result.reminders[0].id],
+        "the note about Ada": [noteBatches, linked.batchId], "the note about somebody new": [noteBatches, unknown.batchId],
+      });
     }],
     ["open tour: a recorded meeting, started from an example's page, that names nobody else", async () => {
       await tour.startInAppTour();
@@ -452,6 +512,23 @@ async function removalDoors() {
       });
       await tour.finishTour();
       return missing({ meeting: [noteBatches, out.batchId] });
+    }],
+    ["finished; weeks later a chat about a Marcus Bell who is not a contact, then the tour again", async () => {
+      await tour.startInAppTour();
+      await tour.finishTour();
+      await weeksPass();
+      const chat = await startChat(DEMO, "Cold email", ["Draft a cold email to Marcus Bell at Stripe"]);
+      await tour.restartTour();
+      await tour.finishTour();
+      return missing({ chat: [chatThreads, chat] });
+    }],
+    ["the end was recorded but the removal failed; weeks later the same chat, then the Remove button", async () => {
+      await tour.startInAppTour();
+      await setTour({ tourCompletedAt: new Date() });
+      await weeksPass();
+      const chat = await startChat(DEMO, "Cold email", ["Draft a cold email to Marcus Bell at Stripe"]);
+      expect("the Remove button takes the six examples", (await removeOnboardingExamples()).removed === 6);
+      return missing({ chat: [chatThreads, chat] });
     }],
     ["the first tour, with one of the cast's companies on the target list", async () => {
       await addTargetCompany(DEMO, "Northwind Robotics", 1, "Dream job");
@@ -471,9 +548,13 @@ async function removalDoors() {
     ["an ordinary tour leaves nothing behind", async () => {
       await tour.startInAppTour();
       const priya = await example("Priya");
-      // The log stop: a line under Notes on her page, which the sheet saves as a capture.
-      await saveNote(DEMO, "Sent her my resume.", [card("Priya Natarajan", priya)], { entryPoint: "profile", seedContactId: priya });
-      const { batchId } = await saveNote(DEMO, TOUR_EXAMPLE_NOTE, [card("Priya Natarajan", priya)]);
+      // The log stop: a line under Notes on her page, which the sheet saves as a capture. What it
+      // sets off is about the examples too.
+      await saveNote(DEMO, "Marcus Bell told her about me. Send her my resume by Friday.", [card("Priya Natarajan", priya)], {
+        entryPoint: "profile", seedContactId: priya, commitments: [commitment("Send her my resume", "Priya Natarajan")],
+        mentions: [{ text: "Marcus Bell", context: null, nearPerson: null, contactId: await example("Marcus"), confidence: 1, matchedBy: "user_pick" }],
+      });
+      const { batchId } = await saveNote(DEMO, TOUR_EXAMPLE_NOTE, [card("Priya Natarajan", priya)], { commitments: [commitment("Send her the updated resume", "Priya Natarajan")] });
       await db.insert(reminders).values({ userId: DEMO, contactId: null, title: "Send the resume", noteBatchId: batchId });
       await db.update(reminders).set({ status: "completed", completedAt: new Date() }).where(eq(reminders.contactId, priya));
       await startChat(DEMO, "Lumen Labs", ["Who do I know at Lumen Labs?"]);
