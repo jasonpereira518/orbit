@@ -22,8 +22,8 @@
  */
 import { SECRET_PATTERNS } from "./secret-patterns";
 
-// A credential, and under `/waitlist/` the front of somebody's email address.
-const TOKEN_PATH = /(\/(?:calendar|scan|mcp|waitlist)\/+)(?!\[)[^/?#]+/gi;
+// A credential. Under `/waitlist/`, the front of somebody's email address; under `/logos/`, a company's domain.
+const TOKEN_PATH = /(\/(?:calendar|scan|mcp|waitlist|logos)\/+)(?!\[)[^/?#]+/gi;
 /**
  * The address parameters whose value may stay. Every other one keeps its name only.
  *
@@ -44,6 +44,8 @@ const KEPT_PARAMS = new Set(
 const ID_PARAMS = new Set("contact contactId eventId focus id importId job p target thread".split(" "));
 const PLAIN_VALUE = /^(?:[\w.,-]|%2C){0,40}$/i;
 const RECORD_ID = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|user_\w+)$/i;
+/** For `due`, a new reminder's day. The page reads nothing else there. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // Not up to an apostrophe: `encodeURIComponent` leaves it in a value ("O'Brien").
 const PARAM = /([?&#])([^\s"<>?&#=]*)(?:=([^\s"<>&#]*))?/g;
 /** The parameters of an address that was itself encoded. */
@@ -64,8 +66,8 @@ function scrubParam(_whole: string, start: string, name: string, value: string |
   // Words where a name should be: `/contacts?who%20is%20divorced`.
   const label = start + (/[%+]/.test(name) ? "[redacted]" : name);
   if (value === undefined) return label;
-  const stays = KEPT_PARAMS.has(name) ? PLAIN_VALUE.test(value) : ID_PARAMS.has(name) && RECORD_ID.test(value);
-  return `${label}=${stays ? value : "[redacted]"}`;
+  const shape = KEPT_PARAMS.has(name) ? PLAIN_VALUE : ID_PARAMS.has(name) ? RECORD_ID : name === "due" ? DAY : undefined;
+  return `${label}=${shape?.test(value) ? value : "[redacted]"}`;
 }
 
 /** An address, or free text with addresses in it. */

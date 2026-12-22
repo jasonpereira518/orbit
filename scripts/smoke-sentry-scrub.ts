@@ -34,6 +34,8 @@ const cases: Array<[string, string, string]> = [
   ["…and percent-encoded where no parameter is", "/go/https%3A%2F%2Forbit.app%2Fchat%3Fq%3Dsecret", "/go/https%3A%2F%2Forbit.app%2Fchat%3F[redacted]"],
   ["address given to a parameter that may keep its value", "/contacts?tab=%2Fscan%2Fsecret&page=2", "/contacts?tab=[redacted]&page=2"],
   ["name given to a parameter for an id", "/reminders?contact=Priya&source=manual%2Cai", "/reminders?contact=[redacted]&source=manual%2Cai"],
+  ["title of a new reminder, not its day", "/reminders?new=1&title=Call%20Sam&due=2026-12-31", "/reminders?new=1&title=[redacted]&due=2026-12-31"],
+  ["word given for a day", "/reminders?new=1&due=friday-with-sam", "/reminders?new=1&due=[redacted]"],
   ["words with no parameter", "/contacts?who%20is%20divorced", "/contacts?[redacted]"],
   ["token in a fragment", "/connected#access_token=secret", "/connected#access_token=[redacted]"],
   ["invitation, which is the front of somebody's email", "https://orbit.app/waitlist/ada.lovelace?me=x", "https://orbit.app/waitlist/[redacted]?me=[redacted]"],

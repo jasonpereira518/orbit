@@ -237,6 +237,7 @@ it("what somebody typed stays out of every address, and a record's id stays in",
     // A name that may keep its value keeps one of the kind it is there for.
     [`/reminders?contact=Priya-${secret("a name for an id")}&view=today`, "/reminders?contact=[redacted]&view=today"],
     [`/waitlist/ada.${secret("front of an email address")}`, "/waitlist/[redacted]"],
+    [`/api/logos/${secret("company somebody met")}.example`, "/api/logos/[redacted]"],
     [`/api/calendar//${secret("calendar feed, two slashes")}`, "/api/calendar//[redacted]"],
   ];
   for (const [path, want] of cases) {
@@ -244,6 +245,7 @@ it("what somebody typed stays out of every address, and a record's id stays in",
     assert.equal(errors[0]?.request?.url, `${app}${want}`);
     assert.equal(errors[0]?.request?.headers?.referer, `${app}${cleaned}`);
     assert.equal(traces[0]?.contexts?.trace?.data?.["http.target"], want);
+    assert.equal(traces[0]?.transaction, `GET ${want.split("?")[0]}`);
   }
 
   const { reportRequestError } = await import("./request-errors");
@@ -255,6 +257,7 @@ it("what somebody typed stays out of every address, and a record's id stays in",
     )
   );
   assert.equal(errors[0]?.contexts?.nextjs?.request_path, cleaned);
+  assert.ok(errors[0]?.breadcrumbs?.some((crumb) => crumb.data?.url === `${app}/api/logos/[redacted]`));
   assert.equal(errors[0]?.exception?.values?.[0]?.value, `could not open ${app}${cleaned} (HTTP 500)`);
   assert.deepEqual(leaked(), []);
 });
