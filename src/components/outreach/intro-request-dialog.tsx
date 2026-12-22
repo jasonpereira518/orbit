@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Mail, UserCheck } from "lucide-react";
+import { Check, Copy, Mail } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -52,7 +52,7 @@ export function IntroRequestDialog({
     try {
       await navigator.clipboard.writeText(`Subject: ${draft.subject}\n\n${body}`);
       setCopied(true);
-      toast.success("Intro request email copied to clipboard!");
+      toast.success("Intro request copied");
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error("Couldn’t copy that email");
@@ -66,17 +66,10 @@ export function IntroRequestDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg p-6 rounded-2xl">
-        <DialogHeader className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <UserCheck className="h-4 w-4" />
-            </span>
-            <DialogTitle className="text-lg font-semibold text-ink">
-              Request Warm Introduction
-            </DialogTitle>
-          </div>
-          <DialogDescription className="text-xs text-muted-foreground">
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Request a warm introduction</DialogTitle>
+          <DialogDescription>
             Ask your mutual connection <strong className="text-ink">{introPath.introducerName}</strong> for a warm introduction to <strong className="text-ink">{candidate.fullName}</strong>.
           </DialogDescription>
         </DialogHeader>
@@ -85,7 +78,7 @@ export function IntroRequestDialog({
         <div className="rounded-xl border border-border/80 bg-muted/40 p-3 space-y-1 text-xs">
           <div className="flex items-center justify-between">
             <span className="font-medium text-ink">{introPath.introducerName}</span>
-            <span className="rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-3xs font-medium">
+            <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 text-3xs font-medium">
               {introPath.introFeasibility === "high" ? "High response likelihood" : "Warm path"}
             </span>
           </div>
@@ -107,7 +100,7 @@ export function IntroRequestDialog({
 
           <div className="space-y-1">
             <span className="font-medium text-2xs text-muted-foreground uppercase tracking-wider">
-              Message Body
+              Message body
             </span>
             <Textarea
               value={body}
@@ -118,28 +111,19 @@ export function IntroRequestDialog({
           </div>
         </div>
 
-        <DialogFooter className="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleCopy}
-            className="text-xs gap-1.5 rounded-xl"
-          >
+        <DialogFooter>
+          <Button variant="outline" onClick={handleCopy}>
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 text-success" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
             )}
-            {copied ? "Copied" : "Copy to Clipboard"}
+            {copied ? "Copied" : "Copy"}
           </Button>
 
-          <Button
-            size="sm"
-            onClick={handleOpenMailto}
-            className="text-xs gap-1.5 rounded-xl shadow-xs"
-          >
+          <Button onClick={handleOpenMailto}>
             <Mail className="h-3.5 w-3.5" />
-            Open in Email Client
+            Open in email app
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -28,6 +28,7 @@ import { markMessageAction, sendOutreachMessageAction, updateOutreachMessage } f
 import { channelLabel } from "@/lib/outreach-channels";
 import type { ProspectRow } from "@/components/outreach/prospect-table";
 import { friendlyError } from "@/lib/errors";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 
 export function DraftPreviewDialog({
   open,
@@ -71,14 +72,14 @@ export function DraftPreviewDialog({
       start(async () => {
         try {
           await markMessageAction({ messageId: message.id, status: "copied" });
-          toast.success("Draft copied to clipboard!");
+          toast.success("Draft copied");
           onUpdated?.();
         } catch {
-          toast.success("Draft copied to clipboard!");
+          toast.success("Draft copied");
         }
       });
     } else {
-      toast.success("Draft copied to clipboard!");
+      toast.success("Draft copied");
     }
   }
 
@@ -109,7 +110,7 @@ export function DraftPreviewDialog({
           toast.error(res.error);
           return;
         }
-        toast.success(`Message sent to ${prospect.fullName}!`);
+        toast.success(`Message sent to ${prospect.fullName}`);
         onOpenChange(false);
         onUpdated?.();
       } catch (err) {
@@ -120,32 +121,15 @@ export function DraftPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto rounded-3xl p-6 sm:p-7">
-        <DialogHeader className="space-y-3 pb-2 border-b border-border/60">
-          <div className="flex items-start justify-between gap-4">
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <div className="flex items-start justify-between gap-4 pr-8">
             <div className="flex items-center gap-3">
-              <div className="relative h-12 w-12 shrink-0 rounded-full overflow-hidden border border-border/60 bg-muted">
-                {prospect.avatarUrl ? (
-                  <img
-                    src={prospect.avatarUrl}
-                    alt={prospect.fullName}
-                    className="h-full w-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLElement).style.display = "none";
-                    }}
-                  />
-                ) : (
-                  <div className="h-full w-full flex items-center justify-center font-semibold text-sm text-muted-foreground">
-                    {prospect.fullName.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-              </div>
+              <ContactAvatar fullName={prospect.fullName} profileImageUrl={prospect.avatarUrl} className="shrink-0" />
 
               <div>
-                <DialogTitle className="text-xl font-[family-name:var(--font-display)] text-ink">
-                  {prospect.fullName}
-                </DialogTitle>
-                <p className="text-xs text-muted-foreground">
+                <DialogTitle>{prospect.fullName}</DialogTitle>
+                <p className="mt-1 text-xs text-muted-foreground">
                   {prospect.title || "Professional"}
                   {prospect.company ? ` at ${prospect.company}` : ""}
                   {prospect.location ? ` · ${prospect.location}` : ""}
@@ -158,62 +142,62 @@ export function DraftPreviewDialog({
             </Badge>
           </div>
 
-          {/* Student-friendly Smart Badges */}
+          {/* Why this person */}
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
             {typeof enrichment.effectivenessScore === "number" && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                <Sparkles className="h-3 w-3 text-emerald-500" />
-                {enrichment.effectivenessScore}% Match
+              <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                <Sparkles className="h-3 w-3" />
+                {enrichment.effectivenessScore}% match
               </span>
             )}
 
             {isAlumniMatch && matchedSchool && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-800 dark:text-indigo-200 shadow-xs">
-                <GraduationCap className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" />
-                Alumni Match: {matchedSchool}
+              <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                <GraduationCap className="h-3.5 w-3.5" />
+                Alumni match: {matchedSchool}
               </span>
             )}
 
             {education && !isAlumniMatch && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
-                <GraduationCap className="h-3 w-3 text-indigo-500" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                <GraduationCap className="h-3 w-3" />
                 {education}
               </span>
             )}
 
             {newsHook && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/5 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                <TrendingUp className="h-3 w-3 text-emerald-500" />
-                News Catalyst
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                <TrendingUp className="h-3 w-3" />
+                In the news
               </span>
             )}
 
             {hasHiringSignal && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-                <Briefcase className="h-3 w-3 text-amber-600" />
-                Hiring Signal
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                <Briefcase className="h-3 w-3" />
+                Hiring signal
               </span>
             )}
 
             {prospect.isDemo && (
               <Badge variant="outline" className="rounded-full text-2xs">
-                Demo Mode
+                Demo
               </Badge>
             )}
           </div>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="space-y-4">
           {/* Smart Talking Point / Why this was written */}
           {(newsHook || matchReason || isAlumniMatch) && (
-            <div className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-3.5 text-xs dark:bg-sky-500/10">
-              <span className="font-semibold text-sky-950 dark:text-sky-100 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                Personalized Icebreaker Hook
+            <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 text-xs">
+              <span className="font-semibold text-ink flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                Icebreaker
               </span>
-              <p className="mt-1 text-sky-900/90 dark:text-sky-200/90 leading-relaxed">
+              <p className="mt-1 text-muted-foreground leading-relaxed">
                 {isAlumniMatch && matchedSchool
-                  ? `Shared School Connection: Mentions your mutual ties to ${matchedSchool}. Alumni outreach generates up to 3x higher response rates for students.`
+                  ? `Shared school: mentions your mutual ties to ${matchedSchool}.`
                   : newsHook
                     ? `References: "${newsHook}". Demonstrates you actively researched their recent momentum before reaching out.`
                     : matchReason}
@@ -224,12 +208,12 @@ export function DraftPreviewDialog({
           {/* Subject Line (if email) */}
           {channel === "email" && (
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Subject Line</label>
+              <label className="text-xs font-medium text-muted-foreground">Subject line</label>
               {isEditing ? (
                 <Input
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Subject line..."
+                  placeholder="Subject line…"
                   className="rounded-xl text-sm font-medium"
                 />
               ) : (
@@ -243,7 +227,7 @@ export function DraftPreviewDialog({
           {/* Draft Message Body */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-muted-foreground">Draft Message</label>
+              <label className="text-xs font-medium text-muted-foreground">Draft message</label>
               {!isEditing ? (
                 <button
                   type="button"
@@ -267,7 +251,7 @@ export function DraftPreviewDialog({
                     disabled={pending}
                     className="rounded-full px-2.5 py-0.5 text-xs"
                   >
-                    Save Changes
+                    Save
                   </Button>
                 </div>
               )}
@@ -278,7 +262,7 @@ export function DraftPreviewDialog({
                 rows={8}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="Write your personal outreach message..."
+                placeholder="Write your message…"
                 className="rounded-2xl font-mono text-xs leading-relaxed"
               />
             ) : (
@@ -289,18 +273,16 @@ export function DraftPreviewDialog({
           </div>
         </div>
 
-        <DialogFooter className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-border/60">
+        <DialogFooter className="flex-row flex-wrap items-center justify-between sm:justify-between">
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={handleCopy}
               disabled={pending || !body}
-              className="rounded-full gap-1.5 text-xs"
             >
               <Copy className="h-3.5 w-3.5" />
-              Copy Text
+              Copy text
             </Button>
 
             {prospect.linkedinUrl && (
@@ -311,7 +293,7 @@ export function DraftPreviewDialog({
                 className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary underline-offset-2 hover:underline"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                View Profile
+                View profile
               </a>
             )}
           </div>
@@ -320,9 +302,7 @@ export function DraftPreviewDialog({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               onClick={() => onOpenChange(false)}
-              className="rounded-full text-xs"
             >
               Close
             </Button>
@@ -330,13 +310,11 @@ export function DraftPreviewDialog({
             {channel === "email" && prospect.email && !prospect.isDemo && (
               <Button
                 type="button"
-                size="sm"
                 onClick={handleSend}
                 disabled={pending || !body}
-                className="rounded-full gap-1.5 text-xs shadow-xs"
               >
                 <Send className="h-3.5 w-3.5" />
-                Send Email Now
+                Send email
               </Button>
             )}
           </div>

@@ -166,6 +166,17 @@ for (const [file, was] of Object.entries(baseline)) {
 for (const root of ROOTS) {
   for (const file of walk(root)) {
     const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    // The dialog's own `sm:max-w-sm` beats a bare `max-w-2xl` from 640px up, so the dialog
+    // stays 384px wide on a desktop. The width class needs its `sm:`. #775 still has two.
+    if (
+      !/\/outreach\/(brightdata-integration-guide|linkedin-browser-use-dialog)\.tsx$/.test(file) &&
+      [...sf.text.matchAll(/<DialogContent\b(?:=>|[^>])*/g)].some(
+        ([tag]) => /["'`\s]max-w-/.test(tag) && !tag.includes("sm:max-w-")
+      )
+    ) {
+      failures += 1;
+      console.error(`  FAIL ${file}: dialog width without sm: (write sm:max-w-…)`);
+    }
     // A bare confirm() is the browser's unless the file has its own `confirm`. Judged per
     // file, not per scope: enough to tell a local helper from the global.
     let own = false;

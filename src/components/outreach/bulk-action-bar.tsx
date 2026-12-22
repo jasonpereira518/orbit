@@ -101,7 +101,7 @@ export function BulkActionBar({
         for (const row of activeRows) {
           await markMessageAction({ messageId: row.messageId, status: "copied" });
         }
-        toast.success(`Copied ${activeRows.length} drafts`);
+        toast.success(`Copied ${activeRows.length} ${activeRows.length === 1 ? "draft" : "drafts"}`);
         refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
@@ -130,7 +130,7 @@ export function BulkActionBar({
             await markMessageAction({ messageId: row.messageId, status: "opened" });
           }
         }
-        toast.success(`Opened ${activeRows.length} apps`);
+        toast.success(`Opened ${activeRows.length} ${activeRows.length === 1 ? "app" : "apps"}`);
         refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
@@ -296,13 +296,13 @@ export function BulkActionBar({
         pending={pending}
       />
       {dangerOpen && qualityNote && (
-        <p className="text-xs text-amber-700 dark:text-warning">{qualityNote}</p>
+        <p className="text-xs text-warning">{qualityNote}</p>
       )}
 
       <CampaignExportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
-        campaignName="Selected Outreach"
+        campaignName="Selected outreach"
         prospects={selectedProspectRows}
       />
     </div>
