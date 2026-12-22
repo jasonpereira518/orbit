@@ -12,6 +12,7 @@ import type { EventListRow } from "@/lib/events/store";
 import {
   getEventConnections,
   getRecommendedEvents,
+  getRecommendedEventsState,
   getRepeatCoAttendees,
   listEventsByTab,
   listHiddenEvents,
@@ -93,9 +94,10 @@ function EventGrid({
 }
 
 async function EventsList() {
-  const [{ upcoming, past }, recommended] = await Promise.all([
+  const [{ upcoming, past }, recommended, recommendedStatus] = await Promise.all([
     listEventsByTab(),
     getRecommendedEvents().catch(() => []),
+    getRecommendedEventsState().catch(() => null),
   ]);
 
   if (upcoming.length === 0 && past.length === 0 && recommended.length === 0) {
@@ -125,14 +127,13 @@ async function EventsList() {
           empty={
             <>
               Add an event by link, or check the{" "}
-              <strong>Recommended For You</strong> tab to find upcoming events matching your
-              history.
+              <strong>Recommended For You</strong> tab for upcoming events Radar found near you.
             </>
           }
         />
       }
       past={<EventGrid events={past} emptyTitle="No past events yet" past />}
-      recommended={<RecommendedEventsTab recommendations={recommended} />}
+      recommended={<RecommendedEventsTab recommendations={recommended} status={recommendedStatus} />}
     />
   );
 }
