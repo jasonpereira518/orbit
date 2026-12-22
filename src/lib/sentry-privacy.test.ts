@@ -362,6 +362,15 @@ it("what was logged arrives as cleaned text, without the objects", async () => {
   assert.equal(crumb?.level, "error");
 });
 
+it("a thrown object is named by its fields, not sent with them", async () => {
+  work.set("/api/ops/sweep", async () => {
+    Sentry.captureException({ status: 500, token: secret("token in a thrown object"), nested: { note: secret("note in a thrown object") } });
+  });
+  const { errors } = await ask("/api/ops/sweep", {}, false);
+  assert.match(errors[0]?.exception?.values?.[0]?.value ?? "", /keys: nested, status, token/);
+  assert.deepEqual(leaked(), []);
+});
+
 it("the edge config sends no more than the server's", async () => {
   // The edge build of the SDK, as far as Node can run it: it looks for its async context here.
   (globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage = AsyncLocalStorage;

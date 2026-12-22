@@ -4,7 +4,7 @@
  *
  * Pure tier: string rewriting only.
  */
-import { scrubSentryEvent, scrubText, scrubUrl } from "../src/lib/sentry-scrub";
+import { scrubModelText, scrubSentryEvent, scrubText, scrubUrl } from "../src/lib/sentry-scrub";
 
 // Whose addresses are Orbit's own. Read at the first one that is cleaned.
 process.env.APP_BASE_URL = "https://orbit.app";
@@ -117,6 +117,9 @@ const traced = scrubSentryEvent({
       "https://secret.hooks.example.co.uk:8443/api/x",
       "https://secret.fly.dev/api/x",
       "https://api.stripe.com/v1/customers/cus_1secret/subscriptions",
+      "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+      "https://www.googleapis.com/calendar/v3/calendars/secret%40x.test/events/1secret",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
     ].map((address) => ({ description: `GET ${address}`, data: { "server.address": new URL(address).hostname, "http.host": new URL(address).host } })),
   ],
 });
@@ -138,6 +141,9 @@ check(
       "GET https://[redacted].example.co.uk:8443/api/[redacted]",
       "GET https://[redacted].fly.dev/api/[redacted]",
       "GET https://api.stripe.com/v1/customers/[redacted]/subscriptions",
+      "GET https://www.googleapis.com/calendar/v3/calendars/primary/events",
+      "GET https://www.googleapis.com/calendar/v3/calendars/[redacted]/events/[redacted]",
+      "GET https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
     ]),
   JSON.stringify(descriptions)
 );
@@ -172,7 +178,8 @@ check("error text: key shapes go", !scrubText(`bad key ${FAKE_ANTHROPIC}`).inclu
 check("error text: webhook signing secrets go", !scrubText(`endpoint ${FAKE_WEBHOOK}`).includes("whsec_"));
 check("error text: Google refresh tokens go", !scrubText(`grant ${FAKE_REFRESH}`).includes("1//"));
 check("error text: key/value credentials go", scrubText("password=hunter2 client_secret: abc123") === "password=[redacted] client_secret: [redacted]");
-check("error text: a bearer goes, scheme and all", scrubText("sent authorization: Bearer abcdef0123456789abcdef") === "sent authorization: [redacted] [redacted]");
+check("error text: a bearer goes, scheme and all", scrubText("sent authorization: Bearer abcdef0123456789abcdef") === "sent authorization: [redacted]");
+check("error text: so does any other scheme's value", scrubText("sent authorization: Basic YWRhOnNlY3JldA== twice") === "sent authorization: [redacted] twice", scrubText("sent authorization: Basic YWRhOnNlY3JldA== twice"));
 check("error text: ordinary words stay", scrubText("Gmail returned 429") === "Gmail returned 429");
 check("error text: every cookie goes, not the first", scrubText("refused cookie: __session=abcdef; __client=ghijkl\nat proxy") === "refused cookie: [redacted]\nat proxy", scrubText("refused cookie: __session=abcdef; __client=ghijkl\nat proxy"));
 check("error text: a sentence about a bearer stays", scrubText("the bearer token was refused") === "the bearer token was refused");
@@ -185,6 +192,40 @@ const thrown = scrubSentryEvent({
 const thrownJson = JSON.stringify(thrown);
 check("scrubs addresses and keys across message, exception, extra and breadcrumbs", !/@|sk_live|secret/.test(thrownJson), thrownJson);
 check("leaves non-string extras alone", (thrown.extra as { count: number }).count === 3);
+
+// The SDK drops a report when its cleaning throws, so an odd one has to get through.
+const odd = scrubSentryEvent({
+  request: { url: "/dashboard", headers: { referer: ["/scan/secret"] as unknown as string, accept: "*/*" } },
+  contexts: { plain: "text" as unknown as Record<string, unknown> },
+  message: "still here",
+});
+check("a report with fields of the wrong kind still goes, without them", odd.message === "still here" && JSON.stringify([odd.request?.headers, odd.contexts]) === '[{"accept":"*/*"},{}]', JSON.stringify(odd));
+
+// A JSON body used to be found with this pattern. Every text of up to six of the characters it
+// looks at has to come out the same.
+const JSON_BODY = /\{[\s\S]*"[\s\S]*\}/g;
+let texts = [""];
+let different = "";
+for (let length = 1; length <= 6; length++) {
+  texts = texts.flatMap((text) => ["{", "}", '"', "a", "\n"].map((char) => text + char));
+  different ||= texts.find((text) => scrubModelText(text) !== text.replace(JSON_BODY, "{…}")) ?? "";
+}
+check("a JSON body is cut as the pattern cut it", !different, JSON.stringify(different));
+
+// Growth, not a time limit, so a slow machine changes nothing: eight times the text took the
+// pattern over 500 times as long. Below 0.05 ms the clock says little, so that counts as 0.05.
+const best = (text: string) =>
+  Math.min(
+    ...Array.from({ length: 5 }, () => {
+      const start = performance.now();
+      scrubModelText(text);
+      return performance.now() - start;
+    })
+  );
+for (const [what, piece, times] of [["half-open JSON", '{"', 125], ["JSON cut off before its end", '{"a":"b",', 110]] as const) {
+  const growth = best(piece.repeat(8 * times)) / Math.max(best(piece.repeat(times)), 0.05);
+  check(`the time for ${what} grows with its length`, growth < 100, `${growth.toFixed(1)} times for 8 times the text`);
+}
 
 if (failures) {
   console.error(`\n${failures} scrub check(s) failed.`);

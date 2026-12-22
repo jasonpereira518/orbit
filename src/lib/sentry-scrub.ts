@@ -55,7 +55,7 @@ const SECRET_ADDRESS =
 // `password=hunter2` in a message or an extra, not a URL parameter. Bounded by a word
 // boundary and requiring a value of some length so prose ("secret: none") stays readable.
 const KEY_VALUE =
-  /\b(password|passwd|secret|client_secret|api[-_]?key|access_?token|refresh_?token|authorization)(\s*[:=]\s*)("[^"]{4,}"|'[^']{4,}'|[^\s,;]{4,})/gi;
+  /\b(password|passwd|secret|client_secret|api[-_]?key|access_?token|refresh_?token|authorization)(\s*[:=]\s*)("[^"]{4,}"|'[^']{4,}'|(?:(?:basic|bearer|digest)\s+)?[^\s,;]{4,})/gi;
 const COOKIE = /\b(cookie\s*[:=]\s*)[^\r\n"']{4,}/gi;
 const BEARER = /\bbearer\s+[\w.~+/=-]{16,}/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -82,10 +82,15 @@ export function scrubUrl(text: string): string {
  * left — which call, which status — is what a diagnosis needs.
  */
 const MODEL_EXCERPT = /((?:Failed to parse AI JSON|did not parse|model output)\s*:)\s*[\s\S]*$/i;
-const JSON_BODY = /\{[\s\S]*"[\s\S]*\}/g;
 
 export function scrubModelText(text: string): string {
-  return text.replace(MODEL_EXCERPT, "$1 [model output omitted]").replace(JSON_BODY, "{…}");
+  const out = text.replace(MODEL_EXCERPT, "$1 [model output omitted]");
+  // From the first `{` to the last `}`, with a `"` between them. Not a pattern: one took seconds
+  // over a few thousand characters of JSON that was cut off before its end.
+  const start = out.indexOf("{");
+  const end = out.lastIndexOf("}");
+  const quote = start < 0 ? -1 : out.indexOf('"', start);
+  return quote >= 0 && quote < end ? `${out.slice(0, start)}{…}${out.slice(end + 1)}` : out;
 }
 
 /**
@@ -240,7 +245,8 @@ function scrubRequest(request: NonNullable<Scrubbable["request"]>): void {
   // The query string is also sent on its own, as a string or as pairs.
   if (request.query_string !== undefined) request.query_string = "[redacted]";
   for (const [name, value] of Object.entries(request.headers ?? {})) {
-    if (KEPT_HEADERS.has(name.toLowerCase())) request.headers![name] = scrubAddress(value);
+    // One that throws here would cost the whole report: the SDK drops it.
+    if (KEPT_HEADERS.has(name.toLowerCase()) && typeof value === "string") request.headers![name] = scrubAddress(value);
     else delete request.headers![name];
   }
 }
@@ -257,8 +263,11 @@ export function scrubTraceName(trace: { transaction?: string }): void {
 /** For `beforeSend` and `beforeSendTransaction`. Mutates and returns the event. */
 export function scrubSentryEvent<T extends Scrubbable>(event: T): T {
   if (event.request) scrubRequest(event.request);
-  for (const context of Object.values(event.contexts ?? {})) {
-    if (context) scrubFields(context);
+  // Something thrown that is no Error, copied whole. The message names its fields.
+  delete event.extra?.__serialized__;
+  for (const [name, context] of Object.entries(event.contexts ?? {})) {
+    if (context && typeof context === "object") scrubFields(context);
+    else delete event.contexts![name];
   }
   const traceData = event.contexts?.trace?.data;
   if (traceData) scrubFields(traceData as Record<string, unknown>);
