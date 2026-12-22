@@ -8,7 +8,14 @@
  * Pure: renders and reads files, no database. Run: npx tsx scripts/smoke-auth-sky.ts
  */
 import { readFileSync } from "node:fs";
+import { clerkAppearance, clerkAuthAppearance } from "../src/lib/clerk-appearance";
+import { contrastRatio, MIN_CONTRAST } from "../src/lib/contrast";
 import { forcedThemeFor } from "../src/lib/forced-theme";
+
+const PAGES = [
+  "src/app/(clerk)/(auth)/sign-in/[[...sign-in]]/page.tsx",
+  "src/app/(clerk)/(auth)/sign-up/[[...sign-up]]/page.tsx",
+];
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
@@ -50,6 +57,38 @@ for (const [path, want] of THEMES) {
 const provider = read("src/components/theme-provider.tsx");
 check("the provider asks forcedThemeFor", provider.includes("forcedThemeFor(pathname)"));
 check("the saved theme is never written", !/setTheme\(|localStorage\.setItem/.test(provider));
+
+console.log("\nThe form is readable in the dark");
+const css = readFileSync("src/app/theme.css", "utf8");
+const darkStart = css.indexOf(".dark {");
+const darkBlock = css.slice(darkStart, css.indexOf("\n}", darkStart));
+/** A colour token's value in the dark theme. */
+function dark(name: string): string {
+  const m = darkBlock.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`));
+  if (!m) throw new Error(`${name} is not a hex colour in .dark`);
+  return m[1];
+}
+const field = clerkAuthAppearance.elements.formFieldInput;
+const edgeKey = Object.keys(field).find((k) => "boxShadow" in Object(field[k as keyof typeof field]));
+check("the box uses --muted", field.backgroundColor === "var(--muted)");
+check("the hint uses --muted-foreground", field["&::placeholder"].color === "var(--muted-foreground)");
+const hint = contrastRatio(dark("--muted-foreground"), dark("--muted"));
+check(`hint text is at least ${MIN_CONTRAST}:1`, hint >= MIN_CONTRAST, hint);
+const typed = contrastRatio(dark("--card-foreground"), dark("--muted"));
+check(`typed text is at least ${MIN_CONTRAST}:1`, typed >= MIN_CONTRAST, typed);
+const edge = contrastRatio(dark("--input"), dark("--card"));
+check("the edge is at least 3:1 on the card", edge >= 3, edge);
+check(
+  "focus, error and warning keep Clerk's own edge",
+  ["focus", "error", "warning"].every((state) => edgeKey?.includes(state)),
+  edgeKey,
+);
+check("no resting edge outside that rule", !("boxShadow" in field));
+check("the human check is dark too", clerkAuthAppearance.captcha.theme === "dark");
+check("other Clerk windows are unchanged", !("formFieldInput" in clerkAppearance.elements));
+for (const page of PAGES) {
+  check(`${page} uses it`, read(page).includes("appearance={clerkAuthAppearance}"));
+}
 
 if (failures) {
   console.error(`\nFAILED: ${failures} check(s).`);

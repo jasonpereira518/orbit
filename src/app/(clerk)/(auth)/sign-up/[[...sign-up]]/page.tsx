@@ -2,7 +2,7 @@ import { SignUp } from "@clerk/nextjs";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { isClerkConfigured, redirectIfAuthenticated } from "@/lib/auth";
 import { InviteSignedInNotice } from "@/components/auth/invite-signed-in-notice";
-import { clerkAppearance } from "@/lib/clerk-appearance";
+import { clerkAuthAppearance } from "@/lib/clerk-appearance";
 import { OrbitLogo } from "@/components/orbit-logo";
 
 export const metadata = { title: "Sign up" };
@@ -61,7 +61,7 @@ export default async function SignUpPage({
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background">
       <SignUp
-        appearance={clerkAppearance}
+        appearance={clerkAuthAppearance}
         forceRedirectUrl={redirectUrl}
         signInForceRedirectUrl="/dashboard"
       />
