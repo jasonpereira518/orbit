@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { namedPeople, seedSearchNetwork, setQuestionContext, type EvalPerson } from "./network";
-import { loadQuestions, questionProblems } from "./questions";
+import { loadQuestions, questionProblems, type SearchQuestion } from "./questions";
 
 const people = namedPeople();
 const emails = new Set(people.map((p) => p.email));
@@ -61,6 +61,24 @@ test("the tuning questions are sound", () => {
   assert.deepEqual(questionProblems(loadQuestions("tuning"), emails, 10), []);
 });
 
+// Whoever works on the search may not read the held-back questions. A failure below
+// therefore names ids only, never a question, a word from one or an email.
+test("the held-back questions are sound", () => {
+  // A problem reads "id: what is wrong: emails", so the first two parts are safe to show.
+  const problems = questionProblems(loadQuestions("heldback"), emails, 5);
+  assert.deepEqual(problems.map((problem) => problem.split(": ").slice(0, 2).join(": ")), []);
+});
+
+test("no held-back question is also a tuning question", () => {
+  const plain = (question: string) => question.trim().toLowerCase();
+  const tuning = loadQuestions("tuning");
+  const heldback = loadQuestions("heldback");
+  const tuningIds = new Set(tuning.map((q) => q.id));
+  const tuningTexts = new Set(tuning.map((q) => plain(q.question)));
+  assert.deepEqual(heldback.filter((q) => tuningIds.has(q.id)).map((q) => q.id), []);
+  assert.deepEqual(heldback.filter((q) => tuningTexts.has(plain(q.question))).map((q) => q.id), []);
+});
+
 test("a tie question's best answer is the closer of two people who are otherwise the same", () => {
   const profile = (email: string) => {
     const { fullName, email: _, closeness, ...rest } = people.find((p) => p.email === email)!;
@@ -88,13 +106,15 @@ test("a notes question can only be answered from the notes", () => {
     [p.fullName, p.title, p.company, p.school, p.industry, p.location, ...p.tags,
       ...(p.jobs ?? []).flatMap((job) => [job.title, job.organization])].join(" ");
 
-  const givenAway = loadQuestions("tuning").filter((q) => q.kind === "notes").flatMap(({ id, question, grades }) => {
-    const top = Math.max(...Object.values(grades));
-    const best = people.filter((p) => grades[p.email] === top);
-    const distinctive = words(question).filter((word) => word.length > 3 && !common.has(word));
-    return distinctive
-      .filter((word) => best.some((p) => has(p.notes, word) && has(besidesNotes(p), word)))
-      .map((word) => `${id}: ${word}`);
-  });
-  assert.deepEqual(givenAway, []);
+  const givenAway = (questions: SearchQuestion[]) =>
+    questions.filter((q) => q.kind === "notes").flatMap(({ id, question, grades }) => {
+      const top = Math.max(...Object.values(grades));
+      const best = people.filter((p) => grades[p.email] === top);
+      const distinctive = words(question).filter((word) => word.length > 3 && !common.has(word));
+      return distinctive
+        .filter((word) => best.some((p) => has(p.notes, word) && has(besidesNotes(p), word)))
+        .map((word) => ({ id, word }));
+    });
+  assert.deepEqual(givenAway(loadQuestions("tuning")).map(({ id, word }) => `${id}: ${word}`), []);
+  assert.deepEqual(givenAway(loadQuestions("heldback")).map(({ id }) => id), []);
 });
