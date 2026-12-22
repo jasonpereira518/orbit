@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js (App Router, server actions — this repo's Next has breaking changes, read `node_modules/next/dist/docs/` before touching cookies/server-action APIs), Drizzle on Neon/PGlite, `motion/react`, Tailwind 4, `tsx` smoke scripts.
 
-**Spec:** `docs/superpowers/specs/2026-09-27-waitlist-feature-poll-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-27-waitlist-feature-poll-design.md`
 
 ## Global Constraints
 
@@ -1301,7 +1301,7 @@ Re-run the Task 1 Step 3 scan. If another branch claimed `N` since, bump to the 
 
 - [ ] **Step 4: Correct the spec to match what was built**
 
-In `docs/superpowers/specs/2026-09-27-waitlist-feature-poll-design.md`: table `id` is `uuid` (not serial); `signup_id` is `uuid`, **no FK / no `ON DELETE SET NULL`** (repo convention; a deleted signup leaves the vote counted); the files list gains the split `src/lib/waitlist-poll.ts` (pure, client-safe) and `src/lib/waitlist-poll-votes.ts` (server-only). Commit.
+In `docs/archive/superpowers/specs/2026-09-27-waitlist-feature-poll-design.md`: table `id` is `uuid` (not serial); `signup_id` is `uuid`, **no FK / no `ON DELETE SET NULL`** (repo convention; a deleted signup leaves the vote counted); the files list gains the split `src/lib/waitlist-poll.ts` (pure, client-safe) and `src/lib/waitlist-poll-votes.ts` (server-only). Commit.
 
 - [ ] **Step 5: Hand off**
 

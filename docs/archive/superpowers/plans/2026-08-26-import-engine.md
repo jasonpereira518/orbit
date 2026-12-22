@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js App Router (see `AGENTS.md` — read `node_modules/next/dist/docs/` before writing route or server-action code), Drizzle ORM, `neon-http` in production / PGlite locally, TypeScript, standalone `tsx` smoke scripts.
 
-**Spec:** `docs/superpowers/specs/2026-08-26-import-engine-design.md` — read it before starting. Every task argues from it.
+**Spec:** `docs/archive/superpowers/specs/2026-08-26-import-engine-design.md` — read it before starting. Every task argues from it.
 
 ## Global Constraints
 

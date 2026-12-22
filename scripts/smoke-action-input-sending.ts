@@ -1,8 +1,8 @@
 /**
  * The Server Actions that send mail, save a draft that will be sent, or log recruiters check
  * their arguments' shape before anything runs (batch 3 of the action input-validation plan).
- * Schemas: `src/lib/email/action-input.ts`, `src/lib/recruiter-action-input.ts`, and
- * `startOpenRouterConnectInputSchema` in `src/lib/connectors/action-input.ts`.
+ * Schemas: `src/lib/email/action-input.ts` and `src/lib/recruiter-action-input.ts`. (The
+ * OpenRouter one-click connect this also covered had no UI and is deleted.)
  *
  * For each action, malformed calls (an extra key, a wrong type, an oversized string, a value
  * outside a closed set) are refused per the action's own convention, change no rows, are not
@@ -13,11 +13,10 @@
  *   - the send actions get a well-formed call that passes the schema and stops at the next
  *     check (no mailbox connected, no such draft or message), proven by the absence of the
  *     shape gate's `invalid-input` report. Each runs BEFORE that action's malformed calls,
- *     because the report is throttled per action;
- *   - `startOpenRouterConnect` has none: past the schema it sets a cookie, which needs a request.
+ *     because the report is throttled per action.
  *
  * Refusal shapes:
- *   - throws `INVALID_INPUT_MESSAGE`: updateRecruiterDraft, updateMyLink, startOpenRouterConnect;
+ *   - throws `INVALID_INPUT_MESSAGE`: updateRecruiterDraft, updateMyLink;
  *   - `{ ok: false, error }` (asActionResult): approveAgentDraft, logRecruiter;
  *   - `{ ok: false, reason: "invalid_input", message }`: sendComposedEmail (ComposeResult);
  *   - `{ ok: false, reason: "invalid" }`: sendChatDraftViaGmail ("can't be sent as written");
@@ -43,7 +42,6 @@ import { saveChatDraftBlock } from "../src/actions/chat";
 import { sendComposedEmail } from "../src/actions/email-compose";
 import { updateRecruiterDraft } from "../src/actions/recruiter-messages";
 import { logRecruiter, updateMyLink } from "../src/actions/recruiters";
-import { startOpenRouterConnect } from "../src/actions/openrouter";
 
 // `after()` only works inside a request; run its callback inline. The real module object (not an
 // ESM namespace): the app reads the property at call time.
@@ -355,14 +353,6 @@ async function main() {
   await malformed("sendComposedEmail(attachment extra key)", "compose", () =>
     sendComposedEmail({ ...compose, attachments: [{ pathname: "a", filename: "a.pdf", url: "https://example.com" }] } as never));
   await malformed("sendComposedEmail(null)", "compose", () => sendComposedEmail(null as never));
-
-  // ── startOpenRouterConnect ── (no positive control: past the schema it sets a cookie)
-  await malformed("startOpenRouterConnect(extra key)", "throws", () =>
-    startOpenRouterConnect({ returnTo: "/settings", userId: "someone-else" } as never));
-  await malformed("startOpenRouterConnect(returnTo: number)", "throws", () =>
-    startOpenRouterConnect({ returnTo: 5 } as never));
-  await malformed("startOpenRouterConnect(returnTo: 10 KB)", "throws", () =>
-    startOpenRouterConnect({ returnTo: `/${huge(10_000)}` }));
 
   console.error = realError;
   console.warn = realWarn;

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16.2.10 App Router (server actions, `after()` from `next/server`), Drizzle ORM on Neon (`neon-http`) and PGlite, zod 4, `completeJson` from `src/lib/ai.ts` (BYOK Gemini/OpenAI/Anthropic), hand-rolled `scripts/smoke-*.ts` run with `npx tsx`.
 
-**Spec:** `docs/superpowers/specs/2026-09-02-note-processing-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-02-note-processing-design.md`
 
 ## Global Constraints
 

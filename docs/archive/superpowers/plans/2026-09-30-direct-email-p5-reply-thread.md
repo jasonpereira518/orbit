@@ -153,7 +153,7 @@ Spec: append
 ```md
 ## Planning amendments (P5 plan)
 
-Decided while writing `docs/superpowers/plans/2026-09-30-direct-email-p5-reply-thread.md`:
+Decided while writing `docs/archive/superpowers/plans/2026-09-30-direct-email-p5-reply-thread.md`:
 
 1. **Outlook replies use MIME `sendMail`** (`Content-Type: text/plain`, base64) — still `Mail.Send` only. It is the only sendMail form that carries `In-Reply-To`/`References`; `x-orbit-send-id` is written as a MIME header. New messages keep JSON. Outlook reply attachments ≤ 2 MB (double base64 inside Graph's ~4 MB request).
 2. **Reply sources:** threads Orbit sent (`email_sends`), messages BCC-logged to Orbit (`interactions.external_id = mail:<Message-ID>:<contactId>`), and — dark — the latest mailbox message via existing read scopes.

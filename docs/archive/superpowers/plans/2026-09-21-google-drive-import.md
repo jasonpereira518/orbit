@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16 App Router (read `node_modules/next/dist/docs/` before touching routing/actions — this is NOT the Next.js you know), Drizzle over Neon/PGlite, Google Drive API v3 REST, Google Picker (`apis.google.com/js/api.js`), tsx smoke scripts via `scripts/run-smoke.ts`.
 
-**Spec:** `docs/superpowers/specs/2026-09-21-google-drive-import-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-09-21-google-drive-import-design.md`
 
 ## Global Constraints
 
@@ -1709,7 +1709,7 @@ Check how `startLinkedInImport` in `src/actions/imports.ts` kicks its runner (`a
 - Modify: `src/components/imports/import-dropzone.tsx`, `src/components/imports/import-hub.tsx`, `src/app/(clerk)/(app)/(main)/imports/page.tsx`
 - Modify: `src/lib/security-headers.ts`, `scripts/smoke-security-headers.ts`
 - Modify: `src/lib/imports/import-copy.ts` (new strings), `.env.example`
-- Modify: `docs/superpowers/specs/2026-09-21-google-drive-import-design.md` (apply the five deviations listed at the top of this plan)
+- Modify: `docs/archive/superpowers/specs/2026-09-21-google-drive-import-design.md` (apply the five deviations listed at the top of this plan)
 
 **Interfaces:**
 - Consumes: `getDrivePickerToken`, `startGmailOAuth({ purpose: "drive", returnTo: "/imports" })`, `triageDriveFile`, `startImportJob({ kind: "drive_docs", files })`, `GmailConnectionStatus.canImportDrive`.

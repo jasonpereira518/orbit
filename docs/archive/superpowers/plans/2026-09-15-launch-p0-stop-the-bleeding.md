@@ -6,7 +6,7 @@
 **Architecture:** Each fix lands in the module that already owns the behaviour. Decisions go into pure modules (`src/lib/billing-stripe.ts`, `src/lib/outreach-quality.ts`, `src/lib/errors.ts`, `src/lib/ops-alerts.ts`, and the new `src/lib/ai-key-check.ts`) with pure smoke coverage; drivers (webhook routes, server actions, `src/proxy.ts`) only wire them. Where a fix would normally want a new column (who contributed a recruiter's email, which purchase a refund belongs to), it is derived from data that already exists — link timestamps, the ledger's `detail` jsonb, one Stripe lookup — so the phase merges past the open branches that hold schema version 56.
 **Tech Stack:** Next.js 16 App Router, TypeScript, Drizzle over Neon (neon-http) / PGlite, Clerk, Stripe, tsx smoke scripts
 **Spec:** docs/production-readiness-audit-2026-09-15.md (items: A1 code half, A2, A4, A5, A7, A8 short-term (recruiter pool + outreach preview), A9, A11 code half, B1, B8 Opus id + temperature, B11 dev logging, B12 email-less admin delete (+ CSP flip as a manual step))
-**Roadmap:** docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
+**Roadmap:** docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
 
 ## Global Constraints
 

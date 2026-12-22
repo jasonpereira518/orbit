@@ -6,7 +6,7 @@
 **Architecture:** Mostly pure helpers extracted next to the code that needs them (capture review math in `src/lib/capture/review-reducer.ts` and `src/lib/note-batches.ts`, search tiers in a new `src/lib/contact-search-rank.ts`), each pinned by a tsx smoke, with thin wiring edits in components, actions and the daily cron. One batched schema bump at the end carries the two data migrations (calendar feed tokens hashed in place, AI-derived interactions tagged).
 **Tech Stack:** Next.js 16 App Router, TypeScript, Drizzle over Neon (neon-http) / PGlite, Clerk, Stripe, tsx smoke scripts
 **Spec:** docs/production-readiness-audit-2026-09-15.md (items: C1, C2, C3, C5, C6, C7, C8, and the low-severity leftovers: calendar feed token at rest, interest-list IP logging, parse-profile model-output logging, save-time auto-merge, AI-derived timeline interactions, abandoned meeting transcripts and expired scan handoffs)
-**Roadmap:** docs/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
+**Roadmap:** docs/archive/superpowers/plans/2026-09-15-launch-readiness-roadmap.md
 
 ## Global Constraints
 
