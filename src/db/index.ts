@@ -927,6 +927,8 @@ CREATE TABLE IF NOT EXISTS chat_threads (
   stopped_turn_id text,
   pending_steer jsonb,
   pinned_at timestamptz,
+  archived_at timestamptz,
+  temporary_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -3301,7 +3303,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 262 = avatar refresh cadence & exponential miss backoff: contacts.profile_image_due_at /
 // profile_image_misses, linkedin_avatars / email_avatars next_check_at / check_misses, plus
 // partial due indexes.
-export const SCHEMA_VERSION = 262;
+// 263 = chat_threads.archived_at (a chat archived out of the history list) and
+// chat_threads.temporary_until (a temporary chat, never listed and deleted when left or once
+// this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
+// Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
+export const SCHEMA_VERSION = 263;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3845,6 +3851,9 @@ export const SCALE_DDL: string[] = [
   `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS pending_steer jsonb`,
   // v215: pinned conversations. See `pinThread`.
   `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS pinned_at timestamptz`,
+  // v263: archived and temporary chats. See `archiveThread` and `TEMPORARY_CHAT_MS`.
+  `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS archived_at timestamptz`,
+  `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS temporary_until timestamptz`,
   // v216: files attached to a chat question. See `@/lib/chat-attachments`.
   `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments jsonb`,
   `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS client_turn_id text`,
