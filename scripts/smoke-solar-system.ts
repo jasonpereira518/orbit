@@ -1,10 +1,14 @@
 /**
  * The solar system art (public/brand/solar-system) is all there and light enough for an empty
- * card. Pure: no database, no network.
+ * card, and the component keeps its layering and still pose. Pure: no database, no network.
  * Run: npx tsx scripts/smoke-solar-system.ts
  */
-import { existsSync, readdirSync, statSync } from "node:fs";
+import "./lib/css-modules-stub";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { shadePose, SolarSystem } from "../src/components/brand/solar-system";
 
 const DIR = join("public", "brand", "solar-system");
 const NAMES = ["sun", "earth", "moon", "mars", "jupiter", "saturn", "saturn-ring", "neptune"];
@@ -22,6 +26,28 @@ const files = existsSync(DIR) ? readdirSync(DIR).sort() : [];
 check("exactly the eight images", files.join() === NAMES.map((n) => `${n}.webp`).sort().join(), files.join(", "));
 const kb = files.reduce((sum, f) => sum + statSync(join(DIR, f)).size, 0) / 1024;
 check(`images total ${kb.toFixed(1)} KB, within 60`, kb > 0 && kb <= 60);
+
+const html = renderToStaticMarkup(React.createElement(SolarSystem));
+const at = (s: string) => [...html.matchAll(new RegExp(`solar-system/${s}\\.webp`, "g"))].map((m) => m.index);
+check("hidden from screen readers", /^<span[^>]*aria-hidden="true"/.test(html));
+check("no text", html.replace(/<[^>]+>/g, "") === "");
+const [sun] = at("sun");
+for (const p of ["earth", "moon", "mars", "jupiter", "saturn", "saturn-ring", "neptune"]) {
+  // the moon has a far and near half inside each copy of Earth
+  const want = p === "moon" ? 2 : 1;
+  check(`${p}: far copy under the sun, near copy over it`,
+    at(p).filter((i) => i < sun).length === want && at(p).filter((i) => i > sun).length === want);
+}
+check("earth's arm rests at its start angle", html.includes("rotate(322deg)"));
+
+const css = readFileSync("src/components/brand/solar-system.module.css", "utf8");
+const stops = [...css.matchAll(/([\d.]+)%\s*\{\s*transform:\s*rotate\(([-\d.]+)deg\);\s*opacity:\s*([\d.]+)/g)];
+check("the night side has 25 stops", stops.length === 25);
+check("shadePose matches the keyframes", stops.every(([, pct, angle, opacity]) => {
+  const pose = shadePose(Number(pct) * 3.6);
+  return Math.abs(pose.angle - Number(angle)) < 0.05 && Math.abs(pose.opacity - Number(opacity)) < 0.005;
+}));
+check("hides on short screens", /@media \(max-height: 480px\)/.test(css));
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);
