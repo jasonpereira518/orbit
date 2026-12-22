@@ -120,7 +120,7 @@ const traced = scrubSentryEvent({
       "https://www.googleapis.com/calendar/v3/calendars/primary/events",
       "https://www.googleapis.com/calendar/v3/calendars/secret%40x.test/events/1secret",
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-    ].map((address) => ({ description: `GET ${address}`, data: { "server.address": new URL(address).hostname, "http.host": new URL(address).host } })),
+    ].map((address) => ({ description: `GET ${address}`, data: { "server.address": new URL(address).hostname, "http.host": new URL(address).host } as Record<string, unknown> })),
   ],
 });
 const tracedJson = JSON.stringify(traced);
