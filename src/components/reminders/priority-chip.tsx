@@ -10,7 +10,7 @@ export function PriorityChip({ priority, className }: { priority?: string | null
     <span
       className={cn(
         "shrink-0 rounded-full px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide",
-        priority === "critical" ? "bg-destructive/10 text-destructive" : "bg-warning/15 text-warning",
+        priority === "critical" ? "bg-destructive/10 text-destructive" : "bg-warning-surface text-warning ring-1 ring-warning-border ring-inset",
         className
       )}
     >

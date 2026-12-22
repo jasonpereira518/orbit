@@ -426,7 +426,7 @@ function ExitConfirm({
       </h2>
       <p id="tour-exit-body" className="text-sm text-muted-foreground text-pretty">
         The six example people leave with it; your own entries stay. Pick up where you left
-        off from Finish setting up on your dashboard.
+        off from Get set up on your dashboard.
       </p>
       <div className="mt-1 flex gap-2">
         <Button ref={keepRef} type="button" size="sm" className="flex-1" onClick={onCancel}>

@@ -64,7 +64,7 @@ export type TourStop = {
   focusAnchor?: boolean;
   /**
    * A CSS selector for exactly what the guide cursor points at, when that is narrower than
-   * the spotlighted area (the Due follow-ups card inside the stats, the text box inside the
+   * the spotlighted area (the first person in the Today list, the text box inside the
    * composer). The spotlight's anchor when omitted.
    */
   cursorTarget?: string;
@@ -120,12 +120,12 @@ const marcus = examplePerson("marcus");
 export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: "dashboard.home",
-    cursorTarget: '[data-tour="dashboard.stats"] a[href="/contacts?followUp=due"]',
+    cursorTarget: '[data-tour="dashboard.follow-ups"] ul a[href^="/contacts/"]',
     route: "/dashboard",
-    anchor: "dashboard.stats",
+    anchor: "dashboard.follow-ups",
     title: "Your dashboard",
-    body: `What needs you today. ${priya.firstName} is overdue for a follow-up, so Due follow-ups already counts one; the cards further down say who and why.`,
-    tryThis: "Glance at the four numbers, then press Next.",
+    body: `What needs you today, in one list. ${priya.firstName} is overdue for a follow-up, so that row is here already, with a button to write to them.`,
+    tryThis: "See who is waiting, then press Next.",
     chip: "Today at a glance",
     doneWhen: null,
     surfaceKey: "page.dashboard",

@@ -104,45 +104,30 @@ export function RemindersStageSkeleton() {
 }
 
 /**
- * Matches the dashboard's 4-up stat grid (also its Suspense fallback).
- *
- * The grid classes here MUST track `StatsSection` in `dashboard-sections.tsx`
- * exactly. They had drifted: this was `gap-4 sm:grid-cols-2`, i.e. ONE column on
- * a phone, while the real row is two — so four stacked bars collapsed into a 2x2
- * grid the moment data landed, on the surface whose whole promise is that the
- * skeleton and the content are the same shape.
- */
-export function DashboardStatRowSkeleton() {
-  return (
-    <LoadingRegion label="Loading dashboard" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <Skeleton key={i} className="h-24 rounded-2xl" />
-      ))}
-    </LoadingRegion>
-  );
-}
-
-/** One dashboard card slot; height matches the card it stands in for. */
-export function DashboardCardSkeleton({ className }: { className?: string }) {
-  return <Skeleton className={`rounded-2xl ${className ?? "h-64"}`} />;
-}
-
-/**
- * The dashboard body below its header. The page keeps every data-dependent card and section
- * inside one Suspense boundary so the body paints once, in its final arrangement: the
- * optional leading cards used to mount late above already-painted content and shift it down
- * ~219 px (CLS 0.141). This mirrors the first frame the page used to show — the stat row and
- * the two chart cards — for the much shorter time until the whole body is ready.
+ * The dashboard below its band and buttons: Today with a usual day's five rows, then the card
+ * under it. The page holds the whole body behind this one boundary, so it paints once in its
+ * final arrangement (cards used to arrive late above painted content: CLS 0.141).
  */
 export function DashboardBodySkeleton() {
   return (
-    <div className="space-y-8">
-      <DashboardStatRowSkeleton />
-      <div className="flex flex-col gap-6 lg:flex-row">
-        <DashboardCardSkeleton className="h-80 min-w-0 lg:flex-1" />
-        <DashboardCardSkeleton className="h-80 min-w-0 lg:flex-1" />
+    <LoadingRegion label="Loading dashboard" className="space-y-3 sm:space-y-4">
+      <Skeleton className="h-7 w-24 rounded-md" />
+      <div className="panel divide-y divide-border/70 px-4 pt-1 sm:px-6 sm:pt-1.5">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="flex h-[5.5rem] items-center gap-3.5 sm:h-[4.125rem]">
+            <Skeleton className="size-6 shrink-0 rounded-full" />
+            <Skeleton className="hidden size-10 shrink-0 rounded-full sm:block" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className="h-4 w-3/5 max-w-72 rounded" />
+              <Skeleton className="h-3 w-2/5 max-w-48 rounded" />
+            </div>
+            <Skeleton className="h-8 w-16 rounded-lg" />
+          </div>
+        ))}
+        <div className="h-13" />
       </div>
-    </div>
+      <Skeleton className="h-52 rounded-2xl" />
+    </LoadingRegion>
   );
 }
 

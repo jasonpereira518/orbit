@@ -17,8 +17,8 @@ export type DashboardDay = {
   people: number;
   /** Due things that matter and are about nobody, such as "Renew passport". */
   tasks: number;
-  /** Everything due, whether it matters much or not. */
-  due: number;
+  /** Everything due, whether it matters much or not. Null when the page may not say what is due. */
+  due: number | null;
   /** Meetings still to come today. */
   meetings: number;
   /** The top of the ranked list: its title, who it is about, and the day it was due. */
@@ -26,7 +26,8 @@ export type DashboardDay = {
 };
 
 const WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
-const count = (n: number) => WORDS[n] ?? n.toLocaleString("en-US");
+/** "Three", and "12" once a word would be slower to read than the number. */
+export const countWord = (n: number) => WORDS[n] ?? n.toLocaleString("en-US");
 
 function dueWords(day: string, today: string): string {
   const days = daysBetweenYmd(day, today);
@@ -40,25 +41,25 @@ export function dashboardHeadline(day: DashboardDay): Headline {
     const things = people + tasks;
     const title =
       tasks > 0
-        ? `${count(things)} ${things === 1 ? "thing needs" : "things need"} you today`
+        ? `${countWord(things)} ${things === 1 ? "thing needs" : "things need"} you today`
         : people === 1
           ? `${first?.person ?? "One person"} is waiting to hear from you`
-          : `${count(people)} people are waiting to hear from you`;
+          : `${countWord(people)} people are waiting to hear from you`;
     return {
       title,
       sub: first ? `First up: ${first.title.trim().replace(/\.+$/, "")}, ${dueWords(first.day, day.today)}.` : "",
     };
   }
-  if (due > 0) {
+  if (due) {
     return {
       title: "Nothing urgent today",
-      sub: `${count(due)} smaller ${due === 1 ? "thing is" : "things are"} due when you have time.`,
+      sub: `${countWord(due)} smaller ${due === 1 ? "thing is" : "things are"} due when you have time.`,
     };
   }
   if (meetings > 0) {
     return {
-      title: `You have ${count(meetings).toLowerCase()} ${meetings === 1 ? "meeting" : "meetings"} today`,
-      sub: "Nothing else is due today.",
+      title: `You have ${countWord(meetings).toLowerCase()} ${meetings === 1 ? "meeting" : "meetings"} today`,
+      sub: due === null ? "" : "Nothing else is due today.",
     };
   }
   if (day.contacts === 0) {
@@ -67,5 +68,6 @@ export function dashboardHeadline(day: DashboardDay): Headline {
       sub: "Add someone you met recently. Notes, a photo or your voice all work.",
     };
   }
+  if (due === null) return { title: "Reach out to someone today", sub: "" };
   return { title: "You’re all caught up", sub: "Nothing is due today." };
 }

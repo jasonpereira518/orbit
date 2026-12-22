@@ -3,6 +3,8 @@ import { getDb, rowsOf } from "@/db";
 import { dueDaySql } from "@/lib/reminders-page-query";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { alertableContactSql, alertableReminderSql } from "@/lib/met-contact";
+import { TODAY_LIMIT, TODAY_MEETINGS } from "@/lib/dashboard-today";
+import type { ReminderActionKind, ReminderPriority } from "@/db/schema";
 
 /**
  * Due reminders, as `getDueCounts` counts them: pending, alertable, due on or before `today`
@@ -184,4 +186,126 @@ export async function loadTopDue(
     .sort((a, b) => a.tier - b.tier || a.due.localeCompare(b.due) || a.id.localeCompare(b.id))
     .slice(0, limit);
   return { items, important: counts.important, total: counts.total };
+}
+
+export type TodayDueItem = {
+  kind: "reminder" | "follow-up";
+  /** The reminder's id, or the contact's for a follow-up. */
+  id: string;
+  contactId: string | null;
+  title: string;
+  at: Date;
+  /** Only a reminder has these. */
+  description: string | null;
+  actionKind: ReminderActionKind | null;
+  priority: ReminderPriority | null;
+  listId: string | null;
+  noteBatchId: string | null;
+  waitingOnThem: boolean;
+};
+
+export type TodayDue = {
+  /** The top of the list, one row per person, ranked as `loadTopDue` ranks them. */
+  items: TodayDueItem[];
+  /** `getDueCounts`' numbers, read here so the dashboard makes one trip for both. */
+  reminders: number;
+  followUps: number;
+  important: number;
+  /** Everything due that the list could show, whether it was loaded or not. */
+  total: number;
+  /** Behind the important ones: different people, and things about nobody. */
+  people: number;
+  tasks: number;
+  /** On a clear day only: the first thing that comes due after now. */
+  next: { title: string; at: Date } | null;
+};
+
+/**
+ * What the dashboard's Today list and headline are built from: the few due things to show, and
+ * how many there are in all. One statement, in place of `getDueCounts` there.
+ *
+ * A meeting Orbit keeps (a `meet` reminder with a time) that is still to come, or began in the
+ * last hour, is due today by the day rule but is on the list as a meeting (`loadTodayMeetings`
+ * reads the same window). The tile counts it; the due rows, the headline and "N more" do not.
+ */
+export async function loadTodayDue(userId: string, tz: string, now: Date = new Date()): Promise<TodayDue> {
+  const db = await getDb();
+  const today = ymdInZone(now, tz);
+  const meetingsFrom = new Date(now.getTime() - 3_600_000).toISOString();
+  const nowIso = now.toISOString();
+  const result = await db.execute(sql`
+    with due as (
+      select 'reminder' as kind, reminders.id, reminders.contact_id, reminders.due_date as at,
+             ${reminderTierSql} as tier,
+             (reminders.action_kind = 'meet'
+               and reminders.due_date >= ${meetingsFrom}::timestamptz
+               and (reminders.due_date at time zone 'UTC')::time not in ('00:00:00', '12:00:00')) as meeting
+        from reminders
+       where ${dueReminderWhereSql(userId, tz, today, now)}
+      union all
+      select 'follow-up', contacts.id, contacts.id, contacts.next_follow_up_at, ${followUpTierSql}, false
+        from contacts
+       where ${dueFollowUpWhereSql(userId, now)}
+    ),
+    listed as (select * from due where not meeting),
+    top as (
+      select * from (
+        select listed.*, row_number() over (partition by coalesce(contact_id, id) order by tier, at, id) as nth
+          from listed
+      ) each_person
+      where nth = 1
+      order by tier, at, id
+      limit ${TODAY_LIMIT + TODAY_MEETINGS}
+    )
+    select
+      (select count(*)::int from due where kind = 'reminder') as reminders,
+      (select count(*)::int from due where kind = 'follow-up') as follow_ups,
+      (select count(*)::int from due where tier <= ${IMPORTANT_TIER}) as important,
+      (select count(*)::int from listed) as total,
+      (select count(distinct contact_id)::int from listed where tier <= ${IMPORTANT_TIER}) as people,
+      (select count(*)::int from listed where tier <= ${IMPORTANT_TIER} and contact_id is null) as tasks,
+      (select coalesce(json_agg(json_build_object(
+                'kind', top.kind, 'id', top.id, 'contactId', top.contact_id, 'at', top.at,
+                'title', coalesce(r.title, 'Follow up with ' || coalesce(nullif(c.preferred_name, ''), c.full_name)),
+                'description', r.description, 'actionKind', r.action_kind, 'priority', r.priority, 'listId', r.list_id,
+                'noteBatchId', r.note_batch_id, 'waitingOnThem', coalesce(r.category = 'waiting_on', false)
+              ) order by top.tier, top.at, top.id), '[]'::json)
+         from top
+         left join reminders r on top.kind = 'reminder' and r.id = top.id
+         left join contacts c on c.id = top.contact_id) as items,
+      case when not exists (select 1 from listed) then (
+        select json_build_object('title', upcoming.title, 'at', upcoming.at) from (
+          (select reminders.title, reminders.due_date as at
+             from reminders
+            where reminders.user_id = ${userId} and reminders.status = 'pending'
+              and reminders.due_date > ${nowIso}::timestamptz
+              and ${dueDaySql(tz)} > ${today}::date
+              and ${alertableReminderSql(userId)}
+            order by reminders.due_date limit 1)
+          union all
+          (select 'Follow up with ' || coalesce(nullif(contacts.preferred_name, ''), contacts.full_name),
+                  contacts.next_follow_up_at
+             from contacts
+            where contacts.user_id = ${userId}
+              and contacts.next_follow_up_at > ${nowIso}::timestamptz
+              and ${alertableContactSql(sql`contacts.id`, userId)}
+            order by contacts.next_follow_up_at limit 1)
+        ) upcoming order by upcoming.at limit 1
+      ) end as next
+  `);
+  type Json<T> = Omit<T, "at"> & { at: string };
+  const row = rowsOf<{
+    reminders: number; follow_ups: number; important: number; total: number; people: number; tasks: number;
+    items: Json<TodayDueItem>[]; next: Json<{ title: string; at: Date }> | null;
+  }>(result)[0];
+  return {
+    items: row.items.map((i) => ({ ...i, at: new Date(i.at) })),
+    reminders: Number(row.reminders),
+    followUps: Number(row.follow_ups),
+    important: Number(row.important),
+    total: Number(row.total),
+    people: Number(row.people),
+    tasks: Number(row.tasks),
+    next: row.next && { ...row.next, at: new Date(row.next.at) },
+  };
 }

@@ -48,6 +48,6 @@ test("an empty account goes through quick setup and lands on the empty dashboard
   // finished account to the dashboard, so a reload completes the trip.
   await page.waitForURL(/\/dashboard$/, { timeout: 15_000 }).catch(() => page.reload());
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
-  await expect(page.getByRole("heading", { name: "Your orbit is empty" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Capture notes" })).toBeVisible();
+  await expect(page.getByText("Your orbit starts with one person")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add your first person" })).toBeVisible();
 });

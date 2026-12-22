@@ -112,7 +112,7 @@ export function TourFinishCard({
         {!pending && <ArrowRight className="size-4" aria-hidden />}
       </Button>
       <p className="text-2xs text-muted-foreground">
-        Anything you skipped waits on your dashboard under Finish setting up.
+        Anything you skipped waits on your dashboard under Get set up.
       </p>
     </div>
   );

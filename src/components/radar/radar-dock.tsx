@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * Radar on the dashboard starts as a small card beside the page header. Opening it swaps it
- * for the full morning briefing below the header: the small card steps aside while the big
+ * Radar on the dashboard starts as a small card under Today. Opening it swaps it for the full
+ * morning briefing in the same place: the small card steps aside while the big
  * one is up, and the ^ at the big card's top right puts it back. Four pieces share one flag:
  *
  * - `RadarDockProvider` is the page's root element (it renders the `div` itself, so it adds no
  *   wrapper that could disturb the page's `space-y` rhythm).
- * - `RadarWidget` is the small card in the header's corner. It opens the briefing.
+ * - `RadarWidget` is the small card. It opens the briefing.
  * - `RadarDrawer` wraps the existing briefing and animates it open.
  * - `RadarCollapseButton` sits in the briefing's own header and closes it again.
  *
@@ -20,8 +20,7 @@
  * be read after hydration and would slide the panel down over content that had already
  * painted, the layout shift this page has been tuned to avoid.
  *
- * Below `lg` there is no room for a corner card, so the widget is hidden and the drawer is
- * always open: phones and tablets keep the full briefing exactly as before.
+ * Below `lg` the widget is hidden and the drawer is always open: phones and tablets keep the full briefing exactly as before.
  */
 import {
   createContext,
@@ -48,7 +47,7 @@ const WIDGET_CHANGES = 2;
 /**
  * The open flag lives in a tiny store read with `useSyncExternalStore`, not in React state
  * shared through context. The page streams in as separate boundaries that hydrate on their
- * own schedule, so the card in the header can be clicked before the briefing below it has
+ * own schedule, so the card can be clicked before the briefing has
  * hydrated. A context value would then reach the late boundary as "open" while its server
  * HTML says "closed", and React keeps the server's attribute: both cards end up hidden.
  * The server snapshot below is always "closed", so a late boundary hydrates to match its
@@ -162,9 +161,8 @@ export function RadarWidget({ today, total, drafts, paused, people, changes }: R
   const shown = changes.slice(0, WIDGET_CHANGES);
 
   return (
-    // The wrapper animates the card's room away while the big card is up, so the header row
-    // shrinks back to the title instead of keeping a card-sized hole above the briefing. The
-    // padding and negative margin give the button's focus ring room inside `overflow-hidden`.
+    // The wrapper animates the card's room away while the big card is up, so no card-sized
+    // hole stays above the briefing. The padding and negative margin give the button's focus ring room inside `overflow-hidden`.
     <div
       className={cn(
         "hidden min-w-0 shrink transition-[grid-template-rows] duration-slow ease-house motion-reduce:transition-none lg:grid",
@@ -179,49 +177,44 @@ export function RadarWidget({ today, total, drafts, paused, people, changes }: R
           aria-expanded={expanded}
           aria-controls={PANEL_ID}
           className={cn(
-            "flex w-[24rem] max-w-full flex-col gap-1 rounded-2xl border border-border/70 bg-card p-3 text-left transition-[opacity,visibility,border-color] duration-base motion-reduce:transition-none",
+            "panel flex w-full flex-col px-6 py-5 text-left outline-none transition-[opacity,visibility,border-color] duration-base focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none",
             // While the big card is up this one is gone, not dimmed: invisible also takes it
             // out of the tab order.
             expanded ? "pointer-events-none invisible opacity-0" : "hover:border-primary/40"
           )}
         >
-          <span className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary uppercase">
-              <Radar className="size-3.5" aria-hidden />
-              Radar
+          <span className="flex items-center gap-5">
+            <span className="min-w-0 flex-1">
+              <span className="type-support flex items-center gap-1.5">
+                <Radar className="size-4 text-primary" aria-hidden />
+                Radar
+              </span>
+              <span className="type-row mt-1 block">{briefingHeadline(today, total)}</span>
+              {sub && <span className="type-support block">{sub}</span>}
             </span>
-            <span className="flex items-center gap-2">
-              {people.length > 0 && (
-                <span className="flex -space-x-2" aria-hidden>
-                  {people.map((p) => (
-                    <ContactAvatar
-                      key={p.contactId}
-                      contactId={p.contactId}
-                      fullName={p.name}
-                      profileImageUrl={p.avatarUrl}
-                      size="sm"
-                      className="ring-2 ring-card"
-                    />
-                  ))}
-                </span>
-              )}
-              <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
-            </span>
+            {people.length > 0 && (
+              <span className="flex -space-x-2.5" aria-hidden>
+                {people.map((p) => (
+                  <ContactAvatar
+                    key={p.contactId}
+                    contactId={p.contactId}
+                    fullName={p.name}
+                    profileImageUrl={p.avatarUrl}
+                    className="ring-2 ring-card"
+                  />
+                ))}
+              </span>
+            )}
+            <ChevronDown className="size-5 shrink-0 text-muted-foreground" aria-hidden />
           </span>
-          <span className="font-[family-name:var(--font-display)] text-lg leading-snug text-ink">
-            {briefingHeadline(today, total)}
-          </span>
-          {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
           {shown.length > 0 && (
-            <span className="mt-1 flex flex-col gap-0.5 border-t border-border/50 pt-2">
-              <span className="flex items-center justify-between text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <span className="mt-4 flex flex-col gap-1 border-t border-border/70 pt-3">
+              <span className="type-support flex items-center justify-between">
                 What changed overnight
-                {changes.length > shown.length && (
-                  <span className="font-normal normal-case">+{changes.length - shown.length} more</span>
-                )}
+                {changes.length > shown.length && <span>{changes.length - shown.length} more</span>}
               </span>
               {shown.map((c) => (
-                <span key={c.id} className="truncate text-xs text-ink/90">
+                <span key={c.id} className="truncate text-sm">
                   <span className="font-medium text-ink">{c.contactName}</span>
                   <span className="text-muted-foreground"> · </span>
                   {c.label}
