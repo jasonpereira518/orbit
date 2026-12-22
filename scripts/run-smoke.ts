@@ -526,6 +526,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-contact-delete": "pglite",
   "smoke-contact-brief": "pglite",
   "smoke-brief-ai-refusal": "pglite",
+  "smoke-job-kill-switches": "pglite",
   "smoke-knowledge-people": "pglite",
   "smoke-knowledge-timeline": "pglite",
   "smoke-contact-form-limit": "pglite",

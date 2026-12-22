@@ -193,6 +193,22 @@ Or GitHub → Actions → the workflow → **Enable workflow**, then **Run workf
 | `ai.managed_spend_spike` / `ai.managed_runway` | Managed spend is spiking, or outrunning subscription revenue (expected while Free usage dominates — the pool alert is the one to act on). `/admin/billing/costs` → "On Orbit's AI keys". Lower `monthlyCredits` in `src/lib/plans/plan-config.ts`, pause from `/admin/billing`, or in an emergency set `ORBIT_MANAGED_AI=off` and redeploy. |
 | `ai.managed_cap_hit` | Info: accounts used their whole monthly allowance. A rising count means the cap is too tight for real use. |
 
+## Background jobs: kill switches
+
+Each of these stops one scheduled job for everyone, within about 15 seconds and with no
+deploy, without stopping the ops sweep that alerts you. Hide it in `/admin/product`
+(Features); show it again to resume. Nothing is lost while it is hidden: the route records a
+`standDown` run in `cron_runs` and leaves its queue as it is.
+
+| Switch | Stops | Keeps working |
+|---|---|---|
+| Background sync (switch) | The scheduled Google, Microsoft, Apple and connector sync | Manual syncs |
+| Email outbox retries (switch) | The email drain: retries and scheduled sends | A send whose undo window ends goes out as usual |
+| Outbound webhook delivery (switch) | Delivering outbound webhooks | Events keep queueing and deliver when shown again |
+| Work-history sweep (switch) | The hourly job-change check, which spends people's own AI keys | Everything else |
+
+Cloud notes and the three Radar routes have their own switches the same way.
+
 ## Radar: switches
 
 Radar (`src/lib/radar/`) is the "who to reach out to" list and its
