@@ -505,7 +505,7 @@ function WhatChanged({
           type="button"
           onClick={() => onJump(c.id)}
           className={cn(
-            "tap-target flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-full bg-muted/45 px-2.5 py-1.5 text-left transition-colors duration-fast ease-house [@media(hover:hover)]:hover:bg-muted/70",
+            "tap-target flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-xl border border-border/70 bg-card px-3 py-2 text-left transition-colors duration-fast ease-house [@media(hover:hover)]:hover:border-border [@media(hover:hover)]:hover:bg-muted/40",
             PRESS
           )}
         >
@@ -531,10 +531,10 @@ function WhatChanged({
     );
   }
   return (
-    <section
+      <section
       id="radar-changed"
       aria-labelledby="radar-changed-heading"
-      className="min-w-0 scroll-mt-24 overflow-hidden rounded-xl bg-muted/45 px-3 py-2"
+      className="min-w-0 scroll-mt-24 overflow-hidden rounded-xl border border-border/70 bg-card px-3 py-2"
     >
       <div className="flex items-center justify-between gap-2">
         <h2

@@ -4490,27 +4490,21 @@ html[data-motion="reduce"] input:is(.fill-wash, .fill-wash-alt) {
   transform: scale(0.8);
 }
 
-/* Radar bespoke card outlines: each card carries its own company/kind tint (--card-accent),
- * soft sculpted corner radius, tinted ambient lift, and matching inner divider. */
+/* Radar bespoke card outlines: matches Orbit's flat rounded-2xl card language with a quiet
+ * per-card company/kind tint (--card-accent) so each card reads as its own without loud glows. */
 .radar-bento-card {
-  border-radius: 1.25rem;
-  border: 1px solid color-mix(in oklab, var(--card-accent, var(--foreground)) 22%, var(--border));
-  background-color: color-mix(in oklab, var(--card-accent, transparent) 2.5%, var(--card));
-  box-shadow:
-    0 1px 2px 0 hsl(var(--shadow-color) / calc(0.05 * var(--shadow-strength))),
-    0 8px 20px -16px color-mix(in oklab, var(--card-accent, var(--foreground)) 48%, transparent);
+  border-radius: 1rem;
+  border: 1px solid color-mix(in oklab, var(--card-accent, var(--foreground)) 16%, var(--border));
+  background-color: var(--card);
   transition:
     border-color var(--transition-duration-fast) var(--ease-house),
-    box-shadow var(--transition-duration-base) var(--ease-house);
+    background-color var(--transition-duration-fast) var(--ease-house);
 }
 @media (hover: hover) {
   .radar-bento-card:hover {
-    border-color: color-mix(in oklab, var(--card-accent, var(--foreground)) 40%, var(--border));
-    box-shadow:
-      0 2px 6px -1px hsl(var(--shadow-color) / calc(0.07 * var(--shadow-strength))),
-      0 14px 28px -16px color-mix(in oklab, var(--card-accent, var(--foreground)) 55%, transparent);
+    border-color: color-mix(in oklab, var(--card-accent, var(--foreground)) 30%, var(--border));
   }
 }
 .radar-bento-divider {
-  border-color: color-mix(in oklab, var(--card-accent, var(--foreground)) 14%, var(--border));
+  border-color: color-mix(in oklab, var(--card-accent, var(--foreground)) 11%, var(--border));
 }

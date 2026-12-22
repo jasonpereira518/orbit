@@ -75,12 +75,6 @@ const TIER_SHORT = {
   outer: "Outer",
 } as const;
 
-const TIER_RING = {
-  inner: "ring-2 ring-emerald-500/35",
-  mid: "ring-2 ring-sky-500/30",
-  outer: "ring-1 ring-border",
-} as const;
-
 export type RecommendationCardData = {
   id: string;
   contactId: string;
@@ -405,21 +399,16 @@ export function RecommendationCard({
                     fullName={rec.contactName}
                     profileImageUrl={rec.avatarUrl}
                     size="lg"
-                    className={cn("size-10.5 sm:size-11", rec.tier ? TIER_RING[rec.tier] : undefined)}
+                    className="size-10"
                   />
                   {rec.company && <CompanyMonogramBadge company={rec.company} className="absolute -right-0.5 -bottom-0.5" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <IntentLink href={`/contacts/${rec.contactId}`} className="text-sm font-semibold text-primary hover:underline">
+                    <IntentLink href={`/contacts/${rec.contactId}`} className="text-sm font-semibold text-ink hover:underline">
                       {rec.contactName}
                     </IntentLink>
-                    {rec.tier && (
-                      <span className="inline-flex items-center gap-1 text-2xs font-medium text-muted-foreground">
-                        <ClosenessTierBadge tier={rec.tier} dotOnly />
-                        {TIER_SHORT[rec.tier]}
-                      </span>
-                    )}
+                    {rec.tier && <ClosenessTierBadge tier={rec.tier} />}
                     <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium tracking-wide uppercase", KIND_STYLES[rec.kind])}>
                       <KindIcon className="size-3 shrink-0" aria-hidden />
                       {KIND_LABELS[rec.kind]}
@@ -445,11 +434,11 @@ export function RecommendationCard({
                   </div>
 
                   {(rec.title || rec.company) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                      {rec.title && <span>{rec.title}</span>}
-                      {rec.title && rec.company && <span aria-hidden>·</span>}
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {rec.title}
+                      {rec.title && rec.company ? " at " : ""}
                       {rec.company && <CompanyPill company={rec.company} />}
-                    </div>
+                    </p>
                   )}
                 </div>
               </div>

@@ -177,11 +177,11 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                   </div>
 
                   {person && (person.title || person.company) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                      {person.title && <span>{person.title}</span>}
-                      {person.title && person.company && <span aria-hidden>·</span>}
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {person.title}
+                      {person.title && person.company ? " at " : ""}
                       {person.company && <CompanyPill company={person.company} />}
-                    </div>
+                    </p>
                   )}
 
                   {openingCompany && (
