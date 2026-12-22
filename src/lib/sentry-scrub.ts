@@ -4,8 +4,8 @@
  * `sendDefaultPii: false` sounds like it covers this and does not: the SDK still copies every
  * request header and cookie onto the event, and the full address of every request Orbit makes.
  * So the parts it fills in by itself are held to a list of what may pass (`KEPT_REQUEST`,
- * `KEPT_HEADERS`, `API_HOST`), and a header or field a later SDK adds stays out until someone
- * lets it in. `sentry-privacy.test.ts` reads what really arrives.
+ * `KEPT_HEADERS`, `KEPT_PARAMS`, `API_HOST`), and a header, field or parameter added later stays
+ * out until someone lets it in. `sentry-privacy.test.ts` reads what really arrives.
  *
  * Several of Orbit's URLs ARE the credential: the calendar feed (`/api/calendar/<token>`),
  * the phone scan handoff (`/scan/<token>`, `/api/scan/<token>/…`), the MCP URL key
@@ -22,16 +22,36 @@
  */
 import { SECRET_PATTERNS } from "./secret-patterns";
 
-const TOKEN_PATH = /(\/(?:api\/)?(?:calendar|scan|mcp)\/)(?!\[)[^/?#]+/gi;
-// `me` is the interest list's personal ticket link, `__clerk_*` sign-in tickets, and `q` and its
-// kin what someone typed into a search. The rest are the OAuth and API parameters that show up
-// on the callbacks and on pasted curl commands.
-const TOKEN_QUERY =
-  /([?&](?:token|code|state|key|access_token|refresh_token|id_token|api_key|secret|password|client_secret|me|__clerk_\w+|q|query|search|keywords)=)[^&#]*/gi;
+// A credential, and under `/waitlist/` the front of somebody's email address.
+const TOKEN_PATH = /(\/(?:calendar|scan|mcp|waitlist)\/+)(?!\[)[^/?#]+/gi;
+/**
+ * The address parameters whose value may stay. Every other one keeps its name only.
+ *
+ * A list of what may stay and not of what to hide, because a parameter holds whatever the next
+ * page needs: a contact's name (`/chat?name=`), a search, an OAuth code, a whole address with
+ * all of these inside it (`redirect_url`). A list of what to hide misses the one somebody adds
+ * tomorrow. Put a name on it only when its values are a fixed set, a number or a hash.
+ */
+const KEPT_PARAMS = new Set(
+  (
+    "_rsc as area category contactsPage credits dataset dir download dry endMs filter followUp format grain kind limit " +
+    "minScore mode new page plan planet quiet range seq silent sort source startMs tab template tier upgraded v view window " +
+    // What came of connecting an account: "connected", "error" or "pick".
+    "eventbrite gmail google granola notion openrouter outlook"
+  ).split(" ")
+);
+/** These name a record. The same names can carry a word, so only an id stays. */
+const ID_PARAMS = new Set("contact contactId eventId focus id importId job p target thread".split(" "));
+const PLAIN_VALUE = /^(?:[\w.,-]|%2C){0,40}$/i;
+const RECORD_ID = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|user_\w+)$/i;
+// Not up to an apostrophe: `encodeURIComponent` leaves it in a value ("O'Brien").
+const PARAM = /([?&#])([^\s"<>?&#=]*)(?:=([^\s"<>&#]*))?/g;
+/** The parameters of an address that was itself encoded. */
+const ENCODED_PARAMS = /(%(?:25)*3F)[^\s"<>?&#]+/gi;
 // Two addresses whose last part is the only thing protecting them: a file in public Blob (a
 // photo of someone's notes, a screenshot, a contact's photo) and a Slack webhook.
 const SECRET_ADDRESS =
-  /(https?:\/\/(?:[\w-]+\.)*(?:blob\.vercel-storage|hooks\.slack)\.com(?::\d+)?\/[\w-]+\/)[^\s"'<>]+/gi;
+  /(https?:\/\/(?:[\w-]+\.)*(?:blob\.vercel-storage|hooks\.slack)\.com(?::\d+)?\/[\w-]+\/)[^\s"<>]+/gi;
 // `password=hunter2` in a message or an extra, not a URL parameter. Bounded by a word
 // boundary and requiring a value of some length so prose ("secret: none") stays readable.
 const KEY_VALUE =
@@ -40,11 +60,17 @@ const COOKIE = /\b(cookie\s*[:=]\s*)[^\r\n"']{4,}/gi;
 const BEARER = /\bbearer\s+[\w.~+/=-]{16,}/gi;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
-export function scrubUrl(url: string): string {
-  return url
-    .replace(SECRET_ADDRESS, "$1[redacted]")
-    .replace(TOKEN_PATH, "$1[redacted]")
-    .replace(TOKEN_QUERY, "$1[redacted]");
+function scrubParam(_whole: string, start: string, name: string, value: string | undefined): string {
+  // Words where a name should be: `/contacts?who%20is%20divorced`.
+  const label = start + (/[%+]/.test(name) ? "[redacted]" : name);
+  if (value === undefined) return label;
+  const stays = KEPT_PARAMS.has(name) ? PLAIN_VALUE.test(value) : ID_PARAMS.has(name) && RECORD_ID.test(value);
+  return `${label}=${stays ? value : "[redacted]"}`;
+}
+
+/** An address, or free text with addresses in it. */
+export function scrubUrl(text: string): string {
+  return scrubAddresses(text, false);
 }
 
 /**
@@ -89,11 +115,18 @@ const KEPT_HEADERS = new Set([
   "user-agent",
   "x-vercel-id",
 ]);
-/** Services whose paths name an operation. An id in one ends the part that is kept. */
+/** Services whose paths name an operation. What is not a plain word in one is cut. */
 const API_HOST =
   /^(?:api\.(?:anthropic|apollo|brightdata|clerk|deepgram|elevenlabs|notion|openai|resend|stripe)\.(?:com|dev|io|ai)|[a-z]+\d?\.googleapis\.com|graph\.microsoft\.com|login\.microsoftonline\.com|openrouter\.ai|slack\.com|(?:[\w-]+\.)+neon\.tech)$/i;
 const PLAIN_SEGMENT = /^(?:v\d[\w.]*|[a-z][a-z._-]{0,30}\d?)$/i;
-const ADDRESS = /(https?:\/\/)(?:[^\s/?#@"'<>]*@)?([^\s/?#"'<>]+)([^\s?#"'<>]*)(?:[?#][^\s"'<>]*)?/gi;
+/** After `models/`, in Google's AI service: `gemini-2.5-flash:generateContent`. */
+const MODEL_OPERATION = /^[\w.-]{1,60}:[a-z]{1,40}$/i;
+const ADDRESS = /(https?:\/\/)(?:[^\s/?#@"<>]*@)?([^\s/?#"<>]+)([^\s?#"<>]*)([?#][^\s"<>]*)?/gi;
+const WHOLE_HOST = /^(?:[\d.]+|\[[\da-f:.]+\])$/i;
+/** Where the name somebody registered has three parts: `example.co.uk`. */
+const COUNTRY_SUFFIX = /\.(?:ac|co|com|edu|go|gov|ne|net|or|org)\.[a-z]{2}$/i;
+/** The host again, in a field of its own. */
+const HOST_FIELD = /^(?:server\.address|net\.(?:peer|host)\.name|http\.host|url\.domain)$/;
 
 let ownHosts: Set<string | undefined> | undefined;
 /** Orbit's own paths are its routes, which `scrubUrl` knows how to cut. */
@@ -109,26 +142,58 @@ function isOwnHost(host: string): boolean {
   return ownHosts.has(host);
 }
 
-/**
- * An address in a field the SDK fills in: a span, a breadcrumb, the referer. One that Orbit
- * called keeps its host and first folder. More would be a list of what to hide, and that list has
- * no end: a person's webhook or private calendar is a secret address on a host of their choosing.
- */
-function scrubAddress(text: string): string {
-  // Most of what comes through here is a word: a method, an operation, a runtime.
-  if (!/[/?&]/.test(text)) return text;
-  const cleaned = scrubUrl(text);
-  if (!cleaned.includes("://")) return cleaned;
-  return cleaned.replace(ADDRESS, (whole: string, scheme: string, host: string, path: string) => {
-    if (isOwnHost(host)) return whole;
-    const segments = path.split("/").slice(1);
-    const limit = API_HOST.test(host.replace(/:\d+$/, "")) ? segments.length : Math.min(1, segments.length - 1);
-    let kept = 0;
-    while (kept < limit && PLAIN_SEGMENT.test(segments[kept])) kept++;
-    const rest = segments.slice(kept).join("/") ? ["[redacted]"] : segments.slice(kept);
-    return [scheme + host, ...segments.slice(0, kept), ...rest].join("/");
-  });
+/** The end of a host's name: `eo1abc.m.pipedream.net` is a whole webhook address by itself. */
+function cutHost(host: string): string {
+  const port = /:\d+$/.exec(host)?.[0] ?? "";
+  const name = host.slice(0, host.length - port.length);
+  if (isOwnHost(host) || API_HOST.test(name) || WHOLE_HOST.test(name)) return host;
+  const parts = name.split(".");
+  const kept = COUNTRY_SUFFIX.test(name) ? 3 : 2;
+  return parts.length > kept ? `[redacted].${parts.slice(-kept).join(".")}${port}` : host;
 }
+
+/** On a known API the words of the path stay. Anywhere else its first folder does. */
+function cutPath(path: string, api: boolean): string {
+  const segments = path.split("/").slice(1);
+  if (api) {
+    const plain = (segment: string, i: number) =>
+      !segment || PLAIN_SEGMENT.test(segment) || (segments[i - 1] === "models" && MODEL_OPERATION.test(segment));
+    return segments.map((segment, i) => `/${plain(segment, i) ? segment : "[redacted]"}`).join("");
+  }
+  const folder = segments.length > 1 && PLAIN_SEGMENT.test(segments[0]) ? `/${segments[0]}` : "";
+  const rest = path.slice(folder.length);
+  return folder + (rest.length > 1 ? "/[redacted]" : rest);
+}
+
+/**
+ * The addresses in a text. One that Orbit called keeps the end of its host and its first folder
+ * when `cutOutgoing`, for the fields the SDK fills in. More would be a list of what to hide, and
+ * that list has no end: a person's webhook or private calendar is a secret address on a host of
+ * their choosing. Free text keeps the rest of it, since an error may name an address to help.
+ */
+function scrubAddresses(text: string, cutOutgoing: boolean): string {
+  // Most of what comes through here is a word: a method, an operation, a runtime.
+  if (!/[/?&#%]/.test(text)) return text;
+  const cleaned = text
+    .replace(PARAM, scrubParam)
+    .replace(ENCODED_PARAMS, "$1[redacted]")
+    .replace(SECRET_ADDRESS, "$1[redacted]");
+  let out = "";
+  let end = 0;
+  for (const match of cleaned.matchAll(ADDRESS)) {
+    const [whole, scheme, host, path, params = ""] = match;
+    out += cleaned.slice(end, match.index).replace(TOKEN_PATH, "$1[redacted]");
+    end = match.index + whole.length;
+    const api = API_HOST.test(host.replace(/:\d+$/, ""));
+    // `TOKEN_PATH` is for Orbit's routes. Google's calendar is at `/calendar/v3`.
+    if (api || (cutOutgoing && !isOwnHost(host))) out += scheme + cutHost(host) + cutPath(path, api);
+    else out += scheme + host + path.replace(TOKEN_PATH, "$1[redacted]") + params;
+  }
+  return out + cleaned.slice(end).replace(TOKEN_PATH, "$1[redacted]");
+}
+
+/** For a field that the SDK fills in: a span, a breadcrumb, the referer. */
+const scrubAddress = (text: string) => scrubAddresses(text, true);
 
 /** The SDK's own notes on a request: attributes of a trace or span, a context, a breadcrumb's data. */
 function scrubFields(fields: Record<string, unknown>): void {
@@ -143,6 +208,8 @@ function scrubFields(fields: Record<string, unknown>): void {
       delete fields[key];
     } else if (/(?:^|\.)(?:query|fragment)$/.test(key) && value) {
       fields[key] = "[redacted]";
+    } else if (HOST_FIELD.test(key) && typeof value === "string") {
+      fields[key] = cutHost(value);
     } else if ((key === "url.path" || key === "http.target") && typeof address === "string") {
       // The path again, without the host that says what kind of address it is.
       fields[key] = scrubAddress(address).replace(/^https?:\/\/[^/]*/, "") || "/";

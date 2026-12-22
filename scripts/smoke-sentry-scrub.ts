@@ -17,16 +17,33 @@ function check(label: string, ok: boolean, detail = "") {
 
 const cases: Array<[string, string, string]> = [
   ["calendar feed token", "https://orbit.app/api/calendar/AbC-123_x", "https://orbit.app/api/calendar/[redacted]"],
-  ["scan page token", "/scan/tok123?x=1", "/scan/[redacted]?x=1"],
+  ["scan page token", "/scan/tok123?x=1", "/scan/[redacted]?x=[redacted]"],
   ["scan API token", "/api/scan/tok123/pages", "/api/scan/[redacted]/pages"],
   ["MCP URL key", "/api/mcp/mcpk_live_abc", "/api/mcp/[redacted]"],
-  ["health token query", "/api/health?token=s3cret&deep=1", "/api/health?token=[redacted]&deep=1"],
+  ["health token query", "/api/health?token=s3cret&as=operator", "/api/health?token=[redacted]&as=operator"],
   ["OAuth code and state", "/api/gmail/callback?code=4/abc&state=xyz", "/api/gmail/callback?code=[redacted]&state=[redacted]"],
   ["OAuth refresh token query", "/api/x?refresh_token=1//abc&id_token=eyJ", "/api/x?refresh_token=[redacted]&id_token=[redacted]"],
   ["credential query params", "/api/x?api_key=k&client_secret=s&password=p", "/api/x?api_key=[redacted]&client_secret=[redacted]&password=[redacted]"],
-  ["interest ticket link", "/interest?me=tkt_abc123&ref=x", "/interest?me=[redacted]&ref=x"],
+  ["interest ticket link", "/interest?me=tkt_abc123&ref=x", "/interest?me=[redacted]&ref=[redacted]"],
   ["sign-up ticket", "/sign-up?__clerk_ticket=abc&__clerk_handshake=def", "/sign-up?__clerk_ticket=[redacted]&__clerk_handshake=[redacted]"],
   ["words of a search", "/contacts?q=who+is+divorced&tab=notes", "/contacts?q=[redacted]&tab=notes"],
+  ["contact's name, apostrophe and all", "/chat?name=Sean%20O'Brien&mode=voice", "/chat?name=[redacted]&mode=voice"],
+  ["value of a parameter nobody listed, in a sentence", "GET /x?later=secret failed (HTTP 500)", "GET /x?later=[redacted] failed (HTTP 500)"],
+  ["address inside an address", "/sign-in?redirect_url=https://orbit.app/chat?q=secret#x", "/sign-in?redirect_url=[redacted]#x"],
+  ["…percent-encoded", "/sign-in?redirect_url=https%3A%2F%2Forbit.app%2Fchat%3Fq%3Dsecret", "/sign-in?redirect_url=[redacted]"],
+  ["…and percent-encoded where no parameter is", "/go/https%3A%2F%2Forbit.app%2Fchat%3Fq%3Dsecret", "/go/https%3A%2F%2Forbit.app%2Fchat%3F[redacted]"],
+  ["address given to a parameter that may keep its value", "/contacts?tab=%2Fscan%2Fsecret&page=2", "/contacts?tab=[redacted]&page=2"],
+  ["name given to a parameter for an id", "/reminders?contact=Priya&source=manual%2Cai", "/reminders?contact=[redacted]&source=manual%2Cai"],
+  ["words with no parameter", "/contacts?who%20is%20divorced", "/contacts?[redacted]"],
+  ["token in a fragment", "/connected#access_token=secret", "/connected#access_token=[redacted]"],
+  ["invitation, which is the front of somebody's email", "https://orbit.app/waitlist/ada.lovelace?me=x", "https://orbit.app/waitlist/[redacted]?me=[redacted]"],
+  ["feed after a doubled slash", "/api/calendar//AbC-123_x", "/api/calendar//[redacted]"],
+  ["password in an address of Orbit's", "https://me:secret@orbit.app/contacts", "https://orbit.app/contacts"],
+  [
+    "calendar's address in a sentence",
+    "GET https://www.googleapis.com/calendar/v3/calendars/ada%40x.test/events?key=secret failed",
+    "GET https://www.googleapis.com/calendar/v3/calendars/[redacted]/events failed",
+  ],
   [
     "photo in Blob, in a sentence",
     "Failed to read https://a1b2.public.blob.vercel-storage.com/capture-photos/3f1d-Xy9.jpg (HTTP 500)",
@@ -40,6 +57,7 @@ for (const [label, input, expected] of cases) {
 }
 check("leaves the bare MCP endpoint alone", scrubUrl("/api/mcp") === "/api/mcp");
 check("leaves a route pattern alone", scrubUrl("/api/calendar/[token]") === "/api/calendar/[token]");
+check("leaves a record's id alone", scrubUrl("/knowledge?p=0a1b2c3d-1111-4222-8333-444455556666#top") === "/knowledge?p=0a1b2c3d-1111-4222-8333-444455556666#top");
 check("leaves ordinary pages alone", scrubUrl("/contacts/123?tab=notes") === "/contacts/123?tab=notes");
 
 const event = scrubSentryEvent({
@@ -92,20 +110,34 @@ const traced = scrubSentryEvent({
     { description: "POST https://api.openai.com/v1/chat/completions", data: { "url.full": "https://api.openai.com/v1/chat/completions", "url.path": "/v1/chat/completions" } },
     { description: "GET https://gmail.googleapis.com/gmail/v1/users/secret%40x.test/messages", data: {} },
     { description: "resolve page components" },
+    ...[
+      "http://127.0.0.1:3000/api/x",
+      "http://localhost:3000/api/x",
+      "http://[::1]:3000/api/x",
+      "https://secret.hooks.example.co.uk:8443/api/x",
+      "https://secret.fly.dev/api/x",
+      "https://api.stripe.com/v1/customers/cus_1secret/subscriptions",
+    ].map((address) => ({ description: `GET ${address}`, data: { "server.address": new URL(address).hostname, "http.host": new URL(address).host } })),
   ],
 });
 const tracedJson = JSON.stringify(traced);
 check("a trace carries no secret in its attributes or its spans", !tracedJson.includes("secret"), tracedJson);
 const descriptions = traced.spans?.map((span) => span.description);
 check(
-  "an outgoing address keeps its host and folder, and a known API its operation",
+  "an outgoing address keeps the end of its host and its folder, and a known API its operation",
   JSON.stringify(descriptions) ===
     JSON.stringify([
-      "POST https://hooks.example.com/catch/[redacted]",
-      "GET https://feeds.example.com/[redacted]",
+      "POST https://[redacted].example.com/catch/[redacted]",
+      "GET https://[redacted].example.com/[redacted]",
       "POST https://api.openai.com/v1/chat/completions",
-      "GET https://gmail.googleapis.com/gmail/v1/users/[redacted]",
+      "GET https://gmail.googleapis.com/gmail/v1/users/[redacted]/messages",
       "resolve page components",
+      "GET http://127.0.0.1:3000/api/[redacted]",
+      "GET http://localhost:3000/api/[redacted]",
+      "GET http://[::1]:3000/api/[redacted]",
+      "GET https://[redacted].example.co.uk:8443/api/[redacted]",
+      "GET https://[redacted].fly.dev/api/[redacted]",
+      "GET https://api.stripe.com/v1/customers/[redacted]/subscriptions",
     ]),
   JSON.stringify(descriptions)
 );

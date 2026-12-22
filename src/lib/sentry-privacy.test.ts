@@ -222,6 +222,42 @@ it("an address that is itself a credential is cut on errors and on traces", asyn
   assert.deepEqual(leaked(toldOthers), [], "nor in what other services were told");
 });
 
+it("what somebody typed stays out of every address, and a record's id stays in", async () => {
+  const contact = randomUUID();
+  const ask1 = `/chat?contact=${contact}&name=${secret("contact's name")}`;
+  const cleaned = `/chat?contact=${contact}&name=[redacted]`;
+  const cases: Array<[path: string, cleaned: string]> = [
+    [ask1, cleaned],
+    // Clerk's, when somebody signed out opens a page: the address in it is percent-encoded.
+    [`/sign-in?redirect_url=${encodeURIComponent(`${app}/chat?q=${secret("question in a nested address")}`)}`, "/sign-in?redirect_url=[redacted]"],
+    [`/sign-in?redirect_url=/scan/${secret("scan token in a nested address")}`, "/sign-in?redirect_url=[redacted]"],
+    [`/admin/users/user_2a?contactsQ=${secret("an admin's search")}&contactsPage=2`, "/admin/users/user_2a?contactsQ=[redacted]&contactsPage=2"],
+    [`/contacts?company=${secret("company")}&school=${secret("school")}&sort=recent`, "/contacts?company=[redacted]&school=[redacted]&sort=recent"],
+    // A name that may keep its value keeps one of the kind it is there for.
+    [`/reminders?contact=Priya-${secret("a name for an id")}&view=today`, "/reminders?contact=[redacted]&view=today"],
+    [`/waitlist/ada.${secret("front of an email address")}`, "/waitlist/[redacted]"],
+    [`/api/calendar//${secret("calendar feed, two slashes")}`, "/api/calendar//[redacted]"],
+  ];
+  for (const [path, want] of cases) {
+    const { errors, traces } = await ask(path, { headers: { referer: `${app}${ask1}` } });
+    assert.equal(errors[0]?.request?.url, `${app}${want}`);
+    assert.equal(errors[0]?.request?.headers?.referer, `${app}${cleaned}`);
+    assert.equal(traces[0]?.contexts?.trace?.data?.["http.target"], want);
+  }
+
+  const { reportRequestError } = await import("./request-errors");
+  const { errors } = await during(() =>
+    reportRequestError(
+      new Error(`could not open ${app}${ask1} (HTTP 500)`),
+      { method: "GET", path: ask1, headers: {} },
+      { routerKind: "App Router", routePath: "/chat", routeType: "render", renderSource: undefined, revalidateReason: undefined }
+    )
+  );
+  assert.equal(errors[0]?.contexts?.nextjs?.request_path, cleaned);
+  assert.equal(errors[0]?.exception?.values?.[0]?.value, `could not open ${app}${cleaned} (HTTP 500)`);
+  assert.deepEqual(leaked(), []);
+});
+
 it("an MCP call and a server action report which one failed, not what was in them", async () => {
   const mcp = await ask("/api/mcp", {
     method: "POST",
@@ -268,23 +304,34 @@ it("an uncaught error keeps its route and loses the address, in Sentry and in Sl
 
 it("the addresses Orbit calls keep the host and folder, on spans and breadcrumbs", async () => {
   const blob = "abc123.public.blob.vercel-storage.com";
+  const BLOB = "[redacted].vercel-storage.com";
+  const google = "www.googleapis.com";
+  const gemini = "generativelanguage.googleapis.com";
   const calls: Array<[url: string, cleaned: string]> = [
-    [out(blob, `/capture-photos/${secret("capture photo")}.jpg`), out(blob, "/capture-photos/[redacted]")],
-    [out(blob, `/feedback/12/${secret("feedback screenshot")}.png`), out(blob, "/feedback/[redacted]")],
-    [out(blob, `/avatars/${secret("contact photo")}.jpg`), out(blob, "/avatars/[redacted]")],
-    [out(blob, `/avatars-shared/${secret("shared photo")}.jpg`), out(blob, "/avatars-shared/[redacted]")],
-    [out("hooks.slack.com", `/services/T0/B0/${secret("Slack webhook")}`), out("hooks.slack.com", "/services/[redacted]")],
-    [out("hooks.example.com", `/catch/99/${secret("a person's webhook")}`), out("hooks.example.com", "/catch/[redacted]")],
-    [out("hook.example.org", `/${secret("a webhook with no folder")}`), out("hook.example.org", "/[redacted]")],
-    [out("calendar.google.com", `/calendar/ical/me%40x.test/private-${secret("a person's calendar")}/basic.ics`), out("calendar.google.com", "/calendar/[redacted]")],
+    [out(blob, `/capture-photos/${secret("capture photo")}.jpg`), out(BLOB, "/capture-photos/[redacted]")],
+    [out(blob, `/feedback/12/${secret("feedback screenshot")}.png`), out(BLOB, "/feedback/[redacted]")],
+    [out(blob, `/avatars/${secret("contact photo")}.jpg`), out(BLOB, "/avatars/[redacted]")],
+    [out(blob, `/avatars-shared/${secret("shared photo")}.jpg`), out(BLOB, "/avatars-shared/[redacted]")],
+    [out("hooks.slack.com", `/services/T0/B0/${secret("Slack webhook")}`), out("[redacted].slack.com", "/services/[redacted]")],
+    [out("hooks.example.com", `/catch/99/${secret("a person's webhook")}`), out("[redacted].example.com", "/catch/[redacted]")],
+    [out("hook.example.org", `/${secret("a webhook with no folder")}`), out("[redacted].example.org", "/[redacted]")],
+    [out("calendar.google.com", `/calendar/ical/me%40x.test/private-${secret("a person's calendar")}/basic.ics`), out("[redacted].google.com", "/calendar/[redacted]")],
     [out("gmail.googleapis.com", `/gmail/v1/users/me/messages?q=${secret("mail search")}`), out("gmail.googleapis.com", "/gmail/v1/users/me/messages")],
+    // Nothing in the path: the name of the host is the secret.
+    [out(`${secret("a webhook that is a host")}.m.pipedream.net`, "/"), out("[redacted].pipedream.net", "/")],
+    [out(google, "/calendar/v3/calendars/primary/events?q=x"), out(google, "/calendar/v3/calendars/primary/events")],
+    [
+      out(google, `/calendar/v3/calendars/${encodeURIComponent(`${secret("a calendar's address")}@x.test`)}/events`),
+      out(google, "/calendar/v3/calendars/[redacted]/events"),
+    ],
+    [out(gemini, "/v1beta/models/gemini-2.5-flash:generateContent"), out(gemini, "/v1beta/models/gemini-2.5-flash:generateContent")],
     [out("api.openai.com", "/v1/chat/completions"), out("api.openai.com", "/v1/chat/completions")],
     [`${app}/api/imports/process-stalled`, `${app}/api/imports/process-stalled`],
   ];
   work.set("/api/ops/sweep", async () => {
     for (const [url] of calls) await (await fetch(url, { method: "POST" })).text();
     // The other way out: the SDKs that use node's own client.
-    await new Promise((resolve) => get(out("hooks.example.com", `/catch/99/${secret("a webhook over node:http")}?k=${secret("its query")}`), (res) => res.resume().on("end", resolve)));
+    await new Promise((resolve) => get(out(`${secret("a host over node:http")}.example.com`, `/catch/99/${secret("a webhook over node:http")}?k=${secret("its query")}`), (res) => res.resume().on("end", resolve)));
   });
   const { errors, traces } = await ask("/api/ops/sweep");
   assert.deepEqual(leaked(), []);
