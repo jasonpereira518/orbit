@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import { scrubSentryEvent } from "./src/lib/sentry-scrub";
+import { scrubSentryEvent, scrubTraceName } from "./src/lib/sentry-scrub";
 
 /**
  * Server-side Sentry. Loaded from `src/instrumentation.ts` on the Node runtime.
@@ -26,8 +26,9 @@ Sentry.init({
   // A request with a malformed `next-router-state-tree` header (a bot, a stale client) — Next
   // answers it with a 400; nothing of Orbit's to fix (ORBIT-16).
   ignoreErrors: ["The router state header was sent but could not be parsed"],
-  // Calendar, scan and MCP URLs carry their credential in the path (src/lib/sentry-scrub.ts).
+  // `sendDefaultPii` leaves headers, cookies and addresses in; this takes them out.
   beforeSend: scrubSentryEvent,
   beforeSendTransaction: scrubSentryEvent,
   beforeBreadcrumb: (crumb) => scrubSentryEvent({ breadcrumbs: [crumb] }).breadcrumbs![0]!,
 });
+Sentry.getClient()?.on("createDsc", scrubTraceName);

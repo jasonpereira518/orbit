@@ -1,9 +1,13 @@
 /**
- * Credentials that live in a URL never reach Sentry. See `src/lib/sentry-scrub.ts`.
+ * Credentials never reach Sentry, in an address, a header or a logged object. See
+ * `src/lib/sentry-scrub.ts`. What the SDK really sends is `src/lib/sentry-privacy.test.ts`.
  *
  * Pure tier: string rewriting only.
  */
 import { scrubSentryEvent, scrubText, scrubUrl } from "../src/lib/sentry-scrub";
+
+// Whose addresses are Orbit's own. Read at the first one that is cleaned.
+process.env.APP_BASE_URL = "https://orbit.app";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -21,6 +25,14 @@ const cases: Array<[string, string, string]> = [
   ["OAuth refresh token query", "/api/x?refresh_token=1//abc&id_token=eyJ", "/api/x?refresh_token=[redacted]&id_token=[redacted]"],
   ["credential query params", "/api/x?api_key=k&client_secret=s&password=p", "/api/x?api_key=[redacted]&client_secret=[redacted]&password=[redacted]"],
   ["interest ticket link", "/interest?me=tkt_abc123&ref=x", "/interest?me=[redacted]&ref=x"],
+  ["sign-up ticket", "/sign-up?__clerk_ticket=abc&__clerk_handshake=def", "/sign-up?__clerk_ticket=[redacted]&__clerk_handshake=[redacted]"],
+  ["words of a search", "/contacts?q=who+is+divorced&tab=notes", "/contacts?q=[redacted]&tab=notes"],
+  [
+    "photo in Blob, in a sentence",
+    "Failed to read https://a1b2.public.blob.vercel-storage.com/capture-photos/3f1d-Xy9.jpg (HTTP 500)",
+    "Failed to read https://a1b2.public.blob.vercel-storage.com/capture-photos/[redacted] (HTTP 500)",
+  ],
+  ["Slack webhook", "https://hooks.slack.com/services/T0/B0/abc", "https://hooks.slack.com/services/[redacted]"],
 ];
 for (const [label, input, expected] of cases) {
   const got = scrubUrl(input);
@@ -37,6 +49,87 @@ const event = scrubSentryEvent({
 });
 check("scrubs the whole event", !JSON.stringify(event).includes("secret"), JSON.stringify(event));
 
+// Only what is listed passes: a header, cookie or field nobody has heard of stays out.
+const request = scrubSentryEvent({
+  request: {
+    method: "POST",
+    url: "/dashboard",
+    headers: { "User-Agent": "Firefox", "Next-Action": "7f3a", Referer: "/scan/secret", Authorization: "Bearer secret", "x-new": "secret" },
+    cookies: { theme: "secret" },
+    data: "secret",
+    env: { REMOTE_ADDR: "secret" },
+    added_later: "secret",
+  },
+}).request;
+check(
+  "a request keeps its method, address and listed headers, in any case",
+  JSON.stringify(request) === '{"method":"POST","url":"/dashboard","headers":{"User-Agent":"Firefox","Next-Action":"7f3a","Referer":"/scan/[redacted]"}}',
+  JSON.stringify(request)
+);
+
+const traced = scrubSentryEvent({
+  contexts: {
+    nextjs: { request_path: "/api/mcp/secret", router_kind: "App Router" },
+    trace: {
+      op: "http.server",
+      data: {
+        "http.target": "/api/scan/secret/pages?q=secret",
+        "http.query": "?q=secret",
+        "http.request.header.user_agent": "Firefox",
+        "http.request.header.x_api_key": "secret",
+        "http.request.header.cookie.theme": "secret",
+        "http.request.body.data": "secret",
+        "http.response.status_code": 200,
+      },
+    },
+  },
+  spans: [
+    {
+      description: "POST https://hooks.example.com/catch/99/secret?k=secret",
+      data: { "url.full": "https://hooks.example.com/catch/99/secret?k=secret", "url.path": "/catch/99/secret", "url.query": "?k=secret", "server.address": "hooks.example.com" },
+    },
+    { description: "GET https://me:secret@feeds.example.com/secret", data: { "http.url": "https://feeds.example.com/secret", "http.target": "/secret" } },
+    { description: "POST https://api.openai.com/v1/chat/completions", data: { "url.full": "https://api.openai.com/v1/chat/completions", "url.path": "/v1/chat/completions" } },
+    { description: "GET https://gmail.googleapis.com/gmail/v1/users/secret%40x.test/messages", data: {} },
+    { description: "resolve page components" },
+  ],
+});
+const tracedJson = JSON.stringify(traced);
+check("a trace carries no secret in its attributes or its spans", !tracedJson.includes("secret"), tracedJson);
+const descriptions = traced.spans?.map((span) => span.description);
+check(
+  "an outgoing address keeps its host and folder, and a known API its operation",
+  JSON.stringify(descriptions) ===
+    JSON.stringify([
+      "POST https://hooks.example.com/catch/[redacted]",
+      "GET https://feeds.example.com/[redacted]",
+      "POST https://api.openai.com/v1/chat/completions",
+      "GET https://gmail.googleapis.com/gmail/v1/users/[redacted]",
+      "resolve page components",
+    ]),
+  JSON.stringify(descriptions)
+);
+const traceData = traced.contexts?.trace?.data as Record<string, unknown> | undefined;
+check(
+  "…and what helps is still there",
+  traceData?.["http.request.header.user_agent"] === "Firefox" &&
+    traceData["http.response.status_code"] === 200 &&
+    traced.spans?.[0]?.data?.["url.path"] === "/catch/[redacted]" &&
+    traced.spans[2]?.data?.["url.path"] === "/v1/chat/completions",
+  tracedJson
+);
+const own = scrubSentryEvent({ spans: [{ description: "POST https://orbit.app/api/imports/process-stalled", data: {} }, { description: "GET https://orbit.app/api/calendar/secret", data: {} }] });
+check(
+  "a call to Orbit itself keeps its whole route",
+  own.spans[0]?.description === "POST https://orbit.app/api/imports/process-stalled" && own.spans[1]?.description === "GET https://orbit.app/api/calendar/[redacted]",
+  JSON.stringify(own)
+);
+const once = JSON.stringify(scrubSentryEvent(structuredClone(traced)));
+check("cleaning twice changes nothing (a breadcrumb is cleaned when made and when sent)", once === tracedJson, once);
+
+const logged = scrubSentryEvent({ breadcrumbs: [{ message: "refused, x-api-key: secret-value", data: { logger: "console", arguments: ["refused, x-api-key: secret-value"] } }] });
+check("what was logged is kept once, as the cleaned message", JSON.stringify(logged) === JSON.stringify({ breadcrumbs: [{ message: "refused, x-api-key: [redacted]", data: { logger: "console" } }] }), JSON.stringify(logged));
+
 check("error text: email addresses go", scrubText("send to ada@analytical.example failed") === "send to [email] failed");
 // Key-shaped fixtures are assembled at runtime so secret scanners never see a literal.
 const FAKE_ANTHROPIC = ["sk", "ant", "api03", "A".repeat(24)].join("-");
@@ -47,7 +140,10 @@ check("error text: key shapes go", !scrubText(`bad key ${FAKE_ANTHROPIC}`).inclu
 check("error text: webhook signing secrets go", !scrubText(`endpoint ${FAKE_WEBHOOK}`).includes("whsec_"));
 check("error text: Google refresh tokens go", !scrubText(`grant ${FAKE_REFRESH}`).includes("1//"));
 check("error text: key/value credentials go", scrubText("password=hunter2 client_secret: abc123") === "password=[redacted] client_secret: [redacted]");
+check("error text: a bearer goes, scheme and all", scrubText("sent authorization: Bearer abcdef0123456789abcdef") === "sent authorization: [redacted] [redacted]");
 check("error text: ordinary words stay", scrubText("Gmail returned 429") === "Gmail returned 429");
+check("error text: every cookie goes, not the first", scrubText("refused cookie: __session=abcdef; __client=ghijkl\nat proxy") === "refused cookie: [redacted]\nat proxy", scrubText("refused cookie: __session=abcdef; __client=ghijkl\nat proxy"));
+check("error text: a sentence about a bearer stays", scrubText("the bearer token was refused") === "the bearer token was refused");
 const thrown = scrubSentryEvent({
   message: "Couldn't email grace@compiler.example",
   exception: { values: [{ value: `Invalid To: mallory@evil.example (${FAKE_STRIPE})` }] },
