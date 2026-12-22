@@ -167,6 +167,11 @@ export function usePanel() {
       return;
     }
 
+    // Best-effort passive LinkedIn avatar sync (strictly per-account, never blocks panel resolve).
+    if (read.linkedinAvatars && read.linkedinAvatars.length > 0) {
+      void api.syncAvatars(read.linkedinAvatars).catch(() => undefined);
+    }
+
     // Read the page with a model in parallel with resolution. Nothing waits on
     // it: the record is already complete and submittable from the adapter's
     // fields, and these only fill the gaps.

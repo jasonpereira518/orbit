@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import dynamic from "next/dynamic";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import { useEffect, useMemo, useState } from "react";
@@ -38,7 +39,7 @@ const NotificationsPanelBody = dynamic(() => loadBody().then((m) => m.Notificati
   ssr: false,
   loading: () => (
     <div className="min-h-[7rem] flex-1 px-3 py-3">
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <ListSkeleton rows={4} label="Loading notifications" />
     </div>
   ),
 });

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { LandingAuthControls } from "@/components/landing/landing-auth-controls";
 import { LandingSectionNav } from "@/components/landing/landing-section-nav";
-import { LandingTrailer } from "@/components/landing/landing-trailer";
+import { LandingTrailer, type LandingTrailerHandle } from "@/components/landing/landing-trailer";
 import { useActiveLandingSection } from "@/components/landing/use-active-landing-section";
 import { OrbitLogo } from "@/components/orbit-logo";
 import { cn } from "@/lib/utils";
@@ -41,19 +41,56 @@ function useIsLgUp() {
   );
 }
 
+// The two widths as CSS, for the server render. The hero state used to be
+// full-bleed, which put the logo ~40px from the edge of a 2560 screen while the
+// copy started ~700px in. 77rem is the 72rem content column plus its md:px-10
+// gutters, so the logo lines up with the copy at every width.
+const HERO_WIDTH_CSS = "min(100%, 77rem)";
+const PILL_WIDTH_CSS = "min(calc(100% - 1.5rem), 72rem)";
+
+function subscribeResize(cb: () => void) {
+  window.addEventListener("resize", cb);
+  return () => window.removeEventListener("resize", cb);
+}
+
+/** "viewport px:root font px", a string so the snapshot compares by value. */
+function readHeaderMetrics() {
+  const root = document.documentElement;
+  return `${root.clientWidth}:${parseFloat(getComputedStyle(root).fontSize)}`;
+}
+
+/**
+ * The same two widths in px. Motion can't tween between two `min()` strings, so
+ * with CSS values the width jumped to the pill in one frame and only the radius
+ * sprang. Re-read on resize: theme.css scales the root font on screens 1600px
+ * and wider, so rem moves with the window too. `null` on the server.
+ */
+function useHeaderWidths(): { hero: number | string; pill: number | string } {
+  const metrics = useSyncExternalStore(subscribeResize, readHeaderMetrics, () => null);
+  if (!metrics) return { hero: HERO_WIDTH_CSS, pill: PILL_WIDTH_CSS };
+  const [viewport, rem] = metrics.split(":").map(Number);
+  return {
+    hero: Math.min(viewport, 77 * rem),
+    pill: Math.min(viewport - 1.5 * rem, 72 * rem),
+  };
+}
+
 export function LandingHeader({
   pastHero,
   clerkOn,
   demoMode = false,
   signedIn = false,
+  trailerRef,
 }: {
   pastHero: boolean;
   clerkOn: boolean;
   demoMode?: boolean;
   signedIn?: boolean;
+  trailerRef?: Ref<LandingTrailerHandle>;
 }) {
   const reduced = useReducedMotionPreference();
   const isLgUp = useIsLgUp();
+  const widths = useHeaderWidths();
   const wasPastHero = useRef(pastHero);
   const enteringNav = pastHero && !wasPastHero.current;
   const showSectionNav = pastHero && isLgUp;
@@ -73,11 +110,8 @@ export function LandingHeader({
           reduced || !enteringNav ? false : { y: -12, scale: 0.985 }
         }
         animate={{
-          // The hero state used to be full-bleed, which put the logo ~40px
-          // from the edge of a 2560 screen while the copy started ~700px in.
-          // 77rem is the 72rem content column plus its md:px-10 gutters, so
-          // the logo lines up with the copy at every width.
-          width: pastHero ? "min(calc(100% - 1.5rem), 72rem)" : "min(100%, 77rem)",
+          // Numbers, so the PILL_SPRING below actually runs (see useHeaderWidths).
+          width: pastHero ? widths.pill : widths.hero,
           marginTop: pastHero ? 12 : 0,
           borderRadius: pastHero ? 22 : 0,
           y: 0,
@@ -125,7 +159,7 @@ export function LandingHeader({
               : "justify-between px-8 py-5 md:px-10"
           )}
         >
-          <LandingTrailer reducedMotion={reduced}>
+          <LandingTrailer ref={trailerRef} reducedMotion={reduced}>
             <OrbitLogo size="md" priority />
             <span
               className={cn(

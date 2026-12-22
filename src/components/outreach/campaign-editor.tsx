@@ -240,7 +240,7 @@ export function CampaignEditor({
               disabled={pending || !audienceQuery.trim()}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              Save changes
+              Save
             </Button>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
               Cancel

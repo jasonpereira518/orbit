@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Loader2, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { runToastAction, toast } from "@/lib/toast";
@@ -99,9 +100,7 @@ export function ChatMemoriesField({ active }: { active: boolean }) {
       </div>
 
       {memories === null ? (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" aria-hidden /> Loading…
-        </p>
+        <ListSkeleton rows={2} label="Loading memories" />
       ) : memories.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           Nothing yet. Add something below, or tell Orbit “remember that…” in a chat.

@@ -7,6 +7,7 @@ import {
   getSettings,
   saveAiSettings,
   saveChatAutoApply,
+  saveMessageReadingEnabled,
   saveWorkHistoryAutoEnabled,
 } from "@/actions/settings";
 import {
@@ -30,7 +31,7 @@ import { noticeCopyFor } from "@/lib/ai-access-copy";
 import { useViewerPlan } from "@/components/viewer-plan";
 import { managedModel } from "@/lib/managed-ai-policy";
 import { setAiKeyPreference } from "@/actions/credits";
-import { Briefcase, MessageSquare } from "lucide-react";
+import { Briefcase, MessageSquare, MessagesSquare } from "lucide-react";
 import { SegmentedControl, StatTile, SwitchRow } from "@/components/settings/account-rows";
 import { AiUsageDetails, useAiUsage } from "@/components/settings/ai-usage-card";
 import { DecisionModelSettings } from "@/components/settings/decision-model-settings";
@@ -268,6 +269,25 @@ export function AiSettings({
             return { ok: true };
           }}
           done={(on) => (on ? "Work history stays current" : "Work history re-checks off")}
+          onSaved={() => {}}
+        />
+        {/* The relationship engine: reads imported conversations in the background on this
+            account's AI. Off stops new reads; the messages and what was learned stay. */}
+        <SwitchRow
+          icon={<MessagesSquare />}
+          tone="var(--primary)"
+          title="Read imported messages"
+          description="LinkedIn, WhatsApp and iMessage · keeps summaries and follow-ups current"
+          on={settings.messageReadingEnabled}
+          busy={pending}
+          save={async (on) => {
+            await saveMessageReadingEnabled(on);
+            setSettings((s) => ({ ...s, messageReadingEnabled: on }));
+            return { ok: true };
+          }}
+          done={(on) =>
+            on ? "Orbit will read imported messages" : "Imported messages stay saved, and AI won’t read them"
+          }
           onSaved={() => {}}
         />
         {/* Off by default: every change chat suggests is a card to confirm; on, the small

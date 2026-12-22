@@ -24,7 +24,7 @@ test("a contact can be edited, shows up in the export, and is gone after delete"
       () => expect(sheet).toBeVisible({ timeout: 5_000 })
     );
 
-  // Edit: the sheet's form is the same ContactForm as /contacts/new, in "Save changes" mode.
+  // Edit: the sheet's form is the same ContactForm as /contacts/new, in "Save" mode.
   await openEditSheet();
   const companyInput = sheet.getByPlaceholder("Company", { exact: true }).first();
 
@@ -50,7 +50,7 @@ test("a contact can be edited, shows up in the export, and is gone after delete"
 
   // A save closes without asking.
   await companyInput.fill(company);
-  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await expect(sheet).toBeHidden({ timeout: 30_000 });
   await page.reload();
   await expect(page.getByText(company).first()).toBeVisible();

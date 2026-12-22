@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { SMALL_SKY_QUERY } from "@/components/graph/use-small-sky";
 import type { GraphPayload } from "@/components/graph/graph-chart-types";
+import { sendClientEvent } from "@/lib/client-events";
 
 /**
  * The constellation's lazily-loaded code — the chart shell and its two renderers — loaded ahead
@@ -99,7 +100,11 @@ const CHUNK_RETRY_DELAYS_MS = [400, 1500];
 async function importWithRetry<M>(slot: Slot<M>): Promise<M> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await slot.load();
+      const mod = await slot.load();
+      // A download that failed and then came through: invisible to the user, so this event is
+      // the only way to know how often the retry is doing real work.
+      if (attempt > 0) sendClientEvent("constellation_recovered", { kind: "chunk_retry" });
+      return mod;
     } catch (err) {
       const delay = CHUNK_RETRY_DELAYS_MS[attempt];
       if (delay === undefined || !isChunkLoadError(err)) throw err;
@@ -129,6 +134,8 @@ function reloadForStaleChunk(): boolean {
     // Storage blocked: with no guard to stop a loop, do not reload.
     return false;
   }
+  // `sendClientEvent` tries `sendBeacon` first, which the browser flushes through the unload.
+  sendClientEvent("constellation_recovered", { kind: "stale_reload" });
   window.location.reload();
   return true;
 }

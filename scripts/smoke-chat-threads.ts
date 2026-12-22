@@ -1,5 +1,5 @@
 /**
- * Renaming, pinning and searching saved conversations (`src/lib/chat-threads.ts`), and the
+ * Renaming, pinning, archiving and searching saved conversations, temporary chats (`src/lib/chat-threads.ts`), and the
  * rule that a rename survives later answers.
  *
  * Runs against a throwaway PGlite database. Run: npx tsx scripts/smoke-chat-threads.ts
@@ -9,8 +9,17 @@ import "./smoke/_env";
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { chatMessages, chatThreads, contacts } from "../src/db/schema";
-import { PINNED_THREADS_MAX, pinThread, renameThread, searchThreads, snippetAround } from "../src/lib/chat-threads";
+import {
+  PINNED_THREADS_MAX,
+  archiveThread,
+  deleteExpiredTemporaryThreads,
+  pinThread,
+  renameThread,
+  searchThreads,
+  snippetAround,
+} from "../src/lib/chat-threads";
 import { loadCardPeople } from "../src/lib/chat-card-people";
+import { createProposalSink } from "../src/lib/tools/chat-proposals";
 import { persistAssistantTurn } from "../src/lib/chat-persist";
 import { threadsAfterAnswer } from "../src/lib/chat-answer-landed";
 
@@ -126,6 +135,34 @@ async function main() {
     check("a one-letter query returns nothing", (await searchThreads(ME, "s")).length === 0);
     check("% and _ are literal, not wildcards", (await searchThreads(ME, "%%")).length === 0 && (await searchThreads(ME, "__")).length === 0);
     check("snippetAround flattens line breaks", snippetAround("one\n\ntwo three", "two") === "one two three");
+  }
+
+  console.log("\nArchive and temporary");
+  {
+    const archived = await thread(ME, "Old Sequoia thread", ["Sequoia again"]);
+    await pinThread(ME, archived, true);
+    check("archiving stamps archived_at and unpins", (await archiveThread(ME, archived, true)) && (await stored(archived))?.archivedAt instanceof Date && (await stored(archived))?.pinnedAt === null);
+    check("an archived chat is not searched", !(await searchThreads(ME, "sequoia")).some((h) => h.id === archived));
+    check("unarchiving clears it", (await archiveThread(ME, archived, false)) && (await stored(archived))?.archivedAt === null);
+    check("and it is searched again", (await searchThreads(ME, "sequoia")).some((h) => h.id === archived));
+    const theirs = await thread(OTHER, "Theirs to archive");
+    check("another person's thread is not archived", !(await archiveThread(ME, theirs, true)) && (await stored(theirs))?.archivedAt === null);
+
+    const now = new Date();
+    const [temp] = await db.insert(chatThreads).values({ userId: ME, title: "Temporary Sequoia", temporaryUntil: new Date(now.getTime() + 60_000) }).returning();
+    const [expired] = await db.insert(chatThreads).values({ userId: ME, title: "Expired", temporaryUntil: new Date(now.getTime() - 1) }).returning();
+    const [theirExpired] = await db.insert(chatThreads).values({ userId: OTHER, title: "Their expired", temporaryUntil: new Date(now.getTime() - 1) }).returning();
+    check("a temporary chat is not searched", !(await searchThreads(ME, "temporary")).length);
+    await deleteExpiredTemporaryThreads(ME, now);
+    check("an expired temporary chat is deleted", !(await stored(expired.id)));
+    check("one still in its time is kept", Boolean(await stored(temp.id)));
+    check("another person's expired chat is left to them", Boolean(await stored(theirExpired.id)));
+
+    const remember = { text: "I prefer intros by email", asked_for: true };
+    const refused = createProposalSink({}, { temporary: true }).propose("remember", remember);
+    check("remember is refused in a temporary chat", !refused.ok && refused.error.includes("temporary chat"));
+    const allowed = createProposalSink({}).propose("remember", remember);
+    check("and proposed in an ordinary one", allowed.ok, allowed.ok ? "" : allowed.error);
   }
 
   await db.delete(chatThreads).where(inArray(chatThreads.userId, [ME, OTHER]));

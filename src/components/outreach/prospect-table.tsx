@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { MessageEditorRow } from "@/components/outreach/message-editor-row";
 import { OutcomeControls } from "@/components/outreach/outcome-controls";
 import { OutreachActions } from "@/components/outreach/outreach-actions";
@@ -255,23 +256,7 @@ export function ProspectTable({
                   </td>
                   <td className="min-w-0 md:table-cell md:px-4 md:py-3">
                     <div className="flex items-start gap-3">
-                      {/* Avatar */}
-                      <div className="relative h-9 w-9 shrink-0 rounded-full overflow-hidden border border-border/60 bg-muted">
-                        {avatarUrl ? (
-                          <img
-                            src={avatarUrl}
-                            alt={prospect.fullName}
-                            className="h-full w-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLElement).style.display = "none";
-                            }}
-                          />
-                        ) : (
-                          <div className="h-full w-full flex items-center justify-center font-medium text-xs text-muted-foreground">
-                            {prospect.fullName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </div>
+                      <ContactAvatar fullName={prospect.fullName} profileImageUrl={avatarUrl} className="shrink-0" />
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -328,40 +313,40 @@ export function ProspectTable({
                         {/* Warm path note */}
                         <WarmPathNote company={prospect.company} warmPaths={warmPaths} />
 
-                        {/* Student-friendly Smart Badges */}
+                        {/* Why this person */}
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {/* Effectiveness Match Badge */}
                           {typeof effectivenessScore === "number" && (
                             <span
-                              title={scoreReasons.join(" • ") || "Effectiveness probability"}
+                              title={scoreReasons.join(" · ") || "Effectiveness probability"}
                               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold tabular-nums border ${
                                 effectivenessScore >= 80
-                                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                  ? "border-primary/40 bg-primary/10 text-primary"
                                   : effectivenessScore >= 60
-                                    ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                                    ? "border-primary/20 bg-primary/5 text-primary"
                                     : "border-border/60 bg-muted/40 text-muted-foreground"
                               }`}
                             >
-                              <Sparkles className="h-2.5 w-2.5 text-emerald-500" />
-                              {effectivenessScore}% Match
+                              <Sparkles className="h-2.5 w-2.5" />
+                              {effectivenessScore}% match
                             </span>
                           )}
 
                           {/* Shared Alumni Match Badge */}
                           {Boolean(isAlumniMatch && matchedSchool) && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 text-2xs font-semibold text-indigo-800 dark:text-indigo-200 shadow-xs">
-                              <GraduationCap className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" />
-                              Alumni Match: {matchedSchool}
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-2xs font-semibold text-primary">
+                              <GraduationCap className="h-3.5 w-3.5" />
+                              Alumni match: {matchedSchool}
                             </span>
                           )}
 
                           {/* Education / Alma Mater Badge */}
                           {Boolean(education) && !isAlumniMatch && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-2xs font-medium text-indigo-700 dark:text-indigo-300 max-w-xs truncate"
+                              className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-2xs font-medium text-muted-foreground max-w-xs truncate"
                               title={education}
                             >
-                              <GraduationCap className="h-3 w-3 text-indigo-500 shrink-0" />
+                              <GraduationCap className="h-3 w-3 shrink-0" />
                               <span className="truncate">{education}</span>
                             </span>
                           )}
@@ -369,26 +354,26 @@ export function ProspectTable({
                           {/* Warm Path Connection Badge */}
                           {Boolean(prospect.company && warmPaths && warmPaths[normalizeCompanyKey(prospect.company)]?.length) && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary">
-                              Warm Connection
+                              Warm connection
                             </span>
                           )}
 
                           {/* Recent News Hook */}
                           {Boolean(newsContext) && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-2xs font-medium text-emerald-700 dark:text-emerald-300 max-w-sm truncate"
+                              className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-2xs font-medium text-muted-foreground max-w-sm truncate"
                               title={newsContext}
                             >
-                              <TrendingUp className="h-3 w-3 text-emerald-500 shrink-0" />
+                              <TrendingUp className="h-3 w-3 shrink-0" />
                               <span className="truncate">{newsContext}</span>
                             </span>
                           )}
 
                           {/* Hiring Signal */}
                           {signals.some((s) => /hir|grow|scale|expan/i.test(s)) && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-2xs font-medium text-amber-700 dark:text-amber-300">
-                              <Briefcase className="h-3 w-3 text-amber-600" />
-                              Hiring Signal
+                            <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-2xs font-medium text-muted-foreground">
+                              <Briefcase className="h-3 w-3" />
+                              Hiring signal
                             </span>
                           )}
                         </div>

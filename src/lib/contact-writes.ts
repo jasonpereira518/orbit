@@ -799,13 +799,13 @@ function deferAvatarResolution(userId: string, contactId: string) {
   const task = async () => {
     try {
       const { resolveAvatarNow } = await import("@/lib/avatar-backfill");
-      const { downloadAndPersistAvatar, fetchGravatarPhotoUrl } = await import("@/lib/contact-avatar");
-      const { resolveLinkedInPhotoCached } = await import("@/lib/shared-avatars");
+      const { downloadAndPersistAvatar } = await import("@/lib/contact-avatar");
+      const { resolveGravatarCached, resolveLinkedInPhotoCached } = await import("@/lib/shared-avatars");
       const db = await getDb();
       await resolveAvatarNow(db, userId, contactId, {
         persistRemote: downloadAndPersistAvatar,
         resolveLinkedIn: (id, url) => resolveLinkedInPhotoCached(id, url, userId),
-        resolveGravatar: fetchGravatarPhotoUrl,
+        resolveGravatar: resolveGravatarCached,
       });
     } catch {
       // Swallowed: background backfill picks up if needed
@@ -1432,6 +1432,26 @@ export async function updateContactForUser(
             profileImageSource: input.profileImageUrl ? (input.profileImageSource ?? null) : null,
           }
         : {}),
+      // Reset avatar backoff/schedule immediately when a lookup identifier changes (never touches manual uploads).
+      ...(() => {
+        const changes: ReturnType<typeof sql>[] = [];
+        if (input.email !== undefined) changes.push(sql`${contacts.email} IS DISTINCT FROM ${input.email}`);
+        if (input.linkedinUrl !== undefined) changes.push(sql`${contacts.linkedinUrl} IS DISTINCT FROM ${input.linkedinUrl}`);
+        if (input.xHandle !== undefined) changes.push(sql`${contacts.xHandle} IS DISTINCT FROM ${input.xHandle}`);
+        if (input.website !== undefined) changes.push(sql`${contacts.website} IS DISTINCT FROM ${input.website}`);
+        if (input.blueskyHandle !== undefined) {
+          changes.push(sql`${contacts.blueskyHandle} IS DISTINCT FROM ${normalizeBlueskyHandle(input.blueskyHandle)}`);
+        }
+        if (input.mastodonAcct !== undefined) {
+          changes.push(sql`${contacts.mastodonAcct} IS DISTINCT FROM ${normalizeMastodonAcct(input.mastodonAcct)}`);
+        }
+        if (changes.length === 0 || input.profileImageUrl !== undefined) return {};
+        const changedExpr = sql.join(changes, sql` OR `);
+        return {
+          profileImageDueAt: sql`CASE WHEN ${contacts.profileImageSource} IS DISTINCT FROM 'upload' AND (${changedExpr}) THEN NULL ELSE ${contacts.profileImageDueAt} END`,
+          profileImageMisses: sql`CASE WHEN ${contacts.profileImageSource} IS DISTINCT FROM 'upload' AND (${changedExpr}) THEN 0 ELSE ${contacts.profileImageMisses} END`,
+        };
+      })(),
       // A user moving this slider (contact-form.tsx, or the AI-capture review
       // step) is the strongest closeness signal the app ever gets, and it is
       // what lifts a contact above EVIDENCE_FLOOR. Mirror it here — but only

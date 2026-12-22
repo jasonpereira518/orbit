@@ -27,11 +27,11 @@ import {
   AI_PROVIDER_LABELS,
   UserFacingError,
   asActionResult,
-  describeOAuthReason,
   AI_KEY_REJECTED_MESSAGE,
   isAiKeyRejectedError,
   isMissingAiApiKeyError,
 } from "../src/lib/errors";
+import { describeOAuthReason } from "../src/lib/oauth-return";
 
 let failures = 0;
 function check(name: string, cond: boolean, extra?: unknown) {

@@ -72,6 +72,7 @@ import { summarizeImport, type ImportChip } from "@/lib/imports/import-summary";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { importUndoable, withinUndoWindow } from "@/lib/imports/import-finish";
 import { cn } from "@/lib/utils";
+import { SegmentedTabs } from "@/components/ui/segmented-control";
 import { OrbitArt } from "@/components/brand/orbit-art";
 
 const CONNECTIONS_BADGE = "bg-import-connections/10 text-import-connections";
@@ -769,30 +770,14 @@ function ImportPeopleList({
   return (
     <div>
       <h3 className="text-sm font-medium">People</h3>
-      <div
-        role="tablist"
-        aria-label="People in this import"
-        className="mt-1.5 inline-flex rounded-lg border border-border/60 p-0.5 text-xs"
-      >
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={outcome === t.key}
-            disabled={t.n === 0}
-            onClick={() => setOutcome(t.key)}
-            className={cn(
-              "rounded-md px-2.5 py-1 transition-colors disabled:opacity-50",
-              outcome === t.key
-                ? "bg-muted font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {OUTCOME_LABEL[t.key]} · {t.n.toLocaleString()}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        label="People in this import"
+        size="sm"
+        className="mt-1.5"
+        value={outcome}
+        onChange={setOutcome}
+        tabs={tabs.map((t) => ({ key: t.key, label: OUTCOME_LABEL[t.key], count: t.n, disabled: t.n === 0 }))}
+      />
 
       {!page ? (
         <p className="mt-2 text-xs text-muted-foreground">Loading people…</p>

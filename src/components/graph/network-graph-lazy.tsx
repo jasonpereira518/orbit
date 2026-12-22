@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { GraphPayload } from "@/components/graph/graph-chart-types";
 import { decodeGraphPayload, type GraphWire } from "@/lib/graph-wire";
 import { predictSlowIntro } from "@/lib/graph/intro-choreography";
@@ -86,7 +86,16 @@ export function NetworkGraphLazy({
   // Loaded without a Suspense boundary — see constellation-modules.ts for why that matters.
   const graph = useNetworkGraphModule();
   const layoutReady = useSkyLayoutReady(payload);
-  if (!graph || !layoutReady) {
+  /**
+   * Once the chart has been on screen it stays mounted. A write elsewhere revalidates /graph and
+   * the server hands down a new payload whose layout is not cached yet; holding the chart on that
+   * swapped it for the loading panel and back, a remount that threw away the selection, filters
+   * and camera. `NetworkGraph` adopts the new payload itself, laid out in slices first.
+   * (State set during render, React's pattern for remembering something from a previous render.)
+   */
+  const [shownOnce, setShownOnce] = useState(false);
+  if (graph && layoutReady && !shownOnce) setShownOnce(true);
+  if (!graph || (!layoutReady && !shownOnce)) {
     return <ConstellationLoading className={CONSTELLATION_STAGE_HEIGHT} />;
   }
   return <graph.NetworkGraph initialData={payload} />;

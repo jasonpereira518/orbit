@@ -66,6 +66,7 @@ export function EditAttendeeDialog({
   const router = useRouter();
   const [pending, start] = useGuardedTransition();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [form, setForm] = useState({
     fullName: row.fullName ?? "",
     email: row.email ?? "",
@@ -108,7 +109,7 @@ export function EditAttendeeDialog({
           return;
         }
         if (result.reason === "empty") {
-          toast.error("Give them a name, an email, a LinkedIn URL or a handle");
+          setNameError("Give them a name, an email, a LinkedIn URL or a handle");
           return;
         }
         toast.error("That person is no longer on this roster");
@@ -147,7 +148,16 @@ export function EditAttendeeDialog({
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="a-name" label="Name" value={form.fullName} onChange={set("fullName")} />
+          <Field
+            id="a-name"
+            label="Name"
+            value={form.fullName}
+            error={nameError}
+            onChange={(value) => {
+              set("fullName")(value);
+              setNameError(null);
+            }}
+          />
           <Field id="a-email" label="Email" value={form.email} onChange={set("email")} type="email" />
           <Field id="a-company" label="Company" value={form.company} onChange={set("company")} />
           <Field id="a-title" label="Title" value={form.title} onChange={set("title")} />
@@ -223,6 +233,7 @@ function Field({
   onChange,
   type = "text",
   placeholder,
+  error,
 }: {
   id: string;
   label: string;
@@ -230,9 +241,10 @@ function Field({
   onChange: (value: string) => void;
   type?: string;
   placeholder?: string;
+  error?: string | null;
 }) {
   return (
-    <FormField htmlFor={id} label={label} className="space-y-1">
+    <FormField htmlFor={id} label={label} error={error} className="space-y-1">
       <Input
         id={id}
         type={type}

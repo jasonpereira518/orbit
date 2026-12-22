@@ -5,7 +5,8 @@
  *
  * They exist so "opening the chart is slow" can be split into WHICH stage is slow, in the
  * DevTools Performance panel's Timings track or from a script
- * (`scripts/bench/constellation-interactions.mjs` reads them). Nothing in the product reads them.
+ * (`scripts/bench/constellation-interactions.mjs` reads them). The one product reader is
+ * `open-report.ts`, which sends a bucketed summary of each open as `constellation_opened`.
  *
  * Each stage marks once per open: a filter change recomputes the layout, but it is not the open.
  * An open starts at `data-fetch-start` or, where the fetch happened on the server and the client
@@ -33,12 +34,14 @@ export function openStageMarked(stage: OpenStage) {
   return done.has(stage);
 }
 
-export function markOpenStage(stage: OpenStage) {
-  if (typeof performance === "undefined" || typeof performance.mark !== "function") return;
+/** Marks `stage` for this open. Returns whether this call marked it (false: already marked). */
+export function markOpenStage(stage: OpenStage): boolean {
+  if (typeof performance === "undefined" || typeof performance.mark !== "function") return false;
   if (stage === "data-fetch-start" || (stage === "data-received" && !done.has("data-fetch-start"))) {
     done.clear();
   }
-  if (done.has(stage)) return;
+  if (done.has(stage)) return false;
   done.add(stage);
   performance.mark(OPEN_MARK_PREFIX + stage);
+  return true;
 }

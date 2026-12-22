@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { setLinkShared, updateMyLink } from "@/actions/recruiters";
@@ -52,41 +53,22 @@ export function RecruiterLinkEditor({
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="link-status">Status</Label>
-          <select
+          <SimpleSelect
             id="link-status"
-            className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 text-sm"
             value={form.status}
-            onChange={(e) =>
-              setForm((f) => ({
-                ...f,
-                status: e.target.value as RecruiterLinkStatus,
-              }))
-            }
-          >
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            onValueChange={(v) => setForm((f) => ({ ...f, status: v as RecruiterLinkStatus }))}
+            options={STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="link-rating">Your rating</Label>
-          <select
+          <SimpleSelect
             id="link-rating"
-            className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 text-sm"
             value={form.personalRating}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, personalRating: e.target.value }))
-            }
-          >
-            <option value="">No rating</option>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+            onValueChange={(v) => setForm((f) => ({ ...f, personalRating: v }))}
+            placeholder="No rating"
+            options={[{ value: "", label: "No rating" }, ...["1", "2", "3", "4", "5"].map((n) => ({ value: n, label: n }))]}
+          />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor="link-notes">Private notes</Label>

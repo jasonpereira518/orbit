@@ -86,6 +86,7 @@ import { connectorById } from "@/lib/connectors/registry";
 import { finalizeIngest, ingestEvents, openIngestContext } from "@/lib/ingest/events";
 import { eventsWindow, pruneStaleCalendarEvents, refreshCalendarWindow } from "@/lib/calendar-events";
 import { ingestPeople } from "@/lib/ingest/people";
+import { kickFreeAvatarSweep } from "@/lib/avatar-free-sweep";
 import {
   initialBlockedCount,
   startCursorForCap,
@@ -606,6 +607,9 @@ async function syncGoogleContacts(
   // Recalibrate closeness only for the run that finishes an initial read (no delta token was
   // held when it started), and only with budget to spare — the hourly drain is the backstop.
   await finalizeIngest(ctx, { recalibrate: !from?.syncToken && !deadlineReached(deadline) });
+  if (stats.contactsCreated > 0 || (!from?.syncToken && stats.addressBookMatched > 0)) {
+    await kickFreeAvatarSweep(ctx.userId).catch(() => null);
+  }
   return { cursor, exhausted: false };
 }
 
@@ -849,6 +853,9 @@ async function syncMicrosoftContacts(
 
   // Same rule as Google's contacts phase: recalibrate only when an initial read just finished.
   await finalizeIngest(ctx, { recalibrate: !from?.syncToken && !deadlineReached(deadline) });
+  if (stats.contactsCreated > 0 || (!from?.syncToken && stats.addressBookMatched > 0)) {
+    await kickFreeAvatarSweep(ctx.userId).catch(() => null);
+  }
   return { cursor, exhausted: false };
 }
 

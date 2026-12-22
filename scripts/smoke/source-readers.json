@@ -127,6 +127,12 @@
   "smoke-connector-outbox.ts": [
     "src/lib/connectors/outbox.ts"
   ],
+  "smoke-constellation-version.ts": [
+    "src/lib/constellation-sql.ts",
+    "src/lib/constellation-version.ts",
+    "src/lib/contact-avatar-sql.ts",
+    "src/lib/graph-data.ts"
+  ],
   "smoke-consume-bucket-args.ts": [
     "src/actions/events.ts",
     "src/lib/rate-limit.ts"
@@ -386,7 +392,14 @@
   "smoke-page-shell.ts": [
     "scripts/smoke-page-shell.baseline.json",
     "src/app/(clerk)/(app)",
-    "src/components"
+    "src/components",
+    "src/components/chat/source-chip.tsx",
+    "src/components/contacts/people-list-shell.tsx",
+    "src/components/events/edit-event-dialog.tsx",
+    "src/components/feedback/feedback-panel.tsx",
+    "src/components/outreach/unified-outreach-hub.tsx",
+    "src/components/settings/integrations-dialog.tsx",
+    "src/components/ui/segmented-control.tsx"
   ],
   "smoke-pcm-worklet.ts": [
     "public/orbit-pcm-worklet.js"
@@ -504,6 +517,11 @@
     "src/app/not-found.tsx",
     "src/app/scan/[token]/page.tsx"
   ],
+  "smoke-solar-system.ts": [
+    "src/components/brand/solar-system.module.css",
+    "src/components/graph/graph-canvas-flow.tsx",
+    "src/components/graph/network-graph.tsx"
+  ],
   "smoke-speech-quota.ts": [
     "src/app/api/speech/token/route.ts",
     "src/lib/ai.ts",
@@ -547,7 +565,6 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
-    "src/components/outreach/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",
     "src/lib/toast-copy.ts"

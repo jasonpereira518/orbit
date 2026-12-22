@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import {
   ArrowLeft,
   Bug,
@@ -58,6 +59,7 @@ import type { FeedbackPanelTarget } from "@/lib/feedback-events";
 import type { FeedbackThread, MyFeedbackRow } from "@/lib/feedback-thread";
 import type { DockLayout } from "@/lib/feedback-dock";
 import { cn } from "@/lib/utils";
+import { SegmentedTabs } from "@/components/ui/segmented-control";
 import { blobToDataUrl } from "@/lib/screenshot-capture";
 import { toast } from "@/lib/toast";
 
@@ -480,42 +482,26 @@ export function FeedbackPanel({
         {/* Back and forth between the inbox and the conversation you were in, from any screen.
             Only once there is a conversation to go back to. */}
         {lastThreadId && (
-          <div
-            role="tablist"
-            aria-label="Feedback"
-            className="flex shrink-0 gap-1 border-b border-border/60 px-5 py-2 pr-12"
-          >
-            {(
-              [
-                { key: "list", label: "Inbox", active: target.view === "list" },
+          <div className="flex shrink-0 border-b border-border/60 px-5 py-2 pr-12">
+            <SegmentedTabs
+              label="Feedback"
+              size="sm"
+              className="max-w-full"
+              value={target.view === "thread" && target.id === lastThreadId ? "thread" : "list"}
+              onChange={(key) =>
+                onTargetChange(key === "list" ? { view: "list" } : { view: "thread", id: lastThreadId })
+              }
+              tabs={[
+                { key: "list", label: (mine?.some((r) => r.unread || r.giftWaiting) ?? false) ? "Inbox •" : "Inbox" },
                 {
                   key: "thread",
                   label:
                     mine?.find((r) => r.id === lastThreadId)?.subject ||
                     mine?.find((r) => r.id === lastThreadId)?.excerpt ||
                     "Conversation",
-                  active: target.view === "thread" && target.id === lastThreadId,
                 },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={tab.active}
-                onClick={() =>
-                  onTargetChange(tab.key === "list" ? { view: "list" } : { view: "thread", id: lastThreadId })
-                }
-                className={cn(
-                  "min-w-0 max-w-[60%] truncate rounded-full px-3 py-1 text-xs transition-colors",
-                  tab.active
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                {tab.key === "list" && (mine?.some((r) => r.unread || r.giftWaiting) ?? false) ? "Inbox •" : tab.label}
-              </button>
-            ))}
+              ]}
+            />
           </div>
         )}
         {target.view === "list" ? (
@@ -533,7 +519,7 @@ export function FeedbackPanel({
             </PanelHeader>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {mine === null ? (
-                <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>
+                <ListSkeleton className="px-5 py-4" label="Loading your feedback" />
               ) : mine.length === 0 ? (
                 <EmptyState
                   art="moon"
@@ -1067,7 +1053,7 @@ function PanelThread({
         </div>
       </PanelHeader>
       {thread === undefined ? (
-        <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>
+        <ListSkeleton className="px-5 py-4" label="Loading the conversation" />
       ) : thread === null ? (
         <p className="px-5 py-4 text-sm text-muted-foreground">That conversation isn’t available.</p>
       ) : (
