@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contextCap, fitOf, goalMatcher, initialsMatcher, nameLikeness, orderCandidates, type Candidate, type PersonText } from "@/lib/search-fit";
+import { contextCap, fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, type Candidate, type PersonText } from "@/lib/search-fit";
 import { parseSearchRequest, type SearchRequest } from "@/lib/search-request";
 
 const w = [4, 2, 1];
@@ -201,6 +201,22 @@ test("names in other scripts, and of one character", () => {
   assert.equal(nameLikeness("李", "王 伟"), 0);
 });
 
+/** What the people search asks of a name, for a query as typed. */
+const fitsRest = (query: string, name: string) =>
+  nameRestMatcher(query, parseSearchRequest(query).words)?.(name) ?? false;
+
+test("a word of asking in a name still has to be in the name", () => {
+  const rows: [query: string, name: string, fits: boolean][] = [
+    ["Mark Best", "Mark Best", true],
+    ["mark best", "Mark Smith", false],
+    ["Courtney Love", "Courtney Lovell", true],
+    ["Jason Good", "Good Mason", false],
+    // Every word of this one is already looked for.
+    ["Mark Smith", "Mark Smith", false],
+  ];
+  for (const [query, name, fits] of rows) assert.equal(fitsRest(query, name), fits, `${query} / ${name}`);
+});
+
 test("a lone letter is the start of another part of the name", () => {
   const rows: [query: string, name: string, fits: boolean][] = [
     ["priya r", "Priya Raman", true],
@@ -219,7 +235,7 @@ test("a lone letter is the start of another part of the name", () => {
     ["priya raman", "Priya Raman", false],
     ["j r", "Jade Raman", false],
   ];
-  for (const [query, name, fits] of rows) assert.equal(initialsMatcher(query)?.(name) ?? false, fits, `${query} / ${name}`);
+  for (const [query, name, fits] of rows) assert.equal(fitsRest(query, name), fits, `${query} / ${name}`);
 });
 
 test("a name typed with an initial is more like the name it fits", () => {

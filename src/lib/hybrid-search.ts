@@ -17,7 +17,7 @@ import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
-import { fitOf, goalMatcher, initialsMatcher, nameLikeness, orderCandidates, type Candidate } from "@/lib/search-fit";
+import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, type Candidate } from "@/lib/search-fit";
 import { parseSearchRequest, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { wordsArm, type WordHit } from "@/lib/search-words-arm";
 
@@ -571,9 +571,9 @@ type FoundPerson = Candidate & {
  * Everyone any arm found, with what is known of them before their profile is read.
  * `guaranteed` is what the filter alone makes of each request word: 1 where it covers it.
  *
- * An initial ("priya r") is one more word, at the end of `places` and of the returned `weights`,
- * which only a name can match. It weighs the least a word does, and is left out when it fits
- * nobody found.
+ * What a typed name has besides the request's words, such as an initial ("priya r"), is one more
+ * word at the end of `places` and of the returned `weights`, which only a name can match. It
+ * weighs the least a word does, and is left out when it fits nobody found.
  */
 function gather(
   query: string,
@@ -604,12 +604,12 @@ function gather(
     const row = nameOf.get(id);
     return hitOf.get(id) ?? (row && { fullName: row.full_name, preferredName: row.preferred_name });
   };
-  const fitsInitials = request.looksLikeName ? initialsMatcher(query) : null;
+  const fitsRest = request.looksLikeName ? nameRestMatcher(query, request.words) : null;
   const fitting = new Set(
-    fitsInitials &&
+    fitsRest &&
       [...fused.keys()].filter((id) => {
         const name = personOf(id);
-        return name && [name.fullName, name.preferredName ?? ""].some(fitsInitials);
+        return name && [name.fullName, name.preferredName ?? ""].some(fitsRest);
       })
   );
   const weights = fitting.size ? [...found.weights, Math.min(...found.weights)] : found.weights;

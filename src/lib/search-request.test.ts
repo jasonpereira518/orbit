@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { parseSearchRequest, REQUEST_FILLER, SHORT_FORMS } from "@/lib/search-request";
+import { GENERAL_WORDS, parseSearchRequest, REQUEST_FILLER, SHORT_FORMS } from "@/lib/search-request";
 
 const words = (query: string) => parseSearchRequest(query).words;
 const texts = (query: string) => words(query).map((w) => w.text);
@@ -18,8 +18,85 @@ test("keeps the meaningful words, with stems, prefixes and short forms", () => {
 
 test("drops the words of asking", () => {
   assert.deepEqual(texts("can you recommend someone for advice on crypto security?"), ["crypto", "security"]);
-  assert.deepEqual(texts("so is it up to us or not, if at all, as by no"), ["not", "all"]);
-  for (const filler of REQUEST_FILLER) assert.deepEqual(texts(`${filler} gardening`), ["gardening"], filler);
+  assert.deepEqual(texts("so is it up to us or not, if at all, as by no gardening"), ["gardening"]);
+  for (const filler of [...REQUEST_FILLER, ...GENERAL_WORDS]) assert.deepEqual(texts(`${filler} gardening`), ["gardening"], filler);
+});
+
+test("what is said of anyone, or of any job, is not a word to look for", () => {
+  const rows: [string, string[]][] = [
+    // Ways of asking.
+    ["who should I ask about beekeeping?", ["beekeeping"]],
+    ["who could I speak to about pensions", ["pensions"]],
+    ["whos good with spreadsheets", ["spreadsheets"]],
+    ["is there anybody I could reach out to in Oslo", ["oslo"]],
+    ["who's worth meeting in Oslo", ["oslo"]],
+    ["get me some introductions to architects", ["architects"]],
+    ["who might I call about a leak?", ["leak"]],
+    ["who can I learn the cello from", ["cello"]],
+    // Ways of saying what someone does.
+    ["someone who bakes for a living", ["bakes"]],
+    ["who focuses on pensions", ["pensions"]],
+    ["anyone specialising in roofs", ["roofs"]],
+    ["people working on batteries", ["batteries"]],
+    ["who's in charge of payroll", ["payroll"]],
+    ["folks who are really into sailing", ["sailing"]],
+    ["who likes sailing", ["sailing"]],
+    ["the guy who fixes boats", ["fixes", "boats"]],
+    ["people using Terraform", ["terraform"]],
+    // Any job, company or field.
+    ["marketing roles", ["marketing"]],
+    ["companies doing carpentry", ["carpentry"]],
+    ["people with experience in roofing", ["roofing"]],
+    ["someone with a background in tax", ["tax"]],
+    ["tax experts", ["tax"]],
+    ["in the wine industry", ["wine"]],
+    ["who is in the wine space", ["wine"]],
+    // Where someone is.
+    ["who lives in Oslo", ["oslo"]],
+    ["Oslo-based bakers", ["oslo", "bakers"]],
+    ["anyone located near Oslo", ["oslo"]],
+    ["who do I have in the Oslo area", ["oslo"]],
+    ["who will be in Oslo?", ["oslo"]],
+    ["who went to Brown", ["brown"]],
+    ["who else is there in Oslo right now", ["oslo"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
+});
+
+test("the same words are kept where they do say something", () => {
+  const rows: [string, string[]][] = [
+    ["used car dealer", ["used", "car", "dealer"]],
+    ["Go developers", ["go", "developers"]],
+    ["who knows Go", ["go"]],
+    ["live music", ["live", "music"]],
+    ["assisted living nurse", ["assisted", "living", "nurse"]],
+    ["call center managers", ["call", "center", "managers"]],
+    ["a charge nurse", ["charge", "nurse"]],
+    ["career coach", ["career", "coach"]],
+    ["social worker", ["social", "worker"]],
+    ["public speaking", ["public", "speaking"]],
+    ["machine learning", ["machine", "learning"]],
+    ["human rights", ["human", "rights"]],
+    ["user experience researcher", ["user", "experience", "researcher"]],
+    ["someone in space", ["space"]],
+    ["the space industry", ["space"]],
+    ["field engineers", ["field", "engineers"]],
+    ["area manager", ["area", "manager"]],
+    ["inside sales", ["inside", "sales"]],
+    ["open source", ["open", "source"]],
+    ["small business owners", ["small", "business", "owners"]],
+    ["New York Times", ["new", "york", "times"]],
+    ["Capital One", ["capital", "one"]],
+    // A verb elsewhere, and a name here.
+    ["introduce me to Will", ["will"]],
+    ["Will Harper", ["will", "harper"]],
+    ["May Lin", ["may", "lin"]],
+    ["Guy Harris", ["guy", "harris"]],
+    ["who works at Focus Labs", ["focus", "labs"]],
+    ["who works at the Met", ["met"]],
+    ["former manager", ["former", "manager"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
 });
 
 test("a query with nothing left is one word, the whole phrase, and says so", () => {
@@ -53,7 +130,7 @@ test("an abbreviation we know may have dots in it", () => {
   // Initials are not one, nor is a file name or the end of a sentence.
   assert.deepEqual(texts("J.R. Tolliver"), ["tolliver"]);
   assert.deepEqual(texts("Node.js"), ["node", "js"]);
-  assert.deepEqual(texts("likes tea. Hi."), ["likes", "tea", "hi"]);
+  assert.deepEqual(texts("grows tea. Hi."), ["grows", "tea", "hi"]);
 });
 
 test("the US is a place, and us is not", () => {
@@ -61,7 +138,7 @@ test("the US is a place, and us is not", () => {
     ["who do I know in the US?", ["us"]],
     ["who do I know in the us", ["us"]],
     ["designers in the U.S.", ["designers", "us"]],
-    ["US based designers", ["us", "based", "designers"]],
+    ["US based designers", ["us", "designers"]],
     ["who can help us", ["who can help us"]],
     ["WHO CAN HELP US HIRE", ["hire"]],
     ["introduce us to designers", ["designers"]],
@@ -110,6 +187,13 @@ test("looksLikeName: up to four words, none of them a word of asking", () => {
     ["find designers", false],
     ["need a lawyer", false],
     ["AT&T", true],
+    // Dropped as words, and names all the same.
+    ["Courtney Love", true],
+    ["Steve Jobs", true],
+    ["Jason Good", true],
+    ["about Stripe", false],
+    ["marketing roles", false],
+    ["there now", false],
     ["don't Stripe", false],
   ];
   for (const [query, expected] of rows) {
@@ -147,7 +231,7 @@ test("contractions leave no fragments behind", () => {
     ["don't know Stripe", ["stripe"]],
     ["DON’T know Stripe", ["stripe"]],
     ["can't won’t isn't wouldn't've gardening", ["gardening"]],
-    ["who've worked at Stripe", ["worked", "stripe"]],
+    ["who've worked at Stripe", ["stripe"]],
     ["Ana's you're they’ll Bo'd I'm gardening", ["ana", "bo", "gardening"]],
     ["Don", ["don"]],
     ["O'Brien D’Angelo L'Oréal", ["brien", "angelo", "oréal"]],
@@ -187,17 +271,23 @@ test("the small words before a word say what kind of thing it is", () => {
     // Somewhere people belong.
     ["anyone at Harper?", ["harper:org"]],
     ["who works for Marsh & Co", ["marsh:org", "co:org"]],
-    ["she went to Brown", ["she", "went", "brown:org"]],
+    ["she went to Brown", ["brown:org"]],
+    ["who attended Brown?", ["brown:org"]],
+    ["anyone who joined Quill recently", ["quill:org"]],
+    ["companies like Quill", ["quill:org"]],
     ["people from the University of Sterling", ["university:org", "sterling:org"]],
-    ["designers at Quill or Harper who like tea", ["designers", "quill:org", "harper:org", "like", "tea"]],
+    ["designers at Quill or Harper who like tea", ["designers", "quill:org", "harper:org", "tea"]],
     // A place, or a field.
     ["plumbers in Paris or Lyon", ["plumbers", "paris:in", "lyon:in"]],
     ["who is in insurance", ["insurance:in"]],
     ["welders in the north at Quill", ["welders", "north:in", "quill:org"]],
     // A place.
     ["bakers near Bristol", ["bakers", "bristol:near"]],
-    ["bakers based in Bristol", ["bakers", "based", "bristol:near"]],
-    ["who lives in Florence and sells insurance", ["lives", "florence:near", "sells", "insurance"]],
+    ["bakers based in Bristol", ["bakers", "bristol:near"]],
+    ["who lives in Florence and sells insurance", ["florence:near", "sells", "insurance"]],
+    ["in the greater Bristol area", ["bristol:in"]],
+    ["Bristol-based bakers", ["bristol:in", "bakers"]],
+    ["bakers, London based", ["bakers", "london:in"]],
     ["who moved to Lincoln", ["moved", "lincoln:near"]],
     // Somewhere they no longer are.
     ["who used to work at Quill", ["quill:past"]],
@@ -205,7 +295,8 @@ test("the small words before a word say what kind of thing it is", () => {
     ["ex-Quill bakers", ["quill:past", "bakers:past"]],
     ["ex Quill", ["quill:past"]],
     ["former Quill staff", ["quill:past", "staff:past"]],
-    ["formerly at Quill, now at Harper", ["quill:past", "now", "harper:org"]],
+    ["former employees of Quill", ["quill:past"]],
+    ["formerly at Quill, now at Harper", ["quill:past", "harper:org"]],
     ["people who left Quill", ["quill:past"]],
     ["who was at Quill before?", ["quill:past"]],
   ];
@@ -220,9 +311,13 @@ test("without such a word nothing is said about a word", () => {
     ["in-house counsel", ["house", "counsel"]],
     ["check-in manager", ["check", "manager"]],
     ["at-home nurses", ["home", "nurses"]],
-    ["near-term planning", ["near", "term", "planning"]],
+    ["near-term planning", ["term", "planning"]],
     ["left-handed painters", ["left", "handed", "painters"]],
+    ["Left Field Labs", ["left", "field", "labs"]],
+    ["painters on the left bank", ["painters", "left", "bank"]],
     ["looking for Harper", ["harper"]],
+    ["someone like Harper", ["harper"]],
+    ["who joined in", ["who joined in"]],
     ["friends with Harper", ["friends", "harper"]],
     ["talk to Harper", ["harper"]],
     ["used car dealer", ["used", "car", "dealer"]],
@@ -234,7 +329,7 @@ test("without such a word nothing is said about a word", () => {
     ["ex-CTO", ["ex", "cto"]],
     ["former product managers", ["former", "product", "managers"]],
     // Where someone used to live is not where they are now.
-    ["used to live in Bristol", ["live", "bristol"]],
+    ["used to live in Bristol", ["bristol"]],
     // Typed both ways, it is both.
     ["Harper at Harper", ["harper"]],
   ];
@@ -243,11 +338,12 @@ test("without such a word nothing is said about a word", () => {
 
 test("a word of asking right after \"at\" is a company", () => {
   assert.deepEqual(cues("who works at Connect?"), ["connect:org"]);
+  assert.deepEqual(cues("who works at Left Field Labs"), ["left:org", "field:org", "labs:org"]);
   assert.deepEqual(cues("anyone at Best Buy"), ["best:org", "buy:org"]);
   assert.deepEqual(cues("who works for Contact Energy"), ["contact:org", "energy:org"]);
   assert.deepEqual(cues("anyone at Quill looking for help"), ["quill:org"]);
   assert.deepEqual(cues("someone at work who bakes"), ["bakes"]);
-  assert.deepEqual(cues("who is going to help"), ["going"]);
+  assert.deepEqual(cues("anyone at a company in Bristol"), ["bristol:in"]);
 });
 
 test("empty input has no words", () => {

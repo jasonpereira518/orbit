@@ -179,12 +179,14 @@ function initialsFound(initials: string[], parts: string[], words: string[]): nu
 }
 
 /**
- * Whether a name fits every initial typed, or null when none was. The words typed beside them
- * have to be in it too: "series b" is not asking for a Bob.
+ * Whether a name has the parts of it that are not among the words looked for: an initial, or a
+ * surname like Best that is a word of asking elsewhere. Null when there is no such part. The
+ * others have to be in it too: "series b" is not asking for a Bob.
  */
-export function initialsMatcher(query: string): ((name: string) => boolean) | null {
+export function nameRestMatcher(query: string, words: RequestWord[]): ((name: string) => boolean) | null {
   const { parts, initials } = splitInitials(nameTokens(query));
-  if (!initials.length) return null;
+  const lookedFor = new Set(words.flatMap((word) => nameTokens(word.text)));
+  if (!initials.length && parts.every((part) => lookedFor.has(part))) return null;
   return (name) => {
     const words = nameTokens(name);
     return (

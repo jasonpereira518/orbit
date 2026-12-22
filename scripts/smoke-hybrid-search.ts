@@ -496,6 +496,14 @@ async function namesWithAnInitial(db: Db) {
   }
   let hits = await search("priya z");
   check("a letter that fits nobody changes nothing", hits.length >= 5 && hits.slice(0, 4).every((h) => h.fit === 1 && h.closeness === 90), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+  await addPeople(db, account, [
+    { fullName: "Mark Best", closeness: 5 },
+    { fullName: "Mark Smith", closeness: 90 },
+  ]);
+  hits = await search("Mark Best");
+  check("a surname that is also a word of asking still counts", hits[0]?.fullName === "Mark Best", names(hits).join(", "));
+  hits = await search("best Mark to ask");
+  check("but not in a question", hits[0]?.fullName === "Mark Smith", names(hits).join(", "));
   hits = await search("series b");
   check("\"series b\" is not a request for a Bob", hits[0]?.fullName === "Cy Dahl", names(hits).join(", "));
   const instant: string[][] = [];
