@@ -78,6 +78,10 @@ for (const key of keys) {
   check(`icon ${key} renders, decorative`, html.length > 0 && !html.startsWith("threw") && html.includes('aria-hidden'), html.slice(0, 80));
 }
 
+// Drive's own triangle, drawn here. Looking it up by domain returns Google's "G" instead.
+const drive = renderToStaticMarkup(React.createElement(JobIcon, { icon: "drive" }));
+check("Drive wears its own logo, not a looked-up favicon", drive.includes('data-mark="drive"') && !drive.includes("/api/logos/"));
+
 if (failures) {
   console.error(`\n${failures} progress-ring check(s) failed`);
   process.exit(1);

@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays, FileSpreadsheet, FileText, Mail, MessageCircle, Orbit, Users } from "lucide-react";
-import { GoogleMark, LinkedInMark, MicrosoftMark } from "@/components/settings/provider-marks";
+import { DriveMark, GoogleMark, LinkedInMark, MicrosoftMark } from "@/components/settings/provider-marks";
 import { NoteSourceMark } from "@/components/capture/note-source-mark";
 import type { JobIconKey } from "@/lib/jobs/job-visual";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ function Glyph({ icon }: { icon: JobIconKey }) {
     case "microsoft":
       return <MicrosoftMark className={fill} />;
     case "drive":
-      return <NoteSourceMark source="drive" className={fill} />;
+      return <DriveMark className={fill} />;
     case "orbit":
       return <NoteSourceMark source="orbit" className={fill} />;
     case "contacts-file":
