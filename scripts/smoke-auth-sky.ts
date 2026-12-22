@@ -87,8 +87,8 @@ check(`typed text is at least ${MIN_CONTRAST}:1`, typed >= MIN_CONTRAST, typed);
 const edge = contrastRatio(dark("--input"), dark("--card"));
 check("the edge is at least 3:1 on the card", edge >= 3, edge);
 check(
-  "focus, error and warning keep Clerk's own edge",
-  ["focus", "error", "warning"].every((state) => edgeKey?.includes(state)),
+  "focus, error, warning and success keep Clerk's own edge",
+  ["focus", "error", "warning", "success"].every((state) => edgeKey?.includes(state)),
   edgeKey,
 );
 check("no resting edge outside that rule", !("boxShadow" in field));

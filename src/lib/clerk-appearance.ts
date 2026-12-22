@@ -39,8 +39,8 @@ export const clerkAuthAppearance = {
     formFieldInput: {
       backgroundColor: "var(--muted)",
       "&::placeholder": { color: "var(--muted-foreground)" },
-      // At rest only: Clerk's focus ring and its red and amber edges must still win.
-      "&:not(:focus):not([data-feedback='error']):not([data-feedback='warning'])": {
+      // At rest only: Clerk's focus ring and its red, amber and green edges must still win.
+      "&:not(:focus):not([data-feedback='error']):not([data-feedback='warning']):not([data-feedback='success'])": {
         boxShadow: "0 0 0 1px var(--input)",
       },
     },
