@@ -29,6 +29,7 @@ import { kickFreeAvatarSweep, usersWithFreeAvatarCandidates } from "@/lib/avatar
 import {
   AvatarSourceRateLimitError,
   AvatarStorageError,
+  avatarSourceDailyLimit,
   fetchLinkedInPhoto,
   hasBlobStorage,
   hasMicrolinkApiKey,
@@ -62,17 +63,49 @@ const LEASE_MS = 300_000;
 const BATCH = 60;
 const BASE_PAUSE_MS = 30 * 60_000;
 const MAX_PAUSE_MS = 6 * 60 * 60_000;
+/** Datacenter IP block (HTTP 999): don't hammer LinkedIn every 30 min — park direct for 24 h. */
+const DATACENTER_BLOCK_PAUSE_MS = 24 * 60 * 60_000;
 /** Shortest wait when a run has nothing it can ask (LinkedIn's own cooldown, not a strike). */
 const MIN_PAUSE_MS = 10 * 60_000;
 
-/** Pause after the `strikes`-th LinkedIn refusal in a row: 30 min, doubling, at most 6 h. */
-export function pauseMsFor(strikes: number): number {
+/** Effective daily fill cap: scales above the default 60 when API keys raise source allowances. */
+export function effectiveAvatarFillLimit(): number {
+  const unavatarCap = Math.max(0, avatarSourceDailyLimit("unavatar") - SHARED_FILL_RESERVE);
+  const microlinkCap = hasMicrolinkApiKey()
+    ? RATE_LIMITS.avatarFill.limit
+    : Math.max(0, avatarSourceDailyLimit("microlink") - SHARED_FILL_RESERVE);
+  return Math.max(RATE_LIMITS.avatarFill.limit, unavatarCap + microlinkCap);
+}
+
+/** Daily fallback capacity the background queue can realistically spend across Unavatar + Microlink. */
+function dailyFallbackCapacity(): number {
+  const unavatarCap = Math.max(0, avatarSourceDailyLimit("unavatar") - SHARED_FILL_RESERVE);
+  const microlinkCap = hasMicrolinkApiKey()
+    ? RATE_LIMITS.avatarFill.limit
+    : Math.max(0, avatarSourceDailyLimit("microlink") - SHARED_FILL_RESERVE);
+  return Math.max(0, Math.min(unavatarCap + microlinkCap, effectiveAvatarFillLimit()));
+}
+
+/** Pause after the `strikes`-th LinkedIn refusal in a row: 30 min doubling to 6 h, or 24 h for HTTP 999. */
+export function pauseMsFor(strikes: number, status?: number): number {
+  if (status === 999) return DATACENTER_BLOCK_PAUSE_MS;
   return Math.min(MAX_PAUSE_MS, BASE_PAUSE_MS * 2 ** strikes);
 }
 
+/** Contact still lacks a usable own photo (so fill mode never burns quota on contacts that already have one). */
+const missingOwnPhotoSql = sql`
+  contacts.profile_image_source IS DISTINCT FROM 'upload'
+  AND (
+    contacts.profile_image_url IS NULL
+    OR btrim(contacts.profile_image_url) = ''
+    OR contacts.profile_image_url LIKE 'orbit:no-photo:%'
+    OR contacts.profile_image_url LIKE '%static.licdn.com/aero%'
+  )`;
+
 /**
- * Slugs still to do. In normal mode (`refreshCutoffMs === 0`), stale photos are left out so
- * a miss never loops them. In full refresh mode (`refreshCutoffMs > 0`), every non-blocked
+ * Slugs still to do. In normal fill mode (`refreshCutoffMs === 0`), only slugs where at least
+ * one contact still lacks a usable own photo are queued (and stale shared photos are left out
+ * so a miss never loops them). In full refresh mode (`refreshCutoffMs > 0`), every non-blocked
  * slug last resolved before the cutoff is included, missing first and oldest-resolved first,
  * and a miss on an existing photo keeps it while advancing `resolved_at`.
  * ponytail: linear in contacts with a slug, per batch and per admin poll; keep a per-slug
@@ -96,6 +129,7 @@ function pendingFrom(refreshCutoffMs = 0) {
    WHERE linkedin_slug IS NOT NULL
      AND linkedin_url ~* ${LINKEDIN_HOST_RE}
      AND ${notTourExample(contacts.source)}
+     AND ${missingOwnPhotoSql}
      AND NOT EXISTS (
        SELECT 1 FROM linkedin_avatars la
         WHERE la.slug = contacts.linkedin_slug
@@ -177,7 +211,10 @@ async function claimFallback(): Promise<{ unavatar: boolean; microlink: boolean 
   if (!unavatar && !microlink) return null;
   try {
     // Shared with the hourly fill: also caps a paid Microlink key, which skips the allowance.
-    await consumeBucket("avatarFill", "daily", RATE_LIMITS.avatarFill);
+    await consumeBucket("avatarFill", "daily", {
+      limit: effectiveAvatarFillLimit(),
+      windowSec: RATE_LIMITS.avatarFill.windowSec,
+    });
     return { unavatar, microlink };
   } catch (err) {
     if (isRateLimitedError(err)) return null;
@@ -228,7 +265,7 @@ async function resolveSlug(
     } catch (err) {
       if (!(err instanceof LinkedInDirectRateLimitError)) throw err;
       st.lastRefusal = err.status;
-      st.directOffUntil = Date.now() + pauseMsFor(st.strikes);
+      st.directOffUntil = Date.now() + pauseMsFor(st.strikes, err.status);
       st.strikes += 1;
     }
   }
@@ -316,9 +353,12 @@ export async function runLinkedInPhotoQueueTick(
         if (Date.now() >= deadline) break;
         const outcome = await resolveSlug(slug, st, { refresh });
         if (outcome === "blocked") {
-          // LinkedIn is off and today's fallback lookups are spent: wait for the next LinkedIn
-          // retry (at most 6 h), when the daily allowance may have reset too.
-          const resumeAt = Math.max(st.directOffUntil, Date.now() + MIN_PAUSE_MS);
+          // LinkedIn is off and today's fallback lookups are spent: wake up at most 6 h later
+          // so daily fallback buckets get used promptly even while HTTP 999 parks direct for 24 h.
+          const resumeAt = Math.min(
+            Math.max(st.directOffUntil, Date.now() + MIN_PAUSE_MS),
+            Date.now() + MAX_PAUSE_MS
+          );
           await patchRun(runId, { ...progress(), resumeAt, leaseUntil: 0 });
           return "paused";
         }
@@ -503,6 +543,10 @@ export async function resumeLinkedInPhotoQueueIfDue(
   }
   if (run?.stats?.stopped === true) return false;
   if (!hasBlobStorage()) return false;
+  // Kick free Tier 0–2 sweeps first so Google/Outlook/Gravatar/social photos fill before quota'd fallbacks.
+  for (const pendingUser of await usersWithFreeAvatarCandidates(10).catch(() => [])) {
+    await kickFreeAvatarSweep(pendingUser).catch(() => null);
+  }
   if ((await countPendingSlugs()) === 0) return false;
   await startLinkedInPhotoQueue(kick, { trigger: "schedule" });
   return true;
@@ -546,6 +590,7 @@ export type LinkedInPhotoQueueMetrics = {
   } | null;
   /** Fallback (Unavatar + Microlink) lookups the queue may still spend today. */
   fallbackLeftToday: number;
+  dailyFallbackLimit: number;
   unavatarLeftToday: number;
   microlinkLeftToday: number;
   /** Breakdown of pending slugs: brand-new vs. due miss retries vs. due stale refreshes. */
@@ -554,8 +599,9 @@ export type LinkedInPhotoQueueMetrics = {
   refreshDue: number;
   /** People per hour over the run so far, pauses included, so the estimate stays honest. */
   perHour: number | null;
-  /** Estimated ms to clear `pending` at `perHour`, and the moment that lands (epoch ms). */
+  /** Estimated ms to clear `pending`, whether derived from live rate or daily fallback quota. */
   etaMs: number | null;
+  etaSource: "rate" | "fallback" | null;
   finishAt: number | null;
 };
 
@@ -587,6 +633,7 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
       WHERE contacts.linkedin_slug IS NOT NULL
         AND contacts.linkedin_url ~* ${LINKEDIN_HOST_RE}
         AND ${notTourExample(contacts.source)}
+        AND ${missingOwnPhotoSql}
     `),
     db.execute(sql`
       SELECT
@@ -614,11 +661,14 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
     missingWithoutSource: Math.max(0, missingPhoto - missingWithSource),
   };
   const blobReady = hasBlobStorage();
+  const dailyFallbackLimit = dailyFallbackCapacity();
   const unavatarLeftToday = Math.max(0, unavatar - SHARED_FILL_RESERVE);
   const microlinkLeftToday = Math.max(0, microlink - SHARED_FILL_RESERVE);
   // Total remaining capacity across both independent sources, capped by the daily fill cap.
   const fallbackLeftToday = Math.max(0, Math.min(unavatarLeftToday + microlinkLeftToday, fill));
   if (!run) {
+    const idleEtaMs =
+      pending > 0 && dailyFallbackLimit > 0 ? (pending / dailyFallbackLimit) * 86_400_000 : null;
     return {
       blobReady,
       autoRunEnabled: true,
@@ -627,14 +677,16 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
       coverage,
       run: null,
       fallbackLeftToday,
+      dailyFallbackLimit,
       unavatarLeftToday,
       microlinkLeftToday,
       newPending,
       retryPending,
       refreshDue,
       perHour: null,
-      etaMs: null,
-      finishAt: null,
+      etaMs: idleEtaMs,
+      etaSource: idleEtaMs ? "fallback" : null,
+      finishAt: idleEtaMs ? now + idleEtaMs : null,
     };
   }
 
@@ -664,7 +716,25 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
   const elapsedMs = (run.finishedAt?.getTime() ?? now) - run.startedAt.getTime();
   const done = found + missed + kept;
   const perHour = done > 0 && elapsedMs > 60_000 ? (done / elapsedMs) * 3_600_000 : null;
-  const etaMs = perHour && pending > 0 && run.status === "running" ? (pending / perHour) * 3_600_000 : null;
+  const directPaused = directOffUntil > now || state === "paused";
+  const etaSource: "rate" | "fallback" | null =
+    pending > 0 && run.status === "running"
+      ? directPaused
+        ? dailyFallbackLimit > 0
+          ? "fallback"
+          : null
+        : perHour
+          ? "rate"
+          : dailyFallbackLimit > 0
+            ? "fallback"
+            : null
+      : null;
+  const etaMs =
+    etaSource === "rate" && perHour
+      ? (pending / perHour) * 3_600_000
+      : etaSource === "fallback" && dailyFallbackLimit > 0
+        ? (pending / dailyFallbackLimit) * 86_400_000
+        : null;
 
   return {
     blobReady,
@@ -685,6 +755,7 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
       error: run.error,
     },
     fallbackLeftToday,
+    dailyFallbackLimit,
     unavatarLeftToday,
     microlinkLeftToday,
     newPending,
@@ -692,6 +763,7 @@ export async function getLinkedInPhotoQueueMetrics(now = Date.now()): Promise<Li
     refreshDue,
     perHour,
     etaMs,
+    etaSource,
     finishAt: etaMs ? now + etaMs : null,
   };
 }

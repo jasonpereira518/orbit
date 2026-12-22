@@ -42,8 +42,13 @@ function refusal(status: number | null | undefined): string {
   return status ? `HTTP ${status}` : "a cooldown";
 }
 
-const finishing = (m: LinkedInPhotoQueueMetrics) =>
-  m.finishAt ? ` At this rate it finishes around ${clock(m.finishAt, true)}.` : "";
+const finishing = (m: LinkedInPhotoQueueMetrics) => {
+  if (!m.etaMs) return "";
+  if (m.etaSource === "fallback") {
+    return ` At ~${m.dailyFallbackLimit}/day fallback quota, that takes ~${formatDuration(m.etaMs)}.`;
+  }
+  return m.finishAt ? ` At this rate it finishes around ${clock(m.finishAt, true)}.` : "";
+};
 
 function stateLine(m: LinkedInPhotoQueueMetrics): string {
   const modeLabel = m.run?.mode === "refresh" ? "Full refresh running" : "Running";
@@ -191,6 +196,13 @@ export function LinkedInPhotoQueuePanel({ initial }: { initial: LinkedInPhotoQue
             {missingWithSource.toLocaleString()} missing with a lookup source ·{" "}
             {missingWithoutSource.toLocaleString()} missing with no email or profile link
           </p>
+          {m.run?.lastRefusal === 999 && m.pending > 0 && (
+            <p className="border-l-2 border-primary/50 pl-2 text-xs text-foreground">
+              LinkedIn blocks datacenter servers (HTTP 999), so direct checks are parked for 24 h.
+              For instant bulk fills, open <span className="font-medium">LinkedIn → My Network → Connections</span>{" "}
+              and run <span className="font-medium">Sync connection photos</span> in the Orbit Chrome extension (zero HTTP 999, zero quota).
+            </p>
+          )}
         </div>
 
         {/* Active / latest queue pass progress */}
@@ -240,7 +252,13 @@ export function LinkedInPhotoQueuePanel({ initial }: { initial: LinkedInPhotoQue
           <MetricTile
             label="Time left"
             value={m.etaMs ? formatDuration(m.etaMs) : "—"}
-            hint={m.etaMs ? "At the current rate" : "Shown once it has run a minute"}
+            hint={
+              m.etaSource === "fallback"
+                ? `At ~${m.dailyFallbackLimit}/day fallback quota`
+                : m.etaMs
+                  ? "At the current rate"
+                  : "Shown once it has run a minute"
+            }
             icon={Hourglass}
           />
         </div>
