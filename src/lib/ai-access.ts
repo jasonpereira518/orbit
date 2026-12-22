@@ -257,7 +257,7 @@ export async function managedPoolState(now = Date.now()): Promise<PoolState> {
   try {
     const db = await getDb();
     // One statement, still one row with no site_settings row: the switch, plus every provider
-    // whose balance ran dry (a managed `quota` error, `runOnGrant`) within the last 2 hours —
+    // whose balance ran dry or whose key was refused (`runOnGrant`) within the last 2 hours —
     // longer than the 1 h per-instance record throttle, so a dry provider stays out on every
     // instance until one of them tries it again after the window.
     // The pool spend runs beside it: independent reads, so one round between them.
@@ -266,7 +266,8 @@ export async function managedPoolState(now = Date.now()): Promise<PoolState> {
         SELECT (SELECT managed_ai_paused FROM site_settings WHERE id = 1) AS paused,
                (SELECT web_search_paused FROM site_settings WHERE id = 1) AS web_search_paused,
                (SELECT array_agg(DISTINCT context->>'provider') FROM error_events
-                 WHERE source = ${ERROR_SOURCES.managedAi} AND kind = 'quota'
+                 WHERE source = ${ERROR_SOURCES.managedAi}
+                   AND (kind = 'quota' OR (kind = 'auth' AND context->>'keyRefused' = 'true'))
                    AND created_at > now() - interval '2 hours') AS dry,
                EXISTS (SELECT 1 FROM error_events
                  WHERE source = ${ERROR_SOURCES.managedAi} AND kind IN ('quota', 'auth')
@@ -560,9 +561,11 @@ export function typesafeClient(grant: DecisionGrant): {
  * `withUsage` call, not its callback, so `usage_events.error_kind` still records the
  * provider's real failure kind.
  *
- * A quota failure (Orbit's balance with that provider ran dry) also takes the provider out
- * of the managed set: on this instance at once, and on every other through the error event
- * `managedPoolState` reads.
+ * A quota failure (Orbit's balance with that provider ran dry) or a refused key (401/403)
+ * also takes the provider out of the managed set: on this instance at once, and on every
+ * other through the error event `managedPoolState` reads. The key is judged by HTTP status,
+ * never by message text: a 400 that mentions an "invalid … key" is a bad request, and must not
+ * move every account off a working provider.
  */
 export async function runOnGrant<T>(grant: AiGrant<AiProvider>, call: Promise<T>): Promise<T> {
   try {
@@ -577,15 +580,17 @@ export async function runOnGrant<T>(grant: AiGrant<AiProvider>, call: Promise<T>
     if (!process.env.VERCEL) throw new AiAccessError("managed_unavailable", MANAGED_PROVIDER_FAILURE_MESSAGE);
     // ponytail: no in-request retry (9 call sites); the failing call errors once and later
     // calls fail over — add a function-taking retry helper if that one failure matters.
-    if (kind === "quota" && pauseCache) {
+    const status = (err as { status?: unknown } | null)?.status;
+    const keyRefused = kind === "auth" && (status === 401 || status === 403);
+    if ((kind === "quota" || keyRefused) && pauseCache) {
       pauseCache = { ...pauseCache, spent: new Set([...pauseCache.spent, grant.provider]) };
     }
-    if (shouldRecordThrottled(`ai.managed:${grant.provider}:${kind}`)) {
+    if (shouldRecordThrottled(`ai.managed:${grant.provider}:${keyRefused ? "key-refused" : kind}`)) {
       await recordErrorEvent({
         source: ERROR_SOURCES.managedAi,
         kind,
         message: err,
-        context: { provider: grant.provider, model: grant.model, operation: grant.operation },
+        context: { provider: grant.provider, model: grant.model, operation: grant.operation, keyRefused },
       });
     }
     throw new AiAccessError("managed_unavailable", MANAGED_PROVIDER_FAILURE_MESSAGE);

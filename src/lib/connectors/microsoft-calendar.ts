@@ -116,7 +116,8 @@ function parseWhen(when: GraphDateTimeTz | undefined): Date | null {
  *
  * `iCalUId` — never `id` — is the identity, exactly like Google's `iCalUID`: it is what
  * lets a user with both an ICS subscription and this connector end up with one interaction
- * per meeting instead of two.
+ * per meeting instead of two. Unlike Google's, it already differs for each occurrence of a
+ * recurring series, so an instance needs no id of its own.
  */
 export function toParsedEvent(raw: GraphEvent): ParsedCalendarEvent | null {
   const uid = raw.iCalUId || raw.id;
@@ -277,6 +278,7 @@ const WINDOW_SELECT = [
   "iCalUId",
   "subject",
   "body",
+  "bodyPreview",
   "location",
   "start",
   "end",
@@ -386,6 +388,20 @@ export function toStoredEvent(raw: GraphEvent, ownerEmail: string): StoredCalend
     guestsHidden,
     selfResponse: selfResponseOf(raw.responseStatus?.response),
     organizerEmail: raw.organizer?.emailAddress?.address?.toLowerCase() || null,
+  };
+}
+
+/** The recurring instances in a window read, as parsed events, for `logStartedOccurrences`. */
+export function occurrencesOf(
+  items: GraphEvent[],
+  ownerEmail: string
+): { events: ParsedCalendarEvent[]; selfEmails: string[] } {
+  return {
+    events: items
+      .filter((raw) => raw.seriesMasterId && !raw.isCancelled && !raw["@removed"])
+      .map(toParsedEvent)
+      .filter((e): e is ParsedCalendarEvent => e !== null),
+    selfEmails: [ownerEmail.toLowerCase()],
   };
 }
 

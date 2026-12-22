@@ -187,7 +187,8 @@ async function resolveVeto() {
   console.log("\nA single write asks before folding on a name");
   await reset();
   const existing = await add("Michael Chen", "Google", "Software Engineer");
-  const input = { fullName: "Michael Chen", company: "Meta", title: "Software Engineer" };
+  // No company on the new record, so the rules alone would fold it on name + title.
+  const input = { fullName: "Michael Chen", title: "Software Engineer" };
   const WRITE = { skipRevalidate: true, skipEmbedding: true, skipSummary: true, skipCloseness: true };
   const kept = await resolveOrCreateContact(USER, input, { ...WRITE, engines: jev(sameByCompany()) });
   check("a confident 'different people' creates a new contact instead of folding", kept.outcome === "created" && kept.contactId !== existing);
@@ -199,6 +200,12 @@ async function resolveVeto() {
   const e2 = await add("Michael Chen", "Google", "Software Engineer");
   const folded = await resolveOrCreateContact(USER, input, { ...WRITE, engines: NO_ENGINES });
   check("without a decision model the write folds exactly as before", folded.outcome === "matched" && folded.contactId === e2);
+
+  // Two employers is not one person, with or without a model: asked about, never folded.
+  const elsewhere = await resolveOrCreateContact(USER, { ...input, company: "Meta" }, { ...WRITE, engines: NO_ENGINES });
+  const asked = await db.query.duplicateSuggestions.findFirst({ where: eq(duplicateSuggestions.userId, USER) });
+  check("the same name and title at another company is a new contact, queued for review",
+    elsewhere.outcome === "created" && elsewhere.contactId !== e2 && asked?.status === "pending" && asked.confidence < 0.85, asked);
 }
 
 async function mentionsAndTargets() {

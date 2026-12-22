@@ -5092,12 +5092,14 @@ export function neonClient() {
  * search just falls back for that row.
  */
 export async function backfillEmbeddingVectors(
-  sql: ReturnType<typeof neon>,
-  limit = 500
+  sql: Pick<ReturnType<typeof neon>, "query">,
+  limit = 500,
+  /** Spliced in as an identifier, so a closed union: the two tables that have the column. */
+  table: "contact_embeddings" | "memory_chunks" = "contact_embeddings"
 ) {
   const result = await sql.query(
     `SELECT id, embedding
-     FROM contact_embeddings
+     FROM ${table}
      WHERE embedding_vector IS NULL
        AND embedding IS NOT NULL
      LIMIT ${Number(limit) || 500}`
@@ -5121,7 +5123,7 @@ export async function backfillEmbeddingVectors(
     .join(", ");
   try {
     await sql.query(
-      `UPDATE contact_embeddings AS ce
+      `UPDATE ${table} AS ce
        SET embedding_vector = v.vec
        FROM (VALUES ${tuples}) AS v(id, vec)
        WHERE ce.id = v.id`,
@@ -5140,7 +5142,7 @@ export async function backfillEmbeddingVectors(
     try {
       const literal = formatVectorLiteral(row.embedding);
       await sql.query(
-        `UPDATE contact_embeddings
+        `UPDATE ${table}
          SET embedding_vector = $1::vector
          WHERE id = $2`,
         [literal, row.id]

@@ -82,6 +82,7 @@ import { connectSignals, filterConnectPairsWithJev, judgeConnectPairs, loadConne
 import { RADAR_JEV_TUNING, radarCandidateWorthyQuestion } from "@/lib/decisions/catalog";
 import { decideEach, openEngines, type Engines } from "@/lib/decisions/engine";
 import { metContactIds } from "@/lib/met-contact";
+import { mentionsTerm } from "@/lib/search-tokens";
 import { buildProofIndex, verifyPicks } from "@/lib/radar/verify";
 import { composeDay, composeSlate, composeWeek, nextLocal5am, nextRadarRunAt, radarRunMode, type RadarRunMode } from "@/lib/radar/week";
 
@@ -223,7 +224,7 @@ function computeSteeringFit(row: RadarCandidateRow, steering: RadarSteering | nu
   if (!terms.length) return 0;
   const hay = `${row.title ?? ""} ${row.company ?? ""} ${row.industry ?? ""}`.toLowerCase();
   if (!hay.trim()) return 0;
-  const hits = terms.filter((t) => hay.includes(t)).length;
+  const hits = terms.filter((t) => mentionsTerm(hay, t)).length;
   return hits > 0 ? Math.min(1, 0.45 + hits * 0.25) : 0;
 }
 

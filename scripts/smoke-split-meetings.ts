@@ -49,6 +49,23 @@ check(
 );
 check("an empty meeting means no split", splitMeetings("Nov 3\n\nNov 5\nCall with Priya about hiring two PMs.", NOW).length === 0);
 
+const counts = "2 marketing leads from Acme\nThey want a demo of the product soon.\n\n4 junior engineers from Stripe\nAll of them are looking for new roles.";
+check("a count of people is not a date", splitMeetings(counts, NOW).length === 0, JSON.stringify(splitMeetings(counts, NOW)));
+for (const [line, iso] of [
+  ["Sept 3 - coffee", "2026-09-03"],
+  ["3 September 2026", "2026-09-03"],
+  ["Tues, June 2nd", "2026-06-02"],
+  ["Wednesday Jul. 1", "2026-07-01"],
+  ["1 Dec. lunch", null],
+] as const) {
+  const got = headerDate(line, NOW);
+  if (iso) check(`"${line}" is ${iso}`, got === iso, String(got));
+  else check(`"${line}" is read as a December date`, Boolean(got?.endsWith("-12-01")), String(got));
+}
+for (const line of ["Mar-a-Lago 3", "Decide 4 things", "3 mayors", "Sundar 11/3", "Monica 11/3"]) {
+  check(`"${line}" is not a date`, headerDate(line, NOW) === null, String(headerDate(line, NOW)));
+}
+
 if (failures) {
   console.error(`\n${failures} check(s) failed.`);
   process.exit(1);

@@ -125,7 +125,7 @@ function check(label: string, ok: boolean, detail?: unknown) {
 
 type Sent = { url: string; key: string | null; headers: Record<string, string>; body: string | null };
 const sent: Sent[] = [];
-let respondWith: "ok" | "key_refused" | "anthropic_out_of_credit" = "ok";
+let respondWith: "ok" | "key_refused" | "anthropic_out_of_credit" | "anthropic_key_revoked" = "ok";
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -152,6 +152,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json(
       { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } },
       { status: 400 },
+    );
+  }
+  if (respondWith === "anthropic_key_revoked" && /api\.anthropic\.com/.test(url)) {
+    return Response.json(
+      { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } },
+      { status: 401 },
     );
   }
   if (/embedContent|batchEmbedContents/.test(url)) {
@@ -1033,6 +1039,30 @@ async function transitions() {
   } finally {
     respondWith = "ok";
     await db.delete(errorEvents).where(quotaEvents);
+    forgetManagedAiPause();
+  }
+
+  console.log("\nOrbit's own key is revoked");
+  const authEvents = and(eq(errorEvents.source, "ai.managed"), eq(errorEvents.kind, "auth"));
+  await db.delete(errorEvents).where(authEvents);
+  try {
+    // A 400 that merely mentions a key is a bad request: it must not move anyone off Anthropic.
+    const worded = Object.assign(new Error("tools.0: invalid schema, unknown key 'x'"), { status: 400 });
+    const managedGrant = { provider: "anthropic", model: "x", source: "managed", keyOwner: "orbit", operation: "x" } as const;
+    await managedPoolState();
+    await runOnGrant(managedGrant, Promise.reject(worded)).catch(() => null);
+    check("a bad request that mentions a key leaves the provider in", !(await managedPoolState()).spent.has("anthropic"));
+    forgetManagedAiPause();
+    check("…on every instance", !(await managedPoolState()).spent.has("anthropic"));
+
+    respondWith = "anthropic_key_revoked";
+    r = await lastSent(() => json(U.proNone));
+    check("the call that found the key refused is answered by Orbit's OpenAI key", r.req?.key === OPENAI_MANAGED && !r.err, r.err);
+    forgetManagedAiPause();
+    check("a fresh pool read (any instance) has Anthropic out", (await managedPoolState()).spent.has("anthropic"));
+  } finally {
+    respondWith = "ok";
+    await db.delete(errorEvents).where(authEvents);
     forgetManagedAiPause();
   }
 }
