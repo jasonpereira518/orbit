@@ -43,8 +43,9 @@ export async function ensureOnboarded(page: Page): Promise<void> {
           await skip.click();
           return;
         }
-        if (await consent.isVisible()) await consent.check();
-        if (await quick.isVisible()) await quick.click();
+        // Timeouts, so a step that moves on between the look and the press is only tried again.
+        if (await consent.isVisible()) await consent.check({ timeout: 5_000 });
+        if (await quick.isVisible()) await quick.click({ timeout: 5_000 });
       },
       () => expect(page).toHaveURL(/\/dashboard$/, { timeout: 5_000 })
     );

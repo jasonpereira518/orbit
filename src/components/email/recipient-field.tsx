@@ -21,15 +21,16 @@ export function RecipientField({
   label,
   value,
   onChange,
+  onPick,
   suggestions = [],
-  autoFocus,
 }: {
   id: string;
   label: string;
   value: string[];
   onChange: (next: string[]) => void;
+  /** A suggestion was chosen, so who the address belongs to is known. */
+  onPick?: (person: ComposeRecipient) => void;
   suggestions?: ComposeRecipient[];
-  autoFocus?: boolean;
 }) {
   const listId = useId();
   const [text, setText] = useState("");
@@ -68,6 +69,11 @@ export function RecipientField({
     setText("");
     setResults([]);
     setActive(0);
+  }
+
+  function pick(person: ComposeRecipient) {
+    add(person.email);
+    onPick?.(person);
   }
 
   return (
@@ -110,7 +116,6 @@ export function RecipientField({
           // screen reader never heard the highlighted address.
           aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
           autoComplete="off"
-          autoFocus={autoFocus}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -141,7 +146,7 @@ export function RecipientField({
             if (e.key === "Enter" || e.key === "," || e.key === ";" || (e.key === "Tab" && text.trim())) {
               if (open && options[active] && e.key !== "," && e.key !== ";") {
                 e.preventDefault();
-                add(options[active].email);
+                pick(options[active]);
                 return;
               }
               if (text.trim()) {
@@ -159,7 +164,9 @@ export function RecipientField({
               add(pasted);
             }
           }}
-          className="min-w-[8rem] flex-1 bg-transparent py-1 text-sm outline-none"
+          // Narrow until there is text, so one address doesn't leave an empty second line. Not by
+          // focus: the window would move as a press outside lands, and the press would miss.
+          className={cn("flex-1 bg-transparent py-1 text-sm outline-none", text ? "min-w-[8rem]" : "min-w-8")}
         />
         {open && (
           <ul
@@ -175,7 +182,7 @@ export function RecipientField({
                 aria-selected={i === active}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  add(r.email);
+                  pick(r);
                 }}
                 onMouseEnter={() => setActive(i)}
                 className={cn(

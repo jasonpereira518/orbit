@@ -402,7 +402,7 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   ask("write_gone", "write_email", { contactId: adaId, body: "Hello" });
   await expect.poll(() => reply("write_gone"), { timeout: 20_000 }).toContain("draft_email");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "New email" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New message" })).toHaveCount(0);
   await page.locator('a[href="/contacts"]:visible').first().click();
   await expect(page).toHaveURL(/\/contacts/);
 
