@@ -5,6 +5,7 @@ import { APP_URL } from "@/lib/env";
 import type { OrbitApi } from "@/lib/api";
 import { Notice } from "../components/Notice";
 import { Avatar, Button, Meta, MicroLabel } from "../components/ui";
+import { SyncPhotosCard } from "./SyncPhotosCard";
 
 type RecentEvent = RecentEventsResponse["events"][number];
 
@@ -46,26 +47,39 @@ export function LogConnectionsView({ page, api }: { page: PageContext; api: Orbi
 
   if (people.length === 0) {
     return (
-      <Notice
-        icon={<Users size={18} />}
-        title="No connections showing"
-        body="Sort your connections by Recently added so the people you just met are at the top, then click the Orbit icon again."
-      />
+      <div className="flex flex-1 flex-col">
+        <SyncPhotosCard api={api} />
+        <Notice
+          icon={<Users size={18} />}
+          title="No connections showing"
+          body="Sort your connections by Recently added so the people you just met are at the top, then click the Orbit icon again."
+        />
+      </div>
     );
   }
-  if (loadError) return <Notice icon={<CalendarDays size={18} />} title="Couldn't load your events" body={loadError} />;
+  if (loadError) {
+    return (
+      <div className="flex flex-1 flex-col">
+        <SyncPhotosCard api={api} />
+        <Notice icon={<CalendarDays size={18} />} title="Couldn't load your events" body={loadError} />
+      </div>
+    );
+  }
   if (events && events.length === 0) {
     return (
-      <Notice
-        icon={<CalendarDays size={18} />}
-        title="No recent events"
-        body="Add the event in Orbit first (Events → Add event, its name is enough), then come back here."
-        action={
-          <Button variant="outline" onClick={() => chrome.tabs.create({ url: `${APP_URL}/events` })}>
-            Open Events
-          </Button>
-        }
-      />
+      <div className="flex flex-1 flex-col">
+        <SyncPhotosCard api={api} />
+        <Notice
+          icon={<CalendarDays size={18} />}
+          title="No recent events"
+          body="Add the event in Orbit first (Events → Add event, its name is enough), then come back here."
+          action={
+            <Button variant="outline" onClick={() => chrome.tabs.create({ url: `${APP_URL}/events` })}>
+              Open Events
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
@@ -97,7 +111,9 @@ export function LogConnectionsView({ page, api }: { page: PageContext; api: Orbi
   };
 
   return (
-    <div className="scroll-area flex-1 space-y-3 px-3 py-3">
+    <div className="scroll-area flex-1">
+      <SyncPhotosCard api={api} />
+      <div className="space-y-3 px-3 py-3">
       <div>
         <MicroLabel>Log at an event</MicroLabel>
         <p className="mt-1 text-[14px] font-medium leading-snug">Who did you meet?</p>
@@ -159,6 +175,7 @@ export function LogConnectionsView({ page, api }: { page: PageContext; api: Orbi
           <Meta>Opens Orbit to add a note and a follow-up for each. Nobody becomes a contact until you save.</Meta>
         )}
       </div>
+    </div>
     </div>
   );
 }

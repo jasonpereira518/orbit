@@ -34,7 +34,7 @@ import {
   upsertOutlookConnection,
 } from "../src/lib/outlook";
 import { MICROSOFT_SCOPES, grantCovers } from "../src/lib/microsoft-scopes";
-import { describeOAuthReason } from "../src/lib/errors";
+import { describeOAuthReason } from "../src/lib/oauth-return";
 import { decrypt, encrypt } from "../src/lib/crypto";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { pauseSync } from "../src/lib/provider-connections";

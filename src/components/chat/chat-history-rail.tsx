@@ -3,12 +3,25 @@
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { memo, useEffect, useMemo, useState, useRef } from "react";
 import { motion } from "motion/react";
-import { MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, Plus, Search, X } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  MessageCircleDashed,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pin,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { groupThreadsByDay, type ThreadLike } from "@/lib/chat-history-groups";
 import { RAIL_CLOSED_WIDTH, RAIL_OPEN_WIDTH } from "@/lib/chat-rail-pref";
 import { EASE_HOUSE } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
@@ -105,6 +118,14 @@ export type ChatHistoryRailProps<T extends RailThread> = {
   onRename?: (id: string, title: string) => void;
   /** Pin a conversation to the top, or unpin it. */
   onPin?: (id: string, pinned: boolean) => void;
+  /** Archive a conversation out of the list, or bring it back from the Archived view. */
+  onArchive?: (id: string, archived: boolean) => void;
+  /** Read the archived chats, for the Archived view at the foot of the list. Absent hides it. */
+  onLoadArchived?: () => Promise<readonly RailThread[]>;
+  /** Start a temporary chat: never listed, and gone once left. Absent hides the button. */
+  onNewTemporary?: () => void;
+  /** The chat on screen is temporary. */
+  temporaryActive?: boolean;
   /** Find conversations by their title or what was said in them. Absent hides the search box. */
   onSearch?: (query: string) => Promise<RailSearchHit[]>;
   /** The pointer came to rest on a row — a hint to start loading that thread. */
@@ -134,6 +155,10 @@ function ChatHistoryRailImpl<T extends RailThread>({
   onDelete,
   onRename,
   onPin,
+  onArchive,
+  onLoadArchived,
+  onNewTemporary,
+  temporaryActive = false,
   onSearch,
   onIntent,
   onIntentEnd,
@@ -145,6 +170,13 @@ function ChatHistoryRailImpl<T extends RailThread>({
   // Results carry the query they answer, so a slower earlier search cannot show under a newer one.
   const [found, setFound] = useState<{ query: string; hits: RailSearchHit[] } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  /** The Archived view in place of the list: null when closed, "loading" while it is read. */
+  const [archived, setArchived] = useState<readonly RailThread[] | "loading" | null>(null);
+  const openArchived = () => {
+    if (!onLoadArchived) return;
+    setArchived("loading");
+    onLoadArchived().then(setArchived, () => setArchived([]));
+  };
   const searchFor = query.trim();
   const searchingNow = searchFor.length >= 2;
 
@@ -277,7 +309,10 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 {thread.pinnedAt ? "Unpin" : "Pin"}
               </DropdownMenuItem>
             )}
-            {(onRename || onPin) && <DropdownMenuSeparator />}
+            {onArchive && (
+              <DropdownMenuItem onClick={() => onArchive(thread.id, true)}>Archive</DropdownMenuItem>
+            )}
+            {(onRename || onPin || onArchive) && <DropdownMenuSeparator />}
             <DropdownMenuItem variant="destructive" onClick={() => onDelete(thread.id)}>
               Delete
             </DropdownMenuItem>
@@ -317,6 +352,20 @@ function ChatHistoryRailImpl<T extends RailThread>({
               <Plus className="size-4" />
               New chat
             </Button>
+            {onNewTemporary && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className={cn("shrink-0 text-muted-foreground", temporaryActive && "bg-muted text-foreground")}
+                onClick={onNewTemporary}
+                aria-pressed={temporaryActive}
+                aria-label="Temporary chat"
+                title="Temporary chat — not saved to history or memory"
+              >
+                <MessageCircleDashed className="size-4" />
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -386,6 +435,55 @@ function ChatHistoryRailImpl<T extends RailThread>({
                   ))}
                 </ul>
               )
+            ) : archived !== null ? (
+              <section aria-label="Archived chats">
+                <button
+                  type="button"
+                  onClick={() => setArchived(null)}
+                  className="mb-1 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  Archived chats
+                </button>
+                {archived === "loading" ? (
+                  <ListSkeleton className="px-2 py-3" label="Loading archived chats" />
+                ) : archived.length === 0 ? (
+                  <p className="px-2 py-3 text-xs text-muted-foreground">No archived chats.</p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {archived.map((thread) => {
+                      const label = thread.title?.trim() || "New chat";
+                      return (
+                        <li key={thread.id} className="group relative">
+                          <button
+                            type="button"
+                            onClick={() => onSelect(thread.id)}
+                            aria-current={thread.id === activeId ? "true" : undefined}
+                            className={cn(
+                              "w-full rounded-lg px-2 py-1.5 pr-8 text-left text-sm leading-snug transition-colors",
+                              thread.id === activeId ? "bg-primary/10 font-medium text-primary" : "text-foreground/80 hover:bg-muted"
+                            )}
+                          >
+                            <span className="line-clamp-2">{label}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Unarchive: ${label}`}
+                            title="Unarchive"
+                            onClick={() => {
+                              onArchive?.(thread.id, false);
+                              setArchived((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== thread.id) : prev));
+                            }}
+                            className="absolute right-1 top-1.5 rounded p-1 text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <ArchiveRestore className="size-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
             ) : sections.length === 0 && loading ? (
               <ChatHistoryRailSkeleton />
             ) : sections.length === 0 ? (
@@ -403,7 +501,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 </section>
               ))
             )}
-            {!searchingNow && hasMore && onLoadMore && groups.length > 0 && (
+            {!searchingNow && archived === null && hasMore && onLoadMore && groups.length > 0 && (
               <Button
                 type="button"
                 variant="ghost"
@@ -413,6 +511,18 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 disabled={loadingMore}
               >
                 {loadingMore ? "Loading…" : "Show older chats"}
+              </Button>
+            )}
+            {!searchingNow && archived === null && onLoadArchived && !loading && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-1 w-full justify-start gap-2 text-xs text-muted-foreground"
+                onClick={openArchived}
+              >
+                <Archive className="size-3.5" />
+                Archived
               </Button>
             )}
           </div>

@@ -38,7 +38,7 @@ run(async () => {
   const { canConnect, extraConnectionPaused, refusedConnectUrl } = await import("../src/lib/connection-limits");
   const { enqueueWebhookEvents } = await import("../src/lib/webhooks/dispatch");
   const { evaluateAccountHealth, toAccountAlerts } = await import("../src/lib/account-alerts");
-  const { describeOAuthReason } = await import("../src/lib/errors");
+  const { describeOAuthReason } = await import("../src/lib/oauth-return");
   const { EXTRA_CONNECTION_DENIAL } = await import("../src/lib/plans/plan-config");
   const { loadAccountHealthInput } = await import("../src/lib/account-health");
 

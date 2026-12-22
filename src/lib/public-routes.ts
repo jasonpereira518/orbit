@@ -75,6 +75,7 @@ export const PUBLIC_ROUTES = [
   "/api/contacts/monthly-upkeep",
   "/api/avatars/linkedin-queue",
   "/api/contacts/name-sweep",
+  "/api/contacts/avatar-sweep",
   "/api/closeness/recalibrate",
   "/api/linkedin/timeline-events/backfill",
   "/api/relationships/run",

@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { HeroPin } from "@/components/landing/hero-pin";
 import { LandingHeader } from "@/components/landing/landing-header";
+import type { LandingTrailerHandle } from "@/components/landing/landing-trailer";
 import { usePastHeroPin } from "@/components/landing/use-past-hero-pin";
+import { OpenTrailerContext } from "@/components/landing/watch-demo-button";
 
 export function LandingPageShell({
   clerkOn,
@@ -28,9 +30,15 @@ export function LandingPageShell({
     setHeroPinEl(node);
   }, []);
 
+  // The player lives in the header; the hero copy opens it through this.
+  const trailerRef = useRef<LandingTrailerHandle>(null);
+  const openTrailer = useCallback((trigger: HTMLElement) => {
+    trailerRef.current?.open(trigger);
+  }, []);
+
   return (
-    <>
-      <LandingHeader pastHero={pastHero} {...authProps} />
+    <OpenTrailerContext value={openTrailer}>
+      <LandingHeader pastHero={pastHero} trailerRef={trailerRef} {...authProps} />
       {/* One <main> for the whole page (it used to wrap the hero alone), and the skip
           link's target. */}
       {/* On phones the page ends a fade's height lower, so its last links can scroll clear of
@@ -39,6 +47,6 @@ export function LandingPageShell({
         <HeroPin ref={setHeroPinNode} heroCopy={heroCopy} claim={claim} />
         {children}
       </main>
-    </>
+    </OpenTrailerContext>
   );
 }

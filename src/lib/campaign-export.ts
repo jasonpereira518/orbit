@@ -88,7 +88,7 @@ export function downloadCampaignCsv(campaignName: string, prospects: ProspectRow
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 
-  toast.success(`Exported ${prospects.length} prospects to CSV`);
+  toast.success(`Exported ${prospects.length} ${prospects.length === 1 ? "prospect" : "prospects"} to CSV`);
 }
 
 /**
@@ -151,7 +151,7 @@ export async function openGoogleSheetsWithData(campaignName: string, prospects: 
   // Open Google Sheets create in new tab
   window.open("https://sheets.new", "_blank", "noopener,noreferrer");
   toast.success(
-    `Copied ${prospects.length} prospects to clipboard — press Cmd+V (or Ctrl+V) in your new Google Sheet to paste`
+    `Copied ${prospects.length} ${prospects.length === 1 ? "prospect" : "prospects"} to clipboard — press Cmd+V (or Ctrl+V) in your new Google Sheet to paste`
   );
   return true;
 }
@@ -226,7 +226,7 @@ export async function copyNotionTable(prospects: ProspectRow[]): Promise<boolean
   }
 
   toast.success(
-    `Copied ${prospects.length} prospects as a Notion table — paste (Cmd+V / Ctrl+V) on any blank Notion page`
+    `Copied ${prospects.length} ${prospects.length === 1 ? "prospect" : "prospects"} as a Notion table — paste (Cmd+V / Ctrl+V) on any blank Notion page`
   );
   return true;
 }

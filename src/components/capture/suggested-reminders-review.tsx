@@ -11,6 +11,7 @@
  */
 
 import { useId, useState } from "react";
+import { SimpleSelect } from "@/components/ui/select";
 import { CalendarClock, ChevronDown, ChevronUp, Flame, Lightbulb } from "lucide-react";
 import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -175,25 +176,20 @@ function ReminderRow({
               <Label htmlFor={`${uid}-contact`} className="text-xs text-muted-foreground">
                 Contact
               </Label>
-              <select
+              {/* The empty value keeps the name the notes gave, so that person is not
+                  listed a second time below. */}
+              <SimpleSelect
                 id={`${uid}-contact`}
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 value={item.personNameOverride ?? ""}
-                onChange={(e) =>
-                  update(item.key, { personNameOverride: e.target.value || null })
-                }
-              >
-                {/* The empty value keeps the name the notes gave, so that person is not
-                    listed a second time below. */}
-                <option value="">{item.personName ?? "No contact"}</option>
-                {people
-                  .filter((p) => p.name.trim().toLowerCase() !== item.personName?.trim().toLowerCase())
-                  .map((p) => (
-                    <option key={p.key} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
+                onValueChange={(v) => update(item.key, { personNameOverride: v || null })}
+                placeholder={item.personName ?? "No contact"}
+                options={[
+                  { value: "", label: item.personName ?? "No contact" },
+                  ...people
+                    .filter((p) => p.name.trim().toLowerCase() !== item.personName?.trim().toLowerCase())
+                    .map((p) => ({ value: p.name, label: p.name })),
+                ]}
+              />
             </div>
           </div>
 

@@ -9,6 +9,7 @@ import { KnowledgeScroll } from "@/components/knowledge/knowledge-scroll";
 import { PeopleIndex } from "@/components/knowledge/people-index";
 import { RememberBackHref } from "@/components/layout/back-link";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { PageHeader } from "@/components/layout/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
@@ -49,12 +50,11 @@ export default async function KnowledgePage({
       className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-4"
     >
       <RenderStamp />
-      <div className={cn("shrink-0", selectedId ? "hidden lg:block" : "block")}>
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">Knowledge</h1>
-        <p className="mt-1 text-muted-foreground">
-          Everyone in your orbit and what Orbit knows about them.
-        </p>
-      </div>
+      <PageHeader
+        className={cn("shrink-0", selectedId ? "hidden lg:block" : "block")}
+        title="Knowledge"
+        description="Everyone in your orbit and what Orbit knows about them."
+      />
 
       <People selectedId={selectedId} />
     </div>

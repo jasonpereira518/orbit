@@ -96,8 +96,11 @@ function checkText(where: string, text: string) {
     if (broken(text))
       problems.push(`${where}  [${rule}]  ${text.slice(0, 90)}`);
   }
-  // Outreach keeps its own until its sweep (consistency PR 12).
-  if (text.trimEnd().endsWith("!") && !where.startsWith("src/components/outreach/"))
+  // These three keep theirs until #775 lands (consistency PR 12b).
+  if (
+    text.trimEnd().endsWith("!") &&
+    !/\/outreach\/(campaign-workspace|find-prospects-search|linkedin-browser-use-dialog)\.tsx/.test(where)
+  )
     problems.push(`${where}  [trailing "!"]  ${text.slice(0, 90)}`);
 }
 

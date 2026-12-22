@@ -27,7 +27,17 @@ import { chatDraftBlockEditSchema, chatDraftBlockIndexSchema } from "@/lib/email
 import { saveDraftBlockEdit, saveDraftEdit } from "@/lib/chat-draft-save";
 import { addMemory, deleteMemory, listMemories, type ChatMemory } from "@/lib/chat-memory";
 import { UserFacingError } from "@/lib/errors";
-import { PINNED_THREADS_MAX, pinThread, renameThread, searchThreads, type ThreadSearchHit } from "@/lib/chat-threads";
+import {
+  archiveThread,
+  deleteExpiredTemporaryThreads,
+  listedThread,
+  PINNED_THREADS_MAX,
+  pinThread,
+  renameThread,
+  searchThreads,
+  TEMPORARY_CHAT_MS,
+  type ThreadSearchHit,
+} from "@/lib/chat-threads";
 import { discardCountAfter, loadVersions, switchVersion } from "@/lib/chat-versions";
 import { isRefineKind, refineDraft } from "@/lib/chat-refine";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
@@ -87,6 +97,9 @@ const THREAD_CURSOR_RE =
 export async function listChatThreads(before?: string | null): Promise<ChatThreadPage> {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
+  // The cleanup for temporary chats nobody came back to: no scheduled job, just the next time
+  // their owner opens history. Only on the first page, which every visit reads.
+  if (!before) await deleteExpiredTemporaryThreads(userId);
   let olderThan: SQL | undefined;
   if (before) {
     const match = THREAD_CURSOR_RE.exec(before);
@@ -113,6 +126,7 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
     .where(
       and(
         eq(chatThreads.userId, userId),
+        listedThread(),
         or(
           sql`btrim(${chatThreads.title}) <> ''`,
           sql`exists (select 1 from chat_messages m where m.thread_id = "chat_threads"."id" and m.role = 'user')`
@@ -136,7 +150,9 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
           pinnedAt: chatThreads.pinnedAt,
         })
         .from(chatThreads)
-        .where(and(eq(chatThreads.userId, userId), isNotNull(chatThreads.pinnedAt), isNotNull(chatThreads.title)))
+        .where(
+          and(eq(chatThreads.userId, userId), listedThread(), isNotNull(chatThreads.pinnedAt), isNotNull(chatThreads.title))
+        )
         .orderBy(desc(chatThreads.pinnedAt))
         .limit(PINNED_THREADS_MAX);
   return {
@@ -146,6 +162,32 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
     ],
     nextCursor: rows.length > CHAT_THREAD_PAGE && last ? `${last.cursorAt}|${last.id}` : null,
   };
+}
+
+/** How many archived chats the Archived view shows. */
+const ARCHIVED_THREADS_MAX = 100;
+
+/**
+ * The Archived view: archived chats, most recently archived first.
+ *
+ * ponytail: one read of the newest 100, no paging. Page it like `listChatThreads` if people
+ * archive more than that and want the oldest back.
+ */
+export async function listArchivedChatThreads(): Promise<ChatThreadRow[]> {
+  const userId = await requireUserForSurface("page.chat");
+  const db = await getDb();
+  return db
+    .select({
+      id: chatThreads.id,
+      title: chatThreads.title,
+      createdAt: chatThreads.createdAt,
+      updatedAt: chatThreads.updatedAt,
+      pinnedAt: chatThreads.pinnedAt,
+    })
+    .from(chatThreads)
+    .where(and(eq(chatThreads.userId, userId), isNotNull(chatThreads.archivedAt)))
+    .orderBy(desc(chatThreads.archivedAt))
+    .limit(ARCHIVED_THREADS_MAX);
 }
 
 export async function getChatThread(threadId: string) {
@@ -214,12 +256,14 @@ export async function getChatThread(threadId: string) {
   return { thread, messages, sent, versions, versionSlot: lastAssistant?.slot ?? null };
 }
 
-export async function createChatThread() {
+/** `temporary`: a chat that is never listed, searched or remembered from (see `TEMPORARY_CHAT_MS`). */
+export async function createChatThread(temporary?: boolean) {
   try {
     const userId = await requireUserForSurface("page.chat");
     await consumeDailyCap("chatThreadDaily", userId);
     const db = await getDb();
-    const [row] = await db.insert(chatThreads).values({ userId }).returning();
+    const temporaryUntil = temporary === true ? new Date(Date.now() + TEMPORARY_CHAT_MS) : null;
+    const [row] = await db.insert(chatThreads).values({ userId, temporaryUntil }).returning();
     if (!row) throw new Error("Could not create chat thread");
     return {
       id: row.id,
@@ -472,6 +516,13 @@ export async function pinChatThread(threadId: string, pinned: boolean) {
   const userId = await requireUserForSurface("page.chat");
   if (!isUuid(threadId)) return { ok: false as const, reason: "missing" as const };
   return pinThread(userId, threadId, pinned === true);
+}
+
+/** Archive a conversation out of the history list, or bring it back. */
+export async function archiveChatThread(threadId: string, archived: boolean) {
+  const userId = await requireUserForSurface("page.chat");
+  if (!isUuid(threadId)) return { ok: false as const };
+  return { ok: await archiveThread(userId, threadId, archived === true) };
 }
 
 /** Saved conversations whose title or messages contain `query`. */

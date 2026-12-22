@@ -2,11 +2,14 @@
 
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { cn } from "@/lib/utils";
 
 /**
- * The "← Contacts" link on a page opened from a list, going back the way the browser's own
- * Back button does.
+ * The "Contacts" link (with its arrow) on a page opened from a list, going back the way the
+ * browser's own Back button does. Every detail page's way back is this one link
+ * (docs/brand.md, "Page frame"), usually through PageHeader's `back`.
  *
  * A hard link to the list drops the search and filters someone narrowed it with, and opens
  * it at the top. So when the list is the entry right behind this page, a click is
@@ -63,7 +66,8 @@ function rememberedListHref(listPath: string, notListParam?: string) {
 /** Rendered by a list page so {@link BackLink} can return to it as it was last left. */
 export function RememberBackHref() {
   const pathname = usePathname();
-  const search = useSearchParams().toString();
+  // Null outside the app router: a static header that renders this is also rendered by smokes.
+  const search = useSearchParams()?.toString() ?? "";
   useEffect(() => {
     try {
       window.sessionStorage.setItem(storageKey(pathname), search ? `${pathname}?${search}` : pathname);
@@ -113,7 +117,10 @@ export function BackLink({
   return (
     <Link
       href={href}
-      className={className}
+      className={cn(
+        "inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground",
+        className
+      )}
       onClick={(e) => {
         // A modified click opens a tab, which has no history to go back through. History
         // is read now, not at render: the page may have pushed entries of its own since.
@@ -123,6 +130,7 @@ export function BackLink({
         router.back();
       }}
     >
+      <ArrowLeft className="size-3.5 shrink-0" aria-hidden />
       {filtered ? filteredLabel : label}
     </Link>
   );

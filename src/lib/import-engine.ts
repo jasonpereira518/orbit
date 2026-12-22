@@ -29,6 +29,7 @@ import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { NO_ENGINES, openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
+import { kickFreeAvatarSweep } from "@/lib/avatar-free-sweep";
 import { refreshOutreachSuggestions } from "@/lib/reminders";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
@@ -181,7 +182,7 @@ export type ImportAdapter<P> = {
    * chunk-sized would reintroduce the per-chunk provider-call cost Phase 2 removed from the
    * embedding path.
    */
-  finalize?(userId: string, contactIds: string[]): Promise<void>;
+  finalize?(userId: string, contactIds: string[], job: { importId: string }): Promise<void>;
   /**
    * JSON paths into the payload whose values together name ONE person across this job's rows
    * (chat: `conversationKey` + `participant.key` — a long chat is split into several rows).
@@ -1476,7 +1477,7 @@ export async function runImportJob(importId: string): Promise<void> {
     // LinkedIn messages adapter's AI enrichment pass. Runs over every contact this job
     // touched across every chunk, once, not per chunk; non-fatal like the two calls above.
     if (adapter.finalize) {
-      await adapter.finalize(importRow.userId, [...allTouchedContactIds]).catch(
+      await adapter.finalize(importRow.userId, [...allTouchedContactIds], { importId: importRow.id }).catch(
         reportAndContinue({ where: "job.import.finalize.adapter", userId: importRow.userId, extra: { importId: importRow.id } }, null)
       );
     }
@@ -1491,6 +1492,7 @@ export async function runImportJob(importId: string): Promise<void> {
       reportAndContinue({ where: "job.import.finalize.recalibrate", userId: importRow.userId }, null)
     );
     await kickEmbeddingBackfill(importRow.userId);
+    await kickFreeAvatarSweep(importRow.userId);
     // Contacts this file saved under a handle ("jsmith42") get a real name, or a "?", now
     // rather than at the next hourly pass. Same step `finalizeIngest` runs for connectors.
     const { kickNameSweep } = await import("@/lib/contact-name-sweep");

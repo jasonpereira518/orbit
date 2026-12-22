@@ -36,10 +36,19 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
   | Black hole | not found | disc turns in its tilted plane |
   | Asteroid | something broke | rocks a few degrees, two chips drift |
 
-  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
+  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. The one exception is the solar system: slow planets round a sun, at 160px or larger, never as a loading sign. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
 
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
+```
+- **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears only on `/graph`, in two places: above "Your sky is empty" when there are no contacts (160px wide, hidden on windows too short to fit it), and beside the progress bar while the constellation refreshes (`small`, 96px). Dark surfaces only. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/brand/render-solar-system.py -- --out /tmp/solar-system
+```
+
+```bash
+npx tsx scripts/brand/pack-solar-system.ts /tmp/solar-system
 ```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
@@ -70,11 +79,23 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
 
+## Page frame
+
+- A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.
+- A page opened from a list goes back to it with `BackLink` (PageHeader's `back`), labelled with the list's name; the list page renders `RememberBackHref` so the way back keeps its search and filters.
+- A detail page whose record isn't there stays in the app: its route has a `not-found.tsx` that renders `InAppNotFound` with its own words and one way back.
+
 ## Lists
 
 - A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.
 - Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
 - A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
+
+## Tabs
+
+- A row of tabs is `SegmentedTabs` (`src/components/ui/segmented-control.tsx`): a bordered card, the chosen tab on a primary pill, arrow keys between tabs, labels in sentence case. `sm` in a panel or card, `md` on a page. The guard fails on a hand-made tab list.
+- A tab someone would want back after a reload or Back keeps its choice in the address (`replaceSearchParam`): Capture's `?mode=`, Events' `?tab=`. A tab inside a panel does not.
+- Choosing a setting's value is `SegmentedControl` in settings, a radio group, not tabs. Filters that narrow a list (Meetings' source pills) stay pills.
 
 ## Rules for signed-in pages
 
@@ -84,6 +105,12 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
 - The dashboard alone gets the large title.
+
+## Loading
+
+- A wait that takes a while (reading notes, summarizing a meeting, building Radar's first plan, reading an import) shows `OrbitLoader` (`src/components/brand/orbit-loader.tsx`): the planet and one line on what is happening.
+- A panel waiting for its rows shows `ListSkeleton` (`src/components/ui/list-skeleton.tsx`), or a page skeleton from `src/components/loading/page-skeletons.tsx`. Never the word "Loading…" on its own; the guard fails on one.
+- A button that is working keeps its spinner and says what it is doing ("Saving…", "Loading…" on Load more). The constellation keeps its own loader.
 
 ## The drift guard
 
@@ -116,3 +143,12 @@ One format for each kind, from `src/lib/dates.ts`. Never numeric (`11/2/2026`), 
 - When a reminder is due: `dueLabelFor` ("Today", "Overdue 3 days", "Fri, Sep 26"), on the Reminders page and in notifications alike.
 
 The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` in a signed-in page.
+
+## Forms
+
+- A day is picked with `DatePickerButton` (`ui/date-picker.tsx`), never the browser's date box; left without a `label`, it shows the chosen day in the house format. A choice from a list is the shared Select (`SimpleSelect` for a plain list of options), never a native `<select>`. The guard fails on either.
+- A dialog's buttons sit in `DialogFooter`: the band, default-size buttons, Cancel as `ghost`, the main action last. Inline forms keep a plain row of `sm` buttons.
+- The main button says what it does: an edit says "Save"; a create says "Add X" ("Add contact", "Add reminder", "Add event").
+- A field that is missing or wrong says so under the field (`Field` with `error`), not in a toast. A save the server refused, or a problem not tied to one field, is a `FormError` by the button or a toast.
+- Notes save on their own, after a pause in typing and on leaving the box, and say "Saving…" then "Saved". No Save button.
+- Where a create or edit opens: a dialog for a few fields, a sheet for a longer form beside its list, a page for a whole new record. New forms follow this; the existing ones stay where they open.
