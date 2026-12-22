@@ -26,6 +26,84 @@
       "dueReminders": 3,
       "topCompany": null
     },
+    "today": {
+      "tz": "UTC",
+      "day": "<date>",
+      "items": [
+        {
+          "kind": "follow-up",
+          "id": "<contacts:Sarah Chen>",
+          "contactId": "<contacts:Sarah Chen>",
+          "at": "<ts>",
+          "title": "Follow up with Sarah Chen",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "reminder",
+          "id": "<reminders:Send Grace the quarterly update>",
+          "contactId": "<contacts:Grace Whitfield>",
+          "at": "<ts>",
+          "title": "Send Grace the quarterly update",
+          "description": "She decides fast and asked for a short update every quarter.",
+          "actionKind": "follow_up",
+          "priority": "normal",
+          "listId": "<reminder_lists:Fundraising>",
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "follow-up",
+          "id": "<contacts:James Okafor>",
+          "contactId": "<contacts:James Okafor>",
+          "at": "<ts>",
+          "title": "Follow up with James Okafor",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "follow-up",
+          "id": "<contacts:Olivia Brooks>",
+          "contactId": "<contacts:Olivia Brooks>",
+          "at": "<ts>",
+          "title": "Follow up with Olivia Brooks",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "follow-up",
+          "id": "<contacts:Ben Carter>",
+          "contactId": "<contacts:Ben Carter>",
+          "at": "<ts>",
+          "title": "Follow up with Ben Carter",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        }
+      ],
+      "reminders": 3,
+      "followUps": 5,
+      "important": 5,
+      "total": 8,
+      "people": 3,
+      "tasks": 0,
+      "next": null
+    },
     "recentContacts": [
       {
         "id": "<contacts:Tom Bennett>",
@@ -855,7 +933,8 @@
             "preferredName": null,
             "title": "Co-founder & CEO",
             "company": "Lumen Health",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -878,7 +957,8 @@
             "preferredName": null,
             "title": "Professor of Computer Science",
             "company": "UNC Chapel Hill",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -985,7 +1065,8 @@
             "preferredName": null,
             "title": "Partner",
             "company": "Bellwether Ventures",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -1008,7 +1089,8 @@
             "preferredName": null,
             "title": "Senior Product Manager",
             "company": "Google",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -1079,7 +1161,8 @@
             "preferredName": null,
             "title": "Staff Software Engineer",
             "company": "Stripe",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -1102,7 +1185,8 @@
             "preferredName": null,
             "title": "Director of Talent",
             "company": "Figma",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -6579,6 +6663,71 @@
       "dueReminders": 2,
       "topCompany": null
     },
+    "today": {
+      "tz": "UTC",
+      "day": "<date>",
+      "items": [
+        {
+          "kind": "reminder",
+          "id": "<reminders:Send Grace the quarterly update>",
+          "contactId": "<contacts:Grace Whitfield>",
+          "at": "<ts>",
+          "title": "Send Grace the quarterly update",
+          "description": "She decides fast and asked for a short update every quarter.",
+          "actionKind": "follow_up",
+          "priority": "normal",
+          "listId": "<reminder_lists:Fundraising>",
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "follow-up",
+          "id": "<contacts:James Okafor>",
+          "contactId": "<contacts:James Okafor>",
+          "at": "<ts>",
+          "title": "Follow up with James Okafor",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "follow-up",
+          "id": "<contacts:Ben Carter>",
+          "contactId": "<contacts:Ben Carter>",
+          "at": "<ts>",
+          "title": "Follow up with Ben Carter",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "follow-up",
+          "id": "<contacts:Olivia Brooks>",
+          "contactId": "<contacts:Olivia Brooks>",
+          "at": "<ts>",
+          "title": "Follow up with Olivia Brooks",
+          "description": null,
+          "actionKind": null,
+          "priority": null,
+          "listId": null,
+          "noteBatchId": null,
+          "waitingOnThem": false
+        }
+      ],
+      "reminders": 2,
+      "followUps": 4,
+      "important": 3,
+      "total": 6,
+      "people": 2,
+      "tasks": 0,
+      "next": null
+    },
     "recentContacts": [
       {
         "id": "<contacts:Sarah Chen>",
@@ -7561,7 +7710,8 @@
             "preferredName": null,
             "title": null,
             "company": null,
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -7572,7 +7722,8 @@
             "preferredName": null,
             "title": "Golden Title",
             "company": "OpenAI",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -7583,7 +7734,8 @@
             "preferredName": null,
             "title": "Engineer",
             "company": "Acme",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -7606,7 +7758,8 @@
             "preferredName": null,
             "title": "Professor of Computer Science",
             "company": "UNC Chapel Hill",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -7737,7 +7890,8 @@
             "preferredName": null,
             "title": "Senior Product Manager",
             "company": "Google",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [
@@ -7808,7 +7962,8 @@
             "preferredName": null,
             "title": "Staff Software Engineer",
             "company": "Stripe",
-            "avatarUrl": null
+            "avatarUrl": null,
+            "lastInteractionAt": "<ts>"
           }
         ],
         [

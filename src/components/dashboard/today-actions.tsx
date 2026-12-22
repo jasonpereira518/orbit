@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { CalendarCheck, Check, Mail, Sparkles } from "lucide-react";
 import {
@@ -34,17 +33,16 @@ export function useDueActions(
   row: Pick<DueRow, "kind" | "id">,
   { onLeave, onReturn }: { onLeave?: () => void; onReturn?: () => void } = {}
 ) {
-  const router = useRouter();
   const [pending, start] = useTransition();
-  const refresh = () => router.refresh();
 
+  // No `refresh` for the toast: every action here revalidates the dashboard, so its own
+  // response already carries the new page, and a second read of it would be wasted.
   const leave = <T,>(options: Omit<Parameters<typeof runToastAction<T>>[0], "refresh">, then?: () => void) => {
     // Before the transition, not in it: what a transition sets shows only once it has finished.
     onLeave?.();
     start(async () => {
       const result = await runToastAction<T>({
         ...options,
-        refresh,
         undo: (r) => {
           const inverse = options.undo?.(r);
           if (!inverse) return null;

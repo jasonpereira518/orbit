@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
 import { acceptScoreBump, dismissSuggestion, restoreSuggestion, scheduleFromSuggestion } from "@/actions/reminders";
@@ -76,16 +75,15 @@ export function ReachOutCard({ items, dueFollowUps, replyRate }: { items: ReachO
 
 function Suggestion({ item, onWrite }: { item: ReachOutItem; onWrite: () => void }) {
   const { id, person, scoreBump, title, company, reason } = item;
-  const router = useRouter();
   const [pending, start] = useTransition();
   const brand = companyBrandText(company);
 
+  // These all revalidate the dashboard, so the new page comes back with the answer: no refresh.
   const act = (run: () => Promise<unknown>, done: string, failed: string) =>
     start(async () => {
       try {
         await run();
         toast.success(done);
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, failed));
       }
@@ -96,7 +94,6 @@ function Suggestion({ item, onWrite }: { item: ReachOutItem; onWrite: () => void
         run: () => dismissSuggestion(id),
         success: "Dismissed",
         failure: "Couldn’t dismiss that — try again?",
-        refresh: () => router.refresh(),
         undo: () => () => restoreSuggestion(id),
       });
     });
