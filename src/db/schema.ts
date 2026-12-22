@@ -4177,6 +4177,13 @@ export const chatThreads = pgTable(
     pendingSteer: jsonb("pending_steer").$type<{ turnId: string; notes: { id: string; text: string }[] }>(),
     /** When the person pinned this conversation to the top of their history; null when not pinned. */
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /** When the person archived it: out of the history list and search, in the Archived view. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * Set on a temporary chat: never listed, searched or remembered from, deleted when the
+     * person leaves it, and by `listChatThreads` once this time passes. See `@/lib/chat-threads`.
+     */
+    temporaryUntil: timestamp("temporary_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

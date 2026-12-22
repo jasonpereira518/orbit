@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import {
   ArrowLeft,
   Bug,
@@ -518,7 +519,7 @@ export function FeedbackPanel({
             </PanelHeader>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {mine === null ? (
-                <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>
+                <ListSkeleton className="px-5 py-4" label="Loading your feedback" />
               ) : mine.length === 0 ? (
                 <EmptyState
                   art="moon"
@@ -1052,7 +1053,7 @@ function PanelThread({
         </div>
       </PanelHeader>
       {thread === undefined ? (
-        <p className="px-5 py-4 text-sm text-muted-foreground">Loading…</p>
+        <ListSkeleton className="px-5 py-4" label="Loading the conversation" />
       ) : thread === null ? (
         <p className="px-5 py-4 text-sm text-muted-foreground">That conversation isn’t available.</p>
       ) : (

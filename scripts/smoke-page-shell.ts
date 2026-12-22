@@ -192,6 +192,30 @@ for (const [file, was] of Object.entries(baseline)) {
   if (KINDS.some((kind) => now[kind] < (was[kind] ?? 0))) improved += 1;
 }
 
+// Loading (docs/brand.md): a panel waiting for its rows shows ListSkeleton and a long wait
+// shows OrbitLoader, never the word "Loading…" on its own. Counted as JSX text, so a button's
+// pending label held in an expression ({pending ? "Loading…" : "Load more"}) is not counted.
+// None are allowed, so this needs no baseline. Admin keeps its own look.
+{
+  const LOADING_SKIP = [...SKIP, /\/admin\//];
+  // Chat source chips wait for the open chat-card PRs, which rewrite this file.
+  const LOADING_ALLOW = new Set(["src/components/chat/source-chip.tsx"]);
+  for (const root of ROOTS) {
+    for (const file of walk(root)) {
+      if (LOADING_SKIP.some((re) => re.test(file)) || LOADING_ALLOW.has(file)) continue;
+      const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const visit = (node: ts.Node) => {
+        if (ts.isJsxText(node) && /^Loading(…|\.\.\.)$/.test(node.text.trim())) {
+          failures += 1;
+          console.error(`  FAIL ${file}: bare "Loading…" (use ListSkeleton or OrbitLoader)`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+}
+
 // The delete rule (docs/brand.md): a question is asked in ConfirmDialog, never in the
 // browser's own confirm box. None are allowed, so this needs no baseline.
 for (const root of ROOTS) {
