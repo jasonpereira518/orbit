@@ -6,7 +6,7 @@ import {
   rowsOf,
 } from "@/db";
 import { contacts, contactEmbeddings } from "@/db/schema";
-import { normalizeCompanyKey } from "@/lib/company-name";
+import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { applyNameMatchPolicy } from "@/lib/contact-search-rank";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { contentTokens } from "@/lib/search-tokens";
@@ -477,24 +477,6 @@ async function trigramArm(
  * bounded and fine at present sizes; `gin_trgm_ops` on `organization_normalized` is the
  * fix if it ever stops being.
  */
-/**
- * Legal-entity suffixes, which every company ending in one shares. As a whole search term
- * such a word carries no signal — "inc" matched every "… Inc" in the table through the
- * arm's word-boundary tier, which is precise but not selective.
- *
- * Applied per TERM, not per query: "Acme Inc" still searches `acme`, and only the bare
- * `inc` component is dropped. A query that is nothing BUT a legal suffix therefore yields
- * no terms and no candidates, which is the correct answer.
- *
- * Deliberately NOT folded into `normalizeCompanyKey`: `organization_normalized` is already
- * written for every stored row by `saveContactProfile`, so changing normalization would
- * require re-normalizing the table. This is a query-time concern only.
- */
-const LEGAL_SUFFIXES = new Set([
-  "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "plc",
-  "sa", "ag", "bv", "nv", "pty", "llp",
-]);
-
 async function experienceArm(
   userId: string,
   query: string,
@@ -522,6 +504,11 @@ async function experienceArm(
     // the "ge" inside "Regeneron". A single character is still too little to mean
     // anything, and "3M"/"GE"/"HP"/"BP" are real employers.
     .filter((t) => t.length >= 2)
+    // Per TERM, not per query: "Acme Inc" still searches `acme` and only the bare `inc` is
+    // dropped, which would otherwise match every "… Inc" through the word-boundary tier. A
+    // query that is nothing BUT a suffix yields no terms and no candidates, which is right.
+    // Done here rather than in `normalizeCompanyKey`, whose output is already stored on every
+    // row: changing it would mean re-normalizing the table.
     .filter((t) => !LEGAL_SUFFIXES.has(t));
   const unique = [...new Set(terms)].slice(0, 6);
   if (!unique.length) return [];
