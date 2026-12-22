@@ -65,6 +65,9 @@ import {
   restoreSuggestedReminder,
 } from "../src/actions/suggested-reminders";
 import { deleteGoal, restoreGoal } from "../src/actions/goals";
+import { recalibrateCloseness } from "../src/lib/closeness-cohort";
+import { rescoreContact } from "../src/lib/closeness-materialize";
+import { logInteractionForUser } from "../src/lib/contact-writes";
 import { completeTouchForUser, undoTouchForUser, type TouchSnapshot } from "../src/lib/follow-up-touch";
 
 const USER = "demo-user";
@@ -562,6 +565,53 @@ async function main() {
     const again = await undoTouchForUser(USER, marked.snapshot);
     check("a second Undo restores nothing", again.restored === false);
     check("…and changes nothing", JSON.stringify(await touchState(contact.id)) === JSON.stringify(moved));
+  }
+
+  /* ------------ "last talked" with no interaction behind it (date met, an import) */
+
+  {
+    const [contact] = await db
+      .insert(contacts)
+      .values({ userId: USER, fullName: "Ines Duarte", lastInteractionAt: LAST_TALKED })
+      .returning();
+    const lastTouch = async () => (await touchState(contact.id)).lastTouch;
+
+    const first = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    await undoTouchForUser(USER, first.snapshot);
+    check("Undo brings back a last-talked date no interaction accounts for",
+      (await lastTouch()) === ms(LAST_TALKED), String(await lastTouch()));
+
+    const second = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    await undoTouchForUser(USER, { ...second.snapshot, previousLastInteractionAt: future });
+    check("a date in the future is ignored", (await lastTouch()) === null, String(await lastTouch()));
+
+    await db.update(contacts).set({ lastInteractionAt: LAST_TALKED }).where(eq(contacts.id, contact.id));
+    const third = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    const call = await logInteractionForUser(
+      USER,
+      { contactId: contact.id, interactionType: "call", rawNotes: "They rang back" },
+      { skipRevalidate: true }
+    );
+    await undoTouchForUser(USER, third.snapshot);
+    check("a touch logged since the mark stays the last one",
+      (await lastTouch()) === ms(call.interactionDate), String(await lastTouch()));
+  }
+
+  /* -------------------------------- closeness is scored from the date Undo restored */
+
+  {
+    const { contact } = await seedTouchable("Tomas Vega");
+    // Newer than the coffee, and with no interaction behind it.
+    const imported = new Date(Date.now() - 3 * 86_400_000);
+    await db.update(contacts).set({ lastInteractionAt: imported }).where(eq(contacts.id, contact.id));
+    await recalibrateCloseness(USER);
+    check("closeness can be scored here", await rescoreContact(USER, contact.id));
+    const raw = async () => (await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) }))!.closenessRaw!;
+    const before = await raw();
+    const { snapshot } = await completeTouchForUser(USER, contact.id, { channel: "note" });
+    await undoTouchForUser(USER, snapshot);
+    check("Undo leaves the closeness score where it was", Math.abs((await raw()) - before) < 0.01, `${await raw()} vs ${before}`);
   }
 
   /* ----------------------- a newer Radar card keeps its place; the rest is undone */

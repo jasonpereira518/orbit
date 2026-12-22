@@ -1755,11 +1755,14 @@ export async function logNoteInteractionForUser(
  * the touches that remain (a noticed job move is on the timeline but is not one), and set to
  * null when none do. Leaving it stale would keep a deleted touch propping up the recency half
  * of the closeness score indefinitely.
+ *
+ * `previousLastInteractionAt` is for an Undo that knows the date the interaction overwrote. That
+ * date can have no row behind it (a date met, an import), so it stands unless a touch is newer.
  */
 export async function deleteInteractionForUser(
   userId: string,
   interactionId: string,
-  options?: ContactWriteOptions
+  options?: ContactWriteOptions & { previousLastInteractionAt?: Date | null }
 ) {
   const db = await getDb();
 
@@ -1791,7 +1794,9 @@ export async function deleteInteractionForUser(
     .from(interactions)
     .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), countsAsTouch()));
 
-  const latest = remaining?.latest ? new Date(remaining.latest) : null;
+  const newestTouch = remaining?.latest ? new Date(remaining.latest) : null;
+  const previous = options?.previousLastInteractionAt ?? null;
+  const latest = previous && (!newestTouch || previous > newestTouch) ? previous : newestTouch;
   await db
     .update(contacts)
     .set({ lastInteractionAt: latest, updatedAt: new Date() })

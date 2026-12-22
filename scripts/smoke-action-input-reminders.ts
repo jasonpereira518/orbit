@@ -344,10 +344,12 @@ async function main() {
     undoFollowUpTouchAction({ ...snap, interactionId: "not-a-uuid" }));
   await malformed("undoFollowUpTouchAction(cleared.contactId: not a uuid)", "undo", () =>
     undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, contactId: "not-a-uuid" } }));
+  await malformed("undoFollowUpTouchAction(previousLastInteractionAt: bad date)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, previousLastInteractionAt: "soon" }));
   await malformed("undoFollowUpTouchAction(201 card ids)", "undo", () =>
     undoFollowUpTouchAction({ ...snap, reachedOut: { ...snap.reachedOut, recommendationIds: Array(201).fill(contact.id) } }));
   await malformed("undoFollowUpTouchAction(reachedOut missing)", "undo", () =>
-    undoFollowUpTouchAction({ interactionId: snap.interactionId, cleared: snap.cleared } as never));
+    undoFollowUpTouchAction({ ...snap, reachedOut: undefined } as never));
   await malformed("undoFollowUpTouchAction(a status the app never writes)", "undo", () =>
     undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, previousFollowUpStatus: "exploded" } }));
   const untouched = await undoFollowUpTouchAction(snap);

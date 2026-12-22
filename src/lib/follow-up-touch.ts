@@ -7,7 +7,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { interactions, reminders } from "@/db/schema";
+import { contacts, interactions, reminders } from "@/db/schema";
 import { deleteInteractionForUser, logInteractionForUser } from "@/lib/contact-writes";
 import {
   markContactReachedOutForUser,
@@ -27,6 +27,8 @@ const TOUCH_SOURCE = "follow_up";
 /** What one "Mark as sent" changed, so an Undo can put exactly that back. */
 export type TouchSnapshot = {
   interactionId: string;
+  /** The contact's `last_interaction_at` before the message was logged. Not always a logged touch. */
+  previousLastInteractionAt: string | null;
   reachedOut: ReachedOut;
   cleared: ClearFollowUpSnapshot;
 };
@@ -37,6 +39,12 @@ export async function completeTouchForUser(
   contactId: string,
   { channel, notes }: { channel: FollowUpTouchChannel; notes?: string }
 ): Promise<{ remindersClosed: number; snapshot: TouchSnapshot }> {
+  const db = await getDb();
+  // Read before logging overwrites it. No such contact: `logInteractionForUser` refuses below.
+  const before = await db.query.contacts.findFirst({
+    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
+    columns: { lastInteractionAt: true },
+  });
   // Stamped before the touch is logged, so the card's acted_at never postdates it.
   const at = new Date();
   const logged = await logInteractionForUser(
@@ -77,7 +85,15 @@ export async function completeTouchForUser(
   // sent from it: the card closes and a congratulations nudge retires.
   const reachedOut = await markContactReachedOutForUser(userId, contactId, at);
   const { remindersClosed, snapshot: cleared } = await clearContactFollowUpForUser(userId, contactId, "touch");
-  return { remindersClosed, snapshot: { interactionId: logged.id, reachedOut, cleared } };
+  return {
+    remindersClosed,
+    snapshot: {
+      interactionId: logged.id,
+      previousLastInteractionAt: before?.lastInteractionAt?.toISOString() ?? null,
+      reachedOut,
+      cleared,
+    },
+  };
 }
 
 /**
@@ -118,6 +134,11 @@ export async function undoTouchForUser(userId: string, s: TouchSnapshot): Promis
       (c) => reopenable.has(c.reminderId) && (!c.clearedFollowUp || c.clearedFollowUp.contactId === contactId)
     ),
   });
-  await deleteInteractionForUser(userId, logged.id, { skipRevalidate: true });
+  // From the client: a last touch that hasn't happened yet isn't one this mark overwrote.
+  const previous = s.previousLastInteractionAt ? new Date(s.previousLastInteractionAt) : null;
+  await deleteInteractionForUser(userId, logged.id, {
+    skipRevalidate: true,
+    previousLastInteractionAt: previous && previous <= new Date() ? previous : null,
+  });
   return { restored: true };
 }

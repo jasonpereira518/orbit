@@ -173,6 +173,7 @@ export const clearFollowUpSnapshotSchema = z.strictObject({
 /** Undo for "Mark as sent" (`TouchSnapshot`). Its ids go straight into uuid comparisons. */
 export const touchSnapshotSchema = z.strictObject({
   interactionId: boundaryId,
+  previousLastInteractionAt: isoInstant.nullable(),
   reachedOut: z.strictObject({
     recommendationIds: z.array(boundaryId).max(BULK_REMINDER_LIMIT),
     suggestionIds: z.array(boundaryId).max(BULK_REMINDER_LIMIT),
