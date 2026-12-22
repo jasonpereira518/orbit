@@ -15,7 +15,7 @@ export const strategyEnabled = (userId: string) => strategySettings(userId).chat
 // Promote a short list of strong matches, keeping hybrid search order for
 // remaining slots. Dedicated rankers retain their own fallback.
 export function useHybridOrder(userId: string, hasDecider: boolean) {
-  return !hasDecider && strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK !== "off";
+  return !hasDecider && strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK === "on";
 }
 export const discoveryEnabled = (userId: string) => strategySettings(userId).discovery;
 const stop = new Set("about after again also anyone before being best both could everything first from given getting have help hired hiring into introductions know looking more need network next opportunities opportunity other overlooking people project should some steps talk than that their them they this through users what when where which will with would your".split(" "));

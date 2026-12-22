@@ -1,4 +1,6 @@
-## Latest blind comparison
+## Repeated development comparison
+
+See the [unseen-question evaluations](speed-review.md) for the subsequent response-time and quality checks.
 
 **26 of 40 consistent wins (65%) on the same-commit rerun**, up 20 percentage points from 18/40 in the prior revised comparison. The development comparison reached 29/40 before the requested rerun. Both new runs are preserved.
 

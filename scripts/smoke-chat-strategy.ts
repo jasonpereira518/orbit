@@ -19,6 +19,8 @@ async function main() {
   const stripe = "Who can I talk to about getting MTS opportunities at Stripe?";
   const plan = strategyPlan(stripe, userId)!;
   const previousRank = process.env.ORBIT_STRATEGY_FAST_RANK;
+  delete process.env.ORBIT_STRATEGY_FAST_RANK;
+  assert(!useHybridOrder(userId, false));
   process.env.ORBIT_STRATEGY_FAST_RANK = "on";
   assert(useHybridOrder(userId, false));
   assert(!useHybridOrder(userId, true));

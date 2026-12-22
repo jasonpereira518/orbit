@@ -8,6 +8,7 @@ Database history triggers apply to all accounts once migrated, including account
 
 | Server setting | Behavior |
 | --- | --- |
+| `ORBIT_STRATEGY_FAST_RANK=on` | Opt into compact model ranking for strategy accounts without a dedicated ranker. Unset or off retains full ranking. See [speed and quality validation](ai-evals/speed-review.md). |
 | `ORBIT_STRATEGY_USERS` | Comma-separated account IDs for the pilot. Applies to both switches. |
 | `ORBIT_DISCOVERY=off` | Pause new indexing, discovery and historical backfill. Existing rows remain available. |
 | `ORBIT_STRATEGY=off` | Disable strategy retrieval, strategy instructions and project review controls. The original search and explicit memories remain available. |
