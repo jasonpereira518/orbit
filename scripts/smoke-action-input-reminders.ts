@@ -45,6 +45,7 @@ import {
   snoozeReminderAction,
   undoBulkReminderAction,
   undoClearContactFollowUpAction,
+  undoFollowUpTouchAction,
   unsnoozeReminderAction,
   updateReminder,
   updateReminderList,
@@ -319,6 +320,8 @@ async function main() {
     completeFollowUpWithTouch(contact.id, { channel: "note", notes: huge(1_000_000) }));
   await malformed("completeFollowUpWithTouch(options: string)", "throws", () =>
     completeFollowUpWithTouch(contact.id, "email" as never));
+  await malformed("completeFollowUpWithTouch(contactId: not a uuid)", "throws", () =>
+    completeFollowUpWithTouch("not-a-uuid", { channel: "note" }));
   const touched = await completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Sent the deck" });
   const logged = await db
     .select({ id: interactions.id })
@@ -330,6 +333,26 @@ async function main() {
   });
   const noOptions = await completeFollowUpWithTouch(contact.id);
   check("completeFollowUpWithTouch: no options still works (defaults to a note)", noOptions.ok === true, noOptions);
+
+  // ── undoFollowUpTouchAction ──
+  const snap = touched.snapshot;
+  await malformed("undoFollowUpTouchAction(extra key)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, userId: "x" } as never));
+  await malformed("undoFollowUpTouchAction(extra key in cleared)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, userId: "x" } } as never));
+  await malformed("undoFollowUpTouchAction(interactionId: not a uuid)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, interactionId: "not-a-uuid" }));
+  await malformed("undoFollowUpTouchAction(cleared.contactId: not a uuid)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, contactId: "not-a-uuid" } }));
+  await malformed("undoFollowUpTouchAction(201 card ids)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, reachedOut: { ...snap.reachedOut, recommendationIds: Array(201).fill(contact.id) } }));
+  await malformed("undoFollowUpTouchAction(reachedOut missing)", "undo", () =>
+    undoFollowUpTouchAction({ interactionId: snap.interactionId, cleared: snap.cleared } as never));
+  await malformed("undoFollowUpTouchAction(a status the app never writes)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, previousFollowUpStatus: "exploded" } }));
+  const untouched = await undoFollowUpTouchAction(snap);
+  const left = await db.select({ id: interactions.id }).from(interactions).where(eq(interactions.id, snap.interactionId));
+  check("undoFollowUpTouchAction: well-formed snapshot restores", untouched.restored === true && left.length === 0, untouched);
 
   console.error = realError;
   console.warn = realWarn;

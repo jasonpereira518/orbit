@@ -14,9 +14,8 @@ const interactionDate = z.union([z.date(), z.string().max(64)]);
 
 /**
  * `logInteraction`. `source`, `direction` and `aiSummary` are here because Orbit's own
- * follow-up and outreach paths log through this action (`completeFollowUpWithTouch`,
- * outreach's message log). `externalId` and `noteBatchId` are not: only importers and the
- * capture save set them, and they call `logInteractionForUser` directly.
+ * outreach message log goes through this action. `externalId` and `noteBatchId` are not: only
+ * importers and the capture save set them, and they call `logInteractionForUser` directly.
  */
 export const logInteractionInputSchema = z
   .object({

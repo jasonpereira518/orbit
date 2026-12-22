@@ -22,6 +22,7 @@ import {
   memorySourceHash,
   syncMemoryChunks,
 } from "@/lib/memory-chunks";
+import { countsAsTouch } from "@/lib/interaction-provenance";
 import { interactionTypeLabel } from "@/lib/interaction-types";
 import { FACT_LIST_CAP, mergeFactList } from "@/lib/fact-lists";
 import type { NameGuess } from "@/lib/contact-name-guess";
@@ -1751,8 +1752,9 @@ export async function logNoteInteractionForUser(
  *
  * The part that needs care is `contacts.last_interaction_at`. Every other writer only ever
  * stamps it forward, so this is the one path that has to walk it back: it is recomputed from
- * the interactions that remain, and set to null when none do. Leaving it stale would keep a
- * deleted touch propping up the recency half of the closeness score indefinitely.
+ * the touches that remain (a noticed job move is on the timeline but is not one), and set to
+ * null when none do. Leaving it stale would keep a deleted touch propping up the recency half
+ * of the closeness score indefinitely.
  */
 export async function deleteInteractionForUser(
   userId: string,
@@ -1787,7 +1789,7 @@ export async function deleteInteractionForUser(
   const [remaining] = await db
     .select({ latest: sql<Date | null>`max(${interactions.interactionDate})` })
     .from(interactions)
-    .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)));
+    .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), countsAsTouch()));
 
   const latest = remaining?.latest ? new Date(remaining.latest) : null;
   await db

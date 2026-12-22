@@ -10,7 +10,7 @@ import { getDb } from "@/db";
 import { recommendationFeedback, recommendations } from "@/db/schema";
 import { scheduleEmailEventReminder } from "@/lib/email-intel/reminders";
 import { scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
-import { settleJobChangeCongratsForUser } from "@/lib/job-changes";
+import { restoreJobChangeCongratsForUser, settleJobChangeCongratsForUser } from "@/lib/job-changes";
 import { recordFeedback } from "@/lib/radar/store";
 import { LIVE_RECOMMENDATION_STATUSES, type RadarDismissReason } from "@/lib/radar/types";
 
@@ -138,6 +138,7 @@ export async function restoreRecommendationForUser(userId: string, id: string) {
  * The person wrote to this contact (an email from a card's sheet, or any follow-up send):
  * every pending card about them is answered. `at` is the send time, so the send's own
  * interaction counts as the outcome (`detectRadarOutcomes` wants interaction_date >= acted_at).
+ * Returns the cards it answered.
  */
 export async function markContactRecommendationsActedForUser(userId: string, contactId: string, at: Date) {
   const db = await getDb();
@@ -151,14 +152,56 @@ export async function markContactRecommendationsActedForUser(userId: string, con
   for (const rec of acted) {
     await recordFeedback(userId, { contactId, recommendationId: rec.id, kind: rec.kind, action: "accepted" });
   }
+  return acted.map((rec) => rec.id);
 }
+
+/** What `markContactReachedOutForUser` changed, so it can be put back. */
+export type ReachedOut = { recommendationIds: string[]; suggestionIds: string[] };
 
 /**
  * The person reached out to this contact — an email sent from Orbit, or a message they
  * marked sent (LinkedIn has no send API). Their pending Radar cards are answered and any
  * congratulations nudge retires. Every "I wrote to them" path calls this one function.
  */
-export async function markContactReachedOutForUser(userId: string, contactId: string, at: Date) {
-  await markContactRecommendationsActedForUser(userId, contactId, at);
-  await settleJobChangeCongratsForUser(userId, contactId);
+export async function markContactReachedOutForUser(userId: string, contactId: string, at: Date): Promise<ReachedOut> {
+  const recommendationIds = await markContactRecommendationsActedForUser(userId, contactId, at);
+  const suggestionIds = await settleJobChangeCongratsForUser(userId, contactId);
+  return { recommendationIds, suggestionIds };
+}
+
+/**
+ * Reverse a `markContactReachedOutForUser`: the cards it answered are live again without the
+ * feedback it recorded, and the nudge is back. The ids come from the client, so only this
+ * contact's rows count, and only while they are still as the mark left them.
+ */
+export async function undoContactReachedOutForUser(userId: string, contactId: string, done: ReachedOut): Promise<void> {
+  const db = await getDb();
+  // One at a time: a card that can't come back must not hold up the others.
+  for (const id of done.recommendationIds) {
+    const restored = await db
+      .update(recommendations)
+      .set({ status: "pending", resolvedAt: null, actedAt: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(recommendations.id, id),
+          eq(recommendations.userId, userId),
+          eq(recommendations.contactId, contactId),
+          eq(recommendations.status, "accepted")
+        )
+      )
+      .returning()
+      // The live unique index: a later run already raised this person again.
+      .catch(() => []);
+    if (!restored.length) continue;
+    await db
+      .delete(recommendationFeedback)
+      .where(
+        and(
+          eq(recommendationFeedback.userId, userId),
+          eq(recommendationFeedback.recommendationId, id),
+          eq(recommendationFeedback.action, "accepted")
+        )
+      );
+  }
+  await restoreJobChangeCongratsForUser(userId, contactId, done.suggestionIds);
 }
