@@ -111,6 +111,10 @@ export function classifyWebNeed(question: string): { needs: boolean; reason: Web
   if (any(EXPLICIT, q)) return { needs: true, reason: "explicit" };
   if (LINK.test(q)) return { needs: true, reason: "link" };
   if (any(OUTSIDE_NETWORK, q)) return { needs: true, reason: "outside" };
+  // A mixed request may need current public hiring information as well as a warm route.
+  if (/\b(current|open|latest|active)\s+(?:[\w-]+\s+){0,2}(openings|jobs|roles|vacancies)\s+at\s+[\w-]+/.test(q)
+      && !/\b(only|without|no web|my notes|my records)\b/.test(q))
+    return { needs: true, reason: "outside" };
   if (any(RECORDS_ONLY, q)) return { needs: false, reason: null };
   if (any(NEWS, q)) return { needs: true, reason: "news" };
   if (any(MARKET, q)) return { needs: true, reason: "market" };

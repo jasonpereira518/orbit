@@ -143,6 +143,12 @@ export async function runEmbeddingBackfill(
     return null;
   });
   const indexed = sweep?.indexed ?? 0;
+  if (Date.now() - start < budgetMs) {
+    const { discoverMatches } = await import("./strategy-store");
+    await discoverMatches(userId).catch(err =>
+      reportError(err, { where: "job.strategy.backfill", userId, level: "warning" })
+    );
+  }
 
   while (Date.now() - start < budgetMs) {
     // Snapshot the claim moment before reading, and condition both clears below on it. A

@@ -28,6 +28,7 @@ import { contentTokens } from "@/lib/search-tokens";
 export type MemoryArmName = "lexical" | "semantic";
 
 export type RankedMemory = {
+  location?: import("./chat-evidence").PassageLocation;
   chunkId: string;
   sourceKind: string;
   sourceId: string;
@@ -233,6 +234,8 @@ export async function searchMemories(
       contactIds: true,
       occurredAt: true,
       content: true,
+      contentHash: true,
+      sourceHash: true,
     },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -244,9 +247,14 @@ export async function searchMemories(
     const row = byId.get(id);
     if (!row) return [];
     const headline = headlines.get(id);
+    const start = headline ? Math.max(0,row.content.indexOf(headline.split(" ... ")[0].trim())) : 0;
     return [
       {
         chunkId: row.id,
+        ...(row.sourceHash ? {location: {
+          revision:row.sourceHash, chunkHash:row.contentHash, chunkIndex:row.chunkIndex,
+          start, length:Math.min(600,row.content.length-start),
+        }} : {}),
         sourceKind: row.sourceKind,
         sourceId: row.sourceId,
         chunkIndex: row.chunkIndex,

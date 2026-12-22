@@ -16,6 +16,21 @@
 
 export type VercelEnv = "production" | "preview" | "development" | undefined;
 
+/** Independent rollback switches. Set ORBIT_STRATEGY_USERS to pilot account IDs. */
+export function strategyPilot() {
+  const users = process.env.ORBIT_STRATEGY_USERS?.split(",").map(id => id.trim()).filter(Boolean);
+  return users?.length ? users : null;
+}
+
+export function strategySettings(userId: string) {
+  const pilot = strategyPilot();
+  const included = !pilot || pilot.includes(userId);
+  return {
+    chat: included && process.env.ORBIT_STRATEGY !== "off",
+    discovery: included && process.env.ORBIT_DISCOVERY !== "off",
+  };
+}
+
 export const REQUIRED_IN_PRODUCTION = [
   "DATABASE_URL",
   "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",

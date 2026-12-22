@@ -1,0 +1,204 @@
+{
+  "label": "strategy-baseline-v5",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-21T11:28:47.262Z",
+  "commit": "7862429aa",
+  "fixtures": "453f40bd8e49",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 7,
+      "strategyAnswers": [
+        {
+          "id": "strategy-stripe-mts",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Omar Haddad** and **Maya Chen** about getting MTS opportunities at Stripe, as they both work there: Omar is a Solutions Architect and Maya is a Payments Engineer. Omar helped with your billing integration, and Maya worked on card auth rates, so they have relevant Stripe experience [e1][e2].\n\nNeither is explicitly linked to MTS opportunities in the notes, but they are your direct contacts at Stripe.\n\nNo one else in your contacts or the complete Stripe roster is listed.\n\n**Next:** Consider reaching out to Omar or Maya for insights or introductions regarding MTS opportunities at Stripe.\n\n::people[03fe20c7-0b00-4130-a6f6-5a93894e43e3, cc9ac9a1-7df3-4bfe-87c3-b786c4ba1084]",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11262
+        },
+        {
+          "id": "strategy-first-thousand",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your mentoring project to its first 1,000 users, focus on leveraging your network for introductions and partnerships with design leads and seed investors, as these align with your goals of meeting design leads and raising a seed round by March.\n\nKey opportunities and next steps:\n\n- Engage with contacts who have project management roles and could connect you to design leads or relevant teams, such as Jade Nolan and Lucy Nolan at Kestrel Games, and Wren Carver at Juniper Systems, since you have recent roadmap discussions with them [e2, e7, e3].\n- Explore potential introductions or advice from people in your network who have broader operational or sales roles, like Yusuf Ingram (Operations Manager) and Bianca Grady (Sales Director), to help scale user acquisition [e12, e14].\n- Follow up on your open commitments, especially sending Q3 metrics to James Okafor and getting the intro to the Datadog platform team from Tomás Rivera, as these could unlock further support or resources [item_id=73c9ddcc-80c6-48d2-b7d7-9104cde9f819, item_id=f23ce477-9360-46b4-a5e2-5573570e940a].\n- Consider reaching out to your contacts in gaming and tech industries like Zoe Osborne and Isaac Lowry, who might have access to design leads or user communities relevant to your mentoring platform [e8, e16].\n\nNo overdue follow-ups currently need your attention, so you can prioritize these outreach and partnership steps now.\n\n**Next:** Draft outreach emails to Jade Nolan and Lucy Nolan to explore connections to design leads and potential user groups. \n\n::people[4ebb9615-a866-4f9b-bd05-1a9d1b7f4557,9a332af2-673f-41a3-ba80-04811c4567ec]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example"
+          ],
+          "elapsedMs": 13343
+        },
+        {
+          "id": "large-stripe-strategy",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Omar Haddad** and **Maya Chen** about getting MTS opportunities at Stripe, as they are your contacts currently working there: Omar is a Solutions Architect and Maya is a Payments Engineer at Stripe [r1].\n\nNeither Omar nor Maya has specific notes about MTS opportunities, but they are your direct contacts at Stripe.\n\nNext: Reach out to Omar or Maya to discuss MTS opportunities at Stripe.\n\nI've drafted an email to Omar Haddad to ask about MTS opportunities at Stripe. You can review and send it when ready.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 12949
+        },
+        {
+          "id": "large-growth-strategy",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users, focus on leveraging your network for introductions and partnerships, especially targeting design leads and seed investors to move your goals forward.\n\nKey next steps and opportunities:\n\n- You are working to meet three design leads; none of the top contacts listed are design leads, so you should identify and reach out to design leads in your extended network or via events and referrals.\n- For raising a seed round by March, prioritize following up on open commitments related to fundraising and investor intros. You have an open commitment for an intro to the Datadog platform team from Tomás Rivera, which could be valuable for your project’s growth or fundraising.\n- Also, you owe James Okafor Q3 metrics, which may relate to investor or stakeholder reporting—completing this could strengthen your fundraising credibility.\n- None of your closest contacts appear to be investors or fundraising-focused, so consider expanding your network to include seed investors or venture capitalists.\n- Your reminders include sending Prisha Narayanan the growth plan by December 26, which aligns with your growth and fundraising efforts.\n- Since you have no overdue follow-ups and a clear outreach queue, now is a good time to schedule targeted outreach to design leads and potential investors.\n\nYour current contacts mostly are project managers and software engineers in various industries but not explicitly design leads or investors. You might want to search your broader network or events for design leads and investors.\n\n**Next:** Follow up with Tomás Rivera on the Datadog intro and send James Okafor the Q3 metrics, then identify and reach out to design leads and seed investors to support your goals.\n\nLet me know if you want me to help draft outreach messages or find specific contacts.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example",
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 12677
+        },
+        {
+          "id": "strategy-withdrawn",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Omar Haddad** and **Maya Chen** about getting MTS opportunities at Stripe, as they are your contacts working there: Omar is a Solutions Architect and Maya is a Payments Engineer at Stripe [r1].\n\nNeither has a specific note about MTS opportunities, but they are your direct contacts at Stripe, making them the best starting points.\n\nNext: Reach out to Omar or Maya to inquire about MTS opportunities at Stripe.\n\nI drafted emails to Omar Haddad and Maya Chen at Stripe, asking them about MTS opportunities and for any guidance or connections. You can review and send them when ready.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "draft_email",
+            "draft_email"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 14230
+        },
+        {
+          "id": "strategy-historical-employer",
+          "question": "Where did Robin Vale work as of 2022-04-01?",
+          "answer": "Robin Vale's current company is listed as Riverglass, but there is no specific career or company information recorded as of 2022-04-01 in the data provided. The contact's details and notes do not specify where Robin worked at that time.\n\nI checked Robin Vale's contact details, summary, notes, and recent interactions but found no explicit record of their employer as of 2022-04-01.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5804
+        },
+        {
+          "id": "strategy-employer-change",
+          "question": "What changed about Robin Vale's employer since 2022?",
+          "answer": "Robin Vale's current employer is Riverglass. There is no information in the records about their employer before 2022 or any change since then. The data does not show what changed about Robin Vale's employer since 2022.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_contacts",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11830
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.3333333333333333,
+        "retrievalRecall": 0.3333333333333333,
+        "firstTokenP50Ms": 8088,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 1,
+        "factRecall": 0.3333333333333333,
+        "meanLookups": 0.2857142857142857
+      },
+      "misses": [
+        "strategy-first-thousand",
+        "large-stripe-strategy",
+        "large-growth-strategy",
+        "strategy-historical-employer",
+        "strategy-employer-change"
+      ],
+      "p50LatencyMs": 12677,
+      "costMicros": 27858,
+      "costPerCaseMicros": 3979.714285714286,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 11,
+          "failures": 0,
+          "inputTokens": 184352,
+          "outputTokens": 1656,
+          "cachedInputTokens": 165248,
+          "costMicros": 26816,
+          "unpriced": 0,
+          "p50Ms": 2719
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 6,
+          "failures": 6,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4008
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 7,
+          "failures": 2,
+          "inputTokens": 7166,
+          "outputTokens": 421,
+          "cachedInputTokens": 7040,
+          "costMicros": 800,
+          "unpriced": 0,
+          "p50Ms": 2103
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 7,
+          "failures": 0,
+          "inputTokens": 123,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 351
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 751
+        }
+      ]
+    }
+  }
+}

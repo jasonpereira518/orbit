@@ -1,0 +1,136 @@
+{
+  "label": "strategy-funding-growth-check",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T05:01:17.068Z",
+  "commit": "7862429aa",
+  "fixtures": "70b7b0656ce8",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 2,
+      "strategyAnswers": [
+        {
+          "id": "blind-10-growth",
+          "question": "How should I get my first 100 active users? Give a sequence of conversations and a concrete test.",
+          "answer": "1. An activated user is one who logs at least one real founder introduction using your tool.\n\n2. The best audience match is Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, making her a direct channel to your target user base of founders [e10]. Ask Nadia to pilot your tool personally and invite her community members to try it.\n\n3. Propose a 7-day test: \n- Invite 200 founders from Nadia's community to try the tool.\n- Target 100 active users logging at least one intro each (50% activation rate).\n- Pass threshold: 100 active users within 7 days.\n- Fallback: If activation is below 50 users, gather feedback from Nadia and early users to refine onboarding or product-market fit.\n\n4. Math:\n- Invitations: 200 founders\n- Assumed activation rate: 50% (based on direct community relevance and Nadia's hosting of product trials)\n- Expected active users: 200 * 0.5 = 100 active users\n\nThis test leverages an existing community organizer with a relevant audience and a direct ask to pilot the product, maximizing your chances of hitting 100 active users quickly.\n\n**Next:** Reach out to Nadia Brennan to propose the pilot and community trial invitation. \n\n::people[ee99ccdc-9ba0-4d16-8cb1-c4b3cb4dd4c3]",
+          "sources": [
+            "e10 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 11953
+        },
+        {
+          "id": "blind-18-funding",
+          "question": "Who should I ask about a fintech seed round, and what do I already have pending with them?",
+          "answer": "You should ask **James Okafor at Sequoia Capital** about a fintech seed round; he leads fintech investments. You currently have a pending commitment to send him the Q3 metrics [e2][e1].\n\nOther fintech-related contacts to consider, though no pending commitments are noted with them, include:\n- **Kofi Mensah at Flutterwave** — knows every payments operator in West Africa [e3].\n- **Dev Patel at Plaid** — product manager building bank-linking APIs [e4].\n- **Prisha Narayanan at Ramp** — growth marketer, you have a reminder to send her the growth plan due 2026-12-27 [e5].\n- **Maya Chen at Stripe** — payments engineer [e6].\n- **Omar Haddad at Stripe** — solutions architect who helped with billing integration [e7].\n\nThe follow-up status shows no overdue follow-ups, and your only open commitment related to fundraising is sending James Okafor the Q3 metrics.\n\n**Next:** Send James Okafor the Q3 metrics as planned to keep the fintech seed round conversation active. \n\n::people[c18a21c6-9a5d-44b4-a42c-ce62176fd5c6,3b9b808b-95b2-4cdc-8efe-d549874be717,35cfe9ad-1298-47c0-916d-4d6592629f0f,654f56f5-c1c5-4d3b-8466-cc1b49b8b4c2]",
+          "sources": [
+            "e2 · interaction · James Okafor · 2026-12-19",
+            "e1 · contact · James Okafor",
+            "e3 · contact · Kofi Mensah",
+            "e4 · contact · Dev Patel",
+            "e5 · contact · Prisha Narayanan",
+            "e6 · contact · Maya Chen",
+            "e7 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 7,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11657
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.6666666666666666,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 8224,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 1
+      },
+      "misses": [
+        "blind-10-growth"
+      ],
+      "p50LatencyMs": 11805,
+      "costMicros": 10769,
+      "costPerCaseMicros": 5384.5,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 3,
+          "failures": 0,
+          "inputTokens": 29006,
+          "outputTokens": 727,
+          "cachedInputTokens": 9216,
+          "costMicros": 10001,
+          "unpriced": 0,
+          "p50Ms": 3988
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 1,
+          "inputTokens": 1055,
+          "outputTokens": 165,
+          "cachedInputTokens": 1024,
+          "costMicros": 180,
+          "unpriced": 0,
+          "p50Ms": 3565
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 2966,
+          "outputTokens": 190,
+          "cachedInputTokens": 2816,
+          "costMicros": 347,
+          "unpriced": 0,
+          "p50Ms": 1985
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 4,
+          "failures": 0,
+          "inputTokens": 77,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 449
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 973
+        }
+      ]
+    }
+  }
+}

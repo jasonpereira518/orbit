@@ -40,7 +40,7 @@ function LiveSourceChip({ messageId, id, number }: { messageId: string; id: stri
   const [open, setOpen] = useState(false);
 
   async function load() {
-    if (snippet || loading) return;
+    if (loading) return;
     setLoading(true);
     try {
       setSnippet(await getEvidenceSnippet(messageId, id));
@@ -73,7 +73,7 @@ function LiveSourceChip({ messageId, id, number }: { messageId: string; id: stri
             <Loader2 className="size-3.5 animate-spin" aria-hidden /> Loading…
           </p>
         ) : !snippet.found ? (
-          <p className="text-xs text-muted-foreground">That note has been removed.</p>
+          <p className="text-xs text-muted-foreground">This source changed or is no longer available.</p>
         ) : (
           <EvidenceSnippetBody snippet={snippet} />
         )}
@@ -105,6 +105,9 @@ export function EvidenceSnippetBody({ snippet }: { snippet: Extract<Snippet, { f
         </div>
       )}
       {snippet.kind === "meeting" && <p className="text-muted-foreground">{snippet.date} · Recorded meeting</p>}
+      {snippet.kind === "history" && (
+        <p className="text-muted-foreground">{snippet.record} · {snippet.origin} · Observed {snippet.date}</p>
+      )}
       {snippet.kind === "interaction" && (
         <p className="text-muted-foreground">
           {snippet.date} · {interactionTypeLabel(snippet.interactionType)}

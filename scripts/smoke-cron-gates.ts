@@ -163,7 +163,8 @@ function walk(dir: string): string[] {
 
 /** `src/app/api/a/[id]/route.ts` → `a/[id]` and a concrete sample path for the matcher. */
 function describe(file: string) {
-  const dir = file.slice(API_DIR.length + 1).replace(/\/route\.ts$/, "");
+  // Convert filesystem paths to URL paths before identifying the route on Windows.
+  const dir = file.slice(API_DIR.length + 1).replaceAll("\\", "/").replace(/\/route\.ts$/, "");
   const sample =
     "/api/" +
     dir

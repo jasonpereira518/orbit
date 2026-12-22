@@ -1,0 +1,198 @@
+{
+  "label": "strategy-candidate-v6",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T04:06:14.019Z",
+  "commit": "7862429aa",
+  "fixtures": "453f40bd8e49",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 7,
+      "strategyAnswers": [
+        {
+          "id": "strategy-stripe-mts",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Marcus Webb**, who offered to introduce you to a Stripe engineer if you apply for an MTS role [e7]. Among your Stripe contacts, **Omar Haddad** (Solutions Architect) and **Maya Chen** (Payments Engineer) are your direct connections at Stripe who might be relevant to MTS opportunities [e1][e2].\n\nNext: Reach out to Marcus Webb to request the introduction to a Stripe engineer for MTS roles. Then consider contacting Omar Haddad or Maya Chen at Stripe for further insights or support. \n\n::people[af337894-cd84-4f26-b39a-827598923bdd,b8506e05-4003-443b-aa99-49236a59097a]",
+          "sources": [
+            "e7 · interaction · Marcus Webb · 2026-02-11",
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7797
+        },
+        {
+          "id": "strategy-first-thousand",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "One activated user is a Stanford alum who completes a first mentoring session.\n\nThe best audience match is Inés García, who manages the Stanford alum group and could help activate alumni personally by inviting them to try the mentoring session [e1]. Ask Inés to pilot the mentoring platform with her alum group and personally try a session herself.\n\nRun a 7-day pilot with Inés's group aiming for 50 invitations sent and at least 10 first mentoring sessions completed (20% activation rate). Pass threshold: 10 users activated. If below, fallback to expanding outreach to other Stanford alum organizers or groups.\n\nMath: To reach 1,000 users at 20% activation, you need 5,000 invitations. The pilot tests if this rate is realistic and scalable with alum group organizers like Inés.\n\nNext: Reach out to Inés García to propose the pilot and ask her to try a mentoring session herself. \n\n::people[2422febf-fc85-4e8f-9eeb-234e7622206d]",
+          "sources": [
+            "e1 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11178
+        },
+        {
+          "id": "large-stripe-strategy",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Marcus Webb**, who offered to introduce you to a Stripe engineer if you apply for an MTS role (not in the current contacts list but mentioned in your notes from 2026-02-11) [e16]. \n\nAmong your contacts at Stripe, **Omar Haddad** (Solutions Architect) and **Maya Chen** (Payments Engineer) are your direct connections at Stripe who might be able to help or direct you regarding MTS opportunities [r1].\n\n**Next:** Reach out to Marcus Webb to request the introduction to a Stripe engineer for the MTS role, then consider contacting Omar Haddad or Maya Chen at Stripe for further guidance. \n\n::people[af337894-cd84-4f26-b39a-827598923bdd,b8506e05-4003-443b-aa99-49236a59097a]",
+          "sources": [
+            "e16 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9663
+        },
+        {
+          "id": "large-growth-strategy",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "1. An activated user for your project is a founder who tracks a real introduction using your tool.\n\n2. The best audience match is Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials [e19]. She can organize a pilot group of founders to personally try your tool and provide feedback. The precise ask is for Nadia to run a pilot with her community to manage introductions using your tool, replacing manual tracking.\n\n3. Propose a 7-day pilot test with Nadia's community:\n- Invite 100 founders from her community to try the tool.\n- Target at least 20 founders to activate by tracking real introductions (20% activation rate).\n- Pass threshold: 20 activated users in 7 days.\n- Fallback: If fewer than 20 activate, analyze feedback for barriers and iterate on onboarding or features.\n\n4. Math to reach 1,000 users:\n- Assume the 20% activation rate from the pilot scales.\n- To get 1,000 activated users, you need to invite 5,000 founders (1,000 / 0.20).\n- Use Nadia's community as a launchpad, then expand to similar founder communities and networks.\n\nThis approach leverages a relevant, engaged audience (first-time founders) with a clear activation event (tracking introductions), supported by your prior notes about Nadia's community and product trials [e19]. Elena Sato also expressed interest in a pilot for managing introductions [e18], but Nadia's community is a more direct route to user growth.\n\n**Next:** Reach out to Nadia Brennan to propose the 7-day pilot with her founder community. \n\n::people[70c0b220-5dbb-49b9-91f7-c673d4d327dc]",
+          "sources": [
+            "e19 · interaction · Nadia Brennan · 2026-03-05",
+            "e18 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 14005
+        },
+        {
+          "id": "strategy-withdrawn",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Omar Haddad** and **Maya Chen** about MTS opportunities at Stripe. They are your contacts at Stripe: Omar is a Solutions Architect and Maya is a Payments Engineer. Note that Marcus Webb previously offered an introduction but withdrew it, so he is no longer a route for this [e16].\n\n- **Omar Haddad** — Solutions Architect at Stripe, helped with your billing integration [e1].\n- **Maya Chen** — Payments Engineer at Stripe, worked on card auth rates [e2].\n\nNo other contacts at Stripe appear in your network.\n\n**Next:** Reach out to Omar or Maya directly to explore MTS opportunities at Stripe.\n\n::people[af337894-cd84-4f26-b39a-827598923bdd,b8506e05-4003-443b-aa99-49236a59097a]",
+          "sources": [
+            "e16 · interaction · Marcus Webb · 2026-10-05",
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9273
+        },
+        {
+          "id": "strategy-historical-employer",
+          "question": "Where did Robin Vale work as of 2022-04-01?",
+          "answer": "As of 2022-04-01, Robin Vale worked at **Cedarworks**. This is from the historical record covering 2021-01-01 to 2026-12-22, which shows Robin's company as Cedarworks at that time.",
+          "sources": [],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3989
+        },
+        {
+          "id": "strategy-employer-change",
+          "question": "What changed about Robin Vale's employer since 2022?",
+          "answer": "Robin Vale's employer changed from **Cedarworks (since 2021-01-01) to Riverglass as of 2026-12-22** according to the historical record observed today [].",
+          "sources": [],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-22, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7952
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 7167,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "factRecall": 1,
+        "meanLookups": 0.2857142857142857
+      },
+      "misses": [],
+      "p50LatencyMs": 9273,
+      "costMicros": 28876,
+      "costPerCaseMicros": 4125.142857142857,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 8,
+          "failures": 0,
+          "inputTokens": 91023,
+          "outputTokens": 1298,
+          "cachedInputTokens": 37632,
+          "costMicros": 27197,
+          "unpriced": 0,
+          "p50Ms": 2858
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 6,
+          "failures": 5,
+          "inputTokens": 3146,
+          "outputTokens": 65,
+          "cachedInputTokens": 0,
+          "costMicros": 511,
+          "unpriced": 0,
+          "p50Ms": 4003
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 7,
+          "failures": 2,
+          "inputTokens": 7290,
+          "outputTokens": 454,
+          "cachedInputTokens": 5888,
+          "costMicros": 925,
+          "unpriced": 0,
+          "p50Ms": 2046
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 8,
+          "failures": 0,
+          "inputTokens": 148,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 425
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 2510
+        }
+      ]
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import { meetingRevision } from "./meeting-revision";
+
 /**
  * Past meetings: a page at a time with search, and the passage search Chat uses.
  *
@@ -592,6 +594,7 @@ export async function getGranolaMeeting(userId: string, batchId: string) {
 // ── Chat: passages across meetings ────────────────────────────────────────────────────
 
 export type MeetingPassage = {
+  location?: import("./chat-evidence").PassageLocation;
   meetingId: string;
   title: string | null;
   /** ISO. */
@@ -671,13 +674,17 @@ export async function searchMeetingPassagesFor(
 
   const scored: (MeetingPassage & { score: number })[] = lines.map((l) => {
     const lower = l.text.toLowerCase();
+    const flat = l.text.replace(/\s+/g," ").trim();
+    const snippet = excerptAround(l.text, words.find((w) => lower.includes(w)) ?? words[0], 160);
+    const excerpt = snippet.replace(/^…|…$/g,"");
     return {
       meetingId: l.meetingId,
       title: l.title?.trim() || l.digestTitle?.trim() || null,
       date: l.startedAt.toISOString(),
       startMs: l.startMs,
       kind: "transcript",
-      snippet: excerptAround(l.text, words.find((w) => lower.includes(w)) ?? words[0], 160),
+      snippet,
+      location: {revision: meetingRevision(flat), start: Math.max(0,flat.indexOf(excerpt)), length: excerpt.length},
       score: words.filter((w) => lower.includes(w)).length,
     };
   });
@@ -711,6 +718,7 @@ export async function searchMeetingPassagesFor(
       startMs: null,
       kind: "summary",
       snippet: m.summary,
+      location: {revision: meetingRevision(m.summary), start:0, length:m.summary.length},
       // A summary that mentions the keywords outranks a stray line only when it mentions more.
       score: words.filter((w) => haystack.includes(w)).length - 0.5,
     });
@@ -719,5 +727,5 @@ export async function searchMeetingPassagesFor(
   return scored
     .sort((a, b) => b.score - a.score || b.date.localeCompare(a.date) || (a.startMs ?? 0) - (b.startMs ?? 0))
     .slice(0, limit)
-    .map((p) => ({ meetingId: p.meetingId, title: p.title, date: p.date, startMs: p.startMs, kind: p.kind, snippet: p.snippet }));
+    .map((p) => ({ meetingId: p.meetingId, title: p.title, date: p.date, startMs: p.startMs, kind: p.kind, snippet: p.snippet, location:p.location }));
 }

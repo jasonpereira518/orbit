@@ -198,7 +198,13 @@ export async function POST(request: Request) {
   // Holds the function open until the turn is saved, however early the response ends.
   let finishTurn!: () => void;
   const turnDone = new Promise<void>((resolve) => (finishTurn = resolve));
-  after(() => turnDone);
+  after(async () => {
+    await turnDone;
+    const { discoverMatches } = await import("@/lib/strategy-store");
+    await discoverMatches(userId).catch((err) =>
+      reportError(err, { where: "chat.strategy.backfill", userId, level: "warning" })
+    );
+  });
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({

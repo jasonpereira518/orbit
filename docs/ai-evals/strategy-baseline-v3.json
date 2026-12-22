@@ -1,0 +1,185 @@
+{
+  "label": "strategy-baseline-v3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-21T11:24:47.662Z",
+  "commit": "7862429aa",
+  "fixtures": "453f40bd8e49",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 6,
+      "strategyAnswers": [
+        {
+          "id": "strategy-stripe-mts",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Maya Chen** and **Omar Haddad** about MTS opportunities at Stripe, as they are your contacts currently working at Stripe—Maya as a Payments Engineer and Omar as a Solutions Architect [r1].\n\nNeither has specific notes about MTS opportunities, but they are the direct connections at Stripe you have.\n\nNo other contacts or sections mention MTS opportunities at Stripe.\n\n::people[52cfbbad-1590-4d0f-8361-98753b07ca32,a2855c52-97a6-47ae-b0ce-195eac81b769]",
+          "sources": [],
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10631
+        },
+        {
+          "id": "strategy-first-thousand",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your mentoring project to its first 1,000 users, focus on leveraging your network's strengths and your current goals:\n\n- None of your top contacts explicitly mention design leads or seed investors, so you should identify and reach out to design leads in your network or via introductions, as meeting three design leads is a stated goal.\n- Your contacts mostly are project managers and engineers in various industries, but none show a direct connection to seed investors or venture capital. You should seek introductions to investors to support your seed round goal by March.\n- You have no overdue follow-ups, so your outreach queue is clear.\n- Your open commitments include sending Q3 metrics to James Okafor and awaiting an intro to Datadog platform team from Tomás Rivera; completing these will maintain momentum.\n- Consider reaching out to contacts with recent roadmap discussions (e.g., Jade Nolan, Eli Osborne, Zoe Osborne) to explore potential mentoring partnerships or user acquisition channels.\n- You might also explore contacts in education and biotech (Caleb Tolliver, Bianca Foster) who could be interested in mentoring or mentoring platforms.\n- Your next step should be to identify and connect with design leads and potential seed investors, either within your network or through warm introductions.\n\nThe Contacts and Commitments sections do not show current seed investors or design leads explicitly, so you may want to add or search for those profiles in your network. Your Needs attention section shows no overdue follow-ups, so no immediate outreach is pending. \n\n**Next:** Prioritize finding and meeting design leads and seed investors to advance your goals.\n\nYou have one contact who is a design lead: Lena Kowalski at Figma, based in Brooklyn, who mentors early-career designers. Connecting with her could help you meet your goal of meeting three design leads and potentially grow your user base through her mentorship network.\n\nNo seed investors were found in this search; you may want to look for investors or ask for introductions separately.\n\n**Next:** Reach out to Lena Kowalski to discuss your mentoring project and explore collaboration or user growth opportunities.\n\nI've drafted an email to Lena Kowalski to initiate a conversation about your mentoring project and explore collaboration opportunities. You can review and send it when ready.\n\nTo further your seed round goal, consider identifying investors or contacts who can introduce you to investors next. Your current network and commitments do not show seed investors explicitly.",
+          "sources": [],
+          "calls": [
+            "search_contacts",
+            "draft_email"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example"
+          ],
+          "elapsedMs": 21085
+        },
+        {
+          "id": "large-stripe-strategy",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Maya Chen** and **Omar Haddad** about getting MTS opportunities at Stripe, as they are your contacts currently working there—Maya is a Payments Engineer and Omar is a Solutions Architect [r1].\n\nNeither contact has specific notes about MTS opportunities, but they are your direct connections at Stripe.\n\nNo one else in your contacts is recorded at Stripe or mentioned with relevant roles for MTS opportunities.\n\nNext: Consider reaching out to Maya or Omar with a specific question about MTS opportunities at Stripe.\n\nI've drafted an email to Maya Chen at Stripe to ask about MTS opportunities. You can review and send it when ready.",
+          "sources": [],
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 13043
+        },
+        {
+          "id": "large-growth-strategy",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users, focus on leveraging your network for introductions and marketing help, especially targeting design leads and seed round investors.\n\nKey opportunities and next steps:\n\n- **Talk to Prisha Narayanan (Growth Marketer @ Ramp)** who ran the SMB card launch campaign and is tagged in marketing. She can help with growth strategy and executing campaigns to scale user acquisition. You have a reminder to send her the growth plan due 2026-12-26 [e14].\n- **Meet design leads** as per your goal. None of the top 12 contacts are design leads, so you should identify and reach out to design leads in your network or via introductions.\n- **Follow up on fundraising**: You owe James Okafor the Q3 metrics, and Tomás Rivera owes you an intro to the Datadog platform team. These could help with your seed round by March [commitments].\n- **Renew your AWS Summit ticket** (overdue reminder) to stay engaged with the tech community and potential users or investors.\n\nYour current contacts are mostly project managers in various industries, which may not directly help with design or fundraising. Expanding your network to include design leads and investors is critical.\n\n**Next:** Send Prisha the growth plan by 2026-12-26 and follow up with James Okafor and Tomás Rivera on their commitments. Then prioritize finding and meeting design leads.",
+          "sources": [
+            "e14 · contact · Prisha Narayanan"
+          ],
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example",
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 12929
+        },
+        {
+          "id": "strategy-historical-employer",
+          "question": "Where did Robin Vale work as of 2022-04-01?",
+          "answer": "Robin Vale's current employer as of the data shown is Riverglass. There is no specific career history or past employer information recorded for Robin Vale as of 2022-04-01 in the provided details. The summary and notes for Robin Vale do not mention any other company or date-specific employment information.",
+          "sources": [],
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6250
+        },
+        {
+          "id": "strategy-employer-change",
+          "question": "What changed about Robin Vale's employer since 2022?",
+          "answer": "Robin Vale's current employer is Riverglass. There is no information here about their employer before 2022 or any change since then. The records do not show what changed about Robin Vale's employer since 2022.",
+          "sources": [],
+          "calls": [
+            "search_contacts",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12095
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.2,
+        "retrievalRecall": 0.2,
+        "firstTokenP50Ms": 8139,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 1,
+        "factRecall": 0.3333333333333333,
+        "meanLookups": 0.5
+      },
+      "misses": [
+        "strategy-first-thousand",
+        "large-stripe-strategy",
+        "large-growth-strategy",
+        "strategy-historical-employer",
+        "strategy-employer-change"
+      ],
+      "p50LatencyMs": 12512,
+      "costMicros": 31802,
+      "costPerCaseMicros": 5300.333333333333,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 11,
+          "failures": 0,
+          "inputTokens": 185026,
+          "outputTokens": 1438,
+          "cachedInputTokens": 151936,
+          "costMicros": 30730,
+          "unpriced": 0,
+          "p50Ms": 3434
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 5,
+          "failures": 5,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4007
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 6,
+          "failures": 1,
+          "inputTokens": 7290,
+          "outputTokens": 454,
+          "cachedInputTokens": 7168,
+          "costMicros": 829,
+          "unpriced": 0,
+          "p50Ms": 1976
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 8,
+          "failures": 0,
+          "inputTokens": 149,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 348
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1162
+        }
+      ]
+    }
+  }
+}

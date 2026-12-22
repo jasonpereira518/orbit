@@ -3437,6 +3437,46 @@ export const memoryChunks = pgTable(
 
 export type MemoryChunk = typeof memoryChunks.$inferSelect;
 
+// Evidence is always resolved from the live chunk, never copied to the index.
+export const strategySignals = pgTable("strategy_signals", {
+  chunkId: uuid("chunk_id").primaryKey().references(() => memoryChunks.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  revision: text("revision").notNull(),
+  roles: text("roles").array().notNull(),
+  topics: text("topics").array().notNull(),
+  related: uuid("related").array(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull(),
+}, t => [index("strategy_signals_owner_idx").on(t.userId, t.occurredAt)]);
+
+// Append-only observations, except for erasure when the originating record is
+// removed. The effective end of each version is derived from its successor.
+export const knowledgeHistory = pgTable("knowledge_history", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
+  sourceKind: text("source_kind").notNull(),
+  sourceKey: text("source_key").notNull(),
+  evidenceId: uuid("evidence_id").references(() => interactions.id, { onDelete: "cascade" }),
+  evidenceRevision: text("evidence_revision"),
+  extractorVersion: integer("extractor_version").default(1).notNull(),
+  effectiveAt: timestamp("effective_at", { withTimezone: true }).notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).defaultNow().notNull(),
+  origin: text("origin").notNull(),
+  facts: jsonb("facts").$type<Record<string, unknown>>().notNull(),
+}, t => [
+  index("knowledge_history_contact_idx").on(t.userId, t.contactId, t.effectiveAt),
+  index("knowledge_history_stream_idx").on(t.userId, t.sourceKind, t.sourceKey, t.effectiveAt, t.observedAt),
+]);
+
+export const strategyDecisions = pgTable("strategy_decisions", {
+  userId: text("user_id").notNull(),
+  subject: text("subject").notNull(),
+  decision: text("decision").notNull(),
+  detail: text("detail").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, t => [uniqueIndex("strategy_decision_idx").on(t.userId, t.subject)]);
+
 export const contactEmbeddings = pgTable(
   "contact_embeddings",
   {

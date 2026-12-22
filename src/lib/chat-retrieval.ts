@@ -560,7 +560,7 @@ export async function rerankCandidatesWithEngine(
  * every later trim (this file's per-tier slice, its per-line character cap) so `buildChatPrompt`
  * can cite it after budgeting rather than before — see `@/lib/chat-evidence`.
  */
-export type ChatTimelineEntry = { id: string; date: string; line: string };
+export type ChatTimelineEntry = { id: string; date: string; line: string; location?: import("./chat-evidence").PassageLocation };
 
 /** `rerankCandidatesWithEngine`, for callers that only want the contacts. */
 export async function rerankCandidates(

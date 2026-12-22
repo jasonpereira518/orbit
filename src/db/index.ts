@@ -759,6 +759,47 @@ CREATE TABLE IF NOT EXISTS memory_chunks (
   embedding jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS knowledge_history (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL,
+  contact_id uuid REFERENCES contacts(id) ON DELETE CASCADE,
+  source_kind text NOT NULL,
+  source_key text NOT NULL,
+  evidence_id uuid REFERENCES interactions(id) ON DELETE CASCADE,
+  evidence_revision text,
+  extractor_version integer NOT NULL DEFAULT 1,
+  effective_at timestamptz NOT NULL,
+  observed_at timestamptz NOT NULL DEFAULT now(),
+  origin text NOT NULL,
+  facts jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS knowledge_history_contact_idx ON knowledge_history(user_id,contact_id,effective_at);
+CREATE INDEX IF NOT EXISTS knowledge_history_stream_idx ON knowledge_history(user_id,source_kind,source_key,effective_at,observed_at);
+CREATE INDEX IF NOT EXISTS knowledge_history_evidence_idx ON knowledge_history(evidence_id) WHERE evidence_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS knowledge_history_contact_fk_idx ON knowledge_history(contact_id) WHERE contact_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS strategy_signals (
+  chunk_id uuid PRIMARY KEY REFERENCES memory_chunks(id) ON DELETE CASCADE,
+  user_id text NOT NULL,
+  revision text NOT NULL,
+  roles text[] NOT NULL,
+  topics text[] NOT NULL,
+  related uuid[],
+  occurred_at timestamptz,
+  checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS strategy_signals_owner_idx ON strategy_signals(user_id, occurred_at);
+CREATE INDEX IF NOT EXISTS strategy_signals_topics_idx ON strategy_signals USING gin(topics);
+CREATE INDEX IF NOT EXISTS strategy_signals_roles_idx ON strategy_signals USING gin(roles);
+CREATE INDEX IF NOT EXISTS strategy_signals_pending_idx ON strategy_signals(user_id, occurred_at) WHERE related IS NULL;
+CREATE INDEX IF NOT EXISTS strategy_signals_related_idx ON strategy_signals USING gin(related);
+CREATE TABLE IF NOT EXISTS strategy_decisions (
+  user_id text NOT NULL,
+  subject text NOT NULL,
+  decision text NOT NULL,
+  detail text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS strategy_decision_idx ON strategy_decisions(user_id, subject);
 CREATE TABLE IF NOT EXISTS embedding_failures (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3307,7 +3348,8 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // chat_threads.temporary_until (a temporary chat, never listed and deleted when left or once
 // this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
 // Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
-export const SCHEMA_VERSION = 263;
+// 264 = strategy signals, user decisions, and versioned knowledge history.
+export const SCHEMA_VERSION = 264;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3637,7 +3679,146 @@ const CONSTELLATION_VERSION_DDL = [
      EXECUTE FUNCTION orbit_constellation_user_row()`,
 ];
 
+// Keep observation and effective dates separate. Only selected fields are
+// retained. In particular no raw message, chat or note is copied here.
+const KNOWLEDGE_DDL = [
+  `ALTER TABLE knowledge_history ADD COLUMN IF NOT EXISTS evidence_revision text`,
+  `ALTER TABLE knowledge_history ADD COLUMN IF NOT EXISTS extractor_version integer NOT NULL DEFAULT 1`,
+  // Same input convention as memorySourceHashSql, so an edit invalidates both.
+  `CREATE OR REPLACE FUNCTION orbit_link_evidence() RETURNS trigger LANGUAGE plpgsql AS $f$
+    BEGIN
+      SELECT md5(coalesce(floor(extract(epoch from i.interaction_date))::bigint::text, '')
+        || '|' || coalesce(i.interaction_type, '') || '|' || coalesce(i.contact_id::text, '')
+        || '|' || coalesce(nullif(i.raw_notes, ''), i.ai_summary, ''))
+        INTO NEW.evidence_revision FROM interactions i WHERE i.id=NEW.evidence_id
+          AND i.user_id=NEW.user_id AND i.contact_id=NEW.contact_id;
+      IF NEW.evidence_revision IS NULL THEN RETURN NULL; END IF;
+      RETURN NEW;
+    END $f$`,
+  `CREATE OR REPLACE TRIGGER orbit_link_evidence BEFORE INSERT ON knowledge_history
+    FOR EACH ROW WHEN (NEW.evidence_id IS NOT NULL) EXECUTE FUNCTION orbit_link_evidence()`,
+  `CREATE OR REPLACE FUNCTION orbit_history_fields(kind text, row_data jsonb)
+    RETURNS jsonb LANGUAGE sql IMMUTABLE AS $f$
+      SELECT coalesce(jsonb_object_agg(key, value), '{}'::jsonb)
+      FROM jsonb_each(row_data)
+      WHERE key = ANY(CASE kind
+        WHEN 'contacts' THEN ARRAY['title','company','location','school','shared_interests','relationship_score']
+        WHEN 'contact_opportunities' THEN ARRAY['kind','label','status','direction','due_date','closed_at']
+        WHEN 'contact_experiences' THEN ARRAY['kind','organization','title','start_year','start_month','end_year','end_month','is_current','source']
+        WHEN 'contact_career_moves' THEN ARRAY['kind','from_org','from_title','to_org','to_title','started_year','started_month','source']
+        WHEN 'relationship_digests' THEN ARRAY['needs','offers','working_on','topics']
+        WHEN 'user_goals' THEN ARRAY['text','active','progress','category']
+        WHEN 'user_projects' THEN ARRAY['title','topics','status']
+        WHEN 'strategy_decisions' THEN ARRAY['decision','detail']
+        ELSE ARRAY[]::text[] END)
+    $f$`,
+  `CREATE OR REPLACE FUNCTION orbit_career_date(item jsonb) RETURNS timestamptz LANGUAGE sql IMMUTABLE AS $f$
+    SELECT CASE WHEN y BETWEEN 1000 AND 9999 THEN make_timestamptz(y,greatest(1,least(12,coalesce(m,1))),1,0,0,0,'UTC') END
+    FROM (SELECT coalesce(item->>'started_year',item->>'start_year')::int AS y,
+      coalesce(item->>'started_month',item->>'start_month')::int AS m) parts
+    $f$`,
+  `CREATE OR REPLACE FUNCTION orbit_snapshot(kind text, item jsonb) RETURNS integer LANGUAGE plpgsql AS $f$
+    DECLARE
+      owner_id text := item->>'user_id';
+      k text := coalesce(item->>'subject',item->>'id',item->>'contact_id');
+      person uuid := (CASE WHEN kind='contacts' THEN k ELSE item->>'contact_id' END)::uuid;
+      evidence uuid := coalesce(item->>'source_interaction_id',item->>'watermark_interaction_id')::uuid;
+      stamp timestamptz := clock_timestamp();
+    BEGIN
+      IF EXISTS (SELECT FROM knowledge_history WHERE user_id=owner_id AND source_kind=kind AND source_key=k)
+        OR (person IS NOT NULL AND NOT EXISTS (SELECT FROM contacts WHERE user_id=owner_id AND id=person))
+        OR (evidence IS NOT NULL AND NOT EXISTS (SELECT FROM interactions WHERE user_id=owner_id AND id=evidence AND contact_id=person))
+        OR (kind='contact_opportunities' AND item->>'created_by'='ai' AND evidence IS NULL)
+        THEN RETURN 0; END IF;
+      INSERT INTO knowledge_history(user_id,contact_id,source_kind,source_key,evidence_id,effective_at,observed_at,origin,facts)
+        VALUES(owner_id,person,kind,k,evidence,coalesce(orbit_career_date(item),(item->>'detected_at')::timestamptz,
+          (item->>'watermark_at')::timestamptz,(item->>'closed_at')::timestamptz,
+          (item->>'updated_at')::timestamptz,(item->>'created_at')::timestamptz,stamp),stamp,'snapshot',orbit_history_fields(kind,item));
+      RETURN 1;
+    END $f$`,
+  `CREATE OR REPLACE FUNCTION orbit_record_history() RETURNS trigger LANGUAGE plpgsql AS $f$
+    DECLARE
+      item jsonb;
+      prior jsonb;
+      subject_key text;
+      owner_id text;
+      person uuid;
+      evidence uuid;
+      event_at timestamptz;
+      origin_kind text;
+      changes jsonb;
+      stamp timestamptz := clock_timestamp();
+    BEGIN
+      IF TG_OP <> 'INSERT' THEN
+        prior := to_jsonb(OLD);
+        subject_key := coalesce(prior->>'subject',prior->>'id',prior->>'contact_id');
+        IF TG_OP='DELETE' OR OLD.user_id IS DISTINCT FROM NEW.user_id THEN
+          IF TG_TABLE_NAME='user_projects' THEN
+            DELETE FROM strategy_decisions WHERE user_id=OLD.user_id AND subject=subject_key;
+          END IF;
+          DELETE FROM knowledge_history WHERE user_id=OLD.user_id
+            AND source_kind=TG_TABLE_NAME AND source_key=subject_key;
+          IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+        END IF;
+      END IF;
+      item := to_jsonb(NEW);
+      owner_id := NEW.user_id;
+      subject_key := coalesce(item->>'subject',item->>'id',item->>'contact_id');
+      person := (CASE WHEN TG_TABLE_NAME='contacts' THEN item->>'id' ELSE item->>'contact_id' END)::uuid;
+      evidence := coalesce(item->>'source_interaction_id',item->>'watermark_interaction_id')::uuid;
+      changes := orbit_history_fields(TG_TABLE_NAME,item);
+      IF TG_OP='UPDATE' AND NEW.user_id=OLD.user_id THEN
+        IF prior->>'contact_id' IS DISTINCT FROM item->>'contact_id' THEN
+          UPDATE knowledge_history SET contact_id=person
+            WHERE user_id=owner_id AND source_kind=TG_TABLE_NAME AND source_key=subject_key;
+        END IF;
+        IF changes=orbit_history_fields(TG_TABLE_NAME,prior) AND
+          (prior->>'source_interaction_id') IS NOT DISTINCT FROM (item->>'source_interaction_id') AND
+          (prior->>'watermark_interaction_id') IS NOT DISTINCT FROM (item->>'watermark_interaction_id') THEN
+          RETURN NEW;
+        END IF;
+        PERFORM orbit_snapshot(TG_TABLE_NAME,prior);
+      END IF;
+      IF person IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM contacts WHERE id=person AND user_id=owner_id
+      ) THEN RETURN NEW; END IF;
+      IF evidence IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM interactions WHERE id=evidence AND user_id=owner_id AND contact_id=person
+      ) THEN RETURN NEW; END IF;
+      IF TG_TABLE_NAME='contact_opportunities' AND (prior->>'source_interaction_id' IS NOT NULL OR item->>'created_by'='ai')
+        AND evidence IS NULL THEN RETURN NEW; END IF;
+      origin_kind := CASE
+        WHEN TG_TABLE_NAME='relationship_digests' THEN 'inferred'
+        WHEN TG_TABLE_NAME='strategy_decisions' THEN 'user'
+        WHEN TG_TABLE_NAME='user_projects' AND item->>'detected_from'<>'manual' THEN 'inferred'
+        WHEN TG_TABLE_NAME='contact_opportunities' THEN coalesce(item->>'created_by','record')
+        ELSE 'record' END;
+      event_at := CASE
+        WHEN TG_TABLE_NAME='relationship_digests' THEN (item->>'watermark_at')::timestamptz
+        WHEN TG_TABLE_NAME='contact_opportunities' AND TG_OP='INSERT' AND evidence IS NOT NULL AND item->>'closed_at' IS NULL THEN
+          (SELECT interaction_date FROM interactions WHERE id=evidence AND user_id=owner_id)
+        WHEN TG_TABLE_NAME='contact_opportunities' AND item->>'closed_at' IS NOT NULL THEN (item->>'closed_at')::timestamptz
+        WHEN TG_TABLE_NAME IN ('contact_experiences','contact_career_moves') AND TG_OP='INSERT' THEN
+          coalesce(orbit_career_date(item),(item->>'detected_at')::timestamptz,(item->>'created_at')::timestamptz)
+        WHEN TG_OP='INSERT' THEN (item->>'created_at')::timestamptz
+        ELSE NULL END;
+      INSERT INTO knowledge_history(user_id,contact_id,source_kind,source_key,evidence_id,effective_at,observed_at,origin,facts)
+        VALUES(owner_id,person,TG_TABLE_NAME,subject_key,evidence,coalesce(event_at,stamp),stamp,origin_kind,changes);
+      RETURN NEW;
+    END $f$`,
+  `DO $f$ DECLARE t text;
+    BEGIN
+      FOREACH t IN ARRAY ARRAY['contacts','contact_opportunities','contact_experiences','contact_career_moves',
+        'relationship_digests','user_goals','user_projects','strategy_decisions'] LOOP
+        IF to_regclass(t) IS NOT NULL THEN
+          EXECUTE format('CREATE OR REPLACE TRIGGER orbit_knowledge_changed AFTER INSERT OR DELETE OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION orbit_record_history()',t);
+        END IF;
+      END LOOP;
+    END $f$`,
+];
+
 export const SCALE_DDL: string[] = [
+  ...KNOWLEDGE_DDL,
   `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS orbit_voice_enabled boolean DEFAULT false`,
   `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS orbit_voice_changed_at timestamptz`,
   `CREATE TABLE IF NOT EXISTS orbit_voice_sessions (

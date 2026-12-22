@@ -15,10 +15,19 @@
  * The chunker is pure and the writer is not; `scripts/smoke-memory-chunks.ts` drives the
  * chunker directly, which is where the boundary rules are pinned.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, isPgvectorAvailable, runAtomicWrite, type AtomicStatement } from "@/db";
-import { memoryChunks } from "@/db/schema";
+import { memoryChunks, strategySignals } from "@/db/schema";
+import { discoveryEnabled, signals } from "@/lib/strategy";
+
+export const SIGNAL_VERSION = "2:";
+export function indexSignal(row: {id: string; content: string; contentHash: string; userId: string; occurredAt: Date | null}) {
+  // The generated date, interaction type and name are not shared interests.
+  const body = row.content.replace(/^[^\n]* · [^\n]*\n/, "");
+  return {chunkId: row.id, userId: row.userId, occurredAt: row.occurredAt,
+    revision: SIGNAL_VERSION + row.contentHash, ...signals(body)};
+}
 import { computeContentHash } from "@/lib/search";
 
 export type MemorySourceKind = "interaction" | "note_batch" | "brief" | "email_event";
@@ -272,6 +281,7 @@ export async function syncMemoryChunks(
     if (carried) reused++;
     return {
       userId,
+      id: randomUUID(),
       sourceKind: input.sourceKind,
       sourceId: input.sourceId,
       contactId: draft.contactId,
@@ -300,7 +310,11 @@ export async function syncMemoryChunks(
           )
         ),
     ];
-    if (values.length) statements.push(tx.insert(memoryChunks).values(values));
+    if (values.length) {
+      statements.push(tx.insert(memoryChunks).values(values));
+      if (input.sourceKind === "interaction" && discoveryEnabled(userId))
+        statements.push(tx.insert(strategySignals).values(values.map(indexSignal)));
+    }
     return statements;
   });
 
@@ -382,6 +396,7 @@ export async function syncMemoryChunksMany(
         contactIds: draft.contactIds,
         occurredAt: draft.occurredAt,
         chunkIndex: draft.chunkIndex,
+        id: randomUUID(),
         content: draft.content,
         contentHash: draft.contentHash,
         sourceHash: source.sourceHash ?? null,
@@ -405,7 +420,11 @@ export async function syncMemoryChunksMany(
           )
         ),
     ];
-    if (values.length) statements.push(tx.insert(memoryChunks).values(values));
+    if (values.length) {
+      statements.push(tx.insert(memoryChunks).values(values));
+      if (sourceKind === "interaction" && discoveryEnabled(userId))
+        statements.push(tx.insert(strategySignals).values(values.map(indexSignal)));
+    }
     return statements;
   });
 
