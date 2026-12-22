@@ -1,24 +1,40 @@
 import { canonicalLinkedInProfileUrl } from "@/lib/identity/linkedin";
 import { isUnmailableAddress, type OutreachChannel } from "@/lib/outreach-types";
 
+/**
+ * For a value inside a link. Not URLSearchParams: it writes a space as "+", which mail and
+ * text apps show as typed. Half an emoji (a cut-off draft) would make this throw, so it is replaced.
+ */
+export function encodeLinkValue(value: string) {
+  return encodeURIComponent(value.replace(/\p{Surrogate}/gu, "\uFFFD"));
+}
+
 export function buildMailtoUrl(input: {
+  /** One address, or several joined with commas. */
   email: string;
+  cc?: string[];
+  bcc?: string[];
   subject?: string | null;
   body: string;
 }) {
-  const params = new URLSearchParams();
-  if (input.subject?.trim()) params.set("subject", input.subject.trim());
-  if (input.body.trim()) params.set("body", input.body.trim());
-  const qs = params.toString();
-  return `mailto:${encodeURIComponent(input.email)}${qs ? `?${qs}` : ""}`;
+  const address = (value: string) => encodeLinkValue(value).replace(/%40/g, "@").replace(/%2C/g, ",");
+  const qs = [
+    ["cc", address((input.cc ?? []).join(","))],
+    ["bcc", address((input.bcc ?? []).join(","))],
+    ["subject", encodeLinkValue(input.subject?.trim() ?? "")],
+    ["body", encodeLinkValue(input.body.trim())],
+  ]
+    .filter(([, value]) => value)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+  return `mailto:${address(input.email)}${qs ? `?${qs}` : ""}`;
 }
 
 export function buildSmsUrl(input: { phone: string; body: string }) {
   const normalized = input.phone.replace(/[^\d+]/g, "");
-  const params = new URLSearchParams();
-  if (input.body.trim()) params.set("body", input.body.trim());
-  const qs = params.toString();
-  return `sms:${normalized}${qs ? `?${qs}` : ""}`;
+  const body = input.body.trim();
+  // "?&body=" is read by both iPhone and Android.
+  return `sms:${normalized}${body ? `?&body=${encodeLinkValue(body)}` : ""}`;
 }
 
 export function buildLinkedInUrl(linkedinUrl: string) {

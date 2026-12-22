@@ -3,7 +3,10 @@
  * the "What's this about?" line. Run: npx tsx scripts/smoke-composer-rules.ts
  */
 import { aboutPayload, CHANNEL_LIMIT, channelsFor, missingDetail, openingChannel } from "../src/lib/compose-channels";
+import type { Mailbox, SendCapability } from "../src/lib/email/sender";
+import { pickSendChoice, sendRows, WINDOW_SUPPORT, windowLink } from "../src/lib/email/send-choices";
 import { LINKEDIN_DM_MAX, SMS_MAX } from "../src/lib/message-format";
+import { buildMailtoUrl, buildSmsUrl } from "../src/lib/outreach-channels";
 
 function check(label: string, ok: boolean) {
   if (!ok) throw new Error(`${label} failed`);
@@ -49,3 +52,70 @@ check("an opener's reason is a hint", JSON.stringify(aboutPayload({ text: "Ask f
 check("your words are the purpose", JSON.stringify(aboutPayload({ text: " Ask for a referral ", by: "you" })) === '{"purpose":"Ask for a referral"}');
 check("Orbit's own pick is not sent back, so it can pick again", JSON.stringify(aboutPayload({ text: "Say hi", by: "orbit" })) === "{}");
 check("cleared: nothing", JSON.stringify(aboutPayload({ text: "  ", by: "you" })) === "{}");
+
+console.log("send menu");
+const box = (id: Mailbox["id"], canSend = true): Mailbox => ({ id, email: "me@x.io", canSend, needsReauth: !canSend });
+const context = { dailyCap: 50, usedToday: 0, defaultProvider: null, outlookAvailable: true };
+const connected = (...mailboxes: Mailbox[]): SendCapability =>
+  ({ ...context, ok: true, provider: "gmail", fromEmail: "me@x.io", remainingToday: 50, mailboxes });
+const unconnected: SendCapability = { ...context, ok: false, reason: "not_connected", provider: null, mailboxes: [] };
+const capped: SendCapability = { ...context, ok: false, reason: "cap_reached", provider: null, mailboxes: [box("gmail")] };
+const menu = { capability: connected(box("gmail")), people: to("ada@x.io"), files: 0, replying: false };
+const rows = sendRows(menu);
+check(
+  "labels",
+  sendRows({ ...menu, capability: connected(box("gmail"), box("outlook")) }).map((r) => r.label).join() ===
+    "Send from Gmail,Send from Outlook,Open in Gmail,Open in my mail app"
+);
+check("Outlook's window is untested, so it is never offered", !WINDOW_SUPPORT.open_outlook.works && rows.every((r) => r.id !== "open_outlook"));
+check("a mailbox that can't send gets no row", sendRows({ ...menu, capability: connected(box("gmail", false)) }).every((r) => r.group === "window"));
+check("Gmail connected: Orbit sends from it", pickSendChoice(rows, null, "gmail")?.id === "gmail");
+check("nothing connected: Gmail's window", pickSendChoice(sendRows({ ...menu, capability: unconnected }), null, null)?.id === "open_gmail");
+check("the remembered row", pickSendChoice(rows, "open_mail", "gmail")?.id === "open_mail");
+check("a remembered row that is gone: the default", pickSendChoice(rows, "outlook", "gmail")?.id === "gmail");
+check("junk remembered: the first that is on", pickSendChoice(rows, "nonsense", null)?.id === "gmail");
+
+const offs = (over: Partial<typeof menu>, group: "orbit" | "window") =>
+  sendRows({ ...menu, ...over }).filter((r) => r.group === group).map((r) => r.off);
+const allOff = (list: (string | null)[], why: string) => list.length > 0 && list.every((o) => o === why);
+check("files: no window can carry them", allOff(offs({ files: 1 }, "window"), "Can’t carry attachments"));
+check("and with no mailbox nothing can be picked", pickSendChoice(sendRows({ ...menu, capability: unconnected, files: 1 }), "open_gmail", null) === null);
+check("a remembered row that is off: the default", pickSendChoice(sendRows({ ...menu, files: 1 }), "open_gmail", "gmail")?.id === "gmail");
+check("a reply: no window can continue it", allOff(offs({ replying: true }, "window"), "Can’t continue a thread"));
+check("daily limit: Orbit's rows are off", allOff(offs({ capability: capped }, "orbit"), "You’ve reached today’s email limit"));
+check("daily limit: the windows are on", offs({ capability: capped }, "window").every((o) => o === null));
+
+// No real row lacks Cc or Bcc, so take them from one for these two checks.
+for (const [field, why] of [["cc", "Can’t carry Cc"], ["bcc", "Can’t carry Bcc"]] as const) {
+  WINDOW_SUPPORT.open_mail[field] = false;
+  const off = (people: typeof menu.people) => sendRows({ ...menu, people }).find((r) => r.id === "open_mail")!.off;
+  check(why, off({ ...menu.people, [field]: ["bo@y.io"] }) === why && off(menu.people) === null);
+  WINDOW_SUPPORT.open_mail[field] = true;
+}
+
+console.log("filled-in links");
+const note = {
+  to: ["ada@x.io", "bo@y.io"],
+  cc: ["c+d@y.io"],
+  bcc: [],
+  subject: "Q&A: 100% #1",
+  body: "a & b + c\n\né",
+};
+const gmail = windowLink("open_gmail", note);
+const got = new URL(gmail.url).searchParams;
+check(
+  "Gmail gets every field back intact",
+  !gmail.copyBody && got.get("to") === "ada@x.io,bo@y.io" && got.get("cc") === "c+d@y.io" && !got.has("bcc") &&
+    got.get("su") === note.subject && got.get("body") === note.body
+);
+const mail = windowLink("open_mail", note).url;
+check("the mail app link keeps addresses readable", mail.startsWith("mailto:ada@x.io,bo@y.io?"));
+check("and carries Cc, subject and message", new URL(mail).search.includes("cc=c%2Bd@y.io&subject=Q%26A") && mail.includes("&body=a%20%26%20b"));
+for (const choice of ["open_gmail", "open_mail"] as const) {
+  const long = windowLink(choice, { ...note, body: "x".repeat(WINDOW_SUPPORT[choice].maxUrl) });
+  check(`${choice}: too long, so the message is copied instead`, long.copyBody && !long.url.includes("body="));
+  check(`${choice}: To and subject stay`, /(to=ada%40x\.io|mailto:ada@x\.io)/.test(long.url) && /(su|subject)=Q%26A/.test(long.url));
+}
+check("mail: a space is %20, never +", buildMailtoUrl({ email: "a@x.io", subject: "Hi Maya", body: "Hi Maya" }) === "mailto:a@x.io?subject=Hi%20Maya&body=Hi%20Maya");
+check("text: a space is %20, never +", buildSmsUrl({ phone: "+1 (555) 010-0000", body: "Hi Maya" }) === "sms:+15550100000?&body=Hi%20Maya");
+check("half an emoji doesn't throw", buildSmsUrl({ phone: "1", body: "a\ud83d" }) === "sms:1?&body=a%EF%BF%BD");
