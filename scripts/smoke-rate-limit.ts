@@ -201,7 +201,7 @@ async function newLimits() {
   const expect: Record<string, [number, number]> = {
     draft: [30, 600],
     brief: [20, 600],
-    compose: [20, 600],
+    compose: [50, 600],
     prep: [20, 600],
     duplicateHints: [30, 600],
     dictationToken: [12, 300],

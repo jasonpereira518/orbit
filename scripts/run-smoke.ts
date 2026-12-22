@@ -516,6 +516,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-email-origins": "pglite",
   "smoke-email-signature": "pglite",
   "smoke-email-compose": "pglite",
+  "smoke-compose-revise": "pglite",
   "smoke-connector-sync-pass": "pglite",
   "smoke-scan-handoff": "pglite",
   "smoke-capture-jobs": "pglite",

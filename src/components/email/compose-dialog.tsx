@@ -197,7 +197,7 @@ export function ComposeDialog({
     const contactId = request.contactId;
     if (!contactId) return;
     startDraft(async () => {
-      const res = await draftComposeWithAi(contactId);
+      const res = await draftComposeWithAi({ contactId, channel: "email" });
       if (!res.ok) {
         toast.error(res.message);
         return;

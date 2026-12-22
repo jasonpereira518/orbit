@@ -20,6 +20,7 @@
  *   - throws `INVALID_INPUT_MESSAGE`: updateRecruiterDraft, updateMyLink, startOpenRouterConnect;
  *   - `{ ok: false, error }` (asActionResult): approveAgentDraft, logRecruiter;
  *   - `{ ok: false, reason: "invalid_input", message }`: sendComposedEmail (ComposeResult);
+ *   - `{ ok: false, message }`: draftComposeWithAi;
  *   - `{ ok: false, reason: "invalid" }`: sendChatDraftViaGmail ("can't be sent as written");
  *   - `{ saved: false }`: saveChatDraftBlock, quiet as it always was.
  *
@@ -40,7 +41,7 @@ import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { approveAgentDraft } from "../src/actions/agent-sends";
 import { sendChatDraftViaGmail } from "../src/actions/chat-send";
 import { saveChatDraftBlock } from "../src/actions/chat";
-import { sendComposedEmail } from "../src/actions/email-compose";
+import { draftComposeWithAi, sendComposedEmail } from "../src/actions/email-compose";
 import { updateRecruiterDraft } from "../src/actions/recruiter-messages";
 import { logRecruiter, updateMyLink } from "../src/actions/recruiters";
 import { startOpenRouterConnect } from "../src/actions/openrouter";
@@ -140,6 +141,10 @@ const CONVENTION = {
       value(o)?.reason === "invalid_input" &&
       value(o)?.message === INVALID_INPUT_MESSAGE,
     says: `returns { ok: false, reason: "invalid_input", message: "${INVALID_INPUT_MESSAGE}" }`,
+  },
+  draft: {
+    test: (o: Outcome) => o.threw === undefined && value(o)?.ok === false && value(o)?.message === INVALID_INPUT_MESSAGE,
+    says: `returns { ok: false, message: "${INVALID_INPUT_MESSAGE}" }`,
   },
   chatSend: {
     test: (o: Outcome) => o.threw === undefined && value(o)?.ok === false && value(o)?.reason === "invalid",
@@ -355,6 +360,43 @@ async function main() {
   await malformed("sendComposedEmail(attachment extra key)", "compose", () =>
     sendComposedEmail({ ...compose, attachments: [{ pathname: "a", filename: "a.pdf", url: "https://example.com" }] } as never));
   await malformed("sendComposedEmail(null)", "compose", () => sendComposedEmail(null as never));
+
+  // ── draftComposeWithAi ──
+  const revise = { how: "custom", instruction: "Mention the meetup", subject: "Hi", body: "Hi Grace" } as const;
+  await pastTheGate(
+    "draftComposeWithAi(every field, no such contact)",
+    "email-compose.draftComposeWithAi",
+    () =>
+      draftComposeWithAi({
+        contactId: UUID_A,
+        channel: "linkedin",
+        about: "They changed jobs",
+        purpose: "Ask how it is going",
+        reminderId: undefined,
+        reuse: true,
+        revise,
+      }),
+    (o) => value(o)?.ok === false && value(o)?.message !== INVALID_INPUT_MESSAGE
+  );
+  const draftInput = { contactId: UUID_A, channel: "email" } as const;
+  await malformed("draftComposeWithAi(a bare id, as it used to take)", "draft", () => draftComposeWithAi(UUID_A as never));
+  await malformed("draftComposeWithAi(extra key: meter)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, meter: "draft" } as never));
+  await malformed("draftComposeWithAi(channel: unknown)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, channel: "whatsapp" } as never));
+  await malformed("draftComposeWithAi(contactId: 1 KB)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, contactId: huge(1_000) }));
+  await malformed("draftComposeWithAi(reminderId: 1 KB)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, reminderId: huge(1_000) }));
+  await malformed("draftComposeWithAi(about: 10 KB)", "draft", () => draftComposeWithAi({ ...draftInput, about: huge(10_000) }));
+  await malformed("draftComposeWithAi(instruction: 501 characters)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, revise: { ...revise, instruction: huge(501) } }));
+  await malformed("draftComposeWithAi(revise body: 1 MB)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, revise: { ...revise, body: huge(1_000_000) } }));
+  await malformed("draftComposeWithAi(revise how: formal)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, revise: { ...revise, how: "formal" } } as never));
+  await malformed("draftComposeWithAi(revise extra key)", "draft", () =>
+    draftComposeWithAi({ ...draftInput, revise: { ...revise, system: "x" } } as never));
 
   // ── startOpenRouterConnect ── (no positive control: past the schema it sets a cookie)
   await malformed("startOpenRouterConnect(extra key)", "throws", () =>
