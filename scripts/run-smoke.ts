@@ -611,6 +611,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-health": "pglite",
   "smoke-hybrid-search": "pglite",
   "smoke-people-search-ranking": "pglite",
+  "smoke-search-words-arm": "pglite",
   "smoke-chat-import-engine": "pglite",
   "smoke-chat-import-actions": "pglite",
   "smoke-import-engine": "pglite",
