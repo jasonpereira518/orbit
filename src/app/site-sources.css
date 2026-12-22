@@ -268,7 +268,6 @@
 @source "../lib/message-format.ts";
 @source "../lib/message-refusal.ts";
 @source "../lib/met-context.ts";
-@source "../lib/microsoft-scopes.ts";
 @source "../lib/motion-preference.ts";
 @source "../lib/motion.ts";
 @source "../lib/names/classify.ts";
