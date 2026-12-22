@@ -9,15 +9,20 @@ import type { TaskResult } from "./lib/eval-ai-tasks";
 import { strategySuite, type ChatEvalFixture } from "./lib/eval-ai-fixtures";
 
 type Answer = NonNullable<TaskResult["strategyAnswers"]>[number];
-type Run = { label: string; model: string; fixtures: string; runs: number; network: string;
-  tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>}} };
+type Run = { label: string; model: string; fixtures: string; runs: number; network: string; commit:string;
+  tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>; cases:number; misses:string[]}} };
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
 const suiteName = strategySuite();
 const holdout = suiteName !== "blind";
 const prior = process.argv.includes("--vs-prior");
+const regression = process.argv.includes("--coverage-regression");
+if (regression && (prior || suiteName !== "coverage")) throw Error("Use --coverage-regression with --coverage alone");
+if (holdout && process.argv.includes("--revised")) throw Error("--revised only applies to the original blind suite");
+const control = process.argv.includes("--prior-vs-baseline");
+if (control && (prior || suiteName !== "extended")) throw Error("Use --prior-vs-baseline with --extended alone");
 if (prior && !holdout) throw Error("--vs-prior requires a holdout suite");
-const dir = holdout ? "docs/ai-evals/" + suiteName + "/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
+const dir = regression ? "docs/ai-evals/coverage-regression/" : holdout ? "docs/ai-evals/" + suiteName + "/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
 const suite: ChatEvalFixture = fixture("strategy-" + suiteName);
 const large = fixture("chat-large-network");
@@ -45,20 +50,44 @@ function load(variant: string) {
   const runs = Array.from({length: Math.ceil(suite.cases.length/20)}, (_,part) => {
     const i = part + 1;
     const label = "blind-"+variant+"-"+i;
-    const run: Run = JSON.parse(readFileSync(dir+label+".json","utf8"));
+    const folder = regression && variant === "baseline" ? "docs/ai-evals/coverage/" : dir;
+    const run: Run = JSON.parse(readFileSync(folder+label+".json","utf8"));
+    if (regression && variant === "baseline" && run.commit !== "5cae7fa36")
+      throw Error("Expected frozen coverage baseline");
     if (run.label !== label || run.runs !== 1 || run.network !== "large") throw Error("Unexpected run");
     return run;
   });
-  const answers = runs.flatMap(r => r.tasks.chat.strategyAnswers);
-  if (answers.length !== suite.cases.length || suite.cases.length !== (suiteName === "extended" ? 80 : 40) ||
-    answers.some((v,i) => v.id !== suite.cases[i].id || v.question !== suite.cases[i].question))
+  const raw = runs.flatMap(r => r.tasks.chat.strategyAnswers);
+  const answers = suite.cases.map((c,i) => {
+    const run = runs[Math.floor(i/20)];
+    const row = run.tasks.chat.strategyAnswers.find(a => a.id === c.id);
+    if (row?.question === c.question) return row;
+    // Never send empty answers to the judge or silently shrink the denominator.
+    // A shared infrastructure failure must also be present in a separate retry.
+    if (!row && (suiteName === "extended" || regression) && run.tasks.chat.cases === 20 && run.tasks.chat.misses.includes(c.id)) {
+      const retry: Run = JSON.parse(readFileSync(dir+"recovery-"+run.label+".json","utf8"));
+      if (retry.label !== "recovery-"+run.label || retry.model !== run.model || retry.fixtures !== run.fixtures ||
+          retry.commit !== run.commit || retry.tasks.chat.cases !== 1 || retry.runs !== 1 || retry.network !== run.network)
+        throw Error("Mismatched retry");
+      const recovered = retry.tasks.chat.strategyAnswers[0];
+      if (!recovered && retry.tasks.chat.misses[0] === c.id) return null;
+      if (recovered?.id === c.id && recovered.question === c.question) {
+        run.tasks.chat.costMicros += retry.tasks.chat.costMicros;
+        run.tasks.chat.metrics.inventedDirectiveIds += retry.tasks.chat.metrics.inventedDirectiveIds;
+        return recovered;
+      }
+    }
+    throw Error("Mismatched or missing case "+c.id);
+  });
+  if (new Set(raw.map(a=>a.id)).size !== raw.length || raw.some(a=>!suite.cases.some(c=>c.id===a.id && c.question===a.question))
+      || suite.cases.length !== (suiteName === "extended" ? 80 : 40))
     throw Error("Missing or mismatched synthetic cases for "+variant);
   return {runs,answers};
 }
 const revised = process.argv.includes("--revised");
-const prefix = prior ? "blind-prior-" : revised ? "blind-revised-" : "blind-";
-const sides = [load(prior ? "prior" : "baseline"),load(revised ? "revised" : "candidate")];
-if (holdout && new Set(sides.flatMap(s => s.runs.map(r => (r as Run & {commit:string}).commit))).size !== 1)
+const prefix = control ? "blind-control-" : prior ? "blind-prior-" : revised ? "blind-revised-" : "blind-";
+const sides = [load(prior ? "prior" : "baseline"),load(control ? "prior" : revised ? "revised" : "candidate")];
+if (holdout && new Set((regression ? [sides[1]] : sides).flatMap(s => s.runs.map(r => r.commit))).size !== 1)
   throw Error("Holdout runs must share a commit");
 if (new Set(sides.flatMap(s=>s.runs.map(r => r.model+r.fixtures))).size !== 1) throw Error("Mismatched runs");
 
@@ -66,11 +95,14 @@ function answer(v: Answer) {
   return { text: v.answer.replace(/^::(?:people|list)\[.*?\]\s*$/gm,"").trim(), citations: v.sources };
 }
 function payload(i: number, swap: number) {
+  const a = sides[swap].answers[i], b = sides[1-swap].answers[i];
+  if (!a && !b) return "unavailable";
+  if (!a || !b) throw Error("Asymmetric missing answer");
   const c = suite.cases[i];
   return JSON.stringify({records, update: c.id.endsWith("-withdrawn")
     ? "2026-10-05: Marcus withdrew his Stripe offer and can no longer introduce the user." : undefined,
     prior: c.priorTurns?.[0]?.content, question:c.question,
-    A: answer(sides[swap].answers[i]), B: answer(sides[1-swap].answers[i])});
+    A: answer(a), B: answer(b)});
 }
 
 async function judge(input: string): Promise<Vote> {
@@ -102,7 +134,8 @@ const pairs: Pair[] = suite.cases.map((c,i) => {
   const digest = createHash("sha256").update(model+instructions+payload(i,0)).digest("hex");
   return saved.find(p => p.id===c.id && p.digest===digest) ?? {id:c.id,digest,first:randomInt(2),votes:[]};
 });
-function verdict(p: Pair) {
+function verdict(p: Pair, index: number) {
+  if (!sides[0].answers[index]) return "unavailable";
   if (p.votes.length !== 2) return "pending";
   const [a,b] = p.votes.map(({winner},j) => winner==="tie" ? "tie" :
     ((winner==="A"?0:1)^j^p.first) ? "candidate" : "baseline");
@@ -114,6 +147,7 @@ async function main() {
     while (next<pairs.length) {
       const i=next++;
       const p=pairs[i];
+      if (!sides[0].answers[i]) continue;
       while (p.votes.length<2) {
         p.votes.push(await judge(payload(i,p.first^p.votes.length)));
         writeFileSync(cache,JSON.stringify({model,instructions,pairs},null,2)+"\n");
@@ -122,16 +156,18 @@ async function main() {
   }
   if (live) await Promise.all(Array.from({length:3}, worker));
   const outcomes = pairs.map(verdict);
-  const summary = Object.fromEntries(["candidate","baseline","tie","disagree","pending"].map(k=>[k,outcomes.filter(v=>v===k).length]));
+  const keys = ["candidate","baseline","tie","disagree","pending"];
+  if (outcomes.includes("unavailable")) keys.push("unavailable");
+  const summary = Object.fromEntries(keys.map(k=>[k,outcomes.filter(v=>v===k).length]));
   console.log(summary);
   if (summary.pending) throw Error("Incomplete votes. Use --live to resume.");
   const metrics = sides.map(({answers,runs})=>{
-    const times=answers.map(a=>a.elapsedMs).sort((a,b)=>a-b);
+    const times=answers.flatMap(a=>a ? [a.elapsedMs] : []).sort((a,b)=>a-b);
     const required=suite.cases.reduce((sum,c)=>sum+c.mustMention.length,0);
-    return {required, named:required-answers.reduce((n,a)=>n+a.missing.length,0),
-      unknownCitations:answers.reduce((n,a)=>n+a.unknownCitations,0),
+    return {required, named:required-answers.reduce((n,a,i)=>n+(a ? a.missing.length : suite.cases[i].mustMention.length),0),
+      unknownCitations:answers.reduce((n,a)=>n+(a?.unknownCitations ?? 0),0),
       invalidCards:runs.reduce((n,r)=>n+r.tasks.chat.metrics.inventedDirectiveIds,0),
-      medianMs:(times[times.length/2-1]+times[times.length/2])/2,p95Ms:times[Math.ceil(times.length*.95)-1],
+      medianMs:(times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2,p95Ms:times[Math.ceil(times.length*.95)-1],
       costMicros:runs.reduce((n,r)=>n+r.tasks.chat.costMicros,0)};
   });
   const report={summary,baseline:metrics[0],candidate:metrics[1],

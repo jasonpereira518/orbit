@@ -1,0 +1,100 @@
+{
+  "label": "recovery-blind-candidate-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T12:01:59.993Z",
+  "commit": "3911a68f3",
+  "fixtures": "2ea9a7faadc3",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "coverage-16-growth",
+          "question": "How would you compare recruiting my first 50 users through a Stanford alumni group versus a community for first-time founders? Give me one contact per channel and a common metric.",
+          "answer": "Recruiting your first 50 users through a Stanford alumni group versus a community for first-time founders can be compared by engagement and access to a focused, motivated audience. For Stanford alumni, Inés García is a key contact as she manages a Stanford alum group and is an Engineering Manager at Shopify [e1]. For first-time founders, Nadia Brennan runs a community specifically for them and hosts monthly product trials, offering direct access to your target user type [e16].\n\nA common metric to compare these channels is the conversion rate from initial contact to active pilot participant, as both groups offer curated, engaged members but differ in focus: alumni may have broader professional interests, while the founders' community is highly targeted.\n\n- **Inés García** — Stanford alum group organizer, can advise on alumni engagement strategies [e1].\n- **Nadia Brennan** — runs a first-time founders community with monthly product trials, ideal for pilot recruitment [e16].\n\n**Next:** Ask Inés how to leverage the Stanford alumni network for pilot recruitment and Nadia how to run a pilot trial in her founders community, then compare conversion rates after a 4-week pilot.",
+          "sources": [
+            "e1 · contact · Inés García",
+            "e16 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8096,
+          "firstTokenMs": 4382,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 4382,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 8096,
+      "costMicros": 2736,
+      "costPerCaseMicros": 2736,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 10838,
+          "outputTokens": 230,
+          "cachedInputTokens": 7936,
+          "costMicros": 2322,
+          "unpriced": 0,
+          "p50Ms": 4655
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 1562,
+          "outputTokens": 72,
+          "cachedInputTokens": 1408,
+          "costMicros": 172,
+          "unpriced": 0,
+          "p50Ms": 1840
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 57,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 901
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1081
+        }
+      ]
+    }
+  }
+}

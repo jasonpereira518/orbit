@@ -1,5 +1,7 @@
 ## Fresh blind comparison and response time
 
+See the [80-question evaluation and repeat on these questions](extended-review.md) for subsequent results.
+
 **32/40 consistent wins (80%) against strategy-off** on 40 new synthetic questions. The threshold was 26/40 (65%). Median completion was **22.7% faster** and p95 **23.0% faster** than full ranking on this workload.
 
 | Control | Compact wins | Control wins | Ties | Split verdicts |

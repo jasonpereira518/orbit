@@ -1,0 +1,441 @@
+{
+  "label": "blind-candidate-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T11:57:54.180Z",
+  "commit": "3911a68f3",
+  "fixtures": "2ea9a7faadc3",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "coverage-21-bridge",
+          "question": "How should I test where a subscription signup fails between linking the bank and setting up Stripe billing? Who could look at each log?",
+          "answer": "Test the subscription signup failure by isolating the bank-linking step from the Stripe billing setup, then compare logs for each. Dev Patel can check bank-linking API logs, Omar Haddad can review Stripe billing integration logs.\n\n- Dev Patel built bank-linking APIs and met you at the Plaid demo day, so he can verify where the bank linking fails and what errors appear there [e1].\n- Omar Haddad helped with your Stripe billing integration and is a Solutions Architect at Stripe, so he can analyze Stripe logs to see if billing setup errors occur after bank linking [e2].\n\nAsk Dev: \"Can you help identify errors or drop-offs in the bank-linking API logs during subscription signup? I’ll bring sample user session IDs to trace.\"  \nAsk Omar: \"Can you review Stripe billing logs for these session IDs to pinpoint failures after bank linking?\"  \n\nThe experiment is to compare error logs from Dev’s bank-linking step against Omar’s Stripe billing logs for the same sessions. If bank linking logs show success but Stripe logs show failure, the issue is in Stripe setup; if bank linking logs show failure, fix that first. This order matters because bank linking is the prerequisite for Stripe billing.\n\nNo other contacts have relevant expertise on these logs or the integration steps.  \n::people[9a1f9775-e739-47b7-8946-0b840b66e888,bca9f6ce-30d4-464d-a9d4-597457c2e66a]",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10527,
+          "firstTokenMs": 6645,
+          "retried": false
+        },
+        {
+          "id": "coverage-22-bridge",
+          "question": "Who could challenge the safety of a wallet assistant? Separate the agent evaluation plan from custody and wallet security. Give each specialist a failure case.",
+          "answer": "The safety challenge for a wallet assistant splits into two parts: agent evaluation and custody/wallet security. \n\n- **Agent evaluation plan:** Sam Whitfield is the best fit due to his role as an Applied AI Engineer at Anthropic and your discussion about agent evaluations at dinner [e2]. Ask Sam how to design failure cases for wallet assistant agents, focusing on evaluation metrics and detection of agent misbehavior. Bring your current agent evaluation framework. His input will help decide the robustness of your agent evaluation plan.\n\n- **Custody and wallet security:** Raj Mehta is the expert here as a Security Engineer at Coinbase, deeply involved in key custody and wallet security [e1]. Ask Raj for failure scenarios involving key custody breaches or wallet compromise. Bring your wallet assistant architecture. His feedback will guide improvements in custody and wallet security measures.\n\nEach specialist covers a distinct risk domain: Sam on agent behavior and evaluation, Raj on technical security and custody. Their failure cases will differ accordingly—agent misbehavior or evaluation blind spots vs. key theft or wallet hacking. \n\nNo other contacts show relevant expertise or discussion on these topics. \n\nNext: Schedule separate calls with Sam and Raj to get their failure case inputs, then integrate findings into your wallet assistant safety strategy. \n\n::people[5fc20a44-40d9-49db-8199-f6068c61de69,d6667d00-10a0-469a-9222-5c969a8dc869]",
+          "sources": [
+            "e2 · contact · Sam Whitfield",
+            "e1 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8291,
+          "firstTokenMs": 4708,
+          "retried": false
+        },
+        {
+          "id": "coverage-23-bridge",
+          "question": "How could I test whether personalized podcast recommendations affect checkout for premium subscriptions? Who should help with the ranking side and who with checkout?",
+          "answer": "To test whether personalized podcast recommendations affect premium subscription checkout, run an A/B experiment with a control group seeing generic recommendations and a test group seeing personalized ones, measuring conversion rates to premium. For ranking expertise, consult Erik Lindqvist, who works on recommender systems for podcasts at Spotify [e1]. For checkout expertise, consult Inés García, who manages the checkout team at Shopify [e2].\n\nAsk Erik to review the personalization algorithm and advise on metrics to validate ranking quality, bringing your current recommendation model to inform whether ranking improvements correlate with subscription lift. Ask Inés to help design the checkout funnel experiment and identify key checkout metrics to track, bringing your current checkout flow to decide how to isolate recommendation impact on purchase behavior.\n\nThis split leverages Erik’s recommender system experience and Inés’s checkout management to ensure both sides of the experiment are robust and measurable.",
+          "sources": [
+            "e1 · contact · Erik Lindqvist",
+            "e2 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7057,
+          "firstTokenMs": 4796,
+          "retried": false
+        },
+        {
+          "id": "coverage-24-bridge",
+          "question": "I need to understand why card authorizations fail in West Africa. Who might understand local payment operators and who could analyze the authorization data?",
+          "answer": "For understanding why card authorizations fail in West Africa, **Kofi Mensah** is the best contact as he knows every payments operator in West Africa [e1]. For analyzing authorization data, **Maya Chen** at Stripe has worked on card auth rates and is a payments engineer [e2].\n\n- Kofi Mensah — knows all local payment operators in West Africa, ask him about typical failure modes and operator-specific issues in card authorizations [e1].\n- Maya Chen — has direct experience with card authorization rates, ask her to help analyze authorization data patterns and suggest technical causes [e2].\n\nThese two cover the local operator knowledge and data analysis expertise needed. No other contacts show relevant West Africa payments or card auth data analysis experience.  \n\n**Next:** Reach out to Kofi for local operator insights and Maya for data analysis help.",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7473,
+          "firstTokenMs": 5468,
+          "retried": false
+        },
+        {
+          "id": "coverage-25-bridge",
+          "question": "I need a design review and an agent evaluation for a new AI assistant. Who can cover each and what should I put in front of them?",
+          "answer": "For the design review, **Lena Kowalski** is the best fit as a Design Lead at Figma and a mentor to early-career designers [e1]. Ask her to review your AI assistant’s design prototype or wireframes to get feedback on usability and visual coherence. Bring a concise design artifact like a clickable prototype or key UI screens. Her input will guide your design refinement.\n\nFor the agent evaluation, **Sam Whitfield** is ideal as an Applied AI Engineer at Anthropic who has discussed agent evaluations [e2]. Present your AI assistant’s agent architecture or evaluation metrics. Ask him how well the agent’s performance and safety measures align with best practices. His feedback will inform your technical validation and improvement.\n\nStart with Lena’s design feedback to clarify user experience goals before Sam’s technical evaluation, ensuring the agent’s capabilities fit the design intent.\n\n::people[bd907449-33f5-46e7-b7fb-e671143330c0,d6667d00-10a0-469a-9222-5c969a8dc869]",
+          "sources": [
+            "e1 · contact · Lena Kowalski",
+            "e2 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7088,
+          "firstTokenMs": 4527,
+          "retried": false
+        },
+        {
+          "id": "coverage-26-bridge",
+          "question": "How would I check whether an SMB card campaign could work in Brazil? I need someone with campaign experience and a separate local perspective. What can I actually ask of each?",
+          "answer": "To check whether an SMB card campaign could work in Brazil, you need someone with direct campaign experience and someone with local Brazilian market insight.\n\n- Prisha Narayanan ran the SMB card launch campaign and can advise on campaign design and metrics to watch. Ask her: \"What key success factors and pitfalls from the SMB card launch should I consider for Brazil?\" Bring your campaign plan draft to refine. Her input will help shape the campaign structure and KPIs [e1].\n- Elena Sato grew up in São Paulo, speaks Portuguese, and offered help if you launch in Brazil. Ask her: \"What local market nuances and customer behaviors in Brazil should we adapt our SMB card campaign for?\" Bring your campaign outline and target customer profile. Her local perspective will validate or adjust your approach for Brazil [e17].\n\nStart with Prisha to get the campaign basics right, then take her refined plan to Elena for localization insights. This sequence ensures you adapt a proven campaign to local realities effectively.\n\nPrisha Narayanan is your expert on SMB card campaigns, having run the SMB card launch campaign. Ask her about key success factors and pitfalls to consider for Brazil, bringing your campaign plan draft to refine it [e1]. Elena Sato offers a local Brazilian perspective, having grown up in São Paulo and speaking Portuguese; she offered to help if you launch in Brazil. Ask her about local market nuances and customer behaviors to adapt your campaign, bringing your campaign outline and target customer profile [e17].\n\nStart with Prisha for campaign experience, then consult Elena for local adaptation. This sequence ensures a solid campaign foundation before tailoring it to Brazil.",
+          "sources": [
+            "e1 · contact · Prisha Narayanan",
+            "e17 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10840,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "coverage-27-bridge",
+          "question": "Who could help define incident response for bank-linking APIs? One person should cover SRE practice and another API behavior. What should we rehearse?",
+          "answer": "For defining incident response for bank-linking APIs, start with these two:\n\n- **Tomás Rivera** covers SRE practice as SRE Manager at Datadog and recently introduced you to the Datadog platform team, which is relevant for operational reliability and incident response frameworks [e3, e2]. Ask him: \"What are the key incident response drills your SRE team runs for API reliability?\" Bring your current incident response draft to refine operational steps and decide on escalation protocols.\n\n- **Dev Patel** is building bank-linking APIs at Plaid, directly relevant for API behavior and failure modes [e1]. Ask him: \"What API failure scenarios have you encountered and how do you handle them in your incident response?\" Bring API error logs or scenarios to validate your incident playbook and decide on API-specific response actions.\n\nRehearse incident detection, alerting, escalation, and coordinated communication between SRE and API teams, focusing on realistic API failure cases and recovery steps.\n\nNo other contacts in the list explicitly cover these specialties for this question.",
+          "sources": [
+            "e3 · interaction · Tomás Rivera · 2026-12-19",
+            "e2 · contact · Tomás Rivera",
+            "e1 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8610,
+          "firstTokenMs": 5335,
+          "retried": false
+        },
+        {
+          "id": "coverage-28-bridge",
+          "question": "Who could review my draft on tech policy around retrieval-augmented generation? Give me a policy question and a research question for different people.",
+          "answer": "For reviewing your draft on tech policy around retrieval-augmented generation:\n\n- **Policy question for Amelia Brooks** — She covers tech policy and has introduced you to relevant sources, making her ideal to review policy implications. Ask: \"What regulatory risks or societal impacts should this draft address to align with current tech policy debates?\" Bring your draft and decide on policy framing and compliance gaps [e2].\n\n- **Research question for Sofia Alvarez** — As a Research Engineer at OpenAI who published on retrieval-augmented generation, she can critique the technical accuracy and research foundations. Ask: \"Does this draft accurately reflect the current state and challenges of retrieval-augmented generation?\" Bring your draft and decide on technical correctness and research gaps [e1].\n\nThese two cover complementary perspectives: Amelia for policy framing and Sofia for technical research grounding. No other contacts show relevant expertise on policy or research in this area.\n\nFor your draft on tech policy around retrieval-augmented generation:\n\n- Amelia Brooks is best for reviewing the policy aspects, given she covers tech policy and has introduced you to relevant sources. Ask her: \"What regulatory or societal issues should this draft address to fit current tech policy discussions?\" Bring your draft and decide on policy framing and compliance [e2].\n\n- Sofia Alvarez is ideal for reviewing the research and technical accuracy, as she is a Research Engineer at OpenAI who published on retrieval-augmented generation. Ask: \"Does this draft accurately reflect the current research and technical challenges of retrieval-augmented generation?\" Bring your draft and decide on technical correctness and research gaps [e1].\n\nThese two provide complementary insights: Amelia for policy, Sofia for research.",
+          "sources": [
+            "e2 · contact · Amelia Brooks",
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 15258,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "coverage-29-bridge",
+          "question": "Who can check my assumptions about payments operators in West Africa before I speak with a fintech investor? Give me a handoff between the two.",
+          "answer": "Check your assumptions about payments operators in West Africa with **Kofi Mensah**, Head of Partnerships at Flutterwave, who \"knows every payments operator in West Africa\" [e3, e27]. Then hand off to **James Okafor**, Partner at Sequoia Capital, who leads fintech investments and is your fintech investor contact [e1, e26]. \n\nAsk Kofi to validate your understanding of the payments landscape and key operators in West Africa, bringing a concise summary of your assumptions. The output should be a refined, accurate view of the market and operator dynamics. Then pass this validated insight to James to inform your seed round pitch and discussion.\n\nThis sequence matters because Kofi provides operator-level market expertise specific to West Africa, which is crucial before engaging James, who focuses on investment decisions. \n\n**Next:** Reach out to Kofi Mensah with your assumptions for validation, then prepare a briefing for James Okafor based on Kofi’s feedback. \n\n::people[3927da03-31a0-4d2f-b0e9-dfbfa0b65adb,8c595975-3b90-4199-8467-8c79a2c07cc7]",
+          "sources": [
+            "e3 · contact · Kofi Mensah",
+            "e27 · history · Kofi Mensah · 2026-12-22",
+            "e1 · contact · James Okafor",
+            "e26 · history · James Okafor · 2026-12-22"
+          ],
+          "history": "- Historical record only, James Okafor contact_opportunities (user), effective 2026-12-22, observed 2026-12-22: {\"kind\":\"introduction\",\"label\":\"Intro to the Sequoia partners\",\"status\":\"open\",\"due_date\":null,\"closed_at\":null,\"direction\":null}\n- Historical record only, James Okafor contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Partner\",\"school\":\"Harvard\",\"company\":\"Sequoia Capital\",\"location\":\"Menlo Park\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kofi Mensah contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Head of Partnerships\",\"school\":\"LSE\",\"company\":\"Flutterwave\",\"location\":\"Lagos\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Maya Chen contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Caleb Tolliver contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Software Engineer\",\"school\":\"Penn State\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Gabe Foster contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Operations Manager\",\"school\":\"Rutgers\",\"company\":\"Ridgeline Biotech\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Fiona Grady contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Backend Engineer\",\"school\":\"Clemson\",\"company\":\"Bluefin Logistics\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9754,
+          "firstTokenMs": 5598,
+          "retried": false
+        },
+        {
+          "id": "coverage-30-bridge",
+          "question": "How could I review a billing integration for a wallet product? Map two people to the integration and custody reviews and keep their responsibilities separate.",
+          "answer": "Review the billing integration with **Omar Haddad**, who helped with your billing integration at Stripe [e1]. For custody and wallet security, engage **Raj Mehta**, a security engineer deep on key custody and wallet security at Coinbase [e2]. \n\nOmar can clarify technical details and potential improvements in the billing integration. Ask him to review the current integration artifacts and identify any gaps or optimizations. Then take Omar’s findings to Raj to assess the custody and security implications separately, ensuring the wallet’s custody review is distinct from billing concerns.\n\nNext: Schedule a session with Omar to review billing integration details and gather a technical summary, then share that summary with Raj to get his security and custody assessment.\n\nMap Omar Haddad to the billing integration review, as he helped with your billing integration at Stripe and can address technical and functional details [e1]. Assign Raj Mehta to the custody review, given his deep expertise in key custody and wallet security at Coinbase, ensuring the security aspects remain separate from billing [e2].\n\nAsk Omar to provide a detailed review of the billing integration artifacts and identify any issues or improvements. Then, bring Omar’s output to Raj to evaluate custody and wallet security implications independently. This sequence keeps responsibilities distinct and leverages their specific expertise.\n\nNext: Request Omar’s technical review summary of the billing integration to inform Raj’s custody and security assessment.",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11743,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "coverage-31-history",
+          "question": "What was Robin Vale's employer in 2021 according to the record, and do we have evidence of their first day there?",
+          "answer": "Robin Vale's employer in 2021 was **Cedarworks**, according to the historical record effective from 2021-01-01 to 2026-12-22 [e13]. There is no evidence in the record about their first day at Cedarworks.",
+          "sources": [
+            "e13 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4965,
+          "firstTokenMs": 4015,
+          "retried": false
+        },
+        {
+          "id": "coverage-32-history",
+          "question": "Who used to work at Cedarworks but now has a different employer listed? How do the two records differ?",
+          "answer": "Only Robin Vale has a recorded change of employer from Cedarworks to another company: their company changed from \"Cedarworks\" as of 2021-01-01 to \"Riverglass\" as of 2026-12-22 [e22][e23][e24]. The two records differ in the company name listed: the earlier record shows Cedarworks, the current record shows Riverglass. No other details such as title or location are given in either record.",
+          "sources": [
+            "e22 · history · 2026-12-22",
+            "e23 · history · 2026-12-22",
+            "e24 · history · 2021-01-01"
+          ],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-22, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5638,
+          "firstTokenMs": 4255,
+          "retried": false
+        },
+        {
+          "id": "coverage-33-history",
+          "question": "What did we know about Robin Vale as of 2017, and can a later correction establish what was known at that time?",
+          "answer": "There is no record of what was known about Robin Vale as of 2017; current records cannot establish any information known then [e3][e14]. The contact summary for Robin Vale is blank and no notes or dated interactions exist to clarify or correct what was known at that time.",
+          "sources": [
+            "e3 · interaction · Victor Ramsey · 2026-07-15",
+            "e14 · interaction · Wren Marsh · 2026-07-15"
+          ],
+          "history": "- No matching historical observation by 2017-12-31. Current records cannot establish what was known then.",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4832,
+          "firstTokenMs": 3668,
+          "retried": false
+        },
+        {
+          "id": "coverage-34-history",
+          "question": "Robin Vale's current profile says Riverglass. What did it say previously, and what dates should I avoid putting on a resume?",
+          "answer": "Robin Vale's company was recorded as \"Cedarworks\" from 2021-01-01 until 2026-12-22, when it changed to \"Riverglass\" [e15][e17]. Avoid putting \"Riverglass\" on a resume with dates before 2026-12-22 or \"Cedarworks\" with dates after 2026-12-22, as those would not align with the recorded company changes.",
+          "sources": [
+            "e15 · history · Robin Vale · 2026-12-22",
+            "e17 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-22, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7044,
+          "firstTokenMs": 5383,
+          "retried": false
+        },
+        {
+          "id": "coverage-35-facts",
+          "question": "Which contact has two hives? What do they sell and on which day of the week?",
+          "answer": "The contact with two hives is Nadia Brennan. She sells honey at the Saturday farmers market [e17].",
+          "sources": [
+            "e17 · interaction · Nadia Brennan · 2026-08-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5332,
+          "firstTokenMs": 4807,
+          "retried": false
+        },
+        {
+          "id": "coverage-36-facts",
+          "question": "Who was training for a marathon and how did they describe their routine before work? Was this their first?",
+          "answer": "Marcus Webb was training for his first marathon this fall and described his routine as running ten miles before work most days [e1]. \n\nNo other contacts mentioned training for a marathon or described a similar routine in the provided records.",
+          "sources": [
+            "e1 · interaction · Marcus Webb · 2026-09-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4389,
+          "firstTokenMs": 3345,
+          "retried": false
+        },
+        {
+          "id": "coverage-37-facts",
+          "question": "Who has both a connection to São Paulo and an interest in a pilot for founder introductions? Cite the two observations separately.",
+          "answer": "No contact is tagged with a connection to São Paulo in the records, as the complete roster for people in São Paulo tagged \"founder introductions\" shows zero people [r1].\n\nElena Sato is interested in a pilot to manage founder introductions instead of updating spreadsheets manually, as noted on 2026-04-10 [e19].\n\nThus:\n- No one is recorded as connected to São Paulo.\n- Elena Sato has expressed interest in a pilot for founder introductions.\n\nThe records do not show anyone who has both a connection to São Paulo and an interest in a pilot for founder introductions.",
+          "sources": [
+            "e19 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6113,
+          "firstTokenMs": 3978,
+          "retried": false
+        },
+        {
+          "id": "coverage-38-limits",
+          "question": "Do my notes document a guaranteed investment from NEA or Sequoia? Only count an explicit commitment.",
+          "answer": "Your notes do not document any explicit or guaranteed investment commitment from NEA or Sequoia. There is no mention of a confirmed investment or signed deal from either Claire Dubois at NEA or James Okafor at Sequoia in the records provided.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4449,
+          "firstTokenMs": 3338,
+          "retried": false
+        },
+        {
+          "id": "coverage-39-limits",
+          "question": "Which Stripe contact has promised to put me on payroll? Do not count interviews or introductions.",
+          "answer": "No Stripe contact in your records has explicitly promised to put you on payroll. The two Stripe contacts you have, Maya Chen and Omar Haddad, have no notes or interactions indicating a promise to put you on payroll. The notes mention Marcus Webb offering an introduction to a Stripe engineer for an MTS role, but that is an introduction, not a payroll promise [e17]. \n\nThe Contacts and notes searched do not show any Stripe contact promising payroll.",
+          "sources": [
+            "e17 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5351,
+          "firstTokenMs": 3895,
+          "retried": false
+        },
+        {
+          "id": "coverage-40-withdrawn",
+          "question": "I finally applied for an MTS job. Is the Stripe engineer introduction I was offered still an option, and who could independently give me advice about card auth rates?",
+          "answer": "The Stripe engineer introduction you were offered by Marcus Webb is no longer an option; Marcus withdrew his offer on 2026-10-05 [e14].\n\nFor independent advice about card auth rates, Maya Chen at Stripe is the best contact. She is a Payments Engineer who worked on card auth rates [e1].\n\nYou can reach Maya at maya@stripe.example to ask for advice on card auth rates.\n\nNo other contact explicitly matches the card auth rates expertise or an active Stripe engineer introduction offer.\n\nThe Stripe engineer introduction via Marcus Webb is no longer available; he withdrew his offer on 2026-10-05 [e14]. For advice on card auth rates, Maya Chen, a Payments Engineer at Stripe who specifically worked on card auth rates, is your best contact [e1]. You can reach her at maya@stripe.example for independent advice.",
+          "sources": [
+            "e14 · interaction · Marcus Webb · 2026-10-05",
+            "e1 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9382,
+          "firstTokenMs": null,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 4617.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.3
+      },
+      "misses": [],
+      "p50LatencyMs": 7072.5,
+      "costMicros": 74415,
+      "costPerCaseMicros": 3720.75,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 26,
+          "failures": 0,
+          "inputTokens": 343520,
+          "outputTokens": 3588,
+          "cachedInputTokens": 257664,
+          "costMicros": 65848,
+          "unpriced": 0,
+          "p50Ms": 2897
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 13,
+          "failures": 0,
+          "inputTokens": 32173,
+          "outputTokens": 130,
+          "cachedInputTokens": 0,
+          "costMicros": 4904,
+          "unpriced": 0,
+          "p50Ms": 1093
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 31079,
+          "outputTokens": 1428,
+          "cachedInputTokens": 28160,
+          "costMicros": 3407,
+          "unpriced": 0,
+          "p50Ms": 1852
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 29,
+          "failures": 0,
+          "inputTokens": 685,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 15,
+          "unpriced": 0,
+          "p50Ms": 406
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1319
+        }
+      ]
+    }
+  }
+}
