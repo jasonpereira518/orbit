@@ -1,5 +1,7 @@
 ## Speed and unseen-question validation
 
+For the subsequent 40-question evaluation, see [specialist retrieval and latency](coverage-review.md).
+
 **The revised engine won 23/40 (57.5%) against strategy-off.** That falls three wins short of the 65% threshold. The previous 26/40 came from a suite used during development. Keep compact ranking opt-in and hold broad rollout.
 
 For eligible strategy accounts, `ORBIT_STRATEGY_FAST_RANK=on` asks the model for up to six contact IDs within 2.1 seconds. Orbit validates and deduplicates the IDs, then fills remaining slots in hybrid search order. Invalid responses and timeouts fall back to search order. Dedicated rankers remain unchanged. The earlier attempt to skip model ranking entirely was dropped.
