@@ -164,6 +164,55 @@ export async function scanActivePage(): Promise<{ ok: true; posts: ScannedPost[]
   }
 }
 
+export type HarvestConnectionsResult =
+  | { ok: true; avatars: HarvestedLinkedInAvatar[]; clickedMore: boolean; scrollHeight: number }
+  | { ok: false; message: string };
+
+/**
+ * One step of the Connections Photo Harvester: sets a short-lived flag, injects `extract.js`
+ * (which reads visible avatars, clicks "Show more results" if present, and scrolls down), and
+ * reads back the batch.
+ */
+export async function harvestConnectionsStep(): Promise<HarvestConnectionsResult> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url) return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const w = window as unknown as { __orbitHarvestAvatarsAt?: number; __orbitHarvestAvatars?: unknown };
+        w.__orbitHarvestAvatars = undefined;
+        w.__orbitHarvestAvatarsAt = Date.now();
+      },
+    });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["inject/extract.js"] });
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const w = window as unknown as { __orbitHarvestAvatarsAt?: number; __orbitHarvestAvatars?: unknown };
+        const value = w.__orbitHarvestAvatars;
+        w.__orbitHarvestAvatars = undefined;
+        w.__orbitHarvestAvatarsAt = undefined;
+        return value;
+      },
+    });
+    const value = result?.result as
+      | { avatars: HarvestedLinkedInAvatar[]; clickedMore: boolean; scrollHeight: number }
+      | { error: string }
+      | undefined;
+    if (!value) return { ok: false, message: "Couldn't read connections on this page." };
+    if ("error" in value) return { ok: false, message: value.error };
+    return {
+      ok: true,
+      avatars: value.avatars,
+      clickedMore: value.clickedMore,
+      scrollHeight: value.scrollHeight,
+    };
+  } catch {
+    return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+  }
+}
+
 /** Where "Scan this page" is offered: the LinkedIn feed and a person's activity pages. */
 export function isScanPage(page: PageContext): boolean {
   if (page.site !== "linkedin") return false;

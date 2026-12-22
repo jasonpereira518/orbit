@@ -169,14 +169,16 @@ export async function adoptSharedPhoto(
 /**
  * Adopt an external photo URL (e.g. from Chrome extension or direct capture) into the shared pool.
  * Only genuine LinkedIn profile photos on media.licdn.com are pooled.
+ * Pass `forceRefresh` to bypass the freshness window (still respects `blockedAt`).
  */
 export async function adoptPhotoIntoSharedPool(
   slug: string,
   photoUrl: string,
-  source: SharedAvatarSource = "extension"
+  source: SharedAvatarSource = "extension",
+  opts?: { forceRefresh?: boolean }
 ): Promise<SharedLinkedInPhoto | null> {
   const row = await getSharedAvatar(slug);
-  if (row?.blockedAt || (row?.imageUrl && isSharedFresh(row))) {
+  if (row?.blockedAt || (!opts?.forceRefresh && row?.imageUrl && isSharedFresh(row))) {
     return row?.imageUrl ? { sharedUrl: row.imageUrl } : null;
   }
   if (!isLinkedInProfilePhoto(photoUrl)) return null;
@@ -190,6 +192,24 @@ export async function adoptPhotoIntoSharedPool(
     return adoptSharedPhoto(slug, row, photoUrl, source);
   }
   return null;
+}
+
+/**
+ * Mark an existing non-blocked shared LinkedIn photo as freshly checked without altering its
+ * stored image or source (used when a deliberate refresh misses so the old photo stays intact).
+ */
+export async function touchSharedAvatarChecked(slug: string, ownerCount = 1): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .update(linkedinAvatars)
+    .set({
+      resolvedAt: new Date(),
+      nextCheckAt: nextAvatarRefreshDue(null, ownerCount),
+      checkMisses: 0,
+    })
+    .where(and(eq(linkedinAvatars.slug, slug), isNull(linkedinAvatars.blockedAt)))
+    .returning();
+  return rows.length > 0;
 }
 
 /**

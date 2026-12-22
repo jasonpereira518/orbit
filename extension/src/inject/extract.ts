@@ -27,6 +27,11 @@ declare global {
      *  injection failed can never turn the next ordinary read into a scan. */
     __orbitScanAt?: number;
     __orbitScan?: { posts: ScannedPost[] } | { error: string };
+    /** Timestamped one-shot flag for the Connections Photo Harvester. */
+    __orbitHarvestAvatarsAt?: number;
+    __orbitHarvestAvatars?:
+      | { avatars: HarvestedLinkedInAvatar[]; clickedMore: boolean; scrollHeight: number }
+      | { error: string };
   }
 }
 
@@ -49,9 +54,46 @@ function scan(): { posts: ScannedPost[] } | { error: string } {
   }
 }
 
+function harvestAndScroll():
+  | { avatars: HarvestedLinkedInAvatar[]; clickedMore: boolean; scrollHeight: number }
+  | { error: string } {
+  try {
+    const url = new URL(window.location.href);
+    if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) {
+      return { avatars: [], clickedMore: false, scrollHeight: 0 };
+    }
+    const avatars = harvestLinkedInAvatars(document, url, { maxItems: 2_000 });
+    let clickedMore = false;
+    const buttons = document.querySelectorAll<HTMLButtonElement>("button");
+    for (const btn of buttons) {
+      const label = (btn.innerText || btn.textContent || "").trim();
+      if (/^show more results$/i.test(label) && !btn.disabled) {
+        btn.click();
+        clickedMore = true;
+        break;
+      }
+    }
+    const scroller = document.scrollingElement || document.documentElement;
+    if (scroller) {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" });
+    }
+    return {
+      avatars,
+      clickedMore,
+      scrollHeight: scroller ? scroller.scrollHeight : 0,
+    };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const harvestAsked = window.__orbitHarvestAvatarsAt;
+window.__orbitHarvestAvatarsAt = undefined;
 const scanAsked = window.__orbitScanAt;
 window.__orbitScanAt = undefined;
-if (typeof scanAsked === "number" && Date.now() - scanAsked < 5_000) {
+if (typeof harvestAsked === "number" && Date.now() - harvestAsked < 5_000) {
+  window.__orbitHarvestAvatars = harvestAndScroll();
+} else if (typeof scanAsked === "number" && Date.now() - scanAsked < 5_000) {
   window.__orbitScan = scan();
 } else {
   window.__orbitPageContext = run();

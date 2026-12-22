@@ -193,7 +193,8 @@ export type ChatContext = {
   q: string;
   /** The user's IANA zone: what "today" and any time a change names are read in. */
   timeZone: string;
-  thread: { id: string; title: string | null } | null;
+  /** `temporaryUntil` set: a temporary chat, which may not propose remembering anything. */
+  thread: { id: string; title: string | null; temporaryUntil?: Date | null } | null;
   priorTurns: ChatTurn[];
   retrieved: RankedContact[];
   /** Recent interactions per retrieved contact, as dated lines. */
@@ -903,7 +904,7 @@ export async function prepareChatContext(
       threadId
         ? db.query.chatThreads.findFirst({
             where: and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)),
-            columns: { id: true, title: true, contextNote: true },
+            columns: { id: true, title: true, contextNote: true, temporaryUntil: true },
           })
         : Promise.resolve(null),
       priorRowsP,
