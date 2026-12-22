@@ -126,6 +126,9 @@ async function main() {
   assert.equal(strategyPlan("Draft an email to Stripe about MTS opportunities", userId), null);
   assert.equal(strategyPlan("How many engineers are hiring?", userId), null);
   assert.equal(strategyPlan("What did Sam say about the job?", userId), null);
+  const implied = strategyPlan("I applied for MTS. What changed with the Acme intro?", userId)!;
+  assert.equal(implied.internalEmployer, "Acme");
+  assert.equal(implied.target, undefined);
   const seller = await note("Ari", "Sells honey at the farmers market.");
   const facts = await ask("Who sells honey at a farmers market?");
   assert.equal(facts.passages[0]?.sourceId, seller.id);

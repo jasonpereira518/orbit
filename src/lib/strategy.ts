@@ -12,8 +12,8 @@ const roles = {
 export type Role = keyof typeof roles;
 export const roleNames = Object.keys(roles) as Role[];
 export const strategyEnabled = (userId: string) => strategySettings(userId).chat;
-// Keep the hybrid search order without a serial model call. Accounts with a
-// dedicated ranker retain its existing scoring and failure handling.
+// Promote a short list of strong matches, keeping hybrid search order for
+// remaining slots. Dedicated rankers retain their own fallback.
 export function useHybridOrder(userId: string, hasDecider: boolean) {
   return !hasDecider && strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK !== "off";
 }
@@ -49,8 +49,9 @@ export function strategyPlan(q: string, userId: string) {
   // research requests even when they happen to mention an industry or role.
   const advice = /\b(who (can|could|should|might|would)|how (can|could|should|do|would)|what (can|could|should|would)|help (me|us)|strateg\w*|overlook\w*|next steps?|recommend\w*|suggest\w*|introduce|collaborat\w*|opportunities|warm (path|intro)|best (way|route)|looking for|i (need|want|plan)|we (need|want|plan))\b/i;
   const alternate = /\b(who else|compare (?:my|our|the|two)|can i still|what (?:type|kind) of help|strongest routes?|design partners?|intro(?:duction)? (?:to|for))\b/i;
-  if (!(advice.test(q) || alternate.test(q)) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
-  const growth = /\b(users?|adoption|customers?|grow\w*|traction|launch\w*|distribution|go.to.market|cohorts?|design partners?|product trials?)\b/i.test(
+  const route = /\b(intro(?:duction)?s?|referrals?|introduce)\b/i.test(q) && /\b(ask|offered|apply|applied|application|follow up|path|closed|changed|possible)\b/i.test(q);
+  if (!(advice.test(q) || alternate.test(q) || route) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
+  const growth = /\b(users?|activation|activated|onboarding|adoption|customers?|grow\w*|traction|launch\w*|distribution|go.to.market|cohorts?|design partners?|product trials?)\b/i.test(
     q.replace(/\bgrowth (marketer|lead|manager|specialist|engineer)s?\b/gi, ""));
   const career = /\b(mts|roles?|intern\w*|jobs?|careers?|openings?|hiring|recruiters?|referrals?|interviews?|opportunities at)\b/i.test(q)
     || (!growth && /\brecruit\w*\b/i.test(q));
@@ -64,7 +65,9 @@ export function strategyPlan(q: string, userId: string) {
   // A company inferred from a job description may narrow private lookups
   // only. It never authorizes a public search.
   const internalEmployer = career ? q.match(/\b(?:to|with) (?:an? )?([A-Z][\w&-]{1,47}) (?:engineer|recruiter|manager|employee)s?\b/)?.[1] : undefined;
-  return { wanted, target, internalEmployer, growth, career, funding, terms: topics(q) };
+  const implied = q.match(/\b([A-Z][\w&-]{1,47})\s+(?:MTS|intro(?:duction)?|referral|application|interview|billing contact|engineer|recruiter)\b/)?.[1];
+  const privateTarget = implied && !/^(the|my|an|our|your|this|that|for|no|mts|job|warm|senior|software|new|first|an?)$/i.test(implied) ? implied : undefined;
+  return { wanted, target, internalEmployer: internalEmployer ?? privateTarget, growth, career, funding, terms: topics(q) };
 }
 export type StrategyPlan = NonNullable<ReturnType<typeof strategyPlan>>;
 

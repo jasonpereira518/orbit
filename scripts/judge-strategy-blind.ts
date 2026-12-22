@@ -13,12 +13,13 @@ type Run = { label: string; model: string; fixtures: string; runs: number; netwo
   tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>}} };
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
-const holdout = process.argv.includes("--holdout");
+const validation = process.argv.includes("--validation");
+const holdout = validation || process.argv.includes("--holdout");
 const prior = process.argv.includes("--vs-prior");
 if (prior && !holdout) throw Error("--vs-prior requires --holdout");
-const dir = holdout ? "docs/ai-evals/holdout/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
+const dir = validation ? "docs/ai-evals/validation/" : holdout ? "docs/ai-evals/holdout/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
-const suite: ChatEvalFixture = fixture(holdout ? "strategy-holdout" : "strategy-blind");
+const suite: ChatEvalFixture = fixture(validation ? "strategy-validation" : holdout ? "strategy-holdout" : "strategy-blind");
 const large = fixture("chat-large-network");
 const records = {
   contacts: [...fixture("contact-search").contacts, ...large.contacts].map(p =>

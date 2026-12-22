@@ -116,9 +116,10 @@ export async function historicalContext(userId: string, q: string, people: Map<s
   // Search prior employers directly, even if current profiles and the
   // relevance page contain no mention of the organization.
   const employer = !personal && !named.length && /\bwho\b/i.test(q)
-    ? q.match(/\b(?:work(?:ed|s)? at|was at|left) ([\p{L}\d&.' -]{2,70}?)(?= (?:as of|back in|since|before|last year|in \d{4})\b|[?.!]|$)/iu)?.[1].trim()
+    ? q.match(/\b(?:work(?:ed|s)? at|was at|left) ([\p{L}\d&.' -]{2,70}?)(?= (?:as of|back in|since|before|last year|in \d{4}|and|but)\b|[?,.!]|$)/iu)?.[1].trim()
+      ?? q.match(/\b([\p{Lu}][\p{L}\d&.-]+) alumni\b/u)?.[1]
     : undefined;
-  const knownAt = /what did (we|you) know/i.test(q) ? cut : undefined;
+  const knownAt = /what did (we|you) know|could (we|i|you) have known|known (to us|then)|did (we|i|you) know/i.test(q) ? cut : undefined;
   const rows = await historyFor(userId, {
     contactIds: personal || employer ? [] : ids, personal, employer,
     asOf: mode === "since" ? undefined : cut, since: mode === "since" ? date : undefined,

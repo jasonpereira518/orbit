@@ -124,6 +124,12 @@ async function main() {
 
   // Short ids: the prompt names candidates c01, c02, ... and the model answers in them.
   const uuidPool = Array.from({ length: 20 }, (_, i) => mkCandidate(`7c1b0e0a-0000-4000-8000-0000000000${String(i).padStart(2, "0")}`, `Person ${i}`));
+  const compactStub = (async () => JSON.stringify({ids: ["c07", "c07", "c99", "c03"]})) as never;
+  const compact = await rerankCandidates("u1", "q", uuidPool, compactStub, null, null, undefined, true);
+  check("compact ranking validates aliases and preserves hybrid backfill",
+    compact.length === FINAL_CONTACT_COUNT && compact[0].id === uuidPool[6].id &&
+    compact[1].id === uuidPool[2].id && compact[2].id === uuidPool[0].id &&
+    new Set(compact.map(c => c.id)).size === compact.length);
   let promptSeen = "";
   const aliasStub = (async (_u: string, input: { user: string }) => {
     promptSeen = input.user;

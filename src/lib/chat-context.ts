@@ -585,9 +585,9 @@ async function retrieveRankedContacts(
       `Picking the best ${FINAL_CONTACT_COUNT} of ${countFound(candidates.length, CANDIDATE_POOL, "match", "matches")}`
     );
   }
-  const { contacts: ranked, engine: rankEngine } = ranks && !useHybridOrder(userId, !!decider)
-    ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal)
-    : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: ranks ? "search" as const : null };
+  const { contacts: ranked, engine: rankEngine } = ranks
+    ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal, useHybridOrder(userId, !!decider))
+    : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: null };
   const specialists = (await capitalP).filter(c => {
     const role = [c.title,c.industry,...c.tags].join(" ");
     const profile = [c.notes,c.aiSummary,...c.keyFacts].join(" ").toLowerCase();

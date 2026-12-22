@@ -315,7 +315,7 @@ function fixtureDigest(): string {
     // The research task's cases, and the notes both it and eval-retrieval seed.
     "ai-research-eval.json", "passage-search-eval.json", "ai-relationship-eval.json",
     "chat-large-network-eval.json",
-    ...(process.argv.includes("--blind-suite") ? [process.argv.includes("--holdout") ? "strategy-holdout-eval.json" : "strategy-blind-eval.json"] : []),
+    ...(process.argv.includes("--blind-suite") ? [process.argv.includes("--validation") ? "strategy-validation-eval.json" : process.argv.includes("--holdout") ? "strategy-holdout-eval.json" : "strategy-blind-eval.json"] : []),
     // The decision-model tasks' own fixtures.
     "ai-chat-routing-eval.json", "ai-duplicates-eval.json", "ai-mentions-eval.json",
     "ai-calendar-eval.json", "ai-capture-checks-eval.json", "ai-skip-gates-eval.json",
