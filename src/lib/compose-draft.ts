@@ -9,8 +9,8 @@ import { COMPOSE_CHANNELS, isBlankText, type ComposeChannel, type ComposePeople,
 export type ComposeDraft = ComposePeople & {
   channel: ComposeChannel;
   tabs: Partial<Record<ComposeChannel, ComposeText>>;
-  /** Unsent email set aside when another email opened over it. */
-  earlier?: ComposeText & ComposePeople;
+  /** Unsent emails set aside when another email opened over them, oldest first. */
+  earlier?: (ComposeText & ComposePeople)[];
 };
 
 const KEY_PREFIX = "orbit:compose-draft:v2";
@@ -66,14 +66,14 @@ function readEntry(
     typeof d.tabs === "object" &&
     d.tabs !== null &&
     Object.values(d.tabs).every(isText) &&
-    (d.earlier === undefined || (isText(d.earlier) && isPeople(d.earlier))) &&
     typeof d.savedAt === "number";
   if (!valid || now - (d.savedAt as number) > COMPOSE_DRAFT_TTL_MS) {
     safeRemove(storage, key);
     return null;
   }
-  const { to, cc, bcc, channel, tabs, earlier } = d as ComposeDraft;
-  return { to, cc, bcc, channel, tabs, ...(earlier ? { earlier } : {}) };
+  const { to, cc, bcc, channel, tabs } = d as ComposeDraft;
+  const earlier = Array.isArray(d.earlier) ? d.earlier.filter((e) => isText(e) && isPeople(e)) : [];
+  return { to, cc, bcc, channel, tabs, ...(earlier.length ? { earlier } : {}) };
 }
 
 export function readComposeDraft(
@@ -90,7 +90,7 @@ export function writeComposeDraft(
   draft: ComposeDraft,
   now = Date.now()
 ): void {
-  if (Object.values(draft.tabs).every(isBlankText) && (!draft.earlier || isBlankText(draft.earlier))) {
+  if (Object.values(draft.tabs).every(isBlankText) && (draft.earlier ?? []).every(isBlankText)) {
     clearComposeDraft(storage, key);
     return;
   }

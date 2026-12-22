@@ -38,8 +38,7 @@ export function openTabs({
   const tab = (c: ComposeChannel): ComposeTabs[ComposeChannel] => ({ now: unsent?.tabs[c] ?? EMPTY, undo: [] });
   const tabs: ComposeTabs = { email: tab("email"), linkedin: tab("linkedin"), sms: tab("sms") };
   const { email } = tabs;
-  const earlier = unsent?.earlier;
-  if (earlier) email.undo.push({ ...textOf(earlier), people: peopleOf(earlier) });
+  for (const e of unsent?.earlier ?? []) email.undo.push({ ...textOf(e), people: peopleOf(e) });
 
   if (own) {
     if (unsent && !isBlankText(email.now)) email.undo.push({ ...email.now, people: peopleOf(unsent) });
@@ -88,21 +87,18 @@ export function clearTab(tabs: ComposeTabs, channel: ComposeChannel): ComposeTab
 export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: ComposeChannel): ComposeDraft {
   const kept: ComposeDraft["tabs"] = {};
   for (const c of COMPOSE_CHANNELS) if (!isBlankText(tabs[c].now)) kept[c] = tabs[c].now;
-  // Newest first. An empty email tab hands its slot to the text set aside from another one.
-  // ponytail: storage holds one `earlier`, so a second opener's content over a draft that already
-  // had one keeps only the newer; make `earlier` a list if that turns out to happen.
-  const aside = tabs.email.undo.filter((s) => s.people).reverse();
+  // Oldest first. An empty email tab hands its slot to the newest text set aside from another one.
+  const aside = tabs.email.undo.filter((s) => s.people);
   let to = people;
   if (!kept.email && aside.length) {
-    const step = aside.shift()!;
+    const step = aside.pop()!;
     kept.email = textOf(step);
     to = step.people!;
   }
-  const [earlier] = aside;
   return {
     ...peopleOf(to),
     channel,
     tabs: kept,
-    ...(earlier ? { earlier: { ...textOf(earlier), ...earlier.people! } } : {}),
+    ...(aside.length ? { earlier: aside.map((s) => ({ ...textOf(s), ...s.people! })) } : {}),
   };
 }

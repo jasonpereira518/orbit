@@ -51,12 +51,17 @@ const three: ComposeDraft = {
   ...draft,
   channel: "sms",
   tabs: { email: text("Coffee?", "Hi", "Coffee soon?"), linkedin: text("DM"), sms: text("Yo", "", "Yo!") },
-  earlier: { ...text("Set aside", "Old"), to: ["ada@x.io"], cc: [], bcc: [] },
+  earlier: [
+    { ...text("Set aside first", "Older"), to: ["bo@y.io"], cc: [], bcc: [] },
+    { ...text("Set aside", "Old"), to: ["ada@x.io"], cc: [], bcc: [] },
+  ],
 };
 writeComposeDraft(s, key, three);
 check("round-trips three tabs, the channel, aiBody and the earlier email", isDeepStrictEqual(readComposeDraft(s, key), three));
 writeComposeDraft(s, key, { ...three, tabs: {} });
-check("earlier text alone is still kept", readComposeDraft(s, key)?.earlier?.body === "Set aside");
+check("earlier text alone is still kept", readComposeDraft(s, key)?.earlier?.[1]?.body === "Set aside");
+s.setItem(key, JSON.stringify({ ...three, earlier: [{ body: 5 }, null, ...three.earlier!], savedAt: Date.now() }));
+check("a malformed earlier entry is dropped on its own", isDeepStrictEqual(readComposeDraft(s, key), three));
 
 const oldKey = key.replace(":v2:", ":v1:");
 const v1 = JSON.stringify({ to: ["maya@work.io"], cc: [], bcc: [], subject: "Hi", body: "Coffee?", savedAt: 1_000 });
@@ -129,7 +134,7 @@ check(
   const back = undoText(recap.tabs, "email");
   check("Undo brings the unsent text back with its own recipients", back.tabs.email.now.body === "Old body" && back.people?.to[0] === "ada@x.io");
   const kept = toStored(recap.tabs, bo, "email");
-  check("closing keeps both, each with its own recipients", kept.tabs.email?.body === "Notes" && kept.to[0] === "bo@y.io" && kept.earlier?.body === "Old body" && kept.earlier.to[0] === "ada@x.io");
+  check("closing keeps both, each with its own recipients", kept.tabs.email?.body === "Notes" && kept.to[0] === "bo@y.io" && kept.earlier?.[0]?.body === "Old body" && kept.earlier[0].to[0] === "ada@x.io");
   const again = openTabs({ channel: "email", unsent: kept, draft: false });
   check("…and the earlier one is still one Undo away next time", undoText(again.tabs, "email").tabs.email.now.body === "Old body");
   const sent = toStored(clearTab(recap.tabs, "email"), bo, "email");
@@ -138,7 +143,16 @@ check(
   // Cosmo opens empty over a draft that already had one set aside: both still have a slot.
   const empty = openTabs({ channel: "email", unsent: kept, own: { subject: "", body: "" }, draft: false });
   const two = toStored(empty.tabs, bo, "email");
-  check("an empty opener loses neither email", two.tabs.email?.body === "Notes" && two.to[0] === "bo@y.io" && two.earlier?.body === "Old body");
+  check("an empty opener loses neither email", two.tabs.email?.body === "Notes" && two.to[0] === "bo@y.io" && two.earlier?.[0]?.body === "Old body");
+
+  // Recap A over unsent X, then recap B over that, both closed unsent: X is still there.
+  const overA = openTabs({ channel: "email", unsent, own: { subject: "A", body: "Recap A" }, draft: false });
+  const savedA = toStored(overA.tabs, bo, "email");
+  const overB = openTabs({ channel: "email", unsent: savedA, own: { subject: "B", body: "Recap B" }, draft: false });
+  const third = openTabs({ channel: "email", unsent: toStored(overB.tabs, bo, "email"), draft: false });
+  const first = undoText(third.tabs, "email");
+  const second = undoText(first.tabs, "email");
+  check("two openers later, Undo still reaches the first unsent email", first.tabs.email.now.body === "Recap A" && second.tabs.email.now.body === "Old body" && second.people?.to[0] === "ada@x.io");
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {
