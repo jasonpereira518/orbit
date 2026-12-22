@@ -11,7 +11,7 @@
  *
  *   npx tsx scripts/smoke-server-graph.ts
  */
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { chainTo, serverImportGraph } from "./lib/import-graph";
 
@@ -47,6 +47,14 @@ const LAYOUT_BANNED = [
   "src/lib/caldav/",
   "src/lib/admin-operations.ts",
 ];
+/**
+ * Modules no signed-in page may load. The admin-operations barrel re-exports the import engine,
+ * Gmail and Outlook: import `recordAdminAction` from `admin-audit`. The sync scheduler pulls in
+ * every provider's client: ten pages once reached it, through a small helper Radar shared with it.
+ */
+const PAGE_BANNED = ["admin-operations", "sync-scheduler"].map((name) => `src/lib/${name}.ts`);
+/** The schema, and the module that connects. */
+const DATABASE = /^src\/db\//;
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -55,14 +63,17 @@ function check(label: string, ok: boolean, detail?: string) {
 }
 
 const layout = serverImportGraph(LAYOUT);
+// A ban that can never match passes without checking anything. On Windows the graph's paths had
+// backslashes, so every ban here did. The layout does reach the database, so this must see it.
+check("the graph's paths are the kind the bans are written in", [...layout.keys()].some((f) => DATABASE.test(f)));
+for (const banned of PAGE_BANNED) check(`${banned} is still where the ban looks for it`, existsSync(banned));
+
 check(`(app) layout server graph ≤ ${LAYOUT_MAX_FILES} files (now ${layout.size})`, layout.size <= LAYOUT_MAX_FILES);
 for (const banned of LAYOUT_BANNED) {
   const hit = [...layout.keys()].find((f) => f.startsWith(banned));
   check(`(app) layout never reaches ${banned}`, !hit, hit && chainTo(layout, hit).join("\n        → "));
 }
 
-// The admin-operations barrel re-exports the import engine, Gmail and Outlook; a signed-in
-// page reaching it pays for all of them. Import `recordAdminAction` from `admin-audit`.
 function pages(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -72,12 +83,10 @@ function pages(dir: string): string[] {
 }
 for (const page of pages("src/app/(clerk)/(app)")) {
   const graph = serverImportGraph(page);
-  const hit = graph.has("src/lib/admin-operations.ts");
-  check(
-    `${page} never reaches the admin-operations barrel`,
-    !hit,
-    hit ? chainTo(graph, "src/lib/admin-operations.ts").join("\n        → ") : undefined
-  );
+  for (const banned of PAGE_BANNED) {
+    const hit = graph.has(banned);
+    check(`${page} never reaches ${banned}`, !hit, hit ? chainTo(graph, banned).join("\n        → ") : undefined);
+  }
 }
 
 if (failures) {

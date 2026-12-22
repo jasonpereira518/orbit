@@ -56,3 +56,22 @@ export function withTimeout<T>(promise: PromiseLike<T>, ms: number, message?: st
     );
   });
 }
+
+/**
+ * Runs `worker` over `items` with at most `limit` in flight, settling every item — the
+ * Promise.allSettled guarantee without starting them all at once. Never rejects.
+ */
+export async function runSettledPool<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await worker(item).catch(() => undefined);
+    }
+  });
+  await Promise.allSettled(lanes);
+}
