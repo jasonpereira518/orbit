@@ -42,6 +42,8 @@ export function openTabs({
 
   if (own) {
     if (unsent && !isBlankText(email.now)) email.undo.push({ ...email.now, people: peopleOf(unsent) });
+    // The same content again is the same email: kept aside, it would return after being sent.
+    email.undo = email.undo.filter((s) => s.subject !== own.subject || s.body !== own.body);
     email.now = { subject: own.subject, body: own.body, aiBody: null };
     return { tabs, startedEarlier: false, shouldDraft: false };
   }

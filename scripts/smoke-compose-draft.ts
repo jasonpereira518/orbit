@@ -153,6 +153,17 @@ check(
   const first = undoText(third.tabs, "email");
   const second = undoText(first.tabs, "email");
   check("two openers later, Undo still reaches the first unsent email", first.tabs.email.now.body === "Recap A" && second.tabs.email.now.body === "Old body" && second.people?.to[0] === "ada@x.io");
+
+  // The same recap opened again is the same email: once sent, no copy of it comes back.
+  const open = (over: ComposeDraft | null, name: string) =>
+    openTabs({ channel: "email", unsent: over, own: { subject: name, body: `Recap ${name}` }, draft: false }).tabs;
+  const send = (tabs: ReturnType<typeof open>) => toStored(clearTab(tabs, "email"), bo, "email");
+  const alone = send(open(toStored(open(null, "A"), bo, "email"), "A"));
+  const overX = send(open(toStored(open(unsent, "A"), bo, "email"), "A"));
+  check("reopening a recap then sending it leaves nothing of it", !alone.tabs.email && !alone.earlier && overX.tabs.email?.body === "Old body" && overX.to[0] === "ada@x.io" && !overX.earlier);
+  const aThenB = toStored(open(toStored(open(null, "A"), bo, "email"), "B"), bo, "email");
+  const aba = send(open(aThenB, "A"));
+  check("recap A, B, A again, then send: B is left and not A", aba.tabs.email?.body === "Recap B" && !aba.earlier);
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {
