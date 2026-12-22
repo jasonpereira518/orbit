@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { contextCap, fitOf, goalMatch, nameLikeness, orderCandidates, type Candidate } from "@/lib/search-fit";
+import { parseSearchRequest } from "@/lib/search-request";
+
+const w = [4, 2, 1];
+const person = (over: Partial<Candidate>): Candidate =>
+  ({ id: "x", places: [0, 0, 0], extra: 0, likeness: 0, similarity: null, closeness: null, goalMatch: 0, tieRank: 0, ...over });
+const ids = (cs: Candidate[], weights = w, useContext = true) => orderCandidates(cs, weights, useContext).map((r) => r.id);
+
+test("a rarer word counts for more", () =>
+  assert.ok(fitOf(person({ places: [1, 0, 0] }), w) > fitOf(person({ places: [0, 1, 1] }), w)));
+
+test("full context never beats one more matched word", () => {
+  const close = person({ id: "close", places: [1, 1, 0], closeness: 100, goalMatch: 1 });
+  const better = person({ id: "better", places: [1, 1, 0.6] });
+  assert.equal(ids([close, better])[0], "better");
+});
+
+test("full context never beats one more matched word when meaning is at its strongest", () => {
+  const close = person({ id: "close", places: [1, 1, 0], similarity: 1, closeness: 100, goalMatch: 1 });
+  const better = person({ id: "better", places: [1, 1, 0.6], similarity: 1 });
+  assert.equal(ids([close, better])[0], "better");
+});
+
+test("context never exceeds 0.12", () => assert.equal(contextCap([1]), 0.12));
+
+test("context is two parts goals to one part closeness", () => {
+  const [close] = orderCandidates([person({ closeness: 100 })], [1], true);
+  assert.ok(Math.abs(close.score - 0.12 / 3) < 1e-9);
+  const [useful] = orderCandidates([person({ goalMatch: 1 })], [1], true);
+  assert.ok(Math.abs(useful.score - (0.12 * 2) / 3) < 1e-9);
+});
+
+test("meaning only raises fit, and alone stays below a full match", () => {
+  const full = person({ places: [0.6, 0.6, 0.6] });
+  assert.ok(fitOf({ ...full, similarity: 0.1 }, w) === fitOf(full, w));
+  assert.ok(fitOf(person({ similarity: 1 }), w) < fitOf(full, w));
+});
+
+test("an extra term stands in for one word and adds nothing to a full match", () => {
+  assert.ok(Math.abs(fitOf(person({ places: [0, 1, 1], extra: 0.85 }), w) - (0.85 * 4 + 3) / 7) < 1e-9);
+  assert.equal(fitOf(person({ places: [1, 1, 1], extra: 0.85 }), w), 1);
+});
+
+test("an extra term never puts someone who has the word behind someone who lacks it", () => {
+  const has = fitOf(person({ places: [0.6, 0], extra: 0.85 }), [10, 1]);
+  const lacks = fitOf(person({ places: [0, 0], extra: 0.85 }), [10, 1]);
+  assert.ok(has >= lacks, `${has} < ${lacks}`);
+});
+
+test("an extra term raises the word where that helps most", () =>
+  assert.ok(Math.abs(fitOf(person({ places: [0.7, 0], extra: 0.85 }), [10, 4]) - (7 + 0.85 * 4) / 14) < 1e-9));
+
+test("raising a place never lowers the fit, even by rounding", () => {
+  const random = seeded(7);
+  for (let run = 0; run < 2000; run++) {
+    const weights = [0.5 + random() * 7.5, 0.5 + random() * 7.5];
+    const first = 0.6 + random() * 0.4;
+    const has = fitOf(person({ places: [first, 0.7], extra: 0.85 }), weights);
+    const lacks = fitOf(person({ places: [first, 0], extra: 0.85 }), weights);
+    assert.ok(has >= lacks, JSON.stringify({ weights, first, has, lacks }));
+  }
+});
+
+test("a likely name lifts fit and an unlikely one does not", () => {
+  assert.equal(fitOf(person({ likeness: 1 }), w), 0.98);
+  assert.equal(fitOf(person({ likeness: 0.59 }), w), 0);
+});
+
+test("equal scores fall back to tieRank, then id", () => {
+  const cs = [person({ id: "c", tieRank: 2 }), person({ id: "b", tieRank: 1 }), person({ id: "a", tieRank: 2 })];
+  const before = structuredClone(cs);
+  assert.deepEqual(ids(cs), ["b", "a", "c"]);
+  assert.deepEqual(cs, before);
+});
+
+test("without context, closeness and goals change nothing", () => {
+  const cs = [person({ id: "a", tieRank: 0 }), person({ id: "b", tieRank: 1, closeness: 100, goalMatch: 1 })];
+  const result = orderCandidates(cs, w, false);
+  assert.deepEqual(result.map((r) => r.id), ["a", "b"]);
+  assert.ok(result.every((r) => r.score === r.fit));
+});
+
+test("no words and no meaning gives fit 0", () => {
+  assert.equal(fitOf(person({ places: [] }), []), 0);
+  assert.equal(contextCap([]), 0.12);
+  assert.deepEqual(orderCandidates([], [], true), []);
+});
+
+test("nothing comes out as NaN, whatever goes in", () => {
+  const bad = person({
+    places: [NaN], extra: NaN, likeness: NaN, similarity: NaN, closeness: NaN, goalMatch: NaN, tieRank: NaN,
+  });
+  for (const weights of [[], [0, 0, 0], [NaN, 1], [-1, 1]]) {
+    for (const similarity of [NaN, Infinity, null]) {
+      const [result] = orderCandidates([{ ...bad, similarity }], weights, true);
+      assert.ok(Number.isFinite(result.fit) && Number.isFinite(result.score), JSON.stringify({ weights, result }));
+    }
+    assert.ok(Number.isFinite(contextCap(weights)));
+  }
+});
+
+test("closeness stays within 0 and 100", () => {
+  const score = (closeness: number) => orderCandidates([person({ closeness })], [1], true)[0].score;
+  assert.equal(score(500), score(100));
+  assert.equal(score(-500), 0);
+});
+
+/** Small seeded generator (mulberry32), so a failure can be run again. */
+function seeded(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("one more matched word always beats full context", () => {
+  const random = seeded(20261222);
+  const between = (low: number, high: number) => low + random() * (high - low);
+  for (let run = 0; run < 2000; run++) {
+    const weights = Array.from({ length: 1 + Math.floor(random() * 8) }, () => between(0.5, 8));
+    const places = weights.map(() => (random() < 0.5 ? 0 : between(0.6, 1)));
+    const added = Math.floor(random() * weights.length);
+    places[added] = 0;
+    const similarity = random() < 0.25 ? 1 : random();
+    const more = person({
+      id: "more", tieRank: 1, similarity, places: places.map((p, i) => (i === added ? between(0.6, 1) : p)),
+    });
+    const close = person({ id: "close", similarity, places, closeness: 100, goalMatch: 1 });
+    assert.equal(ids([close, more], weights)[0], "more", JSON.stringify({ run, weights, more, close }));
+  }
+});
+
+test("a name with a typo in every word still finds its person", () => {
+  assert.ok(nameLikeness("Tomaz Riviera", "Tomás Rivera") >= 0.6);
+  assert.ok(nameLikeness("Ada Lovelase", "Ada Smith") < 0.6);
+  assert.equal(nameLikeness("ad", "Ada Lovelace"), 0.95);
+});
+
+test("names compare without accents, case or punctuation", () => {
+  assert.equal(nameLikeness("jose nunez", "José Núñez"), 1);
+  assert.equal(nameLikeness("Jean Luc", "Jean-Luc"), 1);
+  assert.equal(nameLikeness("luc", "Jean-Luc Picard"), 0.95);
+});
+
+test("names in other scripts, and of one character", () => {
+  assert.equal(nameLikeness("李伟", "李伟"), 1);
+  assert.equal(nameLikeness("李", "李"), 1);
+  assert.equal(nameLikeness("伟 李", "李 伟"), 1);
+  assert.equal(nameLikeness("李", "王 伟"), 0);
+  // The mark is part of the letter here, not an accent.
+  assert.ok(nameLikeness("が", "か") < 1);
+});
+
+test("an empty query or name is like nothing", () => {
+  assert.equal(nameLikeness("", "Ada"), 0);
+  assert.equal(nameLikeness("Ada", ""), 0);
+  assert.equal(nameLikeness("-", "-"), 0);
+});
+
+const goals = (...texts: string[]) => texts.map(parseSearchRequest);
+const nothing = parseSearchRequest("");
+const matched = (text: string, goal: string) => goalMatch({ aiSummary: text }, goals(goal), nothing);
+
+test("goals match words, never letters inside a word", () => {
+  assert.equal(matched("Brandless", "and"), 0);
+  assert.equal(matched("Startup", "art"), 0);
+  assert.equal(matched("Art dealer", "art"), 1);
+  assert.equal(matched("Modern arts", "art"), 1);
+  assert.equal(matched("Artisan", "art"), 0);
+});
+
+test("a long enough word matches from the start of one", () => {
+  assert.equal(matched("Robotics lab", "robot"), 1);
+  assert.equal(matched("Microrobot lab", "robot"), 0);
+});
+
+test("a short form matches as whole words next to each other", () => {
+  assert.equal(matched("A venture capital firm", "vc"), 1);
+  assert.equal(matched("Capital venture", "vc"), 0);
+  assert.equal(matched("Joint venture, capital markets", "vc"), 1);
+  assert.equal(goalMatch({ company: "Acme Venture", title: "Capital lead" }, goals("vc"), nothing), 0);
+});
+
+test("goals fold accents on both sides", () => {
+  assert.equal(matched("Montréal office", "montreal"), 1);
+  assert.equal(matched("Montreal office", "Montréal"), 1);
+});
+
+test("a goal word found in any field counts the same", () => {
+  const fields = ["title", "company", "school", "industry", "location", "howMet", "aiSummary"] as const;
+  for (const field of fields) assert.equal(goalMatch({ [field]: "robotics" }, goals("robotics"), nothing), 1, field);
+  assert.equal(goalMatch({ tags: ["robotics"] }, goals("robotics"), nothing), 1);
+});
+
+test("goalMatch is the share of up to three words, and the best goal counts", () => {
+  const someone = { aiSummary: "robotics lisbon" };
+  assert.equal(goalMatch(someone, goals("robotics hiring"), nothing), 0.5);
+  assert.equal(goalMatch(someone, goals("robotics lisbon fintech climate"), nothing), 2 / 3);
+  assert.equal(goalMatch(someone, goals("fintech", "robotics hiring"), nothing), 0.5);
+  assert.equal(goalMatch({ aiSummary: "seed robotics lisbon berlin" }, goals("seed robotics lisbon berlin"), nothing), 1);
+});
+
+test("goalMatch ignores a word the request already has", () => {
+  const request = parseSearchRequest("robotics");
+  assert.equal(goalMatch({ title: "robotics" }, goals("robotics hiring"), request), 0);
+  assert.equal(goalMatch({ title: "robotics" }, goals("robotics"), request), 0);
+  assert.equal(goalMatch({ title: "robotics" }, goals(""), nothing), 0);
+  assert.equal(goalMatch({ title: "robotics" }, [], nothing), 0);
+});
