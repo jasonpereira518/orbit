@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { friendlyError, isQuietFailureMessage, isUserFacingError, withReference } from "@/lib/errors";
+import { redactDbError } from "@/lib/db-error-redact";
 import { scrubText } from "@/lib/sentry-scrub";
 
 /**
@@ -106,10 +107,13 @@ export function reportError(err: unknown, ctx: ReportContext): string {
       lastWarning.set(ctx.where, now);
     }
     const extra = sanitize(ctx.extra);
-    if (process.env.SENTRY_DSN) sendToSentry(err, eventId, level, ctx, extra);
+    // A failed statement's bound values (often a note about a named person) never leave with
+    // the error: the SQL stays, the values go (`db-error-redact.ts`, privacy audit F-06).
+    const safe = redactDbError(err);
+    if (process.env.SENTRY_DSN) sendToSentry(safe, eventId, level, ctx, extra);
     const who = ctx.userId ? ` user=${ctx.userId}` : "";
     const log = level === "warning" ? console.warn : console.error;
-    log(`[orbit:${ctx.where}] ref=${ref}${who}`, err, extra ?? "");
+    log(`[orbit:${ctx.where}] ref=${ref}${who}`, safe, extra ?? "");
   } catch {
     // Never let reporting fail the caller.
   }
