@@ -257,7 +257,7 @@ function placeOf(m: Matcher, i: number): SQL {
  * `filter` is a condition on `contacts`. `credited` are the indexes of the words it already
  * guarantees: everyone passing it matches those in full, even with nothing else to show for
  * it. `expansionTerms` never change a place or a weight. They are reported in `extra`, and count
- * towards the order as a stand-in for a word the person lacks.
+ * towards the order by raising one word the person lacks or has only weakly.
  */
 export async function wordsArm(
   userId: string,
@@ -320,13 +320,16 @@ export async function wordsArm(
   // was typed matched, rather than only the filter or an extra term.
   const typedIn = (row: string) =>
     sql`greatest(${sql.join([sql`0`, ...asked.map((i) => col(`${row}.p`, i))], sql`, `)}) > 0`;
-  // Then weight times place, word by word, with an extra term standing in for the heaviest word
-  // the person lacks.
-  const scoreIn = (row: string) => sql`${forEachWord((i) => sql`${col(`${row}.p`, i)} * ${col("w", i)}`, sql` + `)}${
-    hasExtra
-      ? sql` + ${sql.raw(row)}.extra * greatest(${forEachWord((i) => sql`case when ${col(`${row}.p`, i)} = 0 then ${col("w", i)} else 0 end`, sql`, `)})`
-      : sql``
-  }`;
+  // Then weight times place, word by word. An extra term may raise one word, the one where
+  // that helps most. Each choice is added up in full rather than as a difference from the plain
+  // sum, so that rounding can never put someone with a word behind someone without it.
+  const sumIn = (row: string, raised = -1) =>
+    forEachWord((i) => {
+      const place = col(`${row}.p`, i);
+      return sql`${i === raised ? sql`greatest(${place}, ${sql.raw(row)}.extra)` : place} * ${col("w", i)}`;
+    }, sql` + `);
+  const scoreIn = (row: string) =>
+    hasExtra ? sql`greatest(${forEachWord((i) => sumIn(row, i), sql`, `)})` : sumIn(row);
 
   // The first pass takes "Marketing" for "mark" and "Venture Capital" for "VC". Where the
   // shortlist ends among people it ranks as equals, the places the second pass would give in a

@@ -288,6 +288,15 @@ async function crowdsOnSeveralWords() {
   ];
   t.check("an extra term in a role or a past job leads 450 who have it in their notes",
     leads(await search(only, "zebra", { expansionTerms: ["payments"] }), paying));
+
+  // An extra term may raise a word someone has only in passing, so having it never costs them.
+  const passing = fakeUserId("crowd_passing");
+  await addCrowd(passing, { title: "Welder", location: "Toronto" }, 250);
+  const holder = await add(passing, "Holder", {
+    id: lastId(), title: "Welder", location: "Toronto", notes: "Asked about zeppelins.", closeness: 90,
+  });
+  t.check("with an extra term, having the other word in notes does not put them behind 250 who lack it",
+    ids(await search(passing, "toronto zeppelins", { expansionTerms: ["welder"] }))[0] === holder);
 }
 
 /** The first pass cannot tell the word as typed from another form of it, or from a short form. */
