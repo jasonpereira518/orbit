@@ -85,6 +85,7 @@ check(
   JSON.stringify(request)
 );
 
+type Span = { description: string; data?: Record<string, unknown> };
 const traced = scrubSentryEvent({
   contexts: {
     nextjs: { request_path: "/api/mcp/secret", router_kind: "App Router" },
@@ -107,7 +108,7 @@ const traced = scrubSentryEvent({
       data: { "url.full": "https://hooks.example.com/catch/99/secret?k=secret", "url.path": "/catch/99/secret", "url.query": "?k=secret", "server.address": "hooks.example.com" },
     },
     { description: "GET https://me:secret@feeds.example.com/secret", data: { "http.url": "https://feeds.example.com/secret", "http.target": "/secret" } },
-    { description: "POST https://api.openai.com/v1/chat/completions", data: { "url.full": "https://api.openai.com/v1/chat/completions", "url.path": "/v1/chat/completions" } },
+    { description: "POST https://api.stripe.com/v1/checkout/sessions", data: { "url.full": "https://api.stripe.com/v1/checkout/sessions", "url.path": "/v1/checkout/sessions" } },
     { description: "GET https://gmail.googleapis.com/gmail/v1/users/secret%40x.test/messages", data: {} },
     { description: "resolve page components" },
     ...[
@@ -119,9 +120,10 @@ const traced = scrubSentryEvent({
       "https://api.stripe.com/v1/customers/cus_1secret/subscriptions",
       "https://www.googleapis.com/calendar/v3/calendars/primary/events",
       "https://www.googleapis.com/calendar/v3/calendars/secret%40x.test/events/1secret",
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-    ].map((address) => ({ description: `GET ${address}`, data: { "server.address": new URL(address).hostname, "http.host": new URL(address).host } as Record<string, unknown> })),
-  ],
+      // Not the host Orbit calls: smoke-ai-access keeps that one in ai.ts.
+      "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+    ].map((address): Span => ({ description: `GET ${address}`, data: { "server.address": new URL(address).hostname, "http.host": new URL(address).host } })),
+  ] as Span[],
 });
 const tracedJson = JSON.stringify(traced);
 check("a trace carries no secret in its attributes or its spans", !tracedJson.includes("secret"), tracedJson);
@@ -132,7 +134,7 @@ check(
     JSON.stringify([
       "POST https://[redacted].example.com/catch/[redacted]",
       "GET https://[redacted].example.com/[redacted]",
-      "POST https://api.openai.com/v1/chat/completions",
+      "POST https://api.stripe.com/v1/checkout/sessions",
       "GET https://gmail.googleapis.com/gmail/v1/users/[redacted]/messages",
       "resolve page components",
       "GET http://127.0.0.1:3000/api/[redacted]",
@@ -143,7 +145,7 @@ check(
       "GET https://api.stripe.com/v1/customers/[redacted]/subscriptions",
       "GET https://www.googleapis.com/calendar/v3/calendars/primary/events",
       "GET https://www.googleapis.com/calendar/v3/calendars/[redacted]/events/[redacted]",
-      "GET https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      "GET https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
     ]),
   JSON.stringify(descriptions)
 );
@@ -153,7 +155,7 @@ check(
   traceData?.["http.request.header.user_agent"] === "Firefox" &&
     traceData["http.response.status_code"] === 200 &&
     traced.spans?.[0]?.data?.["url.path"] === "/catch/[redacted]" &&
-    traced.spans[2]?.data?.["url.path"] === "/v1/chat/completions",
+    traced.spans[2]?.data?.["url.path"] === "/v1/checkout/sessions",
   tracedJson
 );
 const own = scrubSentryEvent({ spans: [{ description: "POST https://orbit.app/api/imports/process-stalled", data: {} }, { description: "GET https://orbit.app/api/calendar/secret", data: {} }] });

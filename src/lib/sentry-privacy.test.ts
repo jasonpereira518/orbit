@@ -150,6 +150,7 @@ const ask = (path: string, init: RequestInit = {}, fails = true) =>
   during(() =>
     fetch(`${app}${path}`, {
       ...init,
+      signal: AbortSignal.timeout(10_000),
       headers: { ...(init.headers as Attributes), "sentry-trace": SAMPLED, ...(fails ? { "x-test-fails": "1" } : {}) },
     })
   );
@@ -211,7 +212,7 @@ it("an address that is itself a credential is cut on errors and on traces", asyn
   ];
   for (const [path, cleaned] of cases) {
     // The SDK also puts the trace's name on the requests made while serving this one.
-    work.set(path.split("?")[0], async () => void (await (await fetch(out("api.example.com", "/v1/ping"))).text()));
+    work.set(path.split("?")[0], async () => void (await (await fetch(out("api.example.com", "/v1/ping"), { signal: AbortSignal.timeout(10_000) })).text()));
     const { errors, traces } = await ask(path);
     assert.equal(errors[0]?.request?.url, `${app}${cleaned}`);
     assert.equal(traces[0]?.contexts?.trace?.data?.["http.target"], cleaned);
@@ -306,7 +307,7 @@ it("the addresses Orbit calls keep the host and folder, on spans and breadcrumbs
   const blob = "abc123.public.blob.vercel-storage.com";
   const BLOB = "[redacted].vercel-storage.com";
   const google = "www.googleapis.com";
-  const gemini = "generativelanguage.googleapis.com";
+  const vertex = "aiplatform.googleapis.com"; // not the host Orbit calls: smoke-ai-access keeps that one in ai.ts
   const calls: Array<[url: string, cleaned: string]> = [
     [out(blob, `/capture-photos/${secret("capture photo")}.jpg`), out(BLOB, "/capture-photos/[redacted]")],
     [out(blob, `/feedback/12/${secret("feedback screenshot")}.png`), out(BLOB, "/feedback/[redacted]")],
@@ -324,12 +325,12 @@ it("the addresses Orbit calls keep the host and folder, on spans and breadcrumbs
       out(google, `/calendar/v3/calendars/${encodeURIComponent(`${secret("a calendar's address")}@x.test`)}/events`),
       out(google, "/calendar/v3/calendars/[redacted]/events"),
     ],
-    [out(gemini, "/v1beta/models/gemini-2.5-flash:generateContent"), out(gemini, "/v1beta/models/gemini-2.5-flash:generateContent")],
-    [out("api.openai.com", "/v1/chat/completions"), out("api.openai.com", "/v1/chat/completions")],
+    [out(vertex, "/v1/publishers/google/models/gemini-2.5-flash:generateContent"), out(vertex, "/v1/publishers/google/models/gemini-2.5-flash:generateContent")],
+    [out("api.stripe.com", "/v1/checkout/sessions"), out("api.stripe.com", "/v1/checkout/sessions")],
     [`${app}/api/imports/process-stalled`, `${app}/api/imports/process-stalled`],
   ];
   work.set("/api/ops/sweep", async () => {
-    for (const [url] of calls) await (await fetch(url, { method: "POST" })).text();
+    for (const [url] of calls) await (await fetch(url, { method: "POST", signal: AbortSignal.timeout(10_000) })).text();
     // The other way out: the SDKs that use node's own client.
     await new Promise((resolve) => get(out(`${secret("a host over node:http")}.example.com`, `/catch/99/${secret("a webhook over node:http")}?k=${secret("its query")}`), (res) => res.resume().on("end", resolve)));
   });
