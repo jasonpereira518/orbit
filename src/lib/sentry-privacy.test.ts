@@ -17,13 +17,14 @@ import { dirname, join } from "node:path";
 import { after, before, beforeEach, it } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
-import type { ErrorEvent, TransactionEvent } from "@sentry/nextjs";
+import type { ErrorEvent, Event } from "@sentry/nextjs";
 import { AppRouteRouteHandlersSpan, BaseServerSpan } from "next/dist/server/lib/trace/constants";
 import { getTracer, SpanKind } from "next/dist/server/lib/trace/tracer";
 
 type Sdk = typeof import("@sentry/nextjs");
 type Attributes = Record<string, string>;
-type Sent = { label: string; errors: ErrorEvent[]; traces: TransactionEvent[] };
+type TransactionEvent = Event & { type: "transaction" };
+type Sent = { errors: ErrorEvent[]; traces: TransactionEvent[] };
 
 // Every host name is this machine, so the real addresses of Slack, Blob and the rest can be
 // used below and nothing can leave.
@@ -128,7 +129,7 @@ before(async () => {
 });
 
 /** Everything Sentry was told while `run` ran. */
-async function during(label: string, run: () => Promise<unknown>): Promise<Sent> {
+async function during(run: () => Promise<unknown>): Promise<Sent> {
   const from = received.length;
   await run();
   await Sentry.flush(5_000);
@@ -138,7 +139,6 @@ async function during(label: string, run: () => Promise<unknown>): Promise<Sent>
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line) as ErrorEvent | TransactionEvent);
   return {
-    label,
     errors: events.filter((event): event is ErrorEvent => event.type === undefined && "exception" in event),
     traces: events.filter((event): event is TransactionEvent => event.type === "transaction" && "spans" in event),
   };
@@ -147,7 +147,7 @@ async function during(label: string, run: () => Promise<unknown>): Promise<Sent>
 const SAMPLED = "0123456789abcdef0123456789abcdef-0123456789abcdef-1";
 /** A request to the app that Sentry traces for certain, whatever the sample rate is. */
 const ask = (path: string, init: RequestInit = {}, fails = true) =>
-  during(path, () =>
+  during(() =>
     fetch(`${app}${path}`, {
       ...init,
       headers: { ...(init.headers as Attributes), "sentry-trace": SAMPLED, ...(fails ? { "x-test-fails": "1" } : {}) },
@@ -249,7 +249,7 @@ it("an uncaught error keeps its route and loses the address, in Sentry and in Sl
     req.on("end", () => res.end("ok"));
   });
   process.env.SLACK_OPS_WEBHOOK_URL = `http://hooks.slack.com:${slackPort}/services/T0/B0/${secret("Slack webhook, uncaught")}`;
-  const { errors } = await during("uncaught", () =>
+  const { errors } = await during(() =>
     reportRequestError(
       new Error("the feed broke"),
       { method: "GET", path: `/api/calendar/${secret("calendar feed, uncaught")}`, headers: { authorization: secret("bearer, uncaught"), "user-agent": USER_AGENT } },
@@ -297,9 +297,9 @@ it("the addresses Orbit calls keep the host and folder, on spans and breadcrumbs
   calls.forEach(([, cleaned], i) => {
     assert.equal(crumbs[i].data?.url, cleaned);
     assert.equal(crumbs[i].data?.status_code, 200);
-    assert.equal(spans[i]!.description, `POST ${cleaned}`);
-    assert.ok(spans[i]!.timestamp! >= spans[i]!.start_timestamp, "a span is there for its timing");
-    assert.equal(spans[i]!.data["http.response.status_code"], 200);
+    assert.equal(spans[i].description, `POST ${cleaned}`);
+    assert.ok(spans[i].timestamp! >= spans[i].start_timestamp, "a span is there for its timing");
+    assert.equal(spans[i].data["http.response.status_code"], 200);
   });
 });
 
@@ -331,7 +331,7 @@ it("the edge config sends no more than the server's", async () => {
   assert.ok(Edge.getClient() !== serverClient, "the edge config started a client of its own");
 
   const path = `/api/calendar/${secret("calendar feed, edge")}`;
-  const { errors, traces } = await during("edge", async () => {
+  const { errors, traces } = await during(async () => {
     Edge.continueTrace({ sentryTrace: SAMPLED, baggage: undefined }, () =>
       Edge.startSpan({ name: `GET ${path}`, op: "http.server" }, () =>
         Edge.captureRequestError(
