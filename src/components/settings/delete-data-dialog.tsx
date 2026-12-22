@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -44,7 +43,6 @@ const CONFIRMATION = "delete";
  * typed confirmation is unconditional rather than reserved for the big categories.
  */
 export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   // What the user themselves ticked. The boxes actually rendered as checked are this
   // expanded through `implies` — keeping the two apart is what lets unticking "Contacts"
@@ -120,7 +118,6 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           toast.warning(
             `Deleted ${deleted.length} of ${deleted.length + stillPending.length} categories — Orbit will finish the rest on its own`
           );
-          router.refresh();
           return;
         }
         close();
@@ -129,7 +126,6 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
             ? "All data deleted"
             : `Deleted ${deleted.length} ${deleted.length === 1 ? "category" : "categories"}`
         );
-        router.refresh();
       } catch (e) {
         toast.error(friendlyError(e, TOAST_COPY.deleteFailed));
       }

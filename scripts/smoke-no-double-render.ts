@@ -12,7 +12,8 @@
  *   - the client no longer refreshes in those places;
  *   - the server still revalidates `/contacts/{id}` in `logInteractionForUser`,
  *     `confirmBulkCapture` and `updateContactForUser`, and `/reminders` and `/dashboard` in
- *     every reminder action those pages call, the Undo inverses included.
+ *     every reminder action those pages call, the Undo inverses included, and `/settings` in the
+ *     goal, target company, school and delete-data actions.
  * If a revalidate is ever removed, this fails and says which refresh has to come back.
  *
  * Pure (reads source). Run: npx tsx scripts/smoke-no-double-render.ts
@@ -50,6 +51,12 @@ const REMINDERS_STAGE = "src/components/reminders/reminders-stage.tsx";
 const DASHBOARD_REMINDER_BUTTONS = [
   "src/components/reminders/reminder-done-snooze.tsx",
   "src/components/dashboard/generate-follow-ups-button.tsx",
+];
+/** Each settings component, the actions module it saves through, and what revalidates there. */
+const SETTINGS_SAVES = [
+  { path: "src/components/settings/goals-settings.tsx", module: "goals", revalidates: /^\s*revalidateGoalPaths\(\)/m },
+  { path: "src/components/settings/target-companies-settings.tsx", module: "target-companies", revalidates: /^\s*revalidatePath\("\/settings"\)/m },
+  { path: "src/components/settings/delete-data-dialog.tsx", module: "settings", revalidates: /^\s*revalidatePath\("\/settings"\)/m },
 ];
 
 console.log("Client: no second render after a revalidating action...");
@@ -100,7 +107,7 @@ console.log("Client: no second render after a revalidating action...");
   check("reminders page: refreshCounts reads the pulse and not the page", /refreshPulse\(true\)/.test(counts) && !/router\.refresh\(/.test(counts));
   const resync = fnBody(stage, "resync");
   check("reminders page: resync reads both", /router\.refresh\(\)/.test(resync) && /refreshCounts\(\)/.test(resync));
-  for (const path of DASHBOARD_REMINDER_BUTTONS) {
+  for (const path of [...DASHBOARD_REMINDER_BUTTONS, ...SETTINGS_SAVES.map((s) => s.path)]) {
     check(`${path}: no refresh after its action`, !REFRESHES.test(read(path)));
   }
 }
@@ -184,6 +191,16 @@ console.log("\nServer: the actions still revalidate the page those components li
       // This inverse replays its batches through the bulk one, which revalidates.
       const revalidates = name === "undoSnoozeOverdueFromNotes" ? /\bundoBulkReminderAction\(/ : /^\s*revalidateReminderPaths\(/m;
       check(`${name} revalidates (else restore the refresh in ${path})`, revalidates.test(fnBody(reminders, name)));
+    }
+  }
+
+  check("revalidateGoalPaths covers /settings", /"\/settings"/.test(fnBody(read("src/actions/goals.ts"), "revalidateGoalPaths")));
+  for (const { path, module, revalidates } of SETTINGS_SAVES) {
+    const actions = read(`src/actions/${module}.ts`);
+    const called = actionsFrom(read(path), `@/actions/${module}`).filter((n) => n !== "getDeletableDataFootprint");
+    check(`${path}: its actions are found`, called.length > 0);
+    for (const name of called) {
+      check(`${name} revalidates /settings (else restore the refresh in ${path})`, revalidates.test(fnBody(actions, name)));
     }
   }
 }
