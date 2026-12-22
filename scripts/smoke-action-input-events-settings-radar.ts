@@ -7,6 +7,9 @@
  * changes no rows. Each action also gets a well-formed control that gets past the schema, so a
  * refusal here means the input was judged, not that the action refuses everything.
  *
+ * The credits card's and ask bar's reads are pinned here too, because this script already runs
+ * actions as a signed-in account: one read of the account row each, and no stale plan.
+ *
  * The actions run as `demo-user`, which `requireUserId()` resolves to with no Clerk keys.
  *
  * Run: npx tsx scripts/smoke-action-input-events-settings-radar.ts
@@ -21,7 +24,9 @@ import { count, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { eventAttendees, events, pushSubscriptions, recommendations, userSettings } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
+import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { getCreditsOverview, getFreeCreditsLeft } from "../src/actions/credits";
 import {
   addRecommendedEvent,
   createEvent,
@@ -130,6 +135,17 @@ async function wellFormed<T>(label: string, call: () => Promise<T>, accept: (r: 
   } catch (err) {
     check(`${label}: passes the schema`, false, String(err));
     return undefined;
+  }
+}
+
+/** What `call` answered, and how many times it read this account's settings row. */
+async function countingRowReads<T>(call: () => Promise<T>): Promise<{ result: T; reads: number }> {
+  startQueryCount();
+  try {
+    const result = await call();
+    return { result, reads: capturedQueries().filter((q) => /^select\b[\s\S]*\bfrom "user_settings"/i.test(q)).length };
+  } finally {
+    stopQueryCount();
   }
 }
 
@@ -248,6 +264,41 @@ async function main() {
     saveAiSettings({ provider: "gemini", encryptedKey: "x" } as never));
   await malformed("saveAiSettings(apiKey: number)", () => saveAiSettings({ provider: "gemini", apiKey: 5 } as never));
   await malformed("saveAiSettings(model oversized)", () => saveAiSettings({ provider: "gemini", model: LONG }));
+
+  // ── Credits ─────────────────────────────────────────────────────────────────────────────
+  const db = await getDb();
+  const account = (set: Partial<typeof userSettings.$inferInsert>) =>
+    db.update(userSettings).set(set).where(eq(userSettings.userId, USER));
+  await account({
+    compedPlan: null,
+    lifetimePurchasedAt: null,
+    subscriptionPlan: null,
+    geminiApiKeyEncrypted: null,
+    openaiApiKeyEncrypted: null,
+    anthropicApiKeyEncrypted: null,
+    openrouterApiKeyEncrypted: null,
+    aiKeyPreference: null,
+  });
+
+  // `cache()` is a pass-through in a Server Action, so each helper that looks the account up
+  // again is a round trip. The auth gate's read is the only one needed.
+  const overview = await countingRowReads(getCreditsOverview);
+  check("getCreditsOverview: reads the account row once", overview.reads === 1, overview.reads);
+  check("getCreditsOverview: a Free account", overview.result?.plan === "free", overview.result);
+  const left = await countingRowReads(getFreeCreditsLeft);
+  check("getFreeCreditsLeft: reads the account row once", left.reads === 1, left.reads);
+  check("getFreeCreditsLeft: a Free account has a number", typeof left.result === "number", left.result);
+
+  // The row is this call's own: a change between two calls shows in the second.
+  await account({ geminiApiKeyEncrypted: "smoke-not-a-key" });
+  check("getFreeCreditsLeft: null once the account runs on its own key", (await getFreeCreditsLeft()) === null);
+  await account({ aiKeyPreference: "included" });
+  check("getFreeCreditsLeft: a number when it prefers included credits", typeof (await getFreeCreditsLeft()) === "number");
+  await account({ geminiApiKeyEncrypted: null, aiKeyPreference: null, compedPlan: "orbit" });
+  check("getFreeCreditsLeft: null once the plan is Pro", (await getFreeCreditsLeft()) === null);
+  check("getCreditsOverview: Pro once the plan is Pro", (await getCreditsOverview())?.plan === "orbit");
+  await account({ compedPlan: null });
+  check("getFreeCreditsLeft: a number again once Pro is gone", typeof (await getFreeCreditsLeft()) === "number");
 
   // ── Radar ───────────────────────────────────────────────────────────────────────────────
   // No such card: the lib answers "already changed", which proves the schema let it through.
