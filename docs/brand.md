@@ -134,3 +134,12 @@ One format for each kind, from `src/lib/dates.ts`. Never numeric (`11/2/2026`), 
 - When a reminder is due: `dueLabelFor` ("Today", "Overdue 3 days", "Fri, Sep 26"), on the Reminders page and in notifications alike.
 
 The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` in a signed-in page.
+
+## Forms
+
+- A day is picked with `DatePickerButton` (`ui/date-picker.tsx`), never the browser's date box; left without a `label`, it shows the chosen day in the house format. A choice from a list is the shared Select (`SimpleSelect` for a plain list of options), never a native `<select>`. The guard fails on either.
+- A dialog's buttons sit in `DialogFooter`: the band, default-size buttons, Cancel as `ghost`, the main action last. Inline forms keep a plain row of `sm` buttons.
+- The main button says what it does: an edit says "Save"; a create says "Add X" ("Add contact", "Add reminder", "Add event").
+- A field that is missing or wrong says so under the field (`Field` with `error`), not in a toast. A save the server refused, or a problem not tied to one field, is a `FormError` by the button or a toast.
+- Notes save on their own, after a pause in typing and on leaving the box, and say "Saving…" then "Saved". No Save button.
+- Where a create or edit opens: a dialog for a few fields, a sheet for a longer form beside its list, a page for a whole new record. New forms follow this; the existing ones stay where they open.
