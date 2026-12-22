@@ -7,8 +7,8 @@
  *
  * It scores twice. The first pass knows only roughly where each word matched, which is cheap
  * enough to find out for everyone. Only the best few hundred get the second, which looks closely.
- * Both add up weight times place, word by word, so a crowd that mentions a word in its notes
- * cannot push out the few who have it as their employer, whatever else they all match.
+ * Both rank the same way, adding up weight times place word by word, so a crowd that mentions a
+ * word in its notes cannot push out the few who have it as their employer.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
@@ -65,12 +65,6 @@ const PLACE = {
  * tag or current job, in a detail or past job, and in the notes.
  */
 const ROUGH = { name: PLACE.exactInA, role: PLACE.exactInB, detail: PLACE.exactInC, notes: PLACE.exactInD } as const;
-
-/**
- * What an extra term adds in the first pass, times the smallest weight: just less than any word
- * that was typed, so it settles equals and never beats one.
- */
-const ROUGH_EXTRA = 0.99 * PLACE.other;
 
 /**
  * Longer than any real word or company name. Without a limit a pasted page reaches Postgres as
@@ -278,7 +272,6 @@ export async function wordsArm(
   const extraMatcher = extraMatcherOf(options.expansionTerms, wordMatchers);
   const hasExtra = extraMatcher.short.length > 0;
   const matchers = hasExtra ? [...wordMatchers, extraMatcher] : wordMatchers;
-  const wordBits = bit(words.length) - 1;
   const extraBit = bit(words.length);
   // Without a filter nothing is guaranteed.
   const creditedBits = words.reduce(
@@ -302,33 +295,38 @@ export async function wordsArm(
         ? sql`(select count(*) from allowed)`
         : sql`(select count(*) from contacts where contacts.user_id = ${userId})`;
   const tsv = sql`contacts.search_tsv`;
+  const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, inText(m), labels);
   /** The highest rough place of each word in someone's text. A credited one counts in full anyway. */
-  const roughInText = asked.length
-    ? sql.join(
-        asked.map((i) => {
-          const labelled = (labels: string) => says(sql`found.search_tsv`, inText(wordMatchers[i]), labels);
-          return sql`case when not ${has("found.said", bit(i))} then 0
-            when ${labelled("AB")} then case when ${labelled("A")} then ${num(inName(i))} else ${num(inRole(i))} end
-            when ${labelled("C")} then ${num(inDetail(i))} else 0 end`;
-        }),
-        sql` | `
-      )
-    : sql`0`;
+  const roughInText = [
+    ...asked.map((i) => sql`case when not ${has("found.said", bit(i))} then 0
+          when ${labelled(wordMatchers[i], "AB")} then case when ${labelled(wordMatchers[i], "A")} then ${num(inName(i))} else ${num(inRole(i))} end
+          when ${labelled(wordMatchers[i], "C")} then ${num(inDetail(i))} else 0 end`),
+    // An extra term is worth the same in a name as in a role, and in a detail as in the notes.
+    ...(hasExtra
+      ? [sql`case when ${has("found.said", extraBit)} and ${labelled(extraMatcher, "AB")} then ${num(inRole(words.length))} else 0 end`]
+      : []),
+  ];
   const roughPlace = (i: number) =>
     creditedBits & bit(i)
       ? sql`1`
       : sql`case when ${has("rough", inName(i))} then ${num(ROUGH.name)} when ${has("rough", inRole(i))} then ${num(ROUGH.role)}
           when ${has("rough", inDetail(i))} then ${num(ROUGH.detail)} when ${has("hit", bit(i))} then ${num(ROUGH.notes)} else 0 end`;
+  const roughExtra = hasExtra
+    ? sql`case when ${has("rough", inRole(words.length) | inDetail(words.length))} then ${num(PLACE.shortInAB)}
+          when ${has("hit", extraBit)} then ${num(PLACE.other)} else 0 end`
+    : sql`0`;
 
-  // Whoever matches something that was typed comes before anyone who only passes the filter or
-  // has an extra term.
-  const typedFirst = asked.length
-    ? sql`greatest(${sql.join(asked.map((i) => sql`placed.${col("p", i)}`), sql`, `)}) > 0 desc, `
-    : sql``;
-  // An extra term stands in for the heaviest word they lack.
-  const standIn = hasExtra
-    ? sql` + placed.extra * greatest(${forEachWord((i) => sql`case when placed.${col("p", i)} = 0 then weights.${col("w", i)} else 0 end`, sql`, `)})`
-    : sql``;
+  // Both passes rank by the same two things, over a row of places. First, whether anything that
+  // was typed matched, rather than only the filter or an extra term.
+  const typedIn = (row: string) =>
+    sql`greatest(${sql.join([sql`0`, ...asked.map((i) => col(`${row}.p`, i))], sql`, `)}) > 0`;
+  // Then weight times place, word by word, with an extra term standing in for the heaviest word
+  // the person lacks.
+  const scoreIn = (row: string) => sql`${forEachWord((i) => sql`${col(`${row}.p`, i)} * ${col("w", i)}`, sql` + `)}${
+    hasExtra
+      ? sql` + ${sql.raw(row)}.extra * greatest(${forEachWord((i) => sql`case when ${col(`${row}.p`, i)} = 0 then ${col("w", i)} else 0 end`, sql`, `)})`
+      : sql``
+  }`;
 
   const db = await getDb();
   const result = await db.execute(sql`
@@ -346,7 +344,7 @@ export async function wordsArm(
       where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
     ), hits as (
       select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        ${roughInText} as rough
+        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough
       from (
         -- "offset 0" has "said" worked out once a row rather than wherever it is used.
         select contacts.id, contacts.search_tsv, ${
@@ -396,23 +394,24 @@ export async function wordsArm(
         from combinations
       ) counted
     ), scored as materialized (
-      -- "ahead" is how many people come before everyone with this score.
+      -- "ahead" is how many people come before everyone with these places.
       select *, coalesce(sum(people) over (
-        order by score desc groups between unbounded preceding and 1 preceding
+        order by typed desc, score desc groups between unbounded preceding and 1 preceding
       ), 0) as ahead
       from (
-        select hit, rough, people, ${forEachWord((i) => sql`${roughPlace(i)} * ${col("w", i)}`, sql` + `)}
-          ${hasExtra ? sql`+ case when ${has("hit", extraBit)} and (hit & ${num(wordBits)}) <> ${num(wordBits)}
-              then ${num(ROUGH_EXTRA)} * least(${forEachWord((i) => col("w", i), sql`, `)}) else 0 end` : sql``} as score
-        from combinations, weights
-      ) sums
+        select hit, rough, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
+        from (
+          select *, ${roughExtra} as extra, ${forEachWord((i) => sql`${roughPlace(i)} as ${col("p", i)}`, sql`, `)}
+          from combinations
+        ) roughly, weights
+      ) ranked
     ), top as materialized (
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv
       from scored join matched using (hit, rough)
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}
       where scored.ahead < ${num(SHORTLIST)}
-      order by scored.score desc, contacts.closeness desc nulls last, matched.id
+      order by scored.typed desc, scored.score desc, contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.closeness, top.left_in,
@@ -427,7 +426,7 @@ export async function wordsArm(
     select weights.*, (
       select json_agg(best) from (
         select placed.* from placed
-        order by ${typedFirst}${forEachWord((i) => sql`placed.${col("p", i)} * weights.${col("w", i)}`, sql` + `)}${standIn} desc,
+        order by ${typedIn("placed")} desc, ${scoreIn("placed")} desc,
           placed.closeness desc nulls last, placed.left_in desc nulls first, placed.id
         limit ${num(MAX_HITS)}
       ) best

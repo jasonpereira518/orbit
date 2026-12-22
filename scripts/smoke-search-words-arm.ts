@@ -269,6 +269,25 @@ async function crowdsOnSeveralWords() {
   }
   t.check("5 people an extra term finds for the missing word lead 250 who lack it",
     leads(await search(synonym, "fintech investors", { expansionTerms: ["angel backer"] }), backers));
+
+  const instead = fakeUserId("crowd_instead");
+  await addCrowd(instead, { notes: "Asked about stripe." });
+  // Enough engineers that the word weighs far less than "stripe".
+  await addCrowd(instead, { notes: "Once an engineer." }, 1500);
+  await addCrowd(instead, { title: "Baker" }, 550);
+  const paid: string[] = [];
+  for (let i = 1; i <= 3; i++) paid.push(await add(instead, `Paid ${i}`, { id: lastId(), title: "Payments engineer" }));
+  t.check("3 with the lighter word, and an extra term for the heavier one, lead 450 whose notes hold the heavier",
+    leads(await search(instead, "stripe engineer", { expansionTerms: ["payments"] }), paid));
+
+  const only = fakeUserId("crowd_only_extra");
+  await addCrowd(only, { notes: "Interested in payments." });
+  const paying = [
+    await add(only, "Role", { id: lastId(), title: "Payments lead" }),
+    await add(only, "Past", { id: lastId(), jobs: [{ at: "Payments Co", left: 2019 }] }),
+  ];
+  t.check("an extra term in a role or a past job leads 450 who have it in their notes",
+    leads(await search(only, "zebra", { expansionTerms: ["payments"] }), paying));
 }
 
 /** As many words as a request can have, and extra terms besides: the masks at their fullest. */
