@@ -3,7 +3,9 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { isClerkConfigured, isDemoMode } from "@/lib/demo-account";
 import { ensureLocalDemoData } from "@/lib/demo-data/ensure";
+import { markDatabaseOutage } from "@/lib/errors";
 import { needsOnboarding } from "@/lib/onboarding";
+import { reportAndContinue } from "@/lib/report-error";
 import { isHeldByStealth } from "@/lib/site-access";
 import { ensureUserSettings } from "@/lib/user-settings";
 
@@ -47,15 +49,31 @@ export { isClerkConfigured, isDemoMode };
  * Idempotent per-request bootstrap so layouts + pages don't repeat DB work. On localhost it
  * also fills an empty account with the demo workspace (see `ensureLocalDemoData`), before
  * anything downstream — the onboarding gate included — reads the account.
+ *
+ * Every signed-in page and action reads the database here first, so this is where an
+ * outage is marked for the error screen (see `DATABASE_OUTAGE_DIGEST`). The error itself is
+ * rethrown as it came.
  */
 export const bootstrapAuthenticatedUser = cache(async (userId: string) => {
-  const settings = await ensureUserSettings(userId);
-  await ensureLocalDemoData(userId);
-  return settings;
+  try {
+    const settings = await ensureUserSettings(userId);
+    await ensureLocalDemoData(userId);
+    return settings;
+  } catch (err) {
+    throw markDatabaseOutage(err);
+  }
 });
 
+/**
+ * Never throws: which page comes next is not worth a crash on /sign-in, where "Back to sign in"
+ * would only crash again (Sentry ORBIT-1B). `/dashboard` is safe to guess, because
+ * `(app)/layout.tsx` asks the same onboarding question itself, and says so if it can't.
+ */
 export async function getPostAuthRedirectPath(userId: string) {
-  return (await needsOnboarding(userId)) ? "/onboarding" : "/dashboard";
+  const onboarding = await needsOnboarding(userId).catch(
+    reportAndContinue({ where: "auth.post-auth-redirect", userId }, false)
+  );
+  return onboarding ? "/onboarding" : "/dashboard";
 }
 
 /**

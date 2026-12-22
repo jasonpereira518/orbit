@@ -24,8 +24,47 @@ export const OFFLINE_MESSAGE =
 /** An abort or a timeout, from the browser or from a provider. */
 export const TIMEOUT_MESSAGE = "That took too long — try again in a moment";
 
+/** The database is refusing every query, so nothing in Orbit works until that ends. */
+export const DATABASE_OUTAGE_MESSAGE =
+  "Orbit is temporarily unavailable — try again in a little while";
+
+/**
+ * Set as the `digest` of a database outage (`markDatabaseOutage`). In production the digest is
+ * the only part of a server error the browser is given, and Next.js keeps one that is already
+ * there instead of hashing its own, so a fixed value is how an error screen or a toast can tell
+ * "Orbit is down" from "this page broke".
+ */
+export const DATABASE_OUTAGE_DIGEST = "ORBIT_DATABASE_OUTAGE";
+
 /** A provider stream that ended mid-answer. Thrown from `lib/ai.ts`. */
 export const AI_INCOMPLETE_MESSAGE = "The AI’s answer got cut off — try again";
+
+/**
+ * Whether Neon is refusing queries outright: HTTP 402, which it answers to every statement once
+ * the plan's quota is spent (the Nov and Dec 2026 outages, Sentry ORBIT-1B). The driver gives the
+ * status only in its message, and drizzle wraps the driver's error as a `cause`. Keyed on the
+ * driver's error name too: an AI provider out of credit is also a 402, and is not Orbit being down.
+ */
+export function isDatabaseOutage(err: unknown): boolean {
+  let current = err;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    const { digest, name, message, cause } = current as Record<string, unknown>;
+    if (digest === DATABASE_OUTAGE_DIGEST) return true;
+    if (name === "NeonDbError" && typeof message === "string" && /^Server error \(HTTP status 402\)/.test(message)) {
+      return true;
+    }
+    current = cause;
+  }
+  return false;
+}
+
+/** The same error back, carrying `DATABASE_OUTAGE_DIGEST` when it is an outage. For `throw`. */
+export function markDatabaseOutage(err: unknown): unknown {
+  if (err instanceof Error && isDatabaseOutage(err)) {
+    (err as Error & { digest?: string }).digest = DATABASE_OUTAGE_DIGEST;
+  }
+  return err;
+}
 
 /** The labels `lib/ai.ts` passes to `aiProviderErrorMessage`. */
 export const AI_PROVIDER_LABELS = ["Gemini", "OpenAI", "Anthropic", "OpenRouter"] as const;
@@ -328,6 +367,7 @@ const OWN_WORDS = new Set<string>([
   AI_KEY_REJECTED_MESSAGE,
   OFFLINE_MESSAGE,
   TIMEOUT_MESSAGE,
+  DATABASE_OUTAGE_MESSAGE,
   AI_INCOMPLETE_MESSAGE,
   ...AI_PROVIDER_LABELS.flatMap((label) =>
     Object.values(AI_FAILURE_COPY).map((template) => template(label))
@@ -430,10 +470,12 @@ export function isNetworkError(err: unknown): boolean {
  *
  * So this inverts the default. The caller's `fallback` IS the message, and the only
  * things that override it are the few worth saying more specifically: Orbit's own
- * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout.
+ * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout, a database outage.
  */
 export function friendlyError(err: unknown, fallback: string): string {
   if (isUserFacingError(err)) return err.message;
+  // Before the digest branch: in production the digest is all that is left of an outage.
+  if (isDatabaseOutage(err)) return DATABASE_OUTAGE_MESSAGE;
   const raw = rawMessage(err);
 
   // A digest can still carry the real error as its cause; run that through the same
