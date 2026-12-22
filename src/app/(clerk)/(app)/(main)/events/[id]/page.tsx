@@ -1,9 +1,7 @@
 import { Suspense, cache } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
-import { ArrowLeft } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EventHero } from "@/components/events/event-hero";
 import { AttendeeRoster, type RosterMatch } from "@/components/events/attendee-roster";
@@ -21,6 +19,8 @@ import {
   matchRosterToNetwork,
 } from "@/actions/events";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { isUuid } from "@/lib/ids";
+import { BackLink } from "@/components/layout/back-link";
 import { requireUserId } from "@/lib/auth";
 import { userTimeZone } from "@/lib/meeting-context";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
@@ -115,6 +115,8 @@ export default async function EventDetailPage({
   if (gate) return gate;
 
   const { id } = await params;
+  // Before the roster reads start: a malformed id would reject them into the error page.
+  if (!isUuid(id)) notFound();
 
   const rosterPromise: Promise<RosterResult> = getRoster(id).then(
     (rows) => ({ ok: true as const, rows }),
@@ -150,12 +152,7 @@ export default async function EventDetailPage({
         aria-hidden
       />
 
-      <Link
-        href="/events"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-ink"
-      >
-        <ArrowLeft className="size-3.5" aria-hidden /> Back to events
-      </Link>
+      <BackLink fallbackHref="/events" label="Events" />
 
       {/* Themed Event Hero Banner */}
       <EventHero event={event} />

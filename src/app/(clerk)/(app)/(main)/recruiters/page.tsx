@@ -28,6 +28,7 @@ import { isSurfaceLive } from "@/lib/surface-visibility";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { RememberBackHref } from "@/components/layout/back-link";
 
 export const metadata = { title: "Recruiters" };
 
@@ -123,6 +124,8 @@ export default async function RecruitersPage({
       }
     >
       <RenderStamp />
+      {/* So a recruiter's back link can return to this list as it was left. */}
+      <RememberBackHref />
       <div className="space-y-6">
         {tab !== "companies" ? (
           <>

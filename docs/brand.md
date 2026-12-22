@@ -70,11 +70,23 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
 
+## Page frame
+
+- A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.
+- A page opened from a list goes back to it with `BackLink` (PageHeader's `back`), labelled with the list's name; the list page renders `RememberBackHref` so the way back keeps its search and filters.
+- A detail page whose record isn't there stays in the app: its route has a `not-found.tsx` that renders `InAppNotFound` with its own words and one way back.
+
 ## Lists
 
 - A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.
 - Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
 - A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
+
+## Tabs
+
+- A row of tabs is `SegmentedTabs` (`src/components/ui/segmented-control.tsx`): a bordered card, the chosen tab on a primary pill, arrow keys between tabs, labels in sentence case. `sm` in a panel or card, `md` on a page. The guard fails on a hand-made tab list.
+- A tab someone would want back after a reload or Back keeps its choice in the address (`replaceSearchParam`): Capture's `?mode=`, Events' `?tab=`. A tab inside a panel does not.
+- Choosing a setting's value is `SegmentedControl` in settings, a radio group, not tabs. Filters that narrow a list (Meetings' source pills) stay pills.
 
 ## Rules for signed-in pages
 
@@ -84,6 +96,12 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
 - The dashboard alone gets the large title.
+
+## Loading
+
+- A wait that takes a while (reading notes, summarizing a meeting, building Radar's first plan, reading an import) shows `OrbitLoader` (`src/components/brand/orbit-loader.tsx`): the planet and one line on what is happening.
+- A panel waiting for its rows shows `ListSkeleton` (`src/components/ui/list-skeleton.tsx`), or a page skeleton from `src/components/loading/page-skeletons.tsx`. Never the word "Loading…" on its own; the guard fails on one.
+- A button that is working keeps its spinner and says what it is doing ("Saving…", "Loading…" on Load more). The constellation keeps its own loader.
 
 ## The drift guard
 

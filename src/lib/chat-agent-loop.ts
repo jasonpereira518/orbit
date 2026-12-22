@@ -374,7 +374,7 @@ export async function answerWithLookups(
     reminders: ctx.reminderTitles ?? new Map(),
     events: ctx.eventIds ?? new Map(),
     actionItems: ctx.commitmentIds ?? new Map(),
-  }, { timeZone: ctx.timeZone });
+  }, { timeZone: ctx.timeZone, temporary: Boolean(ctx.thread?.temporaryUntil) });
   const proposers = proposerTools(sink);
   const proposerNames = new Set(proposers.map((t) => t.name));
   const offered = options.execute ? [] : await chatToolsFor(userId);

@@ -13,6 +13,8 @@ import { integrationHref } from "@/components/settings/sections";
 import { getConnectorConnection } from "@/lib/connectors/connections";
 import { connectorById } from "@/lib/connectors/registry";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { PageHeader } from "@/components/layout/page-header";
+import { RememberBackHref } from "@/components/layout/back-link";
 import { LiveSearch } from "@/components/ui/live-search";
 import { requireUserId } from "@/lib/auth";
 import { featureDenial, getEntitlements } from "@/lib/entitlements";
@@ -94,13 +96,12 @@ export default async function MeetingsPage({
   return (
     <div className="mx-auto max-w-3xl space-y-8">
       <RenderStamp />
-      <div>
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">Meetings</h1>
-        <p className="mt-1 text-muted-foreground">
-          Record a call and Orbit summarizes it and pulls out the people. Everything you&apos;ve recorded or
-          synced is below.
-        </p>
-      </div>
+      {/* So a meeting's back link can return to the list as it was searched. */}
+      <RememberBackHref />
+      <PageHeader
+        title="Meetings"
+        description="Record a call and Orbit summarizes it and pulls out the people. Everything you’ve recorded or synced is below."
+      />
 
       {stale && <StaleDraftNotice key={stale.id} jobId={stale.id} kind="meeting" updatedAt={stale.updatedAt} itemCount={stale.result?.items?.length ?? 0} path="/meetings" />}
 
