@@ -155,6 +155,59 @@ async function whereItMatched() {
     [...ids(await search(U, "tó")), ...ids(await search(U, "été"))].length === 0);
 }
 
+/** A word like "at" or "near" changes what each place is worth for the one word it is said of. */
+async function whatWasSaidOfAWord() {
+  const U = fakeUserId("cues");
+  const name = await add(U, "Ann Lincoln");
+  const firm = await add(U, "Ben Firm", { company: "Lincoln" });
+  const place = await add(U, "Cat Place", { location: "Lincoln" });
+  const tag = await add(U, "Dan Tag", { tags: ["lincoln"] });
+  const now = await add(U, "Eve Now", { jobs: [{ at: "Lincoln Labs", current: true }] });
+  const past = await add(U, "Fay Past", { jobs: [{ at: "Lincoln Labs", left: 2019 }] });
+  const notes = await add(U, "Gus Notes", { notes: "Talked about Lincoln." });
+  const everyone = [name, firm, place, tag, now, past, notes];
+
+  const rows: [query: string, places: number[]][] = [
+    ["lincoln", [1, 0.97, 0.9, 0.97, 0.97, 0.85, 0.7]],
+    ["anyone at Lincoln", [0.6, 0.97, 0.9, 0.97, 0.97, 0.85, 0.7]],
+    ["anyone in Lincoln", [0.6, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
+    ["anyone near Lincoln", [0.6, 0.7, 1, 0.97, 0.7, 0.7, 0.7]],
+    ["used to work at Lincoln", [0.6, 0.7, 0.9, 0.9, 0.7, 1, 0.7]],
+  ];
+  for (const [query, places] of rows) {
+    const result = await search(U, query);
+    const got = everyone.map((id) => hitOf(result, id)?.places[0]);
+    t.check(`"${query}" finds all seven, each worth what it should be`, same(got, places), show(got));
+    t.check("  best first", result.hits.every((h, i) => i === 0 || h.places[0] <= result.hits[i - 1].places[0]), show(result.hits.map((h) => h.places[0])));
+  }
+
+  const sales = fakeUserId("cue_field");
+  const title = await add(sales, "Hal Title", { title: "Sales Director" });
+  const field = await add(sales, "Ida Field", { industry: "sales" });
+  const inSales = await search(sales, "people in sales");
+  placed("\"in\" costs a title nothing", inSales, title, [0.97]);
+  placed("nor an industry", inSales, field, [1]);
+
+  // Only the word it is said of.
+  const both = fakeUserId("cue_one_word");
+  const jordan = await add(both, "Jordan Quill", { company: "Harper" });
+  placed("\"at\" leaves the other words alone", await search(both, "Jordan at Harper"), jordan, [1, 0.97]);
+
+  // The first cut has to rank the same way, or a crowd keeps out whoever was asked for.
+  const crowd = fakeUserId("cue_crowd");
+  await addCrowd(crowd, { company: "Lincoln Insurance" });
+  const local = await add(crowd, "Local", { id: lastId(), location: "Lincoln" });
+  const former = await add(crowd, "Former", { id: lastId(), jobs: [{ at: "Lincoln Insurance", left: 2019 }] });
+  t.check("the one in Lincoln leads 450 at Lincoln Insurance", ids(await search(crowd, "who is in Lincoln"))[0] === local);
+  t.check("the same for \"near\"", ids(await search(crowd, "anyone near Lincoln"))[0] === local);
+  t.check("the one who left leads 450 who are there", ids(await search(crowd, "who used to work at Lincoln"))[0] === former);
+  const namesakes = fakeUserId("cue_namesakes");
+  await (await getDb()).execute(sql`
+    insert into contacts (user_id, full_name) select ${namesakes}, 'Lincoln ' || g from generate_series(1, 450) g`);
+  const employee = await add(namesakes, "Employee", { id: lastId(), company: "Lincoln" });
+  t.check("the one at Lincoln leads 450 people of that name", ids(await search(namesakes, "who works at Lincoln"))[0] === employee);
+}
+
 async function weights() {
   const U = fakeUserId("weights");
   const one = await add(U, "Ann One", { title: "Designer" });
@@ -532,6 +585,7 @@ async function statements() {
 
 async function main() {
   await whereItMatched();
+  await whatWasSaidOfAWord();
   await weights();
   await crowds();
   await crowdsOnSeveralWords();

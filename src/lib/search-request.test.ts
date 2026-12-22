@@ -179,6 +179,77 @@ test("a phrase typed in full also finds its short forms", () => {
   assert.deepEqual(alts("learned machine learning")[0], ["learned", ["ml"]]);
 });
 
+/** Each word with its cue: "harper:org". */
+const cues = (query: string) => words(query).map((w) => (w.cue ? `${w.text}:${w.cue}` : w.text));
+
+test("the small words before a word say what kind of thing it is", () => {
+  const rows: [string, string[]][] = [
+    // Somewhere people belong.
+    ["anyone at Harper?", ["harper:org"]],
+    ["who works for Marsh & Co", ["marsh:org", "co:org"]],
+    ["she went to Brown", ["she", "went", "brown:org"]],
+    ["people from the University of Sterling", ["university:org", "sterling:org"]],
+    ["designers at Quill or Harper who like tea", ["designers", "quill:org", "harper:org", "like", "tea"]],
+    // A place, or a field.
+    ["plumbers in Paris or Lyon", ["plumbers", "paris:in", "lyon:in"]],
+    ["who is in insurance", ["insurance:in"]],
+    ["welders in the north at Quill", ["welders", "north:in", "quill:org"]],
+    // A place.
+    ["bakers near Bristol", ["bakers", "bristol:near"]],
+    ["bakers based in Bristol", ["bakers", "based", "bristol:near"]],
+    ["who lives in Florence and sells insurance", ["lives", "florence:near", "sells", "insurance"]],
+    ["who moved to Lincoln", ["moved", "lincoln:near"]],
+    // Somewhere they no longer are.
+    ["who used to work at Quill", ["quill:past"]],
+    ["used to run design at Quill", ["run", "design", "quill:past"]],
+    ["ex-Quill bakers", ["quill:past", "bakers:past"]],
+    ["ex Quill", ["quill:past"]],
+    ["former Quill staff", ["quill:past", "staff:past"]],
+    ["formerly at Quill, now at Harper", ["quill:past", "now", "harper:org"]],
+    ["people who left Quill", ["quill:past"]],
+    ["who was at Quill before?", ["quill:past"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
+test("without such a word nothing is said about a word", () => {
+  const rows: [string, string[]][] = [
+    ["Mark Atkins", ["mark", "atkins"]],
+    ["Ina Harper", ["ina", "harper"]],
+    ["At&t", ["at t"]],
+    ["in-house counsel", ["house", "counsel"]],
+    ["check-in manager", ["check", "manager"]],
+    ["at-home nurses", ["home", "nurses"]],
+    ["near-term planning", ["near", "term", "planning"]],
+    ["left-handed painters", ["left", "handed", "painters"]],
+    ["looking for Harper", ["harper"]],
+    ["friends with Harper", ["friends", "harper"]],
+    ["talk to Harper", ["harper"]],
+    ["used car dealer", ["used", "car", "dealer"]],
+    // Said of someone the user knows, or of a job, it is worth finding in their notes.
+    ["former", ["former"]],
+    ["Maria Ex", ["maria", "ex"]],
+    ["former colleagues", ["former", "colleagues"]],
+    ["my former manager", ["former", "manager"]],
+    ["ex-CTO", ["ex", "cto"]],
+    ["former product managers", ["former", "product", "managers"]],
+    // Where someone used to live is not where they are now.
+    ["used to live in Bristol", ["live", "bristol"]],
+    // Typed both ways, it is both.
+    ["Harper at Harper", ["harper"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
+test("a word of asking right after \"at\" is a company", () => {
+  assert.deepEqual(cues("who works at Connect?"), ["connect:org"]);
+  assert.deepEqual(cues("anyone at Best Buy"), ["best:org", "buy:org"]);
+  assert.deepEqual(cues("who works for Contact Energy"), ["contact:org", "energy:org"]);
+  assert.deepEqual(cues("anyone at Quill looking for help"), ["quill:org"]);
+  assert.deepEqual(cues("someone at work who bakes"), ["bakes"]);
+  assert.deepEqual(cues("who is going to help"), ["going"]);
+});
+
 test("empty input has no words", () => {
   for (const query of ["", "???", "   ", "❤️"]) {
     assert.deepEqual(parseSearchRequest(query), { words: [], looksLikeName: false }, query);

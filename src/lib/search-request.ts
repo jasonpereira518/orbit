@@ -10,6 +10,15 @@
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 
+/**
+ * What the small words before a word say it is, for a match in the right place to count for more:
+ * - `org`, somewhere people belong, and not a person: "at Harper", "went to Brown".
+ * - `in`, a place or a field, and not a person: "in Paris", "in sales".
+ * - `near`, a place: "near Paris", "based in Paris".
+ * - `past`, somewhere people no longer are: "used to work at Harper", "ex-Harper".
+ */
+export type Cue = "org" | "in" | "near" | "past";
+
 export type RequestWord = {
   /** As typed, lower case. */
   text: string;
@@ -20,6 +29,7 @@ export type RequestWord = {
   alts: string[];
   /** The stem as company names are stored; null for "inc", "llc"… */
   orgStem: string | null;
+  cue?: Cue;
 };
 
 export type SearchRequest = {
@@ -89,6 +99,25 @@ const FOUND_IN_NAMES: ReadonlySet<string> = new Set([
   "best", "connect", "contact", "network", "show", "work", "works",
 ]);
 
+/** "Works for", "went to", "lives in" and "moved to": the verb decides what the next word means. */
+const WORKING: ReadonlySet<string> = new Set(["intern", "interned", "work", "worked", "working", "works"]);
+const GOING: ReadonlySet<string> = new Set(["go", "goes", "going", "gone", "went"]);
+const LIVING: ReadonlySet<string> = new Set(["based", "live", "lived", "lives", "living", "located"]);
+const MOVING: ReadonlySet<string> = new Set(["moved", "moving", "relocated", "relocating"]);
+
+/** Said of somewhere people no longer are. "Used to" and "left" are read by `endsWhatFollows`. */
+const NO_LONGER: ReadonlySet<string> = new Set(["ex", "former", "formerly", "previously"]);
+/** At the end these say the same of everything before them: "who was at Harper before?" */
+const NO_LONGER_LAST: ReadonlySet<string> = new Set(["before", "formerly", "previously"]);
+/** What comes after one of these is true today. */
+const TODAY: ReadonlySet<string> = new Set(["currently", "now", "that", "which", "who"]);
+/** "Former colleague" says how the user knows someone, and may well be in their notes. */
+const KNOWN_FROM: ReadonlySet<string> = new Set([
+  "boss", "classmate", "client", "colleague", "coworker", "flatmate", "neighbor", "neighbour", "roommate", "teammate",
+]);
+/** What is said of a word holds past these: "at the University of Sterling". */
+const JOINING: ReadonlySet<string> = new Set(["a", "an", "and", "of", "or", "the"]);
+
 /** Ends in "s" without being a plural. */
 const NOT_PLURAL: ReadonlySet<string> = new Set(["news"]);
 
@@ -122,6 +151,8 @@ type TypedWord = {
   negated: boolean;
   /** A pronoun typed as a name for something: IT the field, or the US. */
   notPronoun: boolean;
+  /** Part of a longer word, as "in" is of "in-house" and "ex" of "ex-Harper". */
+  hyphened: boolean;
 };
 
 /** An abbreviation as it is listed here, which is without its dots. */
@@ -140,7 +171,7 @@ function typedWords(query: string): TypedWord[] {
   const found = [...composed.matchAll(WORD)]
     // A mark on its own, such as the one trailing an emoji, is not a word.
     .filter(([, word]) => /[\p{L}\p{N}]/u.test(word));
-  return found.map(([, word, ending], i) => {
+  return found.map(({ 0: { length }, 1: word, 2: ending, index }, i) => {
     const text = word.toLowerCase().normalize("NFC").replaceAll("&", " ");
     const inCapitals = mixedCase && word === word.toUpperCase();
     return {
@@ -149,6 +180,7 @@ function typedWords(query: string): TypedWord[] {
       notPronoun:
         (text === "it" && (i === 0 || inCapitals)) ||
         (text === "us" && (inCapitals || found[i - 1]?.[1].toLowerCase() === "the")),
+      hyphened: composed[index - 1] === "-" || composed[index + length] === "-",
     };
   });
 }
@@ -157,6 +189,86 @@ function carriesMeaning({ text, negated, notPronoun }: TypedWord): boolean {
   if (negated) return false;
   if (notPronoun) return true;
   return !isLoneLetter(text) && !FTS_STOPWORDS.has(text) && !REQUEST_FILLER.has(text) && !SHORT_FILLER.has(text);
+}
+
+/** What a preposition says of the words after it. */
+function cueOf(typed: TypedWord[], i: number): Cue | null {
+  if (typed[i].hyphened) return null;
+  const before = typed[i - 1]?.text ?? "";
+  switch (typed[i].text) {
+    case "at":
+    case "from":
+      return "org";
+    case "for":
+      return WORKING.has(before) ? "org" : null;
+    case "to":
+      return GOING.has(before) ? "org" : MOVING.has(before) ? "near" : null;
+    case "in":
+      return LIVING.has(before) ? "near" : "in";
+    case "around":
+      return "in";
+    case "near":
+      return "near";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Whether the word at `i` says that what follows is over. Not when what follows is a job or
+ * someone the user knows: nothing records those as past, but notes do ("Former teacher"), so
+ * there "former" is a word to look for.
+ */
+function endsWhatFollows(typed: TypedWord[], i: number, isKnown: (i: number) => boolean): boolean {
+  const { text, hyphened } = typed[i];
+  const next = typed[i + 1];
+  if (!next) return false;
+  if (text === "used") return next.text === "to";
+  if (text === "left") return !hyphened && carriesMeaning(next);
+  if (!NO_LONGER.has(text) || ["my", "our"].includes(typed[i - 1]?.text)) return false;
+  const subject = typed.findIndex((word, at) => at > i && !JOINING.has(word.text));
+  return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || isKnown(subject));
+}
+
+/**
+ * For each typed word, whether it is one to look for, and what the words before it say of it.
+ * `isKnown` tells a word of `SHORT_FORMS`, a job or a field, from a name.
+ */
+function readInContext(typed: TypedWord[], isKnown: (i: number) => boolean): Array<{ kept: boolean; cue: Cue | null }> {
+  const last = typed.length - 1;
+  const endsInPast = last > 0 && NO_LONGER_LAST.has(typed[last].text);
+  let cue: Cue | null = null;
+  /** Set while what is told is over, as after "used to". */
+  let over = endsInPast;
+  /** The last word that mattered was "at", or "for" after "works". */
+  let right = false;
+  return typed.map((word, i) => {
+    const { text } = word;
+    if (endsWhatFollows(typed, i, isKnown)) {
+      over = true;
+      cue = text === "used" ? null : "past";
+      return { kept: false, cue: null };
+    }
+    if (TODAY.has(text) && !endsInPast) {
+      over = false;
+      cue = null;
+    }
+    const given = over && text === "of" ? "org" : cueOf(typed, i);
+    if (given) {
+      // Where someone used to live is not where they are, and nothing says so but their notes.
+      cue = !over ? given : given === "org" ? "past" : null;
+      right = text === "at" || text === "for";
+      return { kept: false, cue: null };
+    }
+    // One side of "near Paris and sells insurance" is no place.
+    if (JOINING.has(text) && !(text === "and" && cue === "near")) return { kept: false, cue: null };
+    // "At Best Buy": nobody asks for anyone's best there, or their contact.
+    const named = right && REQUEST_FILLER.has(text) && text !== "work";
+    right = false;
+    const kept = (named || carriesMeaning(word)) && !(endsInPast && i === last);
+    if (!kept) cue = null;
+    return { kept, cue };
+  });
 }
 
 function countsAgainstName({ text, negated }: TypedWord): boolean {
@@ -215,15 +327,19 @@ export function parseSearchRequest(query: string): SearchRequest {
   const typed = typedWords(query);
   const forms = phraseForms(typed);
   const looksLikeName = typed.length <= MAX_NAME_WORDS && !typed.some(countsAgainstName);
+  const stems = typed.map((word) => stemOf(word.text));
+  const inContext = readInContext(typed, (i) => forms[i].length + shortForms(typed[i].text, stems[i]).length > 0);
 
   const byStem = new Map<string, RequestWord>();
-  typed.forEach((word, i) => {
-    if (!carriesMeaning(word)) return;
-    const { text } = word;
-    const stem = stemOf(text);
-    const kept = byStem.get(stem);
-    if (kept) {
-      kept.alts = [...new Set([...kept.alts, ...forms[i]])];
+  typed.forEach(({ text }, i) => {
+    const { kept, cue } = inContext[i];
+    if (!kept) return;
+    const stem = stems[i];
+    const same = byStem.get(stem);
+    if (same) {
+      same.alts = [...new Set([...same.alts, ...forms[i]])];
+      // "Harper at Harper" is a person as much as a company.
+      if (same.cue !== (cue ?? undefined)) delete same.cue;
       return;
     }
     byStem.set(stem, {
@@ -232,6 +348,7 @@ export function parseSearchRequest(query: string): SearchRequest {
       prefix: !stem.includes(" ") && letterCount(stem) >= 4,
       alts: [...new Set([...shortForms(text, stem), ...forms[i]])],
       orgStem: orgStemOf(text, stem),
+      ...(cue && { cue }),
     });
   });
   const words = [...byStem.values()].slice(0, MAX_WORDS);
