@@ -21,6 +21,7 @@ import { groupThreadsByDay, type ThreadLike } from "@/lib/chat-history-groups";
 import { RAIL_CLOSED_WIDTH, RAIL_OPEN_WIDTH } from "@/lib/chat-rail-pref";
 import { EASE_HOUSE } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
@@ -445,7 +446,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
                   Archived chats
                 </button>
                 {archived === "loading" ? (
-                  <p className="px-2 py-3 text-xs text-muted-foreground">Loading…</p>
+                  <ListSkeleton className="px-2 py-3" label="Loading archived chats" />
                 ) : archived.length === 0 ? (
                   <p className="px-2 py-3 text-xs text-muted-foreground">No archived chats.</p>
                 ) : (
