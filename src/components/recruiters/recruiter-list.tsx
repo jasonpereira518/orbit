@@ -8,6 +8,7 @@ import { CompanyChip } from "@/components/recruiters/company-chip";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { IntentLink } from "@/components/ui/intent-link";
 import { LiveSearch } from "@/components/ui/live-search";
 
 function formatAvg(avgRating: number) {
@@ -65,7 +66,7 @@ export function RecruiterList({
     <ul className="divide-y divide-border/60">
       {recruiters.map((r) => (
         <li key={r.id}>
-          <Link
+          <IntentLink
             {...tourAnchor("recruiters.row")}
             href={`/recruiters/${r.id}`}
             className="flex flex-wrap items-start justify-between gap-3 px-5 py-4 transition-colors hover:bg-muted/40"
@@ -136,7 +137,7 @@ export function RecruiterList({
                 </p>
               )}
             </div>
-          </Link>
+          </IntentLink>
         </li>
       ))}
     </ul>

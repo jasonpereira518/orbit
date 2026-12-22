@@ -24,8 +24,10 @@ function code(file: string): string {
     .replace(/^\s*\/\/.*$/gm, " ");
 }
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { EventsHeader } from "../src/components/events/events-header";
-import { EventCard } from "../src/components/events/event-card";
+import { EventCard as BareEventCard } from "../src/components/events/event-card";
+import { IntentLink } from "../src/components/ui/intent-link";
 import { APP_NAV_CORE, APP_NAV_EXTRAS, MOBILE_MORE_NAV } from "../src/components/layout/app-nav";
 import { surfaceKeyForHref } from "../src/lib/surfaces";
 
@@ -33,6 +35,12 @@ let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
   console.log(`  ${ok ? "ok  " : "FAIL"}  ${label}${detail ? ` — ${detail}` : ""}`);
   if (!ok) failures++;
+}
+
+/** The card under a router, as on every page: its link prefetches through one. */
+function EventCard(props: React.ComponentProps<typeof BareEventCard>) {
+  const router = {} as AppRouterInstance;
+  return React.createElement(AppRouterContext.Provider, { value: router }, React.createElement(BareEventCard, props));
 }
 
 function html(el: React.ReactElement): string {
@@ -89,6 +97,9 @@ function main() {
     check("a past card with nobody logged offers the debrief", html(React.createElement(EventCard, { event: nobody, past: true })).includes(`/capture?eventId=${base.id}`));
     check("an upcoming one does not", !html(React.createElement(EventCard, { event: nobody })).includes("/capture?eventId="));
     check("nor a past one with people logged", !html(React.createElement(EventCard, { event: { ...base, role: "attended" as const }, past: true })).includes("/capture?eventId="));
+    // `/events/[id]` has a loading.tsx: a plain Link would show it for 300 ms on every open.
+    const parts = React.Children.toArray(BareEventCard({ event: nobody }).props.children) as React.ReactElement<{ href?: string }>[];
+    check("the card opens a page prefetched on hover", parts.find((p) => p.props.href === `/events/${base.id}`)?.type === IntentLink);
   }
 
   console.log("\nnav and surface registration");
