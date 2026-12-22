@@ -517,6 +517,11 @@
     "src/app/not-found.tsx",
     "src/app/scan/[token]/page.tsx"
   ],
+  "smoke-solar-system.ts": [
+    "src/components/brand/solar-system.module.css",
+    "src/components/graph/graph-canvas-flow.tsx",
+    "src/components/graph/network-graph.tsx"
+  ],
   "smoke-speech-quota.ts": [
     "src/app/api/speech/token/route.ts",
     "src/lib/ai.ts",
