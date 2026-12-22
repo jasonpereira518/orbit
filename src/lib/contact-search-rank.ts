@@ -185,11 +185,13 @@ function wordStarts(text: string | null, q: string): boolean {
   return Boolean(text) && text!.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.startsWith(q));
 }
 
-/** The query appears nowhere on the row but the prose (notes, AI summary). */
-function proseOnly(row: NamePolicyRow, q: string): boolean {
+/** Neither the query nor another form of it is anywhere on the row but the prose (notes, AI summary). */
+function proseOnly(row: NamePolicyRow, q: string, otherForms: readonly string[]): boolean {
   if (row.matchedArms.includes("semantic") || row.matchedArms.includes("experience")) return false;
   const fields = [row.company, row.title, row.school, row.email, row.location, row.industry, ...row.tags, ...row.keyFacts];
-  return !fields.some((f) => wordStarts(f, q));
+  const says = (text: string | null, form: string) =>
+    ` ${(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `.includes(` ${form} `);
+  return !fields.some((f) => wordStarts(f, q) || otherForms.some((form) => says(f, form)));
 }
 
 /**
@@ -198,14 +200,22 @@ function proseOnly(row: NamePolicyRow, q: string): boolean {
  * prose are dropped — a name lookup is not a notes search. With no name match nothing is
  * dropped, so "Durham" still finds whoever's notes say Durham. Multi-token queries pass
  * through unchanged.
+ *
+ * `otherForms` are other ways of saying the query, as plain lower-case words. A role or place
+ * that has one is no more a mere mention than one with the query itself: with a Peter in the
+ * network, "pe" still finds who works in private equity.
  */
-export function applyNameMatchPolicy<T extends NamePolicyRow>(rows: T[], query: string): T[] {
+export function applyNameMatchPolicy<T extends NamePolicyRow>(
+  rows: T[],
+  query: string,
+  otherForms: readonly string[] = []
+): T[] {
   const q = normalizeSearchQuery(query);
   if (!q || q.includes(" ")) return rows;
   const tiered = rows.map((row, i) => ({ row, i, tier: nameMatchTier(row.fullName, row.preferredName, q) }));
   const anyName = tiered.some((t) => t.tier < NO_NAME_MATCH);
   return tiered
-    .filter((t) => !anyName || t.tier < NO_NAME_MATCH || !proseOnly(t.row, q))
+    .filter((t) => !anyName || t.tier < NO_NAME_MATCH || !proseOnly(t.row, q, otherForms))
     .sort((a, b) => a.tier - b.tier || a.i - b.i)
     .map((t) => t.row);
 }

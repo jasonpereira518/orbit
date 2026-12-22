@@ -282,6 +282,7 @@ async function main() {
   await namesOnly(db);
   await namesInACrowd(db);
   await namesWithAnInitial(db);
+  await namesBesideOtherForms(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -512,6 +513,30 @@ async function namesWithAnInitial(db: Db) {
   const instant: string[][] = [];
   await hybridSearchContacts(account, { query: "priya r", onInstant: (found) => void instant.push(found) });
   check("the first answer reads the letter too", instant[0]?.[0] === ids[4], String(instant[0]?.indexOf(ids[4])));
+}
+
+/** "PE" is Peter and private equity, and a one-word lookup keeps both. */
+async function namesBesideOtherForms(db: Db) {
+  const account = "smoke-hybrid-forms-user";
+  await addPeople(db, account, [
+    { fullName: "Peter Hall" },
+    { fullName: "Ada Moss", title: "Private Equity Associate" },
+    { fullName: "Bo Quick", notes: "Asked about private equity." },
+    { fullName: "Sam Baker" },
+    { fullName: "Cleo Dunn", title: "Pastry Chef" },
+    { fullName: "Dev Nash", notes: "His sister is a baker." },
+    { fullName: "Austin Webb" },
+    { fullName: "Eli Frost", location: "Georgetown", school: "Austin College" },
+  ]);
+  const rows: [query: string, expected: string[]][] = [
+    ["pe", ["Peter Hall", "Ada Moss"]],
+    ["baker", ["Sam Baker", "Cleo Dunn"]],
+    ["austin", ["Austin Webb", "Eli Frost"]],
+  ];
+  for (const [query, expected] of rows) {
+    const found = names(await hybridSearchContacts(account, { query }));
+    check(`"${query}" puts the name first and keeps who else it can mean, without the notes`, same(found, expected), found.join(", "));
+  }
 }
 
 /** Meaning is looked up before the filter, so it can bring back a crowd who do not pass it. */

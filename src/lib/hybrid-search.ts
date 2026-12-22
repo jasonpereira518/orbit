@@ -779,7 +779,8 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
     // page, so that a page of better matches cannot leave the name out.
     const rows = applyNameMatchPolicy(
       ordered.map(({ id, fit }) => ({ ...profileOf.get(id)!, fit })),
-      options.query
+      options.query,
+      request.words.flatMap((word) => word.alts)
     ).slice(0, limit);
     results = withRelevance(rows, (row) => scoreOf.get(row.id)!);
   }
