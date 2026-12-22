@@ -12,6 +12,11 @@ const roles = {
 export type Role = keyof typeof roles;
 export const roleNames = Object.keys(roles) as Role[];
 export const strategyEnabled = (userId: string) => strategySettings(userId).chat;
+// Keep the hybrid search order without a serial model call. Accounts with a
+// dedicated ranker retain its existing scoring and failure handling.
+export function useHybridOrder(userId: string, hasDecider: boolean) {
+  return !hasDecider && strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK !== "off";
+}
 export const discoveryEnabled = (userId: string) => strategySettings(userId).discovery;
 const stop = new Set("about after again also anyone before being best both could everything first from given getting have help hired hiring into introductions know looking more need network next opportunities opportunity other overlooking people project should some steps talk than that their them they this through users what when where which will with would your".split(" "));
 export function topics(text: string) {

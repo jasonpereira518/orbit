@@ -8,7 +8,7 @@ import { factLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
 import { backfillStrategy, strategyContext, decideProject, sweepStrategy } from "../src/lib/strategy-store";
-import { strategyPlan, publicStrategyLookup, strategyGuidance } from "../src/lib/strategy";
+import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder } from "../src/lib/strategy";
 import { listActiveProjectsForUser } from "../src/lib/projects/store";
 import { resolvePassage } from "../src/lib/chat-evidence-snippet";
 
@@ -18,6 +18,14 @@ async function main() {
   const userId = "strategy-" + crypto.randomUUID();
   const stripe = "Who can I talk to about getting MTS opportunities at Stripe?";
   const plan = strategyPlan(stripe, userId)!;
+  const previousRank = process.env.ORBIT_STRATEGY_FAST_RANK;
+  process.env.ORBIT_STRATEGY_FAST_RANK = "on";
+  assert(useHybridOrder(userId, false));
+  assert(!useHybridOrder(userId, true));
+  process.env.ORBIT_STRATEGY_FAST_RANK = "off";
+  assert(!useHybridOrder(userId, false));
+  if (previousRank === undefined) delete process.env.ORBIT_STRATEGY_FAST_RANK;
+  else process.env.ORBIT_STRATEGY_FAST_RANK = previousRank;
   assert.deepEqual(publicStrategyLookup(plan, "research_company", { name: "Stripe", domain: "private.test" }), { name: "Stripe" });
   assert.equal(publicStrategyLookup(plan, "research_company", { name: "private.test" }), null);
   assert.equal(publicStrategyLookup(plan, "find_people", { query: stripe }), null);
@@ -133,6 +141,7 @@ async function main() {
   assert.match(advice, /own best expert/);
   process.env.ORBIT_STRATEGY_USERS = "pilot";
   assert.equal(strategyPlan(stripe, userId), null);
+  assert(!useHybridOrder(userId, false));
   assert(strategyPlan(stripe, "pilot"));
   console.log("Strategy benchmarks and isolation checks passed");
 }

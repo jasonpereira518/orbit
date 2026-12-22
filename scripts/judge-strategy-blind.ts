@@ -13,9 +13,12 @@ type Run = { label: string; model: string; fixtures: string; runs: number; netwo
   tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>}} };
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
-const dir = process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
+const holdout = process.argv.includes("--holdout");
+const prior = process.argv.includes("--vs-prior");
+if (prior && !holdout) throw Error("--vs-prior requires --holdout");
+const dir = holdout ? "docs/ai-evals/holdout/" : process.argv.includes("--latest") ? "docs/ai-evals/latest/" : "docs/ai-evals/";
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
-const suite: ChatEvalFixture = fixture("strategy-blind");
+const suite: ChatEvalFixture = fixture(holdout ? "strategy-holdout" : "strategy-blind");
 const large = fixture("chat-large-network");
 const records = {
   contacts: [...fixture("contact-search").contacts, ...large.contacts].map(p =>
@@ -51,8 +54,10 @@ function load(variant: string) {
   return {runs,answers};
 }
 const revised = process.argv.includes("--revised");
-const prefix = revised ? "blind-revised-" : "blind-";
-const sides = [load("baseline"),load(revised ? "revised" : "candidate")];
+const prefix = prior ? "blind-prior-" : revised ? "blind-revised-" : "blind-";
+const sides = [load(prior ? "prior" : "baseline"),load(revised ? "revised" : "candidate")];
+if (holdout && new Set(sides.flatMap(s => s.runs.map(r => (r as Run & {commit:string}).commit))).size !== 1)
+  throw Error("Holdout runs must share a commit");
 if (new Set(sides.flatMap(s=>s.runs.map(r => r.model+r.fixtures))).size !== 1) throw Error("Mismatched runs");
 
 function answer(v: Answer) {
