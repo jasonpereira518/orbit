@@ -1,7 +1,7 @@
 /**
  * A ratchet on design drift in the signed-in app (docs/brand.md has the decisions it protects).
  *
- * Four things are counted per file, and none of the counts may go up:
+ * Five things are counted per file, and none of the counts may go up:
  *   palette — a colour class that names a stock Tailwind hue and a numeric step, instead of
  *             a token (`primary`, `warning`, `muted-foreground`, …).
  *   hex     — a colour class with a hex value in square brackets.
@@ -9,6 +9,8 @@
  *             short one).
  *   dashed  — a dashed border. An empty list is drawn by `EmptyState`, not a hand-made
  *             dashed box; what is left on record is drop zones and placeholders.
+ *   h1      — a hand-written <h1>. A page's title is drawn by `PageHeader`; what is left on
+ *             record is heroes, whole-page states and the two titles kept out on purpose.
  *
  * The counts as of the day this landed are in smoke-page-shell.baseline.json. A file fails
  * when any count is above its baseline; a file that is not in the baseline starts at zero.
@@ -98,8 +100,8 @@ const HEX = new RegExp(["-", "\\[", "#", "[0-9a-fA-F]{3,8}", "\\]"].join(""), "g
 const FONT = new RegExp(["font-", "\\[", "family-name:", "var\\(--font-display\\)", "\\]"].join(""), "g");
 const DASHED = new RegExp(["border", "dashed"].join("-") + "(?![\\w-])", "g");
 
-type Counts = { palette: number; hex: number; font: number; dashed: number };
-const KINDS = ["palette", "hex", "font", "dashed"] as const;
+type Counts = { palette: number; hex: number; font: number; dashed: number; h1: number };
+const KINDS = ["palette", "hex", "font", "dashed", "h1"] as const;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -113,7 +115,7 @@ function walk(dir: string, out: string[] = []): string[] {
 function count(file: string, text: string): Counts {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
-  const counts: Counts = { palette: 0, hex: 0, font: 0, dashed: 0 };
+  const counts: Counts = { palette: 0, hex: 0, font: 0, dashed: 0, h1: 0 };
   const add = (s: string) => {
     counts.palette += s.match(PALETTE)?.length ?? 0;
     counts.hex += s.match(HEX)?.length ?? 0;
@@ -121,6 +123,9 @@ function count(file: string, text: string): Counts {
     counts.dashed += s.match(DASHED)?.length ?? 0;
   };
   const visit = (node: ts.Node) => {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^(motion\.)?h1$/.test(node.tagName.getText(sf))) {
+      counts.h1 += 1;
+    }
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) add(node.text);
     else if (ts.isTemplateExpression(node)) {
       add(node.head.text);
@@ -140,10 +145,10 @@ function count(file: string, text: string): Counts {
   const dashed = ["border", "dashed"].join("-");
   const got = count(
     "fixture.tsx",
-    `// ${hue}\nexport default () => <p className={cn("${hue}/20 hover:${hue} ${hex} ${dashed}", on && \`${font} \${x}\`)}>bg-primary</p>;`
+    `// ${hue} <h1>\nexport default () => <h1 className={cn("${hue}/20 hover:${hue} ${hex} ${dashed}", on && \`${font} \${x}\`)}>bg-primary</h1>;`
   );
-  if (got.palette !== 2 || got.hex !== 1 || got.font !== 1 || got.dashed !== 1) {
-    console.error(`FAIL self-check: expected 2/1/1/1, counted ${got.palette}/${got.hex}/${got.font}/${got.dashed}`);
+  if (got.palette !== 2 || got.hex !== 1 || got.font !== 1 || got.dashed !== 1 || got.h1 !== 1) {
+    console.error(`FAIL self-check: expected 2/1/1/1/1, counted ${got.palette}/${got.hex}/${got.font}/${got.dashed}/${got.h1}`);
     process.exit(1);
   }
 }
@@ -170,7 +175,7 @@ if (process.argv.includes("--update")) {
 
 // An entry written before a kind existed has no number for it: that reads as zero.
 const baseline: Record<string, Partial<Counts>> = JSON.parse(readFileSync(BASELINE, "utf8"));
-const zero: Counts = { palette: 0, hex: 0, font: 0, dashed: 0 };
+const zero: Counts = { palette: 0, hex: 0, font: 0, dashed: 0, h1: 0 };
 let failures = 0;
 let improved = 0;
 for (const [file, counts] of Object.entries(current)) {

@@ -1,7 +1,6 @@
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BellRing, Users } from "lucide-react";
+import { BellRing, Users } from "lucide-react";
 import { getNoteBatch } from "@/actions/note-batches";
 import { CaptureSourceCard, CapturedAt } from "@/components/capture/capture-source-card";
 import { CAPTURE_METHOD_META } from "@/components/capture/capture-source-meta";
@@ -13,6 +12,9 @@ import { captureMethodFor } from "@/lib/capture-history";
 import { captureAttendeeNames, captureHistoryTitle, captureSourceKinds } from "@/lib/note-batches";
 import { isoDay } from "@/lib/suggested-reminder-utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { isUuid } from "@/lib/ids";
+import { PageHeader } from "@/components/layout/page-header";
+import { BackLink } from "@/components/layout/back-link";
 
 export const metadata = { title: "Capture results" };
 
@@ -27,6 +29,7 @@ export default async function NoteBatchPage({
   if (gate) return gate;
 
   const { batchId } = await params;
+  if (!isUuid(batchId)) notFound();
   const batch = await getNoteBatch(batchId);
   if (!batch) notFound();
   const kinds = captureSourceKinds(
@@ -50,12 +53,7 @@ export default async function NoteBatchPage({
       <RenderStamp />
       {/* This page is reachable from the capture history as well as straight after a
           save, so it needs a way back that is not the browser's. */}
-      <Link
-        href="/capture"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-3.5" aria-hidden /> Capture
-      </Link>
+      <BackLink fallbackHref="/capture" label="Capture" />
 
       <NoteBatchResultView
         batchId={batch.id}
@@ -68,9 +66,8 @@ export default async function NoteBatchPage({
         contactNames={batch.contactNames}
         contactAvatars={batch.contactAvatars}
         heading={
-          <div className="space-y-2">
-            <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">{title}</h1>
-            <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <PageHeader title={title}>
+            <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <CapturedAt iso={new Date(batch.createdAt).toISOString()} />
               <span className="inline-flex items-center gap-1.5">
                 <NoteSourceMark source={method.source} className="size-4" /> {method.label}
@@ -83,7 +80,7 @@ export default async function NoteBatchPage({
               </span>
               {batch.status === "undone" && <Badge variant="secondary">Undone</Badge>}
             </p>
-          </div>
+          </PageHeader>
         }
       >
         <CaptureSourceCard
