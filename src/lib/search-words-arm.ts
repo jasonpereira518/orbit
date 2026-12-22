@@ -77,10 +77,13 @@ const SAID: Record<Cue, Places> = {
   org: PLACE,
   in: { ...PLACE, exactInC: 1, stemInC: 0.9 },
   near: { ...PLACE, exactInC: 1, stemInC: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7, pastJob: 0.7 },
+  alum: { ...PLACE, pastJob: 1 },
   past: { ...PLACE, pastJob: 1, tag: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7 },
 };
 
 const placesFor = (cue?: Cue): Places => (cue ? SAID[cue] : PLACE);
+/** Whether a past job is the best match there is, better even than a current one. */
+const leftIsBest = (cue?: Cue) => placesFor(cue).pastJob === 1;
 /** The labels of a person's name and role, or of the role alone where a name is not meant. */
 const roleLabels = (cue?: Cue) => (cue ? "B" : "AB");
 
@@ -238,7 +241,8 @@ const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
  * role, tag or current job, and in a name. Each is as wide as a full request and its extra terms.
  *
  * A word something was said of leaves its bit for a name unset, since a name is then worth less
- * than the notes. After "used to work at" that bit is for a past job, the best place there is.
+ * than the notes. Where a past job is the best place there is, as after "used to work at", that
+ * bit is for one.
  */
 const MASK_WIDTH = 10;
 const inDetail = (i: number) => bit(i);
@@ -249,7 +253,7 @@ const inName = (i: number) => bit(i + 2 * MASK_WIDTH);
 function roughPlaces(i: number, cue?: Cue): Array<[place: number, bits: number]> {
   const { exactInA, exactInB, exactInC, pastJob } = placesFor(cue);
   const tiers: Array<[number, number]> = [
-    [cue === "past" ? pastJob : exactInA, inName(i)],
+    [leftIsBest(cue) ? pastJob : exactInA, inName(i)],
     [exactInB, inRole(i)],
     [exactInC, inDetail(i)],
   ];
@@ -329,7 +333,7 @@ export async function wordsArm(
     0
   );
   /** The words whose past jobs are the best place, not a detail. */
-  const leftBits = words.reduce((bits, { cue }, i) => (cue === "past" ? bits | bit(i) : bits), 0);
+  const leftBits = words.reduce((bits, { cue }, i) => (leftIsBest(cue) ? bits | bit(i) : bits), 0);
   /** The words someone has to match to count as found by what was typed. */
   const asked = words.flatMap((_, i) => (creditedBits & bit(i) ? [] : [i]));
   const forEachWord = (part: (i: number) => SQL, separator: SQL) =>

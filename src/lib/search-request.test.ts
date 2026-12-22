@@ -44,6 +44,7 @@ test("what is said of anyone, or of any job, is not a word to look for", () => {
     ["who likes sailing", ["sailing"]],
     ["the guy who fixes boats", ["fixes", "boats"]],
     ["people using Terraform", ["terraform"]],
+    ["people who run their own bakery", ["run", "bakery"]],
     // Any job, company or field.
     ["marketing roles", ["marketing"]],
     ["companies doing carpentry", ["carpentry"]],
@@ -208,6 +209,7 @@ test("stems plurals without damaging short words", () => {
   const rows: [string, string][] = [
     ["vcs", "vc"], ["vps", "vp"], ["pms", "pm"], ["sres", "sre"], ["labs", "lab"], ["devs", "dev"],
     ["business", "business"], ["process", "process"],
+    ["taxes", "tax"], ["boxes", "box"], ["coaches", "coach"], ["churches", "church"], ["houses", "house"],
     ...["cs", "js", "os", "ms", "aws", "ios", "gas", "bus", "news", "ross", "moss", "boss", "sas"].map(
       (word): [string, string] => [word, word],
     ),
@@ -302,8 +304,6 @@ test("the small words before a word say what kind of thing it is", () => {
     // Somewhere people belong.
     ["anyone at Harper?", ["harper:org"]],
     ["who works for Marsh & Co", ["marsh:org", "co:org"]],
-    ["she went to Brown", ["brown:org"]],
-    ["who attended Brown?", ["brown:org"]],
     ["anyone who joined Quill recently", ["quill:org"]],
     ["companies like Quill", ["quill:org"]],
     ["people from the University of Sterling", ["university:org", "sterling:org"]],
@@ -332,6 +332,26 @@ test("the small words before a word say what kind of thing it is", () => {
     ["who was at Quill before?", ["quill:past"]],
   ];
   for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
+test("alumni of a place were once there", () => {
+  const rows: [string, string[]][] = [
+    ["Stripe alumni", ["stripe:alum"]],
+    ["any Carnegie Mellon grads?", ["carnegie:alum", "mellon:alum"]],
+    ["Quill alums in Keswick", ["quill:alum", "keswick:in"]],
+    ["graduates of Tufts", ["tufts:alum"]],
+    ["designers who graduated from Tufts", ["designers", "tufts:alum"]],
+    ["who studied at Tufts", ["tufts:alum"]],
+    ["she went to Brown", ["brown:alum"]],
+    ["who attended Brown?", ["brown:alum"]],
+    // A job, or all that was typed.
+    ["alumni relations", ["alumni", "relations"]],
+    ["Tufts graduate students", ["tufts", "graduate", "students"]],
+    ["alumni", ["alumni"]],
+    ["Bianca Grady", ["bianca", "grady"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+  assert.equal(parseSearchRequest("Tufts grads").looksLikeName, false);
 });
 
 test("without such a word nothing is said about a word", () => {
@@ -415,6 +435,8 @@ test("jobs are found under their other names", () => {
     ["head of people ops", 1, ["human resources"]],
     ["M&A bankers", 0, ["mergers and acquisitions"]],
     ["mergers & acquisitions", 1, ["m a"]],
+    ["a drummer", 0, ["drums"]],
+    ["pianists", 0, ["piano"]],
   ];
   for (const [query, word, some] of rows) {
     for (const one of some) assert.ok(altsOf(query, word).includes(one), `${query}: ${one}`);

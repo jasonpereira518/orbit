@@ -17,8 +17,9 @@ import { PLACES_IN, SAME_PLACE, SAME_WORK, WIDER_WORK } from "@/lib/search-vocab
  * - `in`, a place or a field, and not a person: "in Paris", "in sales".
  * - `near`, a place: "near Paris", "based in Paris".
  * - `past`, somewhere people no longer are: "used to work at Harper", "ex-Harper".
+ * - `alum`, somewhere people once were, and may be still: "Harper alumni", "went to Harper".
  */
-export type Cue = "org" | "in" | "near" | "past";
+export type Cue = "org" | "in" | "near" | "past" | "alum";
 
 export type RequestWord = {
   /** As typed, lower case. */
@@ -84,7 +85,7 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "during", "each", "either", "else", "elsewhere", "even", "ever", "every", "everything", "few",
   "he", "her", "here", "him", "his", "into", "just", "kind", "kinds", "lately", "lot", "lots",
   "many", "maybe", "might", "more", "most", "much", "must", "near", "nearby", "not", "now",
-  "often", "only", "other", "others", "perhaps", "previously", "really", "recently", "regarding",
+  "often", "only", "other", "others", "own", "perhaps", "previously", "really", "recently", "regarding",
   "several", "she", "some", "something", "somewhere", "sort", "sorts", "still", "stuff", "such",
   "than", "then", "there", "thing", "things", "through", "today", "too", "until", "usually",
   "very", "via", "while", "within", "without",
@@ -145,7 +146,11 @@ const FOUND_IN_NAMES: ReadonlySet<string> = new Set([
 /** "Works for", "went to", "lives in" and "moved to": the verb decides what the next word means. */
 const WORKING: ReadonlySet<string> = new Set(["intern", "interned", "work", "worked", "working", "works"]);
 const GOING: ReadonlySet<string> = new Set(["go", "goes", "going", "gone", "went"]);
-const BELONGING: ReadonlySet<string> = new Set(["attended", "attends", "joined"]);
+const STUDYING: ReadonlySet<string> = new Set(["graduated", "studied"]);
+/** "Tufts grads", and "graduates of Tufts". */
+const ALUMNI: ReadonlySet<string> = new Set([
+  "alum", "alumna", "alumni", "alumnus", "alums", "grad", "grads", "graduate", "graduates",
+]);
 const EMPLOYERS: ReadonlySet<string> = new Set(["companies", "employers", "firms", "organisations", "organizations"]);
 const LIVING: ReadonlySet<string> = new Set(["based", "live", "lived", "lives", "living", "located"]);
 const MOVING: ReadonlySet<string> = new Set(["moved", "moving", "relocated", "relocating"]);
@@ -262,11 +267,15 @@ function cueOf(typed: TypedWord[], i: number): Cue | null {
   switch (typed[i].text) {
     case "at":
     case "from":
-      return "org";
+      return STUDYING.has(before) || ALUMNI.has(before) ? "alum" : "org";
     case "for":
       return WORKING.has(before) ? "org" : null;
     case "to":
-      return GOING.has(before) ? "org" : MOVING.has(before) ? "near" : null;
+      return GOING.has(before) ? "alum" : MOVING.has(before) ? "near" : null;
+    case "attended":
+      return "alum";
+    case "joined":
+      return (typed[i + 1]?.text ?? "in") !== "in" ? "org" : null;
     case "in":
       return LIVING.has(before) ? "near" : "in";
     case "around":
@@ -276,7 +285,7 @@ function cueOf(typed: TypedWord[], i: number): Cue | null {
     case "like":
       return EMPLOYERS.has(before) ? "org" : null;
     default:
-      return BELONGING.has(typed[i].text) && (typed[i + 1]?.text ?? "in") !== "in" ? "org" : null;
+      return ALUMNI.has(typed[i].text) && typed[i + 1]?.text === "of" ? "alum" : null;
   }
 }
 
@@ -302,6 +311,7 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
  * `known` is what the vocabulary has on each. It tells a job from a name, and a place from a field.
  */
 function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Array<{ kept: boolean; cue: Cue | null }> {
+  const read: Array<{ kept: boolean; cue: Cue | null }> = [];
   const last = typed.length - 1;
   const endsInPast = last > 0 && NO_LONGER_LAST.has(typed[last].text);
   let cue: Cue | null = null;
@@ -311,14 +321,13 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
   let right = false;
   /** "From" and "went to" are said of a place as much as of a company. */
   let mayBePlace = false;
-  let keptLast = false;
-  return typed.map(({ text }, i) => {
-    const afterKept = keptLast;
-    keptLast = false;
+  typed.forEach(({ text }, i) => {
+    read.push({ kept: false, cue: null });
+    const afterKept = i > 0 && read[i - 1].kept;
     if (endsWhatFollows(typed, i, known)) {
       over = true;
       cue = text === "used" ? null : "past";
-      return { kept: false, cue: null };
+      return;
     }
     if (TODAY.has(text) && !endsInPast) {
       over = false;
@@ -327,13 +336,19 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
     const given = over && text === "of" ? "org" : cueOf(typed, i);
     if (given) {
       // Where someone used to live is not where they are, and nothing says so but their notes.
-      cue = !over ? given : given === "org" ? "past" : null;
+      cue = !over ? given : given === "org" || given === "alum" ? "past" : null;
       right = text === "at" || text === "for";
       mayBePlace = text === "in" || text === "around" || text === "from" || text === "to";
-      return { kept: false, cue: null };
+      return;
+    }
+    // "Tufts grads", and not "graduate students".
+    if (ALUMNI.has(text) && afterKept && !(typed[i + 1] && carriesMeaning(typed, i + 1))) {
+      for (let at = i - 1; at >= 0 && read[at].kept && !read[at].cue; at--) read[at].cue = "alum";
+      cue = null;
+      return;
     }
     // One side of "near Paris and sells insurance" is no place.
-    if (JOINING.has(text) && !(text === "and" && cue === "near")) return { kept: false, cue: null };
+    if (JOINING.has(text) && !(text === "and" && cue === "near")) return;
     // "At Best Buy": nobody asks for anyone's best there, or their contact.
     const named = right && REQUEST_FILLER.has(text) && text !== "work";
     right = false;
@@ -342,16 +357,16 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>): Arr
     const inPhrase = known[i]?.isPhrase && !FTS_STOPWORDS.has(text) && !isLoneLetter(text);
     const kept = inPhrase || ((named || (carriesMeaning(typed, i) && adds)) && !(endsInPast && i === last));
     if (!kept) cue = null;
-    keptLast = kept;
     // "Keswick-based": a place, unless it is "plant-based".
-    const isBase = typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
-    if (!cue && isBase) return { kept, cue: known[i]?.isPlace ? "near" : "in" };
-    return { kept, cue: mayBePlace && (cue === "in" || cue === "org") && known[i]?.isPlace ? "near" : cue };
+    const isBase = !cue && typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
+    const isPlace = known[i]?.isPlace && (isBase || (mayBePlace && cue && cue !== "past"));
+    read[i] = { kept, cue: isPlace ? "near" : isBase ? "in" : cue };
   });
+  return read;
 }
 
 function countsAgainstName({ text, negated }: TypedWord): boolean {
-  if (negated) return true;
+  if (negated || ALUMNI.has(text)) return true;
   return !FOUND_IN_NAMES.has(text) && (FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text) || GENERAL_WORDS.has(text));
 }
 
@@ -359,7 +374,8 @@ function stemOf(word: string): string {
   if (word.includes(" ")) return word;
   // "business" and "process" keep their last "s", and no other ending can follow one.
   if (word.endsWith("ss") || NOT_PLURAL.has(word)) return word;
-  const one = word.replace(/s$/, "");
+  const one = word.replace(/(?<=ch|sh|x)es$|s$/, "");
+  if (one.length < word.length - 1) return one;
   if (KEEPS_ENDING.has(one) || WHOLE_WORDS.has(one)) return one;
   // "Biology" and "biologist", "economics" and "economist", "psychiatry" and "psychiatrist".
   const science = /^(.{2,}(?:olog|onom|iatr))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
@@ -468,7 +484,7 @@ export function parseSearchRequest(query: string): SearchRequest {
     const isPlace = known[i]?.isPlace === true;
     const stem = isPlace ? text : stems[i];
     // Of Air Canada and Bank of America the place is only part of the name.
-    const isEmployer = isPlace && (cue === "org" || cue === "past");
+    const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
     const alts = isEmployer ? [] : known[i]?.forms ?? [];
     const same = byStem.get(stem);
     if (same) {
