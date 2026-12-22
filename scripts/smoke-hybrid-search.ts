@@ -8,6 +8,9 @@
  * values written by the plain inserts below are what the fallback reads, and the SQL
  * pgvector path in src/lib/hybrid-search.ts (exercised in prod on Neon) is left untouched.
  *
+ * Which order is best is `smoke-people-search-ranking`'s question. This one pins the rules
+ * every order has to keep, and what a search does when part of it is slow, missing or failing.
+ *
  * Stop dev servers on .data/pglite first.
  * Run: npx tsx scripts/smoke-hybrid-search.ts
  */
@@ -15,16 +18,27 @@ import "./smoke/_env";
 
 import { eq } from "drizzle-orm";
 import { getDb, isPgvectorAvailable } from "../src/db";
-import { contacts, contactEmbeddings, tags, contactTags } from "../src/db/schema";
-import { hybridSearchContacts } from "../src/lib/hybrid-search";
+import {
+  contacts, contactEmbeddings, contactExperiences, contactTags, tags, userGoals, userProjects,
+} from "../src/db/schema";
+import { hybridSearchContacts, type RankedContact } from "../src/lib/hybrid-search";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { loadSearchContext } from "../src/lib/search-context";
+import { parseSearchRequest } from "../src/lib/search-request";
+import { checker } from "./smoke/check";
 
 const U = "smoke-hybrid-user";
+/** Its own account, so that the people below cannot move the older checks' results. */
+const RANKED = "smoke-hybrid-ranked-user";
+const NAMES_ONLY = "smoke-hybrid-names-user";
+const GOALS = "smoke-hybrid-goals-user";
 
-function check(label: string, condition: boolean, detail?: string) {
-  if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
-  console.log(`  ok  ${label}`);
-}
+const { check, done } = checker();
+
+const names = (hits: RankedContact[]) => hits.map((h) => h.fullName);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const neverRises = (hits: RankedContact[]) => hits.every((h, i) => i === 0 || h.relevance <= hits[i - 1].relevance);
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Deterministic unit vector along one axis of an 8-dim space. cosineSimilarity compares
 // raw arrays without padding, so an 8-dim query vector vs 8-dim stored vectors works
@@ -35,7 +49,9 @@ function axisVector(axis: number): number[] {
   return v;
 }
 
-async function cleanup(db: Awaited<ReturnType<typeof getDb>>) {
+type Db = Awaited<ReturnType<typeof getDb>>;
+
+async function cleanup(db: Db) {
   await db.delete(contactEmbeddings).where(eq(contactEmbeddings.userId, U));
   await db.delete(tags).where(eq(tags.userId, U));
   await db.delete(contacts).where(eq(contacts.userId, U));
@@ -234,8 +250,186 @@ async function main() {
   );
 
   await cleanup(db);
+
+  await ranking(db);
+  await namesOnly(db);
+  await searchContext(db);
+  done("smoke-hybrid-search");
 }
 
-main()
-  .then(() => process.exit(0))
-  .catch((err) => { console.error(err); process.exit(1); });
+/** Ends in `n`, so that which of two people comes first by id is ours to choose. */
+const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+async function ranking(db: Db) {
+  let unhandled = 0;
+  process.on("unhandledRejection", () => (unhandled += 1));
+
+  await db.insert(contacts).values(
+    [
+      { fullName: "Lena Frost", industry: "Fintech", location: "Toronto" },
+      { fullName: "Max Field", industry: "Fintech" },
+      { fullName: "Tara Quill", location: "Toronto" },
+      { fullName: "Wes Albright" },
+      // Equal for "designer". Only the notes tie the first to the goal, and those are not read.
+      { fullName: "Iris Vance", title: "Designer", notes: "Talked about climate over coffee." },
+      { fullName: "Owen Marsh", title: "Designer", aiSummary: "Volunteers on climate policy." },
+      { fullName: "Adam Stone" },
+      { fullName: "Bea Lund", company: "Ada" },
+      { fullName: "Sol Reyes", location: "Brooklyn" },
+      { fullName: "Uma Price", location: "San Francisco" },
+      { fullName: "Theo Banks" },
+      { fullName: "Kathryn", closeness: 5 },
+      { fullName: "Kathryne", closeness: 95 },
+      { fullName: "Nils Berg", company: "Zq" },
+      { fullName: "Vera Holm", title: "Welder", closeness: 10 },
+      { fullName: "Carl Dunn", title: "Welder", closeness: 90 },
+    ].map((person, i) => ({ id: idOf(i + 1), userId: RANKED, ...person }))
+  );
+  const [tag] = await db.insert(tags).values({ userId: RANKED, name: "beekeeping" }).returning();
+  await db.insert(contactTags).values({ contactId: idOf(4), tagId: tag.id });
+  await db.insert(contactExperiences).values({
+    userId: RANKED, contactId: idOf(11), kind: "role", organization: "Quasar Labs",
+    organizationNormalized: "quasar labs", endYear: 2019, source: "web",
+  });
+  await db.insert(userGoals).values({ userId: RANKED, text: "Break into climate tech" });
+  type Options = Parameters<typeof hybridSearchContacts>[1];
+  const search = (query: string, options: Omit<Options, "query"> = {}) => hybridSearchContacts(RANKED, { query, ...options });
+
+  // Whoever matches more of the request comes first.
+  let hits = await search("fintech toronto");
+  check("someone matching both words is above two matching one each", hits.length === 3 && hits[0].fullName === "Lena Frost", names(hits).join(", "));
+  check("fit is set, and falls with what is missing", hits[0].fit! <= 1 && hits.slice(1).every((h) => h.fit! > 0 && h.fit! < hits[0].fit!), JSON.stringify(hits.map((h) => h.fit)));
+
+  // Labels.
+  hits = await search("beekeeping");
+  check("a match on a tag alone is found, as text", same(hits.map((h) => [h.fullName, h.matchedArms]), [["Wes Albright", ["fts"]]]), JSON.stringify(hits.map((h) => [h.fullName, h.matchedArms])));
+  hits = await search("quasar");
+  check("a match on a past employer alone is labelled as history", same(hits.map((h) => [h.fullName, h.matchedArms]), [["Theo Banks", ["experience"]]]), JSON.stringify(hits.map((h) => [h.fullName, h.matchedArms])));
+
+  // Goals.
+  const byGoal = ["Owen Marsh", "Iris Vance"];
+  hits = await search("designer");
+  check("of two equal designers, the one a goal is about is first", same(names(hits), byGoal), names(hits).join(", "));
+  hits = await search("designer", { withProse: false });
+  check("leaving out the notes does not change the order", same(names(hits), byGoal), names(hits).join(", "));
+  hits = await search("designer", { context: false });
+  check("without context, equals are in order of id", same(names(hits), [...byGoal].reverse()), names(hits).join(", "));
+
+  // Goals that fail or never come cost the search nothing but themselves.
+  const timers = () => process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
+  const timersBefore = timers();
+  let failLater = (_error: Error) => {};
+  const broken: Array<[string, () => Promise<never>]> = [
+    ["fails", () => Promise.reject(new Error("no goals today"))],
+    ["throws at once", () => { throw new Error("no goals today"); }],
+    ["never settles", () => new Promise(() => {})],
+    ["fails after the search is done", () => new Promise((_, reject) => { failLater = reject; })],
+  ];
+  for (const [how, context] of broken) {
+    hits = await search("designer", { context });
+    check(`a goals read that ${how} still gives results`, hits.length === 2, names(hits).join(", "));
+  }
+  failLater(new Error("too late to matter"));
+  check("no timer is left running", timers() === timersBefore, `${timersBefore} before, ${timers()} after`);
+  hits = await search("designer", { embedding: Promise.reject(new Error("no key")) }).catch(() => []);
+  check("an embedding that fails counts as none", hits.length === 2, names(hits).join(", "));
+
+  // Relevance.
+  hits = await search("ada");
+  check("the one-word search finds the name and the company", same(names(hits), ["Adam Stone", "Bea Lund"]), names(hits).join(", "));
+  check("relevance starts at 1 and never rises, though the name was moved up", hits[0]?.relevance === 1 && neverRises(hits), JSON.stringify(hits.map((h) => h.relevance)));
+  hits = await search("Kathrin Zx");
+  check("near names alone are ordered by how near, not by closeness", same(names(hits), ["Kathryn", "Kathryne"]), names(hits).join(", "));
+  check("and still have a falling relevance", hits[0]?.relevance === 1 && hits[1]?.relevance > 0 && hits[1].relevance < 1, JSON.stringify(hits.map((h) => h.relevance)));
+  hits = await search("Kathrin Zq");
+  check("they come after anyone who really matches", same(names(hits), ["Nils Berg", "Kathryn", "Kathryne"]), names(hits).join(", "));
+
+  // Nothing worth matching was typed, so nobody is made up.
+  hits = await search("who can help me?");
+  check("a request with nothing to look for finds nobody", hits.length === 0, names(hits).join(", "));
+
+  // What the filter guarantees counts as matched, for everyone who passes it.
+  const canada = ["Canada", "Toronto", "Vancouver"];
+  hits = await search("Who do I know in Canada?", { filters: { locations: canada } });
+  const tara = hits.find((h) => h.fullName === "Tara Quill");
+  check("someone in Toronto is found for Canada, as text", tara?.filterMatched === true && tara.fit === 1 && same(tara.matchedArms, ["fts"]), JSON.stringify(tara && [tara.filterMatched, tara.fit, tara.matchedArms]));
+  hits = await search("Who do I know in Canada?");
+  check("but not without the filter", !hits.some((h) => h.fullName === "Tara Quill"), names(hits).join(", "));
+  hits = await search("Who do I know in New York?", { filters: { locations: ["New York", "Brooklyn"] } });
+  check("each word of a two-word place counts", hits[0]?.fullName === "Sol Reyes" && hits[0].fit === 1, JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+  hits = await search("Who do I know in SF?", { filters: { locations: ["San Francisco"] } });
+  check("a place typed another way still finds who lives there", hits.some((h) => h.fullName === "Uma Price" && h.filterMatched && same(h.matchedArms, ["fts"])), JSON.stringify(hits.map((h) => [h.fullName, h.filterMatched, h.matchedArms])));
+  hits = await search("quasar", { filters: { companies: ["Quasar"] } });
+  check("a past employer that is also the filter is still history", same(hits.map((h) => [h.fullName, h.filterMatched, h.matchedArms]), [["Theo Banks", true, ["experience"]]]), JSON.stringify(hits.map((h) => [h.fullName, h.filterMatched, h.matchedArms])));
+
+  // The first answer, from words and names alone.
+  const instant: string[][] = [];
+  const onInstant = (ids: string[]) => void instant.push(ids);
+  let atEmbedding = { calls: -1, statements: -1 };
+  startQueryCount();
+  hits = await search("welder", {
+    onInstant,
+    context: () => new Promise(() => {}),
+    embedding: wait(300).then(() => {
+      atEmbedding = { calls: instant.length, statements: capturedQueries().length };
+      return axisVector(0);
+    }),
+  });
+  stopQueryCount();
+  check("the first answer comes before a pending embedding", atEmbedding.calls === 1, String(atEmbedding.calls));
+  check("only the word and name queries ran before it", atEmbedding.statements === 2, String(atEmbedding.statements));
+  check("it is given once, the closer of two equals first", same(instant, [[idOf(16), idOf(15)]]), JSON.stringify(instant));
+  instant.length = 0;
+  await search("zzzznobody", { onInstant });
+  check("it is given once when nobody is found", same(instant, [[]]), JSON.stringify(instant));
+
+  // An over-narrow filter searches twice, and asks for everything else once.
+  instant.length = 0;
+  startQueryCount();
+  hits = await search("designer", { filters: { companies: ["nonexistent-corp"] }, onInstant });
+  stopQueryCount();
+  const goalReads = capturedQueries().filter((text) => text.includes("user_goals")).length;
+  check("the wider second search ranks by the same goals", same(names(hits), byGoal) && hits.every((h) => !h.filterMatched), names(hits).join(", "));
+  check("reading them once", goalReads === 1, String(goalReads));
+  check("and does not give a second first answer", same(instant, [[]]), JSON.stringify(instant));
+
+  await wait(20);
+  check("no rejection went unhandled", unhandled === 0, String(unhandled));
+}
+
+/** A new account: no goals, no tags, and people with nothing but a name. */
+async function namesOnly(db: Db) {
+  await db.insert(contacts).values(
+    ["Zoran Petrov", "Zoë Ångström", "李娜", "李伟", "Ann Lee", "Andrea Cole", "Bo Chen"].map((fullName) => ({ userId: NAMES_ONLY, fullName }))
+  );
+  for (const typed of ["Zoë Ångström", "李伟"]) {
+    const hits = await hybridSearchContacts(NAMES_ONLY, { query: typed });
+    check(`"${typed}" is first when typed as stored`, hits[0]?.fullName === typed && hits[0].relevance === 1, names(hits).join(", "));
+  }
+  check("an account with no contacts yet finds nobody", (await hybridSearchContacts("smoke-hybrid-new-user", { query: "designer" })).length === 0);
+  const hits = await hybridSearchContacts(NAMES_ONLY, { query: "an" });
+  check('"an" finds the names it starts, common word or not', same(names(hits).sort(), ["Andrea Cole", "Ann Lee"]) && hits.every((h) => h.fit! > 0.9), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+}
+
+async function searchContext(db: Db) {
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+  const words = ["alpine", "bronze", "copper", "delta", "ember", "falcon", "garnet", "harbor", "indigo", "jasper", "kelp"];
+  await db.insert(userGoals).values([
+    ...words.slice(0, 6).map((text, i) => ({ userId: GOALS, text, createdAt: minutesAgo(i) })),
+    { userId: GOALS, text: "retired", active: 0 },
+    { userId: `${GOALS}-other`, text: "stranger" },
+  ]);
+  await db.insert(userProjects).values([
+    ...words.map((title, i) => ({ userId: GOALS, title, topics: ["sailing"], detectedFrom: "manual" as const, lastActivityAt: minutesAgo(i) })),
+    { userId: GOALS, title: "finished", status: "completed" as const, detectedFrom: "manual" as const },
+    { userId: `${GOALS}-other`, title: "stranger", detectedFrom: "manual" as const },
+  ]);
+  startQueryCount();
+  const context = await loadSearchContext(GOALS);
+  const statements = stopQueryCount();
+  const expected = [...words.slice(0, 5), ...words.slice(0, 10).map((title) => `${title} sailing`)];
+  check("context is the 5 newest active goals and 10 latest active projects with their topics", same(context, expected.map(parseSearchRequest)), JSON.stringify(context.map((goal) => goal.words.map((word) => word.text))));
+  check("read in one statement", statements === 1, String(statements));
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });
