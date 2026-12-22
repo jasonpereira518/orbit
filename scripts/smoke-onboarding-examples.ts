@@ -3,12 +3,14 @@
  * and nothing the plan or the gate can see; removal takes every example row with it — the
  * reminder someone marked done, the note they logged on Priya, a twin a capture created —
  * and leaves every real row alone, including a real person merged with an example either
- * way round. Then a full purge leaves nothing behind.
+ * way round. Then a full purge leaves nothing behind, and every door into the removal is
+ * opened after the tour is over, with a real person in the account who has an example's name.
  *
  * Run: npx tsx scripts/smoke-onboarding-examples.ts
  */
 import "./smoke/_env";
 
+import { createRequire } from "node:module";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
@@ -25,7 +27,7 @@ import {
   userSettings,
   type NoteBatchResult,
 } from "../src/db/schema";
-import { mergeContacts } from "../src/lib/contact-merge";
+import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import { contactHeadroomForUser, contactUsageForUser } from "../src/lib/contact-writes";
 import { needsOnboarding } from "../src/lib/onboarding";
 import { EXAMPLE_PEOPLE, TOUR_EXAMPLE_NOTE } from "../src/lib/onboarding-examples/cast";
@@ -38,6 +40,8 @@ import { purgeUserData } from "../src/lib/user-data";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
 const USER = "smoke-onboarding-examples";
+/** Who the actions run as on a dev server without Clerk keys. */
+const DEMO = "demo-user";
 
 function check(label: string, condition: boolean, detail?: string) {
   if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
@@ -60,12 +64,227 @@ async function counts() {
   };
 }
 
-async function exampleIds() {
+async function exampleIds(userId = USER) {
   const db = await getDb();
   return db
     .select({ id: contacts.id, fullName: contacts.fullName })
     .from(contacts)
-    .where(and(eq(contacts.userId, USER), eq(contacts.source, TOUR_EXAMPLE_SOURCE)));
+    .where(and(eq(contacts.userId, userId), eq(contacts.source, TOUR_EXAMPLE_SOURCE)));
+}
+
+const batchResult = (participants: { contactId: string; name: string }[]): NoteBatchResult => ({
+  participants: participants.map((p) => ({ ...p, interactionId: null, created: false, duplicate: false })),
+  mentions: [],
+  unresolvedMentions: [],
+  actionItems: [],
+  reminders: [],
+  skipped: { relative: 0, unverifiable: 0, past: 0, duplicate: 0 },
+});
+
+/**
+ * A real Priya Natarajan, and what a person keeps about someone: a note on her, the capture
+ * that saved it, its reminder with no person on it, and a chat about where she works.
+ * Returns what has gone missing since.
+ */
+async function addRealNamesake() {
+  const db = await getDb();
+  const [person] = await db.insert(contacts).values({ userId: DEMO, fullName: "Priya Natarajan", source: "linkedin", notes: "Climbing gym" }).returning();
+  const [note] = await db.insert(interactions).values({ userId: DEMO, contactId: person.id, interactionType: "note", interactionDate: new Date(), rawNotes: "Real note" }).returning();
+  const [batch] = await db.insert(noteBatches).values({
+    userId: DEMO, sourceHash: "real-namesake", sourceText: "Climbed with Priya", anchorDate: new Date(),
+    result: batchResult([{ contactId: person.id, name: "Priya Natarajan" }]),
+  }).returning();
+  const [reminder] = await db.insert(reminders).values({ userId: DEMO, contactId: null, title: "Book the climbing gym", noteBatchId: batch.id }).returning();
+  const [thread] = await db.insert(chatThreads).values({ userId: DEMO, title: "Priya" }).returning();
+  await db.insert(chatMessages).values({ threadId: thread.id, userId: DEMO, role: "user", content: "Is Priya Natarajan still at Lumen Labs?" });
+  return async (): Promise<string[]> => {
+    const has = async (table: typeof contacts | typeof interactions | typeof noteBatches | typeof reminders | typeof chatThreads, id: string) =>
+      (await db.select({ id: table.id }).from(table).where(eq(table.id, id))).length === 1;
+    const kept = {
+      contact: await has(contacts, person.id),
+      note: await has(interactions, note.id),
+      capture: await has(noteBatches, batch.id),
+      reminder: await has(reminders, reminder.id),
+      chat: await has(chatThreads, thread.id),
+    };
+    return Object.entries(kept).flatMap(([what, ok]) => (ok ? [] : [what]));
+  };
+}
+
+/**
+ * Every way the removal is reached, through the actions the buttons call. In each case the
+ * real namesake arrived while no tour was running, so all of her must still be there, and no
+ * example may be.
+ */
+async function removalDoors() {
+  process.env.ORBIT_DEMO_DATA = "off";
+  (process.env as Record<string, string>).NODE_ENV = "development";
+  // Revalidation needs a Next request. The real module object: the actions read it per call.
+  (createRequire(__filename)("next/cache") as { revalidatePath: () => void }).revalidatePath = () => {};
+  const tour = await import("../src/actions/tour");
+  const { completeOnboarding, resetOnboarding } = await import("../src/actions/onboarding");
+  const { removeOnboardingExamples } = await import("../src/actions/onboarding-examples");
+  const db = await getDb();
+
+  /** Moves everything the account has, and its tour, three weeks into the past. */
+  const weeksPass = async () => {
+    const back = sql`interval '21 days'`;
+    for (const table of [contacts, interactions, noteBatches, reminders, chatThreads]) {
+      await db.execute(sql`UPDATE ${table} SET created_at = created_at - ${back} WHERE user_id = ${DEMO}`);
+    }
+    await db.execute(sql`UPDATE user_settings SET tour_started_at = tour_started_at - ${back},
+      tour_exited_at = tour_exited_at - ${back}, tour_completed_at = tour_completed_at - ${back} WHERE user_id = ${DEMO}`);
+  };
+  const setTour = (values: Partial<typeof userSettings.$inferInsert>) =>
+    db.update(userSettings).set(values).where(eq(userSettings.userId, DEMO));
+  /** What the Capture stop leaves when the matcher misses: an unmarked copy of an example. */
+  const captureTwin = async () => {
+    const [twin] = await db.insert(contacts).values({ userId: DEMO, fullName: "Priya Natarajan", source: "capture", notes: TOUR_EXAMPLE_NOTE }).returning();
+    return async () => (await db.select({ id: contacts.id }).from(contacts).where(eq(contacts.id, twin.id))).length === 0;
+  };
+  const expect = (what: string, ok: boolean) => {
+    if (!ok) throw new Error(what);
+  };
+  type Lost = () => Promise<string[]>;
+
+  const doors: [string, () => Promise<Lost>][] = [
+    ["setup skipped, no tour ever taken", async () => {
+      await completeOnboarding({});
+      const lost = await addRealNamesake();
+      expect("the Remove button finds nothing", (await removeOnboardingExamples()).removed === 0);
+      await resetOnboarding({ path: "quick" });
+      return lost;
+    }],
+    ["the first tour, by someone who already knows a Priya Natarajan", async () => {
+      const lost = await addRealNamesake();
+      await weeksPass();
+      await tour.startInAppTour();
+      await tour.finishTour();
+      return lost;
+    }],
+    ["finished; weeks later, Take the tour again and finish that", async () => {
+      await tour.startInAppTour();
+      await tour.finishTour();
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await resetOnboarding({ path: "tour" });
+      expect("nothing of hers goes before the replay starts", (await lost()).length === 0);
+      await tour.startInAppTour();
+      await tour.finishTour();
+      return lost;
+    }],
+    ["finished; weeks later, Quick setup again", async () => {
+      await tour.startInAppTour();
+      await tour.finishTour();
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await resetOnboarding({ path: "quick" });
+      return lost;
+    }],
+    ["exited; weeks later, restarted from the first stop", async () => {
+      await tour.startInAppTour();
+      await tour.exitTour();
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await tour.restartTour();
+      return lost;
+    }],
+    ["exited; weeks later, resumed and finished", async () => {
+      await tour.startInAppTour();
+      await tour.exitTour();
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await tour.resumeTour();
+      const twinGone = await captureTwin();
+      const { removed } = await tour.finishTour();
+      expect(`the six examples and the new twin go, nobody else (removed ${removed})`, removed === 7 && (await twinGone()));
+      return lost;
+    }],
+    ["a second tab, still showing the rail weeks after the tour ended", async () => {
+      await tour.startInAppTour();
+      await tour.finishTour();
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await tour.exitTour();
+      expect("Exit in the old tab takes nothing", (await lost()).length === 0);
+      expect("Finish in the old tab takes nobody", (await tour.finishTour()).removed === 0);
+      expect("the Remove button on an old dashboard takes nobody", (await removeOnboardingExamples()).removed === 0);
+      return lost;
+    }],
+    ["two tabs finishing at the same moment", async () => {
+      const lost = await addRealNamesake();
+      await weeksPass();
+      await tour.startInAppTour();
+      const twinGone = await captureTwin();
+      await Promise.all([tour.finishTour(), tour.finishTour()]);
+      expect("the twin is gone", await twinGone());
+      return lost;
+    }],
+    ["a tour whose example people were never planted", async () => {
+      await ensureUserSettings(DEMO);
+      await setTour({ tourStartedAt: new Date() });
+      await weeksPass();
+      const lost = await addRealNamesake();
+      expect("Finish removes nobody", (await tour.finishTour()).removed === 0);
+      return lost;
+    }],
+    ["the end was recorded but the removal failed; weeks later, the Remove button", async () => {
+      await tour.startInAppTour();
+      const twinGone = await captureTwin();
+      await setTour({ tourExitedAt: new Date() });
+      await weeksPass();
+      const lost = await addRealNamesake();
+      const { removed } = await removeOnboardingExamples();
+      expect(`the six examples and the tour's twin go, nobody else (removed ${removed})`, removed === 7 && (await twinGone()));
+      return lost;
+    }],
+    ["the same, but the tour is taken again instead", async () => {
+      await tour.startInAppTour();
+      await setTour({ tourCompletedAt: new Date() });
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await resetOnboarding({ path: "tour" });
+      return lost;
+    }],
+    ["a merge with an example, undone weeks after the tour", async () => {
+      await tour.startInAppTour();
+      const marcus = (await exampleIds(DEMO)).find((c) => c.fullName.startsWith("Marcus"))!;
+      const [bea] = await db.insert(contacts).values({ userId: DEMO, fullName: "Bea Winner", source: "linkedin" }).returning();
+      const { mergeId } = await mergeContacts(DEMO, bea.id, marcus.id);
+      await tour.finishTour();
+      await unmergeContacts(DEMO, mergeId);
+      expect("the undo brings the example back, marked", (await countTourExamples(DEMO)) === 1);
+      await weeksPass();
+      const lost = await addRealNamesake();
+      expect("the Remove button takes that one example", (await removeOnboardingExamples()).removed === 1);
+      return lost;
+    }],
+    ["an operator reset that left the examples, then a new tour", async () => {
+      await tour.startInAppTour();
+      await setTour({ tourStartedAt: null });
+      await weeksPass();
+      const lost = await addRealNamesake();
+      await tour.startInAppTour();
+      await tour.finishTour();
+      return lost;
+    }],
+  ];
+
+  const broken: string[] = [];
+  for (const [name, open] of doors) {
+    await purgeUserData(DEMO, { keepSettings: false });
+    let problem: string | null = null;
+    try {
+      const lost = await (await open())();
+      if (lost.length) problem = `the real Priya lost: ${lost.join(", ")}`;
+    } catch (err) {
+      problem = err instanceof Error ? err.message : String(err);
+    }
+    console.log(problem ? `  FAIL ${name}: ${problem}` : `  ok  ${name}`);
+    if (problem) broken.push(name);
+  }
+  await purgeUserData(DEMO, { keepSettings: false });
+  check("no door into the removal takes anything real", broken.length === 0, `${broken.length} of ${doors.length} do`);
 }
 
 async function main() {
@@ -127,14 +346,6 @@ async function main() {
   // ONBOARD-8: the tour's Capture stop saves a note batch about Priya; its "From notes"
   // reminder can carry no contact, so the contact cascade alone leaves it behind. The Chat stop
   // leaves a thread about Lumen Labs. A real capture and a real chat must survive.
-  const batchResult = (participants: { contactId: string; name: string }[]): NoteBatchResult => ({
-    participants: participants.map((p) => ({ ...p, interactionId: null, created: false, duplicate: false })),
-    mentions: [],
-    unresolvedMentions: [],
-    actionItems: [],
-    reminders: [],
-    skipped: { relative: 0, unverifiable: 0, past: 0, duplicate: 0 },
-  });
   const [tourBatch] = await db.insert(noteBatches).values({
     userId: USER, sourceHash: "tour-batch", sourceText: TOUR_EXAMPLE_NOTE, anchorDate: new Date(),
     result: batchResult([{ contactId: priya.id, name: "Priya Natarajan" }]),
@@ -184,6 +395,9 @@ async function main() {
   const end = await counts();
   check("no contact, interaction, reminder, brief or identity remains", Object.values(end).every((v) => v === 0), JSON.stringify(end));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
+
+  console.log("\nafter the tour: every door into the removal");
+  await removalDoors();
 
   console.log("\nAll onboarding example checks passed.");
 }
