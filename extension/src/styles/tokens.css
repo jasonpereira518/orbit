@@ -41,6 +41,10 @@
   --color-warning-surface: var(--warning-surface);
   --color-warning-border: var(--warning-border);
   --color-info: var(--info);
+  /* How close people are on the dashboard: counted by score, not the orbit badges. */
+  --color-tie-close: var(--tie-close);
+  --color-tie-warm: var(--tie-warm);
+  --color-tie-cool: var(--tie-cool);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -178,6 +182,9 @@
   --warning: #b45309; /* amber-700   — 4.8:1 on #ffffff */
   --tour-scrim: color-mix(in oklab, var(--background) 55%, transparent); /* guided tour dim */
   --info: #1d4ed8; /* blue-700    — 7.0:1 on #ffffff */
+  --tie-close: #0f7a5c;
+  --tie-warm: #c98212;
+  --tie-cool: #3f86b8;
   /* The warning callout box (AI-key notice, capture caveats). Light values are
      the exact amber-50/70 fill and amber-200/80 edge the boxes always used, as
      oklch literals because Tailwind only emits palette vars that a class uses. */
@@ -332,6 +339,9 @@
   --warning: #fcd34d; /* amber-300   — 9.7:1 on #292c30 */
   --tour-scrim: rgb(2 6 23 / 0.6); /* guided tour dim */
   --info: #93c5fd; /* blue-300    — 7.7:1 on #292c30 */
+  --tie-close: #6ee7b7;
+  --tie-warm: #f0b54a;
+  --tie-cool: #7cc3e2;
   /* amber-500 at a wash, the same fill as the app's other amber notices. */
   --warning-surface: rgb(245 158 11 / 0.1);
   --warning-border: rgb(245 158 11 / 0.3);
