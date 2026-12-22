@@ -186,6 +186,71 @@ check(
   const dm = putBack({ tabs: typeText(cleared.tabs, "linkedin", { body: "Newer" }), people: ada }, "linkedin", gone("Sent words"));
   check("on LinkedIn both texts stay in the box, and Undo leaves the newer one", dm.tabs.linkedin.now.body === "Sent words\n\nNewer" && undoText(dm.tabs, "linkedin").tabs.linkedin.now.body === "Newer" && dm.people === ada);
 }
+// The newest words the person had a hand in outlive the window, under whatever replaced them.
+{
+  const ada = { to: ["ada@x.io"], cc: [], bcc: [] };
+  const bo = { to: ["bo@y.io"], cc: [], bcc: [] };
+  const blank = openTabs({ channel: "email", unsent: null, draft: false }).tabs;
+  const local = memory();
+  /** Closes the window and reads back what the device kept. */
+  const close = (tabs: typeof blank, people = ada, channel: "email" | "linkedin" = "email") => {
+    writeComposeDraft(local, key, toStored(tabs, people, channel));
+    return readComposeDraft(local, key);
+  };
+  const reopen = (unsent: ComposeDraft | null, own?: { subject: string; body: string }) => openTabs({ channel: "email", unsent, own, draft: false }).tabs;
+  const mine = typeText(blank, "email", { subject: "My subject", body: "My words" });
+
+  const drafted = reopen(close(replaceText(mine, "email", { subject: "S", body: "Draft" })));
+  const typedBack = undoText(drafted, "email", ada);
+  check("typed, drafted over, closed: Undo gives the typed words back", drafted.email.now.body === "Draft" && isDeepStrictEqual(typedBack.tabs.email.now, text("My words", "My subject")) && typedBack.people === null);
+  const revised = reopen(close(replaceText(replaceText(mine, "email", { body: "Shorter" }), "email", { body: "Warmer" })));
+  check("…the same after revisions, and the steps Orbit wrote end with the window", revised.email.undo.length === 1 && undoText(revised, "email").tabs.email.now.body === "My words");
+  const dm = reopen(close(replaceText(typeText(blank, "linkedin", { body: "My DM" }), "linkedin", { body: "Draft DM" }), ada, "linkedin"));
+  check("…and on another tab", undoText(dm, "linkedin").tabs.linkedin.now.body === "My DM" && dm.email.undo.length === 0);
+  const edited = replaceText(typeText(replaceText(mine, "email", { body: "Draft" }), "email", { body: "Draft, by hand" }), "email", { body: "Warmer" });
+  check("the newest one is kept, with what Orbit had written", isDeepStrictEqual(reopen(close(edited)).email.undo, [text("Draft, by hand", "My subject", "Draft")]));
+
+  check("sending clears it with its tab", close(clearTab(drafted, "email")) === null && local.getItem(key) === null);
+  const untouched = close(replaceText(replaceText(blank, "email", { body: "Draft" }), "email", { body: "Draft two" }));
+  check("a draft nobody touched isn’t kept once replaced", reopen(untouched).email.undo.length === 0);
+  const emptied = close(typeText(drafted, "email", { subject: "", body: "" }));
+  check("it is worth keeping on its own", undoText(reopen(emptied), "email").tabs.email.now.body === "My words");
+
+  local.setItem(key, JSON.stringify({ ...draft, savedAt: Date.now() }));
+  const old = reopen(readComposeDraft(local, key));
+  check("a record from before this still opens", old.email.now.body === "Coffee?" && old.email.undo.length === 0);
+  const bad = { ...ada, channel: "email", tabs: { email: { ...text("Coffee?", "Hi"), typed: { body: 5 } } }, earlier: [{ ...text("Old"), ...bo, typed: "no" }], savedAt: Date.now() };
+  local.setItem(key, JSON.stringify(bad));
+  check("a malformed one costs only itself", isDeepStrictEqual(readComposeDraft(local, key), { ...ada, channel: "email", tabs: { email: text("Coffee?", "Hi") }, earlier: [{ ...text("Old"), ...bo }] }));
+
+  // Two emails in one line: the words stay with the email they were typed for.
+  const over = reopen(close(drafted), { subject: "Recap", body: "Notes" });
+  const toDraft = undoText(over, "email", bo);
+  const toMine = undoText(toDraft.tabs, "email", ada);
+  check("a recap opened over it doesn’t show them as its own", toDraft.tabs.email.now.body === "Draft" && toDraft.people?.to[0] === "ada@x.io" && toMine.tabs.email.now.body === "My words" && toMine.people === null);
+  const both = close(over, bo);
+  const later = undoText(reopen(both), "email", bo);
+  check("…nor after closing on the recap", later.tabs.email.now.body === "Draft" && undoText(later.tabs, "email", ada).tabs.email.now.body === "My words");
+  const left = close(clearTab(reopen(both), "email"), bo);
+  check("once the recap is sent, that email is the draft again, words and all", left?.to[0] === "ada@x.io" && !left.earlier && undoText(reopen(left), "email").tabs.email.now.body === "My words");
+  check("…and sending that one clears them too", close(clearTab(reopen(left), "email")) === null);
+  const own = replaceText(typeText(over, "email", { body: "Notes, and mine" }), "email", { body: "Shorter notes" });
+  const line = reopen(close(own, bo));
+  const step1 = undoText(line, "email", bo);
+  const step2 = undoText(step1.tabs, "email", bo);
+  check("it sits above text set aside from another email", step1.tabs.email.now.body === "Notes, and mine" && step1.people === null && step2.tabs.email.now.body === "Draft" && step2.people?.to[0] === "ada@x.io");
+  const onlyWords = reopen(emptied, { subject: "Recap", body: "Notes" });
+  const words = undoText(onlyWords, "email", bo);
+  check("words left alone are set aside for their own people", words.tabs.email.now.body === "My words" && words.people?.to[0] === "ada@x.io");
+
+  // Recap drafted over, then opened again and sent: it must not wait under the draft.
+  const replaced = close(replaceText(reopen(null, { subject: "Recap", body: "Notes" }), "email", { body: "Draft" }), bo);
+  const resent = close(clearTab(reopen(replaced, { subject: "Recap", body: "Notes" }), "email"), bo);
+  check("a recap that was sent isn’t kept under the draft that replaced it", resent?.tabs.email?.body === "Draft" && reopen(resent).email.undo.length === 0);
+  const takenBack = putBack({ tabs: reopen(emptied), people: ada }, "email", { ...text("Sent words", "Sent"), people: bo });
+  const under = undoText(takenBack.tabs, "email", takenBack.people);
+  check("a send taken back over them leaves them theirs", takenBack.tabs.email.now.body === "Sent words" && under.tabs.email.now.body === "My words" && under.people?.to[0] === "ada@x.io");
+}
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {
   const local = memory();

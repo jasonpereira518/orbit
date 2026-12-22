@@ -333,12 +333,13 @@ export function ComposeDialog({
     settle("email");
   }
 
-  /** Orbit's text for a tab. A subject the person wrote stays. */
-  function land(tab: ComposeChannel, next: { subject?: string; body: string }) {
+  /** Orbit's text for a tab. A subject the person wrote stays, unless this is `instead` of their email. */
+  function land(tab: ComposeChannel, next: { subject?: string; body: string }, instead = false) {
     change((h) => {
       const { subject } = h.tabs[tab].now;
-      const keep = tab !== "email" || !next.subject?.trim() || (subject.trim() && !orbitSubjects.current.has(subject));
-      return { ...h, tabs: replaceText(h.tabs, tab, { body: next.body, ...(keep ? {} : { subject: next.subject }) }) };
+      const theirs = !next.subject?.trim() || (subject.trim() && !orbitSubjects.current.has(subject));
+      const keep = tab !== "email" || (theirs && !instead);
+      return { ...h, tabs: replaceText(h.tabs, tab, { body: next.body, ...(keep ? {} : { subject: next.subject ?? "" }) }) };
     });
     orbitSubjects.current.add(next.subject);
     setStartedEarlier((c) => (c === tab ? null : c));
@@ -346,7 +347,11 @@ export function ComposeDialog({
   }
 
   /** Writes a draft for `tab`, or with `revise` changes the text on it. Resolves to whether it landed. */
-  async function draft(tab: ComposeChannel, contactId: string, revise?: { how: Revise["how"]; instruction?: string }): Promise<boolean> {
+  async function draft(
+    tab: ComposeChannel,
+    contactId: string,
+    { revise, instead }: { revise?: { how: Revise["how"]; instruction?: string }; instead?: boolean } = {}
+  ): Promise<boolean> {
     // A ref, because a second press can arrive before the disabled button is drawn.
     if (!heldRef.current || inFlight.current.has(tab)) return false;
     const { now } = heldRef.current.tabs[tab];
@@ -377,7 +382,7 @@ export function ComposeDialog({
       change((h) => ({ ...h, tabs: replaceText(h.tabs, tab, { body: res.body, ...(tab === "email" && res.subject.trim() ? { subject: res.subject } : {}) }) }));
       settle(tab);
     } else {
-      land(tab, res);
+      land(tab, res, instead);
       setAbout((a) => (a.text.trim() && a.by !== "orbit" ? a : { text: res.purpose, by: "orbit" }));
     }
     setSaid(revise ? "Message updated" : "Draft ready");
@@ -688,7 +693,7 @@ export function ComposeDialog({
                       variant="ghost"
                       size="sm"
                       disabled={locked}
-                      onClick={() => (request.stored?.channel === channel ? land(channel, request.stored) : void draft(channel, person.id))}
+                      onClick={() => (request.stored?.channel === channel ? land(channel, request.stored, true) : void draft(channel, person.id, { instead: true }))}
                     >
                       {request.stored?.channel === channel ? "Use the new draft" : "Write a new draft"}
                     </Button>
@@ -769,7 +774,7 @@ export function ComposeDialog({
                   canChange={Boolean(person && text.body.trim())}
                   busy={busy[channel] === "draft" ? null : (busy[channel] ?? null)}
                   disabled={locked}
-                  onChange={(how, instruction) => (person ? draft(channel, person.id, { how, instruction }) : Promise.resolve(false))}
+                  onChange={(how, instruction) => (person ? draft(channel, person.id, { revise: { how, instruction } }) : Promise.resolve(false))}
                   onUndo={held?.tabs[channel].undo.length ? undo : undefined}
                 />
                 {denial ? (

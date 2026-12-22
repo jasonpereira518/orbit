@@ -309,6 +309,61 @@ test("typed text survives closing, on every tab", async ({ page }) => {
   await expect(box.getByLabel("Subject")).toHaveValue("Half a subject");
 });
 
+test("words typed before a draft are still one Undo away after closing", async ({ page }) => {
+  await addPerson(page, everyDetail("Tess Typed"));
+  const box = await openComposer(page, "Tess Typed");
+  await messageIn(box).fill("What I typed first");
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+
+  await page.reload();
+  await openComposer(page, "Tess Typed");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await press(box, "Undo");
+  await expect(messageIn(box)).toHaveValue("What I typed first");
+  await expect(box.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
+});
+
+test("a draft written instead of an unsent email brings its own subject", async ({ page }) => {
+  await addPerson(page, everyDetail("Ines Instead"));
+  const contactId = new URL(page.url()).pathname.split("/").pop()!;
+  const box = await openComposer(page, "Ines Instead");
+  const subject = box.getByLabel("Subject");
+  const close = async () => {
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+  };
+  const ask = (more: object) =>
+    page.evaluate((detail) => void window.dispatchEvent(new CustomEvent("orbit:compose", { detail })), { contactId, channel: "email", ...more });
+  await subject.fill("Friday’s dinner");
+  await messageIn(box).fill("Are you coming?");
+  // A draft for the email they are writing leaves the subject they gave it.
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await expect(subject).toHaveValue("Friday’s dinner");
+  await press(box, "Undo");
+  await close();
+
+  await ask({ draft: true });
+  await press(box, "Write a new draft");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await expect(subject).toHaveValue("Your new role");
+  await press(box, "Undo");
+  await expect(subject).toHaveValue("Friday’s dinner");
+  await expect(messageIn(box)).toHaveValue("Are you coming?");
+  await close();
+
+  // One stored without a subject leaves the field empty, not on the old topic.
+  await ask({ stored: { channel: "email", body: "The overnight draft" } });
+  await press(box, "Use the new draft");
+  await expect(messageIn(box)).toHaveValue("The overnight draft");
+  await expect(subject).toHaveValue("");
+  await press(box, "Undo");
+  await expect(subject).toHaveValue("Friday’s dinner");
+});
+
 test("on a phone it is a sheet that fits, with targets big enough to press", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await addPerson(page, everyDetail("Pia Phone"));

@@ -4,13 +4,13 @@
  * smoke scripts can pass an in-memory one; every access is guarded, because storage can be
  * full, disabled, or throw in a private window. Same shape as `capture-draft.ts`.
  */
-import { COMPOSE_CHANNELS, isBlankText, type ComposeChannel, type ComposePeople, type ComposeText } from "@/lib/compose-text";
+import { COMPOSE_CHANNELS, isBlankText, type ComposeChannel, type ComposePeople, type ComposeText, type KeptText } from "@/lib/compose-text";
 
 export type ComposeDraft = ComposePeople & {
   channel: ComposeChannel;
-  tabs: Partial<Record<ComposeChannel, ComposeText>>;
+  tabs: Partial<Record<ComposeChannel, KeptText>>;
   /** Unsent emails set aside when another email opened over them, oldest first. */
-  earlier?: (ComposeText & ComposePeople)[];
+  earlier?: (KeptText & ComposePeople)[];
 };
 
 const KEY_PREFIX = "orbit:compose-draft:v2";
@@ -27,6 +27,8 @@ const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 const isPeople = (p: Partial<ComposePeople>) => isStrings(p.to) && isStrings(p.cc) && isStrings(p.bcc);
 const isText = (t: Partial<ComposeText> | null | undefined): t is ComposeText =>
   typeof t?.subject === "string" && typeof t.body === "string" && (t.aiBody === null || typeof t.aiBody === "string");
+/** A `typed` that can't be read costs only itself. */
+const readable = <T extends KeptText>({ typed, ...text }: T) => (isText(typed) ? { ...text, typed } : text) as T;
 
 function safeRemove(storage: Pick<Storage, "removeItem">, key: string) {
   try {
@@ -71,8 +73,9 @@ function readEntry(
     safeRemove(storage, key);
     return null;
   }
-  const { to, cc, bcc, channel, tabs } = d as ComposeDraft;
-  const earlier = Array.isArray(d.earlier) ? d.earlier.filter((e) => isText(e) && isPeople(e)) : [];
+  const { to, cc, bcc, channel } = d as ComposeDraft;
+  const tabs: ComposeDraft["tabs"] = Object.fromEntries(Object.entries(d.tabs!).map(([c, t]) => [c, readable(t)]));
+  const earlier = Array.isArray(d.earlier) ? d.earlier.filter((e) => isText(e) && isPeople(e)).map(readable) : [];
   return { to, cc, bcc, channel, tabs, ...(earlier.length ? { earlier } : {}) };
 }
 
@@ -90,7 +93,7 @@ export function writeComposeDraft(
   draft: ComposeDraft,
   now = Date.now()
 ): void {
-  if (Object.values(draft.tabs).every(isBlankText) && (draft.earlier ?? []).every(isBlankText)) {
+  if ([...Object.values(draft.tabs), ...(draft.earlier ?? [])].every((t) => isBlankText(t) && !t.typed)) {
     clearComposeDraft(storage, key);
     return;
   }

@@ -9,8 +9,10 @@ export type ComposeChannel = (typeof COMPOSE_CHANNELS)[number];
 /** `aiBody` is Orbit's last draft of this text, after revisions; null when Orbit wrote none. */
 export type ComposeText = { subject: string; body: string; aiBody: string | null };
 export type ComposePeople = { to: string[]; cc: string[]; bcc: string[] };
+/** Text as it is put away, on the device or set aside. `typed` is the undo step under it that outlives the window. */
+export type KeptText = ComposeText & { typed?: ComposeText };
 /** `people` only on text set aside from another email, which goes back to its own recipients. */
-export type ComposeStep = ComposeText & { people?: ComposePeople };
+export type ComposeStep = KeptText & { people?: ComposePeople };
 export type ComposeTabs = Record<ComposeChannel, { now: ComposeText; undo: ComposeStep[] }>;
 export type StoredDraft = { channel: ComposeChannel; subject?: string; body: string };
 
@@ -20,6 +22,21 @@ export const isBlankText = (t: { subject: string; body: string }) => !t.subject.
 
 const textOf = ({ subject, body, aiBody }: ComposeStep): ComposeText => ({ subject, body, aiBody });
 const peopleOf = ({ to, cc, bcc }: ComposePeople): ComposePeople => ({ to, cc, bcc });
+
+/** The newest step of this text the person had a hand in: not one Orbit wrote and nobody touched. */
+const typedIn = (undo: ComposeStep[]) => undo.findLast((s) => !s.people && s.body.trim() && s.body !== s.aiBody);
+
+/** One email as a single step for its own people, or none when there is nothing in it. */
+function asStep(now: ComposeText | undefined, typed: ComposeText | undefined, people: ComposePeople): ComposeStep[] {
+  const [text, under] = [now, typed].flatMap((t) => (t && !isBlankText(t) ? [textOf(t)] : []));
+  return text ? [{ ...text, people: peopleOf(people), ...(under ? { typed: under } : {}) }] : [];
+}
+
+/** The undo line once the email on screen joins those set aside. */
+const setAside = ({ now, undo }: ComposeTabs["email"], people: ComposePeople) => [
+  ...undo.filter((s) => s.people),
+  ...asStep(now, typedIn(undo), people),
+];
 
 export function openTabs({
   channel,
@@ -35,15 +52,19 @@ export function openTabs({
   stored?: StoredDraft | null;
   draft: boolean;
 }): { tabs: ComposeTabs; startedEarlier: boolean; shouldDraft: boolean } {
-  const tab = (c: ComposeChannel): ComposeTabs[ComposeChannel] => ({ now: unsent?.tabs[c] ?? EMPTY, undo: [] });
+  const tab = (c: ComposeChannel): ComposeTabs[ComposeChannel] => {
+    const { typed, ...now }: KeptText = unsent?.tabs[c] ?? EMPTY;
+    return { now, undo: typed ? [textOf(typed)] : [] };
+  };
   const tabs: ComposeTabs = { email: tab("email"), linkedin: tab("linkedin"), sms: tab("sms") };
   const { email } = tabs;
-  for (const e of unsent?.earlier ?? []) email.undo.push({ ...textOf(e), people: peopleOf(e) });
+  // Below this email's own step, which Undo reaches first.
+  email.undo.unshift(...(unsent?.earlier ?? []).flatMap((e) => asStep(e, e.typed, e)));
 
   if (own) {
-    if (unsent && !isBlankText(email.now)) email.undo.push({ ...email.now, people: peopleOf(unsent) });
     // The same content again is the same email: kept aside, it would return after being sent.
-    email.undo = email.undo.filter((s) => s.subject !== own.subject || s.body !== own.body);
+    const other = (t?: ComposeText) => (t?.subject === own.subject && t.body === own.body ? undefined : t);
+    email.undo = unsent ? setAside(email, unsent).flatMap((s) => asStep(other(s), other(s.typed), s.people!)) : [];
     email.now = { subject: own.subject, body: own.body, aiBody: null };
     return { tabs, startedEarlier: false, shouldDraft: false };
   }
@@ -83,6 +104,7 @@ export function undoText(
   const rest = undo.slice(0, -1);
   // Another email, not an earlier version of this one: this one takes its place in the line.
   if (step.people && current && !isBlankText(now)) rest.unshift({ ...now, people: peopleOf(current) });
+  if (step.typed) rest.push(step.typed);
   return {
     tabs: { ...tabs, [channel]: { now: textOf(step), undo: rest } },
     people: step.people ?? null,
@@ -97,7 +119,10 @@ export function putBack(
 ): { tabs: ComposeTabs; people: ComposePeople } {
   const { now, undo } = tabs[channel];
   const put = (tab: ComposeTabs[ComposeChannel]) => ({ ...tabs, [channel]: tab });
-  if (isBlankText(now)) return { tabs: put({ now: textOf(sent), undo }), people: channel === "email" ? peopleOf(sent.people) : people };
+  if (isBlankText(now)) {
+    if (channel !== "email") return { tabs: put({ now: textOf(sent), undo }), people };
+    return { tabs: put({ now: textOf(sent), undo: setAside(tabs.email, people) }), people: peopleOf(sent.people) };
+  }
   if (channel !== "email") {
     // These tabs set nothing aside, so the two share the box. Undo leaves the newer one alone.
     return { tabs: put({ now: { ...now, body: `${sent.body}\n\n${now.body}` }, undo: [...undo, now] }), people };
@@ -114,19 +139,23 @@ export function clearTab(tabs: ComposeTabs, channel: ComposeChannel): ComposeTab
 
 export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: ComposeChannel): ComposeDraft {
   const kept: ComposeDraft["tabs"] = {};
-  for (const c of COMPOSE_CHANNELS) if (!isBlankText(tabs[c].now)) kept[c] = tabs[c].now;
+  for (const c of COMPOSE_CHANNELS) {
+    const { now, undo } = tabs[c];
+    const typed = typedIn(undo);
+    if (typed || !isBlankText(now)) kept[c] = { ...now, ...(typed ? { typed } : {}) };
+  }
   // Oldest first. An empty email tab hands its slot to the newest text set aside from another one.
   const aside = tabs.email.undo.filter((s) => s.people);
   let to = people;
   if (!kept.email && aside.length) {
-    const step = aside.pop()!;
-    kept.email = textOf(step);
-    to = step.people!;
+    const { people: theirs, ...text } = aside.pop()!;
+    kept.email = text;
+    to = theirs!;
   }
   return {
     ...peopleOf(to),
     channel,
     tabs: kept,
-    ...(aside.length ? { earlier: aside.map((s) => ({ ...textOf(s), ...s.people! })) } : {}),
+    ...(aside.length ? { earlier: aside.map(({ people: theirs, ...text }) => ({ ...text, ...theirs! })) } : {}),
   };
 }
