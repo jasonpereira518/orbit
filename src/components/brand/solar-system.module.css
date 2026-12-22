@@ -3,7 +3,7 @@
  * where it was drawn. The -14deg roll and the 38deg tilt here match the component. */
 .sky {
   position: relative;
-  display: inline-block;
+  display: block;
   flex: none;
   width: 160px;
   height: 112px;
@@ -60,7 +60,9 @@
   animation: shade linear infinite;
 }
 
-@media (max-height: 480px) {
+/* Hidden where the card has no room for it: any very short window, and short upright phones,
+ * where the taller card would start under the search row. */
+@media (max-height: 480px), (max-width: 767px) and (max-height: 620px) {
   .sky {
     display: none;
   }

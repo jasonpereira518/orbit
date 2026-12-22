@@ -1,6 +1,6 @@
 # Solar system art for the empty Constellation page
 
-2026-12-22. Status: waiting for Jason's approval. Size: small, one PR.
+2026-12-22. Status: approved by Jason, 2026-12-22. Size: small, one PR.
 
 ## What and why
 
@@ -45,7 +45,7 @@ Orbit lines are 1px gold hairlines that fade out toward the back. The approved l
 - **Component:** `src/components/brand/solar-system.tsx` with its own CSS module. It is separate from `OrbitArt`, whose parts have no orbits, and so is the planet mark. No hooks, decorative (`aria-hidden`).
 - **Layers, back to front:** orbit lines, planets on the far half, sun, planets on the near half.
 - **Motion:** transform and opacity only.
-- **Placement:** above the heading in the `data.summary.total === 0` branch of `graph-canvas-flow.tsx`, 160px wide, with the empty space above and below trimmed. Phones use the same component.
+- **Placement:** above the heading in the `data.summary.total === 0` branch of `graph-canvas-flow.tsx`, 160px wide, with the empty space above and below trimmed. Phones use the same component. The art hides on windows too short to fit it.
 - **Brand rule:** `docs/brand.md` gains an entry for it, and the "no object has an orbiting body" rule gains this one exception: slow planets round a sun, at 160px or larger, never as a loading sign.
 
 ## Accessibility and limits

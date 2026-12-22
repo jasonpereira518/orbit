@@ -7,11 +7,13 @@ import styles from "./solar-system.module.css";
  * are stills from public/brand/solar-system, moved by CSS with transform and opacity only. No
  * hooks, so it renders in server and client components alike. Dark surfaces only. Decorative, so
  * always `aria-hidden`.
+ *
+ * `className` is for spacing only: the module's own rules beat Tailwind's layered utilities.
  */
 
 /** The orbit plane's tilt (as a vertical squash) and roll, as in solar-system.module.css. */
-const K = Math.sin((38 * Math.PI) / 180);
-const ROLL = -14;
+export const K = Math.sin((38 * Math.PI) / 180);
+export const ROLL = -14;
 /** The drawing is this many orbit units wide. */
 const FRAME = 4;
 

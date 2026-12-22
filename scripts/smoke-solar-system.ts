@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { shadePose, SolarSystem } from "../src/components/brand/solar-system";
+import { K, ROLL, shadePose, SolarSystem } from "../src/components/brand/solar-system";
 
 const DIR = join("public", "brand", "solar-system");
 const NAMES = ["sun", "earth", "moon", "mars", "jupiter", "saturn", "saturn-ring", "neptune"];
@@ -48,7 +48,14 @@ check("shadePose matches the keyframes", stops.every(([, pct, angle, opacity]) =
   return Math.abs(pose.angle - Number(angle)) < 0.05 && Math.abs(pose.opacity - Number(opacity)) < 0.005;
 }));
 check("the square starts at the left edge, whatever the text alignment", /\.square\s*\{[^}]*\bleft:\s*0;/.test(css));
-check("hides on short screens", /@media \(max-height: 480px\)/.test(css));
+check("hides on short screens and on short upright phones",
+  /@media \(max-height: 480px\), \(max-width: 767px\) and \(max-height: 620px\)\s*\{\s*\.sky\s*\{\s*display: none;/.test(css));
+check("the drawing's box is a block, so auto margins centre it", /\.sky\s*\{[^}]*\bdisplay: block;/.test(css));
+const squash = K.toFixed(4);
+const unsquash = (1 / K).toFixed(4);
+check("the stylesheet's roll and tilt match the component",
+  css.includes(`rotate(${ROLL}deg) scaleY(${squash})`) &&
+    css.split(`scaleY(${unsquash}) rotate(${-ROLL}deg)`).length === 3);
 
 const flow = readFileSync("src/components/graph/graph-canvas-flow.tsx", "utf8");
 const from = flow.indexOf("data.summary.total === 0 ?");
