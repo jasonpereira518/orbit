@@ -105,6 +105,7 @@ test("whose alumni or employees is a name of any length", () => {
     // A school, however its graduates are described, and not a word that only describes them.
     ["recent Tufts grads in Boston", ["tufts:alum", "boston:near"]],
     ["new Boston College alumni", ["boston:alum", "college:alum"]],
+    ["former Quill alumni", ["quill:past"]],
     ["recent University of Texas grads", ["university:alum", "texas:alum"]],
     ["any new grads?", ["grads"]],
     ["recent grads", ["grads"]],
@@ -247,6 +248,27 @@ test("the US is a place, and us is not", () => {
   ];
   for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
   assert.ok(altsOf("US").includes("united states"));
+});
+
+test("a legal suffix after a name says little, and the word before it is the name", () => {
+  const rows: [query: string, inFull: string[], light: string[]][] = [
+    ["Widgets Inc", ["widgets"], ["inc"]],
+    ["who works at Via Inc", ["via:org"], ["inc"]],
+    ["Even Ltd", ["even"], ["ltd"]],
+    ["who used to work at Work & Co", ["work:past"], ["used", "co"]],
+    ["Work & Co alumni", ["work:alum"], ["co", "alumni"]],
+    ["ex-Work & Co", ["work:past"], ["ex", "co"]],
+    // Not these: nothing before it is a name, or it is no suffix here.
+    ["inc", ["inc"], []],
+    ["a good company", ["good", "company"], ["good", "company"]],
+    ["co founder", ["co", "founder"], []],
+    ["limited partners", ["limited", "partners"], []],
+    ["someone at work who bakes", ["bakes"], ["work"]],
+  ];
+  for (const [query, inFull, light] of rows) {
+    assert.deepEqual(cues(query), inFull, query);
+    assert.deepEqual(lightOnes(query), light, query);
+  }
 });
 
 test("legal suffixes are never matched against company names", () => {
@@ -497,7 +519,7 @@ test("the small words before a word say what kind of thing it is", () => {
   const rows: [string, string[]][] = [
     // Somewhere people belong.
     ["anyone at Harper?", ["harper:org"]],
-    ["who works for Marsh & Co", ["marsh:org", "co:org"]],
+    ["who works for Marsh & Co", ["marsh:org"]],
     ["anyone who joined Quill recently", ["quill:org"]],
     ["companies like Quill", ["quill:org"]],
     ["people from the University of Sterling", ["university:org", "sterling:org"]],
@@ -794,6 +816,14 @@ test("only the start of a very long text is read", () => {
     const long = unit.repeat(20_000);
     assert.deepEqual(parseSearchRequest(long), parseSearchRequest(long.slice(0, 1000)), unit);
   }
+});
+
+test("a company called Work & Co is nobody's co-worker", () => {
+  for (const query of ["who works at Work & Co", "Work & Co", "Work & Co alumni"]) {
+    for (const word of words(query)) assert.ok(!word.alts.includes("colleague"), query);
+  }
+  assert.ok(altsOf("a co-worker", 0).includes("colleague"));
+  assert.ok(altsOf("who drives trucks", 1).includes("trucker"));
 });
 
 test("no tsquery operator or quote survives", () => {

@@ -317,6 +317,10 @@ function worthOf(typed: TypedWord[], i: number): Worth {
 
 const carriesMeaning = (typed: TypedWord[], i: number) => worthOf(typed, i) === "full";
 
+/** The "Inc" of "Via Inc", which few people write and company names are stored without. */
+const isSuffix = (typed: TypedWord[], i: number) =>
+  i > 0 && i < typed.length && LEGAL_SUFFIXES.has(typed[i].text) && !GENERAL_WORDS.has(typed[i].text) && !FTS_STOPWORDS.has(typed[i - 1].text);
+
 /** What the words around the word at `i` say of those after it, or null when it is no such word. */
 function cueOf(typed: TypedWord[], i: number): Cue | null {
   if (typed[i].hyphened) return null;
@@ -406,7 +410,7 @@ function nameBefore(typed: TypedWord[], read: Read[], i: number): Read[] {
   }
   while (before.length && DESCRIBES_GRADUATES.has(typed[before[0]].text)) read[before.shift()!].worth = "light";
   if (before.every((at) => KIND_OF_DEGREE.has(typed[at].text))) return [];
-  const words = before.map((at) => read[at]);
+  const words = before.filter((at) => !isSuffix(typed, at)).map((at) => read[at]);
   const first = words.findIndex(({ worth }) => worth === "full");
   return first < 0 ? words : words.slice(first);
 }
@@ -468,7 +472,8 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
     // "Tufts grads" and "Quill employees", and neither "graduate students" nor "employee relations".
     if ((ALUMNI.has(text) || EMPLOYEES.has(text)) && !(typed[i + 1] && carriesMeaning(typed, i + 1))) {
       const name = nameBefore(typed, read, i);
-      if (name.length) {
+      // "Former Quill alumni" has said it already.
+      if (name.length || (afterKept && read[i - 1].cue)) {
         const said: Read = { worth: "full", cue: ALUMNI.has(text) ? "alum" : "org", inName: name.length > 1, isOrg: true };
         for (const word of name) Object.assign(word, said);
         cue = null;
@@ -489,8 +494,15 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
     }
     // One side of "near Paris and sells insurance" is no place.
     if (JOINING.has(text) && !(text === "and" && cue === "near")) return;
-    // "At Via" and "at Best Buy": what comes right after is a name, whatever it means elsewhere.
-    const isName = (nameNext && worth === "light") || (right && REQUEST_FILLER.has(text) && text !== "work");
+    if (isSuffix(typed, i) && read[i - 1].worth === "full") {
+      read[i] = { worth: "light", cue };
+      return;
+    }
+    // "At Via", "at Best Buy" and "Work & Co": a name, whatever it means elsewhere. "At work" is none.
+    const isName =
+      (nameNext && worth === "light") ||
+      (right && REQUEST_FILLER.has(text) && (text !== "work" || (i < last && carriesMeaning(typed, i + 1)))) ||
+      isSuffix(typed, i + 1);
     right = nameNext = false;
     const adds = !(afterKept && (cue === "in" || cue === "near") && KIND_OF_PLACE.has(text));
     // "User experience" is not somebody's experience, but the "of" in "chief of staff" is still "of".
@@ -511,7 +523,7 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
     const isPlace = known[i]?.isPlace && (isBase || cue === "in" || (mayBePlace && cue === "org" && !inName));
     read[i] = { worth: "full", cue: isPlace ? "near" : isBase ? "in" : cue, inName, isOrg: !mayBePlace };
     // All of "ex-Just Eat", since "just" is not who somebody worked for.
-    if (onlyNext && !(worth === "light" && typed[i + 1] && carriesMeaning(typed, i + 1))) {
+    if (onlyNext && !(worth !== "full" && typed[i + 1] && carriesMeaning(typed, i + 1))) {
       cue = null;
       over = onlyNext = false;
     }
@@ -613,7 +625,8 @@ function readVocabulary(): void {
     longestPhrase = Math.max(longestPhrase, parts.length);
     const stems = parts.map(stemOf);
     KNOWN_PHRASES.set(stems.join(" "), known);
-    if (parts.length === 2 && isAgent(parts[1])) PHRASES_VERB_FIRST.set(`${stems[1]} ${stems[0]}`, known);
+    // "Drives trucks" is a truck driver, but nothing about "Work & Co" is a co-worker.
+    if (parts.length === 2 && isAgent(parts[1]) && parts[0] !== "co") PHRASES_VERB_FIRST.set(`${stems[1]} ${stems[0]}`, known);
   }
 }
 
