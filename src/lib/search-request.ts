@@ -54,6 +54,8 @@ export type SearchRequest = {
 };
 
 const MAX_WORDS = 8;
+/** Far more than anyone types. A pasted page is read no further, or it would take seconds. */
+const MAX_LENGTH = 1000;
 const MAX_NAME_WORDS = 4;
 
 /** The words of asking for someone, which say nothing about who. These are not looked for. */
@@ -652,7 +654,13 @@ function orgStemOf(word: string, stem: string): string | null {
 
 readVocabulary();
 
-export function parseSearchRequest(query: string): SearchRequest {
+/** As much of a query as is read, without the word it would end in the middle of. */
+function startOf(query: string): string {
+  return query.length > MAX_LENGTH ? query.slice(0, MAX_LENGTH).replace(/\s+\S*$/, "") : query;
+}
+
+export function parseSearchRequest(text: string): SearchRequest {
+  const query = startOf(text);
   const typed = typedWords(query);
   const looksLikeName = mayBeName(typed);
   const stems = typed.map((word) => stemOf(word.text));

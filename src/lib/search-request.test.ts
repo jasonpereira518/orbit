@@ -785,6 +785,17 @@ test("a school is not the place that has its name", () => {
   assert.ok(altsOf("Oxbridge grads").includes("university of cambridge"));
 });
 
+test("only the start of a very long text is read", () => {
+  assert.deepEqual(texts(`${"who ".repeat(200)}bakes`), ["bakes"]);
+  assert.deepEqual(texts(`gardening ${"who ".repeat(300)}bakes`), ["gardening"]);
+  assert.deepEqual(texts("Quill, ".repeat(20_000)), ["quill"]);
+  // One word without an end is cut like the rest.
+  for (const unit of ["a&", "x.y.", "gardening"]) {
+    const long = unit.repeat(20_000);
+    assert.deepEqual(parseSearchRequest(long), parseSearchRequest(long.slice(0, 1000)), unit);
+  }
+});
+
 test("no tsquery operator or quote survives", () => {
   for (const query of ["C++ | 'x' & !y", "50%", "a_b", 'say "hi":* (now) <-> \\ then']) {
     for (const w of words(query)) {
