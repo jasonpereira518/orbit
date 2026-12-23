@@ -873,6 +873,8 @@ test("Follow up in a list opens the composer without drafting", async ({ page })
 
 test("the dashboard’s follow-ups and reminders open the composer", async ({ page }) => {
   test.setTimeout(360_000);
+  // The card shows three, and the specs before this one leave more than that behind.
+  expect((await page.request.post("/api/e2e/seed-reminders", { data: { overdueFromNotes: 0 } })).ok()).toBe(true);
   await addPerson(page, everyDetail("Dash Board"));
   // Only someone met gets a follow-up booked for now, which is what this card lists.
   const notes = page.getByRole("combobox", { name: "Notes" });
