@@ -326,16 +326,13 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   contractor: ["builder", "construction"],
   climate: ["sustainability", "renewable energy", "cleantech", "environmental"],
   cloud: ["aws", "azure", "gcp"],
-  // Most software engineers are called by the part of it they work on.
-  code: ["programmer", "software engineer", "developer", "backend", "frontend"],
-  coder: ["backend", "frontend"],
-  coding: ["programming", "software engineer", "developer", "backend", "frontend"],
+  code: ["programmer", "software engineer", "developer"],
+  coding: ["programming", "software engineer", "developer"],
   comedian: ["comedy", "standup"],
   cop: ["police"],
   curator: ["museum", "gallery"],
   // A principal investigator is a scientist.
   detective: ["police", "private investigator", "criminal investigator"],
-  developer: ["backend", "frontend"],
   drummer: ["drums"],
   doctor: ["physician", "surgeon", "clinician", "pediatrician", "general practitioner", "cardiologist"],
   economist: ["economics"],
@@ -358,10 +355,10 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   politician: ["politics", "senator", "congressman", "congresswoman", "mayor"],
   politics: ["political", "public policy", "government"],
   press: ["journalist", "reporter", "journalism", "media", "news", "newspaper"],
-  programmer: ["backend", "frontend"],
-  "software developer": ["backend"],
-  "software engineer": ["backend", "frontend"],
-  swe: ["backend", "frontend"],
+  // Not "backend" by itself, which is what a recruiter may hire for. Nor for "developer" alone: of
+  // "web developers" it would find those who work on anything but the web.
+  "software developer": ["backend engineer"],
+  "software engineer": ["backend engineer", "frontend engineer"],
   "product designer": ["ux"],
   "product manager": ["pm"],
   "project manager": ["pm", "program manager"],

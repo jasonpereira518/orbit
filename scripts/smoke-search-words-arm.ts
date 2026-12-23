@@ -472,6 +472,14 @@ async function otherWaysOfSayingIt() {
   placed("in an industry it counts as in a title", lawyers, industry, [0.85]);
   placed("in the notes for the least", lawyers, notes, [0.6]);
 
+  // What recruiters hire for is no job of theirs.
+  const backend = await add(U, "Gus Reed", { title: "Backend Engineer" });
+  const stack = await add(U, "Hal Reed", { title: "Full Stack Engineer" });
+  await add(U, "Ida Reed", { title: "Recruiter, Backend & Infra" });
+  const engineers = await search(U, "software engineers");
+  t.check("\"software engineers\" finds a backend engineer, then any other, and no recruiter for backend",
+    same(ids(engineers), [backend, stack]), show(engineers.hits.map((h) => [h.fullName, h.places])));
+
   const austin = await add(U, "Dan Reed", { location: "Austin" });
   const texas = await add(U, "Eve Reed", { location: "Texas" });
   const grill = await add(U, "Fay Reed", { company: "Texas Grill", location: "Oslo" });
