@@ -805,6 +805,7 @@ async function openedFree(page: Page, box: Locator, before: number): Promise<voi
   // Past a closing popover's focus return, which must not take focus back out of the window.
   await page.waitForTimeout(1_000);
   await expect(aboutIn(box)).toBeFocused();
+  await expect(box.getByText(/^Follow-up due /)).toBeVisible();
   await expect(messageIn(box)).toHaveValue("");
   expect(await calls(page)).toBe(before);
   await page.keyboard.press("Escape");
@@ -897,7 +898,10 @@ test("the dashboard’s follow-ups and reminders open the composer", async ({ pa
     () => expect(followUp).toBeVisible({ timeout: 30_000 })
   );
   const before = await calls(page);
-  await openedFree(page, await pressUntilOpen(page, followUp, /^Message /), before);
+  // Whoever is first: others may be due too, so the window has to be for the row pressed.
+  const row = followUp.locator("xpath=ancestor::div[.//a[starts-with(@href, '/contacts/')]][1]");
+  const due = await row.locator("a p").first().innerText();
+  await openedFree(page, await pressUntilOpen(page, followUp, `Message ${due}`), before);
 
   // The card leaves out what Orbit booked for someone in that list, so this one is their own.
   await addReminder(page, "Ask Dash about Friday", "Dash Board");

@@ -94,7 +94,11 @@ export function EasyFollowUp({
     e.preventDefault();
     e.stopPropagation();
     onFollowUpClick?.();
-    openCompose({ contactId, origin: "follow_up" });
+    openCompose({
+      contactId,
+      origin: "follow_up",
+      reason: dueLabel ? `Follow-up due ${dueLabel}` : undefined,
+    });
   }
 
   return (
