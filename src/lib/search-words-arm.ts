@@ -74,18 +74,22 @@ const PLACE = {
 
 type Places = Record<keyof typeof PLACE, number>;
 
+/** For where people are now, or the field they are in, when that is not what was asked about. */
+const ONLY_MENTIONED = { exactInC: PLACE.exactInD, shortInC: PLACE.exactInD, stemInC: PLACE.other };
+
 /**
  * What a match is worth for a word something was said of. A name is then worth the least of all:
  * whoever asks who is at Jasper, in Paris or near Lincoln means no person of that name. Labels
  * cannot tell a company from a title, or a location from an industry, so "in" takes nothing from
- * a title and "near" is the only one to count a company for less.
+ * a title and "near" is the only one to count a company for less. Where people live now is neither
+ * what they left nor where they studied.
  */
 const SAID: Record<Cue, Places> = {
   org: PLACE,
   in: { ...PLACE, exactInC: 1, stemInC: 0.9 },
   near: { ...PLACE, exactInC: 1, stemInC: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7, pastJob: 0.7 },
-  alum: { ...PLACE, pastJob: 1 },
-  past: { ...PLACE, pastJob: 1, tag: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7 },
+  alum: { ...PLACE, ...ONLY_MENTIONED, pastJob: 1 },
+  past: { ...PLACE, ...ONLY_MENTIONED, pastJob: 1, tag: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7 },
 };
 
 /** What the request says of a word, which decides what each place is worth for it. */
@@ -94,7 +98,7 @@ type Said = Pick<RequestWord, "cue" | "inName">;
 function placesFor({ cue, inName }: Said): Places {
   const places = cue ? SAID[cue] : PLACE;
   // Who studied elsewhere and lives in Boston is not what "Boston College" asks for.
-  return inName ? { ...places, exactInC: PLACE.exactInD, shortInC: PLACE.exactInD, stemInC: PLACE.other } : places;
+  return inName ? { ...places, ...ONLY_MENTIONED } : places;
 }
 /** Whether a past job is the best match there is, better even than a current one. */
 const leftIsBest = (said: Said) => placesFor(said).pastJob === 1;
@@ -397,7 +401,8 @@ export async function wordsArm(
         : sql`when ${labelled(m, "AB")} then case when ${labelled(m, "A")} then ${num(inName(i))} else ${num(inRole(i))} end`;
       const detail = sql`when ${labelled(m, "C")} then ${num(inDetail(i))}`;
       const { exactInB, exactInC } = placesFor(m);
-      const best = exactInC > exactInB ? sql`${detail} ${role}` : sql`${role} ${detail}`;
+      // A detail worth no more than a mention is one, and needs no bit.
+      const best = exactInC <= PLACE.exactInD ? role : exactInC > exactInB ? sql`${detail} ${role}` : sql`${role} ${detail}`;
       return sql`case when not ${has("found.said", bit(i))} then 0 ${best} else 0 end`;
     }),
     // An extra term is worth the same in a name as in a role, and in a detail as in the notes.

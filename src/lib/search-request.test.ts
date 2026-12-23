@@ -250,6 +250,14 @@ test("the US is a place, and us is not", () => {
   assert.ok(altsOf("US").includes("united states"));
 });
 
+test("the name of a site is a name, whatever words it is made of", () => {
+  for (const query of ["Name.com", "Best.com", "Jobs.io", "Even.ai"]) {
+    assert.deepEqual(texts(query), query.toLowerCase().split("."), query);
+  }
+  // A missing space makes no site.
+  assert.deepEqual(texts("bakers in Keswick.many thanks"), ["bakers", "keswick", "thanks"]);
+});
+
 test("a legal suffix after a name says little, and the word before it is the name", () => {
   const rows: [query: string, inFull: string[], light: string[]][] = [
     ["Widgets Inc", ["widgets"], ["inc"]],

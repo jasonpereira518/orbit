@@ -237,6 +237,9 @@ const WORD =
 /** "U.S." or "Ph.D.", and also "J.R.", which `withoutDots` leaves alone. */
 const DOTTED = /(?<![\p{L}\p{M}\p{N}])(?:\p{L}{1,2}\.)+\p{L}{1,2}(?![\p{L}\p{M}\p{N}])\.?/gu;
 
+/** What a word is followed by in the name of a site. */
+const SITE = /^\.(?:com|org|net|io|co|ai|app|dev)(?![\p{L}\p{M}\p{N}])/iu;
+
 /** A single character of these is often a whole word or name. */
 const UNSPACED_SCRIPT =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -264,8 +267,8 @@ type TypedWord = {
   text: string;
   /** What is left of "don't" or "isn't": not a word anyone meant. */
   negated: boolean;
-  /** A pronoun typed as a name for something: IT the field, or the US. */
-  notPronoun: boolean;
+  /** Typed as the name of something: IT the field, the US, Name.com. */
+  isName: boolean;
   /** Part of a longer word, as "in" is of "in-house" and "ex" of "ex-Harper". */
   hyphened: boolean;
 };
@@ -292,7 +295,8 @@ function typedWords(query: string): TypedWord[] {
     return {
       text,
       negated: /['’‘]t/i.test(ending),
-      notPronoun:
+      isName:
+        SITE.test(composed.slice(index + length)) ||
         (text === "it" && (i === 0 || inCapitals)) ||
         (text === "us" && (inCapitals || found.length === 1 || found[i - 1]?.[1].toLowerCase() === "the")),
       hyphened: composed[index - 1] === "-" || composed[index + length] === "-",
@@ -304,9 +308,9 @@ type Worth = "dropped" | "light" | "full";
 
 /** What the word at `i` is worth looking for, whatever is said of it. */
 function worthOf(typed: TypedWord[], i: number): Worth {
-  const { text, negated, notPronoun } = typed[i];
+  const { text, negated, isName } = typed[i];
   if (negated) return "dropped";
-  if (notPronoun) return "full";
+  if (isName) return "full";
   if (isLoneLetter(text) || FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text) || SHORT_FILLER.has(text)) return "dropped";
   const isGeneral =
     // "The Met" is a museum.

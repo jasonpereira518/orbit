@@ -286,6 +286,7 @@ async function main() {
   await generalWords(db);
   await namesOfOrdinaryWords(db);
   await namesWithAPlace(db);
+  await leftOrWentTo(db);
   await graduates(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
@@ -644,6 +645,22 @@ async function namesWithAPlace(db: Db) {
   ], [["people from the Berlin team", "Bea Lin"], ["people from Berlin", "Cy Ber"], ["who works at the Met", "Mia Met"]]);
   const found = names(await hybridSearchContacts(account, { query: "anyone at the Met in New York" }));
   check("someone at the Met is found wherever they live", found.includes("Mia Met"), found.join(", "));
+}
+
+/** Where people are now is neither what they left nor where they went. */
+async function leftOrWentTo(db: Db) {
+  await comesFirst(db, "smoke-hybrid-left-user", [
+    { fullName: "Ann Left", title: "Clerk", location: "Oslo", notes: "Left Texas in 2019.", closeness: 5 },
+    { fullName: "Bo Tex", title: "Clerk", location: "Dallas, Texas" },
+    { fullName: "Cy Went", title: "Clerk", location: "Leeds", notes: "Went to Lisbon in May.", closeness: 5 },
+    { fullName: "Di Lis", title: "Clerk", location: "Lisbon" },
+    { fullName: "Ed Site", title: "Name.com reseller", closeness: 5 },
+  ], [
+    ["who left Texas", "Ann Left"], ["who went to Lisbon", "Cy Went"],
+    ["people in Texas", "Bo Tex"], ["people from Lisbon", "Di Lis"],
+  ]);
+  const found = names(await hybridSearchContacts("smoke-hybrid-left-user", { query: "Name.com" }));
+  check("the name of a site is found in a job title", same(found, ["Ed Site"]), found.join(", "));
 }
 
 /** "New grads" are graduates, and nobody in New York. */

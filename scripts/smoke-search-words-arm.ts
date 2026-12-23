@@ -172,8 +172,8 @@ async function whatWasSaidOfAWord() {
     ["anyone at Lincoln", [0.6, 0.97, 0.9, 0.97, 0.97, 0.85, 0.7]],
     ["anyone in Lincoln", [0.6, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
     ["anyone near Lincoln", [0.6, 0.7, 1, 0.97, 0.7, 0.7, 0.7]],
-    ["used to work at Lincoln", [0.6, 0.7, 0.9, 0.9, 0.7, 1, 0.7]],
-    ["Lincoln alumni", [0.6, 0.97, 0.9, 0.97, 0.97, 1, 0.7]],
+    ["used to work at Lincoln", [0.6, 0.7, 0.7, 0.9, 0.7, 1, 0.7]],
+    ["Lincoln alumni", [0.6, 0.97, 0.7, 0.97, 0.97, 1, 0.7]],
   ];
   for (const [query, places] of rows) {
     const result = await search(U, query);
@@ -219,6 +219,10 @@ async function whatWasSaidOfAWord() {
   t.check("the same for \"near\"", ids(await search(crowd, "anyone near Lincoln"))[0] === local);
   t.check("the one who left leads 450 who are there", ids(await search(crowd, "who used to work at Lincoln"))[0] === former);
   t.check("the same for alumni", ids(await search(crowd, "Lincoln alumni"))[0] === former);
+  const settled = fakeUserId("cue_settled");
+  await addCrowd(settled, { location: "Lincoln" });
+  const gone = await add(settled, "Gone", { id: lastId(), notes: "Left Lincoln in 2019." });
+  t.check("the one whose notes say it leads 450 who live there", ids(await search(settled, "who left Lincoln"))[0] === gone);
   const namesakes = fakeUserId("cue_namesakes");
   await (await getDb()).execute(sql`
     insert into contacts (user_id, full_name) select ${namesakes}, 'Lincoln ' || g from generate_series(1, 450) g`);
