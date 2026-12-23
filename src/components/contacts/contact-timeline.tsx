@@ -1,13 +1,13 @@
 "use client";
 
-import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
-import { FileText, Plus, Sparkles } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   listContactTimelineInteractions,
@@ -15,20 +15,13 @@ import {
 } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PROFILE_ACTION, ProfileSection } from "@/components/contacts/profile-section";
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  TimelineDateScrubber,
   TimelineJumpMenu,
   monthKeyFromDate,
   monthLabel,
-  monthShort,
-} from "@/components/contacts/timeline-date-scrubber";
+  type TimelineMonth,
+} from "@/components/contacts/timeline-jump-menu";
 import {
   InteractionDetailSheetLazy,
   preloadInteractionDetailSheet,
@@ -46,16 +39,17 @@ import {
   type RevealInteractionDetail,
 } from "@/components/contacts/reveal-interaction";
 import { flashSection } from "@/components/layout/section-flash";
+import { timelineDay } from "@/lib/contact-profile-view";
+import { ROW_HOVER_INSET } from "@/lib/interaction";
 import {
   INTERACTION_FAMILIES,
-  interactionFamilySpec,
   interactionTypeFamily,
   interactionTypeIcon,
   interactionTypeLabel,
   type InteractionFamilyValue,
 } from "@/lib/interaction-types";
 import { EASE_HOUSE } from "@/lib/motion";
-import { timelineDayLabel, timelineGapLabel } from "@/lib/timeline-date";
+import { timelineGapLabel } from "@/lib/timeline-date";
 import { useRefreshOnVisible } from "@/lib/use-refresh-on-visible";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -69,8 +63,6 @@ export type TimelineInteraction = {
   /** `raw_notes` truncated in SQL — enough for the clamped preview and for "has notes". */
   notesPreview: string | null;
   aiSummary: string | null;
-  /** Set when a captured batch wrote this row. Null for a hand-logged interaction. */
-  noteBatchId?: string | null;
 };
 
 /** How many rows get a staggered entrance before the cascade is capped. */
@@ -78,18 +70,19 @@ const STAGGER_LIMIT = 8;
 const STAGGER_STEP_MS = 30;
 
 /**
- * Rows rendered before "show older" appears.
+ * Rows shown at first, and how many more "Show earlier" brings.
  *
- * This bounds the RENDER. The page loads a little more than this (its newest 60 rows), so
- * the first screen never waits on anything; a contact with a longer history also gets
- * `totalCount`/`typeCounts` for the whole of it, and the rest of the rows are read through
- * `listContactTimelineInteractions` the moment anything reaches past what is loaded —
- * "Show N older", a deep link or "recent discussion" naming an older row, a filter whose
- * rows are older, or reordering the oldest loaded day (whose siblings may not all be here).
- * The page derives `formatInteractionFrequency` and the last touch from whole-history
- * aggregates, not from this array.
+ * This bounds the RENDER. The page loads its newest 60 rows, so the first screen never waits
+ * on anything; a contact with a longer history also gets `totalCount`/`typeCounts` for the
+ * whole of it, and the rest of the rows are read through `listContactTimelineInteractions`
+ * the moment anything reaches past what is loaded: "Show earlier", a deep link or "recent
+ * discussion" naming an older row, the month menu, a filter whose rows are older, or
+ * reordering the oldest loaded day (whose siblings may not all be here). The page derives
+ * `formatInteractionFrequency` and the last touch from whole-history aggregates, not from
+ * this array.
  */
-const WINDOW_SIZE = 40;
+const FIRST_ROWS = 5;
+const MORE_ROWS = 20;
 
 type FilterValue = InteractionFamilyValue | "all";
 
@@ -98,14 +91,24 @@ function dayKey(d: Date | string) {
 }
 
 /**
- * The line shown on the row. Two rendered lines' worth is the budget — the row clamps it —
+ * The line shown on the row. Three rendered lines' worth is the budget — the row clamps it —
  * so this only guards against handing the browser a whole pasted note to lay out.
  */
 function preview(i: TimelineInteraction) {
   const text = (i.aiSummary || i.notesPreview || "").replace(/\s+/g, " ").trim();
-  if (!text) return "Interaction logged";
-  return text.length > 240 ? `${text.slice(0, 237)}…` : text;
+  return text.length > 240 ? `${text.slice(0, 237)}…` : text || null;
 }
+
+/**
+ * The line that joins one icon to the next. 17px is half an icon; with room for the date
+ * column beside it, that column and its gap come first. A row's own 6px of padding is in where
+ * each piece of it starts and ends: they move together.
+ */
+const THREAD = "absolute left-[1.0625rem] w-px bg-border sm:left-[5.5625rem]";
+
+/** The round icon a row hangs on, and its size in px for the flight that lands on it. */
+const NODE_SIZE = 34;
+const NODE = "flex size-8.5 items-center justify-center rounded-full bg-muted text-ink [&_svg]:size-4";
 
 export function ContactTimeline({
   contactId,
@@ -113,7 +116,8 @@ export function ContactTimeline({
   interactions,
   totalCount,
   typeCounts,
-  openActionItems,
+  today,
+  tz,
   hasApiKey,
   aiReason = null,
 }: {
@@ -125,18 +129,18 @@ export function ContactTimeline({
   totalCount?: number;
   /** interaction_type → count over the whole history, alongside `totalCount`. */
   typeCounts?: Record<string, number>;
-  /** Open items for this contact, from the same query the brief card's next steps use. */
-  openActionItems: { id: string; interactionId: string }[];
+  /** The viewer's day, yyyy-MM-dd, and the zone it is theirs in. */
+  today: string;
+  tz: string;
   hasApiKey: boolean;
   /** The AI gate's reason when `hasApiKey` is false. */
   aiReason?: AiAccessDenial | null;
 }) {
   const router = useRouter();
   useRefreshOnVisible();
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const [, start] = useTransition();
-  const [activeMonth, setActiveMonth] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Warm the detail sheet's code once the profile has settled, so the first open is instant
   // even for a keyboard user who never hovers a row. Bandwidth only; nothing runs.
@@ -151,7 +155,10 @@ export function ContactTimeline({
   }, []);
   const [logOpen, setLogOpen] = useState(false);
   const [filter, setFilter] = useState<FilterValue>("all");
-  const [expanded, setExpanded] = useState(false);
+  const [shown, setShown] = useState(FIRST_ROWS);
+  /** A row that has to be on the list however far down it is: one a link named, or one just
+      logged with an older date. */
+  const [reach, setReach] = useState<string | null>(null);
   /** Roving-tabindex position, held by id: `useRefreshOnVisible` replaces the rows on every
       tab focus, and a numeric index would silently drift onto a different interaction. */
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -159,6 +166,8 @@ export function ContactTimeline({
   const [flight, setFlight] = useState<
     (InteractionFlightDetail & { to: { top: number; left: number } }) | null
   >(null);
+  /** Whether there has been a flight, so its layer can stay for the last frames of one. */
+  const [flew, setFlew] = useState(false);
   const reducedMotion = useReducedMotionPreference();
 
   /**
@@ -192,7 +201,7 @@ export function ContactTimeline({
         revealAfterLoad.current = null;
         if (reveal && rows.some((i) => i.id === reveal)) {
           setFilter("all");
-          setExpanded(true);
+          setReach(reveal);
           setPendingReveal(reveal);
         }
       })
@@ -235,15 +244,6 @@ export function ContactTimeline({
     });
   }, [rows]);
 
-  /** interactionId → count of still-open action items, grouped from data the page already has. */
-  const openByInteraction = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const item of openActionItems) {
-      map.set(item.interactionId, (map.get(item.interactionId) ?? 0) + 1);
-    }
-    return map;
-  }, [openActionItems]);
-
   /** Counts come from the whole history, so the chips never offer an empty filter. */
   const familyCounts = useMemo(() => {
     const map = new Map<InteractionFamilyValue, number>();
@@ -270,10 +270,8 @@ export function ContactTimeline({
     [sorted, filter]
   );
 
-  const visible = useMemo(
-    () => (expanded ? filtered : filtered.slice(0, WINDOW_SIZE)),
-    [filtered, expanded]
-  );
+  const limit = Math.max(shown, reach ? filtered.findIndex((i) => i.id === reach) + 1 : 0);
+  const visible = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   // Against the whole history: rows not loaded yet are still "older".
   const filteredTotal = complete
     ? filtered.length
@@ -282,89 +280,23 @@ export function ContactTimeline({
       : (familyCounts.get(filter) ?? filtered.length);
   const hiddenCount = Math.max(0, filteredTotal - visible.length);
 
-  // Expanded means "everything" (the button, a reveal, a just-logged flight), and a filter
-  // whose loaded rows cannot fill the window has older ones on the server.
+  // More asked for than is loaded, or a row that isn't, while the server has older ones.
   const needsHistory =
     !complete &&
-    (expanded || filtered.length < Math.min(WINDOW_SIZE, filteredTotal));
+    (filtered.length < Math.min(limit, filteredTotal) ||
+      (reach !== null && !sorted.some((i) => i.id === reach)));
   useEffect(() => {
     if (needsHistory) loadFullHistory();
   }, [needsHistory, loadFullHistory]);
 
-  const monthGroups = useMemo(() => {
-    const groups: Array<{
-      monthKey: string;
-      label: string;
-      shortLabel: string;
-      items: TimelineInteraction[];
-      /** "11 months quiet" — the silence between this month and the newer one above it. */
-      gapLabel: string | null;
-    }> = [];
-    const map = new Map<string, TimelineInteraction[]>();
-    for (const i of visible) {
+  const months = useMemo(() => {
+    const byKey = new Map<string, TimelineMonth>();
+    for (const i of filtered) {
       const key = monthKeyFromDate(i.interactionDate);
-      const list = map.get(key) || [];
-      list.push(i);
-      map.set(key, list);
+      if (!byKey.has(key)) byKey.set(key, { key, label: monthLabel(i.interactionDate), firstId: i.id });
     }
-    for (const [monthKey, items] of map) {
-      const previous = groups[groups.length - 1];
-      groups.push({
-        monthKey,
-        label: monthLabel(items[0].interactionDate),
-        shortLabel: monthShort(items[0].interactionDate),
-        items,
-        // The list runs newest-first, so the newer side of the gap is the previous group's
-        // OLDEST row and the older side is this group's newest.
-        gapLabel: previous
-          ? timelineGapLabel(
-              items[0].interactionDate,
-              previous.items[previous.items.length - 1].interactionDate
-            )
-          : null,
-      });
-    }
-    return groups;
-  }, [visible]);
-
-  const scrubPoints = useMemo(
-    () =>
-      monthGroups.map((g) => ({
-        id: g.monthKey,
-        monthKey: g.monthKey,
-        label: g.label,
-        shortLabel: g.shortLabel,
-      })),
-    [monthGroups]
-  );
-
-  useEffect(() => {
-    if (!activeMonth && monthGroups[0]) {
-      setActiveMonth(monthGroups[0].monthKey);
-    }
-  }, [activeMonth, monthGroups]);
-
-  useEffect(() => {
-    const root = listRef.current;
-    if (!root) return;
-
-    const sections = root.querySelectorAll<HTMLElement>("[data-month-key]");
-    if (sections.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visibleSections = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        const first = visibleSections[0]?.target.getAttribute("data-month-key");
-        if (first) setActiveMonth(first);
-      },
-      { root, rootMargin: "-10% 0px -70% 0px", threshold: 0 }
-    );
-
-    sections.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [monthGroups]);
+    return [...byKey.values()];
+  }, [filtered]);
 
   /** "Recent discussions" can name a row the filter or the window is currently hiding. */
   useEffect(() => {
@@ -383,7 +315,7 @@ export function ContactTimeline({
       // here only makes the two fight. This path exists for the rows it CANNOT reach.
       if (document.getElementById(`interaction-${id}`)) return;
       setFilter("all");
-      setExpanded(true);
+      setReach(id);
       setPendingReveal(id);
     }
     window.addEventListener(REVEAL_INTERACTION_EVENT, onReveal);
@@ -403,7 +335,7 @@ export function ContactTimeline({
     if (!dest || revealedFromUrl.current || !sorted.some((i) => i.id === dest)) return;
     revealedFromUrl.current = true;
     setFilter("all");
-    setExpanded(true);
+    setReach(dest);
     setPendingReveal(dest);
   }, [dest, sorted]);
   // Possibly older than the loaded page: read the rest, and reveal it from there.
@@ -416,10 +348,10 @@ export function ContactTimeline({
   }, [dest, sorted, complete, loadFullHistory]);
 
   /**
-   * A just-logged interaction flies from the button that saved it onto its node on the spine.
+   * A just-logged interaction flies from the button that saved it onto its node on the thread.
    *
    * The row is not on screen yet when the event fires — `router.refresh()` is still in flight —
-   * so this waits a few frames for it, and falls back to the head of the spine if it never
+   * so this waits a few frames for it, and falls back to the head of the thread if it never
    * arrives (a backdated entry outside the window, or a refresh that failed). Better a flight
    * that lands somewhere honest than none at all.
    */
@@ -430,7 +362,7 @@ export function ContactTimeline({
 
       // Clear anything that could be hiding the new row before we go looking for it.
       setFilter("all");
-      setExpanded(true);
+      if (detail.interactionId) setReach(detail.interactionId);
 
       let tries = 0;
       const settle = () => {
@@ -439,8 +371,8 @@ export function ContactTimeline({
           ? rowRefs.current.get(detail.interactionId)
           : undefined;
         const node =
-          row?.querySelector<HTMLElement>("span") ??
-          listRef.current?.querySelector<HTMLElement>("[data-interaction-id] span");
+          row?.querySelector<HTMLElement>("[data-node]") ??
+          listRef.current?.querySelector<HTMLElement>("[data-node]");
 
         if (!node && tries < 24) {
           window.setTimeout(settle, 40);
@@ -454,6 +386,7 @@ export function ContactTimeline({
           if (detail.interactionId) flashSection(`interaction-${detail.interactionId}`);
           return;
         }
+        setFlew(true);
         setFlight({ ...detail, to: { top: r.top, left: r.left } });
       };
       window.setTimeout(settle, 40);
@@ -492,23 +425,22 @@ export function ContactTimeline({
     setPendingReveal(null);
   }, [pendingReveal, visible]);
 
-  /**
-   * Scrolls the spine, and nothing else.
-   *
-   * `scrollIntoView` walks every scrollable ancestor, so jumping to a month also dragged the
-   * whole page under the reader — the one thing a jump-to control must not do. Setting the
-   * list's own `scrollTop` moves the only container that should move.
-   */
-  function scrollToMonth(monthKey: string, opts?: { instant?: boolean }) {
-    setActiveMonth(monthKey);
-    const root = listRef.current;
-    const el = root?.querySelector<HTMLElement>(`[data-month-key="${monthKey}"]`);
-    if (!root || !el) return;
-    const top =
-      root.scrollTop + (el.getBoundingClientRect().top - root.getBoundingClientRect().top);
-    // A scrub fires this on every pointer move; animating each one would queue dozens of
-    // competing smooth scrolls and arrive nowhere.
-    root.scrollTo({ top, behavior: opts?.instant ? "auto" : "smooth" });
+  /** Puts a loaded row on the list, however far down, and never takes any off it. */
+  function keepOnList(id: string) {
+    setShown((n) => Math.max(n, limit));
+    setReach(id);
+  }
+
+  /** The next rows, with a keyboard's place moved to the first of them. */
+  function showEarlier() {
+    const next = filtered[limit]?.id;
+    flushSync(() => setShown(limit + MORE_ROWS));
+    // Also a retry after a failed read; a no-op when complete.
+    if (needsHistory) loadFullHistory();
+    if (next) {
+      setFocusId(next);
+      rowRefs.current.get(next)?.focus({ preventScroll: true });
+    }
   }
 
   /**
@@ -530,6 +462,8 @@ export function ContactTimeline({
     const j = index + direction;
     if (index < 0 || !list[j]) return;
 
+    // Moving down can take it past the last row shown, which would close the sheet it is open in.
+    keepOnList(id);
     const ordered = list.map((x) => x.id);
     [ordered[index], ordered[j]] = [ordered[j], ordered[index]];
 
@@ -552,7 +486,7 @@ export function ContactTimeline({
    *
    * Derived here rather than reconciled in an effect, so it holds for every cause at once — a
    * filter change, a deletion arriving through `useRefreshOnVisible`, anything. `canStep` reads
-   * from `visible`, so a selection that is off-list makes both directions false and the detail
+   * from its place in the list, so a selection that is off it makes both directions false and the detail
    * sheet drops its entire stepper block, stranding the reader inside an interaction with no way
    * forward, no way back, and no explanation.
    */
@@ -574,11 +508,10 @@ export function ContactTimeline({
     if (siblingsIncomplete) loadFullHistory();
   }, [siblingsIncomplete, loadFullHistory]);
 
-  // Position within the VISIBLE list, so stepping never lands on a row the spine behind the
-  // sheet is not showing. -1 is newer, 1 is older — the direction the eye moves on the spine.
-  const selectedIndex = openId
-    ? visible.findIndex((x) => x.id === openId)
-    : -1;
+  // Position within everything the filter lets through: stepping past the last row shown brings
+  // the next one onto the thread behind the sheet. -1 is newer, 1 is older — the direction the
+  // eye moves on the thread.
+  const selectedIndex = openId ? filtered.findIndex((x) => x.id === openId) : -1;
 
   const focusRow = useCallback((id: string) => {
     setFocusId(id);
@@ -592,7 +525,7 @@ export function ContactTimeline({
     visible[0]?.id ||
     null;
 
-  function onListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  function onListKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
     const handled = ["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"];
     if (!handled.includes(event.key) || visible.length === 0) return;
 
@@ -631,348 +564,195 @@ export function ContactTimeline({
       }
     }
 
-    // Without this the scroll container scrolls natively AND `.focus()` scrolls, which reads
-    // as the list jumping twice.
+    // Without this the page scrolls natively AND `.focus()` scrolls, which reads as the list
+    // jumping twice.
     event.preventDefault();
     focusRow(visible[next].id);
   }
 
-  const filterChips: Array<{
-    value: FilterValue;
-    label: string;
-    count: number;
-    active: string;
-    dot: string;
-  }> = [
-    {
-      value: "all",
-      label: "All",
-      count: allCount,
-      active: "border-ink/25 bg-muted text-ink",
-      dot: "bg-muted-foreground",
-    },
-    ...INTERACTION_FAMILIES.filter((f) => (familyCounts.get(f.value) ?? 0) > 0).map(
-      (f) => ({
-        value: f.value,
-        label: f.label,
-        count: familyCounts.get(f.value) ?? 0,
-        active: f.chip,
-        dot: f.dot,
-      })
-    ),
+  const filterChips: Array<{ value: FilterValue; label: string; count: number; hint?: string }> = [
+    { value: "all", label: "All", count: allCount },
+    ...INTERACTION_FAMILIES.filter((f) => (familyCounts.get(f.value) ?? 0) > 0).map((f) => ({
+      value: f.value,
+      label: f.label,
+      count: familyCounts.get(f.value) ?? 0,
+      hint: f.hint,
+    })),
   ];
+  // Tools for a long history: out of the way until someone goes past its first few rows.
+  const showTools = allCount > FIRST_ROWS && (limit > FIRST_ROWS || filter !== "all");
 
-  let rowIndex = 0;
+  const logButton = (label: string, className: string, anchored: boolean) => (
+    <button
+      type="button"
+      className={className}
+      onPointerEnter={preloadLogInteractionSheet}
+      onFocus={preloadLogInteractionSheet}
+      onClick={() => setLogOpen(true)}
+      {...(anchored ? tourAnchor("contact.log-interaction") : {})}
+    >
+      {label} <Plus aria-hidden />
+    </button>
+  );
 
   return (
-    <Card
-      id="interaction-timeline"
-      className="scroll-mt-24 border-border/70 shadow-none"
-    >
-      <CardHeader className="border-b border-border/50">
-        <CardTitle as="h2">Timeline</CardTitle>
-        <CardAction>
-          <div className="flex items-center gap-1">
-            {sorted.length > 0 ? (
-              <TimelineJumpMenu
-                points={scrubPoints}
-                activeMonthKey={activeMonth}
-                onSelectMonth={scrollToMonth}
-                className="sm:hidden"
-              />
-            ) : null}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5"
-              onPointerEnter={preloadLogInteractionSheet}
-              onFocus={preloadLogInteractionSheet}
-              onClick={() => setLogOpen(true)}
-              {...tourAnchor("contact.log-interaction")}
-            >
-              <Plus className="size-3.5" />
-              Log interaction
-            </Button>
-          </div>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="pt-4">
-        {sorted.length === 0 ? (
-          <EmptyState
-            art="moon"
-            artSize={48}
-            headingLevel={3}
-            className="py-8"
-            title="Nothing logged yet"
-            description="Every meeting, intro and run-in you record shows up here."
-            action={
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="gap-1.5"
-                onPointerEnter={preloadLogInteractionSheet}
-                onFocus={preloadLogInteractionSheet}
-                onClick={() => setLogOpen(true)}
-              >
-                <Plus className="size-3.5" />
-                Log your first interaction
-              </Button>
-            }
-          />
-        ) : (
-          <>
-            {filterChips.length > 2 ? (
-              <div
-                role="group"
-                aria-label="Filter the timeline by kind"
-                className="mb-3 flex flex-wrap items-center gap-1.5"
-              >
-                {filterChips.map((chip) => {
-                  const on = filter === chip.value;
-                  return (
-                    <button
-                      key={chip.value}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => setFilter(on ? "all" : chip.value)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
-                        "transition-colors duration-(--transition-duration-fast) ease-(--ease-house)",
-                        "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-                        on
-                          ? chip.active
-                          : "border-border/60 text-muted-foreground hover:border-border hover:text-ink"
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className={cn("size-1.5 shrink-0 rounded-full", chip.dot)}
-                      />
-                      {chip.label}
-                      <span className="tabular-nums opacity-60">{chip.count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            {visible.length === 0 && loadingHistory ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                Loading older interactions…
-              </p>
-            ) : visible.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 py-8 text-center">
-                <p className="text-sm text-ink">Nothing of that kind yet</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setFilter("all")}
-                >
-                  Show everything
-                </Button>
-              </div>
-            ) : (
-              <div className="flex gap-3">
-                <div
-                  ref={listRef}
-                  onKeyDown={onListKeyDown}
-                  aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown"
-                  // `pl-1` is not decoration: `overflow-y-auto` makes the box clip on BOTH
-                  // axes, and a node swelling to `scale-110` on hover overflows its own edge
-                  // by ~1.6px, which the container was shearing off. It also stops the row's
-                  // rounded hover background sitting flush against the edge.
-                  className="min-h-0 max-h-[28rem] flex-1 overflow-y-auto overscroll-contain px-1"
-                >
-                  <div className="space-y-6">
-                    {monthGroups.map((group) => (
-                      <section
-                        key={group.monthKey}
-                        data-month-key={group.monthKey}
-                        id={`timeline-month-${group.monthKey}`}
-                        className="scroll-mt-2"
+    <ProfileSection id="interaction-timeline" title="Timeline" action={logButton("Log interaction", PROFILE_ACTION, true)}>
+      {sorted.length === 0 ? (
+        <EmptyState
+          art="moon"
+          artSize={48}
+          headingLevel={3}
+          className="py-8"
+          title="Nothing logged yet"
+          description="Every meeting, intro and run-in you record shows up here."
+          action={logButton("Log your first interaction", PROFILE_ACTION, false)}
+        />
+      ) : (
+        <>
+          {showTools ? (
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div role="group" aria-label="Filter the timeline by kind" className="flex flex-wrap items-center gap-1.5">
+                {filterChips.length > 2 &&
+                  filterChips.map((chip) => {
+                    const on = filter === chip.value;
+                    return (
+                      <button
+                        key={chip.value}
+                        type="button"
+                        aria-pressed={on}
+                        title={chip.hint}
+                        onClick={() => setFilter(on ? "all" : chip.value)}
+                        className={cn(
+                          "tap-target relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm outline-none",
+                          "transition-colors duration-fast ease-house focus-visible:ring-3 focus-visible:ring-ring/50",
+                          on ? "border-ink/25 bg-muted text-ink" : "border-border text-muted-foreground hover:text-ink"
+                        )}
                       >
-                        {group.gapLabel ? (
-                          <p className="-mt-3 mb-1 flex items-center gap-2 text-2xs text-muted-foreground">
-                            <span
-                              aria-hidden
-                              className="ml-[20px] flex h-4 w-[7px] flex-col items-center justify-between"
-                            >
-                              <span className="size-[3px] rounded-full bg-border" />
-                              <span className="size-[3px] rounded-full bg-border" />
-                              <span className="size-[3px] rounded-full bg-border" />
-                            </span>
-                            {group.gapLabel}
-                          </p>
-                        ) : null}
-                        <h3 className="sticky top-0 z-[2] mb-2 bg-card/95 py-1.5 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground backdrop-blur">
-                          {group.label}
-                        </h3>
-                        <ul className="relative">
-                          {/* The spine. One continuous rule behind the nodes, fading out at the
-                              foot of each month so the line reads as a thread rather than a border. */}
-                          <span
-                            aria-hidden
-                            // 23px = the row's 8px left padding + half of the 32px node.
-                            // This, the gap marker's `ml` below, and the row's `pl` are one
-                            // measurement in three places: move any of them and the line
-                            // stops running through the middle of the nodes.
-                            className="absolute left-[23px] top-2 bottom-2 w-px bg-gradient-to-b from-primary/30 via-primary/20 to-transparent"
-                          />
-                          {group.items.map((i) => {
-                            const Icon = interactionTypeIcon(i.interactionType);
-                            const family = interactionFamilySpec(i.interactionType);
-                            const openCount = openByInteraction.get(i.id) ?? 0;
-                            const hasNotes = Boolean(i.notesPreview?.trim());
-                            const selected = openId === i.id;
-                            const when = new Date(i.interactionDate);
-                            const absolute = formatDay(when);
-                            const delay =
-                              rowIndex < STAGGER_LIMIT
-                                ? `${rowIndex * STAGGER_STEP_MS}ms`
-                                : "0ms";
-                            rowIndex += 1;
-
-                            return (
-                              <li
-                                key={i.id}
-                                id={`interaction-${i.id}`}
-                                // Clears the sticky month heading, which is taller than the
-                                // 1rem the row used to reserve — a keyboard-focused first row
-                                // was scrolled to, then covered.
-                                className="reveal-mount scroll-mt-8"
-                                style={
-                                  {
-                                    "--reveal-delay": delay,
-                                  } as React.CSSProperties
-                                }
-                              >
-                                <button
-                                  type="button"
-                                  data-interaction-id={i.id}
-                                  ref={(el) => {
-                                    if (el) rowRefs.current.set(i.id, el);
-                                    else rowRefs.current.delete(i.id);
-                                  }}
-                                  tabIndex={rovingId === i.id ? 0 : -1}
-                                  onFocus={() => {
-                                    setFocusId(i.id);
-                                    preloadInteractionDetailSheet();
-                                  }}
-                                  onPointerEnter={preloadInteractionDetailSheet}
-                                  onClick={() => setSelectedId(i.id)}
-                                  aria-expanded={selected}
-                                  className={cn(
-                                    // `pl-2` is what keeps the hover background off the
-                                    // node: with no left padding its rounded corner started
-                                    // exactly on the icon and cut across it.
-                                    "group relative flex w-full items-start gap-3 rounded-xl p-2 text-left",
-                                    "transition-colors duration-(--transition-duration-fast) ease-(--ease-house)",
-                                    "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-                                    selected ? "bg-muted/50" : "hover:bg-muted/40"
-                                  )}
-                                >
-                                  <span
-                                    className={cn(
-                                      "relative z-[1] mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border",
-                                      "transition-[transform,border-color,background-color] duration-(--transition-duration-fast) ease-(--ease-house)",
-                                      "group-hover:scale-110",
-                                      // The family classes carry their own background, so the base
-                                      // must not set one: two `bg-*` utilities of equal specificity
-                                      // are resolved by stylesheet order, not the order written here.
-                                      selected
-                                        ? cn(family.nodeSelected, "scale-110")
-                                        : family.node
-                                    )}
-                                  >
-                                    <Icon className="size-3.5" />
-                                  </span>
-
-                                  <span className="min-w-0 flex-1">
-                                    <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                                      <time
-                                        dateTime={when.toISOString()}
-                                        title={absolute}
-                                        className="tabular-nums"
-                                      >
-                                        {timelineDayLabel(when)}
-                                      </time>
-                                      <span aria-hidden>·</span>
-                                      <span>
-                                        {interactionTypeLabel(i.interactionType)}
-                                      </span>
-                                    </span>
-                                    <span className="mt-1 line-clamp-2 block text-sm leading-relaxed text-ink">
-                                      {preview(i)}
-                                    </span>
-                                    {openCount > 0 || hasNotes || i.noteBatchId ? (
-                                      <span className="mt-1.5 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
-                                        {openCount > 0 ? (
-                                          <span className="inline-flex items-center gap-1 rounded-full border border-border/60 px-2 py-0.5">
-                                            <span className="size-1.5 rounded-full bg-primary" />
-                                            {openCount} open
-                                          </span>
-                                        ) : null}
-                                        {hasNotes ? (
-                                          <span className="inline-flex items-center gap-1">
-                                            <FileText className="size-3" />
-                                            Notes
-                                          </span>
-                                        ) : null}
-                                        {/* Informational, not a link: this whole row is a
-                                            button, and nesting an anchor inside one is
-                                            invalid and unreachable by keyboard. The batch
-                                            itself is reachable from the detail sheet. */}
-                                        {i.noteBatchId ? (
-                                          <span className="inline-flex items-center gap-1">
-                                            <Sparkles className="size-3" />
-                                            From a capture
-                                          </span>
-                                        ) : null}
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </section>
-                    ))}
-
-                    {hiddenCount > 0 ? (
-                      <div className="pl-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 text-xs text-muted-foreground"
-                          onClick={() => {
-                            setExpanded(true);
-                            // Also a retry after a failed read; a no-op when complete.
-                            if (!complete) loadFullHistory();
-                          }}
-                        >
-                          Show {hiddenCount} older
-                        </Button>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                <TimelineDateScrubber
-                  points={scrubPoints}
-                  activeMonthKey={activeMonth}
-                  onSelectMonth={scrollToMonth}
-                  className="hidden sm:flex"
-                />
+                        {chip.label}
+                        <span className="text-muted-foreground tabular-nums">{chip.count}</span>
+                      </button>
+                    );
+                  })}
               </div>
-            )}
-          </>
-        )}
-      </CardContent>
+              <TimelineJumpMenu
+                months={months}
+                onOpen={() => {
+                  if (!complete) loadFullHistory();
+                }}
+                onSelect={(month) => {
+                  flushSync(() => {
+                    keepOnList(month.firstId);
+                    setPendingReveal(month.firstId);
+                  });
+                  rowRefs.current.get(month.firstId)?.focus({ preventScroll: true });
+                }}
+              />
+            </div>
+          ) : null}
+
+          {visible.length === 0 && loadingHistory ? (
+            <p className="py-6 text-base text-muted-foreground">Loading older interactions…</p>
+          ) : visible.length === 0 ? (
+            <div className="flex flex-col items-start gap-3 py-6">
+              <p className="text-base text-muted-foreground">Nothing of that kind yet</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => setFilter("all")}>
+                Show everything
+              </Button>
+            </div>
+          ) : (
+            <ul ref={listRef} onKeyDown={onListKeyDown} aria-keyshortcuts="ArrowUp ArrowDown Home End PageUp PageDown">
+              {visible.map((i, index) => {
+                const Icon = interactionTypeIcon(i.interactionType);
+                const type = interactionTypeLabel(i.interactionType);
+                const text = preview(i);
+                const selected = openId === i.id;
+                const when = new Date(i.interactionDate);
+                const day = timelineDay(when, { today, tz });
+                const above = visible[index - 1];
+                const yearAbove = above ? timelineDay(above.interactionDate, { today, tz }).year : today.slice(0, 4);
+                const between = [
+                  above ? timelineGapLabel(i.interactionDate, above.interactionDate) : null,
+                  day.year !== yearAbove ? day.year : null,
+                ].filter(Boolean);
+                const last = index === visible.length - 1;
+
+                return (
+                  <li
+                    key={i.id}
+                    id={`interaction-${i.id}`}
+                    className="reveal-mount scroll-mt-24"
+                    style={{ "--reveal-delay": `${index < STAGGER_LIMIT ? index * STAGGER_STEP_MS : 0}ms` } as React.CSSProperties}
+                  >
+                    {between.length > 0 && (
+                      <p className="type-support relative pt-1 pb-3 pl-[2.875rem] sm:pl-[7.375rem]">
+                        <span aria-hidden className={cn(THREAD, "top-1.5 -bottom-1.5", !above && "hidden")} />
+                        {between.join(", ")}
+                      </p>
+                    )}
+                    <div className={cn("relative", !last && "pb-3.5")}>
+                      {!last && <span aria-hidden className={cn(THREAD, "top-10 -bottom-1.5")} />}
+                      <button
+                        type="button"
+                        data-interaction-id={i.id}
+                        ref={(el) => {
+                          if (el) rowRefs.current.set(i.id, el);
+                          else rowRefs.current.delete(i.id);
+                        }}
+                        tabIndex={rovingId === i.id ? 0 : -1}
+                        onFocus={() => {
+                          setFocusId(i.id);
+                          preloadInteractionDetailSheet();
+                        }}
+                        onPointerEnter={preloadInteractionDetailSheet}
+                        onClick={() => setSelectedId(i.id)}
+                        aria-expanded={selected}
+                        className={cn(
+                          "relative -mx-2 grid w-[calc(100%+1rem)] cursor-pointer grid-cols-[2.125rem_minmax(0,1fr)] gap-x-3 px-2 py-1.5 text-left sm:grid-cols-[3.75rem_2.125rem_minmax(0,1fr)]",
+                          ROW_HOVER_INSET,
+                          selected && "bg-muted/60"
+                        )}
+                      >
+                        <time
+                          dateTime={when.toISOString()}
+                          title={day.full}
+                          className="type-support col-start-2 row-start-1 pt-1.5 tabular-nums sm:col-start-1 sm:pt-0 sm:leading-8.5"
+                        >
+                          {day.label}
+                        </time>
+                        <span data-node title={type} className={cn(NODE, "col-start-1 row-start-1 sm:col-start-2")}>
+                          <Icon aria-hidden />
+                        </span>
+                        <span className="col-start-2 row-start-2 line-clamp-3 text-base sm:col-start-3 sm:row-start-1 sm:py-1.25">
+                          {text ? (
+                            <>
+                              <span className="sr-only">{type}: </span>
+                              {text}
+                            </>
+                          ) : (
+                            type
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {hiddenCount > 0 && visible.length > 0 ? (
+            <button type="button" className={cn(PROFILE_ACTION, "mt-1")} disabled={loadingHistory && needsHistory} onClick={showEarlier}>
+              {loadingHistory && needsHistory ? (
+                "Loading older interactions…"
+              ) : (
+                <>
+                  Show earlier <ChevronDown aria-hidden />
+                </>
+              )}
+            </button>
+          ) : null}
+        </>
+      )}
 
       <InteractionDetailSheetLazy
         interactionId={openId}
@@ -991,11 +771,14 @@ export function ContactTimeline({
         onReorder={(direction) => openId && move(openId, direction)}
         canStep={{
           newer: selectedIndex > 0,
-          older: selectedIndex >= 0 && selectedIndex < visible.length - 1,
+          older: selectedIndex >= 0 && selectedIndex < filtered.length - 1,
         }}
         onStep={(direction) => {
-          const next = visible[selectedIndex + direction];
+          const next = filtered[selectedIndex + direction];
+          // Read ahead, so the last loaded row is not where a longer history seems to end.
+          if (!complete && selectedIndex + direction >= filtered.length - 3) loadFullHistory();
           if (next) {
+            keepOnList(next.id);
             setSelectedId(next.id);
             // Keeps the roving tab stop with the reader: on close, focus returns to the row
             // they ended on rather than the one they originally clicked.
@@ -1014,54 +797,61 @@ export function ContactTimeline({
 
       {/*
         The flight itself: the type you picked, drawn as the node it is about to become,
-        arcing from the button to its place on the spine.
+        arcing from the button to its place on the thread.
 
         `x`/`y` transforms rather than `top`/`left` so the browser can composite it, and a
         three-stop keyframe rather than a straight line — a lift before the fall is what makes
         it read as something being placed rather than something sliding.
+
+        On the body: its place is measured from the window, and in some browsers `fixed` inside
+        a container-query box is measured from the box.
       */}
-      <AnimatePresence>
-        {flight ? (
-          <motion.span
-            key="interaction-flight"
-            aria-hidden
-            className={cn(
-              "pointer-events-none fixed z-[60] flex items-center justify-center rounded-full border shadow-lg",
-              interactionFamilySpec(flight.interactionType).nodeSelected
-            )}
-            style={{
-              top: flight.from.top,
-              left: flight.from.left,
-              width: flight.from.height,
-              height: flight.from.height,
-            }}
-            initial={{ x: 0, y: 0, scale: 1, opacity: 0 }}
-            animate={{
-              x: [0, (flight.to.left - flight.from.left) * 0.6, flight.to.left - flight.from.left],
-              y: [
-                0,
-                (flight.to.top - flight.from.top) * 0.25 - 56,
-                flight.to.top - flight.from.top,
-              ],
-              scale: [0.9, 0.72, 32 / flight.from.height],
-              opacity: [0, 1, 1],
-            }}
-            exit={{ opacity: 0, scale: 32 / flight.from.height }}
-            transition={{ duration: 0.66, ease: EASE_HOUSE, times: [0, 0.55, 1] }}
-            onAnimationComplete={() => {
-              if (flight.interactionId) {
-                flashSection(`interaction-${flight.interactionId}`);
-              }
-              setFlight(null);
-            }}
-          >
-            {(() => {
-              const Icon = interactionTypeIcon(flight.interactionType);
-              return <Icon className="size-3.5" />;
-            })()}
-          </motion.span>
-        ) : null}
-      </AnimatePresence>
+      {flew &&
+        createPortal(
+          <AnimatePresence>
+            {flight ? (
+              <motion.span
+                key="interaction-flight"
+                aria-hidden
+                className={cn(
+                  NODE,
+                  "pointer-events-none fixed z-[60] shadow-lg"
+                )}
+                style={{
+                  top: flight.from.top,
+                  left: flight.from.left,
+                  width: flight.from.height,
+                  height: flight.from.height,
+                }}
+                initial={{ x: 0, y: 0, scale: 1, opacity: 0 }}
+                animate={{
+                  x: [0, (flight.to.left - flight.from.left) * 0.6, flight.to.left - flight.from.left],
+                  y: [
+                    0,
+                    (flight.to.top - flight.from.top) * 0.25 - 56,
+                    flight.to.top - flight.from.top,
+                  ],
+                  scale: [0.9, 0.72, NODE_SIZE / flight.from.height],
+                  opacity: [0, 1, 1],
+                }}
+                exit={{ opacity: 0, scale: NODE_SIZE / flight.from.height }}
+                transition={{ duration: 0.66, ease: EASE_HOUSE, times: [0, 0.55, 1] }}
+                onAnimationComplete={() => {
+                  if (flight.interactionId) {
+                    flashSection(`interaction-${flight.interactionId}`);
+                  }
+                  setFlight(null);
+                }}
+              >
+                {(() => {
+                  const Icon = interactionTypeIcon(flight.interactionType);
+                  return <Icon />;
+                })()}
+              </motion.span>
+            ) : null}
+          </AnimatePresence>,
+          document.body
+        )}
 
       <LogInteractionSheetLazy
         contactId={contactId}
@@ -1071,6 +861,6 @@ export function ContactTimeline({
         open={logOpen}
         onOpenChange={setLogOpen}
       />
-    </Card>
+    </ProfileSection>
   );
 }

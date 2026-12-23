@@ -12,8 +12,8 @@
  *
  * All four use the motion tokens from the `@theme` block in globals.css
  * (mirrored in `src/lib/motion.ts`): `duration-fast` is 120ms, the interaction
- * tier, and `ease-house` is the shared arrival curve. Exemplars that already do
- * this by hand: `contacts/contact-timeline.tsx:686`, `contacts/contacts-list.tsx:444`.
+ * tier, and `ease-house` is the shared arrival curve. An exemplar that
+ * already does this by hand: `contacts/contacts-list.tsx:444`.
  */
 
 /**

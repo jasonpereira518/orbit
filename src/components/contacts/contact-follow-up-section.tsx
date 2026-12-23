@@ -1,24 +1,11 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Mail, MessageSquare, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
-
-function LinkedInGlyph({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden
-      className={className}
-    >
-      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-    </svg>
-  );
-}
 import { toast } from "@/lib/toast";
 import {
   draftContactFollowUp,
@@ -33,15 +20,11 @@ import {
   setKeepInTouchCadence,
 } from "@/actions/reminders";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
+import { ProfileSection } from "@/components/contacts/profile-section";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { DatePickerButton, toLocalYmd } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { LinkedInGlyph } from "@/components/ui/linkedin-glyph";
 import { Textarea } from "@/components/ui/textarea";
 import { DraftPurposeRow, editedPurpose } from "@/components/follow-up/draft-purpose-row";
 import { KEEP_IN_TOUCH_PRESETS } from "@/lib/keep-in-touch";
@@ -96,11 +79,18 @@ export function ContactFollowUpSection({
   phone?: string | null;
   /** Prefill intent for intro/reach-out drafts (e.g. related person). */
   initialIntent?: string | null;
-  /** Skip the outer Card chrome and "Follow up" header — for use inside a
-   * container (e.g. a Sheet) that already provides its own framing/title. */
+  /** Leave out the "Follow up" heading, for use inside a container (e.g. a Sheet) that
+   * already provides its own title. */
   bare?: boolean;
 }) {
   const router = useRouter();
+  // The dashboard's goals link straight here. This part of the page arrives after the browser
+  // has already looked for `#follow-up`, so it brings itself into view.
+  useEffect(() => {
+    if (!bare && window.location.hash === "#follow-up") {
+      document.getElementById("follow-up")?.scrollIntoView({ block: "center" });
+    }
+  }, [bare]);
   const [platform, setPlatform] = useState<Platform | null>(null);
   const [draft, setDraft] = useState("");
   /** The draft as Orbit wrote it, compared with what is used (`recordDraftOutcome`). */
@@ -326,9 +316,9 @@ export function ContactFollowUpSection({
       <div className="space-y-4">
         <div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <p className="text-xs font-medium text-muted-foreground">Remind</p>
+            <p className="text-sm font-medium">Remind</p>
             {dueLabel ? (
-              <p className="text-xs text-muted-foreground">Due {dueLabel}</p>
+              <p className="type-support">Due {dueLabel}</p>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -385,11 +375,11 @@ export function ContactFollowUpSection({
 
         <div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <p className="text-xs font-medium text-muted-foreground">
+            <p className="text-sm font-medium">
               Keep in touch
             </p>
             {cadence ? null : (
-              <p className="text-xs text-muted-foreground">Not set</p>
+              <p className="type-support">Not set</p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -413,7 +403,7 @@ export function ContactFollowUpSection({
               );
             })}
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="type-support mt-2">
             {cadence
               ? "Orbit will remind you when it has been this long — and will stop guessing on its own."
               : "Set an interval and Orbit will surface this contact when it lapses."}
@@ -421,7 +411,7 @@ export function ContactFollowUpSection({
         </div>
 
         <div>
-          <p className="mb-2 text-xs font-medium text-muted-foreground">
+          <p className="mb-2 text-sm font-medium">
             Draft for
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -527,15 +517,12 @@ export function ContactFollowUpSection({
   if (bare) return content;
 
   return (
-    <Card id="follow-up" className="scroll-mt-24 border-border/70 shadow-none">
-      <CardHeader>
-        <CardTitle as="h2">Follow up</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Schedule a reminder, or pick a channel to draft a message from your
-          history.
-        </p>
-      </CardHeader>
-      <CardContent>{content}</CardContent>
-    </Card>
+    <ProfileSection id="follow-up" title="Follow up">
+      <p className="type-support -mt-2 mb-5">
+        Schedule a reminder, or pick a channel to draft a message from your
+        history.
+      </p>
+      {content}
+    </ProfileSection>
   );
 }

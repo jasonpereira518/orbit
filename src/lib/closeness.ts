@@ -526,6 +526,13 @@ export function closenessTierChipClass(tier: ClosenessBreakdown["tier"]) {
   return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
 }
 
+/** The same three orbit colours for a drawn mark and for its name beside it. */
+export const ORBIT_COLOR: Record<ClosenessBreakdown["tier"], { mark: string; text: string }> = {
+  inner: { mark: "text-emerald-600 dark:text-emerald-400", text: "text-emerald-700 dark:text-emerald-300" },
+  mid: { mark: "text-sky-600 dark:text-sky-400", text: "text-sky-700 dark:text-sky-300" },
+  outer: { mark: "text-amber-600 dark:text-amber-400", text: "text-amber-800 dark:text-amber-300" },
+};
+
 /**
  * A finer color ramp for a raw closeness *percentage*, as opposed to
  * `closenessTierChipClass` above which only knows the three coarse tiers

@@ -35,14 +35,7 @@
  */
 import { formatDay } from "@/lib/dates";
 import { ExternalLink } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { PROFILE_ROWS, ProfileSection } from "@/components/contacts/profile-section";
 import type { ContactJobMatch } from "@/lib/jobs/contact-matches";
 
 /** Why the company was being watched — the user's own opportunity, not the feed's wording. */
@@ -65,75 +58,48 @@ export function ContactJobMatchesSection({
   const firstName = contactName.trim().split(/\s+/)[0] || contactName;
 
   return (
-    <Card className="border-border/70 shadow-none">
-      <CardHeader>
-        <CardTitle as="h2">Roles that opened</CardTitle>
-        {/* Says WHY this is on this page. Without it the section reads as a job board that
-            has appeared on a person, rather than as the consequence of an opportunity the
-            person recorded themselves. */}
-        <p className="text-sm text-muted-foreground">
-          Found because you have an open opportunity with {firstName}.
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <ul className="space-y-2">
-          {matches.map((m) => (
-            <li
-              key={m.matchId}
-              className={cn(
-                "rounded-xl border border-border/60 p-3",
-                !m.isOpen && "opacity-70"
-              )}
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">{m.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {m.companyName}
-                    {m.locations.length > 0 && ` · ${m.locations.join(", ")}`}
-                    {` · posted ${formatDay(m.datePosted)}`}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Badge variant="outline" className="text-xs">
-                    {KIND_LABEL[m.matchKind]}
-                  </Badge>
-                  {/* The feed refreshes `active` on every sweep, so this is the one thing
-                      here the bell could never tell you: it fired once and never came back
-                      to say the role had come down. */}
-                  {!m.isOpen && (
-                    <Badge variant="outline" className="text-xs text-muted-foreground">
-                      Closed
-                    </Badge>
-                  )}
-                </div>
-              </div>
-
+    <ProfileSection title="Roles that opened">
+      {/* Says WHY this is on this page. Without it the section reads as a job board that
+          has appeared on a person, rather than as the consequence of an opportunity the
+          person recorded themselves. */}
+      <p className="type-support -mt-2 mb-3">
+        Found because you have an open opportunity with {firstName}.
+      </p>
+      <ul className={PROFILE_ROWS}>
+        {matches.map((m) => (
+          <li key={m.matchId} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3.5">
+            <div className="min-w-0">
+              <p className="type-row">{m.title}</p>
+              <p className="type-support mt-0.5">
+                {m.companyName}
+                {m.locations.length > 0 && ` · ${m.locations.join(", ")}`}
+                {` · posted ${formatDay(m.datePosted)}`}
+              </p>
               {m.url && (
                 <a
                   href={m.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline"
+                  className="mt-1.5 inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
                 >
-                  <ExternalLink className="size-3.5" />
+                  <ExternalLink className="size-4" aria-hidden />
                   {m.isOpen ? "View posting" : "View posting (may be closed)"}
                   <span className="font-normal text-muted-foreground">{m.host}</span>
                 </a>
               )}
-            </li>
-          ))}
-        </ul>
+            </div>
+            {/* The feed refreshes `active` on every sweep, so this is the one thing here the
+                bell could never tell you: it fired once and never came back to say the role
+                had come down. */}
+            <span className="type-support">{m.isOpen ? KIND_LABEL[m.matchKind] : `${KIND_LABEL[m.matchKind]} · Closed`}</span>
+          </li>
+        ))}
+      </ul>
 
-        {/* No count: `listJobMatchesForContact` reads one row past the cap to learn that more
-            exist, which is not enough to say how many, and a made-up number is worse than
-            none. */}
-        {hasMore && (
-          <p className="text-xs text-muted-foreground">
-            Older matches for {firstName} aren’t shown here.
-          </p>
-        )}
-      </CardContent>
-    </Card>
+      {/* No count: `listJobMatchesForContact` reads one row past the cap to learn that more
+          exist, which is not enough to say how many, and a made-up number is worse than
+          none. */}
+      {hasMore && <p className="type-support mt-3">Older matches for {firstName} aren’t shown here.</p>}
+    </ProfileSection>
   );
 }

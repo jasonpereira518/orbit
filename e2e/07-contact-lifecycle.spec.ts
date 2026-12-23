@@ -19,7 +19,7 @@ test("a contact can be edited, shows up in the export, and is gone after delete"
     untilHydrated(
       async () => {
         if (await sheet.isVisible()) return;
-        await page.getByRole("button", { name: "Edit", exact: true }).first().click({ timeout: 5_000 });
+        await page.getByRole("button", { name: `Edit ${name}`, exact: true }).first().click({ timeout: 5_000 });
       },
       () => expect(sheet).toBeVisible({ timeout: 5_000 })
     );

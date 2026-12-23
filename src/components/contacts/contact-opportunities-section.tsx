@@ -3,12 +3,8 @@
 /**
  * Typed opportunities on a contact: what this relationship might actually produce.
  *
- * Composed entirely from the primitives that exist — `Select` for the kind (the only listbox
- * in the set, and a twelve-value enum is what it is for), hand-rolled `aria-pressed` buttons
- * for the status (copied from the interaction-type picker in `log-interaction-sheet.tsx`),
- * and a `<ul>` of bordered rows rather than a table. No `cmdk`, no combobox, no tabs
- * primitive: none of those exist in `components/ui`, and adding one for this would be a
- * design-system decision made by a feature.
+ * One quiet row each: what it is, its kind and status under it, its due day opposite.
+ * Changing the status, editing and deleting are in the row's menu.
  *
  * Renders even when empty, unlike `ContactMentionsSection`, because it carries an Add button —
  * an empty section with an affordance is worth the space, an empty section without one is not.
@@ -18,8 +14,9 @@ import { Field } from "@/components/ui/field";
 import { DatePickerButton } from "@/components/ui/date-picker";
 import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
-import { MoreHorizontal, Plus } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { Ellipsis, Plus } from "lucide-react";
+import { UserFacingError } from "@/lib/errors";
+import { runToastAction, toast } from "@/lib/toast";
 import {
   createOpportunity,
   deleteOpportunity,
@@ -27,9 +24,9 @@ import {
   setOpportunityStatus,
   updateOpportunity,
 } from "@/actions/opportunities";
-import { Badge } from "@/components/ui/badge";
+import { PROFILE_ACTION, PROFILE_ROWS, ProfileSection } from "@/components/contacts/profile-section";
+import { revealInteraction } from "@/components/contacts/reveal-interaction";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -41,6 +38,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -58,7 +56,6 @@ import {
   isOpenOpportunityStatus,
   opportunityKindLabel,
 } from "@/lib/opportunity-kinds";
-import { cn } from "@/lib/utils";
 
 export type ContactOpportunityRow = {
   id: string;
@@ -72,22 +69,7 @@ export type ContactOpportunityRow = {
   createdBy: string;
 };
 
-/**
- * Status tone → classes. A map rather than tokens in `globals.css`: Tailwind v4 has no config
- * file here and every theme token lives in one `@theme inline` block, so a feature that wants
- * five shades should use the utilities that already exist rather than widening the palette.
- */
-const STATUS_CLASS: Record<string, string> = {
-  open: "bg-primary/10 text-primary border-primary/30",
-  active: "bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-300",
-  good: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-300",
-  bad: "bg-muted text-muted-foreground border-border",
-  muted: "bg-muted text-muted-foreground border-border",
-};
-
-function toneFor(status: string) {
-  return OPPORTUNITY_STATUSES.find((s) => s.value === status)?.tone ?? "muted";
-}
+const statusLabel = (status: string) => OPPORTUNITY_STATUSES.find((s) => s.value === status)?.label ?? "Open";
 
 function dueLabel(due: Date | string | null) {
   if (!due) return null;
@@ -108,6 +90,8 @@ type Draft = {
   kind: string;
   label: string;
   dueDateIso: string;
+  /** What in your notes it came from, to check against while editing. */
+  sourceExcerpt?: string | null;
 };
 
 const EMPTY_DRAFT: Draft = { id: null, kind: "referral", label: "", dueDateIso: "" };
@@ -161,14 +145,20 @@ export function ContactOpportunitiesSection({
     });
   }
 
+  /** From the row's menu, so it says what happened and can be taken back. */
   function changeStatus(row: ContactOpportunityRow, status: string) {
+    const moveTo = async (next: string) => {
+      const res = await setOpportunityStatus(row.id, next);
+      if (!res.ok) throw new UserFacingError(res.error);
+    };
     start(async () => {
-      const res = await setOpportunityStatus(row.id, status);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      router.refresh();
+      // No `refresh`: the action revalidates this page, so its response already carries it.
+      await runToastAction({
+        run: () => moveTo(status),
+        success: `Marked as ${statusLabel(status).toLowerCase()}`,
+        failure: "Couldn’t change that — try again?",
+        undo: () => () => moveTo(row.status),
+      });
     });
   }
 
@@ -202,132 +192,100 @@ export function ContactOpportunitiesSection({
 
   return (
     <>
-      <Card className="border-border/70 shadow-none">
-        <CardHeader className="flex flex-row items-center justify-between gap-2">
-          <CardTitle as="h2">Opportunities</CardTitle>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setDraft({ ...EMPTY_DRAFT })}
-            disabled={pending}
-          >
-            <Plus className="size-4" />
-            Add
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {visible.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nothing tracked yet. Opportunities Orbit finds in your notes land here — or add
-              one by hand.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {visible.map((o) => {
-                const due = dueLabel(o.dueDate);
-                return (
-                  <li
-                    key={o.id}
-                    className={cn(
-                      "rounded-xl border border-border/60 bg-card p-3",
-                      !isOpenOpportunityStatus(o.status) && "opacity-70"
-                    )}
-                  >
-                    <div className="flex items-start gap-2">
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge variant="secondary">{opportunityKindLabel(o.kind)}</Badge>
-                          <span
-                            className={cn(
-                              "rounded-4xl border px-2 py-0.5 text-2xs font-medium",
-                              STATUS_CLASS[toneFor(o.status)]
-                            )}
-                          >
-                            {OPPORTUNITY_STATUSES.find((s) => s.value === o.status)?.label ??
-                              "Open"}
-                          </span>
-                          {due && (
-                            <span className="text-xs text-muted-foreground">Due {due}</span>
-                          )}
-                        </div>
-                        <p className="text-sm text-foreground">{o.label}</p>
-                        {o.sourceExcerpt && (
-                          <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">
-                            {o.sourceExcerpt}
-                          </p>
-                        )}
-                        {isOpenOpportunityStatus(o.status) && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {OPPORTUNITY_STATUSES.filter((s) => s.value !== o.status).map((s) => (
-                              <button
-                                key={s.value}
-                                type="button"
-                                aria-pressed={false}
-                                disabled={pending}
-                                onClick={() => changeStatus(o, s.value)}
-                                className="rounded-4xl border border-border/60 px-2 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
-                              >
-                                {s.label}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Actions for ${o.label}`}
-                              disabled={pending}
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          }
-                        />
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onClick={() =>
-                              setDraft({
-                                id: o.id,
-                                kind: o.kind,
-                                label: o.label,
-                                dueDateIso: isoOf(o.dueDate),
-                              })
-                            }
-                          >
-                            Edit
-                          </DropdownMenuItem>
-                          {!isOpenOpportunityStatus(o.status) && (
-                            <DropdownMenuItem onClick={() => changeStatus(o, "open")}>
-                              Reopen
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem variant="destructive" onClick={() => remove(o)}>
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+      <ProfileSection
+        title={open.length === 1 ? "Opportunity" : "Opportunities"}
+        action={
+          <button type="button" className={PROFILE_ACTION} onClick={() => setDraft({ ...EMPTY_DRAFT })} disabled={pending}>
+            Add one <Plus aria-hidden />
+          </button>
+        }
+      >
+        {visible.length === 0 ? (
+          <p className="max-w-prose text-base text-muted-foreground">
+            Nothing tracked yet. Opportunities Orbit finds in your notes land here, or add one by hand.
+          </p>
+        ) : (
+          <ul className={PROFILE_ROWS}>
+            {visible.map((o) => {
+              const due = dueLabel(o.dueDate);
+              const source = o.sourceInteractionId;
+              return (
+                <li key={o.id} className="flex items-start gap-3 py-3.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-0.5 sm:flex-row sm:items-baseline sm:justify-between">
+                    <div className="min-w-0">
+                      {source ? (
+                        <button
+                          type="button"
+                          title={o.sourceExcerpt ?? "Show where this came from"}
+                          className="type-row cursor-pointer rounded-sm text-left underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                          onClick={() => revealInteraction(source)}
+                        >
+                          {o.label}
+                        </button>
+                      ) : (
+                        <p className="type-row">{o.label}</p>
+                      )}
+                      <p className="type-support mt-0.5">
+                        {opportunityKindLabel(o.kind)} · {statusLabel(o.status)}
+                      </p>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                    {due && <p className="type-support shrink-0">Due {due}</p>}
+                  </div>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="-my-1 -mr-1.5 text-muted-foreground"
+                          aria-label={`Actions for ${o.label}`}
+                          disabled={pending}
+                        >
+                          <Ellipsis aria-hidden />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="end" className="w-auto min-w-44">
+                      {OPPORTUNITY_STATUSES.filter((s) => s.value !== o.status).map((s) => (
+                        <DropdownMenuItem key={s.value} onClick={() => changeStatus(o, s.value)}>
+                          Mark as {s.label.toLowerCase()}
+                        </DropdownMenuItem>
+                      ))}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() =>
+                          setDraft({
+                            id: o.id,
+                            kind: o.kind,
+                            label: o.label,
+                            dueDateIso: isoOf(o.dueDate),
+                            sourceExcerpt: o.sourceExcerpt,
+                          })
+                        }
+                      >
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onClick={() => remove(o)}>
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
-          {closed.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={() => setShowClosed((v) => !v)}
-            >
-              {showClosed ? "Hide closed" : `Show ${closed.length} closed`}
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+        {closed.length > 0 && (
+          <button
+            type="button"
+            className="type-support mt-3 cursor-pointer rounded-md py-1 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={() => setShowClosed((v) => !v)}
+          >
+            {showClosed ? "Hide closed" : `Show ${closed.length} closed`}
+          </button>
+        )}
+      </ProfileSection>
 
       <Dialog open={draft !== null} onOpenChange={(o) => !o && setDraft(null)}>
         <DialogContent>
@@ -376,6 +334,7 @@ export function ContactOpportunitiesSection({
                 onClear={() => setDraft((d) => (d ? { ...d, dueDateIso: "" } : d))}
               />
             </div>
+            {draft?.sourceExcerpt && <p className="type-support">From your notes: “{draft.sourceExcerpt}”</p>}
           </div>
           <DialogFooter>
             <Button
@@ -389,7 +348,7 @@ export function ContactOpportunitiesSection({
               Cancel
             </Button>
             <Button onClick={save} disabled={pending}>
-              {draft?.id ? "Save" : "Add"}
+              {draft?.id ? "Save" : "Add opportunity"}
             </Button>
           </DialogFooter>
         </DialogContent>

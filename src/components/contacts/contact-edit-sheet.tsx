@@ -21,10 +21,13 @@ export function ContactEditSheet({
   contactId,
   name,
   initial,
+  className,
 }: {
   contactId: string;
   name: string;
   initial: Partial<ContactInput> & { tags?: string[]; tagNames?: string[] };
+  /** The pencil that opens it. */
+  className?: string;
 }) {
   const [open, setOpenState] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -40,13 +43,15 @@ export function ContactEditSheet({
     <>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon-lg"
+        className={className}
+        aria-label={`Edit ${name}`}
+        title="Edit"
         {...tourAnchor("contact.edit")}
         onClick={() => setOpen(true)}
       >
-        <Pencil className="size-3.5" />
-        Edit
+        <Pencil aria-hidden />
       </Button>
       <Sheet open={open} onOpenChange={guard(setOpen)}>
         <SheetContent

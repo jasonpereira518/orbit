@@ -211,32 +211,64 @@ export function RecruiterDetailPageSkeleton() {
   );
 }
 
+/** Someone's page: photo and name, then the column of sections with the narrow one beside it. */
 export function ContactDetailPageSkeleton() {
+  const heading = <Skeleton className="mb-4 h-6 w-32" />;
   return (
-    <LoadingRegion label="Loading contact" className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-3">
-          <Skeleton className="h-4 w-20" />
-          <Skeleton className="h-10 w-56" />
-          <Skeleton className="h-4 w-40" />
-          <div className="flex gap-2">
-            <Skeleton className="h-6 w-16 rounded-full" />
-            <Skeleton className="h-6 w-20 rounded-full" />
+    <LoadingRegion label="Loading contact" className="@container/profile pb-8">
+      <Skeleton className="my-3.5 h-4 w-20 @3xl/profile:my-0.5" />
+      <div className="mt-3 flex items-center gap-4 sm:gap-7 @3xl/profile:mt-6">
+        <Skeleton className="size-21 shrink-0 rounded-full sm:size-33" />
+        <div className="min-w-0 flex-1 space-y-2.5">
+          <Skeleton className="h-8 w-56 max-w-full sm:h-11" />
+          <Skeleton className="h-5 w-48 max-w-full" />
+          <Skeleton className="h-4 w-64 max-w-full" />
+        </div>
+        <div className="hidden gap-2 @3xl/profile:flex">
+          <Skeleton className="h-9.5 w-36" />
+          <Skeleton className="h-9.5 w-20" />
+        </div>
+      </div>
+      <div className="mt-5 flex gap-2 @3xl/profile:hidden">
+        <Skeleton className="h-11 flex-1 sm:h-9.5 sm:max-w-36" />
+        <Skeleton className="h-11 w-24 sm:h-9.5" />
+      </div>
+
+      <div className="mt-8 grid gap-10 @4xl/profile:mt-11 @4xl/profile:grid-cols-[minmax(0,1fr)_19.5rem] @4xl/profile:gap-x-18">
+        <div className="space-y-10 @4xl/profile:space-y-12">
+          <div className="space-y-3">
+            <Skeleton className="mb-5 h-5 w-36" />
+            <Skeleton className="h-7 w-full" />
+            <Skeleton className="h-7 w-3/4" />
+          </div>
+          <div>
+            {heading}
+            <div className="space-y-3 border-t border-border pt-3.5">
+              <Skeleton className="h-6 w-2/3" />
+              <Skeleton className="h-6 w-1/2" />
+            </div>
+          </div>
+          <div>
+            {heading}
+            <div className="space-y-6">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center gap-3">
+                  <Skeleton className="size-8.5 shrink-0 rounded-full" />
+                  <Skeleton className="h-5 w-full max-w-lg" />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="flex gap-2">
-          <Skeleton className="h-8 w-28" />
-          <Skeleton className="h-8 w-20" />
+        <div className="hidden space-y-6 @4xl/profile:block">
+          <div className="flex items-center gap-3.5">
+            <Skeleton className="size-12 rounded-full" />
+            <Skeleton className="h-6 w-32" />
+          </div>
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-28 w-full" />
+          <Skeleton className="h-28 w-full" />
         </div>
-      </div>
-      <Skeleton className="h-52 w-full rounded-2xl" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Skeleton className="h-56 rounded-2xl" />
-        <Skeleton className="h-56 rounded-2xl" />
-      </div>
-      <div className="space-y-3">
-        <Skeleton className="h-6 w-28" />
-        <Skeleton className="h-80 w-full rounded-2xl" />
       </div>
     </LoadingRegion>
   );

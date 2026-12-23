@@ -170,7 +170,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: "Log what happened",
     body: "A profile keeps where things stand, the timeline and what’s next. Everything you log lands on the timeline.",
     tryThis: "Press Log interaction, write a line under Notes, then press Log interaction at the bottom.",
-    missingHint: "Scroll to the Timeline card; the button sits in its header.",
+    missingHint: "Scroll to Timeline; the button sits next to its title.",
     chip: "Log an interaction",
     doneWhen: "interaction.logged",
     doneLabel: { pending: "Done when you log one", done: "Logged, nice" },

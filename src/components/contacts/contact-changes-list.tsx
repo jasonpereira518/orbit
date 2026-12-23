@@ -83,9 +83,12 @@ function Change({ row }: { row: ContactChangeRow }) {
 export function ContactChangesList({
   suggestions,
   applied,
+  unboxed = false,
 }: {
   suggestions: ContactChangeRow[];
   applied: ContactChangeRow[];
+  /** On a person's own page, where its lists are lines rather than boxes. */
+  unboxed?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -133,7 +136,7 @@ export function ContactChangesList({
         {/* Its gap to the next section is padding inside the fold, so it closes with it. */}
         <section className={cn("space-y-3", applied.length > 0 && "pb-8")} aria-labelledby="contact-updates-heading">
           <div>
-            <h2 id="contact-updates-heading" className="font-heading text-lg">
+            <h2 id="contact-updates-heading" className={unboxed ? "type-section" : "font-heading text-lg"}>
               Updates to check
             </h2>
             <p className="text-sm text-muted-foreground">
@@ -141,7 +144,7 @@ export function ContactChangesList({
               you typed without asking.
             </p>
           </div>
-          <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
+          <ul className={unboxed ? "divide-y divide-border border-t border-border" : "divide-y divide-border/60 rounded-lg border border-border/60"}>
             {open.map((row) => (
               <li
                 key={row.id}
@@ -153,7 +156,7 @@ export function ContactChangesList({
                 }}
               >
                 <div className="min-h-0 overflow-hidden">
-                  <div className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3">
+                  <div className={cn("flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3", unboxed ? "py-3" : "p-3")}>
                     <Change row={row} />
                     <div className="flex shrink-0 gap-1">
                       <Button size="sm" onClick={() => answer(row.id, "accept")} disabled={pending || answered.has(row.id)}>

@@ -1,11 +1,6 @@
 import { IntentLink } from "@/components/ui/intent-link";
 import { formatDay } from "@/lib/dates";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { ProfileSection } from "@/components/contacts/profile-section";
 import type { ContactMentionRow } from "@/lib/contact-mentions";
 
 function formatDate(d: Date | string) {
@@ -22,23 +17,20 @@ export function ContactMentionsSection({
   if (mentionedIn.length === 0 && mentions.length === 0) return null;
 
   return (
-    <Card className="border-border/70 shadow-none">
-      <CardHeader>
-        <CardTitle as="h2">Mentioned in</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <ProfileSection title="Mentioned in">
+      <div className="space-y-5">
         {mentionedIn.length > 0 && (
           <div>
-            <p className="mb-2 text-xs font-medium text-muted-foreground">
+            <h3 className="mb-2 text-sm font-medium">
               In notes about others
-            </p>
-            <ul className="space-y-1.5 text-sm">
+            </h3>
+            <ul className="space-y-2 text-sm text-muted-foreground">
               {mentionedIn.map((r) => (
                 <li key={`${r.interactionId}-${r.otherContactId}`}>
                   {formatDate(r.interactionDate)} · in your notes about{" "}
                   <IntentLink
                     href={`/contacts/${r.otherContactId}`}
-                    className="font-medium text-ink underline-offset-2 hover:underline"
+                    className="font-medium text-foreground underline-offset-4 hover:underline"
                   >
                     {r.otherContactName}
                   </IntentLink>{" "}
@@ -50,25 +42,25 @@ export function ContactMentionsSection({
         )}
         {mentions.length > 0 && (
           <div>
-            <p className="mb-2 text-xs font-medium text-muted-foreground">
+            <h3 className="mb-2 text-sm font-medium">
               People named in these notes
-            </p>
-            <ul className="space-y-1.5 text-sm">
+            </h3>
+            <ul className="space-y-2 text-sm text-muted-foreground">
               {mentions.map((r) => (
                 <li key={`${r.interactionId}-${r.otherContactId}`}>
                   <IntentLink
                     href={`/contacts/${r.otherContactId}`}
-                    className="font-medium text-ink underline-offset-2 hover:underline"
+                    className="font-medium text-foreground underline-offset-4 hover:underline"
                   >
                     {r.otherContactName}
                   </IntentLink>{" "}
-                  · &quot;{r.mentionText}&quot; · {formatDate(r.interactionDate)}
+                  · “{r.mentionText}” · {formatDate(r.interactionDate)}
                 </li>
               ))}
             </ul>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </ProfileSection>
   );
 }
