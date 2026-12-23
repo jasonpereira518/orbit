@@ -599,6 +599,10 @@ test("the name of a craft finds whoever does it only at the end of its phrase", 
     // Before another word it only says of what kind that one is.
     ["law students", "attorney", false], ["law school", "legal", false], ["history teachers", "historian", false],
     ["Comedy Central", "comedian", false], ["photography studio", "photographer", false], ["photography studio", "photography", true],
+    // So it does when it is joined to a word that says so, and not to one that ends the phrase itself.
+    ["law and medical students", "attorney", false], ["law or business students", "attorney", false],
+    ["history and philosophy students", "historian", false],
+    ["law and policy in Boston", "attorney", true], ["law and/or policy", "attorney", true], ["photography or music", "photographer", true],
   ];
   for (const [query, title, isAsked] of rows) assert.equal(isFormOf(query, title), isAsked, `${query}: ${title}`);
 });

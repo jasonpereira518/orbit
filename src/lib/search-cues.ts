@@ -94,9 +94,15 @@ function worthOf(typed: TypedWord[], i: number): Worth {
 
 export const carriesMeaning = (typed: TypedWord[], i: number) => worthOf(typed, i) === "full";
 
-/** Another word follows directly that the one at `i` may only describe, as "law" does in "law students". */
-export const describesNext = (typed: TypedWord[], i: number) =>
-  i + 1 < typed.length && !typed[i + 1].afterComma && carriesMeaning(typed, i + 1);
+/**
+ * Another word follows directly that the one at `i` may only describe, as "law" does in "law
+ * students". In "law and medical students" both do, and in "law and policy" neither does.
+ */
+export function describesNext(typed: TypedWord[], i: number): boolean {
+  const next = typed.findIndex(({ text }, at) => at > i && text !== "and" && text !== "or");
+  if (next < 0 || typed[next].afterComma) return false;
+  return next > i + 1 ? describesNext(typed, next) : carriesMeaning(typed, next);
+}
 
 /** A job we know. The name of a craft is one by itself and before a job: "former law professor", and not "ex-Comedy Central". */
 function isJobAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {

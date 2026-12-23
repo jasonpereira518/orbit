@@ -833,9 +833,11 @@ async function leftOrWentTo(db: Db) {
     { fullName: "Ann Cand", title: "JD Candidate", school: "Harvard Law School", closeness: 50 },
     { fullName: "Bo Att", title: "Attorney", notes: "Mentors students.", closeness: 50 },
   ]);
-  let found = names(await hybridSearchContacts("smoke-hybrid-craft-user", { query: "law students" }));
-  check("\"law students\" finds who studies law first", found[0] === "Ann Cand", found.join(", "));
-  found = names(await hybridSearchContacts("smoke-hybrid-left-user", { query: "Name.com" }));
+  for (const query of ["law students", "law and medical students"]) {
+    const students = names(await hybridSearchContacts("smoke-hybrid-craft-user", { query }));
+    check(`"${query}" finds who studies law first`, students[0] === "Ann Cand", students.join(", "));
+  }
+  const found = names(await hybridSearchContacts("smoke-hybrid-left-user", { query: "Name.com" }));
   check("the name of a site is found in a job title", same(found, ["Ed Site"]), found.join(", "));
 }
 
