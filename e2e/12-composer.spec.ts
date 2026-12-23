@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ensureOnboarded, untilHydrated } from "./helpers";
+import { ensureOnboarded, radarOff, untilHydrated } from "./helpers";
 
 // The composer (one window for email, LinkedIn and text). Nothing here can send: no mailbox is
 // connected, and the clipboard and window.open are stand-ins that only record what they were given.
@@ -720,4 +720,69 @@ test("reaching out to a related person opens the composer in place of the sheet"
   await expect(messageIn(box)).toHaveValue(/stub draft/);
   await expect(sheet).toHaveCount(0);
   await expect(aboutIn(box)).toHaveValue("Ask Rhea Related for an intro or insight related to Sid Subject");
+});
+
+test("Radar’s cards open the composer without drafting, and close once sent", async ({ page }) => {
+  test.setTimeout(360_000);
+  await addPerson(page, { ...everyDetail("Rory Stored"), company: "Quillworks" });
+  const stored = new URL(page.url()).pathname.split("/").pop()!;
+  await addPerson(page, everyDetail("Bea Blank"));
+  const blank = new URL(page.url()).pathname.split("/").pop()!;
+  await radarOff(page);
+  try {
+    // The first plan is built before cards are seeded, or the build would retire them.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByRole("button", { name: "Turn on Radar" }).click();
+    await expect(page.getByRole("button", { name: "Settings" })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("Building your first plan")).toHaveCount(0, { timeout: 90_000 });
+    const seed = async (data: object) =>
+      ((await (await page.request.post("/api/e2e/seed-radar-card", { data, headers: { origin: new URL(page.url()).origin } })).json()) as { id: string }).id;
+    // Stored before drafts kept a subject.
+    const storedCard = await seed({
+      contactId: stored,
+      reason: { code: "job_change", label: "Rory started at Quillworks" },
+      draft: { channel: "email", body: "The overnight draft" },
+    });
+    const blankCard = await seed({ contactId: blank, reason: { code: "dormant", label: "You haven’t spoken in a while" } });
+    await page.goto("/radar");
+    const before = await calls(page);
+    const open = async (card: string, button: string, name: string) => {
+      const box = composer(page, name);
+      await untilHydrated(
+        async () => {
+          if (await box.isVisible()) return;
+          await page.locator(`#radar-card-${card}`).getByRole("button", { name: button }).click({ timeout: 5_000 });
+        },
+        () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
+      );
+      return box;
+    };
+
+    const ready = await open(storedCard, "Review draft", "Rory Stored");
+    await expect(messageIn(ready)).toHaveValue("The overnight draft");
+    await expect(ready.getByLabel("Subject")).toHaveValue("Congrats on Quillworks");
+    await expect(ready.getByText("From Radar: Rory started at Quillworks")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ready).toHaveCount(0);
+
+    const box = await open(blankCard, "Draft message", "Bea Blank");
+    await expect(box.getByText("From Radar: You haven’t spoken in a while")).toBeVisible();
+    await expect(aboutIn(box)).toHaveValue("Reach out: You haven’t spoken in a while");
+    await expect(messageIn(box)).toHaveValue("");
+    await page.waitForTimeout(1_000);
+    expect(await calls(page)).toBe(before);
+
+    await box.getByRole("tab", { name: "LinkedIn" }).click();
+    await messageIn(box).fill("Hi Bea, it has been a while.");
+    await press(box, "Copy and open LinkedIn");
+    await press(box, "Mark as sent");
+    const live = page.locator(`#radar-card-${blankCard}.opacity-100`);
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" });
+    await expect(live).toHaveCount(0);
+    await toast.hover();
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(live).toHaveCount(1, { timeout: 60_000 });
+  } finally {
+    await radarOff(page);
+  }
 });
