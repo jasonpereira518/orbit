@@ -55,6 +55,21 @@ export function expertiseTerms(text: string) {
   return [...new Set(words.filter(w => (w.length >= 4 || /^[a-z]{3}$/.test(w) && /\b(sre|rag|api|smb|mts|b2b|b2c|llm)\b/.test(w)) && !generic.test(w)))].slice(0, 24);
 }
 
+// Search hints only. Never use a neighboring skill as evidence of an offer.
+const disciplines: [RegExp, string][] = [
+  [/\b(reliability|availability|uptime|outage|incident|latency|on.call|sre|infrastructure|alerting)\b/i, "sre"],
+  [/\b(personali[sz]ation|ranking|recommender|recommendation systems?)\b/i, "recommender"],
+  [/\b(rag|semantic search|document search)\b/i, "retrieval"],
+  [/\b(hiring|recruiting|recruitment|talent acquisition)\b/i, "recruiter"],
+  [/\b(financing|fundraising|fundraise|seed round)\b/i, "investments"],
+  [/\b(authorization|declines?|approval rates?)\b/i, "auth"],
+  [/\b(regulation|regulators?|regulatory|legislation)\b/i, "policy"],
+  [/\b(evaluations?|benchmarking)\b/i, "evals"],
+];
+export function disciplineHints(q: string) {
+  return disciplines.filter(([re]) => re.test(q)).map(([,word]) => word).slice(0,4);
+}
+
 function root(word: string) {
   return word.replace(/ies$/, "y").replace(/(ing|ers?|ed|s)$/, "");
 }
@@ -115,7 +130,12 @@ export function strategyPlan(q: string, userId: string) {
   const internalEmployer = career ? q.match(/\b(?:to|with) (?:an? )?([A-Z][\w&-]{1,47}) (?:engineer|recruiter|manager|employee)s?\b/)?.[1] : undefined;
   const implied = q.match(/\b([A-Z][\w&-]{1,47})\s+(?:MTS|intro(?:duction)?|referral|application|interview|billing contact|engineer|recruiter)\b/)?.[1];
   const privateTarget = implied && !/^(the|my|an|our|your|this|that|for|no|mts|job|warm|senior|software|new|first|an?)$/i.test(implied) ? implied : undefined;
-  return { wanted, target, internalEmployer: internalEmployer ?? privateTarget, growth, career, funding, terms: topics(q) };
+  const terms = topics(q);
+  if (process.env.ORBIT_STRATEGY_DECISIONS === "on" && growth) {
+    // Local assistance often appears in an offer, not the person's title.
+    wanted.push("adviser");
+  }
+  return { wanted, target, internalEmployer: internalEmployer ?? privateTarget, growth, career, funding, terms };
 }
 export type StrategyPlan = NonNullable<ReturnType<typeof strategyPlan>>;
 

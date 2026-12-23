@@ -8,7 +8,7 @@ import { factLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
 import { backfillStrategy, strategyContext, decideProject, sweepStrategy } from "../src/lib/strategy-store";
-import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder, complementaryExperts, expertiseTerms } from "../src/lib/strategy";
+import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder, complementaryExperts, expertiseTerms, disciplineHints } from "../src/lib/strategy";
 import { listActiveProjectsForUser } from "../src/lib/projects/store";
 import { resolvePassage } from "../src/lib/chat-evidence-snippet";
 
@@ -132,6 +132,8 @@ async function main() {
     ({id:String(i), title:null, notes, keyFacts: []}));
   assert.deepEqual(complementaryExperts(areas, profiles).map(c => c.id).sort(), ["0", "2"]);
   assert.deepEqual(complementaryExperts(["unrelated"], profiles), []);
+  assert.deepEqual(disciplineHints("Incident response for a ranking outage"), ["sre","recommender"]);
+  assert.deepEqual(disciplineHints("Who could review a sculpture?"), []);
   assert.equal(strategyPlan("How many engineers are hiring?", userId), null);
   assert.equal(strategyPlan("What did Sam say about the job?", userId), null);
   const implied = strategyPlan("I applied for MTS. What changed with the Acme intro?", userId)!;

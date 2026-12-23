@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -514,7 +514,9 @@ async function retrieveRankedContacts(
     ? recentProject(await routing.priorTurns.catch(() => []))
     : null;
   const audience = audienceTerms(projectTurn?.content ?? "");
-  const expertise = strategy ? expertiseTerms([q, ...audience].join(" ")) : [];
+  const focused = strategy && process.env.ORBIT_STRATEGY_DECISIONS === "on";
+  const hints = focused ? disciplineHints(q) : [];
+  const expertise = strategy ? [...new Set([...hints, ...expertiseTerms([q, ...audience].join(" "))])] : [];
   const expertiseP = expertise.length >= 2
     ? hybridSearchContacts(userId, {
         query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4),
@@ -597,6 +599,10 @@ async function retrieveRankedContacts(
     : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: null };
   if (expertise.length >= 2) {
     const experts = complementaryExperts(expertise, [...candidates, ...await expertiseP].filter(c => c.filterMatched));
+    if (focused && experts.length) {
+      const rest = ranked.filter(r => !experts.some(e => e.id === r.id));
+      ranked.splice(0, ranked.length, ...[...experts,...rest].slice(0, FINAL_CONTACT_COUNT));
+    }
     const missing = experts.filter(c => !ranked.some(r => r.id === c.id));
     if (missing.length) ranked.splice(Math.min(ranked.length, FINAL_CONTACT_COUNT - missing.length), missing.length, ...missing);
   }

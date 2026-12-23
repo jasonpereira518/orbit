@@ -14,7 +14,7 @@ type Run = { label: string; model: string; fixtures: string; runs: number; netwo
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
 const suiteName = strategySuite();
-const largeSuite = suiteName === "extended" || suiteName === "transfer";
+const largeSuite = ["extended","transfer","field"].includes(suiteName);
 const holdout = suiteName !== "blind";
 const prior = process.argv.includes("--vs-prior");
 const regression = process.argv.includes("--coverage-regression");
@@ -98,7 +98,7 @@ function answer(v: Answer) {
 function payload(i: number, swap: number) {
   const a = sides[swap].answers[i], b = sides[1-swap].answers[i];
   // No credit for an unpaired answer. Keep the full suite denominator.
-  if ((!a && !b) || (suiteName === "transfer" && (!a || !b))) return "unavailable";
+  if ((!a && !b) || (["transfer","field"].includes(suiteName) && (!a || !b))) return "unavailable";
   if (!a || !b) throw Error("Asymmetric missing answer");
   const c = suite.cases[i];
   return JSON.stringify({records, update: c.id.endsWith("-withdrawn")
