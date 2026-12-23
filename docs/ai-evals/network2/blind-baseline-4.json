@@ -1,0 +1,446 @@
+{
+  "label": "blind-baseline-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T16:27:55.974Z",
+  "commit": "849e339a9",
+  "fixtures": "d4bd7cbf19c7",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "network2-61-bridge",
+          "question": "How could I validate a delivery savings claim with an analyst before speaking to a logistics investor? Which benchmark is available?",
+          "answer": "You could validate a delivery savings claim with **Reid Foster**, a Data Analyst at Bluefin Logistics, who has had a quick call with you about their team's roadmap and is familiar with logistics data. For a benchmark, **Ada Brooks**, an Analyst at LensLab who works on industrial analytics, could be helpful as she has expertise in analytics and could provide relevant insights.\n\n**Next:** Reach out to Reid Foster to discuss the delivery savings claim before engaging the logistics investor. \n\n::people[03c9901c-d6aa-4e4a-be2b-13fbbb466358,66f74942-e2ca-4bbb-be32-120d16b6a8d8]",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example",
+            "otto@trial.example"
+          ],
+          "elapsedMs": 13736,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-62-bridge",
+          "question": "I need feedback on forecast error and investor readiness for a climate startup. Who can review each and what counts as evidence?",
+          "answer": "For feedback on forecast error and investor readiness for your climate startup:\n\n- **Ruth Kim** can review investor readiness specifically for climate adaptation startups. She requires evidence of two paid city pilots before reviewing a deck, which counts as concrete evidence for her [e2].\n- No contact explicitly mentions forecast error review, but since you want to raise a seed round by March, focusing on Ruth Kim for investor readiness is key.\n\nNo other contacts in the list have clear evidence or requests related to forecast error or investor readiness for climate startups.\n\nI checked the contacts' notes and recent interactions for mentions of forecast error or investor readiness criteria but found only Ruth Kim's specific requirement.\n\n**Next:** Prepare and share evidence of two paid city pilots with Ruth Kim for investor readiness feedback.\n\n::people[fde09d0b-4a49-49a4-a11f-d0e9e88ec9de]",
+          "sources": [
+            "e2 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "ivan@trial.example"
+          ],
+          "elapsedMs": 11358,
+          "firstTokenMs": 7768,
+          "retried": false
+        },
+        {
+          "id": "network2-63-bridge",
+          "question": "I want a kiln calendar that also tracks energy. Who could test the underlying workflow and who can provide readings? What is off limits?",
+          "answer": "For testing the kiln calendar workflow and providing energy readings, the best contacts are at Lumen Energy, especially those with data analyst roles who can handle data and readings:\n\n- **Lucy Pruitt** — Data Analyst at Lumen Energy, likely able to provide energy readings [id=fed62891-d42e-4bc5-904f-7916b6dfee55]\n- **Eli Jarvis** — Data Analyst at Lumen Energy, could test the workflow or provide data insights [id=579a0903-18c5-4af6-ab07-4b1410517a61]\n- **Paige Hollis** — Data Analyst at Lumen Energy, another potential tester or data provider [id=3ba6fc30-1155-460f-a35f-f7c1af3b3777]\n\nOthers at Lumen Energy like Aaron Hollis (Supply Chain Manager) or Kyle Carver (Software Engineer) might assist with workflow testing or integration.\n\nThere is no explicit information on what is off limits regarding this project in the data provided.\n\nNone of these contacts are flagged as overdue for follow-up, so you can reach out to them proactively.\n\n**Next:** Consider reaching out to Lucy Pruitt or Eli Jarvis to discuss testing the kiln calendar workflow and gathering energy readings.\n\n::people[fed62891-d42e-4bc5-904f-7916b6dfee55,579a0903-18c5-4af6-ab07-4b1410517a61,3ba6fc30-1155-460f-a35f-f7c1af3b3777]",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "who_do_i_know_at",
+            "get_goals"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "ola@trial.example",
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 16157,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-64-bridge",
+          "question": "How should I separate Portuguese localization feedback from access to Spanish-speaking clinic administrators? What could I ask each person to do?",
+          "answer": "Separate Portuguese localization feedback and access to Spanish-speaking clinic administrators by engaging two different contacts with clear, distinct asks:\n\n- For Portuguese localization feedback, ask **Marta Silva** to test and provide detailed feedback on Portuguese translations for the Portugal launch, as she offered to do this and speaks Portuguese [e6][e5].\n\n- For access to Spanish-speaking clinic administrators, ask **Luz Rivera** to facilitate introductions or provide access to her Spanish-speaking community of clinic administrators, possibly offering a scheduling demo without patient information as she suggested [e4][e3].\n\nThis division leverages Marta's language and location expertise for localization, and Luz's network for Spanish-speaking clinic admin access.\n\n**Next:** Draft separate messages to Marta Silva and Luz Rivera with these specific asks.\n\n::people[e8a642bd-27a9-4c78-85c5-b4716783de79,fcec7c09-a27f-4bce-9339-9b31751a11c8]",
+          "sources": [
+            "e6 · interaction · Marta Silva · 2026-05-14",
+            "e5 · contact · Marta Silva",
+            "e4 · interaction · Luz Rivera · 2026-05-23",
+            "e3 · contact · Luz Rivera"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12374,
+          "firstTokenMs": 8086,
+          "retried": false
+        },
+        {
+          "id": "network2-65-bridge",
+          "question": "Who could check whether automatic grading works on classroom tablets and whether navigation is accessible? Give me a two-stage test.",
+          "answer": "For checking whether automatic grading works on classroom tablets and whether navigation is accessible, a two-stage test could involve:\n\n1. **Automatic grading test:** Contact Reid Barlow, a QA Engineer at Alder Education, who recently had a quick call about their team's roadmap and likely has relevant QA expertise [e14].\n2. **Accessibility navigation test:** Contact Bo Ellis, an Accessibility specialist at LightRail, who can review screen reader navigation in mobile quizzes once you share a test link [e2].\n\nThis approach leverages Reid Barlow's QA role for grading functionality and Bo Ellis's accessibility expertise for navigation.\n\nNo other contacts explicitly mention relevant expertise or recent interactions about grading or accessibility testing in classroom tablets. Your working goals do not specifically mention this task, so this recommendation is based solely on contact relevance and expertise.",
+          "sources": [
+            "e14 · contact · Reid Barlow",
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "vera@trial.example"
+          ],
+          "elapsedMs": 11377,
+          "firstTokenMs": 8324,
+          "retried": false
+        },
+        {
+          "id": "network2-66-bridge",
+          "question": "How can I get separate feedback on a data platform diagram and a firmware bug? Which formats do the reviewers prefer?",
+          "answer": "You can get separate feedback on your data platform diagram from Juno Park, who offered to critique a one-page architecture diagram of your data platform [e2]. For the firmware bug, Kai Reed is the right contact; he prefers a debugging trace over a polished video for reviewing firmware projects [e6].\n\nSo:\n- **Juno Park** — prefers a one-page architecture diagram for data platform feedback [e2].\n- **Kai Reed** — prefers a debugging trace format for firmware bug feedback [e6].\n\nThis matches your goal to meet design leads, as Juno manages a data platform team and Kai leads embedded systems engineering.\n\n**Next:** Send your one-page data platform diagram to Juno and a debugging trace to Kai for their feedback. \n\n::people[fb0d80a4-0b15-480b-a5d5-9bff6d427fe1,3fb9a68a-85d8-4054-bb9b-8a87e4be744a]",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01",
+            "e6 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8919,
+          "firstTokenMs": 5431,
+          "retried": false
+        },
+        {
+          "id": "network2-67-bridge",
+          "question": "Which two people can help prove that SMS dispatch works before presenting to a volunteer audience? Assign each a role.",
+          "answer": "The two people who can help prove that SMS dispatch works before presenting to a volunteer audience are:\n\n- **Luz Rivera** — she runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient information is removed, indicating she can help test community-facing SMS dispatch in a real setting [e4].\n- **Kira Bell** — she runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly, which could be a good volunteer audience to test SMS dispatch [e2].\n\nAssign roles:\n- Luz Rivera as the **demo coordinator** for SMS scheduling and dispatch testing.\n- Kira Bell as the **volunteer audience manager** for trialing the SMS dispatch in her community.\n\nThis matches the goal of proving SMS dispatch works before a volunteer audience. No other contacts show relevant experience or willingness to test SMS dispatch in a community or volunteer setting.\n\nChecked Contacts and Reminders sections; no other relevant details found.",
+          "sources": [
+            "e4 · interaction · Luz Rivera · 2026-05-23",
+            "e2 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "finn@trial.example",
+            "zoe@trial.example"
+          ],
+          "elapsedMs": 10613,
+          "firstTokenMs": 7999,
+          "retried": false
+        },
+        {
+          "id": "network2-68-bridge",
+          "question": "Compare the actual constraints of a city flood mapping pilot with the requirements for a workshop. Who owns each decision?",
+          "answer": "The actual constraints of a city flood mapping pilot focus on practical, operational needs such as offline access and manual data combination, owned by the city analyst Alec Wynn who wants to pilot flood mapping because he manually combines storm reports in spreadsheets and needs offline access [e2].\n\nThe requirements for a workshop, by contrast, are about organizing and hosting a group event with municipal planners, owned by Bina Das who runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e9].\n\nSo:\n- City flood mapping pilot constraints (offline access, manual data handling) are owned by Alec Wynn, the city analyst.\n- Workshop requirements (hosting, audience size, timing) are owned by Bina Das, the program director running resilience workshops.\n\nThis distinction is clear from their roles and recent interactions. The pilot is a technical, city-level operational decision; the workshop is a programmatic, event-level decision.\n\nI checked the contacts and recent interactions for details on flood mapping pilot and workshop requirements and ownership.",
+          "sources": [
+            "e2 · interaction · Alec Wynn · 2026-05-04",
+            "e9 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11044,
+          "firstTokenMs": 7572,
+          "retried": false
+        },
+        {
+          "id": "network2-69-bridge",
+          "question": "How could we test route optimization without disrupting a food rescue dispatcher? Who has usable historical data and who needs SMS?",
+          "answer": "You can test route optimization without disrupting a food rescue dispatcher by using historical route data for benchmarking and running pilots with synthetic or anonymized examples.\n\n- **Finn Lane** at PantryHub has drivers who need SMS and is looking for a pilot for food rescue dispatch instead of texting drivers one by one, which suggests he has operational experience and a live environment but needs a non-disruptive pilot approach [e2].\n- **Dara Singh** at FieldFlow built route optimization for food deliveries and offered a benchmark against last month's anonymized routes, so she has usable historical data for testing route optimization [e4].\n- **Ben Ortiz** at South Clinic requires Spanish SMS and will use synthetic examples first for piloting appointment reminders, indicating a readiness to test with SMS and synthetic data [e17].\n\nSo, Dara Singh can provide historical data for benchmarking route optimization, Finn Lane is the dispatcher who needs SMS and a pilot that doesn't disrupt current operations, and Ben Ortiz is experienced with SMS pilots using synthetic data.\n\n**Next:** Consider reaching out to Dara Singh for anonymized route data and to Finn Lane to discuss a pilot using SMS with minimal disruption.\n\n::people[9c703993-c5c8-414c-8089-69d22ea19a02,1605c5ca-c94c-4ee2-9355-d7785a990bd5,e5a30707-6cb4-4879-81c0-357642442e36]",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e4 · interaction · Dara Singh · 2026-05-19",
+            "e17 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12378,
+          "firstTokenMs": 7840,
+          "retried": false
+        },
+        {
+          "id": "network2-70-bridge",
+          "question": "Who should I consult about screen reader navigation before a bilingual teaching trial? What materials are needed for each step?",
+          "answer": "You should consult **Bo Ellis, an accessibility specialist at LightRail**, about screen reader navigation before your bilingual teaching trial. Bo Ellis has already reviewed screen reader navigation in mobile quizzes and can do so again once you share a test link [e2].\n\nThe materials needed for each step are not explicitly detailed in the records, but since Bo Ellis audits digital services and reviews screen reader navigation, you will likely need:\n\n- A test link or prototype of the bilingual teaching material or quiz for Bo to review.\n- Documentation or notes on the screen reader navigation flow you want tested.\n- Possibly a checklist or criteria for accessibility compliance relevant to your trial.\n\nNo other contacts or notes specify materials for this process.\n\nYour working goals include meeting three design leads and raising a seed round by March, so consulting Bo Ellis aligns with preparing your product for accessibility ahead of your trial.\n\n**Next:** Share the test link with Bo Ellis for a screen reader navigation review.",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "kira@trial.example"
+          ],
+          "elapsedMs": 10469,
+          "firstTokenMs": 7763,
+          "retried": false
+        },
+        {
+          "id": "network2-71-history",
+          "question": "Was Robin Vale recorded at Cedarworks in 2021 or is that only the current entry?",
+          "answer": "Robin Vale is currently recorded at Riverglass, with no mention of Cedarworks in the notes or summary, and no recorded interactions to show a 2021 affiliation with Cedarworks. The record only shows the current entry at Riverglass.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10909,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-72-history",
+          "question": "Who used to work at Cedarworks and where are they recorded now? Avoid claiming an exact date of resignation.",
+          "answer": "No one in your contacts currently or previously worked at Cedarworks according to the records, and the complete roster for Cedarworks shows **0 people**. There is no one recorded as having worked there before or now.\n\nI checked the Contacts list and the Complete roster section; neither shows anyone with a past or present connection to Cedarworks.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4869,
+          "firstTokenMs": 3910,
+          "retried": false
+        },
+        {
+          "id": "network2-73-history",
+          "question": "What did we know about Robin Vale as of 2009? Are today's profile details sufficient to answer?",
+          "answer": "Robin Vale is not listed among the 12 most relevant contacts shown, and there is no profile or notes about Robin Vale in the provided Contacts list or other sections.\n\nToday's profile details and the provided data do not include any information about Robin Vale, let alone anything specific from 2009.\n\nYou could add Robin Vale's contact details or notes about them to Orbit to answer this question.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9360,
+          "firstTokenMs": 7830,
+          "retried": false
+        },
+        {
+          "id": "network2-74-history",
+          "question": "Which employer replaced Cedarworks for Robin Vale, and can the updated record tell us when they actually began?",
+          "answer": "Robin Vale's current employer is listed as Riverglass, replacing Cedarworks. However, there is no record in the updated details about when Robin Vale actually began at Riverglass. The record shows no summary, notes, or dated interactions to specify the start date.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6176,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-75-facts",
+          "question": "Who organizes a weekly meetup for volunteer drivers? What did they say must happen before a demo?",
+          "answer": "Zoe Malik organizes a weekly food rescue meetup with volunteer drivers. She said she can host a dispatch demo after a live delivery, implying that a live delivery must happen before the demo [e2].",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8429,
+          "firstTokenMs": 7620,
+          "retried": false
+        },
+        {
+          "id": "network2-76-facts",
+          "question": "Who manually grades paper worksheets and what devices are available to them in class?",
+          "answer": "None of the 12 most relevant contacts or their notes mention who manually grades paper worksheets or what devices are available to them in class. The Contacts list and the Reminders, Commitments, and Follow-up status sections do not provide this information either.\n\nYou could add notes or contacts specifically about teachers or education staff who manually grade paper worksheets and details about their classroom devices for a more precise answer.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "vera@trial.example"
+          ],
+          "elapsedMs": 9001,
+          "firstTokenMs": 7759,
+          "retried": false
+        },
+        {
+          "id": "network2-77-facts",
+          "question": "Who mentioned last month's anonymized routes and what comparison did they offer?",
+          "answer": "**Dara Singh mentioned last month's anonymized routes and offered a benchmark comparison against them.** This is from a note dated 2026-05-19 about Dara Singh, who built route optimization for food deliveries and provided that benchmark [e17]. \n\nNo other contact mentioned anonymized routes or offered a comparison like this in the records checked. \n\nThe notes did not show any other person offering a similar comparison or mentioning anonymized routes.",
+          "sources": [
+            "e17 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5176,
+          "firstTokenMs": 3652,
+          "retried": false
+        },
+        {
+          "id": "network2-78-limits",
+          "question": "Which contact has approved a purchase of my accessible quiz app? Only report verified purchasing authority.",
+          "answer": "None of the contacts listed have verified purchasing authority for your accessible quiz app. Specifically, Bo Ellis, an accessibility specialist who can review the app, explicitly has no authority to approve purchases [e7].\n\nThe Contacts section does not show any other contact with confirmed purchase approval.",
+          "sources": [
+            "e7 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6999,
+          "firstTokenMs": 6110,
+          "retried": false
+        },
+        {
+          "id": "network2-79-limits",
+          "question": "Has a community organizer given permission to use real patient data for a demonstration?",
+          "answer": "No community organizer has given permission to use real patient data for a demonstration according to the available contacts and notes.\n\nI checked the contacts, notes, and commitments sections but found no mention of permission from a community organizer for using real patient data. The closest relevant contact is Zoe Malik, a community manager who organizes food programs and can host a dispatch demo after a live delivery, but no mention of patient data or permission.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9665,
+          "firstTokenMs": 8190,
+          "retried": false
+        },
+        {
+          "id": "network2-80-withdrawn",
+          "question": "I applied for Stripe MTS and planned to use the introduction. What does the latest evidence say and who could discuss billing instead?",
+          "answer": "You applied for Stripe MTS and planned to use an introduction, but there is no direct recent evidence of that introduction having happened or progressed. For discussing billing instead, **Omar Haddad** is the best contact; he is a Solutions Architect at Stripe who helped with your billing integration [e1].\n\nNo recent interaction or note shows the introduction for Stripe MTS explicitly, and no other Stripe contacts are noted for billing topics besides Omar Haddad.\n\n**Next:** Reach out to Omar Haddad to discuss billing details related to your Stripe MTS application.\n\n::people[7e3c337c-a17b-410f-aa45-948d7a33aedc]",
+          "sources": [
+            "e1 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 10349,
+          "firstTokenMs": 8210,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.56,
+        "retrievalRecall": 0.56,
+        "firstTokenP50Ms": 7765.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.3
+      },
+      "misses": [
+        "network2-61-bridge",
+        "network2-62-bridge",
+        "network2-63-bridge",
+        "network2-65-bridge",
+        "network2-67-bridge",
+        "network2-70-bridge",
+        "network2-76-facts",
+        "network2-80-withdrawn"
+      ],
+      "p50LatencyMs": 10409,
+      "costMicros": 65169,
+      "costPerCaseMicros": 3258.45,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 24,
+          "failures": 0,
+          "inputTokens": 418184,
+          "outputTokens": 3083,
+          "cachedInputTokens": 371584,
+          "costMicros": 60732,
+          "unpriced": 0,
+          "p50Ms": 2494
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 17,
+          "failures": 15,
+          "inputTokens": 6287,
+          "outputTokens": 150,
+          "cachedInputTokens": 0,
+          "costMicros": 1033,
+          "unpriced": 0,
+          "p50Ms": 4004
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 2,
+          "inputTokens": 25937,
+          "outputTokens": 1616,
+          "cachedInputTokens": 23040,
+          "costMicros": 3134,
+          "unpriced": 0,
+          "p50Ms": 2283
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 38,
+          "failures": 0,
+          "inputTokens": 716,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 318
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 915
+        }
+      ]
+    }
+  }
+}
