@@ -801,11 +801,13 @@ test("another way of saying a word is found by the word, its stem or its singula
   const rows: [query: string, one: string][] = [
     ["CTOs", "chief technology officer"], ["reporter", "journalist"], ["reporters", "journalist"],
     ["investors", "venture capital"], ["alumni", "alum"], ["alums", "alumni"], ["tech", "technology"],
-    ["VCs", "venture capital"], ["grads", "alum"], ["a grad", "alumni"],
+    ["VCs", "venture capital"],
   ];
   for (const [query, one] of rows) assert.ok(altsOf(query).includes(one), query);
   assert.deepEqual(altsOf("reports"), []);
   assert.deepEqual(altsOf("constructor"), []);
+  // "Any new grads?" and "grad students" ask for nobody who left a school years ago.
+  for (const query of ["any new grads?", "grad students"]) assert.ok(!altsOf(query).some((form) => form.startsWith("alum")), query);
 });
 
 test("jobs are found under their other names", () => {

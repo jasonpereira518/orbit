@@ -333,7 +333,6 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   economist: ["economics"],
   education: ["teacher", "teaching", "edtech"],
   finance: ["financial", "banking", "investment"],
-  grad: ["alumni", "alum"],
   graduate: ["alumni", "alum"],
   guitarist: ["guitar"],
   healthcare: ["health", "medical", "hospital", "clinical", "medicine"],

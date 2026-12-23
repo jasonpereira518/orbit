@@ -805,15 +805,14 @@ async function graduates(db: Db) {
   }
   const from = names(await hybridSearchContacts(account, { query: "who graduated from Tufts" }));
   check("\"graduated from\" one school finds nobody from another", !from.length, from.join(", "));
-  const noted = "smoke-hybrid-noted-user";
-  await addPeople(db, noted, [
-    { fullName: "Eve Alu", title: "Clerk", notes: "Proud Tufts alum." },
-    { fullName: "Flo Cof", title: "Clerk", notes: "Cofounded a bakery." },
-  ]);
-  for (const [query, who] of [["grads", "Eve Alu"], ["founders", "Flo Cof"]]) {
-    const found = names(await hybridSearchContacts(noted, { query }));
-    check(`"${query}" finds ${who}`, same(found, [who]), found.join(", "));
-  }
+  // Whoever looks after a school's alumni is no graduate, nor is every alum a new one.
+  await comesFirst(db, "smoke-hybrid-noted-user", [
+    { fullName: "Eve Fin", title: "Clerk", notes: "New grad, starts in the fall.", closeness: 5 },
+    { fullName: "Flo Cof", title: "Clerk", notes: "Cofounded a bakery.", closeness: 5 },
+    { fullName: "Gus Phy", title: "Clerk", notes: "Grad student in physics.", closeness: 5 },
+    { fullName: "Hal Rel", title: "Alumni and Student Affairs Manager" },
+    { fullName: "Ida Old", title: "Clerk", notes: "Proud Tufts alum." },
+  ], [["any new grads?", "Eve Fin"], ["grad students", "Gus Phy"], ["founders", "Flo Cof"]]);
 }
 
 /** Requests, with what someone's profile says for each word that matters. Many of the words are general ones. */
