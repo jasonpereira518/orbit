@@ -10,7 +10,7 @@
 import { LEGAL_SUFFIXES } from "@/lib/company-name";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ALUMNI, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE, GENERAL_WORDS, GOING, JOINING,
+  ALUMNI, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE, GENERAL_WORDS, GOING, JOBS, JOINING,
   KIND_OF_DEGREE, KIND_OF_PLACE, KNOWN_FROM, LIVING, MOVING, NEVER_A_NAME, NO_LONGER, NO_LONGER_LAST, NOT_A_VERB_AFTER,
   OF_THE, PART_OF_PLACE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY, VERBS_OF_ASKING, WHERE, WORKING,
 } from "@/lib/search-vocabulary";
@@ -134,6 +134,36 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
   return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || (known[subject] && !known[subject].isPlace));
 }
 
+/** How most words for a job or a line of work end: "bakers", "editor", "artist", "chairwoman", "marketing". */
+const JOB_ENDING = /(?:[eo]r|ist|yst|ian|ant|m[ae]n)s?$|\p{L}{4}ing$/u;
+
+/** The word at `i` is for a job, or for a line of work. */
+function isJobAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
+  const { text } = typed[i];
+  return (known[i] && !known[i].isPlace) || JOBS.has(text) || JOBS.has(text.replace(/s$/, "")) || JOB_ENDING.test(text);
+}
+
+/**
+ * Where the name that starts at `i` ends, for "ex" and "former" to say nothing of what follows:
+ * before the job in "ex-Goldman Sachs bankers", and before the "in" of "ex-Harper in London".
+ * `isName` is set where even a general word there is a name.
+ */
+function endOfName(typed: TypedWord[], i: number, known: Array<Known | undefined>, isName: boolean): number {
+  // "Via" of "ex-Via employees" is all of the name, and "Just" of "ex-Just Eat" only its start.
+  let isNamed = isName && !(i + 1 < typed.length && carriesMeaning(typed, i + 1));
+  for (let at = i; at < typed.length; at++) {
+    const { text } = typed[at];
+    // The first word is the name whatever it looks like, as Harper does, unless it is what
+    // somebody was: "former members of Quill".
+    if (at > i && (isJobAt(typed, at, known) || (text === "of" && isJobAt(typed, at - 1, known)))) return at;
+    if (JOINING.has(text) || isSuffix(typed, at)) continue;
+    const isFull = carriesMeaning(typed, at);
+    if (at > i && isNamed && !isFull) return at;
+    isNamed ||= isFull;
+  }
+  return typed.length;
+}
+
 /** A place, or what says which part of the place after it: both words of "central London". */
 function isPlaceAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
   let at = i;
@@ -199,8 +229,8 @@ type Reading = {
   right: boolean;
   /** The last word that mattered was one like "at" or "from", which a name comes after. */
   nameNext: boolean;
-  /** "Ex-Harper bakers" bake today, so the next word is the only one it is said of. */
-  onlyNext: boolean;
+  /** Where what "ex" is said of ends, since "ex-Harper bakers" bake today. */
+  nameEnds: number | null;
   /** "From" is said of a place as much as of a company, and "went to" as much as of a school. */
   mayBePlace: boolean;
 };
@@ -220,10 +250,10 @@ function readPast(so: Reading, i: number): boolean {
   const { text } = so.typed[i];
   so.over = true;
   so.cue = text === "used" ? null : "past";
-  so.onlyNext = NO_LONGER.has(text);
   so.right = so.mayBePlace = false;
   // "Who left Via" and "ex-Via", and not "ex-employees of Quill".
   so.nameNext = text === "left" || (text === "ex" && !NOT_A_VERB_AFTER.has(so.typed[i + 2]?.text));
+  so.nameEnds = NO_LONGER.has(text) ? endOfName(so.typed, i + 1, so.known, so.nameNext) : null;
   return true;
 }
 
@@ -237,6 +267,8 @@ function readToday(so: Reading, i: number): void {
 /** "At", "from", "in" and "near": what kind of thing follows. */
 function readCue(so: Reading, i: number): boolean {
   const { text } = so.typed[i];
+  // The "of" inside "ex-Bank of America".
+  if (text === "of" && so.nameEnds && comesAfterKept(so, i)) return false;
   let given = so.over && text === "of" ? "org" : cueOf(so.typed, i);
   if (!given) return false;
   // "Who studied in Paris" and "went to school in Boston" say nothing of where they are now.
@@ -246,7 +278,7 @@ function readCue(so: Reading, i: number): boolean {
   const isOrg = given === "org" || given === "alum";
   // Where someone used to live is not where they are, and nothing says so but their notes.
   so.cue = !so.over ? given : isOrg ? "past" : null;
-  so.onlyNext = false;
+  so.nameEnds = null;
   so.right = text === "at" || text === "for";
   so.nameNext = isOrg && NOT_A_VERB_AFTER.has(text);
   so.mayBePlace = text === "from" || text === "to" || text === "in";
@@ -331,11 +363,6 @@ function readMeant(so: Reading, i: number): void {
     (startsLongerName(typed, i, known) || endsLongerName(typed, read, i, known, cue));
   const isPlace = isPlaceAt(typed, i, known) && (isBase || cue === "in" || (mayBePlace && cue === "org" && !inName));
   read[i] = { worth: "full", cue: isPlace ? "near" : isBase ? "in" : cue, inName, isOrg: !mayBePlace };
-  // All of "ex-Just Eat", since "just" is not who somebody worked for.
-  if (so.onlyNext && (worthOf(typed, i) === "full" || !comesBeforeMeaning(so, i))) {
-    so.cue = null;
-    so.over = so.onlyNext = false;
-  }
 }
 
 /**
@@ -349,10 +376,14 @@ export function readInContext(typed: TypedWord[], known: Array<Known | undefined
   const endsInPast = typed.length > 1 && NO_LONGER_LAST.has(typed.at(-1)!.text);
   const so: Reading = {
     typed, known, looksLikeName, endsInPast,
-    read: [], cue: null, over: endsInPast, right: false, nameNext: false, onlyNext: false, mayBePlace: false,
+    read: [], cue: null, over: endsInPast, right: false, nameNext: false, nameEnds: null, mayBePlace: false,
   };
   typed.forEach((_, i) => {
     so.read.push({ worth: worthOf(typed, i) === "dropped" ? "dropped" : "light", cue: null });
+    if (i === so.nameEnds) {
+      so.cue = so.nameEnds = null;
+      so.over = false;
+    }
     if (!startsName(so, i)) {
       if (readPast(so, i)) return;
       readToday(so, i);

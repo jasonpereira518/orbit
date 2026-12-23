@@ -657,6 +657,11 @@ export const MOVING: ReadonlySet<string> = new Set(["moved", "moving", "relocate
 
 /** Said of somewhere people no longer are, as "used to" and "left" can be. */
 export const NO_LONGER: ReadonlySet<string> = new Set(["ex", "former", "formerly", "previously"]);
+/** Jobs and lines of work that neither the lists above nor their endings tell from a name: "ex-Harper sales". */
+export const JOBS: ReadonlySet<string> = new Set([
+  "agent", "aide", "architect", "associate", "chair", "chief", "clerk", "coach", "crew", "design", "guard", "guide",
+  "head", "host", "lead", "partner", "president", "product", "sales", "staff", "student", "support",
+]);
 /** At the end these say the same of everything before them: "who was at Harper before?" */
 export const NO_LONGER_LAST: ReadonlySet<string> = new Set(["before", "formerly", "previously"]);
 export const NOT_A_VERB_AFTER: ReadonlySet<string> = new Set(["at", "for", "from", "in", "of", "on", "the", "to"]);

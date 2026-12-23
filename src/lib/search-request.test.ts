@@ -875,6 +875,31 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
   assert.ok(altsOf("anyone at NYU").includes("new york university"));
 });
 
+test("\"ex\" and \"former\" reach over a whole name, and no further than the job after it", () => {
+  const rows: [query: string, expected: string[]][] = [
+    ["ex-Goldman Sachs bankers", ["goldman:past", "sachs:past", "bankers"]],
+    ["ex-Goldman Sachs", ["goldman:past", "sachs:past"]],
+    ["former Morgan Stanley analysts in London", ["morgan:past", "stanley:past", "analysts", "london:near"]],
+    ["ex-Via designers", ["via:past", "designers"]],
+    ["former Via designers", ["designers"]],
+    ["ex-Just Eat designers", ["just:past", "eat:past", "designers"]],
+    ["ex-Bank of America tellers", ["bank:past", "america:past", "tellers"]],
+    ["former Bank of New York architects", ["bank:past", "new:past", "york:past", "architects"]],
+    ["ex-Air France pilots", ["air:past", "france:past", "pilots"]],
+    ["ex-Quill and Reed bakers", ["quill:past", "reed:past", "bakers"]],
+    ["former Google head of design", ["google:past", "head", "design"]],
+    ["ex-Google sales people", ["google:past", "sales"]],
+    ["ex-Quill now at Harper", ["quill:past", "harper:org"]],
+    ["ex-Goldman Sachs employees in London", ["goldman:past", "sachs:past", "london:near"]],
+    ["ex-Via employees in London", ["via:past", "london:near"]],
+    // Those of a school are its graduates, and not whoever left a job there.
+    ["former students of Tufts", ["students:past", "tufts"]],
+    ["who previously worked in London", ["london"]],
+    ["formerly at Goldman Sachs", ["goldman:past", "sachs:past"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
 test("a place beside another is a place, unless some other word makes one name of them", () => {
   const inName = (query: string) => words(query).filter((w) => w.inName).map((w) => w.text);
   const places: [query: string, expected: string[]][] = [

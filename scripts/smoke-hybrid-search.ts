@@ -692,6 +692,22 @@ async function leftOrWentTo(db: Db) {
     ["who left Texas", "Ann Left"], ["who went to Lisbon", "Cy Went"],
     ["people in Texas", "Bo Tex"], ["people from Lisbon", "Di Lis"],
   ]);
+  const exes = "smoke-hybrid-ex-user";
+  const past = await addPeople(db, exes, [
+    { fullName: "Ann Via", title: "Designer" },
+    { fullName: "Bo Reed", title: "Clerk" },
+    { fullName: "Cy Gold", title: "Banker", closeness: 5 },
+    { fullName: "Di Sax", title: "Banker", company: "Sachs Bakery", closeness: 90 },
+  ]);
+  const jobs: [person: number, organization: string][] = [[0, "Via"], [1, "Via"], [1, "Reed Design"], [2, "Goldman Sachs"], [3, "Goldman Farms"]];
+  await db.insert(contactExperiences).values(jobs.map(([person, organization]): typeof contactExperiences.$inferInsert => ({
+    userId: exes, contactId: past[person], kind: "role", organization,
+    organizationNormalized: normalizeCompanyKey(organization), isCurrent: false, endYear: 2019, source: "extension",
+  })));
+  for (const [query, first] of [["ex-Via designers", "Ann Via"], ["former Via designers", "Ann Via"], ["ex-Goldman Sachs bankers", "Cy Gold"]]) {
+    const hits = await hybridSearchContacts(exes, { query });
+    check(`"${query}" finds ${first} first`, hits[0]?.fullName === first, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+  }
   const found = names(await hybridSearchContacts("smoke-hybrid-left-user", { query: "Name.com" }));
   check("the name of a site is found in a job title", same(found, ["Ed Site"]), found.join(", "));
 }
