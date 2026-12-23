@@ -9,42 +9,15 @@
  * no model call — and "Ask chat" hands the meeting to chat for a written briefing.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Lightbulb, Loader2, Search, UserPlus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { addGuestFromBrief, getMeetingPrep, getTalkingPoints, lookUpGuest, type MeetingPrep } from "@/actions/calendar-prep";
 import type { TalkingPointsResult } from "@/lib/meeting-talking-points";
-import { useAppPulse } from "@/lib/app-pulse-store";
-import { NUDGE_LEAD_MS } from "@/lib/meeting-nudge";
-import { useNow } from "@/lib/use-now";
-import { createDismissStore } from "@/lib/dismissed-ids";
-import { syncTimeZoneCookie } from "@/lib/tz-cookie";
+import { prepDismissals, type PrepOffer } from "@/components/jobs/job-stack-hooks";
 import { cn } from "@/lib/utils";
-
-const PREP_LEAD_MS = 15 * 60_000;
-
-const prepDismissals = createDismissStore("orbit:meeting-prep-dismissed:v1");
-
-export type PrepOffer = NonNullable<NonNullable<ReturnType<typeof useAppPulse>["pulse"]>["nextMeeting"]> & {
-  minutes: number;
-};
-
-/** The meeting to offer prep for right now, or null. */
-export function useMeetingPrepCard(): PrepOffer | null {
-  // Mounted on every page, so this is where the browser's zone reaches the server: the Today
-  // card reads the cookie and saves it, and the calendar tools read what was saved.
-  useEffect(() => syncTimeZoneCookie(), []);
-  const { pulse } = useAppPulse();
-  const meeting = pulse?.nextMeeting ?? null;
-  const now = useNow(30_000, meeting !== null);
-  prepDismissals.useVersion();
-  if (!meeting || now === null || prepDismissals.isDismissed(meeting.eventId)) return null;
-  const until = Date.parse(meeting.startIso) - now;
-  if (until > PREP_LEAD_MS || until <= NUDGE_LEAD_MS) return null;
-  return { ...meeting, minutes: Math.ceil(until / 60_000) };
-}
 
 export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
   const [state, setState] = useState<
