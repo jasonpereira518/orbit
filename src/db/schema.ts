@@ -4446,8 +4446,8 @@ export const aiBatchJobs = pgTable(
  *
  * For call sites whose answer is a pure function of their inputs and gets asked again: the
  * recruiter classifier on a re-scan, the extension re-reading a profile it read yesterday,
- * a follow-up draft sheet reopened. `input_hash` covers the operation's prompt version and
- * every input, so a changed prompt or new mail is a miss by construction. Pruned after 30
+ * the same follow-up draft asked for again. `input_hash` covers the operation's prompt
+ * version and every input, so a changed prompt or new mail is a miss by construction. Pruned after 30
  * days by the process-stalled sweep; per-user, and purged with the account's AI data.
  */
 export const aiResultCache = pgTable(

@@ -56,7 +56,6 @@ import { GET as V1_FOLLOWUPS } from "../src/app/api/v1/followups/route";
 import { GET as V1_ME } from "../src/app/api/v1/me/route";
 import {
   getContact,
-  getContactFollowUpSendOptions,
   listRelatedContacts,
 } from "../src/actions/contacts";
 import { listRecentMerges } from "../src/actions/duplicates";
@@ -343,7 +342,6 @@ run(async () => {
     ["action: getContact", () => getContact(sarah.id)],
     ["action: listRelatedContacts", () => listRelatedContacts(sarah.id)],
     ["action: listRelatedContacts (missing)", () => listRelatedContacts("00000000-0000-4000-8000-000000000000")],
-    ["action: getContactFollowUpSendOptions", () => getContactFollowUpSendOptions(sarah.id)],
     ["action: listRecentMerges", () => listRecentMerges()],
     ["action: getSettings", () => getSettings()],
     ["action: getIntegrationStatuses", () => getIntegrationStatuses()],

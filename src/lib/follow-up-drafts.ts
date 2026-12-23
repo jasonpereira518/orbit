@@ -545,7 +545,7 @@ export async function generateContactFollowUpDraft(
 
 /**
  * The action boundary for `draftContactFollowUp` (`parseInput` in `@/lib/action`). Only the
- * four choices a person makes in the draft sheet. The other options this module takes —
+ * four choices a person makes when drafting. The other options this module takes —
  * `access`, `operation`, `meter`, `signal`, `writingInstructions` — are server-side contracts
  * (who pays, which gate, which voice), and the action used to spread whatever was posted
  * straight into them.

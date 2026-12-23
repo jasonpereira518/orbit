@@ -206,7 +206,7 @@ export const EMAIL_DRAFT_INTENTS: Readonly<Record<string, string>> = {
  * What a draft is for, in the card's own words, so it is about the reason the card exists.
  * The intent goes into the draft prompt unfenced, and a card built from mail carries a sentence
  * a model wrote from someone else's email, so it gets a fixed phrase instead. Both the nightly
- * drafts and the card's on-demand draft sheet call this, so one rule covers both.
+ * drafts and the composer opened from a card call this, so one rule covers both.
  */
 export function draftIntent(target: { kind: RecommendationKind; reasons: readonly RadarReason[] }): string {
   // A Connect card names someone else and quotes notes about them: its draft gets fixed words,

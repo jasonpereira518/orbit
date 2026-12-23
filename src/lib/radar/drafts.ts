@@ -4,7 +4,7 @@
  *
  * Only on the account's own key, only for Today's cards of the kinds a message answers
  * (reach out, reconnect, follow up, heads-up), and at most `RADAR_DRAFTS_PER_RUN` a night,
- * inside the run's shared AI deadline. The prompt is the one the draft sheet uses
+ * inside the run's shared AI deadline. The prompt is the one the composer uses
  * (`generateContactFollowUpDraft`), told why the card exists. A draft is kept while the
  * card's facts (`inputs_hash`) are unchanged, so an unchanged night costs nothing.
  *

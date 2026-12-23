@@ -277,17 +277,15 @@ async function main() {
   const src = readFileSync("src/lib/contact-brief.ts", "utf8");
   check("a brief does not mint a second grant just to read the model name", !/getAiConfig\(/.test(src));
   check("and hands its account to the call it makes", /completeJson\(userId, \{[^}]*access,/.test(src.replace(/\n/g, " ")));
-  // AI only on request: opening a person (their page, or them in Knowledge, or a draft sheet)
-  // reads what is on file. A rebuild or a draft starts from a click, never from a render.
+  // AI only on request: opening a person (their page, or them in Knowledge)
+  // reads what is on file. A rebuild starts from a click, never from a render.
   console.log("\nOpening a person starts no model call");
   const page = readFileSync("src/app/(clerk)/(app)/(main)/contacts/[id]/page.tsx", "utf8");
   check("the person page does not rebuild the brief on open", !/generateAndStoreContactBrief|shouldAutoRefreshBrief|\bafter\(/.test(page));
   const pane = readFileSync("src/components/knowledge/dossier-pane.tsx", "utf8");
   const refresh = readFileSync("src/components/knowledge/dossier-refresh.tsx", "utf8");
   check("the Knowledge dossier does not rebuild on open", !/shouldAutoRefreshBrief|\bauto[=}]/.test(pane) && !/useEffect/.test(refresh));
-  const sheet = readFileSync("src/components/follow-up/follow-up-draft-sheet.tsx", "utf8");
-  const openEffect = sheet.slice(sheet.indexOf("if (!open) return;"), sheet.indexOf("}, [open, contactId]);"));
-  check("the draft sheet does not draft on open", openEffect.length > 0 && !/draftContactFollowUp/.test(openEffect));
+  // A draft is not spent on open either: e2e/12-composer.spec.ts, "opening the composer is free".
   console.log("\nsmoke-contact-brief: all checks passed");
   process.exit(0);
 }

@@ -3194,16 +3194,6 @@
     }
   ],
   "action: listRelatedContacts (missing)": [],
-  "action: getContactFollowUpSendOptions": {
-    "hasEmail": true,
-    "hasLinkedIn": true,
-    "email": "sarah.chen@example.com",
-    "linkedinUrl": "https://www.linkedin.com/in/sarah-chen-demo",
-    "canSendEmail": false,
-    "sendBlock": "not_connected",
-    "sendBlockProvider": null,
-    "outlookAvailable": false
-  },
   "action: listRecentMerges": [],
   "action: getSettings": {
     "aiProvider": "gemini",
