@@ -335,11 +335,13 @@ function readBetween(so: Reading, i: number): boolean {
     return true;
   }
   // One side of "near Paris and sells insurance" is no place, and "at Greater Giving" is a name.
-  const isApart = (text === "and" && so.cue === "near") || (text === "greater" && so.nameNext && !isPlaceAt(so.typed, i, so.known));
+  // "And/or" is an "or".
+  const isAnd = text === "and" && so.typed[i + 1]?.text !== "or";
+  const isApart = (isAnd && so.cue === "near") || (text === "greater" && so.nameNext && !isPlaceAt(so.typed, i, so.known));
   if (JOINING.has(text) && !isApart) {
     // Both of "at Quill or Harper" are what "at" is said of. "Left Quill and teaches" names one.
     if (text === "or") so.named = null;
-    so.joined ||= text === "and";
+    so.joined ||= isAnd;
     return true;
   }
   if (!isSuffix(so.typed, i) || so.read[i - 1].worth !== "full") return false;
