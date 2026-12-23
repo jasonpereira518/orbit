@@ -635,6 +635,15 @@ async function namesWithAPlace(db: Db) {
     // And from a bare place is whoever is there.
     ["people from Michigan", "Gus Det"],
   ]);
+  const account = "smoke-hybrid-place-teams-user";
+  await comesFirst(db, account, [
+    { fullName: "Bea Lin", title: "Engineer, Berlin team", location: "Leeds", closeness: 5 },
+    { fullName: "Cy Ber", title: "Clerk", location: "Berlin" },
+    { fullName: "Mia Met", company: "The Met", location: "Boston", closeness: 5 },
+    { fullName: "Nye Ork", company: "Quill", location: "New York" },
+  ], [["people from the Berlin team", "Bea Lin"], ["people from Berlin", "Cy Ber"], ["who works at the Met", "Mia Met"]]);
+  const found = names(await hybridSearchContacts(account, { query: "anyone at the Met in New York" }));
+  check("someone at the Met is found wherever they live", found.includes("Mia Met"), found.join(", "));
 }
 
 /** "New grads" are graduates, and nobody in New York. */

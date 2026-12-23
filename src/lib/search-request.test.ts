@@ -471,6 +471,7 @@ test("a science finds whoever practises it, and the other way round", () => {
     assert.ok(finds(b, a), `${b} finds ${a}`);
   }
   assert.ok(!finds("ecology", "economics"));
+  assert.ok(finds("ecology", "ecologist"));
 });
 
 test("keeps IT when it reads as the field", () => {
@@ -520,6 +521,10 @@ test("the small words before a word say what kind of thing it is", () => {
     // Somewhere people belong.
     ["anyone at Harper?", ["harper:org"]],
     ["who works for Marsh & Co", ["marsh:org"]],
+    // The museum, since nobody says "the" before the verb.
+    ["anyone at the Met in New York", ["met:org", "new:near", "york:near"]],
+    ["who works at the Met", ["met:org"]],
+    ["designers I met in Oslo", ["designers", "oslo:near"]],
     ["anyone who joined Quill recently", ["quill:org"]],
     ["companies like Quill", ["quill:org"]],
     ["people from the University of Sterling", ["university:org", "sterling:org"]],
@@ -751,9 +756,11 @@ test("a longer name is not read as the shorter one inside it", () => {
   assert.ok(!altsOf("real estate developer", 2).includes("programmer"));
   assert.ok(altsOf("real estate developer", 2).includes("property developer"));
   assert.ok(!altsOf("private detective", 1).includes("police"));
+  assert.ok(altsOf("private detective", 1).includes("private investigator"));
   assert.deepEqual(cues("New York Times reporters"), ["new", "york", "times", "reporters"]);
   assert.ok(!altsOf("New York Times reporters").includes("nyc"));
   assert.ok(!altsOf("a physical therapist", 1).includes("counselor"));
+  assert.ok(altsOf("a physical therapist", 1).includes("physiotherapist"));
 });
 
 test("someone who does a thing is whoever has the job of doing it", () => {
@@ -782,7 +789,9 @@ test("a wider place is found by the places in it, and by its other names", () =>
   // Whoever names the city does not mean the rest of the country.
   assert.deepEqual(altsOf("designers in Berlin", 1), []);
   assert.ok(!altsOf("designers in Los Angeles", 1).includes("la"), "La Jolla, La Paz");
+  assert.ok(altsOf("designers in Los Angeles", 1).includes("santa monica"));
   assert.ok(!altsOf("designers in America", 1).includes("us"), "\"joined us for lunch\"");
+  assert.ok(altsOf("designers in America", 1).includes("usa"));
 });
 
 test("\"in\" says a place where the word is one we know, and leaves a field alone", () => {
@@ -807,12 +816,18 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
   assert.deepEqual(cues("people from Bank of America"), ["bank:org", "america:org"]);
   assert.deepEqual(cues("someone from Air France"), ["air:org", "france:org"]);
   assert.deepEqual(cues("people from Quill or Boston"), ["quill:org", "boston:near"]);
+  // An area is still a place, and a team there is not.
+  assert.deepEqual(cues("people from the Oslo area"), ["oslo:near"]);
+  assert.deepEqual(cues("anyone from the New York area?"), ["new:near", "york:near"]);
+  assert.deepEqual(cues("someone from Boston Area Transit"), ["boston:org", "area:org", "transit:org"]);
+  assert.deepEqual(cues("people from the Berlin team"), ["berlin:org"]);
   assert.ok(altsOf("someone from sunny Texas", 1).includes("austin"));
   const inName = (query: string) => words(query).filter((w) => w.inName).map((w) => w.text);
   assert.deepEqual(inName("who went to Boston College"), ["boston"]);
   assert.deepEqual(inName("Boston College alumni"), ["boston"]);
   assert.deepEqual(inName("anyone at Bank of America"), ["america"]);
   assert.deepEqual(inName("used to work at New York Life"), ["new", "york"]);
+  assert.deepEqual(inName("people from the Berlin team"), ["berlin"]);
   for (const query of ["who went to New York", "Michigan alumni", "bakers in Boston", "Boston"]) assert.deepEqual(inName(query), [], query);
   assert.deepEqual(cues("anyone at Texas Instruments"), ["texas:org", "instruments:org"]);
   assert.deepEqual(altsOf("who works for Air Canada", 1), []);

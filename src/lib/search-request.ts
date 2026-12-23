@@ -309,7 +309,8 @@ function worthOf(typed: TypedWord[], i: number): Worth {
   if (notPronoun) return "full";
   if (isLoneLetter(text) || FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text) || SHORT_FILLER.has(text)) return "dropped";
   const isGeneral =
-    GENERAL_WORDS.has(text) ||
+    // "The Met" is a museum.
+    (GENERAL_WORDS.has(text) && !(text === "met" && typed[i - 1]?.text === "the")) ||
     FILLER_AFTER.get(text)?.has(typed[i - 1]?.text) ||
     FILLER_BEFORE.get(text)?.has(typed[i + 1]?.text);
   return isGeneral ? "light" : "full";
@@ -368,11 +369,14 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
   return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || (known[subject] && !known[subject].isPlace));
 }
 
-/** The place at `i` goes on into a name that is no place: Durham University, Boston Consulting. */
+/** The place at `i` goes on into a name that is no place: Durham University, the Berlin team. */
 function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
   let next = i + 1;
   while (next < typed.length && known[next] === known[i]) next++;
-  return next < typed.length && carriesMeaning(typed, next);
+  if (next >= typed.length) return false;
+  // "From the Oslo area", and not "from Boston Area Transit".
+  const isArea = typed[next].text === "area" && !(next + 1 < typed.length && carriesMeaning(typed, next + 1));
+  return !isArea && (typed[next].text === "team" || carriesMeaning(typed, next));
 }
 
 /** Whether the place at `i` ends a longer name: "from the University of Texas", "from Air France". */
@@ -506,7 +510,7 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
       (right && REQUEST_FILLER.has(text) && (text !== "work" || (i < last && carriesMeaning(typed, i + 1)))) ||
       isSuffix(typed, i + 1);
     right = nameNext = false;
-    const adds = !(afterKept && (cue === "in" || cue === "near") && KIND_OF_PLACE.has(text));
+    const adds = !(afterKept && ["in", "near"].includes(read[i - 1].cue ?? "") && KIND_OF_PLACE.has(text));
     // "User experience" is not somebody's experience, but the "of" in "chief of staff" is still "of".
     const inPhrase = known[i]?.isPhrase && !FTS_STOPWORDS.has(text) && !isLoneLetter(text);
     const kept = inPhrase || ((isName || (worth === "full" && adds)) && !(endsInPast && i === last));
