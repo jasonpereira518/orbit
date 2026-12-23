@@ -316,6 +316,7 @@
 @source "../lib/shared-avatars.ts";
 @source "../lib/site-access.ts";
 @source "../lib/sky-figures.ts";
+@source "../lib/sky-handoff.ts";
 @source "../lib/sky-palette.ts";
 @source "../lib/social-handles.ts";
 @source "../lib/speech-cost.ts";
