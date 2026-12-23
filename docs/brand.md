@@ -36,10 +36,19 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
   | Black hole | not found | disc turns in its tilted plane |
   | Asteroid | something broke | rocks a few degrees, two chips drift |
 
-  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
+  Rules: picture moments only (empty pages, errors, gates, onboarding), never sidebar, button or header icons; 48px or larger; one object per view; loops are 6s or longer except the rocket's flame, the satellite's beacon and the dish's pulse, which read wrong when slow; no object has an orbiting body, so the planet with its moon stays the one "working" signal. The one exception is the solar system: slow planets round a sun, at 160px or larger, never as a loading sign. Each object is a still body plus small parts that CSS moves with transform and opacity only, and every element's own style is the still pose, so reduced motion rests it. Placements up to 72px use the 512px renders, larger ones the 1024px. To re-render, render every object, size and theme into one folder (the loop is at the top of the pack script), then pack, which fails over budget (30 KB per 512px set, 90 KB per 1024px set, per theme):
 
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
+```
+- **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears only on `/graph`, in two places: above "Your sky is empty" when there are no contacts (160px wide, hidden on windows too short to fit it), and beside the progress bar while the constellation refreshes (`small`, 96px). Dark surfaces only. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/brand/render-solar-system.py -- --out /tmp/solar-system
+```
+
+```bash
+npx tsx scripts/brand/pack-solar-system.ts /tmp/solar-system
 ```
 - **Link picture:** `public/brand/orbit-share-1.jpg`, what an app shows when someone shares an Orbit link. Sunrise over the East Coast at night, with city lights, thin gold arcs between cities, and "Keep your connections in Orbit." under the name. `SHARE_CARD` in `src/lib/share-card.ts` puts it on every public page; it never goes in the root layout, the `(site)` layout or an `opengraph-image` file, because all three would reach the waitlist. Apps remember a picture by its address, so a changed picture gets the next number in its file name and in `SHARE_CARD`. It is drawn by a script from the Earth map in `public/landing/earth`, with no Blender. The script fails over 300 KB, or if a word leaves the middle square that some apps crop to. `--draft` is quicker for trying a change:
 
