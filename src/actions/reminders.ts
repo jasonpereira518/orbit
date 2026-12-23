@@ -407,6 +407,33 @@ export async function updateReminder(
     });
   }
 
+  // A booked follow-up is one commitment kept in two places, at the same instant: that is how
+  // finishing the reminder knows to finish the follow-up. So a new day moves both, at noon like
+  // every other follow-up; a reminder that isn't the follow-up matches nothing here.
+  let movedFollowUp = false;
+  if (
+    patch.dueDate !== undefined &&
+    existing.contactId &&
+    existing.dueDate &&
+    (patch.contactId === undefined || patch.contactId === existing.contactId)
+  ) {
+    const day = input.dueDate?.trim();
+    const due = day?.length === 10 ? new Date(`${day}T12:00:00`) : patch.dueDate;
+    const moved = await db
+      .update(contacts)
+      .set({ nextFollowUpAt: due, followUpStatus: due ? "pending" : "none", updatedAt: new Date() })
+      .where(
+        and(
+          eq(contacts.id, existing.contactId),
+          eq(contacts.userId, userId),
+          eq(contacts.nextFollowUpAt, existing.dueDate)
+        )
+      )
+      .returning();
+    movedFollowUp = moved.length > 0;
+    if (movedFollowUp) patch.dueDate = due;
+  }
+
   const [row] = await db
     .update(reminders)
     .set(patch)
@@ -414,6 +441,7 @@ export async function updateReminder(
     .returning();
 
   revalidateReminderPaths(row.contactId ?? existing.contactId);
+  if (movedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return row;
 }
 

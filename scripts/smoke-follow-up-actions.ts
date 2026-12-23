@@ -29,6 +29,7 @@ import {
   clearContactFollowUp,
   scheduleContactFollowUp,
   scheduleContactFollowUpAt,
+  updateReminder,
 } from "../src/actions/reminders";
 import { markContactReachedOutForUser } from "../src/lib/radar/actions-core";
 import { draftContactFollowUp } from "../src/actions/contacts";
@@ -74,6 +75,47 @@ async function seedContact(fullName: string, overdueDays: number) {
     })
     .returning();
   return contact;
+}
+
+/* ------------------------------------ editing the reminder moves the follow-up it books */
+
+async function editingMovesTheFollowUp() {
+  const db = await getDb();
+  const moved = await seedContact("Grace Hopper", 2);
+  const { reminder: booked } = await scheduleContactFollowUpAt(moved.id, "2027-03-01");
+  const both = async () => {
+    const [reminder, contact] = await Promise.all([
+      db.query.reminders.findFirst({ where: eq(reminders.id, booked.id) }),
+      db.query.contacts.findFirst({ where: eq(contacts.id, moved.id) }),
+    ]);
+    return { due: reminder?.dueDate?.toISOString(), next: contact?.nextFollowUpAt?.toISOString(), status: contact?.followUpStatus };
+  };
+  const start = await both();
+
+  await updateReminder(booked.id, { title: "Call Grace", description: "About the compiler" });
+  const renamed = await both();
+  check("editing its words leaves the day alone, on both", renamed.due === start.due && renamed.next === start.next, JSON.stringify(renamed));
+
+  await updateReminder(booked.id, { dueDate: "2027-03-08" });
+  const later = await both();
+  check("a new day moves the follow-up with it, to the same moment", later.due === later.next && later.due !== start.due, JSON.stringify(later));
+  check("…kept at noon, so it is that day in every zone west of it", new Date(later.due!).getHours() === 12, later.due);
+
+  await updateReminder(booked.id, { dueDate: null });
+  const cleared = await both();
+  check("clearing the day clears the follow-up", cleared.next === undefined && cleared.status === "none", JSON.stringify(cleared));
+
+  const other = await seedContact("Alan Turing", 2);
+  const [separate] = await db
+    .insert(reminders)
+    .values({ userId: USER, contactId: other.id, title: "Send the paper", dueDate: new Date("2027-04-01T12:00:00Z"), createdBy: "user", status: "pending" })
+    .returning();
+  await updateReminder(separate.id, { dueDate: "2027-04-09" });
+  const untouched = await db.query.contacts.findFirst({ where: eq(contacts.id, other.id) });
+  check(
+    "a reminder that isn't the follow-up leaves it where it was",
+    untouched?.nextFollowUpAt?.getTime() === other.nextFollowUpAt?.getTime()
+  );
 }
 
 async function main() {
@@ -315,6 +357,8 @@ async function main() {
   check("an edited purpose comes back verbatim",
     edited.ok && edited.purpose === "Ask for intro", JSON.stringify(edited));
   globalThis.fetch = realFetch;
+
+  await editingMovesTheFollowUp();
 
   await cleanup();
   console.log("Follow-up actions: all checks passed");
