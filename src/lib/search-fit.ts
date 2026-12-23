@@ -232,7 +232,7 @@ export function nameLikeness(query: string, name: string): number {
   return Math.min(words.length > typed.length ? LONGER_NAME : 1, alike / typed.length);
 }
 
-/** Without `notes`: ranking never reads them, so callers need not load them. */
+/** Without `notes`, which can be long. Whether they have a goal's words is asked of the database. */
 export type PersonText = {
   title?: string | null;
   company?: string | null;
@@ -246,6 +246,12 @@ export type PersonText = {
 
 /** Enough words to show a goal fits; a longer goal is not held to all of them. */
 const WORDS_TO_MATCH = 3;
+
+/**
+ * What a goal's word is worth that only the notes have, beside 1 for one in a title or any other
+ * field. "Grew up in Brazil" is why to ask someone about an office there, though not who they are.
+ */
+const NOTED = 0.5;
 
 /**
  * A person's words with a space either side of each, and a bar between fields and tags, so that
@@ -274,14 +280,22 @@ function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
 
 const mentions = (text: string, needles: string[]) => needles.some((needle) => text.includes(needle));
 
+/** `match` gets who it is about and, for each of `words`, "1" if the notes have it (`saidInNotes`). */
+export type GoalMatcher = { words: RequestWord[]; match: (person: PersonText, inNotes?: string) => number };
+
 /**
  * How well a person answers one of the user's goals or projects, 0 to 1. Words the request
  * already has are left out, since fit counts them.
  *
+ * What somebody can do for a goal is often only in the notes: who grew up in Brazil, who ran a
+ * card launch. The notes are not brought back for it, since a caller may have left them out and
+ * the order must not depend on that. The statement that reads the profiles looks for the words.
+ *
  * The goals are prepared once, for every person to be checked against.
  */
-export function goalMatcher(goals: SearchRequest[], request: SearchRequest): (person: PersonText) => number {
+export function goalMatcher(goals: SearchRequest[], request: SearchRequest): GoalMatcher {
   const prepare = (word: RequestWord) => ({
+    word,
     stem: fold(word.stem),
     text: ` ${wordsOf(word.text).join(" ")} `,
     needles: needlesOf(word),
@@ -301,14 +315,21 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): (pe
         // "IT" as a goal would otherwise find the "it" of any sentence.
         .filter((word) => !FTS_STOPWORDS.has(word.text))
         .map(prepare)
-        .filter((word) => !isAsked(word))
-        .map((word) => word.needles))
+        .filter((word) => !isAsked(word)))
     .filter((words) => words.length);
-  return (person) => {
-    const text = textOf(person);
-    return prepared.reduce((best, words) => {
-      const matched = words.filter((needles) => mentions(text, needles)).length;
-      return Math.max(best, Math.min(1, matched / Math.min(WORDS_TO_MATCH, words.length)));
-    }, 0);
+  const all = prepared.flat();
+  const placeInNotes = new Map(all.map((word, i) => [word, i]));
+  return {
+    words: all.map(({ word }) => word),
+    match: (person, inNotes = "") => {
+      const text = textOf(person);
+      const worth = (word: (typeof all)[number]) => {
+        if (mentions(text, word.needles)) return 1;
+        return inNotes[placeInNotes.get(word)!] === "1" ? NOTED : 0;
+      };
+      return prepared.reduce(
+        (best, words) => Math.max(best, Math.min(1, sum(words.map(worth)) / Math.min(WORDS_TO_MATCH, words.length))), 0
+      );
+    },
   };
 }

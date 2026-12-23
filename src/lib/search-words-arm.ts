@@ -254,6 +254,12 @@ function says(vector: SQL, terms: Term[], labels = ""): SQL {
   return sql`${vector} @@ to_tsquery('simple', ${query})`;
 }
 
+/** A "1" or "0" for each word, in order: whether somebody's notes or summary have it or a form of it. */
+export function saidInNotes(words: RequestWord[]): SQL<string> {
+  const found = words.map((word) => sql`case when ${says(sql`contacts.search_tsv`, inText(matcherOf(word)), "D")} then '1' else '0' end`);
+  return sql`(${sql.join([sql`''`, ...found], sql` || `)})`;
+}
+
 /**
  * The organization is one of the terms or has one in it, from the start of a word: "art" is in
  * "art house" and not in "startup ventures". `job.org` has a space at each end, so the first

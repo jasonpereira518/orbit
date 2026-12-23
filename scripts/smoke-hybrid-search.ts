@@ -296,11 +296,39 @@ async function main() {
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
+  await goalsInNotes(db);
   done("smoke-hybrid-search");
 }
 
 /** Ends in `n`, so that which of two people comes first by id is ours to choose. */
 const idOf = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** What somebody can do for a goal is often only in the notes. */
+async function goalsInNotes(db: Db) {
+  const account = "smoke-hybrid-goal-notes";
+  await db.insert(userGoals).values([{ userId: account, text: "Start keeping bees" }, { userId: account, text: "Open an office in Lisbon" }]);
+  await addPeople(db, account, [
+    { fullName: "Ann Hive", title: "Plumber", location: "Leeds", closeness: 30, notes: "Has bees behind the house." },
+    { fullName: "Bo Porto", title: "Plumber", location: "Leeds", closeness: 25, notes: "Grew up in Lisbon.", aiSummary: "Fits kitchens." },
+    { fullName: "Cy Near", title: "Plumber", location: "Leeds", closeness: 45 },
+    { fullName: "Di Bee", title: "Plumber", location: "Leeds", closeness: 10, industry: "Bees" },
+    { fullName: "Ed Short", title: "Plumber", closeness: 90, notes: "Keeping bees, an office in Lisbon." },
+  ]);
+  const query = "plumbers in leeds";
+  const inOrder = ["Di Bee", "Ann Hive", "Bo Porto", "Cy Near", "Ed Short"];
+  startQueryCount();
+  let found = await hybridSearchContacts(account, { query });
+  stopQueryCount();
+  const statements = capturedQueries().length;
+  check("a goal met in the notes counts, for less than one met in a field and never past another word", same(names(found), inOrder), names(found).join(", "));
+  check("without another statement", statements === 4, String(statements));
+  found = await hybridSearchContacts(account, { query, withProse: false });
+  check("and as much when the notes are left out", same(names(found), inOrder) && found.every((h) => h.notes === null), names(found).join(", "));
+  found = await hybridSearchContacts(account, { query, context: false });
+  check("and not at all without context", same(names(found), ["Cy Near", "Ann Hive", "Bo Porto", "Di Bee", "Ed Short"]), names(found).join(", "));
+  found = await hybridSearchContacts(account, { query, filters: { locations: ["nowhere"] } });
+  check("and in the wider second search", same(names(found), inOrder), names(found).join(", "));
+}
 
 async function ranking(db: Db) {
   let unhandled = 0;
@@ -312,7 +340,7 @@ async function ranking(db: Db) {
       { fullName: "Max Field", industry: "Fintech" },
       { fullName: "Tara Quill", location: "Toronto" },
       { fullName: "Wes Albright" },
-      // Equal for "designer". Only the notes tie the first to the goal, and those are not read.
+      // Equal for "designer". Only the notes tie the first to the goal, which counts for less.
       { fullName: "Iris Vance", title: "Designer", notes: "Talked about climate over coffee." },
       { fullName: "Owen Marsh", title: "Designer", aiSummary: "Volunteers on climate policy." },
       { fullName: "Adam Stone" },

@@ -19,7 +19,7 @@ import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, type Candidate } from "@/lib/search-fit";
 import { parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
-import { wordsArm, type WordHit } from "@/lib/search-words-arm";
+import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
 
 export type SearchFilters = {
   companies?: string[];
@@ -43,9 +43,9 @@ export type HybridSearchOptions = {
   limit?: number;
   /**
    * `false` hydrates without `notes` and `opportunities` (returned as `null` and `[]`).
-   * Ranking never reads either, so the order and every other field are unchanged; a caller
-   * that discards them — the MCP surface, a name lookup — stops paying for multi-KB of
-   * free text per candidate. Defaults to `true`.
+   * The order and every other field are the same without them: what ranking asks of the notes,
+   * the database answers. A caller that discards them — the MCP surface, a name lookup — stops
+   * paying for multi-KB of free text per candidate. Defaults to `true`.
    */
   withProse?: boolean;
   /**
@@ -762,18 +762,20 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
       ...people.filter((person) => !unchecked(person)).slice(0, armLimit),
       ...people.filter(unchecked).slice(0, armLimit),
     ];
-    const [profiles, goals] = await Promise.all([
-      hydrate(userId, best.map(({ id }) => id), fused, filter, options.withProse ?? true),
-      shared.goals(),
-    ]);
+    // Asked for before the arms began, so they are nearly always in by now.
+    const goals = goalMatcher(await shared.goals(), request);
+    const { profiles, inNotes } = await hydrate(
+      userId, best.map(({ id }) => id), fused, filter, options.withProse ?? true, goals.words
+    );
     const profileOf = new Map(profiles.map((row) => [row.id, row]));
-    const goalMatch = goalMatcher(goals, request);
     const read = best.flatMap((person) => {
       const row = profileOf.get(person.id);
       if (!row) return []; // filtered out, or deleted between arm and hydrate
       // Being here means they pass the filter, so its words are theirs whoever found them.
       const places = person.byMeaningOnly ? guaranteed : person.places;
-      return person.fit > 0 ? { ...person, places, closeness: row.closeness ?? null, goalMatch: goalMatch(row) } : person;
+      return person.fit > 0
+        ? { ...person, places, closeness: row.closeness ?? null, goalMatch: goals.match(row, inNotes.get(row.id)) }
+        : person;
     });
     const ordered = orderCandidates(read, weights, useContext, least);
     const scoreOf = new Map(ordered.map(({ id, score }) => [id, score]));
@@ -815,8 +817,9 @@ async function hydrate(
   ids: string[],
   fused: Fused,
   filter: SQL | null,
-  withProse: boolean
-): Promise<RankedContact[]> {
+  withProse: boolean,
+  goalWords: RequestWord[]
+): Promise<{ profiles: RankedContact[]; inNotes: Map<string, string> }> {
   const db = await getDb();
   const rows = await db.query.contacts.findMany({
     where: filter
@@ -846,12 +849,16 @@ async function hydrate(
       dateMet: true,
       nextFollowUpAt: true,
     },
+    // Which of the goals' words the notes have. Bringing the notes back to look would cost every
+    // caller their text, and the order would depend on `withProse`.
+    extras: { inNotes: saidInNotes(goalWords).as("in_notes") },
     with: { contactTags: { with: { tag: true } } },
   });
   // A runtime column switch leaves Drizzle unable to type the two prose columns as present,
   // so they are read as optional: absent exactly when `withProse` is false.
   type HydratedRow = (typeof rows)[number] & { notes?: string | null; opportunities?: string[] | null };
-  return (rows as HydratedRow[]).map((row) => {
+  const inNotes = new Map(rows.map((row) => [row.id, row.inNotes]));
+  const profiles = (rows as HydratedRow[]).map((row) => {
     const entry = fused.get(row.id)!;
     return {
       id: row.id,
@@ -887,6 +894,7 @@ async function hydrate(
       filterMatched: true,
     };
   });
+  return { profiles, inNotes };
 }
 
 /** How `queryContacts` can split its total. */

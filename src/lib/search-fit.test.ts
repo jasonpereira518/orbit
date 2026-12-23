@@ -298,8 +298,8 @@ test("an empty query or name is like nothing", () => {
 
 const goals = (...texts: string[]) => texts.map(parseSearchRequest);
 const nothing = parseSearchRequest("");
-const goalMatch = (someone: PersonText, asked: SearchRequest[], request: SearchRequest) =>
-  goalMatcher(asked, request)(someone);
+const goalMatch = (someone: PersonText, asked: SearchRequest[], request: SearchRequest, inNotes = "") =>
+  goalMatcher(asked, request).match(someone, inNotes);
 const matched = (text: string, goal: string) => goalMatch({ aiSummary: text }, goals(goal), nothing);
 
 test("goals match words, never letters inside a word", () => {
@@ -357,6 +357,25 @@ test("goalMatch ignores a word that says what the request already says", () => {
   dropped("venture capital", "vc", "a vc");
   dropped("engineering", "engineer", "engineer");
   dropped("engineer", "engineering", "engineering");
+});
+
+test("a goal word that only the notes have counts for less than one anywhere else", () => {
+  const asked = goals("robotics lisbon");
+  const [none, inNotes, inTitle] = [
+    goalMatch({}, asked, nothing, "00"),
+    goalMatch({}, asked, nothing, "10"),
+    goalMatch({ title: "Robotics Engineer" }, asked, nothing, "00"),
+  ];
+  assert.ok(none < inNotes && inNotes < inTitle, `${none} < ${inNotes} < ${inTitle}`);
+  assert.equal(goalMatch({ title: "Robotics Engineer" }, asked, nothing, "10"), inTitle, "the same word twice is one word");
+  assert.ok(goalMatch({}, asked, nothing, "11") < goalMatch({ title: "Robotics, Lisbon" }, asked, nothing));
+});
+
+test("the words to look for in the notes are those of the goals, in one order", () => {
+  const { words, match } = goalMatcher(goals("robotics lisbon", "bakery"), parseSearchRequest("lisbon"));
+  assert.deepEqual(words.map((word) => word.text), ["robotics", "bakery"]);
+  assert.ok(match({}, "01") > match({}, "00"));
+  assert.deepEqual(goalMatcher([], nothing).words, []);
 });
 
 test("goalMatch ignores a goal's stopwords", () => {
