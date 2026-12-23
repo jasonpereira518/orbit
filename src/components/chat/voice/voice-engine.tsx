@@ -629,7 +629,7 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
           if (subject && "error" in subject) return JSON.stringify({ error: subject.error });
           actionsUsed.current.type += subject ? 2 : 1;
           const done = await write("email composer", async (begun) => {
-            openCompose({ contactId, fresh: true });
+            openCompose({ contactId, channel: "email", fresh: true });
             if (!(await waitForVisible(bodyPlan.steps[0].selector, 8000)))
               return { error: "The email composer didn't open, so nothing was written. Use draft_email instead." };
             if (subject) {

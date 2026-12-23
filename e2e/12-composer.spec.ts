@@ -6,7 +6,7 @@ import { ensureOnboarded, untilHydrated } from "./helpers";
 
 const STUB = `http://127.0.0.1:${process.env.E2E_AI_STUB_PORT ?? 3999}`;
 
-type Person = { name: string; email?: string; linkedin?: string; phone?: string };
+type Person = { name: string; email?: string; linkedin?: string; phone?: string; company?: string };
 type Recorded = { opened: string[]; copied: string[]; blockWindows: boolean; refuseCopy: boolean };
 type RecordedWindow = Window & { recorded: Recorded };
 
@@ -54,6 +54,7 @@ async function addPerson(page: Page, person: Person): Promise<void> {
       if (person.linkedin) await page.getByLabel("LinkedIn URL").fill(person.linkedin, { timeout: 5_000 });
       if (person.email) await page.getByLabel("Email", { exact: true }).fill(person.email);
       if (person.phone) await page.getByLabel("Phone", { exact: true }).fill(person.phone);
+      if (person.company) await page.getByLabel("Company", { exact: true }).fill(person.company);
       await page.getByLabel("Full name").fill(person.name);
       await create.click({ timeout: 15_000 });
     },
@@ -616,4 +617,66 @@ test("content an opener brings shows first, with unsent text one Undo away", asy
   await press(box, "Undo");
   await expect(messageIn(box)).toHaveValue("What we agreed");
   expect(await calls(page)).toBe(before);
+});
+
+/** Presses one of the Follow up section's "Draft for" buttons, and waits for the window. */
+async function draftFor(page: Page, name: string, channel: "Email" | "LinkedIn"): Promise<Locator> {
+  const box = composer(page, name);
+  await untilHydrated(
+    async () => {
+      if (await box.isVisible()) return;
+      await page.locator("#follow-up").getByRole("button", { name: channel, exact: true }).click({ timeout: 5_000 });
+    },
+    () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
+  );
+  return box;
+}
+
+test("the Follow up section drafts in the composer, and keeps its reminders", async ({ page }) => {
+  await addPerson(page, everyDetail("Fern Follow"));
+  const before = await calls(page);
+  const box = await draftFor(page, "Fern Follow", "LinkedIn");
+  await expect(box.getByRole("tab", { name: "LinkedIn" })).toHaveAttribute("aria-selected", "true");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
+  const section = page.locator("#follow-up");
+  await expect(section.getByText("3d", { exact: true })).toBeVisible();
+  await expect(section.getByText("Keep in touch", { exact: true })).toBeVisible();
+});
+
+test("the Follow up section never drafts over unsent text", async ({ page }) => {
+  await addPerson(page, everyDetail("Saul Saved"));
+  const box = await openComposer(page, "Saul Saved");
+  await messageIn(box).fill("Words of my own");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  const before = await calls(page);
+  await draftFor(page, "Saul Saved", "Email");
+  await expect(messageIn(box)).toHaveValue("Words of my own");
+  await expect(box.getByText("You started this earlier")).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before);
+  await press(box, "Write a new draft");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await press(box, "Undo");
+  await expect(messageIn(box)).toHaveValue("Words of my own");
+});
+
+test("reaching out to a related person opens the composer in place of the sheet", async ({ page }) => {
+  await addPerson(page, { ...everyDetail("Rhea Related"), company: "Quillworks" });
+  await addPerson(page, { ...everyDetail("Sid Subject"), company: "Quillworks" });
+  const sheet = page.getByRole("dialog", { name: "Reach out to Rhea Related" });
+  await untilHydrated(
+    async () => {
+      if (await sheet.isVisible()) return;
+      await page.getByRole("button", { name: "Reach out", exact: true }).click({ timeout: 5_000 });
+    },
+    () => expect(sheet).toBeVisible({ timeout: 15_000 })
+  );
+  await sheet.getByRole("button", { name: "Email", exact: true }).click();
+  const box = composer(page, "Rhea Related");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await expect(sheet).toHaveCount(0);
+  await expect(aboutIn(box)).toHaveValue("Ask Rhea Related for an intro or insight related to Sid Subject");
 });

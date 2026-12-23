@@ -6,7 +6,6 @@ import { PendingSends } from "@/components/email/pending-sends";
 import type { PendingSend } from "@/lib/email/compose";
 import {
   getContactForProfile,
-  getContactFollowUpSendOptions,
   listRelatedContacts,
 } from "@/actions/contacts";
 import { ContactBriefCard } from "@/components/contacts/contact-brief-card";
@@ -100,7 +99,6 @@ export default async function ContactDetailPage({
   // keep an eagerly-started promise from surfacing an unhandled rejection
   // (or racing notFound() into the error boundary on a bogus id); on
   // failure the section simply doesn't render.
-  const sendOptionsPromise = getContactFollowUpSendOptions(id).catch(() => null);
   const pendingSendsPromise = listContactPendingSendsAction(id).catch((): PendingSend[] => []);
   // Guarded like the others: an unhandled getSettings() rejection would take the whole
   // page down for a section that only decides whether the add-notes card and the
@@ -442,15 +440,17 @@ export default async function ContactDetailPage({
         />
       </Suspense>
 
-      <Suspense fallback={<Skeleton className="h-40 w-full rounded-2xl" />}>
-        <StreamedFollowUp
-          sendOptions={sendOptionsPromise}
+      <div className="reveal-mount">
+        <ContactFollowUpSection
           contactId={contact.id}
-          contactName={displayName}
           nextFollowUpAt={contact.nextFollowUpAt}
-          phone={contact.phone}
+          details={{
+            email: Boolean(contact.email?.trim()),
+            linkedin: Boolean(contact.linkedinUrl?.trim()),
+            sms: Boolean(contact.phone?.trim()),
+          }}
         />
-      </Suspense>
+      </div>
 
       {/* Emails to this person still on their way, or that didn't make it — the outbox rows
           the timeline won't show until they send. Renders nothing when there are none. */}
@@ -532,27 +532,6 @@ export default async function ContactDetailPage({
       <Suspense fallback={null}>
         <StreamedEventsTogether contactId={contact.id} name={displayName} />
       </Suspense>
-    </div>
-  );
-}
-
-async function StreamedFollowUp({
-  sendOptions,
-  ...rest
-}: {
-  sendOptions: Promise<Awaited<
-    ReturnType<typeof getContactFollowUpSendOptions>
-  > | null>;
-  contactId: string;
-  contactName: string;
-  nextFollowUpAt: Date | string | null;
-  phone: string | null;
-}) {
-  const resolved = await sendOptions;
-  if (!resolved) return null;
-  return (
-    <div className="reveal-mount">
-      <ContactFollowUpSection {...rest} sendOptions={resolved} />
     </div>
   );
 }
