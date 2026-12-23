@@ -720,6 +720,16 @@ async function namesWithAPlace(db: Db) {
   ], [["people from the Berlin team", "Bea Lin"], ["people from Berlin", "Cy Ber"], ["who works at the Met", "Mia Met"]]);
   const found = names(await hybridSearchContacts(account, { query: "anyone at the Met in New York" }));
   check("someone at the Met is found wherever they live", found.includes("Mia Met"), found.join(", "));
+  // Both are places to live in, and neither is part of a firm's name.
+  const two = "smoke-hybrid-two-towns-user";
+  await addPeople(db, two, [
+    { fullName: "Ann Chi", title: "Clerk", location: "Chicago", closeness: 5 },
+    { fullName: "Bo Tri", title: "Clerk", company: "Chicago Tribune", location: "Oslo", closeness: 90 },
+  ]);
+  for (const query of ["people from Boston and Chicago", "someone near Boston and Chicago"]) {
+    const hits = names(await hybridSearchContacts(two, { query }));
+    check(`"${query}" finds who lives there first`, hits[0] === "Ann Chi", hits.join(", "));
+  }
 }
 
 /** "VA" is Virginia and the veterans', so its people are found for either, and nobody comes later for it. */

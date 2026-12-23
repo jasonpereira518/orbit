@@ -991,6 +991,12 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
     ["who used to work at Google and/or Quill", ["google:past", "quill:past"]],
     ["anyone at Google and/or Boston Scientific", ["google:org", "boston:org!", "scientific:org?"]],
     ["people near Keswick and/or Harper", ["keswick:near", "harper:near"]],
+    // A town after "and" is another one to live in. Anything else there may be what they do.
+    ["people in Boston and Chicago", ["boston:near", "chicago:near"]],
+    ["people from Texas and New York", ["texas:near", "new:near", "york:near"]],
+    ["who lives near Paris and sells insurance", ["paris:near", "sells", "insurance"]],
+    ["people from Boston and Chicago", ["boston:near", "chicago:near"]],
+    ["people from Boston and Texas Instruments", ["boston:near", "texas", "instruments"]],
     // After "and" a word may as well be what they do now.
     ["who left Google and teaches yoga", ["google:past", "teaches:past?", "yoga:past?"]],
     ["who used to work at Google and invests", ["google:past", "invests:past?"]],
