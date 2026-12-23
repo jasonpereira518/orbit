@@ -542,7 +542,11 @@ test("a word's ending is not cut where that leaves the start of another word", (
 });
 
 test("a science finds whoever practises it, and the other way round", () => {
-  for (const [a, b] of [["biologists", "biology"], ["cardiology", "cardiologist"], ["psychiatrist", "psychiatry"], ["economist", "economics"]]) {
+  const pairs = [
+    ["biologists", "biology"], ["cardiology", "cardiologist"], ["psychiatrist", "psychiatry"], ["economist", "economics"],
+    ["photography", "photographer"], ["videographers", "videography"], ["choreographer", "choreography"],
+  ];
+  for (const [a, b] of pairs) {
     assert.ok(finds(a, b), `${a} finds ${b}`);
     assert.ok(finds(b, a), `${b} finds ${a}`);
   }
@@ -572,6 +576,21 @@ test("contractions leave no fragments behind", () => {
     ["O'Brien D’Angelo L'Oréal", ["brien", "angelo", "oréal"]],
   ];
   for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
+});
+
+test("the name of a craft finds whoever does it", () => {
+  const rows: [query: string, title: string][] = [
+    ["architecture", "architect"], ["baking", "baker"], ["comedy", "comedian"],
+    ["who does illustration?", "illustrator"], ["someone in law", "attorney"], ["law", "lawyer"], ["litigation", "litigator"],
+    ["philosophy", "philosopher"], ["poetry", "poet"], ["sculpture", "sculptor"], ["therapy", "therapist"],
+  ];
+  for (const [query, title] of rows) assert.ok(isFormOf(query, title), `${query} finds ${title}`);
+  // And nobody whose title only starts like it.
+  for (const [query, word] of [["photography", "photo"], ["law", "lawn"], ["therapy", "thermal"]]) {
+    assert.ok(!finds(query, word), `${query} does not find ${word}`);
+  }
+  // An acting CEO is no actor.
+  assert.ok(!finds("acting CEO", "actor"));
 });
 
 test("a phrase typed in full is found under its other names, whichever of its words is typed first", () => {

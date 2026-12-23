@@ -139,8 +139,8 @@ function stemOf(word: string): string {
   if (KEEPS_ENDING.has(one) || WHOLE_WORDS.has(one)) return one;
   const endingInY = word.replace(/ies$/, "y");
   if (KEEPS_ENDING.has(endingInY)) return endingInY;
-  // "Biology" and "biologist", "economics" and "economist", "psychiatry" and "psychiatrist".
-  const science = /^(.{2,}(?:olog|onom|iatr))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
+  // "Biology" and "biologist", "economics" and "economist", "photography" and "photographer".
+  const science = /^(.{2,}(?:olog|onom|iatr|graph))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
   return science ? science[1] : withoutEnding(word);
 }
 
