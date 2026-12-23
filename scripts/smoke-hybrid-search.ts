@@ -1101,6 +1101,22 @@ async function whatStartsAlike(db: Db) {
     const found = names(await hybridSearchContacts(userId, { query }));
     check(`"${query}": a look-alike for a word is more than nothing for it`, same(found, ["Ann Alike", "Bo Without"]), found.join(", "));
   }
+
+  // And without another word it is hardly anything: whoever is found by meaning comes first.
+  const meant: [query: string, title: string, alikeTitle: string, town: string][] = [
+    ["anyone in sales?", "Account Executive", "Salesforce Administrator", "Salem, Oregon"],
+    ["who works in sales", "Account Executive", "Salesforce Administrator", "Salem, Oregon"],
+    ["anyone working in housing?", "Tenant Rights Organizer", "In-house Counsel", "Houston, Texas"],
+  ];
+  for (const [n, [query, title, alikeTitle, town]] of meant.entries()) {
+    const userId = `smoke-hybrid-alike-meant-${n}`;
+    await addPeople(db, userId, [
+      { fullName: "Ann Meant", title, closeness: 5, similarity: 0.45 },
+      { fullName: "Bo Alike", title: alikeTitle, closeness: 90 }, { fullName: "Cy Town", title: "Clerk", location: town, closeness: 80 },
+    ]);
+    const found = names(await hybridSearchContacts(userId, { query, embedding: axisVector(0) }));
+    check(`"${query}": whoever is found by meaning comes before what only starts alike`, same(found, ["Ann Meant", "Bo Alike", "Cy Town"]), found.join(", "));
+  }
 }
 
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */

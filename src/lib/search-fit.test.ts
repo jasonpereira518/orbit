@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, orderCandidates, WEAKEST_PLACE,
+  contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, ONLY_LOOKS_ALIKE, orderCandidates, WEAKEST_PLACE,
   type Candidate, type PersonText,
 } from "@/lib/search-fit";
 import { parseSearchRequest, type SearchRequest } from "@/lib/search-request";
@@ -26,17 +26,34 @@ test("full context never beats one more matched word when meaning is at its stro
   assert.equal(ids([close, better])[0], "better");
 });
 
-test("closeness never puts what only starts like a word ahead of the word itself, nor behind nothing", () => {
-  for (const weights of [[1], [1, 1], [4, 2, 1], Array.from({ length: 8 }, () => 1)]) {
-    const last = weights.length - 1;
-    const places = (place: number) => weights.map((_, i) => (i === last ? place : 1));
-    const alike = (context: Partial<Candidate>) => person({ id: "alike", places: places(LOOKS_ALIKE), ...context });
-    const mention = person({ id: "mention", places: places(WEAKEST_PLACE) });
-    const nothing = person({ id: "nothing", places: places(0), closeness: 100 });
-    assert.equal(ids([alike({ closeness: 100 }), mention], weights)[0], "mention", String(weights));
-    assert.equal(ids([nothing, alike({})], weights)[0], "alike", String(weights));
-    // Goals as well may tip it only where three words or more count.
-    if (weights.length < 3) assert.equal(ids([alike({ closeness: 100, goalMatch: 1 }), mention], weights)[0], "mention", String(weights));
+/** Requests of two, three and eight words that weigh the same, and of two that do not. */
+const SEVERAL = [[1, 1], [1, 1, 1], Array.from({ length: 8 }, () => 1), [7, 3], [3, 7]];
+
+test("closeness never puts a look-alike beside other words ahead of the word itself, nor behind nothing", () => {
+  for (const weights of SEVERAL) {
+    for (const word of weights.keys()) {
+      const places = (place: number) => weights.map((_, i) => (i === word ? place : 1));
+      const alike = (closeness: number) => person({ id: "alike", places: places(LOOKS_ALIKE), closeness });
+      const mention = person({ id: "mention", places: places(WEAKEST_PLACE), closeness: 5 });
+      const nothing = person({ id: "nothing", places: places(0), closeness: 90 });
+      assert.equal(ids([alike(90), mention], weights)[0], "mention", `${weights} at ${word}`);
+      assert.equal(ids([nothing, alike(5)], weights)[0], "alike", `${weights} at ${word}`);
+    }
+  }
+});
+
+test("whoever has only look-alikes comes after everyone found by meaning, and before whoever has nothing", () => {
+  for (const weights of [[1], ...SEVERAL]) {
+    const alike = person({ id: "alike", places: weights.map(() => ONLY_LOOKS_ALIKE), closeness: 90 });
+    for (const similarity of [0.35, 0.45, 0.6]) {
+      const meant = person({ id: "meant", similarity, closeness: 5 });
+      assert.equal(ids([alike, meant], weights)[0], "meant", `${weights} at ${similarity}`);
+    }
+    const nothing = person({ id: "nothing", closeness: 90 });
+    assert.equal(ids([nothing, { ...alike, tieRank: 1 }], weights)[0], "alike", String(weights));
+    // And goals as well as closeness leave them behind a mention of any word.
+    const mention = person({ id: "mention", places: weights.map((_, i) => (i ? 0 : WEAKEST_PLACE)), closeness: 5 });
+    if (weights[0] === Math.min(...weights)) assert.equal(ids([{ ...alike, goalMatch: 1 }, mention], weights)[0], "mention", String(weights));
   }
 });
 

@@ -46,12 +46,17 @@ export const WEAKEST_PLACE = 0.6;
 /** Keeps context strictly below what the weakest matched word adds. */
 const BELOW = 0.99;
 /**
- * What a word is worth that only starts like the one typed, as Salesforce does for "sales". Half
- * the weakest place: whatever the closeness, whoever has it comes before whoever has nothing for
- * the word, and after whoever has the word or a form of it anywhere. A goal met as well may tip
- * that, in a request of three words or more.
+ * What a word is worth that only starts like the one typed, as "direction" does like "directors",
+ * to whoever has another word of the request: a VP of Art Direction comes before an art teacher,
+ * whatever the closeness. That is a third of the context, and the context at most 0.594 of the
+ * lightest word (`contextCap`), so it adds less than 0.198 of any word. A goal met as well may tip it.
  */
-export const LOOKS_ALIKE = WEAKEST_PLACE / 2;
+export const LOOKS_ALIKE = 0.2;
+/**
+ * And to whoever has none of the words that count in full. That finds them and no more: a Salesforce administrator is
+ * not in sales, and comes after an account executive who is found by meaning.
+ */
+export const ONLY_LOOKS_ALIKE = 0.003;
 
 /** 0 to `max`, with 0 for anything that is not a number. */
 const clamp = (value: number | null, max = 1) =>

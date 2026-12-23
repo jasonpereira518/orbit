@@ -12,7 +12,7 @@ import { getDb } from "../src/db";
 import { contactExperiences, contactTags, contacts, tags } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
-import { LOOKS_ALIKE } from "../src/lib/search-fit";
+import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE } from "../src/lib/search-fit";
 import { parseSearchRequest, type RequestWord } from "../src/lib/search-request";
 import { wordsArm, type WordHit } from "../src/lib/search-words-arm";
 import { run } from "./smoke/_env";
@@ -382,7 +382,8 @@ async function formsOfAWord() {
 
 /**
  * Salesforce only starts like "sales". Whoever has such a word is found for the least there is,
- * wherever it stands and whatever is said of the word, and it is no job they have or had.
+ * wherever it stands and whatever is said of the word, and it is no job they have or had. Beside
+ * another word that they do have it is worth something, and still less than a mention.
  */
 async function whatStartsAlike() {
   const U = fakeUserId("alike");
@@ -402,8 +403,10 @@ async function whatStartsAlike() {
     const found = await search(U, query);
     const word = parseSearchRequest(query).words.findIndex(({ text }) => text === "sales");
     const worth = (id: string) => hitOf(found, id)?.places[word];
+    // Two of them were at Quill, which nobody asks for in the other requests.
+    const least = alike.map((_, i) => (query.includes("Quill") && i >= 4 ? LOOKS_ALIKE : ONLY_LOOKS_ALIKE));
     t.check(`"${query}": what only starts like the word is found, for the least there is`,
-      alike.every((id) => worth(id) === LOOKS_ALIKE), show(alike.map(worth)));
+      same(alike.map(worth), least), show(alike.map(worth)));
     t.check(`"${query}": the word and a form of it in the notes are worth more`,
       real.every((id) => (worth(id) ?? 0) >= 0.6), show(real.map(worth)));
   }
@@ -447,6 +450,10 @@ async function whatStartsAlike() {
         ids(found)[0] === notes && found.hits.length === 200, `${ids(found).indexOf(notes) + 1 || "not found"} of ${found.hits.length}`);
     }
   }
+  const C = fakeUserId("alike_beside_crowd");
+  await addCrowd(C, { title: "Art Teacher" });
+  const directs = await add(C, "Art Direction", { id: lastId(), title: "VP, Art Direction" });
+  t.check("and beside another word it is found before 450 who have only that word", ids(await search(C, "art directors"))[0] === directs);
 }
 
 /** "Lawyer" finds an attorney, and "Texas" someone in Austin. */

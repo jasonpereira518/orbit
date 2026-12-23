@@ -14,7 +14,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
-import { LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
+import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
 import { relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 
@@ -55,8 +55,8 @@ const LIGHT_TOTAL = 0.5;
 /**
  * What a match is worth. `search_tsv` labels: A name; B company, school, title; C email,
  * location, how met, industry, opportunities; D summary and notes. "Stem" is another form of
- * the word, "short" another way of saying it. "Alike" is a word that only starts like it, which
- * is worth the same wherever it stands and whatever was said of the word.
+ * the word, "short" another way of saying it. A word that only starts like it is worth the same
+ * wherever it stands and whatever was said of the word (`LOOKS_ALIKE`).
  */
 const PLACE = {
   exactInA: 1,
@@ -72,7 +72,6 @@ const PLACE = {
   stemInC: 0.81,
   exactInD: 0.7,
   other: WEAKEST_PLACE,
-  alike: LOOKS_ALIKE,
 } as const;
 
 type Places = Record<keyof typeof PLACE, number>;
@@ -341,8 +340,12 @@ type Source = { row: string; text: SQL; role: SQL };
 const TOP: Source = { row: "top", text: sql`top.search_tsv`, role: sql`concat_ws(' ', top.school, top.title)` };
 const MATCHED: Source = { row: "matched", text: sql`contacts.search_tsv`, role: sql`concat_ws(' ', contacts.school, contacts.title)` };
 
-/** The highest place that applies to one matcher, or 0 for someone it does not match. */
-function placeOf(m: Matcher, i: number, { row, text, role }: Source = TOP): SQL {
+/** What a word that only starts alike is worth in a row of masks. `full` are the bits of the words that count in full. */
+const alikeIn = (row: string, full: number) =>
+  sql`case when ${has(`(${row}.hit & ~${row}.faint)`, full)} then ${num(LOOKS_ALIKE)} else ${num(ONLY_LOOKS_ALIKE)} end`;
+
+/** The highest place that applies to one matcher, or 0 for someone it does not match. `full` is as in `alikeIn`. */
+function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Source = TOP): SQL {
   const place = placesFor(m);
   const inLabels = (worth: number, terms: Term[], labels: string): Step[] =>
     terms.length ? [[worth, says(text, terms, labels)]] : [];
@@ -363,7 +366,7 @@ function placeOf(m: Matcher, i: number, { row, text, role }: Source = TOP): SQL 
         ...inLabels(place.shortInAB, m.short, roleLabels(m)),
       ];
   // The bits come first, being quicker to check than text.
-  return sql`case when not ${has(`${row}.hit`, bit(i))} then 0 when ${has(`${row}.faint`, bit(i))} then ${num(place.alike)} ${bestOf(
+  return sql`case when not ${has(`${row}.hit`, bit(i))} then 0 when ${has(`${row}.faint`, bit(i))} then ${alikeIn(row, full)} ${bestOf(
     [
       [place.tag, has(`${row}.tagged`, bit(i))],
       [isNoCompany ? SAID.past.currentJob : place.currentJob, has(`${row}.now_at`, bit(i))],
@@ -418,6 +421,8 @@ export async function wordsArm(
   const detailTags = words.reduce((bits, word, i) => (tagIsDetail(word) ? bits | bit(i) : bits), 0);
   /** The words whose past jobs are the best place, not a detail. */
   const leftBits = words.reduce((bits, word, i) => (leftIsBest(word) ? bits | bit(i) : bits), 0);
+  /** The words that count in full. */
+  const fullBits = words.reduce((bits, _, i) => (isLight[i] ? bits : bits | bit(i)), 0);
   /** The words the filter does not answer. */
   const asked = words.flatMap((_, i) => (creditedBits & bit(i) ? [] : [i]));
   /** Those someone has to match to count as found by what was typed. */
@@ -475,7 +480,7 @@ export async function wordsArm(
       : sql`case ${sql.join(
           roughPlaces(i, words[i]).map(([place, bits]) => sql`when ${has("rough", bits)} then ${num(place)}`),
           sql` `
-        )} when ${has("faint", bit(i))} then ${num(PLACE.alike)} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
+        )} when ${has("faint", bit(i))} then ${alikeIn("combinations", fullBits)} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
   const roughExtra = hasExtra
     ? sql`case when ${has("rough", inRole(words.length) | inDetail(words.length))} then ${num(PLACE.shortInAB)}
           when ${has("hit", extraBit)} then ${num(PLACE.other)} else 0 end`
@@ -504,7 +509,7 @@ export async function wordsArm(
   // when all of them have it only in a detail or the notes.
   const closerPlace = (i: number) => {
     // After these a detail or a past job may be worth more than a role, so every place has to be told apart.
-    if (words[i].cue === "in" || tagIsDetail(words[i]) || leftIsBest(words[i])) return placeOf(wordMatchers[i], i, MATCHED);
+    if (words[i].cue === "in" || tagIsDetail(words[i]) || leftIsBest(words[i])) return placeOf(wordMatchers[i], i, fullBits, MATCHED);
     const { exact, stem, short } = wordMatchers[i];
     const place = placesFor(wordMatchers[i]);
     const role = roleLabels(wordMatchers[i]);
@@ -656,8 +661,8 @@ export async function wordsArm(
       select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
         (top.said | top.tagged | top.tagged_short | top.alike) > 0 as via_text,
         (top.now_at | top.was_at | top.other_at) > 0 as via_history, top.now_at > 0 as current,
-        ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
-        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : placeOf(wordMatchers[i], i)} as ${col("p", i)}`, sql`, `)}
+        ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length, fullBits)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
+        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : placeOf(wordMatchers[i], i, fullBits)} as ${col("p", i)}`, sql`, `)}
       from top
     )
     -- Counting without a group gives one row even over nobody, so "weights" always has its row,
