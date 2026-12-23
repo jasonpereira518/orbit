@@ -252,6 +252,31 @@ async function lightWords() {
   await addCrowd(crowd, { title: "Tax adviser" });
   const last = await add(crowd, "Last", { id: lastId(), title: "Tax background checks" });
   t.check("someone with both leads 450 with one", ids(await search(crowd, "someone with a background in tax"))[0] === last);
+
+  // Wherever each of the two stands, and also where a filter has already answered the other.
+  const everywhere: [where: string, person: Person][] = [
+    ["text", { title: "Tax adviser" }], ["a tag", { tags: ["tax"] }], ["a job", { jobs: [{ at: "Tax Labs", left: 2019 }] }],
+  ];
+  const lightIn: Person[] = [{ notes: "Has a background." }, { tags: ["background"] }, { jobs: [{ at: "Background Labs", current: true }] }];
+  for (const [n, [where, person]] of everywhere.entries()) {
+    const U = fakeUserId(`light_apart_${n}`);
+    await addCrowd(U, person.title ? { title: person.title } : {});
+    if (person.tags) await tagEveryone(await newTag(U, "tax"), U);
+    if (person.jobs) await (await getDb()).execute(sql`
+      insert into contact_experiences (id, user_id, contact_id, kind, organization, organization_normalized, is_current, end_year, source)
+      select gen_random_uuid(), ${U}, id, 'role', 'Tax Labs', 'tax labs', false, 2019, 'extension' from contacts where user_id = ${U}`);
+    const both = [];
+    for (const [i, light] of lightIn.entries()) both.push(await add(U, `Both ${i}`, {
+      ...person, ...light, id: lastId(),
+      tags: [...(person.tags ?? []), ...(light.tags ?? [])], jobs: [...(person.jobs ?? []), ...(light.jobs ?? [])],
+    }));
+    const query = "someone with a background in tax";
+    const options: [how: string, options: Options][] = [["", {}], [", with a filter for it", { filter: sql`contacts.user_id = ${U}`, credited: [1] }]];
+    for (const [how, option] of options) {
+      const got = ids(await search(U, query, option)).slice(0, 3).sort();
+      t.check(`"tax" in ${where}${how}: those with "background" in a note, a tag or a job lead 450 without`, same(got, [...both].sort()), show(got));
+    }
+  }
 }
 
 /**

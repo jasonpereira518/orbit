@@ -21,6 +21,7 @@ import { getDb, isPgvectorAvailable } from "../src/db";
 import {
   contacts, contactEmbeddings, contactExperiences, contactTags, tags, userGoals, userProjects,
 } from "../src/db/schema";
+import { normalizeCompanyKey } from "../src/lib/company-name";
 import { hybridSearchContacts, type RankedContact } from "../src/lib/hybrid-search";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { loadSearchContext } from "../src/lib/search-context";
@@ -288,6 +289,7 @@ async function main() {
   await namesWithAPlace(db);
   await leftOrWentTo(db);
   await graduates(db);
+  await everyWordFirst(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -675,6 +677,88 @@ async function graduates(db: Db) {
   for (const query of ["any new grads?", "recent grads"]) {
     const found = names(await hybridSearchContacts(account, { query })).sort();
     check(`"${query}" finds both graduates and nobody else`, same(found, ["Ann Grad", "Bo Class"]), found.join(", "));
+  }
+}
+
+/** Requests, with what someone's profile says for each word that matters. Many of the words are general ones. */
+const SPREAD: [query: string, ...words: string[]][] = [
+  ["recommended plumbers", "Recommended", "Plumber"],
+  ["expert accountants", "Expert", "Accountant"],
+  ["fintech experts", "Fintech", "Expert"],
+  ["skilled carpenters", "Skilled", "Carpenter"],
+  ["helpful recruiters", "Helpful", "Recruiter"],
+  ["designers looking for a job", "Designer", "Job"],
+  ["who used to work at Quill and is looking for a job", "Quill", "Job"],
+  ["former Via designers", "Via", "Designer"],
+  ["designers with Via experience", "Designer", "Via", "Experience"],
+  ["anyone interested in robotics", "Interested", "Robotics"],
+  ["people who love sailing", "Love", "Sailing"],
+  ["the team lead at Quill", "Team", "Lead", "Quill"],
+  ["good tax lawyers", "Good", "Tax", "Lawyer"],
+  ["experienced welders in Keswick", "Experienced", "Welder", "Keswick"],
+  ["sailing people based in Keswick", "Sailing", "Based", "Keswick"],
+  ["still life painters", "Still", "Life", "Painter"],
+  ["fellow Tufts grads", "Fellow", "Tufts", "Grad"],
+  ["Goes Funeral Care", "Goes", "Funeral", "Care"],
+  ["marine biologists", "Marine", "Biologist"],
+  ["pottery teachers", "Pottery", "Teacher"],
+  ["who is at Harper in sales", "Harper", "Sales"],
+  ["wine importers", "Wine", "Importer"],
+  ["ex-Quill bakers", "Quill", "Baker"],
+  ["violin makers in Keswick", "Violin", "Maker", "Keswick"],
+  ["hospital board members", "Hospital", "Board", "Member"],
+];
+
+/**
+ * Whoever has every word comes before whoever has all but one of them in the same places, however
+ * close, wherever the words stand. One account per request holds the ways of spreading its words
+ * over a text, a tag and a past job, so that each request is searched for once. Of three words
+ * every two stand in every pair of places, since a search returns no more than 80 people.
+ */
+async function everyWordFirst(db: Db) {
+  const spreadsOf = (count: number) =>
+    [..."xtj"].flatMap((a, i) => [..."xtj"].map((b, j) => a + b + (count > 2 ? "xtj"[(i + j) % 3] : "")));
+  type Spread = { fullName: string; closeness: number; text: string[]; tagged: string[]; left: string[] };
+  const accounts = SPREAD.map(([query, ...words], n) => ({
+    query,
+    words,
+    userId: `smoke-hybrid-spread-${n}`,
+    people: spreadsOf(words.length).flatMap((spread) =>
+      [-1, ...words.keys()].map((missing): Spread => {
+        const at = (place: string) => words.filter((_, i) => i !== missing && spread[i] === place);
+        return { fullName: `${spread} ${missing}`, closeness: missing < 0 ? 5 : 90, text: at("x"), tagged: at("t"), left: at("j") };
+      })
+    ),
+  }));
+  const people = accounts.flatMap(({ userId, people }) => people.map((person) => ({ userId, ...person })));
+  const added = await db.insert(contacts).values(people.map(({ userId, fullName, closeness, text }) => (
+    { userId, fullName, closeness, title: text.join(" ") || "Clerk" }))).returning();
+  const named = await db.insert(tags).values(accounts.flatMap(({ userId, words }) =>
+    words.map((word) => ({ userId, name: word.toLowerCase() })))).returning();
+  const tagOf = new Map(named.map(({ userId, name, id }) => [`${userId} ${name}`, id]));
+  await db.insert(contactTags).values(people.flatMap(({ userId, tagged }, i) =>
+    tagged.map((word) => ({ contactId: added[i].id, tagId: tagOf.get(`${userId} ${word.toLowerCase()}`)! }))));
+  type Past = typeof contactExperiences.$inferInsert;
+  await db.insert(contactExperiences).values(people.flatMap(({ userId, left }, i) =>
+    left.map((word): Past => ({
+      userId, contactId: added[i].id, organization: `${word} Works`, organizationNormalized: normalizeCompanyKey(`${word} Works`),
+      kind: "role", isCurrent: false, endYear: 2019, source: "extension",
+    }))));
+
+  for (const { query, words, userId, people } of accounts) {
+    const place = new Map((await hybridSearchContacts(userId, { query, limit: 80 })).map((hit, i) => [hit.fullName, i]));
+    const wrong = people.flatMap(({ fullName }) => {
+      const [spread, missing] = fullName.split(" ");
+      const [all, one] = [place.get(`${spread} -1`), place.get(fullName)];
+      if (missing === "-1") return all === undefined ? [`${spread} is not found`] : [];
+      return one !== undefined && all !== undefined && one < all ? [`${spread} without ${words[Number(missing)]} is ahead`] : [];
+    });
+    check(`"${query}": every word comes before all but one, wherever they stand`, !wrong.length, `${wrong.length}: ${wrong.slice(0, 4).join("; ")}`);
+    // A general word finds nobody by itself, and every other one does.
+    const inFull = parseSearchRequest(query).words.filter((word) => !word.light);
+    const lost = people.filter(({ fullName, text, tagged, left }) =>
+      !place.has(fullName) && [...text, ...tagged, ...left].some((said) => inFull.some(({ stem }) => said.toLowerCase().startsWith(stem))));
+    check(`"${query}": whoever has a word that finds people is found`, !lost.length, lost.slice(0, 4).map(({ fullName }) => fullName).join("; "));
   }
 }
 

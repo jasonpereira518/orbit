@@ -374,9 +374,13 @@ export async function wordsArm(
   const asked = words.flatMap((_, i) => (creditedBits & bit(i) ? [] : [i]));
   /** Those someone has to match to count as found by what was typed. */
   const askedInFull = asked.filter((i) => !isLight[i]);
-  /** Whatever finds people. A light word is only looked for in those the others find. */
+  /**
+   * Whatever finds people. A light word finds nobody. It counts for whoever the others find,
+   * wherever it stands: a plumber tagged "recommended" has both words of "recommended plumbers".
+   */
   const finders = matchers.filter((_, i) => !isLight[i]);
-  const finderBits = matchers.reduce((bits, _, i) => (isLight[i] ? bits : bits | bit(i)), 0);
+  const lightOnes = matchers.filter((_, i) => isLight[i]);
+  const bitsWhere = (light: boolean) => matchers.reduce((bits, _, i) => (!!isLight[i] === light ? bits | bit(i) : bits), 0);
   const forEachWord = (part: (i: number) => SQL, separator: SQL) =>
     sql.join(words.map((_, i) => part(i)), separator);
 
@@ -476,6 +480,40 @@ export async function wordsArm(
       )} end desc, `
     : sql``;
 
+  /**
+   * A row for each text, tag and job that has one of these words, whose bits are `bits`. In
+   * order: id, said, tagged, tagged_short, now_at, was_at, left_in, rough. `among` joins the
+   * people to look at, and `amongTexts` those whose text to read.
+   */
+  const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL, amongTexts = among) => sql`
+      select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
+        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough
+      from (
+        -- "offset 0" has "said" worked out once a row rather than wherever it is used.
+        select contacts.id, contacts.search_tsv, ${
+          // With one matcher, the "where" has already asked.
+          matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
+        } as said
+        from contacts ${amongTexts(sql`contacts.id`)}
+        where contacts.user_id = ${userId} and ${says(tsv, some.flatMap(inText))} offset 0
+      ) found
+      union all
+      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0
+      from tag_matches tag join contact_tags link on link.tag_id = tag.id ${among(sql`link.contact_id`)}
+      where ${has("(tag.tagged | tag.tagged_short)", bits)}
+      union all
+      select job.contact_id, 0, 0, 0,
+        case when job.is_current then found.bits else 0 end, case when job.is_current then 0 else found.bits end,
+        job.end_year, 0
+      from (
+        -- "offset 0" has the padded name made once a row rather than once a pattern.
+        select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
+        from contact_experiences where user_id = ${userId} and ${mayWorkAt(some.flatMap((m) => m.org))} offset 0
+      ) job
+      cross join lateral (select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits) found
+      ${among(sql`job.contact_id`)}
+      where ${has("found.bits", bits)}`;
+
   const db = await getDb();
   const result = await db.execute(sql`
     with ${
@@ -489,37 +527,23 @@ export async function wordsArm(
         ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short
       -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
-      where ${says(sql`tag.words`, finders.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
-    ), hits as (
-      select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough
-      from (
-        -- "offset 0" has "said" worked out once a row rather than wherever it is used.
-        select contacts.id, contacts.search_tsv, ${
-          // With one matcher, the "where" has already asked.
-          matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
-        } as said
-        from contacts ${inFilter(sql`contacts.id`)}
-        where contacts.user_id = ${userId} and ${says(tsv, finders.flatMap(inText))} offset 0
-      ) found
-      -- The rest in the same order: said, tagged, tagged_short, now_at, was_at, left_in, rough.
-      union all
-      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0
-      from tag_matches tag join contact_tags link on link.tag_id = tag.id ${inFilter(sql`link.contact_id`)}
-      union all
-      select job.contact_id, 0, 0, 0,
-        case when job.is_current then found.bits else 0 end, case when job.is_current then 0 else found.bits end,
-        job.end_year, 0
-      from (
-        -- "offset 0" has the padded name made once a row rather than once a pattern.
-        select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
-        from contact_experiences where user_id = ${userId} and ${mayWorkAt(finders.flatMap((m) => m.org))} offset 0
-      ) job
-      cross join lateral (select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits) found
-      ${inFilter(sql`job.contact_id`)}
-      where ${has("found.bits", finderBits)}
+      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
+    ), hits as (${rowsOfHits(finders, bitsWhere(false), inFilter)}
       ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
-    ), matched as materialized (
+    )${
+      lightOnes.length
+        ? sql`, people as materialized (
+      select id, bit_or(said) as said from hits group by id
+    ), light_hits as (${rowsOfHits(
+      lightOnes,
+      bitsWhere(true),
+      (contactId) => sql`join people on people.id = ${contactId}`,
+      // A text that has one of the other words was read for the light ones as well.
+      (contactId) => sql`join people on people.id = ${contactId} and people.said = 0`
+    )}
+    )`
+        : sql``
+    }, matched as materialized (
       select id,
         bit_or(rough | ((${detailTags ? sql`((tagged | tagged_short) & ${num(allBits & ~detailTags)})` : sql`tagged | tagged_short`} | now_at) << ${num(MASK_WIDTH)}) | was_at${
           detailTags ? sql` | ((tagged | tagged_short) & ${num(detailTags)})` : sql``
@@ -530,7 +554,7 @@ export async function wordsArm(
         bit_or(now_at) as now_at, bit_or(was_at) as was_at,
         bit_or(said | tagged | tagged_short | now_at | was_at) | ${num(creditedBits)} as hit,
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
-      from hits group by id
+      from ${lightOnes.length ? sql`(select * from hits union all select * from light_hits) hits` : sql`hits`} group by id
     ), combinations as materialized (
       select hit, rough, count(*) as people from matched group by hit, rough
     ), weights as materialized (
