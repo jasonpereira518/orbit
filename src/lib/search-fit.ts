@@ -215,6 +215,13 @@ export function nameRestMatcher(query: string, words: RequestWord[]): ((name: st
   };
 }
 
+/** Whether a name is all that was typed, whichever part of it comes first: "Do Thao" for Thao Do. */
+export function wholeNameMatcher(query: string): (name: string) => boolean {
+  const partsOf = (text: string) => nameTokens(text).sort().join(" ");
+  const typed = partsOf(query);
+  return (name) => partsOf(name) === typed;
+}
+
 /** How much a query reads like this name, 0 to 1, allowing for typos. */
 export function nameLikeness(query: string, name: string): number {
   const typed = nameTokens(query);

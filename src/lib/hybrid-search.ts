@@ -17,7 +17,7 @@ import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
-import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, type Candidate } from "@/lib/search-fit";
+import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
 
@@ -609,7 +609,10 @@ function gather(
     const row = nameOf.get(id);
     return hitOf.get(id) ?? (row && { fullName: row.full_name, preferredName: row.preferred_name });
   };
-  const fitsRest = request.looksLikeName ? nameRestMatcher(query, request.words) : null;
+  // "Do" is a word of asking in most requests, so "Thao Do" does not look like a name. It is one
+  // all the same where it is all of somebody's, who is then the only one it is asking for.
+  const rest = nameRestMatcher(query, request.words);
+  const fitsRest = rest && !request.looksLikeName ? wholeNameMatcher(query) : rest;
   const fitting = new Set(
     fitsRest &&
       [...fused.keys()].filter((id) => {

@@ -624,6 +624,8 @@ async function namesOfOrdinaryWords(db: Db) {
     "Pooja More", "Thomas More", "Even Hansen", "Dan Speaks", "Great Okafor", "Job Tate", "Joan Grad", "Mark Best",
     "Courtney Love", "Steve Jobs", "Jason Good", "Ann Need", "Meet Patel", "Rosa People", "Lee Wanted", "Ada Still More",
     "Cruz Nearby", "Ivo Former", "Nia Company", "Said Between", "Rex Before", "Olu Currently",
+    // No request has these as a name, but all of somebody's name typed out is one.
+    "Thao Do", "Kim An", "Jack So", "Hoa My",
   ];
   const others = ["Abbott", "Baird", "Castle", "Doyle", "Easton", "Fulton", "Garner", "Hobart", "Ingram"];
   await addPeople(db, account, owners.flatMap((owner) => [

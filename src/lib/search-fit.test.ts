@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, ONLY_LOOKS_ALIKE, orderCandidates, WEAKEST_PLACE,
+  contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, ONLY_LOOKS_ALIKE, orderCandidates, WEAKEST_PLACE, wholeNameMatcher,
   type Candidate, type PersonText,
 } from "@/lib/search-fit";
 import { parseSearchRequest, type SearchRequest } from "@/lib/search-request";
@@ -288,6 +288,15 @@ test("of two people with every word typed, the one with no other name comes firs
   assert.deepEqual(ids([longer, exact], [1, 1]), ["exact", "longer"]);
   // Only a hair: whoever the user is close to is still the likelier one to be meant.
   assert.deepEqual(ids([exact, { ...longer, closeness: 80 }], [1, 1]), ["longer", "exact"]);
+});
+
+test("a whole name is all that was typed and nothing else, in any order", () => {
+  const isIt = (query: string, name: string) => wholeNameMatcher(query)(name);
+  assert.ok(isIt("thao do", "Thao Do"));
+  assert.ok(isIt("Do Thao", "Thao Do"));
+  assert.ok(!isIt("thao do", "Thao Doyle"));
+  assert.ok(!isIt("thao do", "Thao Van Do"));
+  assert.ok(!isIt("do I know Thao", "Thao Do"));
 });
 
 test("an empty query or name is like nothing", () => {
