@@ -875,7 +875,7 @@ test("the dashboard’s follow-ups and reminders open the composer", async ({ pa
   test.setTimeout(360_000);
   await addPerson(page, everyDetail("Dash Board"));
   // Only someone met gets a follow-up booked for now, which is what this card lists.
-  const notes = page.getByRole("textbox", { name: "Notes" });
+  const notes = page.getByRole("combobox", { name: "Notes" });
   await untilHydrated(
     async () => {
       if (!(await notes.isVisible())) await page.getByRole("button", { name: "Log interaction" }).click({ timeout: 5_000 });
@@ -897,9 +897,12 @@ test("the dashboard’s follow-ups and reminders open the composer", async ({ pa
   const before = await calls(page);
   await openedFree(page, await pressUntilOpen(page, followUp, /^Message /), before);
 
+  // The card leaves out what Orbit booked for someone in that list, so this one is their own.
+  await addReminder(page, "Ask Dash about Friday", "Dash Board");
+  await page.goto("/dashboard");
   const card = page.locator("#reminders");
-  const drafted = await pressUntilOpen(page, card.getByRole("button", { name: "Draft follow-up" }).first(), /^Message /);
-  await expect(drafted.getByText(/^From your reminder “.+”$/)).toBeVisible();
+  const drafted = await pressUntilOpen(page, card.getByRole("button", { name: "Draft follow-up" }).first(), "Message Dash Board");
+  await expect(drafted.getByText("From your reminder “Ask Dash about Friday”")).toBeVisible();
   await expect(messageIn(drafted)).toHaveValue(/stub draft/);
   await page.waitForTimeout(1_000);
   expect(await calls(page)).toBe(before + 1);
