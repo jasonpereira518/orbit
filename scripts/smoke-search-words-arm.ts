@@ -183,6 +183,14 @@ async function whatWasSaidOfAWord() {
     t.check("  best first", result.hits.every((h, i) => i === 0 || h.places[at] <= result.hits[i - 1].places[at]), show(result.hits.map((h) => h.places[at])));
   }
 
+  // Where someone lives says little about a name the place is only part of, and still finds them.
+  const college = fakeUserId("cue_in_name");
+  const studied = await add(college, "Kim Studied", { school: "Boston College" });
+  const lives = await add(college, "Lou Lives", { school: "Quill College", location: "Boston" });
+  const alumni = await search(college, "Boston College alumni");
+  placed("a place in the name of a school is worth most as the school", alumni, studied, [0.97, 0.97, 0]);
+  placed("  and less as where someone lives", alumni, lives, [0.7, 0.97, 0]);
+
   const sales = fakeUserId("cue_field");
   const title = await add(sales, "Hal Title", { title: "Sales Director" });
   const field = await add(sales, "Ida Field", { industry: "sales" });

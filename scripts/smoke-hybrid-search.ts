@@ -285,6 +285,7 @@ async function main() {
   await namesBesideOtherForms(db);
   await generalWords(db);
   await namesOfOrdinaryWords(db);
+  await namesWithAPlace(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -601,6 +602,38 @@ async function namesOfOrdinaryWords(db: Db) {
         hits[0]?.fullName === owner && (hits.length < 2 || hits[1].relevance < 1), hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
     }
   }
+}
+
+/** A school, a bank or an airline named after a place is not whoever lives there. */
+async function namesWithAPlace(db: Db) {
+  await comesFirst(db, "smoke-hybrid-place-names-user", [
+    { fullName: "Ann Chi", school: "University of Chicago", location: "Boston", closeness: 5 },
+    { fullName: "Bo Stan", school: "Stanford University", location: "Chicago" },
+    { fullName: "Cam Nor", school: "Northwestern University", location: "Chicago" },
+    { fullName: "Di Tex", school: "University of Texas", location: "Oslo", closeness: 5 },
+    { fullName: "Ed Rice", school: "Rice University", location: "Houston, Texas" },
+    { fullName: "Flo Mich", school: "University of Michigan", location: "Oslo", closeness: 5 },
+    { fullName: "Gus Det", title: "Clerk", location: "Detroit, Michigan" },
+    { fullName: "Hana Wash", school: "Washington State University", location: "Oslo", closeness: 5 },
+    { fullName: "Ira Sea", title: "Clerk", location: "Seattle, Washington State" },
+    { fullName: "Jo Boa", company: "Bank of America", location: "Oslo", closeness: 5 },
+    { fullName: "Kai Riv", company: "River Bank", location: "Houston, United States of America" },
+    { fullName: "Lea Air", company: "Air France", location: "Oslo", closeness: 5 },
+    { fullName: "Max Liq", company: "Air Liquide", location: "Paris, France" },
+  ], [
+    ["who went to the University of Chicago?", "Ann Chi"],
+    ["University of Chicago alumni", "Ann Chi"],
+    ["people from the University of Texas", "Di Tex"],
+    ["who went to Michigan?", "Flo Mich"],
+    ["who graduated from Michigan", "Flo Mich"],
+    ["Michigan grads", "Flo Mich"],
+    ["who went to Washington State", "Hana Wash"],
+    ["people from Bank of America", "Jo Boa"],
+    ["Bank of America alumni", "Jo Boa"],
+    ["someone from Air France", "Lea Air"],
+    // And from a bare place is whoever is there.
+    ["people from Michigan", "Gus Det"],
+  ]);
 }
 
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */

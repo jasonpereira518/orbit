@@ -88,9 +88,16 @@ const SAID: Record<Cue, Places> = {
   past: { ...PLACE, pastJob: 1, tag: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7 },
 };
 
-const placesFor = (cue?: Cue): Places => (cue ? SAID[cue] : PLACE);
+/** What the request says of a word, which decides what each place is worth for it. */
+type Said = Pick<RequestWord, "cue" | "inName">;
+
+function placesFor({ cue, inName }: Said): Places {
+  const places = cue ? SAID[cue] : PLACE;
+  // Who studied elsewhere and lives in Boston is not what "Boston College" asks for.
+  return inName ? { ...places, exactInC: PLACE.exactInD, shortInC: PLACE.exactInD, stemInC: PLACE.other } : places;
+}
 /** Whether a past job is the best match there is, better even than a current one. */
-const leftIsBest = (cue?: Cue) => placesFor(cue).pastJob === 1;
+const leftIsBest = (said: Said) => placesFor(said).pastJob === 1;
 /** The labels of a person's name and role, or of the role alone where a name is not meant. */
 const roleLabels = (cue?: Cue) => (cue ? "B" : "AB");
 
@@ -147,7 +154,7 @@ function distinct(terms: Term[]): Term[] {
 }
 
 /** The terms that match one request word, or all the extra terms together. */
-type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[]; cue?: Cue };
+type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[] } & Said;
 
 const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
 const inTag = (m: Matcher) => [...m.exact, ...m.stem];
@@ -159,6 +166,7 @@ function matcherOf(word: RequestWord): Matcher {
   const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
   return {
     cue: word.cue,
+    inName: word.inName,
     exact: asWritten(clean(word.text)),
     stem: form(stem),
     short: short.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
@@ -257,12 +265,12 @@ const inRole = (i: number) => bit(i + MASK_WIDTH);
 const inName = (i: number) => bit(i + 2 * MASK_WIDTH);
 
 /** What an exact match is worth in each, best first. */
-function roughPlaces(i: number, cue?: Cue): Array<[place: number, bits: number]> {
-  const { exactInA, exactInB, exactInC, pastJob } = placesFor(cue);
+function roughPlaces(i: number, said: Said): Array<[place: number, bits: number]> {
+  const { exactInA, exactInB, exactInC, pastJob } = placesFor(said);
   const tiers: Array<[number, number]> = [
-    [leftIsBest(cue) ? pastJob : exactInA, inName(i)],
+    [leftIsBest(said) ? pastJob : exactInA, inName(i)],
     [exactInB, inRole(i)],
-    [exactInC, inDetail(i)],
+    [Math.max(exactInC, pastJob === 1 ? 0 : pastJob), inDetail(i)],
   ];
   return tiers.sort(([a], [b]) => b - a);
 }
@@ -288,7 +296,7 @@ function bestOf(steps: Step[], otherwise: number): SQL {
 
 /** The highest place that applies to one matcher, or 0 for someone it does not match. */
 function placeOf(m: Matcher, i: number): SQL {
-  const place = placesFor(m.cue);
+  const place = placesFor(m);
   const role = roleLabels(m.cue);
   const inLabels = (worth: number, terms: Term[], labels: string): Step[] =>
     terms.length ? [[worth, says(sql`top.search_tsv`, terms, labels)]] : [];
@@ -343,7 +351,7 @@ export async function wordsArm(
     0
   );
   /** The words whose past jobs are the best place, not a detail. */
-  const leftBits = words.reduce((bits, { cue }, i) => (leftIsBest(cue) ? bits | bit(i) : bits), 0);
+  const leftBits = words.reduce((bits, word, i) => (leftIsBest(word) ? bits | bit(i) : bits), 0);
   /** The words the filter does not answer. */
   const asked = words.flatMap((_, i) => (creditedBits & bit(i) ? [] : [i]));
   /** Those someone has to match to count as found by what was typed. */
@@ -375,7 +383,7 @@ export async function wordsArm(
         ? sql`when ${labelled(m, "B")} then ${num(inRole(i))}`
         : sql`when ${labelled(m, "AB")} then case when ${labelled(m, "A")} then ${num(inName(i))} else ${num(inRole(i))} end`;
       const detail = sql`when ${labelled(m, "C")} then ${num(inDetail(i))}`;
-      const { exactInB, exactInC } = placesFor(m.cue);
+      const { exactInB, exactInC } = placesFor(m);
       const best = exactInC > exactInB ? sql`${detail} ${role}` : sql`${role} ${detail}`;
       return sql`case when not ${has("found.said", bit(i))} then 0 ${best} else 0 end`;
     }),
@@ -394,7 +402,7 @@ export async function wordsArm(
     creditedBits & bit(i)
       ? sql`1`
       : sql`case ${sql.join(
-          roughPlaces(i, words[i].cue).map(([place, bits]) => sql`when ${has("rough", bits)} then ${num(place)}`),
+          roughPlaces(i, words[i]).map(([place, bits]) => sql`when ${has("rough", bits)} then ${num(place)}`),
           sql` `
         )} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
   const roughExtra = hasExtra
@@ -425,7 +433,7 @@ export async function wordsArm(
   // when all of them have it only in a detail or the notes.
   const closerPlace = (i: number) => {
     const { exact, stem, short, cue } = wordMatchers[i];
-    const place = placesFor(cue);
+    const place = placesFor(wordMatchers[i]);
     const role = roleLabels(cue);
     // A tag or a current job is worth as much in any form of the word.
     const steps: Step[] = [

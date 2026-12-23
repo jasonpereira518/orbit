@@ -71,6 +71,43 @@ test("right after \"at\" or \"from\" a general word is a name, and counts in ful
   for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
 });
 
+test("a word that says something of the next one may start a name instead", () => {
+  const rows: [string, string[]][] = [
+    ["who works at Near Protocol", ["near:org", "protocol:org"]],
+    ["people from Near Protocol", ["near:org", "protocol:org"]],
+    ["anyone at Former Studio?", ["former:org", "studio:org"]],
+    ["who used to work at Former Studio", ["former:past", "studio:past"]],
+    ["who left Via", ["via:past"]],
+    ["ex-Via", ["via:past"]],
+    ["ex-Just Eat", ["just:past", "eat:past"]],
+    ["who used to work at the Harbor", ["harbor:past"]],
+    // And here it does not.
+    ["people from near Boston", ["boston:near"]],
+    ["anyone near Keswick", ["keswick:near"]],
+    ["former Quill bakers", ["quill:past", "bakers"]],
+    ["ex-employees of Quill", ["quill:past"]],
+    ["painters on the left bank", ["painters", "left", "bank"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+  assert.deepEqual(lightOnes("who left recently to bake"), ["left", "recently"]);
+});
+
+test("whose alumni or employees is a name of any length", () => {
+  const rows: [string, string[]][] = [
+    ["Bank of America alumni", ["bank:alum", "america:alum"]],
+    ["Bank of the West grads", ["bank:alum", "west:alum"]],
+    ["Harbor Quill employees", ["harbor:org", "quill:org"]],
+    ["Via employees in Boston", ["via:org", "boston:near"]],
+    ["any Best Buy employees?", ["buy:org"]],
+    ["employees of Quill", ["quill"]],
+    ["Texas employees", ["texas:org"]],
+    ["Near Protocol employees", ["protocol:org"]],
+    ["Near Protocol alumni", ["protocol:alum"]],
+    ["employee relations", ["relations"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
 test("what is said of anyone, or of any job, does not count in full", () => {
   const rows: [string, string[]][] = [
     // Ways of asking.
@@ -272,6 +309,8 @@ test("a word of asking that may be part of a name is looked for lightly", () => 
     ["Best Buy", ["best"]],
     ["Help Scout", ["help"]],
     ["people from Best Buy", ["best"]],
+    ["do you know Kim Best?", ["best"]],
+    ["Best Buy employees in Keswick", ["best", "employees"]],
     ["who works at Harbor Network", ["network"]],
     ["anyone at Harbor Works?", ["works"]],
     // Not here.
@@ -599,12 +638,27 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
   assert.deepEqual(cues("anyone in real estate"), ["real:in", "estate:in"]);
   // Nobody is "at" a country or "from" a company there, but "at" one named after it they are.
   assert.deepEqual(cues("anyone from Germany"), ["germany:near"]);
-  assert.deepEqual(cues("who went to Lisbon"), ["lisbon:near"]);
+  // A school may be called after its place, so nothing about "went to" makes that school worth less.
+  assert.deepEqual(cues("who went to Lisbon"), ["lisbon:alum"]);
+  assert.deepEqual(cues("who graduated from Michigan"), ["michigan:alum"]);
+  assert.ok(altsOf("who went to Texas").includes("austin"));
   // Unless it only starts the name of one.
   assert.deepEqual(cues("friends from Durham University"), ["friends", "durham:org", "university:org"]);
   assert.deepEqual(cues("people from Boston Consulting"), ["boston:org", "consulting:org"]);
   assert.deepEqual(cues("who went to Georgia State"), ["georgia:alum", "state:alum"]);
   assert.deepEqual(cues("people from New York who paint"), ["new:near", "york:near", "paint"]);
+  // Or ends it.
+  assert.deepEqual(cues("people from the University of Texas"), ["university:org", "texas:org"]);
+  assert.deepEqual(cues("people from Bank of America"), ["bank:org", "america:org"]);
+  assert.deepEqual(cues("someone from Air France"), ["air:org", "france:org"]);
+  assert.deepEqual(cues("people from Quill or Boston"), ["quill:org", "boston:near"]);
+  assert.ok(altsOf("someone from sunny Texas", 1).includes("austin"));
+  const inName = (query: string) => words(query).filter((w) => w.inName).map((w) => w.text);
+  assert.deepEqual(inName("who went to Boston College"), ["boston"]);
+  assert.deepEqual(inName("Boston College alumni"), ["boston"]);
+  assert.deepEqual(inName("anyone at Bank of America"), ["america"]);
+  assert.deepEqual(inName("used to work at New York Life"), ["new", "york"]);
+  for (const query of ["who went to New York", "Michigan alumni", "bakers in Boston", "Boston"]) assert.deepEqual(inName(query), [], query);
   assert.deepEqual(cues("anyone at Texas Instruments"), ["texas:org", "instruments:org"]);
   assert.deepEqual(altsOf("who works for Air Canada", 1), []);
   assert.deepEqual(altsOf("anyone at Bank of America", 1), []);
