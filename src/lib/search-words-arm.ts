@@ -257,20 +257,27 @@ const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
  *
  * A word something was said of leaves its bit for a name unset, since a name is then worth less
  * than the notes. Where a past job is the best place there is, as after "used to work at", that
- * bit is for one.
+ * bit is for one. A tag goes with the roles, or with the details where a role is worth less than
+ * a tag, as after "near".
  */
 const MASK_WIDTH = 10;
 const inDetail = (i: number) => bit(i);
 const inRole = (i: number) => bit(i + MASK_WIDTH);
 const inName = (i: number) => bit(i + 2 * MASK_WIDTH);
 
-/** What an exact match is worth in each, best first. */
+const tagIsDetail = (said: Said) => placesFor(said).tag > placesFor(said).exactInB;
+
+/**
+ * What the best match is worth in each, best first. After "in" the best detail is worth more than
+ * a role, but another way of saying it less, so neither is put first until both are looked at.
+ */
 function roughPlaces(i: number, said: Said): Array<[place: number, bits: number]> {
-  const { exactInA, exactInB, exactInC, pastJob } = placesFor(said);
+  const { exactInA, exactInB, exactInC, pastJob, tag } = placesFor(said);
+  const detail = Math.max(exactInC, leftIsBest(said) ? 0 : pastJob, tagIsDetail(said) ? tag : 0);
   const tiers: Array<[number, number]> = [
     [leftIsBest(said) ? pastJob : exactInA, inName(i)],
-    [exactInB, inRole(i)],
-    [Math.max(exactInC, pastJob === 1 ? 0 : pastJob), inDetail(i)],
+    [said.cue === "in" ? detail : exactInB, inRole(i)],
+    [detail, inDetail(i)],
   ];
   return tiers.sort(([a], [b]) => b - a);
 }
@@ -294,19 +301,22 @@ function bestOf(steps: Step[], otherwise: number): SQL {
   return sql`${sql.join(inOrder.map(([place, applies]) => sql`when ${applies} then ${num(place)}`), sql` `)} else ${num(otherwise)}`;
 }
 
-/** The highest place that applies to one matcher, or 0 for someone it does not match. */
-function placeOf(m: Matcher, i: number): SQL {
+/**
+ * The highest place that applies to one matcher, or 0 for someone it does not match. `row` has
+ * the masks, and `vector` the text.
+ */
+function placeOf(m: Matcher, i: number, row = "top", vector = sql`top.search_tsv`): SQL {
   const place = placesFor(m);
   const role = roleLabels(m.cue);
   const inLabels = (worth: number, terms: Term[], labels: string): Step[] =>
-    terms.length ? [[worth, says(sql`top.search_tsv`, terms, labels)]] : [];
+    terms.length ? [[worth, says(vector, terms, labels)]] : [];
   // The bits come first, being quicker to check than text.
-  return sql`case when not ${has("top.hit", bit(i))} then 0 ${bestOf(
+  return sql`case when not ${has(`${row}.hit`, bit(i))} then 0 ${bestOf(
     [
-      [place.tag, has("top.tagged", bit(i))],
-      [place.currentJob, has("top.now_at", bit(i))],
-      [place.shortInTag, has("top.tagged_short", bit(i))],
-      [place.pastJob, has("top.was_at", bit(i))],
+      [place.tag, has(`${row}.tagged`, bit(i))],
+      [place.currentJob, has(`${row}.now_at`, bit(i))],
+      [place.shortInTag, has(`${row}.tagged_short`, bit(i))],
+      [place.pastJob, has(`${row}.was_at`, bit(i))],
       ...(m.cue ? [] : inLabels(place.exactInA, m.exact, "A")),
       ...inLabels(place.exactInB, m.exact, "B"),
       ...inLabels(place.exactInC, m.exact, "C"),
@@ -345,11 +355,14 @@ export async function wordsArm(
   const hasExtra = extraMatcher.short.length > 0;
   const matchers = hasExtra ? [...wordMatchers, extraMatcher] : wordMatchers;
   const extraBit = bit(words.length);
+  const allBits = 2 * extraBit - 1;
   // Without a filter nothing is guaranteed.
   const creditedBits = words.reduce(
     (bits, _, i) => (filter && options.credited.includes(i) ? bits | bit(i) : bits),
     0
   );
+  /** The words whose tags are a detail, not a role. */
+  const detailTags = words.reduce((bits, word, i) => (tagIsDetail(word) ? bits | bit(i) : bits), 0);
   /** The words whose past jobs are the best place, not a detail. */
   const leftBits = words.reduce((bits, word, i) => (leftIsBest(word) ? bits | bit(i) : bits), 0);
   /** The words the filter does not answer. */
@@ -432,6 +445,8 @@ export async function wordsArm(
   // the crowd ranks above them (450 people named Johnson and one at John Deere, for "john"), or
   // when all of them have it only in a detail or the notes.
   const closerPlace = (i: number) => {
+    // After these a detail may be worth more than a role, so every place has to be told apart.
+    if (words[i].cue === "in" || tagIsDetail(words[i])) return placeOf(wordMatchers[i], i, "matched", tsv);
     const { exact, stem, short, cue } = wordMatchers[i];
     const place = placesFor(wordMatchers[i]);
     const role = roleLabels(cue);
@@ -500,7 +515,9 @@ export async function wordsArm(
       ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
     ), matched as materialized (
       select id,
-        bit_or(rough | ((tagged | tagged_short | now_at) << ${num(MASK_WIDTH)}) | was_at${
+        bit_or(rough | ((${detailTags ? sql`((tagged | tagged_short) & ${num(allBits & ~detailTags)})` : sql`tagged | tagged_short`} | now_at) << ${num(MASK_WIDTH)}) | was_at${
+          detailTags ? sql` | ((tagged | tagged_short) & ${num(detailTags)})` : sql``
+        }${
           leftBits ? sql` | ((was_at & ${num(leftBits)}) << ${num(2 * MASK_WIDTH)})` : sql``
         }) as rough,
         bit_or(said) as said, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short,

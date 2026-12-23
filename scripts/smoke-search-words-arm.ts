@@ -243,6 +243,36 @@ async function lightWords() {
   t.check("someone with both leads 450 with one", ids(await search(crowd, "someone with a background in tax"))[0] === last);
 }
 
+/**
+ * More people than get a closer look, all found by another way of saying the word, and one who is
+ * tagged with the word itself. The tag is worth more, whatever was said of the word.
+ */
+async function tagsInACrowd() {
+  const nyu = { school: "New York University" };
+  const rows: [cue: string, query: string, tag: string, crowd: Partial<Record<Trait, string>>][] = [
+    ["near", "anyone in Texas", "texas", { location: "Austin" }],
+    ["in", "people in HR", "hr", { industry: "human resources" }],
+    ["org", "anyone at NYU", "nyu", nyu],
+    ["alum", "NYU alumni", "nyu", nyu],
+    ["past", "who used to be at NYU", "nyu", nyu],
+    ["past", "who used to be at NYU", "nyu", { industry: "new york university" }],
+    ["none", "nyu", "nyu", nyu],
+  ];
+  for (const [i, [cue, query, tag, fields]] of rows.entries()) {
+    const U = fakeUserId(`tag_crowd_${i}`);
+    await addCrowd(U, fields);
+    const tagged = await add(U, "Tagged", { id: lastId(), tags: [tag] });
+    const found = await search(U, query);
+    t.check(`"${query}" (${cue}) finds the one tagged ${tag} before 450 found by ${Object.keys(fields)[0]}`,
+      ids(found)[0] === tagged, `${ids(found).indexOf(tagged) + 1 || "not found"} of ${found.hits.length}`);
+  }
+  // The same for a title, where "in" makes the most of an industry.
+  const titles = fakeUserId("title_crowd");
+  await addCrowd(titles, { industry: "human resources" });
+  const title = await add(titles, "Title", { id: lastId(), title: "HR lead" });
+  t.check("\"people in HR\" finds the title HR before 450 in human resources", ids(await search(titles, "people in HR"))[0] === title);
+}
+
 /** "Founders" finds who founded something, though what is left of the word would find a foundation. */
 async function formsOfAWord() {
   const U = fakeUserId("endings");
@@ -697,6 +727,7 @@ async function main() {
   await whatWasSaidOfAWord();
   await lightWords();
   await formsOfAWord();
+  await tagsInACrowd();
   await otherWaysOfSayingIt();
   await placesOfSeveralWords();
   await weights();
