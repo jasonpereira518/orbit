@@ -400,15 +400,16 @@ const FAMILIES: string[][] = [
   ["doctor", "doctors"],
   ["engineer", "engineers", "engineering", "engineered"],
   ["founder", "founders", "founded", "founding"],
+  ["grad", "grads", "graduate", "graduates", "graduated"],
   ["house", "houses", "housing"],
-  ["intern", "interns", "interned", "interning", "internship"],
+  ["intern", "interns", "interned", "interning", "internship", "internships"],
   ["junior", "juniors"],
   ["mechanic", "mechanics"],
   ["mentor", "mentors", "mentoring", "mentored"],
   ["officer", "officers"],
   ["party", "parties"],
   ["pastor", "pastors", "pastoral"],
-  ["physics", "physicist"],
+  ["physics", "physicist", "physicists"],
   ["plane", "planes"],
   ["product", "products"],
   ["reporter", "reporters", "reporting", "reported"],
@@ -432,6 +433,25 @@ test("whoever has one form of a word is found by any other", () => {
   const listed = [...KEEPS_ENDING, ...WHOLE_WORDS].filter((word) => word !== "former");
   for (const word of listed) assert.ok(FAMILIES.some((family) => family.includes(word)), `${word} has its forms here`);
   for (const family of SAME_ROOT) assert.ok(FAMILIES.some((forms) => family.every((form) => forms.includes(form))), family.join());
+});
+
+test("a short form is found by the long one, and the other way round, one or many", () => {
+  const rows: [short: string[], long: string[]][] = [
+    [["grad", "grads"], ["graduate", "graduates"]],
+    [["intern", "interns"], ["internship", "internships"]],
+    [["alum", "alums"], ["alumnus", "alumni"]],
+  ];
+  for (const [short, long] of rows) {
+    for (const [a, b] of short.flatMap((a) => long.map((b) => [a, b]))) {
+      assert.ok(finds(a, b), `${a} finds ${b}`);
+      assert.ok(finds(b, a), `${b} finds ${a}`);
+    }
+  }
+  // "New" says nothing here, so the word itself has to find them.
+  assert.ok(finds("new graduates", "grad"));
+  assert.ok(finds("new alumni", "alums"));
+  // And nobody is meant who graduated somewhere else.
+  assert.deepEqual(lightOnes("who graduated from Tufts"), ["graduated"]);
 });
 
 test("a word's ending is not cut where that leaves the start of another word", () => {

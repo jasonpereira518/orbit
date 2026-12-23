@@ -704,11 +704,13 @@ async function graduates(db: Db) {
     { fullName: "Bo Class", notes: "CS grad, class of 2026.", closeness: 5 },
     { fullName: "Cam York", location: "New York" },
     { fullName: "Di Jersey", location: "Newark, New Jersey" },
-  ], [["any new grads?", "Ann Grad"], ["recent grads", "Ann Grad"]]);
-  for (const query of ["any new grads?", "recent grads"]) {
+  ], [["any new grads?", "Ann Grad"], ["recent grads", "Ann Grad"], ["new graduates looking for jobs", "Ann Grad"]]);
+  for (const query of ["any new grads?", "recent grads", "new graduates", "any new graduates?", "new college graduates"]) {
     const found = names(await hybridSearchContacts(account, { query })).sort();
     check(`"${query}" finds both graduates and nobody else`, same(found, ["Ann Grad", "Bo Class"]), found.join(", "));
   }
+  const from = names(await hybridSearchContacts(account, { query: "who graduated from Tufts" }));
+  check("\"graduated from\" one school finds nobody from another", !from.length, from.join(", "));
 }
 
 /** Requests, with what someone's profile says for each word that matters. Many of the words are general ones. */
