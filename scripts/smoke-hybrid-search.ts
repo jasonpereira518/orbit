@@ -865,8 +865,49 @@ const GUESSED: [query: string, place: "left" | "company" | "location", name: str
   ["someone from Keswick, Sarah", "location", "Keswick", "Sarah"],
 ];
 
+/**
+ * After "and", what somebody does today, or where they are: nothing that "left" or "used to" was
+ * said of. Whoever has it as a title or a location comes before a closer mention.
+ */
+const AFTER_AND: [query: string, left: string, asked: Omit<Person, "fullName">, mention: string][] = [
+  ["who left Google and teaches yoga", "Google", { title: "Yoga Teacher" }, "His wife teaches yoga."],
+  ["who used to work at Google and invests", "Google", { title: "Angel Investor" }, "His uncle invests."],
+  ["who left Google and coaches", "Google", { title: "Executive Coach" }, "Coaches his kid's team."],
+  ["who left McKinsey and consults", "McKinsey", { title: "Consultant" }, "Asked who consults."],
+  ["who left Google and paints", "Google", { title: "Portrait Painter" }, "Paints at weekends."],
+  ["ex-Google and security", "Google", { title: "Security Lead" }, "Asked about home security."],
+  ["ex-Quill and Boston", "Quill", { title: "Clerk", location: "Boston" }, "Loves Boston."],
+];
+
 /** A guess at what a word is said of may add to what a match is worth, and takes nothing away. */
 async function guessesOnlyAdd(db: Db) {
+  type Past = typeof contactExperiences.$inferInsert;
+  const leftJob = (userId: string, contactId: string, organization: string): Past => ({
+    userId, contactId, organization, organizationNormalized: normalizeCompanyKey(organization), kind: "role", isCurrent: false, endYear: 2019, source: "extension",
+  });
+  for (const [n, [query, left, asked, mention]] of AFTER_AND.entries()) {
+    const userId = `smoke-hybrid-and-${n}`;
+    const people = await addPeople(db, userId, [
+      { fullName: "Ada Does", closeness: 5, ...asked }, { fullName: "Cy Mention", title: "Clerk", notes: mention, closeness: 90 },
+    ]);
+    await db.insert(contactExperiences).values(people.map((id) => leftJob(userId, id, left)));
+    const hits = await hybridSearchContacts(userId, { query });
+    check(`"${query}": whoever does it comes before a closer mention`,
+      same(names(hits), ["Ada Does", "Cy Mention"]), hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+  }
+  // And a company after "or" is still one they have left.
+  const either = "smoke-hybrid-or-user";
+  const [leftIt, there] = await addPeople(db, either, [
+    { fullName: "Ada Left", title: "Clerk", closeness: 5 }, { fullName: "Bo There", title: "Clerk", company: "Harper", closeness: 90 },
+    { fullName: "Harper Lee", title: "Clerk", closeness: 90 },
+  ]);
+  await db.insert(contactExperiences).values([leftJob(either, leftIt, "Harper"), { ...leftJob(either, there, "Harper"), isCurrent: true, endYear: null }]);
+  for (const query of ["who left Quill or Harper"]) {
+    const hits = await hybridSearchContacts(either, { query });
+    check(`"${query}": whoever left Harper comes before somebody closer who is there, or has the name`,
+      hits[0]?.fullName === "Ada Left" && hits.length === 3, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+  }
+
   const accounts = GUESSED.map(([query, place, name, word], n) => {
     const asAsked = { title: "Clerk", company: place === "company" ? name : null, location: place === "location" ? name : null };
     const people: Person[] = [
@@ -880,12 +921,9 @@ async function guessesOnlyAdd(db: Db) {
   const added = await db.insert(contacts).values(
     accounts.flatMap(({ userId, people }) => people.map(({ similarity: _similarity, ...person }) => ({ userId, ...person })))).returning();
   const leftAt = new Map(accounts.map(({ userId, left }) => [userId, left]));
-  type Past = typeof contactExperiences.$inferInsert;
   await db.insert(contactExperiences).values(added.flatMap(({ id, userId }): Past[] => {
     const organization = leftAt.get(userId);
-    return organization
-      ? [{ userId, contactId: id, organization, organizationNormalized: normalizeCompanyKey(organization), kind: "role", isCurrent: false, endYear: 2019, source: "extension" }]
-      : [];
+    return organization ? [leftJob(userId, id, organization)] : [];
   }));
   for (const { query, userId } of accounts) {
     const hits = await hybridSearchContacts(userId, { query });
