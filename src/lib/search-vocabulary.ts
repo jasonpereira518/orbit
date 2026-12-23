@@ -333,8 +333,9 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   author: ["writer", "novelist"],
   "wedding planner": ["event planner"],
   "yoga teacher": ["yoga instructor"],
-  "ivy league": ["harvard", "yale", "princeton", "columbia", "cornell", "dartmouth"],
-  oxbridge: ["oxford", "cambridge"],
+  // By their full names where a place has the short one: British Columbia, and Cambridge in Massachusetts.
+  "ivy league": ["harvard", "yale", "princeton university", "columbia university", "cornell university", "dartmouth college"],
+  oxbridge: ["oxford university", "university of oxford", "cambridge university", "university of cambridge"],
 };
 
 /** Other names of one place. */

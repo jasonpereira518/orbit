@@ -764,6 +764,27 @@ test("the vocabulary is plain words, and no word has more than six other forms",
   }
 });
 
+test("a word typed several times still has at most six other forms, from each of its uses", () => {
+  const states = words("New Mexico, New Jersey, New England or New York");
+  assert.deepEqual(states.map((w) => w.text), ["new", "mexico", "jersey", "england", "york"]);
+  assert.ok(states.every((w) => w.alts.length <= 6), states.map((w) => w.alts.length).join());
+  const formsOf = (query: string) => words(query)[0].alts;
+  for (const place of ["New Mexico", "New Jersey", "New England", "New York"]) {
+    assert.ok(formsOf(place).some((form) => states[0].alts.includes(form)), `"new" still has a form of ${place}`);
+    // The other word of its name has them all.
+    const other = states.find((w) => w.text === place.split(" ")[1].toLowerCase())!;
+    assert.deepEqual(other.alts, words(place)[1].alts, place);
+  }
+});
+
+test("a school is not the place that has its name", () => {
+  assert.deepEqual(altsOf("Ivy League grads").filter((form) => ["columbia", "princeton", "cornell", "dartmouth"].includes(form)), []);
+  assert.ok(altsOf("Ivy League grads").includes("columbia university"));
+  assert.ok(altsOf("Ivy League grads").includes("yale"));
+  assert.ok(!altsOf("Oxbridge grads").includes("cambridge"));
+  assert.ok(altsOf("Oxbridge grads").includes("university of cambridge"));
+});
+
 test("no tsquery operator or quote survives", () => {
   for (const query of ["C++ | 'x' & !y", "50%", "a_b", 'say "hi":* (now) <-> \\ then']) {
     for (const w of words(query)) {

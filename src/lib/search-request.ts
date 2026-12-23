@@ -558,6 +558,13 @@ function relativesOf(word: string, stem: string, prefix: boolean): string[] {
   return (ROOTS.get(word) ?? []).filter((form) => ![word, stem, `${stem}s`].includes(form) && !(prefix && form.startsWith(stem)));
 }
 
+/** As many forms as a word may have, one from each list in turn, so that a long list leaves none out. */
+function inTurn(lists: string[][]): string[] {
+  const longest = Math.max(...lists.map((list) => list.length));
+  const turns = Array.from({ length: longest }, (_, i) => lists.flatMap((list) => list[i] ?? []));
+  return [...new Set(turns.flat())].slice(0, MAX_FORMS);
+}
+
 /** What the lists hold for each term, itself included. */
 const LISTED = new Map<string, string[]>();
 for (const group of [...SAME_WORK, ...SAME_PLACE]) {
@@ -653,6 +660,7 @@ export function parseSearchRequest(query: string): SearchRequest {
   const inContext = readInContext(typed, known, looksLikeName);
 
   const byStem = new Map<string, RequestWord>();
+  const formsOf = new Map<RequestWord, string[][]>();
   const placeNames = new Map<Known, RequestWord[]>();
   typed.forEach(({ text }, i) => {
     const { worth, cue, inName, isOrg } = inContext[i];
@@ -669,7 +677,10 @@ export function parseSearchRequest(query: string): SearchRequest {
     const same = byStem.get(stem);
     if (same && !same.light) {
       if (worth === "light") return;
-      same.alts = [...new Set([...same.alts, ...alts])];
+      // Of "New Mexico, New Jersey or New York" the "new" may be in any of them.
+      const lists = [...formsOf.get(same)!, alts];
+      formsOf.set(same, lists);
+      same.alts = inTurn(lists).filter((form) => form !== same.text);
       // "Harper at Harper" is a person as much as a company.
       if (same.cue !== (cue ?? undefined)) delete same.cue;
       return;
@@ -685,6 +696,7 @@ export function parseSearchRequest(query: string): SearchRequest {
       ...(isEmployer && inName && { inName: true }),
     };
     byStem.set(stem, word);
+    formsOf.set(word, [alts]);
     const place = isPlace && !isEmployer && known[i];
     if (place) placeNames.set(place, [...(placeNames.get(place) ?? []), word]);
   });
