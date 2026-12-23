@@ -905,30 +905,45 @@ test("a wider place is found by the places in it, and by its other names", () =>
   assert.ok(altsOf("designers in America", 1).includes("usa"));
 });
 
-test("a state written short is looked for as well where the request has a place, and nowhere else", () => {
-  const rows: [query: string, short: string, one: string][] = [
-    ["anyone in NY?", "ny", "new york"], ["who lives in ca", "ca", "california"], ["bakers from TX", "tx", "austin"],
-    ["Austin, TX", "tx", "texas"], ["cambridge, ma", "ma", "massachusetts"], ["Boston MA", "ma", "massachusetts"],
-    ["people in upstate NY", "ny", "new york"], ["Vancouver BC", "bc", "british columbia"], ["teachers in WA", "wa", "seattle"],
+test("a state written short is looked for after a town or a word like \"in\", and its letters as before", () => {
+  const word = (query: string, short: string) => words(query).find(({ text }) => text === short)!;
+  const guessed: [query: string, short: string, one: string][] = [
+    ["who lives in ca", "ca", "california"], ["teachers in WA", "wa", "seattle"], ["people from OH", "oh", "columbus"],
     ["people in Texas or CO", "co", "colorado"], ["who lives in MD and VA", "va", "virginia"],
-    // These four are nothing else.
-    ["NY lawyers", "ny", "new york"], ["nj", "nj", "new jersey"], ["TX bankers", "tx", "texas"], ["FL realtors", "fl", "florida"],
+    ["Boston MA", "ma", "massachusetts"], ["Vancouver BC", "bc", "british columbia"], ["London PA", "pa", "pennsylvania"],
+    // Before a comma one word that we do not know may be a town.
+    ["cambridge, ma", "ma", "massachusetts"], ["people in Columbus, OH", "oh", "ohio"], ["clerks in Wilmington, NC", "nc", "north carolina"],
+    // These four are states wherever they stand, and after a town they only say where it is.
+    ["Austin, TX", "tx", "texas"], ["Buffalo NY", "ny", "new york"], ["Princeton, NJ", "nj", "new jersey"],
+    // A degree the first time.
+    ["an MA in MA", "ma", "massachusetts"],
   ];
-  const formsOf = (query: string, short: string) => words(query).find((word) => word.text === short)!.alts;
-  for (const [query, short, one] of rows) assert.ok(formsOf(query, short).includes(one), `${query}: ${formsOf(query, short)}`);
-  // An accountant, an assistant, veterans, a doctor, a school for assistants, loans for veterans.
+  for (const [query, short, one] of guessed) {
+    const { alts, guessed: isGuess } = word(query, short);
+    assert.ok(alts.includes(one) && isGuess, `${query}: ${alts} ${isGuess}`);
+  }
+  const sure: [query: string, short: string, one: string][] = [
+    ["anyone in NY?", "ny", "new york"], ["bakers from TX", "tx", "austin"], ["people in upstate NY", "ny", "new york"],
+    ["NY lawyers", "ny", "new york"], ["nj", "nj", "new jersey"], ["FL realtors", "fl", "florida"], ["nurses, NY", "ny", "new york"],
+  ];
+  for (const [query, short, one] of sure) {
+    const { alts, guessed: isGuess } = word(query, short);
+    assert.ok(alts.includes(one) && !isGuess, `${query}: ${alts} ${isGuess}`);
+  }
+  // An accountant, an assistant, veterans, a doctor, a school for assistants, loans for veterans, a degree after a name.
   for (const [query, short] of [
     ["a CA for my taxes", "ca"], ["a PA to a CEO", "pa"], ["VA benefits", "va"], ["who is an MD", "md"],
     ["anyone from the VA", "va"], ["who is in PA school", "pa"], ["someone in VA loans", "va"],
+    ["Sarah Chen, PA", "pa"], ["Laura Kim, MD", "md"], ["designers, CA", "ca"],
   ]) {
-    assert.deepEqual(formsOf(query, short), [], query);
+    assert.deepEqual(word(query, short).alts, [], query);
   }
-  // "In" and "from" say nothing sure of those letters, so they are read as any word is there. Beside a place they are one.
-  assert.deepEqual(cues("anyone in IA"), cues("anyone in XQ").map((cue) => cue.replace("xq", "ia")));
-  assert.deepEqual(cues("people from VA"), cues("people from XQ").map((cue) => cue.replace("xq", "va")));
-  assert.deepEqual(cues("people in Boston, MA"), ["boston:near", "ma:near"]);
+  // Nothing is said of the letters that would not be said of any others there.
+  for (const query of ["anyone in IA", "people from IA", "people in Boston, IA", "people from Cambridge, IA", "London IA"]) {
+    assert.deepEqual(cues(query), cues(query.replace("IA", "XQ")).map((cue) => cue.replace("xq", "ia")), query);
+  }
   assert.deepEqual(cues("anyone in NY"), ["ny:near"]);
-  assert.deepEqual(formsOf("anyone in constructor", "constructor"), []);
+  assert.deepEqual(word("anyone in constructor", "constructor").alts, []);
   assert.deepEqual(cues("people from PA Consulting"), ["pa:org", "consulting:org"]);
 });
 

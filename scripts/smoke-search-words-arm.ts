@@ -488,6 +488,19 @@ async function otherWaysOfSayingIt() {
     same(ids(inTexas), [texas, austin, grill]), show(inTexas.hits.map((h) => [h.fullName, h.places])));
   placed("a city in it counts as another form in a title", inTexas, austin, [0.85]);
   t.check("a city does not find the whole state", same(ids(await search(U, "who is in Austin")), [austin]));
+
+  // "MA" may be a degree and "PA" an assistant, so the state counts for less than any other word there is.
+  const V = fakeUserId("short_states");
+  const laura = await add(V, "Laura Kim", { title: "Therapist", location: "Leeds" });
+  const resident = await add(V, "Laura Fox", { location: "Boston, Massachusetts" });
+  const both = await add(V, "Laura Orr", { title: "MA", location: "Oslo" });
+  const named = await search(V, "Laura Kim in MA");
+  const worth = (id: string) => hitOf(named, id)!.places[2] * named.weights[2];
+  t.check("a state that is a guess counts for less than any other word",
+    worth(resident) > 0 && worth(resident) <= 0.5 * Math.min(named.weights[0], named.weights[1]), show([worth(resident), named.weights]));
+  t.check("and the letters as typed for as much as ever", hitOf(named, both)!.places[2] > 0.9, show(hitOf(named, both)!.places));
+  t.check("so whoever has the name comes first", ids(named)[0] === laura, show(named.hits.map((h) => [h.fullName, h.places])));
+  placed("and where it is all that was typed the state counts in full", await search(V, "anyone in MA"), resident, [0.85]);
 }
 
 /** However long the town's name is, whoever has the job elsewhere comes before those only living there. */

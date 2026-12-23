@@ -417,18 +417,20 @@ export const SAME_PLACE: ReadonlyArray<readonly string[]> = [
 ];
 
 /**
- * States and provinces as people write them after a town. Most are something else in other places
- * ("a CA for my taxes", "VA benefits"), so they are only looked up where the request has a place:
- * "in CA", "Cambridge, MA". Without those that are small words ("in OR", "ME", "ON") and those that
- * more often mean another thing even there ("in AR", "in MS", "in QC"). The few that never do are
- * among the places themselves.
+ * States and provinces as people write them after a town. Most are something else as well ("a CA
+ * for my taxes", "VA benefits", "Sarah Chen, MD"), so they are only looked up after a town ("Boston
+ * MA", "Cambridge, MA") and after "in", "from", "near" and "around", and are a guess even there.
+ * Without those that are small words ("in OR", "ME", "ON") and those that more often mean another
+ * thing in all of these ("in AR", "in MS", "in QC"). Florida, New Jersey, New York and Texas never
+ * do. They are places wherever they stand, listed among those too, and a guess only after a town.
  */
 export const SHORT_STATES: Readonly<Record<string, string>> = {
-  az: "arizona", bc: "british columbia", ca: "california", co: "colorado", ct: "connecticut", ga: "georgia",
-  ia: "iowa", il: "illinois", ks: "kansas", ky: "kentucky", ma: "massachusetts", md: "maryland", mi: "michigan",
-  mn: "minnesota", mo: "missouri", nc: "north carolina", ne: "nebraska", nh: "new hampshire", nm: "new mexico",
-  nv: "nevada", pa: "pennsylvania", ri: "rhode island", sc: "south carolina", tn: "tennessee",
-  ut: "utah", va: "virginia", vt: "vermont", wa: "washington state", wi: "wisconsin", wv: "west virginia",
+  az: "arizona", bc: "british columbia", ca: "california", co: "colorado", ct: "connecticut", fl: "florida",
+  ga: "georgia", ia: "iowa", il: "illinois", ks: "kansas", ky: "kentucky", ma: "massachusetts", md: "maryland",
+  mi: "michigan", mn: "minnesota", mo: "missouri", nc: "north carolina", ne: "nebraska", nh: "new hampshire",
+  nj: "new jersey", nm: "new mexico", nv: "nevada", ny: "new york", oh: "ohio", pa: "pennsylvania",
+  ri: "rhode island", sc: "south carolina", tn: "tennessee", tx: "texas", ut: "utah", va: "virginia",
+  vt: "vermont", wa: "washington state", wi: "wisconsin", wv: "west virginia",
 };
 
 /**

@@ -38,7 +38,7 @@ export type TypedWord = {
   isName: boolean;
   /** Part of a longer word, as "in" is of "in-house" and "ex" of "ex-Harper". */
   hyphened: boolean;
-  /** Right after a comma, as the state is in "Cambridge, MA". */
+  /** Right after a comma, as the state is in "Cambridge, MA", and the degree in "Sarah Chen, MA". */
   afterComma: boolean;
 };
 
@@ -92,7 +92,7 @@ function worthOf(typed: TypedWord[], i: number): Worth {
   return isGeneral ? "light" : "full";
 }
 
-const carriesMeaning = (typed: TypedWord[], i: number) => worthOf(typed, i) === "full";
+export const carriesMeaning = (typed: TypedWord[], i: number) => worthOf(typed, i) === "full";
 
 /** Another word follows directly that the one at `i` may only describe, as "law" does in "law students". */
 export const describesNext = (typed: TypedWord[], i: number) =>
@@ -157,7 +157,7 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
 }
 
 /** How most words for a job or a line of work end: "bakers", "editor", "artist", "chairwoman", "marketing". */
-const JOB_ENDING = /(?:[eo]r|ist|yst|ian|ant|m[ae]n)s?$|\p{L}{4}ing$/u;
+export const JOB_ENDING = /(?:[eo]r|ist|yst|ian|ant|m[ae]n)s?$|\p{L}{4}ing$/u;
 
 /**
  * Where the name that starts at `i` ends, for "ex" and "former" to say nothing of what follows:

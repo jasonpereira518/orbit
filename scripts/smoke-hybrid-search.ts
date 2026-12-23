@@ -765,6 +765,21 @@ async function statesWrittenShort(db: Db) {
     const hits = names(await hybridSearchContacts(account, { query }));
     check(`"${query}" finds ${also} too`, hits.includes(also), hits.join(", "));
   }
+  // The town or the name says more than the state, whoever is closer.
+  const towns = "smoke-hybrid-town-and-state-user";
+  await addPeople(db, towns, [
+    { fullName: "Ann Bos", location: "Boston", closeness: 5 },
+    { fullName: "Bo Mar", location: "Baltimore, Maryland", closeness: 90 },
+    { fullName: "Cy Buf", location: "Buffalo", closeness: 5 },
+    { fullName: "Di Yor", location: "New York City", closeness: 90 },
+    { fullName: "Sarah Chen", location: "Leeds", closeness: 5 },
+    { fullName: "Sarah Lee", location: "Pittsburgh, Pennsylvania", closeness: 90 },
+    { fullName: "Wei Chen", location: "Oslo", closeness: 90 },
+  ]);
+  for (const [query, first] of [["Boston MD", "Ann Bos"], ["Buffalo, NY", "Cy Buf"], ["Sarah Chen, PA", "Sarah Chen"]]) {
+    const hits = names(await hybridSearchContacts(towns, { query }));
+    check(`"${query}" finds ${first} first`, hits[0] === first, hits.join(", "));
+  }
 }
 
 /** Where people are now is neither what they left nor where they went. */

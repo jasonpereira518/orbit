@@ -8,7 +8,7 @@
  * A leaf, like `search-tokens.ts`: nothing here may import anything that reaches `@/db`.
  */
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
-import { describesNext, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
+import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
   CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN, REQUEST_FILLER,
@@ -45,6 +45,11 @@ export type RequestWord = {
   unsure?: true;
   /** Part of a longer name, so no person: "Boston" of "Boston College alumni". */
   inName?: true;
+  /**
+   * `alts` are of the state that the word may be short for: "MA" may be a degree as well. Whoever
+   * has only those comes after everyone who has one more of the other words.
+   */
+  guessed?: true;
 };
 
 export type SearchRequest = {
@@ -226,30 +231,34 @@ function readVocabulary(): void {
   }
 }
 
-/** Where the word that this one is joined to stands: Texas for "CO", of "in Texas or CO". */
-const besides = (typed: TypedWord[], i: number) => (["and", "or"].includes(typed[i - 1]?.text) ? i - 2 : i - 1);
-
-/** The state that a word is surely short for, being beside a place we know: "Boston, MA", "central PA". */
-function stateAt(typed: TypedWord[], i: number, found: Array<Known | undefined>): Known | undefined {
-  const forms = STATE_FORMS.get(typed[i].text);
-  if (!forms || !(found[besides(typed, i)]?.isPlace || PART_OF_PLACE.has(typed[i - 1]?.text))) return undefined;
-  return { forms, isPlace: true, isPhrase: false };
-}
-
 /** What a place follows: "in CA", "from CA". */
 const BEFORE_PLACE = new Set(["around", "from", "in", "near"]);
 
 /**
- * The state that a word may be short for after one of those or a comma. "In IA" may be internal
- * audit and "from VA" a hospital's people, so this adds to what is looked for and takes nothing
- * from the word itself. Before another word it is something else: "in PA school", "in VA loans".
+ * Whether the word before may be the town that the state at `i` is said of: a place we know, or
+ * before a comma a single word we do not, as in "Cambridge, MA" and neither "Sarah Chen, MA" nor
+ * "designers, MA". Before a state that is never anything else any word we do not know: "Buffalo NY".
  */
-function maybeState(typed: TypedWord[], i: number): string[] {
-  const forms = STATE_FORMS.get(typed[i]?.text);
+function isAfterTown(typed: TypedWord[], i: number, found: Array<Known | undefined>): boolean {
+  if (i === 0 || found[i - 1]) return found[i - 1]?.isPlace === true;
+  const { text } = typed[i - 1];
+  if (!carriesMeaning(typed, i - 1) || PART_OF_PLACE.has(text)) return false;
+  const isAlone = i === 1 || !carriesMeaning(typed, i - 2);
+  return found[i]?.isPlace === true || (typed[i].afterComma && isAlone && !JOB_ENDING.test(text));
+}
+
+/**
+ * The state that a word may be short for after a town or one of those. "In IA" may be internal
+ * audit, "from VA" a hospital's people and "Boston MD" a doctor, so this adds to what is looked for
+ * and takes nothing from the word itself. "In" before one more word is said of that: "in PA school".
+ */
+function maybeState(typed: TypedWord[], i: number, found: Array<Known | undefined>): string[] {
+  const forms = STATE_FORMS.get(typed[i].text);
+  if (!forms || isAfterTown(typed, i, found)) return forms ?? [];
   const next = typed[i + 1]?.text;
-  if (!forms || (next && !FTS_STOPWORDS.has(next))) return [];
-  const isJoined = besides(typed, i) === i - 2 && maybeState(typed, i - 2).length > 0;
-  return typed[i].afterComma || BEFORE_PLACE.has(typed[i - 1]?.text) || isJoined ? forms : [];
+  if (next && !FTS_STOPWORDS.has(next)) return [];
+  const isJoined = ["and", "or"].includes(typed[i - 1]?.text) && i > 1 && (found[i - 2]?.isPlace || maybeState(typed, i - 2, found).length);
+  return BEFORE_PLACE.has(typed[i - 1]?.text) || isJoined ? forms : [];
 }
 
 /** For each typed word, what is known of it, or of the longest phrase it is part of. */
@@ -275,8 +284,7 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
     }
     // The singular is tried as well because stemming takes "investors" past "investor".
     const key = [word, stems[start], word.replace(/s$/, "")].find((k) => KNOWN_WORDS.has(k));
-    found[start] = key === undefined ? stateAt(typed, start, found) : KNOWN_WORDS.get(key);
-    start++;
+    found[start++] = key === undefined ? undefined : KNOWN_WORDS.get(key);
   }
   return found;
 }
@@ -322,8 +330,10 @@ export function parseSearchRequest(text: string): SearchRequest {
     const isKind = (known[i]?.isCraft || text.endsWith("graphy")) && describesNext(typed, i);
     const stem = isPlace ? text : isKind ? withoutEnding(text) : stems[i];
     const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
+    const state = maybeState(typed, i, known);
+    const guessed = state.length > 0 && (!known[i] || isAfterTown(typed, i, known));
     // Who works at Bank of America is not whoever is in New York, but who went to Texas may be in Austin.
-    const forms = isKind || (isEmployer && isOrg && !unsure) ? [] : known[i]?.forms ?? maybeState(typed, i);
+    const forms = isKind || (isEmployer && isOrg && !unsure) ? [] : known[i]?.forms ?? state;
     const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
@@ -335,6 +345,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       const lists = [...formsOf.get(same)!, alts];
       formsOf.set(same, lists);
       same.alts = inTurn(lists).filter((form) => form !== same.text);
+      if (guessed) same.guessed = true;
       if (same.cue !== (cue ?? undefined)) {
         // "Harper at Harper" is a person as much as a company.
         delete same.cue;
@@ -359,6 +370,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       ...(worth === "light" && { light: true }),
       ...(cue && unsure && { unsure: true }),
       ...(cue && inName && { inName: true }),
+      ...(guessed && { guessed: true }),
     };
     byStem.set(stem, word);
     formsOf.set(word, [alts]);

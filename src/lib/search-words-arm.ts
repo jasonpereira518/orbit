@@ -487,6 +487,18 @@ export async function wordsArm(
           roughPlaces(i, words[i]).map(([place, bits]) => sql`when ${has("rough", bits)} then ${num(place)}`),
           sql` `
         )} when ${has("faint", bit(i))} then ${alikeIn("combinations", fullBits)} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
+  /**
+   * The place of a word. The state that "MA" may be short for counts for less than any other word
+   * does, so that "Laura Kim in MA" is Laura Kim, and no Laura in Boston. The letters count in full.
+   */
+  const finalPlace = (i: number) => {
+    const place = placeOf(wordMatchers[i], i, fullBits);
+    const others = words.flatMap((word, j) => (j === i || isLight[j] || word.guessed ? [] : [col("weights.w", j)]));
+    if (!words[i].guessed || !others.length) return place;
+    const { exact, stem } = wordMatchers[i];
+    const isTyped = sql`${has("(top.tagged | top.now_at | top.was_at)", bit(i))} or ${says(sql`top.search_tsv`, [...exact, ...stem])}`;
+    return sql`least(${place}, case when ${isTyped} then 1 else ${num(LIGHT_TOTAL)} * least(${sql.join(others, sql`, `)}) / ${col("weights.w", i)} end)`;
+  };
   const roughExtra = hasExtra
     ? sql`case when ${has("rough", inRole(words.length) | inDetail(words.length))} then ${num(PLACE.shortInAB)}
           when ${has("hit", extraBit)} then ${num(PLACE.other)} else 0 end`
@@ -668,8 +680,8 @@ export async function wordsArm(
         (top.said | top.tagged | top.tagged_short | top.alike) > 0 as via_text,
         (top.now_at | top.was_at | top.other_at) > 0 as via_history, top.now_at > 0 as current,
         ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length, fullBits)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
-        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : placeOf(wordMatchers[i], i, fullBits)} as ${col("p", i)}`, sql`, `)}
-      from top
+        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : finalPlace(i)} as ${col("p", i)}`, sql`, `)}
+      from top cross join weights
     )
     -- Counting without a group gives one row even over nobody, so "weights" always has its row,
     -- with a column per request word. The hits are one value beside it, null when there are none.
