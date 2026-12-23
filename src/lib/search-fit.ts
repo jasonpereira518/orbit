@@ -46,11 +46,12 @@ export const WEAKEST_PLACE = 0.6;
 /** Keeps context strictly below what the weakest matched word adds. */
 const BELOW = 0.99;
 /**
- * What a word is worth that only starts like the one typed, as Salesforce does for "sales". Above
- * nothing, so that it is found, and less than `1 - BELOW` of the weakest place, so that neither
- * closeness nor goals carry it past anyone who has the word itself.
+ * What a word is worth that only starts like the one typed, as Salesforce does for "sales". Half
+ * the weakest place: whatever the closeness, whoever has it comes before whoever has nothing for
+ * the word, and after whoever has the word or a form of it anywhere. A goal met as well may tip
+ * that, in a request of three words or more.
  */
-export const LOOKS_ALIKE = 0.003;
+export const LOOKS_ALIKE = WEAKEST_PLACE / 2;
 
 /** 0 to `max`, with 0 for anything that is not a number. */
 const clamp = (value: number | null, max = 1) =>

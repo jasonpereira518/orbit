@@ -26,14 +26,17 @@ test("full context never beats one more matched word when meaning is at its stro
   assert.equal(ids([close, better])[0], "better");
 });
 
-test("full context never puts what only starts like a word ahead of the word itself", () => {
+test("closeness never puts what only starts like a word ahead of the word itself, nor behind nothing", () => {
   for (const weights of [[1], [1, 1], [4, 2, 1], Array.from({ length: 8 }, () => 1)]) {
     const last = weights.length - 1;
     const places = (place: number) => weights.map((_, i) => (i === last ? place : 1));
-    const alike = person({ id: "alike", places: places(LOOKS_ALIKE), closeness: 100, goalMatch: 1 });
+    const alike = (context: Partial<Candidate>) => person({ id: "alike", places: places(LOOKS_ALIKE), ...context });
     const mention = person({ id: "mention", places: places(WEAKEST_PLACE) });
-    assert.equal(ids([alike, mention], weights)[0], "mention", String(weights));
-    assert.ok(fitOf(alike, weights) > fitOf(person({ places: places(0) }), weights));
+    const nothing = person({ id: "nothing", places: places(0), closeness: 100 });
+    assert.equal(ids([alike({ closeness: 100 }), mention], weights)[0], "mention", String(weights));
+    assert.equal(ids([nothing, alike({})], weights)[0], "alike", String(weights));
+    // Goals as well may tip it only where three words or more count.
+    if (weights.length < 3) assert.equal(ids([alike({ closeness: 100, goalMatch: 1 }), mention], weights)[0], "mention", String(weights));
   }
 });
 

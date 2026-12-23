@@ -1085,6 +1085,22 @@ async function whatStartsAlike(db: Db) {
         found.indexOf("Ann Title") < found.indexOf("Hal There"), found.join(", "));
     }
   }
+
+  // With other words beside it too: whoever has every word, one of them by a look-alike, comes
+  // before somebody closer who has nothing for that one.
+  const beside: [query: string, alike: string, without: string][] = [
+    ["any art directors?", "VP, Art Direction", "Art Teacher"],
+    ["art directors in Boston", "VP, Art Direction", "Art Teacher"],
+    ["creative directors", "Head of Creative Direction", "Creative Writer"],
+  ];
+  for (const [n, [query, alike, without]] of beside.entries()) {
+    const userId = `smoke-hybrid-alike-beside-${n}`;
+    await addPeople(db, userId, [
+      { fullName: "Ann Alike", title: alike, location: "Boston", closeness: 5 }, { fullName: "Bo Without", title: without, location: "Boston", closeness: 90 },
+    ]);
+    const found = names(await hybridSearchContacts(userId, { query }));
+    check(`"${query}": a look-alike for a word is more than nothing for it`, same(found, ["Ann Alike", "Bo Without"]), found.join(", "));
+  }
 }
 
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */
