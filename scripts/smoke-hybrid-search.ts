@@ -287,6 +287,7 @@ async function main() {
   await generalWords(db);
   await namesOfOrdinaryWords(db);
   await namesWithAPlace(db);
+  await statesWrittenShort(db);
   await leftOrWentTo(db);
   await alumniOfAPlace(db);
   await graduates(db);
@@ -721,6 +722,32 @@ async function namesWithAPlace(db: Db) {
   check("someone at the Met is found wherever they live", found.includes("Mia Met"), found.join(", "));
 }
 
+/** "VA" is Virginia and the veterans', so its people are found for either, and nobody comes later for it. */
+async function statesWrittenShort(db: Db) {
+  const account = "smoke-hybrid-states-user";
+  await comesFirst(db, account, [
+    { fullName: "Ann Rich", title: "Clerk", location: "Richmond, Virginia", closeness: 5 },
+    { fullName: "Bo Vet", title: "Clerk", company: "VA", location: "Oslo", closeness: 5 },
+    { fullName: "Cy Note", title: "Clerk", location: "Oslo", notes: "Father was in the VA hospital." },
+    { fullName: "Di Aud", title: "IA Lead", location: "Leeds", closeness: 5 },
+    { fullName: "Ed Iow", title: "Clerk", location: "Des Moines, Iowa" },
+    { fullName: "Flo Buf", title: "Clerk", location: "Buffalo, New York", closeness: 5 },
+    { fullName: "Gus Spo", title: "Clerk", company: "NY Sports Clubs", location: "Oslo" },
+    { fullName: "Hal Mass", title: "Clerk", location: "Cambridge, Massachusetts", closeness: 5 },
+    { fullName: "Ida Eng", title: "Clerk", location: "Cambridge, England" },
+    { fullName: "Jo Stu", title: "Student", notes: "In PA school.", closeness: 5 },
+    { fullName: "Kai Pit", title: "School principal", location: "Pittsburgh, Pennsylvania" },
+  ], [
+    ["who lives in VA", "Ann Rich"], ["anyone in NY?", "Flo Buf"], ["Cambridge, MA", "Hal Mass"],
+    // What the letters say as they stand is still worth the most.
+    ["people from VA", "Bo Vet"], ["who works in IA", "Di Aud"], ["who is in PA school", "Jo Stu"],
+  ]);
+  for (const [query, also] of [["people from VA", "Ann Rich"], ["who works in IA", "Ed Iow"]]) {
+    const hits = names(await hybridSearchContacts(account, { query }));
+    check(`"${query}" finds ${also} too`, hits.includes(also), hits.join(", "));
+  }
+}
+
 /** Where people are now is neither what they left nor where they went. */
 async function leftOrWentTo(db: Db) {
   await comesFirst(db, "smoke-hybrid-left-user", [
@@ -890,7 +917,7 @@ const GUESSED: [query: string, place: "left" | "company" | "location", name: str
   ["former Quill coaches in Leeds", "left", "Quill", "Coach"],
   ["people from Quill security", "company", "Quill", "Security"],
   ["someone from Quill, Boston", "company", "Quill", "Boston"],
-  ["people from Austin, TX", "location", "Austin", "TX"],
+  ["people from Austin, Tarrytown", "location", "Austin", "Tarrytown"],
   ["people from Boston retail", "location", "Boston", "Retail"],
   ["someone from Keswick, Sarah", "location", "Keswick", "Sarah"],
 ];

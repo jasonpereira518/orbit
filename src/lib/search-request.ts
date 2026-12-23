@@ -11,8 +11,8 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PLACES_IN, REQUEST_FILLER, SAME_PLACE,
-  SAME_ROOT, SAME_WORK, STARTS_ASKING, WHOLE_WORDS, WIDER_WORK,
+  FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN, REQUEST_FILLER,
+  SAME_PLACE, SAME_ROOT, SAME_WORK, SHORT_STATES, STARTS_ASKING, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 export type RequestWord = {
@@ -113,6 +113,7 @@ function typedWords(query: string): TypedWord[] {
         (text === "it" && (i === 0 || inCapitals)) ||
         (text === "us" && (inCapitals || found.length === 1 || found[i - 1]?.[1].toLowerCase() === "the")),
       hyphened: composed[index - 1] === "-" || composed[index + length] === "-",
+      afterComma: composed.slice(0, index).trimEnd().endsWith(","),
     };
   });
 }
@@ -202,8 +203,13 @@ const isAgent = (word: string) => /(?:e|o)rs?$/.test(word);
 const KNOWN_PHRASES = new Map<string, Known>();
 const PHRASES_VERB_FIRST = new Map<string, Known>();
 let longestPhrase = 1;
+/** For each short state, its name and the places in it. */
+const STATE_FORMS = new Map<string, string[]>();
 
 function readVocabulary(): void {
+  for (const [short, state] of Object.entries(SHORT_STATES)) {
+    STATE_FORMS.set(short, [state, ...otherForms(state)].slice(0, MAX_FORMS));
+  }
   const places = new Set([...SAME_PLACE.flat(), ...Object.keys(PLACES_IN), ...Object.values(PLACES_IN).flat()]);
   for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places])) {
     const parts = term.split(" ");
@@ -218,6 +224,32 @@ function readVocabulary(): void {
     // "Drives trucks" is a truck driver, but nothing about "Work & Co" is a co-worker.
     if (parts.length === 2 && isAgent(parts[1]) && parts[0] !== "co") PHRASES_VERB_FIRST.set(`${stems[1]} ${stems[0]}`, known);
   }
+}
+
+/** Where the word that this one is joined to stands: Texas for "CO", of "in Texas or CO". */
+const besides = (typed: TypedWord[], i: number) => (["and", "or"].includes(typed[i - 1]?.text) ? i - 2 : i - 1);
+
+/** The state that a word is surely short for, being beside a place we know: "Boston, MA", "central PA". */
+function stateAt(typed: TypedWord[], i: number, found: Array<Known | undefined>): Known | undefined {
+  const forms = STATE_FORMS.get(typed[i].text);
+  if (!forms || !(found[besides(typed, i)]?.isPlace || PART_OF_PLACE.has(typed[i - 1]?.text))) return undefined;
+  return { forms, isPlace: true, isPhrase: false };
+}
+
+/** What a place follows: "in CA", "from CA". */
+const BEFORE_PLACE = new Set(["around", "from", "in", "near"]);
+
+/**
+ * The state that a word may be short for after one of those or a comma. "In IA" may be internal
+ * audit and "from VA" a hospital's people, so this adds to what is looked for and takes nothing
+ * from the word itself. Before another word it is something else: "in PA school", "in VA loans".
+ */
+function maybeState(typed: TypedWord[], i: number): string[] {
+  const forms = STATE_FORMS.get(typed[i]?.text);
+  const next = typed[i + 1]?.text;
+  if (!forms || (next && !FTS_STOPWORDS.has(next))) return [];
+  const isJoined = besides(typed, i) === i - 2 && maybeState(typed, i - 2).length > 0;
+  return typed[i].afterComma || BEFORE_PLACE.has(typed[i - 1]?.text) || isJoined ? forms : [];
 }
 
 /** For each typed word, what is known of it, or of the longest phrase it is part of. */
@@ -243,7 +275,8 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
     }
     // The singular is tried as well because stemming takes "investors" past "investor".
     const key = [word, stems[start], word.replace(/s$/, "")].find((k) => KNOWN_WORDS.has(k));
-    found[start++] = key === undefined ? undefined : KNOWN_WORDS.get(key);
+    found[start] = key === undefined ? stateAt(typed, start, found) : KNOWN_WORDS.get(key);
+    start++;
   }
   return found;
 }
@@ -288,7 +321,7 @@ export function parseSearchRequest(text: string): SearchRequest {
     const stem = isPlace ? text : stems[i];
     const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
     // Who works at Bank of America is not whoever is in New York, but who went to Texas may be in Austin.
-    const forms = isEmployer && isOrg && !unsure ? [] : known[i]?.forms ?? [];
+    const forms = isEmployer && isOrg && !unsure ? [] : known[i]?.forms ?? maybeState(typed, i);
     const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);

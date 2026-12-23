@@ -894,6 +894,33 @@ test("a wider place is found by the places in it, and by its other names", () =>
   assert.ok(altsOf("designers in America", 1).includes("usa"));
 });
 
+test("a state written short is looked for as well where the request has a place, and nowhere else", () => {
+  const rows: [query: string, short: string, one: string][] = [
+    ["anyone in NY?", "ny", "new york"], ["who lives in ca", "ca", "california"], ["bakers from TX", "tx", "austin"],
+    ["Austin, TX", "tx", "texas"], ["cambridge, ma", "ma", "massachusetts"], ["Boston MA", "ma", "massachusetts"],
+    ["people in upstate NY", "ny", "new york"], ["Vancouver BC", "bc", "british columbia"], ["teachers in WA", "wa", "seattle"],
+    ["people in Texas or CO", "co", "colorado"], ["who lives in MD and VA", "va", "virginia"],
+    // These four are nothing else.
+    ["NY lawyers", "ny", "new york"], ["nj", "nj", "new jersey"], ["TX bankers", "tx", "texas"], ["FL realtors", "fl", "florida"],
+  ];
+  const formsOf = (query: string, short: string) => words(query).find((word) => word.text === short)!.alts;
+  for (const [query, short, one] of rows) assert.ok(formsOf(query, short).includes(one), `${query}: ${formsOf(query, short)}`);
+  // An accountant, an assistant, veterans, a doctor, a school for assistants, loans for veterans.
+  for (const [query, short] of [
+    ["a CA for my taxes", "ca"], ["a PA to a CEO", "pa"], ["VA benefits", "va"], ["who is an MD", "md"],
+    ["anyone from the VA", "va"], ["who is in PA school", "pa"], ["someone in VA loans", "va"],
+  ]) {
+    assert.deepEqual(formsOf(query, short), [], query);
+  }
+  // "In" and "from" say nothing sure of those letters, so they are read as any word is there. Beside a place they are one.
+  assert.deepEqual(cues("anyone in IA"), cues("anyone in XQ").map((cue) => cue.replace("xq", "ia")));
+  assert.deepEqual(cues("people from VA"), cues("people from XQ").map((cue) => cue.replace("xq", "va")));
+  assert.deepEqual(cues("people in Boston, MA"), ["boston:near", "ma:near"]);
+  assert.deepEqual(cues("anyone in NY"), ["ny:near"]);
+  assert.deepEqual(formsOf("anyone in constructor", "constructor"), []);
+  assert.deepEqual(cues("people from PA Consulting"), ["pa:org", "consulting:org"]);
+});
+
 test("\"in\" says a place where the word is one we know, and leaves a field alone", () => {
   assert.deepEqual(cues("anyone in Texas"), ["texas:near"]);
   assert.deepEqual(cues("anyone in New York"), ["new:near", "york:near"]);
@@ -985,7 +1012,8 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
     ["people from the University of Texas at Austin", ["university:org?", "texas:org!", "austin:org"]],
     ["Boston College alumni", ["boston:alum!", "college:alum?"]],
     // And where it may be just the place.
-    ["people from Austin, TX", ["austin:org?", "tx:org?"]],
+    ["people from Austin, TX", ["austin:near", "tx:near"]],
+    ["people from Cambridge, MA", ["cambridge:org?", "ma:org?"]],
     ["people from the Boston suburbs", ["boston:org?", "suburbs:org?"]],
     ["people from the south of France", ["south:org?", "france:org?"]],
     ["people from Bank of America", ["bank:org?", "america:org?"]],

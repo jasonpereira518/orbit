@@ -38,6 +38,8 @@ export type TypedWord = {
   isName: boolean;
   /** Part of a longer word, as "in" is of "in-house" and "ex" of "ex-Harper". */
   hyphened: boolean;
+  /** Right after a comma, as the state is in "Cambridge, MA". */
+  afterComma: boolean;
 };
 
 /** What the vocabulary has on a word, or on the phrase it is part of. */

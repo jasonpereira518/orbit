@@ -382,7 +382,7 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
 
 /** Other names of one place. */
 export const SAME_PLACE: ReadonlyArray<readonly string[]> = [
-  ["new york", "new york city", "nyc", "manhattan", "brooklyn"],
+  ["new york", "new york city", "nyc", "ny", "manhattan", "brooklyn"],
   ["san francisco", "sf", "san fran"],
   ["washington dc", "dc", "district of columbia"],
   ["philadelphia", "philly"],
@@ -410,6 +410,21 @@ export const SAME_PLACE: ReadonlyArray<readonly string[]> = [
   ["sao paulo", "são paulo"],
   ["zurich", "zürich"],
 ];
+
+/**
+ * States and provinces as people write them after a town. Most are something else in other places
+ * ("a CA for my taxes", "VA benefits"), so they are only looked up where the request has a place:
+ * "in CA", "Cambridge, MA". Without those that are small words ("in OR", "ME", "ON") and those that
+ * more often mean another thing even there ("in AR", "in MS", "in QC"). The few that never do are
+ * among the places themselves.
+ */
+export const SHORT_STATES: Readonly<Record<string, string>> = {
+  az: "arizona", bc: "british columbia", ca: "california", co: "colorado", ct: "connecticut", ga: "georgia",
+  ia: "iowa", il: "illinois", ks: "kansas", ky: "kentucky", ma: "massachusetts", md: "maryland", mi: "michigan",
+  mn: "minnesota", mo: "missouri", nc: "north carolina", ne: "nebraska", nh: "new hampshire", nm: "new mexico",
+  nv: "nevada", pa: "pennsylvania", ri: "rhode island", sc: "south carolina", tn: "tennessee",
+  ut: "utah", va: "virginia", vt: "vermont", wa: "washington state", wi: "wisconsin", wv: "west virginia",
+};
 
 /**
  * The places people name for a wider one. Most profiles hold only a city, so whoever asks for
@@ -443,6 +458,7 @@ export const PLACES_IN: Readonly<Record<string, readonly string[]>> = {
   california: ["los angeles", "san francisco", "san diego", "san jose", "oakland", "sacramento"],
   colorado: ["denver", "boulder", "fort collins"],
   connecticut: ["hartford", "new haven", "stamford"],
+  fl: ["florida", "miami", "orlando", "tampa", "jacksonville"],
   florida: ["miami", "orlando", "tampa", "jacksonville", "fort lauderdale"],
   georgia: ["atlanta", "savannah"],
   hawaii: ["honolulu", "maui", "oahu"],
@@ -459,7 +475,8 @@ export const PLACES_IN: Readonly<Record<string, readonly string[]>> = {
   missouri: ["saint louis", "st louis", "kansas city"],
   nebraska: ["omaha"],
   nevada: ["las vegas", "reno"],
-  "new jersey": ["newark", "hoboken", "jersey city"],
+  "new jersey": ["nj", "newark", "hoboken", "jersey city"],
+  nj: ["new jersey", "newark", "hoboken", "jersey city"],
   "new mexico": ["albuquerque", "santa fe"],
   "north carolina": ["charlotte", "raleigh", "durham", "asheville", "greensboro"],
   ohio: ["columbus", "cleveland", "cincinnati", "toledo", "dayton"],
@@ -469,6 +486,7 @@ export const PLACES_IN: Readonly<Record<string, readonly string[]>> = {
   "south carolina": ["charleston", "greenville"],
   tennessee: ["nashville", "memphis", "knoxville", "chattanooga"],
   texas: ["austin", "dallas", "houston", "san antonio", "fort worth", "el paso"],
+  tx: ["texas", "austin", "dallas", "houston", "san antonio", "fort worth"],
   utah: ["salt lake city", "provo", "park city"],
   virginia: ["richmond", "arlington", "alexandria"],
   "washington state": ["seattle", "bellevue", "tacoma", "spokane", "redmond"],
