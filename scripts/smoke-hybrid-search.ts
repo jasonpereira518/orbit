@@ -286,6 +286,7 @@ async function main() {
   await generalWords(db);
   await namesOfOrdinaryWords(db);
   await namesWithAPlace(db);
+  await graduates(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -634,6 +635,21 @@ async function namesWithAPlace(db: Db) {
     // And from a bare place is whoever is there.
     ["people from Michigan", "Gus Det"],
   ]);
+}
+
+/** "New grads" are graduates, and nobody in New York. */
+async function graduates(db: Db) {
+  const account = "smoke-hybrid-grads-user";
+  await comesFirst(db, account, [
+    { fullName: "Ann Grad", title: "New grad software engineer", closeness: 5 },
+    { fullName: "Bo Class", notes: "CS grad, class of 2026.", closeness: 5 },
+    { fullName: "Cam York", location: "New York" },
+    { fullName: "Di Jersey", location: "Newark, New Jersey" },
+  ], [["any new grads?", "Ann Grad"], ["recent grads", "Ann Grad"]]);
+  for (const query of ["any new grads?", "recent grads"]) {
+    const found = names(await hybridSearchContacts(account, { query })).sort();
+    check(`"${query}" finds both graduates and nobody else`, same(found, ["Ann Grad", "Bo Class"]), found.join(", "));
+  }
 }
 
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */

@@ -177,6 +177,16 @@ const STUDYING: ReadonlySet<string> = new Set(["graduated", "studied"]);
 const ALUMNI: ReadonlySet<string> = new Set([
   "alum", "alumna", "alumni", "alumnus", "alums", "grad", "grads", "graduate", "graduates",
 ]);
+/** Said of graduates, and of nobody's school: "new grads", "recent Tufts grads". */
+const DESCRIBES_GRADUATES: ReadonlySet<string> = new Set([
+  "current", "experienced", "fellow", "fresh", "future", "good", "great", "helpful", "interested", "local", "new",
+  "recent", "relevant", "skilled", "top", "useful", "young",
+]);
+/** What someone graduated from or with, and a school only with its name: "college grads". */
+const KIND_OF_DEGREE: ReadonlySet<string> = new Set([
+  "bachelor", "bachelors", "college", "degree", "doctoral", "master", "masters", "mba", "phd", "school", "undergrad",
+  "undergraduate", "university",
+]);
 const EMPLOYEES: ReadonlySet<string> = new Set(["employee", "employees"]);
 const EMPLOYERS: ReadonlySet<string> = new Set(["companies", "employers", "firms", "organisations", "organizations"]);
 const LIVING: ReadonlySet<string> = new Set(["based", "live", "lived", "lives", "living", "located"]);
@@ -379,18 +389,22 @@ const OF_THE: ReadonlySet<string> = new Set(["of", "the"]);
 
 /**
  * The words just before the one at `i` that name one thing: "Harbor Network" of "good Harbor
- * Network alumni", and "Bank" and "America" of "Bank of America employees".
+ * Network alumni", and "Bank" and "America" of "Bank of America employees". None in "new grads".
+ * The words that turn out to describe, or to be part of the name after all, are made light.
  */
 function nameBefore(typed: TypedWord[], read: Read[], i: number): Read[] {
-  const words: Read[] = [];
+  const before: number[] = [];
   for (let at = i - 1; at >= 0; at--) {
     const { text, negated } = typed[at];
-    if (words.length && OF_THE.has(text)) continue;
+    if (before.length && OF_THE.has(text)) continue;
     // "Any Best Buy employees?"
-    if (words.length && !negated && isNounOfAsking(text)) read[at].worth = "light";
+    if (before.length && !negated && isNounOfAsking(text)) read[at].worth = "light";
     if (read[at].worth === "dropped" || read[at].cue || STARTS_NO_NAME.has(text) || NO_LONGER.has(text)) break;
-    words.unshift(read[at]);
+    before.unshift(at);
   }
+  while (before.length && DESCRIBES_GRADUATES.has(typed[before[0]].text)) read[before.shift()!].worth = "light";
+  if (before.every((at) => KIND_OF_DEGREE.has(typed[at].text))) return [];
+  const words = before.map((at) => read[at]);
   const first = words.findIndex(({ worth }) => worth === "full");
   return first < 0 ? words : words.slice(first);
 }
@@ -439,6 +453,8 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
     }
     const given = startsName ? null : over && text === "of" ? "org" : cueOf(typed, i);
     if (given) {
+      // "Who left Harper and joined Quill" is there now.
+      if (text === "joined" && !endsInPast) over = false;
       // Where someone used to live is not where they are, and nothing says so but their notes.
       cue = !over ? given : given === "org" || given === "alum" ? "past" : null;
       onlyNext = false;

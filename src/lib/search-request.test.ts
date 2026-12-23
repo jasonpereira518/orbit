@@ -92,6 +92,7 @@ test("a word that says something of the next one may start a name instead", () =
   ];
   for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
   assert.deepEqual(lightOnes("who left recently to bake"), ["left", "recently"]);
+  assert.deepEqual(lightOnes("any new grads?"), ["any", "new"]);
 });
 
 test("whose alumni or employees is a name of any length", () => {
@@ -101,6 +102,16 @@ test("whose alumni or employees is a name of any length", () => {
     ["Harbor Quill employees", ["harbor:org", "quill:org"]],
     ["Via employees in Boston", ["via:org", "boston:near"]],
     ["any Best Buy employees?", ["buy:org"]],
+    // A school, however its graduates are described, and not a word that only describes them.
+    ["recent Tufts grads in Boston", ["tufts:alum", "boston:near"]],
+    ["new Boston College alumni", ["boston:alum", "college:alum"]],
+    ["recent University of Texas grads", ["university:alum", "texas:alum"]],
+    ["any new grads?", ["grads"]],
+    ["recent grads", ["grads"]],
+    ["fellow alumni in Boston", ["alumni", "boston:near"]],
+    ["college grads", ["college", "grads"]],
+    ["MBA grads", ["mba", "grads"]],
+    ["good grads", ["grads"]],
     ["employees of Quill", ["quill"]],
     ["Texas employees", ["texas:org"]],
     ["Near Protocol employees", ["protocol:org"]],
@@ -512,6 +523,9 @@ test("the small words before a word say what kind of thing it is", () => {
     ["people who left Morgan Reed", ["morgan:past", "reed:past"]],
     ["former employees of Quill", ["quill:past"]],
     ["formerly at Quill, now at Harper", ["quill:past", "harper:org"]],
+    ["who left Harper and joined Quill", ["harper:past", "quill:org"]],
+    ["ex-Harper people who joined Quill", ["harper:past", "quill:org"]],
+    ["who joined Quill before?", ["quill:past"]],
     ["people who left Quill", ["quill:past"]],
     ["who was at Quill before?", ["quill:past"]],
   ];

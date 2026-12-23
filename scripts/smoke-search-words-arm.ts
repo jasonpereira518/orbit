@@ -203,6 +203,13 @@ async function whatWasSaidOfAWord() {
   const jordan = await add(both, "Jordan Quill", { company: "Harper" });
   placed("\"at\" leaves the other words alone", await search(both, "Jordan at Harper"), jordan, [1, 0.97]);
 
+  // "Joined" is about where they went.
+  const moved = fakeUserId("cue_joined");
+  const joined = await add(moved, "Moe Joined", { jobs: [{ at: "Harper", left: 2019 }, { at: "Quill", current: true }] });
+  await add(moved, "Ned Left", { closeness: 90, jobs: [{ at: "Harper", left: 2019 }, { at: "Quill", left: 2021 }] });
+  t.check("\"who left Harper and joined Quill\" finds who is there now first",
+    ids(await search(moved, "who left Harper and joined Quill"))[0] === joined);
+
   // The first cut has to rank the same way, or a crowd keeps out whoever was asked for.
   const crowd = fakeUserId("cue_crowd");
   await addCrowd(crowd, { company: "Lincoln Insurance" });
