@@ -12,7 +12,7 @@ import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
   ALUMNI, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE, GENERAL_WORDS, GOING, JOINING,
   KIND_OF_DEGREE, KIND_OF_PLACE, KNOWN_FROM, LIVING, MOVING, NEVER_A_NAME, NO_LONGER, NO_LONGER_LAST, NOT_A_VERB_AFTER,
-  OF_THE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY, VERBS_OF_ASKING, WHERE, WORKING,
+  OF_THE, PART_OF_PLACE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY, VERBS_OF_ASKING, WHERE, WORKING,
 } from "@/lib/search-vocabulary";
 
 /**
@@ -134,10 +134,20 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
   return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || (known[subject] && !known[subject].isPlace));
 }
 
-/** The place at `i` goes on into a name that is no place: Durham University, the Berlin team. */
+/** A place, or what says which part of the place after it: both words of "central London". */
+function isPlaceAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
+  let at = i;
+  while (at < typed.length && !known[at] && PART_OF_PLACE.has(typed[at].text)) at++;
+  return known[at]?.isPlace === true;
+}
+
+/**
+ * The place at `i` goes on into a name that is no place: Durham University, the Berlin team.
+ * Another place after it, as in "Austin, Texas", does not make it one.
+ */
 function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
   let next = i + 1;
-  while (next < typed.length && known[next] === known[i]) next++;
+  while (next < typed.length && isPlaceAt(typed, next, known)) next++;
   if (next >= typed.length) return false;
   // "From the Oslo area", and not "from Boston Area Transit".
   const isArea = typed[next].text === "area" && !(next + 1 < typed.length && carriesMeaning(typed, next + 1));
@@ -147,7 +157,7 @@ function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | un
 /** Whether the place at `i` ends a longer name: "from the University of Texas", "from Air France". */
 function endsLongerName(typed: TypedWord[], read: Read[], i: number, known: Array<Known | undefined>, cue: Cue): boolean {
   let before = i - 1;
-  while (before >= 0 && (known[before] === known[i] || OF_THE.has(typed[before].text))) before--;
+  while (before >= 0 && (isPlaceAt(typed, before, known) || OF_THE.has(typed[before].text))) before--;
   return read[before]?.cue === cue;
 }
 
@@ -275,8 +285,9 @@ function readBetween(so: Reading, i: number): boolean {
     so.right = so.nameNext = false;
     return true;
   }
-  // One side of "near Paris and sells insurance" is no place.
-  if (JOINING.has(text) && !(text === "and" && so.cue === "near")) return true;
+  // One side of "near Paris and sells insurance" is no place, and "at Greater Giving" is a name.
+  const isApart = (text === "and" && so.cue === "near") || (text === "greater" && so.nameNext && !isPlaceAt(so.typed, i, so.known));
+  if (JOINING.has(text) && !isApart) return true;
   if (!isSuffix(so.typed, i) || so.read[i - 1].worth !== "full") return false;
   so.read[i] = { worth: "light", cue: so.cue };
   return true;
@@ -318,7 +329,7 @@ function readMeant(so: Reading, i: number): void {
   const inName =
     (cue === "org" || cue === "alum" || cue === "past") &&
     (startsLongerName(typed, i, known) || endsLongerName(typed, read, i, known, cue));
-  const isPlace = known[i]?.isPlace && (isBase || cue === "in" || (mayBePlace && cue === "org" && !inName));
+  const isPlace = isPlaceAt(typed, i, known) && (isBase || cue === "in" || (mayBePlace && cue === "org" && !inName));
   read[i] = { worth: "full", cue: isPlace ? "near" : isBase ? "in" : cue, inName, isOrg: !mayBePlace };
   // All of "ex-Just Eat", since "just" is not who somebody worked for.
   if (so.onlyNext && (worthOf(typed, i) === "full" || !comesBeforeMeaning(so, i))) {

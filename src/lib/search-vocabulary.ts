@@ -661,6 +661,15 @@ export const KNOWN_FROM: ReadonlySet<string> = new Set([
   "boss", "classmate", "client", "colleague", "coworker", "flatmate", "manager", "neighbor", "neighbour", "roommate",
   "teammate",
 ]);
+/**
+ * These say which part of the place that follows: "central London". When none does they are part
+ * of a name, as of Northern Trust. Northeastern and Northwestern are left out, being schools.
+ */
+export const PART_OF_PLACE: ReadonlySet<string> = new Set([
+  "central", "coastal", "downtown", "east", "eastern", "greater", "inner", "lower", "mainland", "metro", "metropolitan",
+  "midtown", "north", "northeast", "northern", "northwest", "outer", "rural", "south", "southern", "southwest", "suburban",
+  "upper", "upstate", "uptown", "west", "western",
+]);
 /** What is said of a word holds past these: "at the University of Sterling", "in greater Boston". */
 export const JOINING: ReadonlySet<string> = new Set(["a", "an", "and", "both", "either", "greater", "of", "or", "the"]);
 /** The words inside a name that a name may also start or end without. */

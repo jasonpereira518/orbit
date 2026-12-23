@@ -845,6 +845,47 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
   assert.ok(altsOf("anyone at NYU").includes("new york university"));
 });
 
+test("a place beside another is a place, unless some other word makes one name of them", () => {
+  const inName = (query: string) => words(query).filter((w) => w.inName).map((w) => w.text);
+  const places: [query: string, expected: string[]][] = [
+    ["people from Austin, Texas", ["austin", "texas"]],
+    ["people from San Diego, California", ["san", "diego", "california"]],
+    ["someone from London, England", ["london", "england"]],
+    ["people from Austin, Texas, United States", ["austin", "texas", "united", "states"]],
+    ["anyone from the Austin, Texas area?", ["austin", "texas"]],
+    // Which part of it belongs to the place.
+    ["people from upstate New York", ["upstate", "new", "york"]],
+    ["someone from northern Italy", ["northern", "italy"]],
+    ["people from central London", ["central", "london"]],
+    ["people from inner west London", ["inner", "west", "london"]],
+    ["people in South Korea", ["south", "korea"]],
+  ];
+  for (const [query, expected] of places) {
+    assert.deepEqual(cues(query), expected.map((text) => `${text}:near`), query);
+    assert.deepEqual(inName(query), [], query);
+  }
+  const names: [query: string, expected: string[], places: string[]][] = [
+    ["people from the University of California, Berkeley", ["university", "california", "berkeley"], ["california"]],
+    ["people from the University of Houston, Texas", ["university", "houston", "texas"], ["houston", "texas"]],
+    ["people from the University of Texas at Austin", ["university", "texas", "austin"], ["texas"]],
+    ["people from Bank of New York", ["bank", "new", "york"], ["new", "york"]],
+    ["people from the University of Northern Iowa", ["university", "northern", "iowa"], ["iowa"]],
+    ["someone from Northern Ireland Water", ["northern", "ireland", "water"], ["ireland"]],
+    ["people from Austin, Texas Instruments", ["austin", "texas", "instruments"], ["austin", "texas"]],
+    ["someone from Northern Trust", ["northern", "trust"], []],
+    ["who works at Western Digital", ["western", "digital"], []],
+    ["who works at Greater Giving", ["greater", "giving"], []],
+  ];
+  for (const [query, expected, inside] of names) {
+    assert.deepEqual(cues(query), expected.map((text) => `${text}:org`), query);
+    assert.deepEqual(inName(query), inside, query);
+  }
+  // "Greater Boston" is Boston, and no part of it.
+  for (const query of ["anyone in greater Boston", "someone from greater Boston", "anyone from the greater Keswick area"]) {
+    assert.ok(lightOnes(query).includes("greater"), query);
+  }
+});
+
 test("the vocabulary is plain words, and no word has more than six other forms", () => {
   const lists = [...SAME_WORK, ...SAME_PLACE, ...[WIDER_WORK, PLACES_IN].flatMap((wider) => Object.entries(wider).map(([key, forms]) => [key, ...forms]))];
   for (const list of [...lists, ...SAME_ROOT]) {

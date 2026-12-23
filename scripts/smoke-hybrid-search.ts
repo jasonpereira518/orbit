@@ -610,6 +610,7 @@ async function namesOfOrdinaryWords(db: Db) {
 
 /** A school, a bank or an airline named after a place is not whoever lives there. */
 async function namesWithAPlace(db: Db) {
+  const towns = "smoke-hybrid-towns-user";
   await comesFirst(db, "smoke-hybrid-place-names-user", [
     { fullName: "Ann Chi", school: "University of Chicago", location: "Boston", closeness: 5 },
     { fullName: "Bo Stan", school: "Stanford University", location: "Chicago" },
@@ -638,6 +639,36 @@ async function namesWithAPlace(db: Db) {
     // And from a bare place is whoever is there.
     ["people from Michigan", "Gus Det"],
   ]);
+  await comesFirst(db, towns, [
+    { fullName: "Ann Aus", title: "Clerk", location: "Austin, Texas", closeness: 5 },
+    { fullName: "Bo Ute", school: "University of Texas at Austin", location: "Oslo" },
+    { fullName: "Cy Ask", title: "Clerk", location: "Oslo", notes: "Asked me about Austin, Texas." },
+    { fullName: "Di San", title: "Clerk", location: "San Diego, California", closeness: 5 },
+    { fullName: "Ed Ucs", school: "University of California, San Diego", location: "Oslo" },
+    { fullName: "Flo Ore", title: "Clerk", location: "Portland, Oregon", closeness: 5 },
+    { fullName: "Gus Lov", title: "Clerk", location: "Oslo", notes: "Loves Portland, Oregon." },
+    { fullName: "Hal Lon", title: "Clerk", location: "London, England", closeness: 5 },
+    { fullName: "Ira Fly", title: "Clerk", location: "Oslo", notes: "Flies to London often, England for short." },
+    { fullName: "Jo Buf", title: "Clerk", location: "Buffalo, New York", closeness: 5 },
+    { fullName: "Kai Off", title: "Clerk", location: "Oslo", notes: "Opened a New York office." },
+    { fullName: "Lea Mil", title: "Clerk", location: "Milan, Italy", closeness: 5 },
+    { fullName: "Max Jus", title: "Clerk", location: "Oslo", notes: "Just back from Italy." },
+    { fullName: "Ned Ban", company: "Bank of New York", location: "Oslo", closeness: 5 },
+    { fullName: "Oda Nor", company: "Northern Trust", location: "Oslo", closeness: 5 },
+  ], [
+    ["people from Austin, Texas", "Ann Aus"], ["people from San Diego, California", "Di San"],
+    ["people from Portland, Oregon", "Flo Ore"], ["someone from London, England", "Hal Lon"],
+    ["people from the University of Texas at Austin", "Bo Ute"],
+    ["people from the University of California, San Diego", "Ed Ucs"],
+    ["people from Bank of New York", "Ned Ban"], ["someone from Northern Trust", "Oda Nor"],
+  ]);
+  // Few who live in part of a place say so. Whoever is anywhere in it still comes first.
+  for (const [query, first] of [
+    ["people from upstate New York", "Jo Buf"], ["someone from northern Italy", "Lea Mil"], ["people from central London", "Hal Lon"],
+  ]) {
+    const hits = names(await hybridSearchContacts(towns, { query }));
+    check(`"${query}" finds ${first} first`, hits[0] === first, hits.slice(0, 4).join(", "));
+  }
   const account = "smoke-hybrid-place-teams-user";
   await comesFirst(db, account, [
     { fullName: "Bea Lin", title: "Engineer, Berlin team", location: "Leeds", closeness: 5 },
