@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
  */
 export function PageHeader({
   title,
+  lead,
   description,
   actions,
   back,
@@ -22,6 +23,11 @@ export function PageHeader({
   className,
 }: {
   title: ReactNode;
+  /**
+   * The one sentence the page opens with (docs/brand.md, "Text styles"). The title steps back
+   * to a small label over it; `null` keeps the small title while there is nothing to say.
+   */
+  lead?: ReactNode;
   /** One line under the title on what the page is for. */
   description?: ReactNode;
   /** The page's own buttons: on the right, or under the title on a phone. */
@@ -37,8 +43,9 @@ export function PageHeader({
       {back && <BackLink {...back} />}
       <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-3", back && "mt-2")}>
         <div className="min-w-0">
-          <h1 className="font-heading text-3xl text-ink">{title}</h1>
-          {description && <p className="mt-1 text-muted-foreground">{description}</p>}
+          <h1 className={lead === undefined ? "font-heading text-3xl text-ink" : "type-row text-muted-foreground"}>{title}</h1>
+          {lead && <p className="type-lead mt-2 text-ink">{lead}</p>}
+          {description && <p className={cn("text-muted-foreground", lead ? "mt-2" : "mt-1")}>{description}</p>}
           {children}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

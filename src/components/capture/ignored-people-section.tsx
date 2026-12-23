@@ -28,8 +28,8 @@ export function IgnoredPeopleSection({ initialCount }: { initialCount: number })
   const [count, setCount] = useState(initialCount);
   return (
     <>
-      <div className="flex justify-center pt-2">
-        <Button variant="ghost" className="text-muted-foreground" onClick={() => setOpen(true)}>
+      <div className="pt-2">
+        <Button variant="ghost" className="-ml-2.5 rounded-full text-muted-foreground" onClick={() => setOpen(true)}>
           <UsersRound className="size-4" />
           Ignored people{count > 0 ? ` · ${count}` : ""}
         </Button>

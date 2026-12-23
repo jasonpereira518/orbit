@@ -50,7 +50,12 @@ export function CaptureJobWatcher() {
     } else if (job.status === "saved") {
       const saved = job.result?.saved;
       const message = saved
-        ? `Saved: ${saved.created} created, ${saved.updated} updated, ${saved.remindersCreated} ${saved.remindersCreated === 1 ? "reminder" : "reminders"}`
+        ? [
+            `Saved ${saved.created + saved.updated} ${saved.created + saved.updated === 1 ? "person" : "people"}`,
+            saved.remindersCreated ? `${saved.remindersCreated} ${saved.remindersCreated === 1 ? "reminder" : "reminders"}` : null,
+          ]
+            .filter(Boolean)
+            .join(", ")
         : "Saved";
       if (getBackgroundJob(saveId)) finishBackgroundJob(saveId, { status: "completed", resultMessage: message });
       if (previous === "saving") router.refresh();

@@ -157,17 +157,17 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
   }
 
   return (
-    <section aria-labelledby="capture-history-heading" className="space-y-3">
+    <section aria-labelledby="capture-history-heading" className="space-y-3 pt-4">
       <div className="flex items-center gap-2">
-        <History className="size-4 text-muted-foreground" aria-hidden />
-        <h2 id="capture-history-heading" className="text-base font-medium text-ink">
+        <History className="size-5 text-muted-foreground" aria-hidden />
+        <h2 id="capture-history-heading" className="type-section">
           Recent captures
         </h2>
       </div>
 
       {queue.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Needs you</h3>
+          <h3 className="type-support">Needs you</h3>
           <ul className="space-y-2">
             {queue.map((p) =>
               p.kind === "drop" ? (
@@ -177,7 +177,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
               )
             )}
           </ul>
-          {items.length > 0 && <h3 className="pt-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Saved</h3>}
+          {items.length > 0 && <h3 className="type-support pt-2">Saved</h3>}
         </div>
       )}
 
@@ -189,7 +189,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
           description="Every capture you save lands here, with the notes and photos it came from, so you can always go back to the original."
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-border/70">
           {items.map((item) => (
             <CaptureHistoryRow
               key={item.id}
@@ -232,7 +232,7 @@ function SourceTile({ source }: { source: NoteSource }) {
   return (
     <span
       title={NOTE_SOURCE_LABEL[source]}
-      className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground"
+      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground"
     >
       <NoteSourceMark source={source} />
     </span>
@@ -257,15 +257,15 @@ function CreatedAt({ iso }: { iso: string }) {
 function PendingCaptureRow({ item }: { item: Extract<CaptureHistoryPending, { kind: "job" }> }) {
   const meta = CAPTURE_METHOD_META[item.method];
   return (
-    <li className={cn("rounded-xl border border-dashed border-primary/40 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN, "has-[a:hover]:border-primary/60")}>
+    <li className={cn("rounded-2xl border border-border/70 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN)}>
       <Link
         href={item.href}
-        className="group flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="group flex min-w-0 items-center gap-3 rounded-2xl px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <SourceTile source={meta.source} />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="line-clamp-2 font-medium text-ink">{item.title ?? meta.label}</span>
+            <span className="type-row line-clamp-2">{item.title ?? meta.label}</span>
             <Badge variant={item.status === "failed" ? "destructive" : "secondary"} className="shrink-0 text-3xs">
               {PENDING_BADGE[item.status]}
             </Badge>
@@ -329,16 +329,16 @@ function PendingDropCard({
   const count = plural(drop.files.length, "note", "notes");
 
   return (
-    <li className="rounded-xl border border-dashed border-primary/40 bg-card">
+    <li className="rounded-2xl border border-border/70 bg-card">
       <div className="flex items-center">
         <Link
           href={drop.href}
-          className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="group flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           <SourceTile source={meta.source} />
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="font-medium text-ink">{count}</span>
+              <span className="type-row">{count}</span>
               <Badge variant={!read && !reading ? "destructive" : "secondary"} className="shrink-0 text-3xs">
                 {badge}
               </Badge>
@@ -372,7 +372,7 @@ function PendingDropCard({
           {discarding ? "Discarding…" : "Discard"}
         </Button>
       </div>
-      <ul className="space-y-1 border-t border-border/60 px-3 py-2" aria-label={`Files in this ${count}`}>
+      <ul className="space-y-1 border-t border-border/60 px-4 py-2" aria-label={`Files in this ${count}`}>
         {drop.files.map((f) => {
           const label = (
             <>
@@ -418,32 +418,30 @@ function CaptureHistoryRow({
   const created = new Date(item.createdAt);
   const counts = [
     plural(item.peopleCount, "person", "people"),
-    plural(item.reminderCount, "reminder", "reminders"),
+    item.reminderCount ? plural(item.reminderCount, "reminder", "reminders") : null,
     item.photoCount ? plural(item.photoCount, "photo", "photos") : null,
   ].filter(Boolean);
   const description = item.summary ?? item.excerpt;
+  // An untitled capture is named after its people, and naming them again under it says nothing.
+  const title = item.title ?? primary.label;
+  const titleNamesThem = item.people.every((p) => title.includes(p.name) && !p.org);
 
   return (
-    <li className={cn("rounded-xl border border-border/60 bg-card has-[a:focus-visible]:border-ring", CARD_HOVER_WITHIN)}>
+    <li>
       {/* The delete button sits beside the link, not inside it: a button nested in an
           anchor is invalid and unreachable by keyboard. */}
       <div className="flex items-center">
         <Link
           href={`/capture/${item.id}`}
-          className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-3 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="group flex min-w-0 flex-1 items-start gap-3 rounded-xl py-4 text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {/* Where the notes were taken; the footer names it. */}
-          <span
-            title={NOTE_SOURCE_LABEL[primary.source]}
-            className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-muted-foreground"
-          >
-            <NoteSourceMark source={primary.source} />
-          </span>
+          <SourceTile source={primary.source} />
 
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
-              <span className="line-clamp-2 font-medium text-ink">
-                {item.title ?? primary.label}
+              <span className="type-row line-clamp-2 underline-offset-2 group-hover:underline">
+                {title}
               </span>
               {item.status === "undone" && (
                 <Badge variant="secondary" className="shrink-0 text-3xs">
@@ -451,7 +449,7 @@ function CaptureHistoryRow({
                 </Badge>
               )}
             </span>
-            {item.people.length > 0 && (
+            {!titleNamesThem && (
               <span className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-ink/80">
                 {item.people.map((p, i) => (
                   <span key={p.name} className="inline-flex min-w-0 items-center gap-1">
@@ -463,10 +461,10 @@ function CaptureHistoryRow({
               </span>
             )}
             {description && (
-              <span className="mt-0.5 line-clamp-2 block text-muted-foreground">{description}</span>
+              <span className="mt-0.5 line-clamp-1 text-muted-foreground">{description}</span>
             )}
             {item.nextSteps && (
-              <span className="mt-0.5 line-clamp-1 block text-muted-foreground">
+              <span className="mt-0.5 line-clamp-1 text-muted-foreground">
                 <span className="font-medium text-ink/80">Next:</span> {item.nextSteps}
               </span>
             )}
@@ -499,14 +497,14 @@ function CaptureHistoryRow({
           </span>
 
           <ChevronRight
-            className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5"
+            className="size-4 shrink-0 self-center text-muted-foreground/60 transition-transform group-hover:translate-x-0.5"
             aria-hidden
           />
         </Link>
         <Button
           size="icon-sm"
           variant="ghost"
-          className="mr-2 shrink-0 text-muted-foreground hover:text-destructive"
+          className="ml-2 shrink-0 text-muted-foreground hover:text-destructive"
           aria-label={`Delete capture: ${item.title ?? primary.label}`}
           disabled={deleting}
           onClick={onAskDelete}

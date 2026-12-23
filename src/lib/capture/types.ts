@@ -332,6 +332,8 @@ export type CaptureSavedSummary = {
   created: number;
   updated: number;
   remindersCreated: number;
+  /** The ones it wrote, which can be fewer than were planned: a repeat of one already set is skipped. */
+  reminders?: { contactId: string | null; title: string; dueIso: string }[];
   contactIds: string[];
   /** contact id by person key, so the saved state can link each card to its profile. */
   contactIdByKey: Record<string, string>;

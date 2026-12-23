@@ -43,7 +43,7 @@ export function SaveTargetChoice({
     <ReminderContactPicker
       value={null}
       placeholder="Someone else…"
-      triggerClassName="h-7 text-xs"
+      triggerClassName="h-8 rounded-full text-sm"
       onChange={(next) => {
         if (!next) return;
         setPicked({ id: next.id, fullName: next.name, company: null, title: null, reason: "Picked by you", confidence: 1 });
@@ -54,9 +54,9 @@ export function SaveTargetChoice({
   const candidates = picked && !matched.some((c) => c.id === picked.id) ? [picked, ...matched] : matched;
   if (!candidates.length) {
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <p>
-          Nobody by this name yet — they&apos;ll be added as a <span className="font-medium text-foreground">new contact</span>.
+          Nobody by this name yet, so this adds a <span className="font-medium text-foreground">new contact</span>.
         </p>
         {pickOther}
       </div>
@@ -67,7 +67,7 @@ export function SaveTargetChoice({
   const lowConfidence = selected ? selected.confidence < 0.85 : false;
   return (
     <div className="space-y-2">
-      <div className="inline-flex w-full rounded-lg bg-muted p-[3px]" role="radiogroup" aria-label="Save as">
+      <div className="inline-flex w-full rounded-full bg-card p-[3px]" role="radiogroup" aria-label="Save as">
         <Segment name={name} active={updating} onSelect={() => onChange(selected?.id ?? candidates[0].id)} pill={`${name}-target`}>
           Update {selected ? shortName(selected.fullName) : "existing"}
         </Segment>
@@ -76,11 +76,11 @@ export function SaveTargetChoice({
         </Segment>
       </div>
       {updating && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
           {candidates.length > 1 ? (
             <SimpleSelect
               aria-label="Which contact to update"
-              className="w-auto text-xs"
+              className="w-auto"
               value={value ?? ""}
               onValueChange={(v) => onChange(v || null)}
               options={candidates.map((c) => ({
@@ -102,7 +102,7 @@ export function SaveTargetChoice({
             </Link>
           )}
           {lowConfidence && (
-            <span className="text-amber-700 dark:text-warning">Looks like a match — worth a glance</span>
+            <span className="text-warning">Looks like a match, but check it</span>
           )}
           {pickOther}
         </div>
@@ -132,15 +132,15 @@ function Segment({
   return (
     <label
       className={cn(
-        "relative flex flex-1 cursor-pointer items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-        active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+        "relative flex flex-1 cursor-pointer items-center justify-center rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
+        active ? "text-accent-foreground" : "text-muted-foreground hover:text-foreground"
       )}
     >
       <input type="radio" name={name} checked={active} onChange={onSelect} className="peer sr-only" />
       {active && (
         <motion.span
           layoutId={pill}
-          className="absolute inset-0 rounded-md bg-background shadow-sm peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50"
+          className="absolute inset-0 rounded-full bg-accent peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50"
           transition={SPRING_PILL}
         />
       )}

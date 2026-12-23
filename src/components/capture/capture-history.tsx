@@ -19,8 +19,8 @@ export async function CaptureHistory() {
 
 export function CaptureHistorySkeleton() {
   return (
-    <div className="space-y-3" aria-hidden>
-      <Skeleton className="h-5 w-36" />
+    <div className="space-y-3 pt-4" aria-hidden>
+      <Skeleton className="h-7 w-44" />
       {Array.from({ length: 3 }, (_, i) => (
         <Skeleton key={i} className="h-[74px] w-full rounded-xl" />
       ))}

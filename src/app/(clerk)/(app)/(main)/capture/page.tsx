@@ -107,7 +107,8 @@ export default async function CapturePage({
     return (
       <div className="mx-auto max-w-3xl space-y-6">
         <RenderStamp />
-        <CaptureHeader contactName={null} />
+        <RememberBackHref />
+        <PageHeader title="Capture" lead="Bring in who you already know" description="Your exports and connected accounts. You can browse everything in Knowledge afterwards." />
         <ImportsTabBar showCloud={await cloudLivePromise} />
         {/* The Imports tab's `aria-controls` names this panel (`capturePanelId("imports")` and
             `captureTabId("imports")` in capture-tabs.tsx, a client module a server page cannot
@@ -198,24 +199,28 @@ export default async function CapturePage({
   const canTranscribe = settings.ai.canTranscribe;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <>
       <RenderStamp />
-      <CaptureHeader contactName={contactName} debrief={Boolean(initialMeeting && "eventId" in initialMeeting)} />
-      {stale && (
-        <StaleDraftNotice
-          key={stale.id}
-          jobId={stale.id}
-          kind={stale.sourceKind === "meeting" ? "meeting" : "notes"}
-          updatedAt={stale.updatedAt}
-          itemCount={stale.result?.items?.length ?? 0}
-          path="/capture"
-        />
-      )}
+      {/* So a capture's back link can return to the history as it was left. */}
+      <RememberBackHref />
       <CaptureFlowLazy
         // The toast's and the bell's Review link to this same page: a client navigation would
         // keep the flow's tab state and never open the dialog, so a review link remounts it.
         // Same for a Recent captures row (`?job=`): each opens its own job.
         key={params.review === "1" ? "cloud-review" : params.job ? `job-${params.job}` : "capture"}
+        intro={captureIntro(contactName, Boolean(initialMeeting && "eventId" in initialMeeting))}
+        notice={
+          stale && (
+            <StaleDraftNotice
+              key={stale.id}
+              jobId={stale.id}
+              kind={stale.sourceKind === "meeting" ? "meeting" : "notes"}
+              updatedAt={stale.updatedAt}
+              itemCount={stale.result?.items?.length ?? 0}
+              path="/capture"
+            />
+          )
+        }
         initialJob={job}
         initialJobs={jobs}
         initialContactId={contactId}
@@ -250,25 +255,15 @@ export default async function CapturePage({
           ) : null
         }
       />
-    </div>
+    </>
   );
 }
 
-function CaptureHeader({ contactName, debrief = false }: { contactName: string | null; debrief?: boolean }) {
-  return (
-    <>
-      {/* So a capture's back link can return to the history as it was left. */}
-      <RememberBackHref />
-      <PageHeader
-        title="Capture"
-        description={
-          debrief
-            ? "Who did you meet? Type names and what you talked about, paste their LinkedIn links, or switch to Voice. Each person becomes a contact with a follow-up."
-            : contactName
-            ? `Log an interaction with ${contactName} — or paste notes that mention others too.`
-            : "Notes, a voice memo, docs from your drive, or your exports. Orbit pulls out each person; you review them one card at a time."
-        }
-      />
-    </>
-  );
+/** What the notes box asks for. The flow words every step after it. */
+function captureIntro(contactName: string | null, debrief: boolean): { lead: string; sub: string } {
+  if (debrief)
+    return { lead: "Who did you meet?", sub: "Add what you talked about next to each name, or paste their LinkedIn links. Nothing is saved until you check it." };
+  if (contactName)
+    return { lead: `What happened with ${contactName}?`, sub: "Mention other people too, and each gets their own card. Nothing is saved until you check it." };
+  return { lead: "Who did you meet?", sub: "Write it, say it or drop it in, as messy as you like. Nothing is saved until you check it." };
 }

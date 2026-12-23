@@ -213,7 +213,7 @@ async function EnrichedSubtitle({
   const enrichment = await enrichmentPromise;
   if (!enrichment) return "Showing matches";
   const { total } = enrichment;
-  return `${total.toLocaleString()} ${total === 1 ? "person" : "people"} match`;
+  return `${total.toLocaleString()} ${total === 1 ? "person matches" : "people match"}`;
 }
 
 /** Cheap and capped; decides whether the review entry point appears at all. */

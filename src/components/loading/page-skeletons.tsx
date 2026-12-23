@@ -426,37 +426,37 @@ export function ChatPanelSkeleton({ className }: { className?: string }) {
 }
 
 /**
- * The capture form's field card alone, without the page header — used by
- * `capture-form-lazy.tsx`'s dynamic-import fallback, which mounts after the page's own
- * header has already rendered (see `capture/loading.tsx`'s `FormPageSkeleton` for the
- * route-level version that includes the header).
+ * The capture form alone, for a host that draws its own header (onboarding). /capture's
+ * version, header included, is `CapturePageSkeleton`.
  */
 export function CaptureFormSkeleton() {
   return (
-    <div className="space-y-4 rounded-2xl border border-border/70 p-6">
-      <Skeleton className="h-9 w-40 rounded-lg" />
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="space-y-2">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-10 w-full rounded-lg" />
+    <div className="space-y-6">
+      <Skeleton className="h-9 w-full max-w-xl rounded-lg" />
+      {/* The notes card: its top line, the box, and the row of ways in under a hairline. */}
+      <div className="space-y-4 rounded-[1.375rem] border border-border/70 bg-card p-5 sm:p-6">
+        <Skeleton className="h-6 w-36" />
+        <Skeleton className="h-[13.75rem] w-full rounded-lg" />
+        <div className="space-y-3 border-t border-border/70 pt-4 md:flex md:items-center md:justify-between md:space-y-0">
+          <div className="grid grid-cols-2 gap-2 md:hidden">
+            <Skeleton className="h-[86px] rounded-xl" />
+            <Skeleton className="h-[86px] rounded-xl" />
+          </div>
+          <Skeleton className="hidden h-8 w-72 rounded-full md:block" />
+          <Skeleton className="h-11 w-full rounded-full md:w-40" />
         </div>
-      ))}
-      <Skeleton className="h-32 w-full rounded-lg" />
-      {/*
-        The scan controls: two tap tiles below md, a three-button row above it. Sized to
-        match so the skeleton does not collapse to a shorter form and then jump when the
-        real controls arrive.
-      */}
-      <div className="grid grid-cols-2 gap-2 md:hidden">
-        <Skeleton className="h-[86px] rounded-xl" />
-        <Skeleton className="h-[86px] rounded-xl" />
       </div>
-      <div className="hidden gap-2 md:flex">
-        <Skeleton className="h-9 w-44 rounded-lg" />
-        <Skeleton className="h-9 w-28 rounded-lg" />
-        <Skeleton className="h-9 w-36 rounded-lg" />
-      </div>
-      <Skeleton className="mt-2 h-9 w-32" />
+    </div>
+  );
+}
+
+/** What /capture opens with, above that card: the small title, its sentence, and the line under it. */
+function CaptureIntroSkeleton() {
+  return (
+    <div className="space-y-2">
+      <Skeleton className="h-5 w-20" />
+      <Skeleton className="h-9 w-72 max-w-full sm:h-10 sm:w-96" />
+      <Skeleton className="h-5 w-full max-w-md" />
     </div>
   );
 }
@@ -488,14 +488,11 @@ export function MeetingCaptureSkeleton({ notice = false }: { notice?: boolean })
   );
 }
 
-/** Matches /capture: header (no back link, unlike FormPageSkeleton) at the page's own max-w-3xl. */
+/** Matches /capture, and stands in while the flow's own code loads: the flow draws that page's header. */
 export function CapturePageSkeleton() {
   return (
     <LoadingRegion label="Loading capture" className="mx-auto max-w-3xl space-y-6">
-      <div className="space-y-2">
-        <Skeleton className="h-9 w-40" />
-        <Skeleton className="h-4 w-full max-w-md" />
-      </div>
+      <CaptureIntroSkeleton />
       <CaptureFormSkeleton />
     </LoadingRegion>
   );

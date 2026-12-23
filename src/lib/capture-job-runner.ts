@@ -453,6 +453,7 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
     created: sum((s) => s.created),
     updated: sum((s) => s.updated),
     remindersCreated: sum((s) => s.remindersCreated),
+    reminders: summaries.flatMap((s) => s.reminders ?? []),
     contactIds: [...new Set(summaries.flatMap((s) => s.contactIds))],
     contactIdByKey,
   };
@@ -777,6 +778,7 @@ function savedSummaryOf(out: SaveNoteBatchOutput, contactIdByKey: Record<string,
     created: out.created,
     updated: out.updated,
     remindersCreated: out.remindersCreated,
+    reminders: (out.result?.reminders ?? []).map(({ contactId, title, dueIso }) => ({ contactId, title, dueIso })),
     contactIds: out.contactIds,
     contactIdByKey,
   };

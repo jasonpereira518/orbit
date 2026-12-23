@@ -546,8 +546,8 @@
   "smoke-tap-targets.ts": [
     "src/app/theme.css",
     "src/components/capture/capture-source-card.tsx",
-    "src/components/capture/capture-summary.tsx",
     "src/components/capture/ignored-people-section.tsx",
+    "src/components/capture/review/person-fields.tsx",
     "src/components/composer/markdown-toolbar.tsx",
     "src/components/contacts/contacts-list.tsx",
     "src/components/reminders/reminder-bulk-bar.tsx",

@@ -24,9 +24,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
+import { formatDay, isoDayToLocalNoon } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { CONTACT_DELETE_EXPLAINER } from "@/lib/contact-delete-copy";
+import { cn } from "@/lib/utils";
 
 export type NoteBatchReminderDetail = {
   description: string | null;
@@ -46,7 +48,7 @@ const ANCHOR_LABEL: Record<string, string> = {
   upload: "when you pasted",
 };
 
-/** A plain card: the house heading with its count, then one line saying what the section is. */
+/** The house heading with its count, one line saying what the section is, then hairline rows. */
 function ResultSection({
   title,
   hint,
@@ -59,12 +61,12 @@ function ResultSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-border/70 bg-card p-5">
-      <header className="mb-4 space-y-1">
-        <h2 className="text-sm font-medium text-ink">
-          {title} <span className="font-normal tabular-nums text-muted-foreground">· {count}</span>
+    <section>
+      <header className="mb-2 space-y-1">
+        <h2 className="type-section">
+          {title} <span className="text-base tabular-nums text-muted-foreground">{count}</span>
         </h2>
-        <div className="text-sm text-muted-foreground">{hint}</div>
+        <div className="type-support">{hint}</div>
       </header>
       {children}
     </section>
@@ -100,7 +102,7 @@ function NoteBatchActions({
       try {
         const out = await undoNoteBatch(batchId);
         onUndone();
-        toast.success(`Undone: ${out.remindersDismissed} reminders dismissed`);
+        toast.success(`${out.remindersDismissed} ${out.remindersDismissed === 1 ? "reminder" : "reminders"} taken back`);
         router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.undoFailed));
@@ -134,7 +136,7 @@ function NoteBatchActions({
         <DropdownMenuContent align="end" className="w-auto min-w-44">
           {status === "saved" && (
             <>
-              <DropdownMenuItem onClick={undo}>Undo this batch</DropdownMenuItem>
+              <DropdownMenuItem onClick={undo}>Undo reminders</DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           )}
@@ -191,6 +193,7 @@ export function NoteBatchResultView({
   contactAvatars: Record<string, string | null>;
 }) {
   const router = useRouter();
+  const anchorDay = formatDay(isoDayToLocalNoon(anchorIso));
   const [pending, start] = useTransition();
   const [local, setLocal] = useState(reminderStatus);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -229,13 +232,13 @@ export function NoteBatchResultView({
   const editing = editingId ? result.reminders.find((r) => r.id === editingId) ?? null : null;
 
   return (
-    <div className={embedded ? "space-y-4" : "space-y-6"}>
+    <div className={embedded ? "space-y-6" : "space-y-8"}>
       {/* The heading row owns the ⋯ so Undo and Delete share this view's transition. */}
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1">
           {heading ?? (
             <div className="flex items-center gap-2">
-              <h2 className="font-[family-name:var(--font-display)] text-xl text-ink">Saved to your network</h2>
+              <h2 className="type-section">Saved to your network</h2>
               {status === "undone" && <Badge variant="secondary">Undone</Badge>}
             </div>
           )}
@@ -245,7 +248,7 @@ export function NoteBatchResultView({
 
       {children}
 
-      <div className="space-y-4">
+      <div className="space-y-10">
 
       {result.meeting && !embedded && (
         <MeetingSummaryCard meeting={result.meeting} sessionId={result.meeting.sessionId} />
@@ -259,11 +262,11 @@ export function NoteBatchResultView({
         {result.participants.length === 0 ? (
           <EmptyState description="No one was saved as a contact from this batch." className="py-4" />
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border/70">
             {result.participants.map((p) => (
               <li
                 key={p.contactId}
-                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-border/60 px-3 py-2 text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 text-sm"
               >
                 <span className="flex min-w-0 items-center gap-3">
                   <ContactAvatar
@@ -271,9 +274,9 @@ export function NoteBatchResultView({
                     fullName={p.name}
                     profileImageUrl={contactAvatars[p.contactId]}
                     size="sm"
-                    className="size-8 shrink-0"
+                    className="size-10 shrink-0"
                   />
-                  <IntentLink href={`/contacts/${p.contactId}`} className="truncate font-medium text-primary hover:underline">
+                  <IntentLink href={`/contacts/${p.contactId}`} className="type-row truncate underline-offset-2 hover:underline">
                     {p.name}
                   </IntentLink>
                   {p.created && <Badge variant="secondary" className="text-3xs">New contact</Badge>}
@@ -318,11 +321,11 @@ export function NoteBatchResultView({
           hint="Named in your notes but not part of the conversation. Matched to people you already know where possible."
           count={mentionCount}
         >
-          <ul className="space-y-2 text-sm">
+          <ul className="divide-y divide-border/70 text-sm">
             {result.mentions.map((m) => (
               <li
                 key={`${m.interactionId}-${m.contactId}`}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 px-3 py-2"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 py-3"
               >
                 <span className="text-muted-foreground">&ldquo;{m.text}&rdquo;</span>
                 <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden />
@@ -337,7 +340,7 @@ export function NoteBatchResultView({
             {result.unresolvedMentions.map((m, index) => (
               <li
                 key={`${index}-${m.text}`}
-                className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-border/70 px-3 py-2"
+                className="flex items-center justify-between gap-2 py-3"
               >
                 <span>
                   &ldquo;{m.text}&rdquo;
@@ -359,9 +362,9 @@ export function NoteBatchResultView({
           hint="Things someone said they would do. Ones with a date became reminders."
           count={result.actionItems.length}
         >
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border/70">
             {result.actionItems.map((a) => (
-              <li key={a.id} className="flex items-start justify-between gap-3 rounded-xl border border-border/60 px-3 py-2 text-sm">
+              <li key={a.id} className="flex items-start justify-between gap-3 py-3 text-sm">
                 <span className="flex min-w-0 items-start gap-2.5">
                   <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span>
@@ -388,7 +391,7 @@ export function NoteBatchResultView({
           <>
             <p>Follow-ups Orbit set for you, with the date it picked. Edit or dismiss any that look off.</p>
             <p className="text-xs">
-              Relative dates counted from <span className="font-medium text-ink">{anchorIso}</span> ({ANCHOR_LABEL[anchorBasis]}).
+              Relative dates counted from <span className="font-medium text-ink">{anchorDay}</span> ({ANCHOR_LABEL[anchorBasis]}).
             </p>
           </>
         }
@@ -397,19 +400,19 @@ export function NoteBatchResultView({
         {result.reminders.length === 0 ? (
           <EmptyState description="No reminders came out of these notes." className="py-4" />
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border/70">
             {result.reminders.map((r) => {
               const st = local[r.id] ?? "pending";
               return (
-                <li key={r.id} className="flex items-start justify-between gap-3 rounded-xl border border-border/60 px-3 py-2 text-sm">
+                <li key={r.id} className="flex items-start justify-between gap-3 py-3 text-sm">
                   <div className="min-w-0">
                     <p className={st !== "pending" ? "line-through text-muted-foreground" : "font-medium"}>{r.title}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                       <Badge variant="outline">
-                        <CalendarDays aria-hidden /> {r.dueIso}
+                        <CalendarDays aria-hidden /> {formatDay(isoDayToLocalNoon(r.dueIso))}
                       </Badge>
                       <span>{name(r.contactId)}</span>
-                      {r.dateBasis !== "absolute" && <span>· {BASIS_LABEL[r.dateBasis]} {anchorIso}</span>}
+                      {r.dateBasis !== "absolute" && <span>· {BASIS_LABEL[r.dateBasis]} {anchorDay}</span>}
                       {r.rawDatePhrase && <span>· &ldquo;{r.rawDatePhrase}&rdquo;</span>}
                     </p>
                   </div>
@@ -463,11 +466,11 @@ export function NoteBatchResultView({
 
       {!embedded && (
         <div className="flex gap-2">
-          <Link href={result.meeting ? "/meetings" : "/capture"} className={buttonVariants({ variant: "outline", size: "sm" })}>
-            {result.meeting ? "Record another meeting" : "Paste more notes"}
+          <Link href={result.meeting ? "/meetings" : "/capture"} className={cn(buttonVariants({ variant: "outline" }), "rounded-full")}>
+            {result.meeting ? "Record another meeting" : "Capture someone else"}
           </Link>
-          <Link href="/reminders" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Open reminders
+          <Link href="/reminders" className={cn(buttonVariants({ variant: "ghost" }), "rounded-full")}>
+            Go to reminders
           </Link>
         </div>
       )}

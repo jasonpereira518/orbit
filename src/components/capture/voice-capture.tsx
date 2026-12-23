@@ -61,7 +61,7 @@ export function VoiceCapture({
   }, []);
 
   return (
-    <div id={panelId} role="tabpanel" aria-labelledby={tabId} className="space-y-4 rounded-2xl border border-border/70 bg-card p-5 sm:p-6">
+    <div id={panelId} role="tabpanel" aria-labelledby={tabId} className="space-y-4 rounded-[1.375rem] border border-border/70 bg-card shadow-md p-5 sm:p-6">
       {!ingest.hasApiKey && <MissingKeyNotice reason={ingest.aiReason} />}
       {!canTranscribe && ingest.hasApiKey && (
         <div className="rounded-xl border border-warning-border bg-warning-surface px-3 py-3 text-sm">

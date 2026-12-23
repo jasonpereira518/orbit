@@ -2,16 +2,21 @@
 
 import dynamic from "next/dynamic";
 import { createContext, useContext, type ComponentProps } from "react";
-import { CaptureFormSkeleton, MeetingCaptureSkeleton } from "@/components/loading/page-skeletons";
+import { CaptureFormSkeleton, CapturePageSkeleton, MeetingCaptureSkeleton } from "@/components/loading/page-skeletons";
 import type { CaptureFlow as CaptureFlowComponent } from "@/components/capture/capture-flow";
 
 const CaptureFlow = dynamic(
   () => import("@/components/capture/capture-flow").then((m) => ({ default: m.CaptureFlow })),
-  { loading: () => <CaptureFormSkeleton /> }
+  { loading: () => <CaptureLoading /> }
 );
 
-// `dynamic`'s `loading` component gets no props, so the Meetings placeholder learns whether
-// the real card will carry the AI-key notice (and so be ~90px taller) through context.
+// `dynamic`'s `loading` component gets no props, so each placeholder learns what the real
+// thing will show through context: whether the flow draws the page's header (/capture), and
+// whether the Meetings card carries the AI-key notice (and so is ~90px taller).
+const IntroHint = createContext(false);
+function CaptureLoading() {
+  return useContext(IntroHint) ? <CapturePageSkeleton /> : <CaptureFormSkeleton />;
+}
 const MeetingNoticeHint = createContext(false);
 function MeetingsLoading() {
   return <MeetingCaptureSkeleton notice={useContext(MeetingNoticeHint)} />;
@@ -34,5 +39,9 @@ export function CaptureFlowLazy(props: ComponentProps<typeof CaptureFlowComponen
       </MeetingNoticeHint.Provider>
     );
   }
-  return <CaptureFlow {...props} />;
+  return (
+    <IntroHint.Provider value={Boolean(props.intro)}>
+      <CaptureFlow {...props} />
+    </IntroHint.Provider>
+  );
 }

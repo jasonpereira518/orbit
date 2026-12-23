@@ -27,12 +27,12 @@ export function ClosenessControl({
   return (
     <fieldset className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
-        <legend className="text-xs font-medium text-muted-foreground">{label}</legend>
-        <span className="text-xs font-medium text-foreground sm:hidden" aria-hidden>
+        <legend className="text-sm font-medium text-foreground">{label}</legend>
+        <span className="text-sm text-muted-foreground @lg:hidden" aria-hidden>
           {currentLabel}
         </span>
       </div>
-      <div className="grid grid-cols-5 gap-0 rounded-lg bg-muted p-[3px]" role="presentation">
+      <div className="grid grid-cols-5 gap-0 rounded-[1.25rem] bg-muted/70 p-1" role="presentation">
         {CLOSENESS_LEVELS.map((level) => {
           const active = level.value === current;
           const id = `${name}-${level.value}`;
@@ -41,7 +41,7 @@ export function ClosenessControl({
               key={level.value}
               htmlFor={id}
               className={cn(
-                "relative flex cursor-pointer flex-col items-center gap-0.5 rounded-md px-1 py-1.5 text-center transition-colors",
+                "relative flex cursor-pointer flex-col items-center gap-0.5 rounded-2xl px-1 py-2 text-center transition-colors",
                 active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -57,12 +57,12 @@ export function ClosenessControl({
               {active && (
                 <motion.span
                   layoutId={`${name}-pill`}
-                  className="absolute inset-0 rounded-md bg-background shadow-sm peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50"
+                  className="absolute inset-0 rounded-2xl bg-card shadow-sm peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50"
                   transition={SPRING_PILL}
                 />
               )}
               <span className="relative z-10 text-sm font-semibold tabular-nums">{level.value}</span>
-              <span className="relative z-10 hidden text-3xs leading-tight sm:block">{level.label}</span>
+              <span className="relative z-10 hidden text-xs leading-tight @lg:block">{level.label}</span>
             </label>
           );
         })}

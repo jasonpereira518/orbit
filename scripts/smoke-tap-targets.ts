@@ -9,7 +9,7 @@ import ts from "typescript";
 
 const FILES: Record<string, number> = {
   "src/components/contacts/contacts-list.tsx": 3,
-  "src/components/capture/capture-summary.tsx": 1,
+  "src/components/capture/review/person-fields.tsx": 1,
   "src/components/capture/capture-source-card.tsx": 2,
   "src/components/capture/ignored-people-section.tsx": 1,
   // The notes box's formatting row: one mapped Button, five on screen.

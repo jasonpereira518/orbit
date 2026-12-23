@@ -13,6 +13,7 @@
 import { motion } from "motion/react";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { PlanetMarkSprite } from "@/components/brand/planet-mark-sprite";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function ExtractingStage({
@@ -50,7 +51,7 @@ export function ExtractingStage({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: DUR.base, ease: EASE_HOUSE }}
-      className="flex min-h-[22rem] flex-col items-center justify-center gap-5 rounded-2xl border border-border/70 bg-card p-8 text-center"
+      className="flex min-h-[22rem] flex-col items-center justify-center gap-5 rounded-[1.375rem] border border-border/70 bg-card p-8 shadow-md text-center"
     >
       <PlanetMarkSprite
         variant="lg"
@@ -59,7 +60,7 @@ export function ExtractingStage({
         className={cn("size-14", phase === "failed" && "opacity-50 grayscale")}
       />
       <div className="space-y-1.5">
-        <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">{heading}</h2>
+        <h2 className="type-lead text-balance">{heading}</h2>
         <p className="text-sm text-muted-foreground">
           {phase === "failed"
             ? error
@@ -76,21 +77,21 @@ export function ExtractingStage({
         </p>
       )}
       {phase === "reading" && onStop && (
-        <button type="button" onClick={onStop} className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">
+        <Button variant="outline" className="rounded-full" onClick={onStop}>
           Stop
-        </button>
+        </Button>
       )}
       {phase === "failed" && (
         <div className="flex flex-wrap justify-center gap-2">
           {onRetry && (
-            <button type="button" onClick={onRetry} className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+            <Button className="rounded-full" onClick={onRetry}>
               Try again
-            </button>
+            </Button>
           )}
           {onStartOver && (
-            <button type="button" onClick={onStartOver} className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">
+            <Button variant="outline" className="rounded-full" onClick={onStartOver}>
               Start over
-            </button>
+            </Button>
           )}
         </div>
       )}
