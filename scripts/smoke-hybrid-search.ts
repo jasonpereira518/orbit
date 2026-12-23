@@ -974,14 +974,37 @@ async function guessesOnlyAdd(db: Db) {
     [["people in Santa Barbara", "people from Santa Barbara", "who lives in Santa Barbara"],
       { location: "Santa Barbara, California" }, { fullName: "Barbara Diaz", location: "Santa Cruz, California" }],
     [["who works at Morgan Stanley", "people from Morgan Stanley"], { company: "Morgan Stanley" }, { fullName: "Stanley Kim", company: "JP Morgan" }],
+    // Nor is the town it may be worth as much as the company: whoever lives in France is not at Air France.
+    [["someone from Air France"], { company: "Air France" }, { fullName: "Max Liq", company: "Air Liquide", location: "Paris, France" }],
+    [["people from Bank of America"], { company: "Bank of America" }, { fullName: "Kai Riv", company: "River Bank", location: "Houston, United States of America" }],
   ];
   for (const [n, [queries, asked, named]] of inside.entries()) {
     const userId = `smoke-hybrid-inside-${n}`;
     await addPeople(db, userId, [{ fullName: "Ada There", title: "Clerk", closeness: 5, ...asked }, { title: "Clerk", closeness: 90, ...named }]);
     for (const query of queries) {
       const hits = await hybridSearchContacts(userId, { query });
-      check(`"${query}": whoever is there comes before somebody closer with part of it as a first name`,
+      check(`"${query}": whoever is there comes before somebody closer with part of it as a first name, or as where they live`,
         same(names(hits), ["Ada There", named.fullName]), hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+    }
+  }
+
+  // And a name after a longer name is worth more than a mention of it, with three words to count.
+  const named: [queries: string[], organization: string, isThere: boolean][] = [
+    [["ex-Goldman Sachs Sarah", "former Goldman Sachs Sarah", "who left Goldman Sachs, Sarah"], "Goldman Sachs", false],
+    [["who works at Morgan Stanley, Sarah", "from Morgan Stanley, Sarah"], "Morgan Stanley", true],
+  ];
+  for (const [n, [queries, organization, isThere]] of named.entries()) {
+    const userId = `smoke-hybrid-named-${n}`;
+    const company = isThere ? organization : null;
+    const people = await addPeople(db, userId, [
+      { fullName: "Sarah Lee", title: "Clerk", company, closeness: 5 },
+      { fullName: "Cy Mention", title: "Clerk", company, notes: "Married to Sarah.", closeness: 90 },
+    ]);
+    if (!isThere) await db.insert(contactExperiences).values(people.map((id) => leftJob(userId, id, organization)));
+    for (const query of queries) {
+      const hits = await hybridSearchContacts(userId, { query });
+      check(`"${query}": whoever has the name comes before a closer mention of it`,
+        same(names(hits), ["Sarah Lee", "Cy Mention"]), hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
     }
   }
 

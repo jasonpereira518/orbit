@@ -105,9 +105,11 @@ const better = (a: Places, b: Places) =>
 /**
  * What a name is worth where it is a guess that one was typed, as "Sarah" of "ex-Harper Sarah"
  * is. More than a mention of it, and less than what was asked for: of "in Santa Barbara" the town,
- * and no Barbara who lives elsewhere.
+ * and no Barbara who lives elsewhere. After "from" a town is worth 0.9 and a mention 0.7, so this
+ * leaves closeness too little to carry a mention past the name where three words count, or the
+ * name past the town where two do. No value does both for longer requests.
  */
-const GUESSED_NAME = 0.8;
+const GUESSED_NAME = 0.825;
 
 function placesFor({ cue, unsure, inName }: Said): Places {
   if (!cue) return PLACE;

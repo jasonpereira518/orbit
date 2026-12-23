@@ -177,9 +177,9 @@ async function whatWasSaidOfAWord() {
     ["Lincoln alumni", [0.6, 0.97, 0.7, 0.97, 0.97, 1, 0.7]],
     // After a name it may be anything but where someone is today, and is worth as much as with no small word.
     // A name there is a guess: worth more than a mention, and less than what was asked for.
-    ["ex-Quill Lincoln", [0.8, 0.7, 0.9, 0.97, 0.7, 1, 0.7]],
-    ["who works at Quill Lincoln", [0.8, 1, 0.9, 0.97, 1, 0.85, 0.7]],
-    ["anyone based in Boston, Lincoln", [0.8, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
+    ["ex-Quill Lincoln", [0.825, 0.7, 0.9, 0.97, 0.7, 1, 0.7]],
+    ["who works at Quill Lincoln", [0.825, 1, 0.9, 0.97, 1, 0.85, 0.7]],
+    ["anyone based in Boston, Lincoln", [0.825, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
     // And where it can be no name, it counts as none.
     ["who was from Lincoln before?", [0.6, 0.7, 0.9, 0.97, 0.7, 1, 0.7]],
     // After "or" it is another they left, as the first is.
