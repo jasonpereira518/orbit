@@ -387,6 +387,16 @@ test("the words to look for in the notes are those of the goals, in one order", 
   assert.deepEqual(goalMatcher([], nothing).words, []);
 });
 
+test("the notes are not asked for the small words of a goal, which are in anybody's", () => {
+  // "Got a new dog. Good job on the slides."
+  const asked = (goal: string) => goalMatcher(goals(goal), nothing).words.map((word) => word.text);
+  assert.deepEqual(asked("Find a new job"), []);
+  assert.deepEqual(asked("Get more clients"), ["clients"]);
+  assert.deepEqual(asked("Start a new bakery"), ["start", "bakery"]);
+  // Titles and the other fields still are.
+  assert.equal(goalMatch({ title: "New Job Coach" }, goals("Find a new job"), nothing), 1);
+});
+
 test("goalMatch ignores a goal's stopwords", () => {
   assert.equal(matched("We had a chat and it went well", "IT"), 0);
   assert.equal(matched("robotics", "IT robotics"), 1);

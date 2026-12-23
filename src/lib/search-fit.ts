@@ -11,6 +11,7 @@ import { nameTokens } from "@/lib/names/key";
 import { isLoneLetter } from "@/lib/search-cues";
 import { wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
+import { DESCRIBES_GRADUATES } from "@/lib/search-vocabulary";
 
 export type Candidate = {
   id: string;
@@ -324,15 +325,16 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
         .map(prepare)
         .filter((word) => !isAsked(word)))
     .filter((words) => words.length);
-  const all = prepared.flat();
-  const placeInNotes = new Map(all.map((word, i) => [word, i]));
+  // "Got a new dog. Good job on the slides" has nothing to do with finding a new job.
+  const forNotes = prepared.flat().filter(({ word }) => !word.light && !DESCRIBES_GRADUATES.has(word.text));
+  const placeInNotes = new Map(forNotes.map((word, i) => [word, i]));
   return {
-    words: all.map(({ word }) => word),
+    words: forNotes.map(({ word }) => word),
     match: (person, inNotes = "") => {
       const text = textOf(person);
-      const worth = (word: (typeof all)[number]) => {
+      const worth = (word: (typeof forNotes)[number]) => {
         if (mentions(text, word.needles)) return 1;
-        return inNotes[placeInNotes.get(word)!] === "1" ? NOTED : 0;
+        return inNotes[placeInNotes.get(word) ?? -1] === "1" ? NOTED : 0;
       };
       return prepared.reduce(
         (best, words) => Math.max(best, Math.min(1, sum(words.map(worth)) / Math.min(WORDS_TO_MATCH, words.length))), 0

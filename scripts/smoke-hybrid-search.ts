@@ -329,6 +329,15 @@ async function goalsInNotes(db: Db) {
   check("and not at all without context", same(names(found), ["Cy Near", "Ann Hive", "Bo Porto", "Di Bee", "Ed Short"]), names(found).join(", "));
   found = await hybridSearchContacts(account, { query, filters: { locations: ["nowhere"] } });
   check("and in the wider second search", same(names(found), inOrder), names(found).join(", "));
+
+  const small = "smoke-hybrid-small-goal-user";
+  await db.insert(userGoals).values({ userId: small, text: "Find a new job" });
+  await addPeople(db, small, [
+    { fullName: "Ann Close", title: "Designer", closeness: 60 },
+    { fullName: "Bo Dog", title: "Designer", closeness: 45, notes: "Got a new dog. Good job on the slides." },
+  ]);
+  found = await hybridSearchContacts(small, { query: "designers" });
+  check("a goal's small words in the notes bring nobody forward", same(names(found), ["Ann Close", "Bo Dog"]), names(found).join(", "));
 }
 
 async function ranking(db: Db) {
