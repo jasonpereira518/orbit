@@ -316,16 +316,23 @@ async function formsOfAWord() {
     ["founders", "Ann Title", { title: "Founding Partner" }],
     ["founders", "Ben Notes", { notes: "Founded Quill in 2019." }],
     ["who works in trading", "Cat Trader", { title: "Commodities Trader" }],
-    ["counselors", "Dan School", { title: "Director, School Counseling" }],
+    ["counselors", "Dan School", { title: "Head of School Counseling" }],
     ["singers", "Eve Sings", { notes: "Loves singing." }],
     ["sales", "Fay Sells", { notes: "Leads twelve salespeople." }],
     ["authors", "Gus Wrote", { notes: "Authored two books." }],
+    ["reporters", "Mia Crime", { title: "Crime Reporter" }],
+    ["contractors", "Ned Roof", { title: "Roofing Contractor" }],
+    ["directors", "Oda Film", { title: "Film Director" }],
+    ["housing", "Pia Home", { notes: "Works on affordable housing." }],
   ];
   const added = new Map<string, string>();
   for (const [, name, person] of rows) added.set(name, await add(U, name, person));
   for (const [name, person] of [
     ["Hal Fund", { company: "Harbor Foundation" }], ["Ida Custom", { title: "Traditional dancer" }],
     ["Jon Singapore", { location: "Singapore" }], ["Kay Force", { company: "Salesforce" }], ["Lee Power", { company: "Port Authority" }],
+    ["Quy Best", { title: "Best-selling Painter" }], ["Ray Shows", { title: "Trade Marketing Manager" }], ["Sol Deals", { title: "Contract Manager" }],
+    ["Tia Counts", { title: "Financial Reporting Analyst", notes: "Reported to the owner." }], ["Una House", { title: "In-house Tax Adviser" }],
+    ["Vic Self", { notes: "A self-directed learner with a sense of direction." }],
   ] as [string, Person][]) await add(U, name, person);
   for (const query of new Set(rows.map(([query]) => query))) {
     const meant = rows.filter(([asked]) => asked === query).map(([, name]) => added.get(name)!);

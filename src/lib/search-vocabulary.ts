@@ -245,26 +245,28 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
 /**
  * Forms of one word, each of which finds the others. For the words whose ending cannot simply be
  * cut, since what is left starts another word: "found" of "founder" is also in "foundation".
+ *
+ * A form that is part of some other job stays out, as "selling" does for the best-selling author:
+ * trade marketing, a contract manager, financial reporting, in-house, self-directed.
  */
 export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
-  ["author", "authors", "authored", "authoring", "coauthor"],
+  ["author", "authors", "authored", "coauthor"],
   ["center", "centers", "centre", "centres"],
-  ["contractor", "contractors", "contracting", "contracted", "contract"],
+  ["contractor", "contractors", "contracting", "contracted"],
   ["counselor", "counselors", "counsellor", "counseling", "counselling", "counseled"],
-  ["director", "directors", "directing", "directed", "directs", "direction"],
+  ["director", "directors", "directing", "directs"],
   ["founder", "founders", "founded", "founding"],
   // "New graduates" is asked for by "graduates" alone, and most write "New grad".
   ["grad", "grads", "graduate", "graduates", "graduated"],
-  ["house", "houses", "housing"],
+  ["houses", "housing"],
   ["intern", "interns", "interned", "interning", "internship", "internships"],
   ["party", "parties"],
   ["pastor", "pastors", "pastoral"],
   ["physics", "physicist", "physicists"],
-  ["reporter", "reporters", "reporting", "reported"],
-  ["sales", "salespeople", "salesperson", "salesman", "saleswoman", "selling", "seller"],
+  ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman"],
   ["singer", "singers", "singing", "sing", "sings"],
   ["study", "studies", "studied", "studying"],
-  ["trader", "traders", "trading", "traded", "trade", "trades"],
+  ["trader", "traders", "trading"],
 ];
 
 /** Each finds the forms listed for it, which do not find it. */
@@ -293,7 +295,8 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   comedian: ["comedy", "standup"],
   cop: ["police"],
   curator: ["museum", "gallery"],
-  detective: ["police", "investigator"],
+  // A principal investigator is a scientist.
+  detective: ["police", "private investigator", "criminal investigator"],
   drummer: ["drums"],
   doctor: ["physician", "surgeon", "clinician", "pediatrician", "general practitioner", "cardiologist"],
   economist: ["economics"],
