@@ -14,9 +14,9 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
-import { WEAKEST_PLACE } from "@/lib/search-fit";
+import { LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
-import { wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
   id: string;
@@ -55,7 +55,8 @@ const LIGHT_TOTAL = 0.5;
 /**
  * What a match is worth. `search_tsv` labels: A name; B company, school, title; C email,
  * location, how met, industry, opportunities; D summary and notes. "Stem" is another form of
- * the word, "short" another way of saying it.
+ * the word, "short" another way of saying it. "Alike" is a word that only starts like it, which
+ * is worth the same wherever it stands and whatever was said of the word.
  */
 const PLACE = {
   exactInA: 1,
@@ -71,6 +72,7 @@ const PLACE = {
   stemInC: 0.81,
   exactInD: 0.7,
   other: WEAKEST_PLACE,
+  alike: LOOKS_ALIKE,
 } as const;
 
 type Places = Record<keyof typeof PLACE, number>;
@@ -166,11 +168,10 @@ function distinct(terms: Term[]): Term[] {
 }
 
 /**
- * The terms that match one request word, or all the extra terms together. An employer found by
- * `orgLoosely` counts as a past job does whether or not they have left, which is as much as
- * another form of a word is worth.
+ * The terms that match one request word, or all the extra terms together. `alike` finds what only
+ * starts like the word, in a text, a tag or the name of an employer.
  */
-type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[]; orgLoosely: Term[] } & Said;
+type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[]; alike: Term[] } & Said;
 
 const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
 const inTag = (m: Matcher) => [...m.exact, ...m.stem];
@@ -178,25 +179,29 @@ const inTag = (m: Matcher) => [...m.exact, ...m.stem];
 function matcherOf(word: RequestWord): Matcher {
   const form = word.prefix ? startOfWord : wholeWord;
   const stem = clean(word.stem);
-  const [starts, others] = [true, false].map((isStart) => word.alts.filter((alt) => alt.endsWith("*") === isStart).map(clean));
-  const byStart = starts.flatMap(startOfWord);
+  const others = word.alts.map(clean);
   const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
+  // A form of the word names an employer as the word itself does: "Apex Trading" for "traders".
+  const orgForms = relativesOf(word.text, word.stem, word.prefix).map((other) => normalizeCompanyKey(clean(other))).filter(picksOutCompany);
   return {
     cue: word.cue,
     unsure: word.unsure,
     inName: word.inName,
     exact: asWritten(clean(word.text)),
     stem: form(stem),
-    short: [...others.flatMap(asWritten).map((term) => ({ ...term, notName: true })), ...byStart],
-    shortInTag: [...others.flatMap(wholeWord), ...byStart],
-    orgLoosely: byStart,
+    short: others.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
+    shortInTag: others.flatMap(wholeWord),
+    alike: startOfWord(clean(word.alike ?? "")),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
     // is looked for too, since a stem cut short ("Müll" of "Müller", "fox" of "Foxes Den") is not
     // a whole word.
-    org: !org || (org === stem && word.prefix)
-      ? form(org)
-      : [org, normalizeCompanyKey(clean(word.text))].filter((key) => key === stem || picksOutCompany(key)).flatMap(wholeWord),
+    org: [
+      ...(!org || (org === stem && word.prefix)
+        ? form(org)
+        : [org, normalizeCompanyKey(clean(word.text))].filter((key) => key === stem || picksOutCompany(key)).flatMap(wholeWord)),
+      ...orgForms.flatMap(asWritten),
+    ],
   };
 }
 
@@ -223,7 +228,7 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
     short: terms.flatMap(asWritten),
     shortInTag: terms.flatMap(wholeWord),
     org: terms.map(normalizeCompanyKey).filter(picksOutCompany).flatMap(wholeWord),
-    orgLoosely: [],
+    alike: [],
   };
 }
 
@@ -350,7 +355,7 @@ function placeOf(m: Matcher, i: number, { row, text, role }: Source = TOP): SQL 
         ...inLabels(place.shortInAB, m.short, roleLabels(m)),
       ];
   // The bits come first, being quicker to check than text.
-  return sql`case when not ${has(`${row}.hit`, bit(i))} then 0 ${bestOf(
+  return sql`case when not ${has(`${row}.hit`, bit(i))} then 0 when ${has(`${row}.faint`, bit(i))} then ${num(place.alike)} ${bestOf(
     [
       [place.tag, has(`${row}.tagged`, bit(i))],
       [isNoCompany ? SAID.past.currentJob : place.currentJob, has(`${row}.now_at`, bit(i))],
@@ -385,7 +390,7 @@ export async function wordsArm(
 
   const full = new Set(wordsInFull(request.words));
   // A light word is looked for as typed. Its other forms would cost more than it can settle.
-  const words = request.words.map((word) => (full.has(word) ? word : { ...word, alts: [] }));
+  const words = request.words.map((word) => (full.has(word) ? word : { ...word, alts: [], alike: undefined }));
   const isLight = request.words.map((word) => !full.has(word));
   const wordMatchers = words.map(matcherOf);
   const extraMatcher = extraMatcherOf(options.expansionTerms, wordMatchers);
@@ -459,7 +464,7 @@ export async function wordsArm(
       : sql`case ${sql.join(
           roughPlaces(i, words[i]).map(([place, bits]) => sql`when ${has("rough", bits)} then ${num(place)}`),
           sql` `
-        )} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
+        )} when ${has("faint", bit(i))} then ${num(PLACE.alike)} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
   const roughExtra = hasExtra
     ? sql`case when ${has("rough", inRole(words.length) | inDetail(words.length))} then ${num(PLACE.shortInAB)}
           when ${has("hit", extraBit)} then ${num(PLACE.other)} else 0 end`
@@ -514,40 +519,42 @@ export async function wordsArm(
 
   /**
    * A row for each text, tag and job that has one of these words, whose bits are `bits`. In
-   * order: id, said, tagged, tagged_short, now_at, was_at, left_in, rough. `among` joins the
-   * people to look at, and `amongTexts` those whose text to read.
+   * order: id, said, tagged, tagged_short, now_at, was_at, left_in, rough, alike, alike_at. The
+   * last two are for what only starts like a word, in a text or tag and in an employer's name.
+   * `among` joins the people to look at, and `amongTexts` those whose text to read.
    */
   const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL, amongTexts = among) => sql`
       select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough
+        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough, found.alike, 0 as alike_at
       from (
         -- "offset 0" has "said" worked out once a row rather than wherever it is used.
         select contacts.id, contacts.search_tsv, ${
-          // With one matcher, the "where" has already asked.
-          matchers.length === 1 ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
-        } as said
+          // With one matcher and nothing that starts like it, the "where" has already asked.
+          matchers.length === 1 && !matchers[0].alike.length ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
+        } as said, ${bitsOf(matchers, (m) => m.alike, (terms) => says(tsv, terms))} as alike
         from contacts ${amongTexts(sql`contacts.id`)}
-        where contacts.user_id = ${userId} and ${says(tsv, some.flatMap(inText))} offset 0
+        where contacts.user_id = ${userId} and ${says(tsv, some.flatMap((m) => [...inText(m), ...m.alike]))} offset 0
       ) found
       union all
-      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0
+      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0, tag.alike, 0
       from tag_matches tag join contact_tags link on link.tag_id = tag.id ${among(sql`link.contact_id`)}
-      where ${has("(tag.tagged | tag.tagged_short)", bits)}
+      where ${has("(tag.tagged | tag.tagged_short | tag.alike)", bits)}
       union all
       select job.contact_id, 0, 0, 0,
         case when job.is_current then found.bits else 0 end,
-        case when job.is_current then 0 else found.bits end | found.loosely,
-        job.end_year, 0
+        case when job.is_current then 0 else found.bits end,
+        -- An employer whose name only starts like a word is no job they left.
+        case when found.bits > 0 then job.end_year end, 0, 0, found.alike
       from (
         -- "offset 0" has the padded name made once a row rather than once a pattern.
         select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
-        from contact_experiences where user_id = ${userId} and ${mayWorkAt(some.flatMap((m) => [...m.org, ...m.orgLoosely]))} offset 0
+        from contact_experiences where user_id = ${userId} and ${mayWorkAt(some.flatMap((m) => [...m.org, ...m.alike]))} offset 0
       ) job
       cross join lateral (
-        select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits, ${bitsOf(matchers, (m) => m.orgLoosely, worksAt)} as loosely
+        select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits, ${bitsOf(matchers, (m) => m.alike, worksAt)} as alike
       ) found
       ${among(sql`job.contact_id`)}
-      where ${has("(found.bits | found.loosely)", bits)}`;
+      where ${has("(found.bits | found.alike)", bits)}`;
 
   const db = await getDb();
   const result = await db.execute(sql`
@@ -559,12 +566,13 @@ export async function wordsArm(
         : sql``
     }tag_matches as materialized (
       select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
-        ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short
+        ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short,
+        ${bitsOf(matchers, (m) => m.alike, (terms) => says(sql`tag.words`, terms))} as alike
       -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
-      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag]))}
+      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike]))}
     ), hits as (${rowsOfHits(finders, bitsWhere(false), inFilter)}
-      ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0 from allowed` : sql``}
+      ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0, 0, 0 from allowed` : sql``}
     )${
       lightOnes.length
         ? sql`, people as materialized (
@@ -586,12 +594,14 @@ export async function wordsArm(
           leftBits ? sql` | ((was_at & ${num(leftBits)}) << ${num(2 * MASK_WIDTH)})` : sql``
         }) as rough,
         bit_or(said) as said, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short,
-        bit_or(now_at) as now_at, bit_or(was_at) as was_at,
-        bit_or(said | tagged | tagged_short | now_at | was_at) | ${num(creditedBits)} as hit,
+        bit_or(now_at) as now_at, bit_or(was_at) as was_at, bit_or(alike) as alike, bit_or(alike_at) as alike_at,
+        bit_or(said | tagged | tagged_short | now_at | was_at | alike | alike_at) | ${num(creditedBits)} as hit,
+        -- The words they have nothing of but one that starts alike.
+        bit_or(alike | alike_at) & ~(bit_or(said | tagged | tagged_short | now_at | was_at) | ${num(creditedBits)}) as faint,
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
       from ${lightOnes.length ? sql`(select * from hits union all select * from light_hits) hits` : sql`hits`} group by id
     ), combinations as materialized (
-      select hit, rough, count(*) as people from matched group by hit, rough
+      select hit, rough, faint, count(*) as people from matched group by hit, rough, faint
     ), weights as materialized (
       select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
       from (
@@ -614,7 +624,7 @@ export async function wordsArm(
         order by typed desc, score desc groups between unbounded preceding and 1 preceding
       ), 0) as ahead, sum(people) over (order by typed desc, score desc) as upto
       from (
-        select hit, rough, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
+        select hit, rough, faint, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
         from (
           select *, ${roughExtra} as extra, ${forEachWord((i) => sql`${roughPlace(i)} as ${col("p", i)}`, sql`, `)}
           from combinations
@@ -624,15 +634,15 @@ export async function wordsArm(
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name,
         contacts.school, contacts.title
-      from scored join matched using (hit, rough)
+      from scored join matched using (hit, rough, faint)
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${asked.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
       order by scored.typed desc, scored.score desc, ${closerScore}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
-        (top.said | top.tagged | top.tagged_short) > 0 as via_text,
-        (top.now_at | top.was_at) > 0 as via_history, top.now_at > 0 as current,
+        (top.said | top.tagged | top.tagged_short | top.alike) > 0 as via_text,
+        (top.now_at | top.was_at | top.alike_at) > 0 as via_history, top.now_at > 0 as current,
         ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
         ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : placeOf(wordMatchers[i], i)} as ${col("p", i)}`, sql`, `)}
       from top

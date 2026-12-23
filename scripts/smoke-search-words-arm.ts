@@ -12,6 +12,7 @@ import { getDb } from "../src/db";
 import { contactExperiences, contactTags, contacts, tags } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { LOOKS_ALIKE } from "../src/lib/search-fit";
 import { parseSearchRequest, type RequestWord } from "../src/lib/search-request";
 import { wordsArm, type WordHit } from "../src/lib/search-words-arm";
 import { run } from "./smoke/_env";
@@ -361,6 +362,69 @@ async function formsOfAWord() {
     const meant = [...rows.filter(([asked]) => asked === query).map(([, name]) => name), ...(alike[query] ?? [])];
     const found = (await search(U, query)).hits.map((h) => h.fullName);
     t.check(`"${query}" finds whoever does it${alike[query] ? " or something alike" : ""}, and nobody else`, same([...found].sort(), meant.sort()), show(found));
+  }
+}
+
+/**
+ * Salesforce only starts like "sales". Whoever has such a word is found for the least there is,
+ * wherever it stands and whatever is said of the word, and it is no job they have or had.
+ */
+async function whatStartsAlike() {
+  const U = fakeUserId("alike");
+  const alike = await Promise.all([
+    add(U, "Ann Title", { title: "Salesforce Administrator" }),
+    add(U, "Ben Town", { location: "Salem, Oregon" }),
+    add(U, "Omar Saleh"),
+    add(U, "Cat Tag", { tags: ["salesforce"] }),
+    add(U, "Dan Now", { jobs: [{ at: "Quill", left: 2019 }, { at: "Salesforce", current: true }] }),
+    add(U, "Eve Gone", { jobs: [{ at: "Quill", left: 2019 }, { at: "Salesforce", left: 2021 }] }),
+  ]);
+  const real = await Promise.all([
+    add(U, "Fay Notes", { notes: "Left sales to teach.", jobs: [{ at: "Quill", left: 2019 }] }),
+    add(U, "Gus Form", { notes: "Leads twelve saleswomen.", jobs: [{ at: "Quill", left: 2019 }] }),
+  ]);
+  for (const query of ["sales", "people in sales", "former sales people", "who left sales", "sales alumni", "ex-Quill sales people"]) {
+    const found = await search(U, query);
+    const word = parseSearchRequest(query).words.findIndex(({ text }) => text === "sales");
+    const worth = (id: string) => hitOf(found, id)?.places[word];
+    t.check(`"${query}": what only starts like the word is found, for the least there is`,
+      alike.every((id) => worth(id) === LOOKS_ALIKE), show(alike.map(worth)));
+    t.check(`"${query}": the word and a form of it in the notes are worth more`,
+      real.every((id) => (worth(id) ?? 0) >= 0.6), show(real.map(worth)));
+  }
+  const sales = await search(U, "who left sales");
+  const history = alike.slice(4).map((id) => hitOf(sales, id)).map((h) => [h?.viaText, h?.viaHistory, h?.current, h?.leftIn]);
+  t.check("an employer that starts like the word is in their history, and no job they have or left",
+    same(history, [[false, true, false, null], [false, true, false, null]]), show(history));
+  t.check("and a title or a tag that does is in their text", alike.slice(0, 4).every((id) => hitOf(sales, id)?.viaText && !hitOf(sales, id)?.viaHistory));
+
+  // A form of the word in an employer's name is that employer, as the word itself is.
+  const there = await add(U, "Hal There", { jobs: [{ at: "Salesmen United", current: true }] });
+  const gone = await add(U, "Ida Gone", { jobs: [{ at: "Salesmen United", left: 2020 }] });
+  const forms = await search(U, "sales");
+  placed("a form of the word names a current employer", forms, there, [0.97]);
+  placed("  or a past one", forms, gone, [0.85]);
+  t.check("  and that is a job they have or left", same(
+    [there, gone].map((id) => hitOf(forms, id)).map((h) => [h?.viaHistory, h?.current, h?.leftIn]), [[true, true, null], [true, false, 2020]]));
+
+  // Before the closer look as well, or a crowd of them would keep the others out of it.
+  const crowds: [by: string, traits: Partial<Record<Trait, string>>, then?: (userId: string) => Promise<unknown>][] = [
+    ["title", { title: "Salesforce Administrator" }],
+    ["tag", { title: "Clerk" }, async (userId) => tagEveryone(await newTag(userId, "salesforce"), userId)],
+    ["employer", { title: "Clerk" }, async (userId) => (await getDb()).execute(sql`
+      insert into contact_experiences (user_id, contact_id, kind, organization, organization_normalized, is_current, source)
+      select ${userId}, id, 'role', 'Salesforce', 'salesforce', true, 'extension' from contacts where user_id = ${userId}`)],
+  ];
+  for (const [by, traits, then] of crowds) {
+    const C = fakeUserId(`alike_crowd_${by}`);
+    await addCrowd(C, traits);
+    await then?.(C);
+    const notes = await add(C, "Notes", { id: lastId(), notes: "Left sales to teach." });
+    for (const query of ["sales", "who left sales"]) {
+      const found = await search(C, query);
+      t.check(`"${query}" finds the one whose notes say it before 450 with ${by === "employer" ? "an" : "a"} ${by} that starts alike`,
+        ids(found)[0] === notes && found.hits.length === 200, `${ids(found).indexOf(notes) + 1 || "not found"} of ${found.hits.length}`);
+    }
   }
 }
 
@@ -793,6 +857,7 @@ async function main() {
   await whatWasSaidOfAWord();
   await lightWords();
   await formsOfAWord();
+  await whatStartsAlike();
   await tagsInACrowd();
   await otherWaysOfSayingIt();
   await placesOfSeveralWords();

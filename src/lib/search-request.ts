@@ -21,11 +21,13 @@ export type RequestWord = {
   stem: string;
   /** True when the stem has 4+ letters: match it as a prefix. */
   prefix: boolean;
-  /**
-   * Other ways of saying it: "venture capital" for "vc", or "vc" for that phrase typed out. One
-   * that ends in "*" is what they start with: "contract*" for "contractors".
-   */
+  /** Other ways of saying it: "venture capital" for "vc", or "vc" for that phrase typed out. */
   alts: string[];
+  /**
+   * What other words start with that it is found by as well: "direct" for "directors". Whoever
+   * has only such a word has no form of this one, and comes after everyone who does.
+   */
+  alike?: string;
   /** The stem as company names are stored; null for "inc", "llc"… */
   orgStem: string | null;
   cue?: Cue;
@@ -157,10 +159,15 @@ const MAX_FORMS = 6;
 const ROOTS = new Map(SAME_ROOT.flatMap((family) => family.map((form): [string, readonly string[]] => [form, family])));
 
 /** The forms of a word that looking for its stem does not find. */
-function relativesOf(word: string, stem: string, prefix: boolean): string[] {
-  const start = FOUND_BY_START.has(stem) ? withoutEnding(word) : null;
-  const others = (ROOTS.get(word) ?? []).filter((form) => ![word, stem, `${stem}s`].includes(form) && !(start && form.startsWith(start)));
-  return [...(start ? [`${start}*`] : []), ...others].filter((form) => !(prefix && form.startsWith(stem)));
+export function relativesOf(word: string, stem: string, prefix: boolean): string[] {
+  return (ROOTS.get(word) ?? []).filter((form) => ![word, stem, `${stem}s`].includes(form) && !(prefix && form.startsWith(stem)));
+}
+
+/** What is left of a word without its ending, where that finds more than its stem does. */
+function whatItStartsLike(word: string, stem: string, prefix: boolean): string | undefined {
+  if (!FOUND_BY_START.has(stem)) return undefined;
+  const start = withoutEnding(word);
+  return prefix && start.startsWith(stem) ? undefined : start;
 }
 
 /** As many forms as a word may have, one from each list in turn, so that a long list leaves none out. */
@@ -285,6 +292,7 @@ export function parseSearchRequest(text: string): SearchRequest {
     const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
+    const alike = whatItStartsLike(text, stem, prefix);
     const same = byStem.get(stem);
     if (same && !same.light) {
       if (worth === "light") return;
@@ -306,6 +314,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       prefix,
       alts,
       orgStem: orgStemOf(text, stem),
+      ...(alike && { alike }),
       ...(cue && { cue }),
       ...(worth === "light" && { light: true }),
       ...(cue && unsure && { unsure: true }),

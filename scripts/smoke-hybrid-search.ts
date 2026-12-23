@@ -869,39 +869,61 @@ async function guessesOnlyAdd(db: Db) {
   }
 }
 
-/** "Contractors" finds a contract electrician too, after the contractor. */
+/**
+ * A few words are also looked for by how they start. What a person has: the word in a title, the
+ * word or a form of it in the notes, a form of it in the name of a firm they were at, and then a
+ * title, an employer and a town that only start alike.
+ * The employer is in their work history alone: a company typed by the start of its name is a name.
+ */
+const STARTS_ALIKE: [query: string, title: string, notes: string, firm: string, alikeTitle: string, employer: string, town: string][] = [
+  ["authors", "Author", "Authored two novels.", "Coauthor Press", "Authentication Engineer", "Port Authority", "Authon, France"],
+  ["contractors", "Roofing Contractor", "Is a contractor.", "Apex Contracting", "Contract Manager", "Contract Interiors", "Contra Costa, Contractville"],
+  ["directors", "Film Director", "Directed two films.", "Directing Dreams", "Direct Marketing Manager", "DirecTV", "Direction Island"],
+  ["housing", "Housing Adviser", "Works on affordable housing.", "Houses for All", "In-house Counsel", "Random House", "Houston, Texas"],
+  ["physics", "Physics Teacher", "A physicist by training.", "The Physicist Fund", "Family Physician", "Physical Therapy Partners", "Physick Estate"],
+  ["reporters", "Crime Reporter", "Reported from Kyiv for years.", "Reported Media", "Financial Reporting Analyst", "Report for America", "Reportville"],
+  ["sales", "Head of Sales", "Does sales for a brewery.", "Salesmen United", "Salesforce Administrator", "Salesforce", "Salem, Oregon"],
+  ["traders", "Bond Trader", "Traded bonds for ten years.", "Apex Trading", "Traditional Dancer", "The Trade Desk", "Tradate, Italy"],
+];
+
+/**
+ * Whoever has the word, or a form of it, comes before somebody closer who has only a word that
+ * starts like it, whatever is said of the word. Those are found all the same, and after "former"
+ * an employer of that kind is no job they left.
+ */
 async function whatStartsAlike(db: Db) {
-  const rows: [query: string, itself: string, employer: string, ...others: Omit<Person, "fullName">[]][] = [
-    ["anyone who trades?", "Trades", "Trading House", { title: "Head of Trading" }],
-    ["traders", "Trader", "Trade Desk", { notes: "Traded bonds for ten years." }, { title: "Trade Marketing Manager" }],
-    ["reporters", "Reporter", "Report for America", { notes: "Did investigative reporting for years." }, { notes: "Reported from Kyiv." }],
-    ["authors", "Author", "Authoring Tools", { notes: "Authoring a cookbook." }],
-    ["directors", "Director", "Direct Line", { title: "Art Direction" }, { notes: "Directed two films." }],
-    ["contractors", "Contractor", "Contract Interiors", { title: "Contract Electrician" }],
-    ["housing", "Housing", "House of Fraser", { title: "House Manager" }],
-    ["sales", "Sales", "Sale Room", { notes: "Runs a network of saleswomen." }],
-  ];
-  for (const [n, [query, itself, organization, ...others]] of rows.entries()) {
+  for (const [n, [word, title, notes, firm, alikeTitle, employer, town]] of STARTS_ALIKE.entries()) {
     const userId = `smoke-hybrid-alike-${n}`;
     const people = await addPeople(db, userId, [
-      { fullName: "Ann Itself", title: `${itself} lead`, closeness: 5 },
-      { fullName: "Bo Past", closeness: 90 }, { fullName: "Cy Now", closeness: 90 },
-      ...others.map((person, i) => ({ fullName: `Di Other ${i}`, closeness: 90, ...person })),
+      { fullName: "Ann Title", title, closeness: 5 },
+      { fullName: "Bo Notes", title: "Clerk", notes, closeness: 5 },
+      { fullName: "Cy Alike", title: alikeTitle, closeness: 90 },
+      { fullName: "Di Town", title: "Clerk", location: town, closeness: 90 },
+      { fullName: "Ed Now", title: "Clerk", closeness: 90 },
+      { fullName: "Fay Left", title: "Clerk", closeness: 90 },
+      { fullName: "Gus Firm", title: "Clerk", closeness: 5 },
     ]);
-    await db.insert(contactExperiences).values([1, 2].map((person): typeof contactExperiences.$inferInsert => ({
-      userId, contactId: people[person], kind: "role", organization, organizationNormalized: normalizeCompanyKey(organization),
-      isCurrent: person === 2, endYear: person === 2 ? null : 2019, source: "extension",
-    })));
-    const hits = await hybridSearchContacts(userId, { query });
-    check(`"${query}" finds ${itself} first, and then whatever starts alike`,
-      hits[0]?.fullName === "Ann Itself" && hits.length === people.length, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+    type Past = typeof contactExperiences.$inferInsert;
+    const job = (contactId: string, organization: string, isCurrent: boolean): Past => ({
+      userId, contactId, kind: "role", organization, organizationNormalized: normalizeCompanyKey(organization),
+      isCurrent, endYear: isCurrent ? null : 2019, source: "extension",
+    });
+    await db.insert(contactExperiences).values([
+      ...people.map((id) => job(id, "Quill", false)), job(people[4], employer, true), job(people[5], employer, false),
+      job(people[6], firm, false),
+    ]);
+    for (const query of [word, `former ${word}`, `who left ${word}`, `ex-Quill ${word}`]) {
+      const found = names(await hybridSearchContacts(userId, { query }));
+      check(`"${query}": the word or a form of it, wherever it is, comes before what only starts like it, which is found too`,
+        same(found.slice(0, 3).sort(), ["Ann Title", "Bo Notes", "Gus Firm"]) && found.length === people.length, found.join(", "));
+    }
   }
 }
 
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */
 async function namesBesideOtherForms(db: Db) {
   const account = "smoke-hybrid-forms-user";
-  await addPeople(db, account, [
+  const added = await addPeople(db, account, [
     { fullName: "Peter Hall" },
     { fullName: "Ada Moss", title: "Private Equity Associate" },
     { fullName: "Bo Quick", notes: "Asked about private equity." },
@@ -914,15 +936,22 @@ async function namesBesideOtherForms(db: Db) {
     { fullName: "Finn Marsh", location: "Köln, Germany" },
     { fullName: "Gus Lane", notes: "Flies through Köln." },
     { fullName: "Trader Vic" },
-    { fullName: "Hal Orr", title: "Head of Trade Finance" },
+    { fullName: "Hal Orr", title: "Head of Trading" },
+    { fullName: "Jo Lund", title: "Head of Trade Finance" },
     { fullName: "Ivy Pell", notes: "Traded bonds." },
+    { fullName: "Kit Voss" },
   ]);
+  // An employer that only starts like the word is still where they worked, and no mere mention.
+  await db.insert(contactExperiences).values({
+    userId: account, contactId: added.at(-1)!, kind: "role", organization: "The Trade Desk",
+    organizationNormalized: normalizeCompanyKey("The Trade Desk"), isCurrent: false, endYear: 2019, source: "extension",
+  });
   const rows: [query: string, expected: string[]][] = [
     ["pe", ["Peter Hall", "Ada Moss"]],
     ["baker", ["Sam Baker", "Cleo Dunn"]],
     ["austin", ["Austin Webb", "Eli Frost"]],
     ["cologne", ["Cologne Vale", "Finn Marsh"]],
-    ["trader", ["Trader Vic", "Hal Orr"]],
+    ["trader", ["Trader Vic", "Hal Orr", "Kit Voss"]],
   ];
   for (const [query, expected] of rows) {
     const found = names(await hybridSearchContacts(account, { query }));

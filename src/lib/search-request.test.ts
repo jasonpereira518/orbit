@@ -379,13 +379,15 @@ test("stems plurals without damaging short words", () => {
   assert.equal(words("SAS")[0].orgStem, "sas");
 });
 
-/** Whether a word of a profile is found by the first word of a query. */
-const finds = (query: string, inProfile: string) => {
+/** Whether a word of a profile is the first word of a query, or a form of it. */
+const isFormOf = (query: string, inProfile: string) => {
   const { text, stem, prefix, alts } = full(query)[0];
   const byStem = inProfile === `${stem}s` || (prefix ? inProfile.startsWith(stem) : inProfile === stem);
-  const byForm = alts.some((form) => (form.endsWith("*") ? inProfile.startsWith(form.slice(0, -1)) : inProfile === form));
-  return inProfile === text || byStem || byForm;
+  return inProfile === text || byStem || alts.includes(inProfile);
 };
+/** Whether it is found by that word at all, if only by how it starts. */
+const finds = (query: string, inProfile: string) =>
+  isFormOf(query, inProfile) || inProfile.startsWith(full(query)[0].alike ?? "\0");
 
 /** Every word whose ending is not simply cut, with the forms of it people write. */
 const FAMILIES: string[][] = [
@@ -397,7 +399,7 @@ const FAMILIES: string[][] = [
   ["contractor", "contractors", "contracting", "contracted"],
   ["counselor", "counselors", "counseling", "counselling", "counsellor", "counseled"],
   ["customer", "customers"],
-  ["director", "directors", "directing", "directs"],
+  ["director", "directors", "directing", "directs", "directed"],
   ["doctor", "doctors"],
   ["engineer", "engineers", "engineering", "engineered"],
   ["founder", "founders", "founded", "founding"],
@@ -414,7 +416,7 @@ const FAMILIES: string[][] = [
   ["physics", "physicist", "physicists"],
   ["plane", "planes"],
   ["product", "products"],
-  ["reporter", "reporters"],
+  ["reporter", "reporters", "reported"],
   ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman", "saleswomen"],
   ["senior", "seniors"],
   ["singer", "singers", "singing", "sing", "sings"],
@@ -423,7 +425,7 @@ const FAMILIES: string[][] = [
   ["study", "studies", "studied", "studying"],
   ["tailor", "tailors", "tailoring", "tailored"],
   ["trade", "trades"],
-  ["trader", "traders", "trading"],
+  ["trader", "traders", "trading", "traded", "trades"],
 ];
 
 test("whoever has one form of a word is found by any other", () => {
@@ -438,7 +440,7 @@ test("whoever has one form of a word is found by any other", () => {
   for (const family of SAME_ROOT) assert.ok(FAMILIES.some((forms) => family.every((form) => forms.includes(form))), family.join());
 });
 
-test("a word finds what starts like it, for less than itself", () => {
+test("a word finds what starts like it, which is no form of it", () => {
   const rows: [queries: string[], found: string[]][] = [
     [["author", "authors"], ["authored", "authoring", "authorship"]],
     [["contractor", "contractors"], ["contract", "contracts", "contracted", "contracting", "contractual"]],
@@ -458,9 +460,26 @@ test("a word finds what starts like it, for less than itself", () => {
   for (const [query, word] of [["chairwomen", "chairman"], ["policemen", "policeman"], ["policemen", "police"], ["saleswomen", "sales"]]) {
     assert.ok(finds(query, word), `${query} finds ${word}`);
   }
-  // As another form, and not as the word itself.
-  assert.deepEqual([full("directors")[0].stem, ...altsOf("directors")], ["director", "direct*"]);
-  assert.deepEqual([full("sales")[0].stem, ...altsOf("sales")], ["sales", "sale*"]);
+  // Whoever directed, traded or reported was one. A contract manager, a trade show and a house are none.
+  const forms: [query: string, forms: string[], alike: string[]][] = [
+    ["authors", ["author", "authored", "coauthor"], ["authoring", "authority", "authentication"]],
+    ["contractors", ["contractor", "contracting", "contracted"], ["contract", "contracts", "contractual"]],
+    ["directors", ["director", "directing", "directs", "directed"], ["direct", "direction", "directv"]],
+    ["housing", ["houses"], ["house", "household", "houston"]],
+    ["physics", ["physicist", "physicists"], ["physical", "physician"]],
+    ["reporters", ["reporter", "reported"], ["report", "reporting"]],
+    ["sales", ["salesman", "saleswomen", "salespeople"], ["sale", "salesforce", "salem", "saleh"]],
+    ["traders", ["trader", "trading", "traded", "trades"], ["trade", "traditional", "tradesman"]],
+  ];
+  for (const [query, real, alike] of forms) {
+    for (const word of real) assert.ok(isFormOf(query, word), `${word} is a form of ${query}`);
+    for (const word of alike) assert.ok(finds(query, word) && !isFormOf(query, word), `${word} only starts like ${query}`);
+  }
+  assert.deepEqual([full("directors")[0].stem, full("directors")[0].alike], ["director", "direct"]);
+  assert.deepEqual([full("sales")[0].stem, full("sales")[0].alike], ["sales", "sale"]);
+  // Where the stem is the start, there is nothing more to find.
+  assert.equal(full("trade")[0].alike, undefined);
+  assert.equal(full("gardeners")[0].alike, undefined);
 });
 
 test("a short form is found by the long one, and the other way round, one or many", () => {

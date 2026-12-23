@@ -45,6 +45,12 @@ const CONTEXT_CAP = 0.12;
 export const WEAKEST_PLACE = 0.6;
 /** Keeps context strictly below what the weakest matched word adds. */
 const BELOW = 0.99;
+/**
+ * What a word is worth that only starts like the one typed, as Salesforce does for "sales". Above
+ * nothing, so that it is found, and less than `1 - BELOW` of the weakest place, so that neither
+ * closeness nor goals carry it past anyone who has the word itself.
+ */
+export const LOOKS_ALIKE = 0.003;
 
 /** 0 to `max`, with 0 for anything that is not a number. */
 const clamp = (value: number | null, max = 1) =>
@@ -255,7 +261,7 @@ function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
   };
   const [start] = prefix ? needle(stem, "") : [];
   const stemmed = prefix ? [] : [...needle(stem), ...needle(`${stem}s`)];
-  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((alt) => needle(alt, alt.endsWith("*") ? "" : " "))])];
+  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((alt) => needle(alt))])];
   // Whatever begins with a prefix stem is found by looking for the stem, so is not looked for again.
   return start ? [start, ...all.filter((other) => !other.startsWith(start))] : all;
 }

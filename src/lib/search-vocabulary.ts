@@ -246,22 +246,29 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
  * Forms of one word, each of which finds the others. For the words whose ending cannot simply be
  * cut, since what is left starts another word: "found" of "founder" is also in "foundation".
  *
- * "Selling" is no form of "sales", or a best-selling author would be in sales.
+ * A form is listed where whoever has it is, or was, what the word says: someone who "directed two
+ * films". A contract manager is no contractor, trade marketing is no trading, and "selling" is no
+ * form of "sales", or a best-selling author would be in sales.
  */
 export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
   ["author", "authors", "authored", "coauthor"],
   ["center", "centers", "centre", "centres"],
+  ["contractor", "contractors", "contracting", "contracted"],
   ["counselor", "counselors", "counsellor", "counseling", "counselling", "counseled"],
+  ["director", "directors", "directing", "directs", "directed"],
   ["founder", "founders", "founded", "founding"],
   // "New graduates" is asked for by "graduates" alone, and most write "New grad".
   ["grad", "grads", "graduate", "graduates", "graduated"],
+  ["houses", "housing"],
   ["intern", "interns", "interned", "interning", "internship", "internships"],
   ["party", "parties"],
   ["pastor", "pastors", "pastoral"],
   ["physics", "physicist", "physicists"],
+  ["reporter", "reporters", "reported"],
   ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman", "saleswomen"],
   ["singer", "singers", "singing", "sing", "sings"],
   ["study", "studies", "studied", "studying"],
+  ["trader", "traders", "trading", "traded", "trades"],
 ];
 
 /** Each finds the forms listed for it, which do not find it. */
@@ -683,7 +690,7 @@ export const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sale
 
 /**
  * What is left of these without their ending starts other words: "office", "Juniper", "mental".
- * The forms of them that this misses are in `SAME_ROOT`, or found by `FOUND_BY_START`.
+ * The forms of them that this misses are in `SAME_ROOT`.
  */
 export const KEEPS_ENDING: ReadonlySet<string> = new Set([
   "barber", "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer",
@@ -696,8 +703,9 @@ export const WHOLE_WORDS: ReadonlySet<string> = new Set([
   "author", "doctor", "intern", "mechanic", "physics", "product", "sales",
 ]);
 /**
- * Those of both lists that are looked for without their ending all the same, as another form that
- * is worth less than the word: "directors" may be answered by "Art Direction" or "directed two films".
+ * Those of both lists that are looked for without their ending all the same, as they always were:
+ * "directors" finds "Art Direction", and DirecTV with it. What is found only like that starts like
+ * the word and is no form of it, so it comes after everyone who has one.
  */
 export const FOUND_BY_START: ReadonlySet<string> = new Set([
   "author", "contractor", "director", "house", "housing", "physics", "reporter", "sales", "trade", "trader", "trading",

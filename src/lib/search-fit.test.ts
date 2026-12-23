@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contextCap, fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, type Candidate, type PersonText } from "@/lib/search-fit";
+import {
+  contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, orderCandidates, WEAKEST_PLACE,
+  type Candidate, type PersonText,
+} from "@/lib/search-fit";
 import { parseSearchRequest, type SearchRequest } from "@/lib/search-request";
 
 const w = [4, 2, 1];
@@ -21,6 +24,17 @@ test("full context never beats one more matched word when meaning is at its stro
   const close = person({ id: "close", places: [1, 1, 0], similarity: 1, closeness: 100, goalMatch: 1 });
   const better = person({ id: "better", places: [1, 1, 0.6], similarity: 1 });
   assert.equal(ids([close, better])[0], "better");
+});
+
+test("full context never puts what only starts like a word ahead of the word itself", () => {
+  for (const weights of [[1], [1, 1], [4, 2, 1], Array.from({ length: 8 }, () => 1)]) {
+    const last = weights.length - 1;
+    const places = (place: number) => weights.map((_, i) => (i === last ? place : 1));
+    const alike = person({ id: "alike", places: places(LOOKS_ALIKE), closeness: 100, goalMatch: 1 });
+    const mention = person({ id: "mention", places: places(WEAKEST_PLACE) });
+    assert.equal(ids([alike, mention], weights)[0], "mention", String(weights));
+    assert.ok(fitOf(alike, weights) > fitOf(person({ places: places(0) }), weights));
+  }
 });
 
 test("context never exceeds 0.12", () => assert.equal(contextCap([1]), 0.12));
