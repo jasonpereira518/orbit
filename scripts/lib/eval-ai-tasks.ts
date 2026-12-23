@@ -1423,8 +1423,13 @@ type SearchFixture = { contacts: SearchFixtureContact[] };
  * `--network large` (eval-ai.ts sets this): retrieval has to pick a dozen out of ~320. Off by
  * default — it costs ~300 more embeddings a run, and the baselines were made without it.
  */
-const largeNetwork = () =>
-  process.env.ORBIT_EVAL_NETWORK === "large" ? fixture<LargeNetworkFixture>("chat-large-network-eval.json") : null;
+const largeNetwork = () => {
+  if (process.env.ORBIT_EVAL_NETWORK !== "large") return null;
+  const base = fixture<LargeNetworkFixture>("chat-large-network-eval.json");
+  if (strategySuite() !== "network2") return base;
+  const extra = fixture<Pick<LargeNetworkFixture,"contacts"|"notes">>("network2-records-eval.json");
+  return {...base, contacts:[...base.contacts,...extra.contacts], notes:[...base.notes,...extra.notes]};
+};
 
 /**
  * `count` look-alikes from the fixture's pools, the same every run (a fixed-seed PRNG), with
@@ -1642,7 +1647,7 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
           return await runQuestion();
         } catch (error) {
           // Synthetic-only retry. Include the failed attempt in elapsed time.
-          if (!strategyOnly || !["extended","transfer","field"].includes(strategySuite()) ||
+          if (!strategyOnly || !["extended","transfer","field","network2"].includes(strategySuite()) ||
               !(error instanceof Error) || !error.message.includes("Configure Clerk API keys")) throw error;
           log("  RETRY " + c.id + " after local Clerk failure");
           retried = true;

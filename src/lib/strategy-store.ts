@@ -353,6 +353,22 @@ export async function strategicEvidence(
     order by relevance desc,i.interaction_date desc,m.id limit 240`),
   ]);
   const candidates = rowsOf<Candidate>(result);
+  // Relevance in SQL is mostly binary. Prefer notes that explain several
+  // specific parts of the question over a recent match on one common word.
+  if (process.env.ORBIT_STRATEGY_DECISIONS === "on") {
+    const stem = (t:string) => t.replace(/s$/, "");
+    const wanted = new Set(terms.filter(t => t.length >= 4).map(stem));
+    const frequency = new Map<string,number>();
+    const hits = candidates.map(row => {
+      const match = [...new Set(topics(row.content).map(stem))].filter(t=>wanted.has(t));
+      for (const t of match) frequency.set(t,(frequency.get(t) ?? 0)+1);
+      return match;
+    });
+    for (const [i,row] of candidates.entries()) {
+      row.relevance = Number(row.relevance) + hits[i].reduce((s,t)=>s+4/Math.sqrt(frequency.get(t)!),0);
+    }
+    candidates.sort((a,b)=>b.relevance-a.relevance);
+  }
   const selected = new Map<string, Candidate>();
   const ranked = candidates.filter(r => !plan.career || !target ||
     r.roles.includes("connector") || r.roles.includes("hiring") || r.roles.includes("adviser") || r.status);
