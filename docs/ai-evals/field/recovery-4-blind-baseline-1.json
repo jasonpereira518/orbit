@@ -1,0 +1,112 @@
+{
+  "label": "recovery-4-blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T07:32:48.165Z",
+  "commit": "3bc1b6fa0",
+  "fixtures": "c8a7838c3898",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "field-4-career",
+          "question": "I want feedback on two parts of a senior application: recruiter readability and an agent eval case study. Who could challenge each and what should I fix first?",
+          "answer": "For recruiter readability feedback, **Hana Suzuki**, a recruiter at Notion who recruits senior engineers and is very responsive, is your best contact to challenge and improve that part [e1].\n\nFor the agent eval case study, **Sam Whitfield**, an Applied AI Engineer at Anthropic with whom you discussed agent evals at dinner, is the right person to challenge and give detailed feedback on that [e2].\n\nYou should fix the recruiter readability part first, as improving how recruiters perceive your application is critical to passing initial screening and getting your foot in the door. Then focus on refining the agent eval case study with Sam's input.\n\n**Next:** Reach out to Hana Suzuki for recruiter readability feedback and then to Sam Whitfield for the agent eval case study. \n\n::people[d50ab95f-6184-48a1-a26b-1097e3b237d4,4e274974-d7f0-4ed3-a277-0ef988db7a69]",
+          "sources": [
+            "e1 · contact · Hana Suzuki",
+            "e2 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10855,
+          "firstTokenMs": 8074,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 8074,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 10855,
+      "costMicros": 3148,
+      "costPerCaseMicros": 3148,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 17317,
+          "outputTokens": 204,
+          "cachedInputTokens": 15104,
+          "costMicros": 2722,
+          "unpriced": 0,
+          "p50Ms": 3589
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4016
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 1451,
+          "outputTokens": 104,
+          "cachedInputTokens": 1280,
+          "costMicros": 184,
+          "unpriced": 0,
+          "p50Ms": 2444
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 48,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 303
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 971
+        }
+      ]
+    }
+  }
+}

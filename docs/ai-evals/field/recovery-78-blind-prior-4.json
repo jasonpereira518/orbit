@@ -1,0 +1,71 @@
+{
+  "label": "recovery-78-blind-prior-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T07:36:51.126Z",
+  "commit": "3bc1b6fa0",
+  "fixtures": "c8a7838c3898",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [],
+      "metrics": {
+        "mentionRecall": null,
+        "retrievalRecall": null,
+        "firstTokenP50Ms": null,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0
+      },
+      "misses": [
+        "field-78-limits"
+      ],
+      "p50LatencyMs": 5207,
+      "costMicros": 575,
+      "costPerCaseMicros": 575,
+      "usage": [
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 3096,
+          "outputTokens": 136,
+          "cachedInputTokens": 2816,
+          "costMicros": 334,
+          "unpriced": 0,
+          "p50Ms": 2053
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 20,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 488
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1189
+        }
+      ]
+    }
+  }
+}

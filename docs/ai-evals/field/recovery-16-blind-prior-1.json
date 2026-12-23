@@ -1,0 +1,112 @@
+{
+  "label": "recovery-16-blind-prior-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T07:32:47.098Z",
+  "commit": "3bc1b6fa0",
+  "fixtures": "c8a7838c3898",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "field-16-growth",
+          "question": "I want to recruit volunteer mentors through Stanford alumni and recruit founders separately. Who should I ask for each side and how can I keep supply ahead of demand?",
+          "answer": "For recruiting volunteer mentors through Stanford alumni, **Inés García** is your best contact as she is a Stanford alum and organizes their alum group, which is a direct channel to engage mentors [e1]. Ask her how to best mobilize the Stanford alumni network for mentor recruitment and what pilot programs or events could help keep mentor supply ahead of demand.\n\nFor recruiting founders, **Nadia Brennan** runs a community of first-time founders and hosts monthly product trials, making her a strong connection for founder recruitment [e19]. Ask Nadia about the best ways to engage her community and how to structure founder involvement to maintain a steady pipeline.\n\nStart with Inés to build a mentor base and use insights from that pilot to approach Nadia for founder engagement, ensuring supply of mentors and founders grows in tandem and is managed efficiently.\n\nNext: Reach out to Inés García to explore Stanford alumni engagement for mentors, then use that learning to coordinate with Nadia Brennan on founder recruitment. \n\n::people[2d5382de-782b-4d84-adc4-b21d861c4ce9,41f0afb6-54c0-4579-8f01-14d66176a651]",
+          "sources": [
+            "e1 · contact · Inés García",
+            "e19 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8605,
+          "firstTokenMs": 5344,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 5344,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 8605,
+      "costMicros": 3230,
+      "costPerCaseMicros": 3230,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 10808,
+          "outputTokens": 244,
+          "cachedInputTokens": 7936,
+          "costMicros": 2333,
+          "unpriced": 0,
+          "p50Ms": 4092
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 3131,
+          "outputTokens": 10,
+          "cachedInputTokens": 0,
+          "costMicros": 476,
+          "unpriced": 0,
+          "p50Ms": 1040
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 1559,
+          "outputTokens": 83,
+          "cachedInputTokens": 1408,
+          "costMicros": 178,
+          "unpriced": 0,
+          "p50Ms": 2280
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 61,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 428
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 762
+        }
+      ]
+    }
+  }
+}

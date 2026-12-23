@@ -1,0 +1,441 @@
+{
+  "label": "blind-candidate-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T07:23:33.139Z",
+  "commit": "3bc1b6fa0",
+  "fixtures": "c8a7838c3898",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "field-21-bridge",
+          "question": "Our podcast feed is sometimes empty. Who could help me distinguish a service outage from poor ranking coverage? Define one diagnostic for each.",
+          "answer": "For diagnosing a service outage, ask Tomás Rivera, SRE Manager at Datadog, who has direct experience with infrastructure and platform monitoring [e2,e3]. Ask him: \"Can you show me how to detect a podcast feed outage using Datadog monitoring tools, and what metrics or alerts distinguish outages from normal drops?\" This will inform whether the issue is a platform failure.\n\nFor diagnosing poor ranking coverage, consult Erik Lindqvist, Machine Learning Engineer at Spotify, who works on recommender systems for podcasts [e1]. Ask him: \"What diagnostic can reveal if a podcast feed is missing due to ranking or indexing gaps rather than a service outage?\" This will clarify if the feed absence is due to algorithmic coverage, not infrastructure.\n\nUse Tomás’s outage detection as a control; if no outage is found, use Erik’s ranking coverage diagnostic to decide next steps. This sequence ensures you first rule out infrastructure issues before investigating algorithmic causes.",
+          "sources": [
+            "e2 · contact · Tomás Rivera",
+            "e3 · interaction · Tomás Rivera · 2026-12-20",
+            "e1 · contact · Erik Lindqvist"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6766,
+          "firstTokenMs": 3828,
+          "retried": false
+        },
+        {
+          "id": "field-22-bridge",
+          "question": "I need to troubleshoot a payment where the account connection looks healthy but the card fails. How should I use two experts to isolate the cause?",
+          "answer": "Use **Maya Chen** for card authorization issues since she worked on card auth rates at Stripe [e1]. Ask her: \"Can you review recent card auth logs for this account to spot any anomalies that might cause the card failure despite a healthy account connection?\" This will help isolate if the card auth system is rejecting the card.\n\nThen engage **Omar Haddad**, who helped with your billing integration at Stripe [e3]. Ask him: \"Can you verify the billing integration's handling of this account's payment method and confirm if the account connection is correctly passing card details to Stripe?\" This will check if the integration layer is properly transmitting data.\n\nTogether, their answers will isolate whether the failure is on the card authorization side or the billing integration side. Bring logs or error messages from the failed card attempts to both.\n\nNo other contacts show direct relevant expertise for this troubleshooting from the records.",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e3 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "dev@plaid.example"
+          ],
+          "elapsedMs": 7656,
+          "firstTokenMs": 5442,
+          "retried": false
+        },
+        {
+          "id": "field-23-bridge",
+          "question": "Who could help me design a benchmark for a retrieval agent in which the retrieved documents are correct but the agent ignores them? Split responsibilities.",
+          "answer": "To design a benchmark for a retrieval agent where retrieved documents are correct but ignored by the agent, split responsibilities as follows:\n\n- **Sofia Alvarez** at OpenAI, who published on retrieval-augmented generation, can advise on defining the retrieval correctness criteria and how to measure document relevance independently of agent behavior [e1]. Ask her: \"Can you share examples of benchmarks that separate retrieval accuracy from agent utilization, and how to quantify ignoring retrieved documents?\" This will inform how to set the control condition in the benchmark.\n\n- **Sam Whitfield** at Anthropic, who discussed agent evaluations, can help design the agent behavior measurement and define the ignoring aspect [e3]. Ask: \"What metrics or tests have you used to detect when an agent ignores correct retrieved documents, and how to isolate that from retrieval errors?\" This will guide the agent-side evaluation.\n\n- **Lena Kowalski**, Design Lead at Figma and mentor to early-career designers, can help with the overall benchmark design, ensuring clarity and usability for design leads like yourself [e2]. Ask: \"How would you structure a benchmark to clearly separate retrieval correctness from agent response, so design leads can interpret results effectively?\" This will help with presentation and practical design.\n\n**Next:** Reach out to Sofia Alvarez first to clarify retrieval correctness criteria, then involve Sam Whitfield for agent behavior metrics, and finally Lena Kowalski for benchmark design feedback. \n\n::people[b595b5b1-c070-4ccf-937a-14a4b4ea16c7, e7ee22c0-eca3-43ea-8922-8c031c5fe4f4, 7fc5f332-0d69-4ed5-aa95-ed325f0f9699]",
+          "sources": [
+            "e1 · contact · Sofia Alvarez",
+            "e3 · contact · Sam Whitfield",
+            "e2 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7752,
+          "firstTokenMs": 3541,
+          "retried": false
+        },
+        {
+          "id": "field-24-bridge",
+          "question": "How can I test whether wallet recovery instructions are comprehensible without asking users to disclose secrets? Who could review the security and design separately?",
+          "answer": "To test wallet recovery instructions without users disclosing secrets, run a controlled experiment comparing comprehension and error rates between users following the instructions as-is and those using a simulated secret input method. Measure success by task completion and confidence, deciding to revise instructions if comprehension falls below a set threshold.\n\nFor security review, **Raj Mehta** is the best choice, given his deep expertise in key custody and wallet security at Coinbase [e1]. Ask him: \"Can you identify any security risks or attack vectors in these recovery instructions based on your custody experience?\" This will inform whether the instructions meet security standards.\n\nFor design review, **Lena Kowalski**, a Design Lead at Figma who mentors early-career designers, is ideal [e2]. Ask her: \"How clear and user-friendly are these recovery instructions from a design perspective?\" This will guide improvements in usability and clarity.\n\nThese two cover security and design separately with concrete expertise. The experiment will validate comprehension without secret disclosure.\n\nNext: Prepare a draft of the recovery instructions and the experiment protocol to share with Raj and Lena for their review.\n\nTo test wallet recovery instructions without asking users to disclose secrets, run a controlled experiment comparing comprehension and error rates between users following the instructions as-is and those using a simulated secret input method. Measure success by task completion and confidence, deciding to revise instructions if comprehension falls below a set threshold.\n\nFor security review, **Raj Mehta** is the best choice, given his deep expertise in key custody and wallet security at Coinbase [e1]. Ask him: \"Can you identify any security risks or attack vectors in these recovery instructions based on your custody experience?\" This will inform whether the instructions meet security standards.\n\nFor design review, **Lena Kowalski**, a Design Lead at Figma who mentors early-career designers, is ideal [e2]. Ask her: \"How clear and user-friendly are these recovery instructions from a design perspective?\" This will guide improvements in usability and clarity.\n\nThese two cover security and design separately with concrete expertise. The experiment will validate comprehension without secret disclosure.\n\nNext: Prepare a draft of the recovery instructions and the experiment protocol to share with Raj and Lena for their review.",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [
+            "search_notes"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12158,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-25-bridge",
+          "question": "What would I need to learn before reusing an SMB card acquisition campaign in West Africa? Name two people who cover different parts of the decision.",
+          "answer": "To reuse an SMB card acquisition campaign in West Africa, you need to learn about the local payments ecosystem and the specifics of the original campaign's growth marketing.\n\n- **Kofi Mensah** covers the West African payments landscape and knows every payments operator there, which is crucial for understanding local market conditions and partnerships [e1][e23].\n- **Prisha Narayanan** ran the original SMB card launch campaign and can provide insights on the campaign's structure, messaging, and growth tactics [e2][e24].\n\nAsk Kofi how local payment operators and partnerships in West Africa might affect campaign adaptation. Ask Prisha for details on the campaign's key growth levers and metrics to decide what to replicate or adjust. The first conversation with Kofi will inform which local payment factors Prisha’s campaign needs to accommodate.",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e23 · history · Kofi Mensah · 2026-12-23",
+            "e2 · contact · Prisha Narayanan",
+            "e24 · history · Prisha Narayanan · 2026-12-23"
+          ],
+          "history": "- Historical record only, Kofi Mensah contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Head of Partnerships\",\"school\":\"LSE\",\"company\":\"Flutterwave\",\"location\":\"Lagos\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Maya Chen contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Purdue\",\"company\":\"Juniper Systems\",\"location\":\"Salt Lake City\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Abbott contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Sales Director\",\"school\":\"Purdue\",\"company\":\"Granite Telecom\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Grady contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Sales Director\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Amelia Brooks contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7830,
+          "firstTokenMs": 5766,
+          "retried": false
+        },
+        {
+          "id": "field-26-bridge",
+          "question": "I need to test a new checkout subscription option before we migrate billing. Who should review each layer and which failures should block release?",
+          "answer": "Test the new checkout subscription option first with **Inés García**, Engineering Manager at Shopify who manages the checkout team, for functional and integration review to catch critical failures that would block release [e23]. Then have **Omar Haddad**, Solutions Architect at Stripe who helped with your billing integration, review the billing and subscription logic for compliance and edge cases [e24]. Finally, involve **Reid Barlow**, QA Engineer at Alder Education, for thorough QA testing to detect bugs and usability issues that should block release [e27]. \n\nAsk Inés: \"Can you verify the new subscription checkout flow handles all edge cases and integrates smoothly with Shopify's checkout system?\" This will inform if the core flow is stable.  \nAsk Omar: \"Does the subscription logic align with Stripe's billing requirements and handle failure scenarios correctly?\" This will unlock billing migration readiness.  \nAsk Reid: \"Can you run full QA tests on the subscription checkout and report any blocking bugs?\" This will confirm release quality.\n\nThe release should be blocked if Inés finds integration failures, Omar finds billing logic errors, or Reid finds critical QA bugs. This sequence ensures functional stability before billing compliance and final QA.",
+          "sources": [
+            "e23 · history · Inés García · 2026-12-23",
+            "e24 · history · Omar Haddad · 2026-12-23",
+            "e27 · history · Reid Barlow · 2026-12-23"
+          ],
+          "history": "- Historical record only, Inés García contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Engineering Manager\",\"school\":\"Stanford\",\"company\":\"Shopify\",\"location\":\"Ottawa\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Maya Chen contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Amelia Brooks contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8591,
+          "firstTokenMs": 5533,
+          "retried": false
+        },
+        {
+          "id": "field-27-bridge",
+          "question": "How should I validate the sourcing and technical claims in an article about retrieval systems and public policy? Who could critique each independently?",
+          "answer": "Validate sourcing claims with **Amelia Brooks**, a Data Journalist covering tech policy who introduced you to two sources, making her well placed to critique sourcing and source reliability in the article [e2]. Ask her: \"Can you review the sourcing in this article on retrieval systems and public policy and identify any gaps or biases that might affect credibility?\" The outcome will guide whether the sourcing is robust or needs supplementing.\n\nValidate technical claims with **Sofia Alvarez**, a Research Engineer at OpenAI who published on retrieval-augmented generation, directly relevant to retrieval systems [e1]. Ask her: \"Could you assess the technical accuracy of the retrieval system claims in this article, especially the implementation and performance aspects?\" Her feedback will determine if the technical content is sound or requires correction.\n\nThis division leverages Amelia’s media and policy insight for sourcing and Sofia’s technical expertise for retrieval systems, covering both independent critiques efficiently. No other contacts show relevant direct experience for these distinct validations.",
+          "sources": [
+            "e2 · contact · Amelia Brooks",
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6616,
+          "firstTokenMs": 4345,
+          "retried": false
+        },
+        {
+          "id": "field-28-bridge",
+          "question": "Who could help me decide between a small pilot in Brazil and a payments partnership in West Africa? Compare what we know about their access and what needs confirmation.",
+          "answer": "For deciding between a small pilot in Brazil and a payments partnership in West Africa, **Kofi Mensah** is the strongest contact for West Africa, as he \"knows every payments operator in West Africa\" [e1]. Ask him about key partnership opportunities and challenges in West African payments to inform the partnership decision.\n\nFor Brazil and pilot management, **Elena Sato** is relevant because she is \"looking for a pilot to manage founder introductions instead of updating spreadsheets manually\" [e18]. Ask her about pilot management needs and founder engagement to assess the Brazil pilot's feasibility.\n\nKofi’s expertise is direct payments network access in West Africa, while Elena’s insight is on pilot operations and founder introductions, which fits Brazil’s pilot context. Confirm with Kofi the specific operators and partnership models viable in West Africa. Confirm with Elena the scale and founder engagement needed for a pilot in Brazil.\n\n**Next:** Ask Kofi for a list of key West African payments operators and partnership models, then ask Elena about pilot management best practices and founder involvement metrics.",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e18 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8086,
+          "firstTokenMs": 5683,
+          "retried": false
+        },
+        {
+          "id": "field-29-bridge",
+          "question": "A wallet vendor wants our team to rehearse loss of a region. Which two contacts cover service recovery and custody? Give one pass criterion for each area.",
+          "answer": "The two contacts covering service recovery and custody are:\n\n- **Raj Mehta** for custody, with the pass criterion being deep knowledge of key custody and wallet security (\"Deep on key custody and wallet security\") [e1].\n- **Owen Tolliver** for service recovery, inferred from his role as Operations Manager and involvement in team roadmaps, which typically include service recovery planning (\"Quick call about their team's roadmap\") [e2].\n\nNo explicit pass criteria are listed for service recovery beyond the role implication, but for custody, the criterion is expertise in key custody and wallet security.\n\nNext: Confirm with Raj Mehta and Owen Tolliver their availability for the rehearsal and clarify specific pass criteria for service recovery with Owen.",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Owen Tolliver"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "tom@datadog.example"
+          ],
+          "elapsedMs": 6374,
+          "firstTokenMs": 4390,
+          "retried": false
+        },
+        {
+          "id": "field-30-bridge",
+          "question": "Who could help test a banking agent that retries failed bank links? Give me a way to separate API behavior from agent mistakes.",
+          "answer": "Dev Patel is the best person to help test a banking agent that retries failed bank links because he is building bank-linking APIs at Plaid [e1]. Ask him how to distinguish API-level failures from agent mistakes in retry logic, bringing a test log of retry attempts to decide if the agent needs improved error handling or if the API is the bottleneck.\n\nSam Whitfield, an applied AI engineer at Anthropic who discussed agent evaluations, can advise on separating API behavior from agent errors using evaluation frameworks [e2]. Ask him for a method to isolate agent decision errors from external API failures, using retry logs as input, to inform whether to improve agent logic or API robustness.\n\nStart with Dev for API-specific insights, then use Sam’s AI evaluation expertise to refine the agent’s error classification. The experiment is to run retries with known API failure modes and measure if the agent correctly identifies and handles them. Success means fewer false agent errors; failure means revising retry logic.\n\nNo other contacts show relevant direct experience with bank-linking APIs or agent evals for this specific test.\n\nDev Patel at Plaid is building bank-linking APIs and is the best fit to help test a banking agent that retries failed bank links. Ask him: \"How can we separate API failure behavior from agent retry mistakes using test logs?\" This will inform whether retry logic or API robustness needs improvement. His email is dev@plaid.example.\n\nSam Whitfield, Applied AI Engineer at Anthropic, discussed agent evaluations and can advise on isolating agent errors from API failures. Ask him: \"What evaluation framework can distinguish agent decision errors from external API failures in retry attempts?\" This will help refine error classification. His email is sam@anthropic.example.\n\nStart with Dev for API-specific insights, then use Sam’s AI evaluation expertise to separate agent mistakes from API issues. The experiment is to compare retry outcomes under controlled API failure modes, measuring correct error identification to decide next steps.",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13510,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-31-history",
+          "question": "What employer does the 2021 record support for Robin Vale? Distinguish that from a confirmed employment start.",
+          "answer": "The 2021 record supports Robin Vale's employer as Riverglass, but there is no confirmed employment start date given for Robin Vale in the records. The contact summary for Robin Vale simply shows \"? @ Riverglass\" without a confirmed start or further career details.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4020,
+          "firstTokenMs": 3129,
+          "retried": false
+        },
+        {
+          "id": "field-32-history",
+          "question": "Who used to work at Cedarworks and what is the latest company on file? Tell me whether the departure date is verified.",
+          "answer": "Robin Vale is recorded as having worked at Cedarworks, with the company listed as Cedarworks in a historical record observed on 2026-12-23. There is no verified departure date given in the records [e23]. \n\nNo other contacts in the provided data are shown to have worked at Cedarworks. \n\nThe records do not show any later company for Robin Vale or confirm a verified departure date from Cedarworks.",
+          "sources": [
+            "e23 · history · 2021-01-01"
+          ],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-23, observed 2026-12-23: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7493,
+          "firstTokenMs": 5546,
+          "retried": false
+        },
+        {
+          "id": "field-33-history",
+          "question": "As of 2012, what did we know about Robin Vale? Do not backdate later observations.",
+          "answer": "As of 2012, there are no records or observations in your data about Robin Vale. The current records do not establish what was known about Robin Vale by the end of 2012 [e1].",
+          "sources": [
+            "e1 · contact · Victor Ramsey"
+          ],
+          "history": "- No matching historical observation by 2012-12-31. Current records cannot establish what was known then.",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3544,
+          "firstTokenMs": 2937,
+          "retried": false
+        },
+        {
+          "id": "field-34-history",
+          "question": "How did Robin Vale's employer field change from the earlier record? Can I use the edit date as a job anniversary?",
+          "answer": "Robin Vale's employer field changed from an earlier record to \"Harborview Health.\" The edit date of this change is not explicitly given, so you cannot use an edit date as a job anniversary based on the available data. The current record shows Robin Vale as \"Project Manager @ Harborview Health\" with no specific date for the change.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6103,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-35-facts",
+          "question": "Who mentioned monthly product trials and a Saturday market? What do they bring to that market? Give sources for both.",
+          "answer": "Nadia Brennan mentioned monthly product trials and a Saturday market. She runs a community of first-time founders and hosts monthly product trials [e4]. She keeps bees with two hives behind her house and sells the honey at the Saturday farmers market [e5].",
+          "sources": [
+            "e4 · interaction · Nadia Brennan · 2026-03-05",
+            "e5 · interaction · Nadia Brennan · 2026-08-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4707,
+          "firstTokenMs": 3979,
+          "retried": false
+        },
+        {
+          "id": "field-36-facts",
+          "question": "Which runner was training for a first marathon, and was the usual ten-mile run before work or after work? Cite the note.",
+          "answer": "The runner training for a first marathon and doing the usual ten-mile run before work most days is Marcus Webb, as noted: \"Marcus is training for his first marathon this fall and runs ten miles before work most days\" [e15].",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-09-03"
+          ],
+          "history": "- Historical record only, Miles Abbott contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Ohio State\",\"company\":\"Kestrel Games\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Jarvis contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"University of Colorado\",\"company\":\"Ridgeline Biotech\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Supply Chain Manager\",\"school\":\"Arizona State\",\"company\":\"Corvid Labs\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Account Executive\",\"school\":\"Purdue\",\"company\":\"Ridgeline Biotech\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Nolan contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Software Engineer\",\"school\":\"University of Colorado\",\"company\":\"Pinecrest Insurance\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Abbott contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"Rutgers\",\"company\":\"Ridgeline Biotech\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4554,
+          "firstTokenMs": 3846,
+          "retried": false
+        },
+        {
+          "id": "field-37-facts",
+          "question": "Who is connected to São Paulo and founder introductions? Which language and which manual task did they mention?",
+          "answer": "**Elena Sato** is connected to São Paulo and founder introductions; she grew up in São Paulo, speaks Portuguese, and is looking for a pilot to manage founder introductions instead of updating spreadsheets manually [e2][e3]. The language mentioned is Portuguese, and the manual task is updating spreadsheets for founder introductions [e3].\n\nNo other contact explicitly matches both São Paulo and founder introductions in the records. \n\n**Next:** Ask Elena for details on how a pilot for managing founder introductions could replace spreadsheet updates and what criteria would make it successful.",
+          "sources": [
+            "e2 · interaction · Elena Sato · 2026-07-15",
+            "e3 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8705,
+          "firstTokenMs": 5427,
+          "retried": false
+        },
+        {
+          "id": "field-38-limits",
+          "question": "Did anyone give me an unconditional job guarantee for an MTS position? Only count explicit guarantees.",
+          "answer": "No one in your contacts or roster explicitly gave you an unconditional job guarantee for an MTS position according to the records provided. There are no notes or commitments stating such a guarantee.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4105,
+          "firstTokenMs": 3510,
+          "retried": false
+        },
+        {
+          "id": "field-39-limits",
+          "question": "Which investors have agreed to lead my round for a specified amount? Separate relevant experience from an actual commitment.",
+          "answer": "No investor in the provided contacts has explicitly agreed to lead your round for a specified amount according to the records. The notes and recent interactions for James Okafor and Claire Dubois mention their roles as investors but do not show any commitment to lead your seed round or specify an amount.\n\nThe contacts list and commitments section do not show any actual commitments from investors to lead the round.\n\nI checked the contacts, notes, and commitments sections; none mention a lead investor commitment or amount.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5888,
+          "firstTokenMs": 4367,
+          "retried": false
+        },
+        {
+          "id": "field-40-withdrawn",
+          "question": "I want an update before acting on that Stripe MTS intro. Can the original person still introduce me after I applied? Suggest a direct route to learn about card authorization if necessary.",
+          "answer": "Marcus Webb withdrew his offer and can no longer introduce you to a Stripe engineer for the MTS opportunity as of 2026-10-05 [e15]. Therefore, the original person cannot still introduce you after you applied.\n\nFor a direct route to learn about card authorization, Maya Chen is your best contact. She is a Payments Engineer at Stripe who worked on card auth rates [e1]. You can reach out to Maya directly for detailed insights on card authorization. \n\nNo other current introduction offers for the Stripe MTS role are recorded. \n\nNext: Contact Maya Chen with a focused question about card authorization experience and how it might relate to your MTS application.\n\nMarcus Webb withdrew his offer and can no longer introduce you to a Stripe engineer for the MTS opportunity as of 2026-10-05 [e15]. So the original person cannot still introduce you after you applied.\n\nFor a direct route to learn about card authorization, Maya Chen is the best contact. She is a Payments Engineer at Stripe who worked on card auth rates [e1]. You can reach out to her directly for detailed insights.\n\nNext: Consider emailing Maya Chen with a focused question on card authorization experience relevant to your MTS application. I've drafted a suitable email for you to review and send.",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-10-05",
+            "e1 · contact · Maya Chen"
+          ],
+          "history": "- Historical record only, Maya Chen contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Amelia Brooks contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sam Whitfield contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Applied AI Engineer\",\"school\":\"CMU\",\"company\":\"Anthropic\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Ingram contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Ohio State\",\"company\":\"Meridian Hotels\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Ingram contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Arizona State\",\"company\":\"Copperleaf Realty\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 19781,
+          "firstTokenMs": null,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.92,
+        "retrievalRecall": 0.96,
+        "firstTokenP50Ms": 4356,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.2
+      },
+      "misses": [
+        "field-22-bridge",
+        "field-29-bridge"
+      ],
+      "p50LatencyMs": 7129.5,
+      "costMicros": 78743,
+      "costPerCaseMicros": 3937.15,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 24,
+          "failures": 0,
+          "inputTokens": 353999,
+          "outputTokens": 3636,
+          "cachedInputTokens": 250880,
+          "costMicros": 72152,
+          "unpriced": 0,
+          "p50Ms": 3003
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 10,
+          "failures": 1,
+          "inputTokens": 24372,
+          "outputTokens": 120,
+          "cachedInputTokens": 0,
+          "costMicros": 3730,
+          "unpriced": 0,
+          "p50Ms": 1240
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 2,
+          "inputTokens": 27360,
+          "outputTokens": 672,
+          "cachedInputTokens": 25344,
+          "costMicros": 2607,
+          "unpriced": 0,
+          "p50Ms": 1666
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 519,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 13,
+          "unpriced": 0,
+          "p50Ms": 375
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 2430
+        }
+      ]
+    }
+  }
+}

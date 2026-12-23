@@ -66,8 +66,9 @@ function load(variant: string) {
     // Never send empty answers to the judge or silently shrink the denominator.
     // A shared infrastructure failure must also be present in a separate retry.
     if (!row && (largeSuite || regression) && run.tasks.chat.cases === 20 && run.tasks.chat.misses.includes(c.id)) {
-      const retry: Run = JSON.parse(readFileSync(dir+"recovery-"+run.label+".json","utf8"));
-      if (retry.label !== "recovery-"+run.label || retry.model !== run.model || retry.fixtures !== run.fixtures ||
+      const retryLabel = (suiteName === "field" ? "recovery-"+(i+1)+"-" : "recovery-")+run.label;
+      const retry: Run = JSON.parse(readFileSync(dir+retryLabel+".json","utf8"));
+      if (retry.label !== retryLabel || retry.model !== run.model || retry.fixtures !== run.fixtures ||
           retry.commit !== run.commit || retry.tasks.chat.cases !== 1 || retry.runs !== 1 || retry.network !== run.network)
         throw Error("Mismatched retry");
       const recovered = retry.tasks.chat.strategyAnswers[0];
