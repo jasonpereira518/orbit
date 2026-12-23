@@ -1,0 +1,438 @@
+{
+  "contacts": [
+    {
+      "fullName": "Juno Park",
+      "company": "Meadowstack",
+      "title": "Engineering manager",
+      "notes": "Manages a data platform team.",
+      "email": "juno@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Leo Durand",
+      "company": "Plainwire",
+      "title": "Recruiter",
+      "notes": "Recruits for cloud teams.",
+      "email": "leo@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Bina Das",
+      "company": "Harborlink",
+      "title": "Program director",
+      "notes": "Runs coastal resilience projects.",
+      "email": "bina@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Alec Wynn",
+      "company": "East Ford",
+      "title": "City analyst",
+      "notes": "Works on local services.",
+      "email": "alec@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Ruth Kim",
+      "company": "North Seed",
+      "title": "Partner",
+      "notes": "Climate investor.",
+      "email": "ruth@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Ivan Cruz",
+      "company": "Seaway",
+      "title": "Researcher",
+      "notes": "Hydrology researcher.",
+      "email": "ivan@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Cleo Wood",
+      "company": "Arcprint",
+      "title": "Operations manager",
+      "notes": "Coordinates local arts events.",
+      "email": "cleo@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Ola Mensah",
+      "company": "Clayroom",
+      "title": "Studio owner",
+      "notes": "Runs a workshop.",
+      "email": "ola@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Tariq Noor",
+      "company": "Ventline",
+      "title": "Process engineer",
+      "notes": "Manufacturing engineer.",
+      "email": "tariq@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Pia Flores",
+      "company": "CivicFund",
+      "title": "Principal",
+      "notes": "Early stage investor.",
+      "email": "pia@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Kira Bell",
+      "company": "Chalkboard",
+      "title": "Consultant",
+      "notes": "Works in education.",
+      "email": "kira@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Vera Stein",
+      "company": "Elm School",
+      "title": "Teacher",
+      "notes": "Math instructor.",
+      "email": "vera@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Bo Ellis",
+      "company": "LightRail",
+      "title": "Accessibility specialist",
+      "notes": "Audits digital services.",
+      "email": "bo@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Marta Silva",
+      "company": "Estrela",
+      "title": "Coordinator",
+      "notes": "Based in Lisbon.",
+      "email": "marta@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Anya Lee",
+      "company": "BayWorks",
+      "title": "Designer",
+      "notes": "Industrial designer.",
+      "email": "anya@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Kai Reed",
+      "company": "Fernline",
+      "title": "Engineering lead",
+      "notes": "Embedded systems.",
+      "email": "kai@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Zoe Malik",
+      "company": "FreshLoop",
+      "title": "Community manager",
+      "notes": "Organizes food programs.",
+      "email": "zoe@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Finn Lane",
+      "company": "PantryHub",
+      "title": "Dispatcher",
+      "notes": "Food logistics.",
+      "email": "finn@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Dara Singh",
+      "company": "FieldFlow",
+      "title": "Data scientist",
+      "notes": "Route optimization.",
+      "email": "dara@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Otto Lang",
+      "company": "Freight Seed",
+      "title": "Investor",
+      "notes": "Logistics investor.",
+      "email": "otto@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Ada Brooks",
+      "company": "LensLab",
+      "title": "Analyst",
+      "notes": "Works on industrial analytics.",
+      "email": "ada@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Max Cole",
+      "company": "ForgeAI",
+      "title": "Founder",
+      "notes": "Factory software.",
+      "email": "max@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Luz Rivera",
+      "company": "SaludLocal",
+      "title": "Coordinator",
+      "notes": "Works on community programs.",
+      "email": "luz@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    },
+    {
+      "fullName": "Ben Ortiz",
+      "company": "South Clinic",
+      "title": "Operations lead",
+      "notes": "Clinic operations.",
+      "email": "ben@trial.example",
+      "industry": "",
+      "school": "",
+      "location": "",
+      "tags": []
+    }
+  ],
+  "notes": [
+    {
+      "id": "trial-0",
+      "email": "juno@trial.example",
+      "date": "2026-05-01",
+      "type": "call",
+      "text": "Juno Park offered to critique my data platform system design after I send a one-page architecture diagram. She cannot refer me."
+    },
+    {
+      "id": "trial-1",
+      "email": "leo@trial.example",
+      "date": "2026-05-02",
+      "type": "call",
+      "text": "Leo Durand offered an introduction to a Meadowstack recruiter once I apply for a data platform job. No hiring guarantee."
+    },
+    {
+      "id": "trial-2",
+      "email": "bina@trial.example",
+      "date": "2026-05-03",
+      "type": "call",
+      "text": "Bina Das runs monthly coastal resilience workshops with 40 municipal planners. She can host a flood mapping demo after a city pilot."
+    },
+    {
+      "id": "trial-3",
+      "email": "alec@trial.example",
+      "date": "2026-05-04",
+      "type": "call",
+      "text": "Alec Wynn wants to pilot flood mapping because he manually combines storm reports in spreadsheets. He needs offline access."
+    },
+    {
+      "id": "trial-4",
+      "email": "ruth@trial.example",
+      "date": "2026-05-05",
+      "type": "call",
+      "text": "Ruth Kim invests in climate adaptation startups and wants evidence of two paid city pilots before reviewing a deck."
+    },
+    {
+      "id": "trial-5",
+      "email": "ivan@trial.example",
+      "date": "2026-05-06",
+      "type": "call",
+      "text": "Ivan Cruz validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart."
+    },
+    {
+      "id": "trial-6",
+      "email": "cleo@trial.example",
+      "date": "2026-05-07",
+      "type": "call",
+      "text": "Cleo Wood hosts a community of independent ceramic artists and organizes a quarterly pottery fair. A demo requires a working prototype."
+    },
+    {
+      "id": "trial-7",
+      "email": "ola@trial.example",
+      "date": "2026-05-08",
+      "type": "call",
+      "text": "Ola Mensah is looking for a pilot to track kiln bookings instead of a paper calendar. She shares a kiln with six potters."
+    },
+    {
+      "id": "trial-8",
+      "email": "tariq@trial.example",
+      "date": "2026-05-09",
+      "type": "call",
+      "text": "Tariq Noor developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names."
+    },
+    {
+      "id": "trial-9",
+      "email": "pia@trial.example",
+      "date": "2026-05-10",
+      "type": "call",
+      "text": "Pia Flores backs marketplace startups. She asked for repeat transaction data before any fundraising introduction."
+    },
+    {
+      "id": "trial-10",
+      "email": "kira@trial.example",
+      "date": "2026-05-11",
+      "type": "call",
+      "text": "Kira Bell runs an after-school tutoring community for bilingual teachers. She hosts lesson trials monthly and needs translated materials."
+    },
+    {
+      "id": "trial-11",
+      "email": "vera@trial.example",
+      "date": "2026-05-12",
+      "type": "call",
+      "text": "Vera Stein wants to pilot bilingual math quizzes to stop manually grading paper worksheets. She only has tablets in class."
+    },
+    {
+      "id": "trial-12",
+      "email": "bo@trial.example",
+      "date": "2026-05-13",
+      "type": "call",
+      "text": "Bo Ellis can review screen reader navigation in mobile quizzes once I share a test link. He has no authority to approve purchases."
+    },
+    {
+      "id": "trial-13",
+      "email": "marta@trial.example",
+      "date": "2026-05-14",
+      "type": "call",
+      "text": "Marta Silva offered to test Portuguese translations for a Portugal launch. She teaches evening classes in Lisbon and speaks Portuguese."
+    },
+    {
+      "id": "trial-14",
+      "email": "anya@trial.example",
+      "date": "2026-05-15",
+      "type": "call",
+      "text": "Anya Lee mentors junior hardware designers. She offered one short portfolio critique if I select two sketches."
+    },
+    {
+      "id": "trial-15",
+      "email": "kai@trial.example",
+      "date": "2026-05-16",
+      "type": "call",
+      "text": "Kai Reed hires embedded engineers and reviews firmware projects. He prefers a debugging trace over a polished video."
+    },
+    {
+      "id": "trial-16",
+      "email": "zoe@trial.example",
+      "date": "2026-05-17",
+      "type": "call",
+      "text": "Zoe Malik runs a weekly food rescue meetup with volunteer drivers. She can host a dispatch demo after a live delivery."
+    },
+    {
+      "id": "trial-17",
+      "email": "finn@trial.example",
+      "date": "2026-05-18",
+      "type": "call",
+      "text": "Finn Lane is looking for a pilot for food rescue dispatch instead of texting drivers one by one. Drivers need SMS."
+    },
+    {
+      "id": "trial-18",
+      "email": "dara@trial.example",
+      "date": "2026-05-19",
+      "type": "call",
+      "text": "Dara Singh built route optimization for food deliveries. She offered a benchmark against last month's anonymized routes."
+    },
+    {
+      "id": "trial-19",
+      "email": "otto@trial.example",
+      "date": "2026-05-20",
+      "type": "call",
+      "text": "Otto Lang invests in logistics software and will consider a pitch only after evidence of delivery cost savings."
+    },
+    {
+      "id": "trial-20",
+      "email": "ada@trial.example",
+      "date": "2026-05-21",
+      "type": "call",
+      "text": "Ada Brooks mentors career changers in computer vision. She can review a defect detection demo if I include false positives."
+    },
+    {
+      "id": "trial-21",
+      "email": "max@trial.example",
+      "date": "2026-05-22",
+      "type": "call",
+      "text": "Max Cole offered to introduce me to a computer vision hiring lead at ForgeAI after I publish a defect detection demo."
+    },
+    {
+      "id": "trial-22",
+      "email": "luz@trial.example",
+      "date": "2026-05-23",
+      "type": "call",
+      "text": "Luz Rivera runs a Spanish-speaking community of clinic administrators. She offered a scheduling demo if we remove all patient information."
+    },
+    {
+      "id": "trial-23",
+      "email": "ben@trial.example",
+      "date": "2026-05-24",
+      "type": "call",
+      "text": "Ben Ortiz wants to pilot appointment reminders to reduce no-shows. He requires Spanish SMS and will use synthetic examples first."
+    }
+  ]
+}
