@@ -473,12 +473,12 @@ async function otherWaysOfSayingIt() {
   placed("in the notes for the least", lawyers, notes, [0.6]);
 
   // What recruiters hire for is no job of theirs.
-  const backend = await add(U, "Gus Reed", { title: "Backend Engineer" });
-  const stack = await add(U, "Hal Reed", { title: "Full Stack Engineer" });
+  const stack = await add(U, "Gus Reed", { title: "Full Stack Engineer" });
+  const founder = await add(U, "Hal Reed", { title: "Founder", notes: "Looking to hire a backend engineer." });
   await add(U, "Ida Reed", { title: "Recruiter, Backend & Infra" });
   const engineers = await search(U, "software engineers");
-  t.check("\"software engineers\" finds a backend engineer, then any other, and no recruiter for backend",
-    same(ids(engineers), [backend, stack]), show(engineers.hits.map((h) => [h.fullName, h.places])));
+  t.check("\"software engineers\" finds an engineer before whoever hires one, and no recruiter for backend",
+    same(ids(engineers), [stack, founder]), show(engineers.hits.map((h) => [h.fullName, h.places])));
 
   const austin = await add(U, "Dan Reed", { location: "Austin" });
   const texas = await add(U, "Eve Reed", { location: "Texas" });

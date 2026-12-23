@@ -831,8 +831,6 @@ test("jobs are found under their other names", () => {
     ["anyone who's a realtor", 0, ["estate agent", "real estate"]],
     ["an estate agent", 1, ["realtor"]],
     ["coders", 0, ["software engineer", "developer"]],
-    ["software engineers", 1, ["backend engineer", "frontend engineer"]],
-    ["software developers", 0, ["backend engineer"]],
     ["infosec people", 0, ["cybersecurity"]],
     ["a cop", 0, ["police"]],
     ["a sound engineer", 1, ["music producer"]],

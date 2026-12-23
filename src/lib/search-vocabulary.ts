@@ -355,10 +355,6 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   politician: ["politics", "senator", "congressman", "congresswoman", "mayor"],
   politics: ["political", "public policy", "government"],
   press: ["journalist", "reporter", "journalism", "media", "news", "newspaper"],
-  // Not "backend" by itself, which is what a recruiter may hire for. Nor for "developer" alone: of
-  // "web developers" it would find those who work on anything but the web.
-  "software developer": ["backend engineer"],
-  "software engineer": ["backend engineer", "frontend engineer"],
   "product designer": ["ux"],
   "product manager": ["pm"],
   "project manager": ["pm", "program manager"],
