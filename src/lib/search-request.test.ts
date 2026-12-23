@@ -3,8 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { GENERAL_WORDS, otherForms, parseSearchRequest, REQUEST_FILLER, wordsInFull } from "@/lib/search-request";
-import { PLACES_IN, SAME_PLACE, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
+import {
+  GENERAL_WORDS, KEEPS_ENDING, otherForms, parseSearchRequest, REQUEST_FILLER, WHOLE_WORDS, wordsInFull,
+} from "@/lib/search-request";
+import { PLACES_IN, SAME_PLACE, SAME_ROOT, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
 /** The words that count in full. */
@@ -338,15 +340,70 @@ test("stems plurals without damaging short words", () => {
 
 /** Whether a word of a profile is found by the first word of a query. */
 const finds = (query: string, inProfile: string) => {
-  const { text, stem, prefix } = words(query)[0];
-  return inProfile === text || inProfile === `${stem}s` || (prefix ? inProfile.startsWith(stem) : inProfile === stem);
+  const { text, stem, prefix, alts } = full(query)[0];
+  const byStem = inProfile === `${stem}s` || (prefix ? inProfile.startsWith(stem) : inProfile === stem);
+  return inProfile === text || byStem || alts.includes(inProfile);
 };
+
+/** Every word whose ending is not simply cut, with the forms of it people write. */
+const FAMILIES: string[][] = [
+  ["author", "authors", "authored", "authoring", "coauthor"],
+  ["barber", "barbers", "barbering"],
+  ["cancer", "cancers"],
+  ["career", "careers"],
+  ["center", "centers", "centre", "centres"],
+  ["contractor", "contractors", "contracting", "contracted", "contract"],
+  ["counselor", "counselors", "counseling", "counselling", "counsellor", "counseled"],
+  ["customer", "customers"],
+  ["director", "directors", "directing", "directed", "directs", "direction"],
+  ["doctor", "doctors"],
+  ["engineer", "engineers", "engineering", "engineered"],
+  ["founder", "founders", "founded", "founding"],
+  ["house", "houses", "housing"],
+  ["intern", "interns", "interned", "interning", "internship"],
+  ["junior", "juniors"],
+  ["mechanic", "mechanics"],
+  ["mentor", "mentors", "mentoring", "mentored"],
+  ["officer", "officers"],
+  ["party", "parties"],
+  ["pastor", "pastors", "pastoral"],
+  ["physics", "physicist"],
+  ["plane", "planes"],
+  ["product", "products"],
+  ["reporter", "reporters", "reporting", "reported"],
+  ["sales", "salespeople", "salesperson", "salesman", "saleswoman", "selling", "seller"],
+  ["senior", "seniors"],
+  ["singer", "singers", "singing", "sing", "sings"],
+  ["state", "states"],
+  ["store", "stores"],
+  ["study", "studies", "studied", "studying"],
+  ["tailor", "tailors", "tailoring", "tailored"],
+  ["trader", "traders", "trading", "traded", "trade", "trades"],
+];
+
+test("whoever has one form of a word is found by any other", () => {
+  for (const family of FAMILIES) {
+    for (const query of family) {
+      for (const other of family) assert.ok(finds(query, other), `${query} finds ${other}`);
+    }
+  }
+  // "Former" is read for what it says of the next word.
+  const listed = [...KEEPS_ENDING, ...WHOLE_WORDS].filter((word) => word !== "former");
+  for (const word of listed) assert.ok(FAMILIES.some((family) => family.includes(word)), `${word} has its forms here`);
+  for (const family of SAME_ROOT) assert.ok(FAMILIES.some((forms) => family.every((form) => forms.includes(form))), family.join());
+});
 
 test("a word's ending is not cut where that leaves the start of another word", () => {
   const rows: [query: string, found: string[], not: string[]][] = [
     ["officers", ["officer", "officers"], ["office", "offices"]],
-    ["founders", ["founder", "founders"], ["foundation", "found"]],
+    ["founders", ["founder", "founders", "founded", "founding"], ["foundation", "found"]],
     ["engineers", ["engineer", "engineering"], ["engine", "engines"]],
+    ["traders", ["trader", "trading"], ["tradition", "traditional"]],
+    ["contractors", ["contractor", "contracting"], ["contraction"]],
+    ["singers", ["singer", "singing"], ["single", "singapore"]],
+    ["counselors", ["counselor", "counseling"], ["counsel"]],
+    ["directors", ["director", "directing"], ["direct", "directly"]],
+    ["authors", ["author", "authored"], ["authority", "authorized"]],
     ["junior", ["junior"], ["juniper"]],
     ["former CEO of Nike", ["former"], ["format", "formal", "formula"]],
     ["barbers", ["barber", "barbers"], ["barbara", "barbados"]],
@@ -355,11 +412,11 @@ test("a word's ending is not cut where that leaves the start of another word", (
     ["parties", ["party"], ["partner", "partnerships"]],
     ["studies", ["study", "studying"], ["student", "studio"]],
     ["doctors", ["doctor"], ["doctorate", "doctoral"]],
-    ["sales", ["sales"], ["salesforce", "salem"]],
+    ["sales", ["sales", "salespeople"], ["salesforce", "salem"]],
     ["product", ["product", "products"], ["production", "productivity"]],
     ["interns", ["intern"], ["international", "internet"]],
     ["mentors", ["mentor", "mentoring"], ["mental"]],
-    ["director", ["directors"], ["directly"]],
+    ["director", ["directors", "directed"], ["directly"]],
     // A place is whole, or India would be in Indiana.
     ["India", ["india"], ["indiana", "indianapolis"]],
     // And where nothing goes wrong the ending is cut as before.
@@ -669,7 +726,7 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
 
 test("the vocabulary is plain words, and no word has more than six other forms", () => {
   const lists = [...SAME_WORK, ...SAME_PLACE, ...[WIDER_WORK, PLACES_IN].flatMap((wider) => Object.entries(wider).map(([key, forms]) => [key, ...forms]))];
-  for (const list of lists) {
+  for (const list of [...lists, ...SAME_ROOT]) {
     assert.ok(list.length > 1, list.join());
     assert.equal(new Set(list).size, list.length, list.join());
     for (const form of list) {
@@ -682,6 +739,14 @@ test("the vocabulary is plain words, and no word has more than six other forms",
     assert.ok(forms.length > 0, `${term} finds nothing else`);
     assert.ok(forms.length <= 6, `${term}: ${forms.join(", ")}`);
     assert.ok(!forms.includes(term), term);
+  }
+  // With its own endings as well.
+  const typed = [...SAME_WORK, ...SAME_ROOT, ...SAME_PLACE, ...Object.keys(WIDER_WORK).map((key) => [key])].flat();
+  for (const query of typed) {
+    for (const word of words(query)) {
+      assert.ok(word.alts.length <= 6, `${query}, ${word.text}: ${word.alts.join(", ")}`);
+      assert.ok(!word.alts.includes(word.text), query);
+    }
   }
 });
 

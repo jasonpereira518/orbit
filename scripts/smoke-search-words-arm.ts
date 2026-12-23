@@ -243,6 +243,31 @@ async function lightWords() {
   t.check("someone with both leads 450 with one", ids(await search(crowd, "someone with a background in tax"))[0] === last);
 }
 
+/** "Founders" finds who founded something, though what is left of the word would find a foundation. */
+async function formsOfAWord() {
+  const U = fakeUserId("endings");
+  const rows: [query: string, name: string, person: Person][] = [
+    ["founders", "Ann Title", { title: "Founding Partner" }],
+    ["founders", "Ben Notes", { notes: "Founded Quill in 2019." }],
+    ["who works in trading", "Cat Trader", { title: "Commodities Trader" }],
+    ["counselors", "Dan School", { title: "Director, School Counseling" }],
+    ["singers", "Eve Sings", { notes: "Loves singing." }],
+    ["sales", "Fay Sells", { notes: "Leads twelve salespeople." }],
+    ["authors", "Gus Wrote", { notes: "Authored two books." }],
+  ];
+  const added = new Map<string, string>();
+  for (const [, name, person] of rows) added.set(name, await add(U, name, person));
+  for (const [name, person] of [
+    ["Hal Fund", { company: "Harbor Foundation" }], ["Ida Custom", { title: "Traditional dancer" }],
+    ["Jon Singapore", { location: "Singapore" }], ["Kay Force", { company: "Salesforce" }], ["Lee Power", { company: "Port Authority" }],
+  ] as [string, Person][]) await add(U, name, person);
+  for (const query of new Set(rows.map(([query]) => query))) {
+    const meant = rows.filter(([asked]) => asked === query).map(([, name]) => added.get(name)!);
+    const found = await search(U, query);
+    t.check(`"${query}" finds whoever does it, and nobody else`, same(ids(found).sort(), meant.sort()), show(found.hits.map((h) => h.fullName)));
+  }
+}
+
 /** "Lawyer" finds an attorney, and "Texas" someone in Austin. */
 async function otherWaysOfSayingIt() {
   const U = fakeUserId("other_forms");
@@ -671,6 +696,7 @@ async function main() {
   await whereItMatched();
   await whatWasSaidOfAWord();
   await lightWords();
+  await formsOfAWord();
   await otherWaysOfSayingIt();
   await placesOfSeveralWords();
   await weights();

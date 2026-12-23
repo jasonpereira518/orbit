@@ -52,7 +52,6 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["intern", "internship", "trainee"],
 
   // Selling and telling
-  ["salesperson", "salesman", "saleswoman", "sales"],
   ["business development", "bizdev", "biz dev", "business developer"],
   ["customer success", "client success", "csm"],
   ["customer support", "customer service", "customer care", "help desk", "helpdesk"],
@@ -242,6 +241,28 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["new york times", "nyt"],
 ];
 
+/**
+ * Forms of one word, each of which finds the others. For the words whose ending cannot simply be
+ * cut, since what is left starts another word: "found" of "founder" is also in "foundation".
+ */
+export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
+  ["author", "authors", "authored", "authoring", "coauthor"],
+  ["center", "centers", "centre", "centres"],
+  ["contractor", "contractors", "contracting", "contracted", "contract"],
+  ["counselor", "counselors", "counsellor", "counseling", "counselling", "counseled"],
+  ["director", "directors", "directing", "directed", "directs", "direction"],
+  ["founder", "founders", "founded", "founding"],
+  ["house", "houses", "housing"],
+  ["intern", "interns", "interned", "interning", "internship"],
+  ["party", "parties"],
+  ["pastor", "pastors", "pastoral"],
+  ["reporter", "reporters", "reporting", "reported"],
+  ["sales", "salespeople", "salesperson", "salesman", "saleswoman", "selling", "seller"],
+  ["singer", "singers", "singing", "sing", "sings"],
+  ["study", "studies", "studied", "studying"],
+  ["trader", "traders", "trading", "traded", "trade", "trades"],
+];
+
 /** Each finds the forms listed for it, which do not find it. */
 export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   accounting: ["auditor"],
@@ -301,12 +322,10 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   researcher: ["scientist"],
   secretary: ["executive assistant", "personal assistant", "administrative assistant"],
   sell: ["sales"],
-  seller: ["sales"],
   soldier: ["army", "military", "marines"],
   space: ["aerospace", "satellite"],
   sustainability: ["climate", "environmental"],
   tester: ["qa", "quality assurance", "test engineer", "sdet"],
-  trader: ["trading"],
   vet: ["veterinarian", "veterinary"],
   violinist: ["violin"],
   veteran: ["military", "army", "navy", "marines"],

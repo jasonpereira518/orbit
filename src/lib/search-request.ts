@@ -9,7 +9,7 @@
  */
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
-import { PLACES_IN, SAME_PLACE, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
+import { PLACES_IN, SAME_PLACE, SAME_ROOT, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
 
 /**
  * What the small words before a word say it is, for a match in the right place to count for more:
@@ -200,15 +200,18 @@ const JOINING: ReadonlySet<string> = new Set(["a", "an", "and", "both", "either"
 /** Ends in "s" without being a plural. */
 const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sales"]);
 
-/** What is left of these without their ending starts other words: "office", "Juniper", "mental". */
-const KEEPS_ENDING: ReadonlySet<string> = new Set([
+/**
+ * What is left of these without their ending starts other words: "office", "Juniper", "mental".
+ * The forms of them that this misses are in `SAME_ROOT`.
+ */
+export const KEEPS_ENDING: ReadonlySet<string> = new Set([
   "barber", "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer",
   "director", "engineer", "former", "founder", "house", "housing", "junior", "mentor", "officer",
   "party", "pastor", "plane", "reporter", "senior", "singer", "state", "store", "study", "tailor",
   "trade", "trader", "trading",
 ]);
 /** These start other words as they are: "doctorate", "mechanical", "production", "Salesforce". */
-const WHOLE_WORDS: ReadonlySet<string> = new Set([
+export const WHOLE_WORDS: ReadonlySet<string> = new Set([
   "author", "doctor", "intern", "mechanic", "physics", "product", "sales",
 ]);
 
@@ -529,6 +532,16 @@ function stemOf(word: string): string {
   return letterCount(singular) >= 3 || KNOWN_WORDS.has(singular) ? singular : word;
 }
 
+/** The most other forms any word is looked for by. Each costs query time. */
+const MAX_FORMS = 6;
+
+const ROOTS = new Map(SAME_ROOT.flatMap((family) => family.map((form): [string, readonly string[]] => [form, family])));
+
+/** The forms of a word that looking for its stem does not find. */
+function relativesOf(word: string, stem: string, prefix: boolean): string[] {
+  return (ROOTS.get(word) ?? []).filter((form) => ![word, stem, `${stem}s`].includes(form) && !(prefix && form.startsWith(stem)));
+}
+
 /** What the lists hold for each term, itself included. */
 const LISTED = new Map<string, string[]>();
 for (const group of [...SAME_WORK, ...SAME_PLACE]) {
@@ -633,7 +646,10 @@ export function parseSearchRequest(query: string): SearchRequest {
     const stem = isPlace ? text : stems[i];
     const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
     // Who works at Air Canada is not whoever is in Toronto, but who went to Texas may be in Austin.
-    const alts = isEmployer && isOrg ? [] : known[i]?.forms ?? [];
+    const forms = isEmployer && isOrg ? [] : known[i]?.forms ?? [];
+    const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
+    const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
+    const alts = [...new Set(others)].slice(0, MAX_FORMS);
     const same = byStem.get(stem);
     if (same && !same.light) {
       if (worth === "light") return;
@@ -645,7 +661,7 @@ export function parseSearchRequest(query: string): SearchRequest {
     const word: RequestWord = {
       text,
       stem,
-      prefix: !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4,
+      prefix,
       alts,
       orgStem: orgStemOf(text, stem),
       ...(cue && { cue }),
