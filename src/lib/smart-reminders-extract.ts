@@ -15,6 +15,7 @@
 
 import type { ReminderPriority, ReminderCategory } from "@/db/schema";
 import { atLocalNoon } from "@/lib/interaction-date";
+import { mentionsTerm } from "@/lib/search-tokens";
 
 export type { ReminderPriority, ReminderCategory };
 
@@ -38,6 +39,8 @@ const CRITICAL_KEYWORDS = [
   "contract",
   "agreement",
   "sign",
+  "signed",
+  "signing",
   "signature",
   "deadline",
   "urgent",
@@ -149,20 +152,20 @@ export function scoreReminderImportance(args: {
   let score = 50; // base score
   let reason = "Standard task";
 
-  // Check critical keywords
-  const matchedCritical = CRITICAL_KEYWORDS.find((kw) => text.includes(kw));
+  // Check critical keywords. By word, not by letters: "sign" is not in "Send design feedback".
+  const matchedCritical = CRITICAL_KEYWORDS.find((kw) => mentionsTerm(text, kw));
   if (matchedCritical) {
     score += 35;
     reason = `Time-sensitive / high-stakes commitment (${matchedCritical})`;
   } else {
     // Check high keywords
-    const matchedHigh = HIGH_KEYWORDS.find((kw) => text.includes(kw));
+    const matchedHigh = HIGH_KEYWORDS.find((kw) => mentionsTerm(text, kw));
     if (matchedHigh) {
       score += 25;
       reason = `Direct deliverable or key next step (${matchedHigh})`;
     } else {
       // Check low keywords
-      const matchedLow = LOW_KEYWORDS.find((kw) => text.includes(kw));
+      const matchedLow = LOW_KEYWORDS.find((kw) => mentionsTerm(text, kw));
       if (matchedLow) {
         score -= 25;
         reason = `Casual or low-urgency mention (${matchedLow})`;

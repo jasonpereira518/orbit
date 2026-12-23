@@ -106,7 +106,7 @@ const ATS_STAGE_RULES: Array<{ stage: RecruiterStage; pattern: RegExp }> = [
   {
     stage: "rejected",
     pattern:
-      /\b(not (be )?(moving|proceeding|move) forward|will not be moving|decided not to (proceed|move)|no longer under consideration|other candidates|unable to offer|unfortunately|not to proceed with your (candidacy|application)|position has been filled)\b/i,
+      /\b(not (be )?(moving|proceeding|move) forward|will not be moving|decided not to (proceed|move)|no longer under consideration|other (candidates|applicants)|unable to offer|(unable|not able) to (proceed|move forward) with your (candidacy|application)|won(&#39;|['’])?t be (moving|proceeding|progressing)|not (be )?progressing|(not been|were not|was not) (selected|successful|shortlisted)|(been|was|were) unsuccessful|not to proceed with your (candidacy|application)|position has been filled)\b/i,
   },
   {
     stage: "offer",
@@ -136,6 +136,10 @@ const ATS_STAGE_RULES: Array<{ stage: RecruiterStage; pattern: RegExp }> = [
 export function deriveAtsStage(text: string): RecruiterStage | null {
   for (const rule of ATS_STAGE_RULES) {
     if (rule.pattern.test(text)) return rule.stage;
+    // Bad news of some kind, but not a rejection in so many words: "Unfortunately we need to
+    // move your onsite to Tuesday". It is not a rejection, and the hopeful rules below must
+    // not read one that was cut off mid-sentence as good news either.
+    if (rule.stage === "rejected" && /\bunfortunately\b/i.test(text)) return null;
   }
   return null;
 }

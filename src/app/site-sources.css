@@ -302,7 +302,7 @@
 @source "../lib/radar/triggers.ts";
 @source "../lib/rate-limit.ts";
 @source "../lib/recruiters.ts";
-@source "../lib/related-contacts.ts";
+@source "../lib/related-contacts-sql.ts";
 @source "../lib/reminder-due-bucket.ts";
 @source "../lib/reminder-lists.ts";
 @source "../lib/report-error.ts";

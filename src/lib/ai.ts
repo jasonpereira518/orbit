@@ -29,6 +29,7 @@ import {
   vocabularyToWhisperPrompt,
   WHISPER_PROMPT_MAX_CHARS,
 } from "@/lib/transcription-vocabulary";
+import { reportError } from "@/lib/report-error";
 import { transcribeFile } from "@/lib/deepgram";
 import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { DEEPGRAM_MODEL, meetingTag, shortformTag } from "@/lib/deepgram-params";
@@ -183,18 +184,24 @@ const nullNum = z
   .number()
   .nullish()
   .transform((v) => (v == null || Number.isNaN(v) ? null : v));
+/**
+ * Out of range (a 0, an 85, a "high") reads as no answer. These sit inside `people[]`, where a
+ * hard failure would lose everyone in the reply over one number.
+ */
 const nullScore = z
   .number()
   .min(1)
   .max(5)
   .nullish()
-  .transform((v) => (v == null || Number.isNaN(v) ? null : v));
+  .catch(null)
+  .transform((v) => v ?? null);
 const nullConfidence = z
   .number()
   .min(0)
   .max(1)
   .nullish()
-  .transform((v) => (v == null || Number.isNaN(v) ? null : v));
+  .catch(null)
+  .transform((v) => v ?? null);
 const strList = z
   .array(z.string())
   .nullish()
@@ -1749,6 +1756,16 @@ Rules:
 
 const DETAIL_CONCURRENCY = 2;
 
+/**
+ * The model answered, but not with something usable: cut off, declined, or not the shape asked
+ * for. That is about THIS request, where a refused key or an outage is about all of them.
+ */
+const isUnreadableReply = (err: unknown) =>
+  err instanceof SyntaxError ||
+  err instanceof z.ZodError ||
+  err instanceof AiFinishError ||
+  (err instanceof Error && err.message === AI_INCOMPLETE_MESSAGE);
+
 const nameKey = (name: string | null | undefined) => (name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /**
@@ -1909,10 +1926,16 @@ ${PERSON_FIELD_RULES}`,
    * array position, so a reply that reordered or dropped someone put one person's fields on
    * another — under the right name, on a review card nobody can tell is wrong. A person the
    * reply did not answer is asked about once more on their own; if that fails too they keep the
-   * identity pass's facts and nothing else, which is true if thin.
+   * identity pass's facts and nothing else, which is true if thin. A reply that could not be
+   * read at all (cut off, not the shape asked for) is asked for once more the same way.
    */
   const detailBatch = async (batch: Requested[]): Promise<ParsedPersonNote[]> => {
-    const answered = await callDetails(batch);
+    let unreadable: unknown = null;
+    const answered = await callDetails(batch).catch((err) => {
+      if (!isUnreadableReply(err)) throw err;
+      unreadable = err;
+      return [];
+    });
     const foundList = matchDetailResults(batch.map((p) => p.name), answered).map((m) =>
       m === null ? undefined : answered[m],
     );
@@ -1923,6 +1946,12 @@ ${PERSON_FIELD_RULES}`,
         if (m !== null) foundList[missing[k]] = again[m];
       });
     }
+    if (unreadable && !foundList.some(Boolean)) throw unreadable;
+    return withDetails(batch, foundList);
+  };
+
+  /** The identity pass's facts for each person, filled in with whatever details came back. */
+  function withDetails(batch: Requested[], foundList: ReadonlyArray<ParsedPersonNote | undefined>): ParsedPersonNote[] {
     return batch.map((requested, j) => {
       const found = foundList[j];
       const merged: ParsedPersonNote = {
@@ -1966,7 +1995,16 @@ ${PERSON_FIELD_RULES}`,
 
       return merged;
     });
-  };
+  }
+
+  // A batch that fails costs its own people their details, never everyone else's.
+  const failures: unknown[] = [];
+  const detailBatchOrFacts = (batch: Requested[]) =>
+    detailBatch(batch).catch((err) => {
+      failures.push(err);
+      // What the single pass already read about them, when that is what brought us here.
+      return withDetails(batch, batch.map((p) => known?.people.find((k) => k.name === p.name)));
+    });
 
   // The first batch alone, so a provider that caches the shared notes has written them before
   // the rest read them; the others two at a time, which is latency only (each call is
@@ -1974,16 +2012,31 @@ ${PERSON_FIELD_RULES}`,
   const batches: Requested[][] = [];
   for (let i = 0; i < peopleIds.length; i += DETAIL_BATCH_SIZE) batches.push(peopleIds.slice(i, i + DETAIL_BATCH_SIZE));
   const detailedBatches: ParsedPersonNote[][] = new Array(batches.length);
-  if (batches.length > 0) detailedBatches[0] = await detailBatch(batches[0]);
+  if (batches.length > 0) detailedBatches[0] = await detailBatchOrFacts(batches[0]);
+  // The first call refused outright (no credits, provider down): so would the rest be.
+  if (failures.length > 0 && !isUnreadableReply(failures[0])) {
+    if (known) return known;
+    throw failures[0];
+  }
   let nextBatch = 1;
   await Promise.all(
     Array.from({ length: Math.min(DETAIL_CONCURRENCY, Math.max(0, batches.length - 1)) }, async () => {
       while (nextBatch < batches.length) {
         const at = nextBatch++;
-        detailedBatches[at] = await detailBatch(batches[at]);
+        detailedBatches[at] = await detailBatchOrFacts(batches[at]);
       }
     }),
   );
+  if (failures.length > 0) {
+    // Nothing came back for anyone: that is a failed parse, not a page of bare names.
+    if (failures.length === batches.length && !known) throw failures[0];
+    reportError(failures[0], {
+      where: "capture.parse.details",
+      userId,
+      level: "warning",
+      extra: { failedBatches: failures.length, batches: batches.length },
+    });
+  }
   detailed.push(...detailedBatches.flat());
 
   // Excerpts that came back empty. The notes are already in hand, so look for the person's

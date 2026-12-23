@@ -1,10 +1,19 @@
 import { sql, type SQL } from "drizzle-orm";
 
 /**
+ * A-Z and U+212A lowered the way JS lowers them; `relatedSqlLower` below is the SQL form. Here
+ * and not in `related-contacts.ts`, because `src/db/index.ts` needs it: every page loads that.
+ */
+export const RELATED_SQL_LOWER = {
+  from: "ABCDEFGHIJKLMNOPQRSTUVWXYZ\u212A",
+  to: "abcdefghijklmnopqrstuvwxyzk",
+} as const;
+
+/**
  * The SQL lowering `mentionLikePatterns` is matched against: A-Z, U+212A (KELVIN SIGN) to
  * "k", and U+0130 to "i" + U+0307, every other character left alone. That is the JS
  * `toLowerCase()` at every position where the JS result is ASCII; see
- * `RELATED_SQL_LOWER` in `related-contacts.ts` for why that is exact enough.
+ * `mentionLikePatterns` in `related-contacts.ts` for why that is exact enough.
  *
  * `lower()` under the "C" collation lowers ASCII letters only, whatever the database's
  * collation, so it is that mapping for A-Z; the two `replace` calls do U+212A and U+0130.

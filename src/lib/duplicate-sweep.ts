@@ -23,6 +23,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { duplicateSuggestions } from "@/db/schema";
 import {
+  HELD_FOR_REVIEW,
   invalidateAfterMerges,
   mergeContacts,
   recordDuplicateSuggestions,
@@ -159,8 +160,13 @@ async function confidentPairs(userId: string, limit: number): Promise<Pair[]> {
        -- A person has already said these are two different people. Never overrule that.
        SELECT 1 FROM duplicate_suggestions s
         WHERE s.user_id = ${userId}
-          AND s.status = 'dismissed'
-          AND s.contact_a_id = p.a AND s.contact_b_id = p.b)
+          AND s.contact_a_id = p.a AND s.contact_b_id = p.b
+          AND (s.status = 'dismissed'
+               -- Held back by the decision model and still waiting for an answer.
+               -- Without this, any pass that cannot ask the model again merged it. A shared
+               -- identifier found since is new evidence, and still merges.
+               OR (s.status = 'pending' AND p.reason LIKE 'Same name%'
+                   AND s.reason LIKE ${`%${HELD_FOR_REVIEW}`})))
      ORDER BY p.confidence DESC
      LIMIT ${limit}
   `);
@@ -247,7 +253,7 @@ export async function mergeConfidentDuplicates(
         held.push({
           contactIdA: pair.keepId,
           contactIdB: pair.mergeId,
-          reason: `${pair.reason} — held for review`,
+          reason: `${pair.reason}${HELD_FOR_REVIEW}`,
           confidence: Math.min(pair.confidence, DUPLICATE_MERGE_CONFIDENCE - 0.01),
         });
       }

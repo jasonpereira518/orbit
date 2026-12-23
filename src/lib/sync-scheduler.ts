@@ -73,6 +73,7 @@ import {
   enabledSourcesFor,
   saveSourceCursor,
   seedCalendarSources,
+  type CalendarSourceRow,
 } from "@/lib/calendar-sources";
 import {
   claimDueConnectorConnections,
@@ -513,7 +514,8 @@ async function syncGoogleCalendar(
   });
   await logStartedOccurrences(ctx, stats, occurrences, now, "job.sync.gcal-occurrences");
 
-  for (const source of sources) {
+  // True when the budget ran out mid-calendar.
+  const syncOne = async (source: CalendarSourceRow): Promise<boolean> => {
     // The cursor lives on the `calendar_sources` row; the connection's own (pre-migration)
     // cursor — `startCursor` — only ever belonged to the primary calendar, and covers the one
     // pass where `seedCalendarSources` just created that row and carried it over.
@@ -561,20 +563,15 @@ async function syncGoogleCalendar(
       if (deadlineReached(deadline)) {
         await finalizeIngest(ctx);
         await saveSourceCursor(source.id, cursor, now);
-        return { cursor: startCursor, exhausted: true };
+        return true;
       }
     }
     await saveSourceCursor(source.id, cursor, now);
-    // Out of time between calendars: the next run starts over the list, and the calendars
-    // already done answer from their fresh syncTokens almost for free.
-    if (deadlineReached(deadline) && source !== sources[sources.length - 1]) {
-      await finalizeIngest(ctx);
-      return { cursor: startCursor, exhausted: true };
-    }
-  }
+    return false;
+  };
 
-  await finalizeIngest(ctx);
-  return { cursor: startCursor, exhausted: false };
+  const exhausted = await syncEachCalendar(conn, sources, ctx, deadline, "job.sync.gcal-source", syncOne);
+  return { cursor: startCursor, exhausted };
 }
 
 /**
@@ -657,6 +654,50 @@ async function syncGoogleContacts(
     await kickFreeAvatarSweep(ctx.userId).catch(() => null);
   }
   return { cursor, exhausted: false };
+}
+
+/**
+ * Every calendar on a Google or Microsoft connection in turn, each on its own. One that cannot
+ * be read (unshared, deleted, a bad page) is reported and stepped over: it used to stop the
+ * calendars after it AND the contacts phase, and walk the whole connection up the retry ladder
+ * until it was switched off. Its cursor is untouched, so the next pass simply tries it again.
+ *
+ * Only when not one calendar could be read is it the connection's failure, and thrown.
+ * Returns true when the budget ran out: the next run starts over the list, and the calendars
+ * already done answer from their fresh sync tokens almost for free.
+ */
+async function syncEachCalendar(
+  conn: ClaimedConnection,
+  sources: CalendarSourceRow[],
+  ctx: IngestContext,
+  deadline: number,
+  where: string,
+  syncOne: (source: CalendarSourceRow) => Promise<boolean>
+): Promise<boolean> {
+  let firstError: unknown = null;
+  let read = 0;
+  let exhausted = false;
+  for (const [i, source] of sources.entries()) {
+    try {
+      // Mid-calendar: `syncOne` has already finalized what it ingested.
+      if (await syncOne(source)) return true;
+      read += 1;
+    } catch (err) {
+      if (err instanceof ReauthRequiredError) throw err;
+      firstError ??= err;
+      // A connection's only calendar is about to be thrown, and reported by the pass itself.
+      if (sources.length > 1) {
+        reportError(err, { where, userId: conn.userId, level: "warning", extra: { connectionId: conn.id, sourceId: source.id } });
+      }
+    }
+    if (deadlineReached(deadline) && i < sources.length - 1) {
+      exhausted = true;
+      break;
+    }
+  }
+  await finalizeIngest(ctx);
+  if (firstError !== null && read === 0) throw firstError;
+  return exhausted;
 }
 
 /**
@@ -770,7 +811,7 @@ async function syncMicrosoftCalendar(
   });
   await logStartedOccurrences(ctx, stats, occurrences, now, "job.sync.outlook-occurrences");
 
-  for (const source of sources) {
+  const syncOne = async (source: CalendarSourceRow): Promise<boolean> => {
     // The connection's pre-migration cursor only ever belonged to the default calendar.
     let cursor =
       source.syncCursor ?? (source.calendarId === MICROSOFT_DEFAULT_CALENDAR_ID ? conn.syncCursor?.calendar ?? null : null);
@@ -817,19 +858,14 @@ async function syncMicrosoftCalendar(
       if (deadlineReached(deadline)) {
         await finalizeIngest(ctx);
         await saveSourceCursor(source.id, cursor, now);
-        return { exhausted: true };
+        return true;
       }
     }
     await saveSourceCursor(source.id, cursor, now);
-    // Out of time between calendars: the next run starts over the list.
-    if (deadlineReached(deadline) && source !== sources[sources.length - 1]) {
-      await finalizeIngest(ctx);
-      return { exhausted: true };
-    }
-  }
+    return false;
+  };
 
-  await finalizeIngest(ctx);
-  return { exhausted: false };
+  return { exhausted: await syncEachCalendar(conn, sources, ctx, deadline, "job.sync.outlook-source", syncOne) };
 }
 
 /**

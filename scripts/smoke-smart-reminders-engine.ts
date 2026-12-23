@@ -42,6 +42,12 @@ console.log("Starting smart reminders engine smoke tests...\n");
   check("term sheet has high importance score (>= 80)", termSheet.importanceScore >= 80);
   check("category is action_item", termSheet.category === "action_item");
 
+  // Keywords are words: "sign" is not in "design", nor "hire" in "Shire".
+  const design = scoreReminderImportance({ title: "Send design feedback to Ana" });
+  check("\"design\" is not \"sign\"", design.priority !== "critical", `${design.priority}: ${design.importanceReason}`);
+  const signing = scoreReminderImportance({ title: "Sign the lease" });
+  check("…and \"sign\" still is", signing.importanceReason.includes("(sign)"), signing.importanceReason);
+
   // High priority intro
   const intro = scoreReminderImportance({
     title: "Introduce Alice to VP of Engineering",
