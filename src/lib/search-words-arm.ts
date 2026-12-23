@@ -15,7 +15,8 @@ import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { WEAKEST_PLACE } from "@/lib/search-fit";
-import { wordsInFull, type Cue, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import type { Cue } from "@/lib/search-cues";
+import { wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
   id: string;

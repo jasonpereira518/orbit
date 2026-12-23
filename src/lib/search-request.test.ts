@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { otherForms, parseSearchRequest, wordsInFull } from "@/lib/search-request";
 import {
-  GENERAL_WORDS, KEEPS_ENDING, otherForms, parseSearchRequest, REQUEST_FILLER, WHOLE_WORDS, wordsInFull,
-} from "@/lib/search-request";
-import { PLACES_IN, SAME_PLACE, SAME_ROOT, SAME_WORK, WIDER_WORK } from "@/lib/search-vocabulary";
+  GENERAL_WORDS, KEEPS_ENDING, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, WHOLE_WORDS, WIDER_WORK,
+} from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
 /** The words that count in full. */

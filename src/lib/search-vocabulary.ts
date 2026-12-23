@@ -1,6 +1,7 @@
 /**
- * Other ways of saying the same thing, for the people search: jobs, trades, industries, schools
- * and places. General vocabulary only, and nothing about any one account.
+ * The words the people search knows: other ways of saying the same thing, for jobs, trades,
+ * industries, schools and places, and at the end the small words of a request. General vocabulary
+ * only, and nothing about any one account.
  *
  * Every form is looked for in people's profiles, never in their names, and each one costs query
  * time, so none may bring in people who were not meant. "Vet" finds veterinarians, but nobody
@@ -513,3 +514,172 @@ export const PLACES_IN: Readonly<Record<string, readonly string[]>> = {
   latam: ["sao paulo", "mexico city", "buenos aires", "bogota", "santiago", "lima"],
   "south america": ["sao paulo", "rio de janeiro", "buenos aires", "bogota", "santiago", "lima"],
 };
+
+// The small words of a request. `search-cues.ts` says how they are read.
+
+/** The words of asking for someone, which say nothing about who. These are not looked for. */
+export const REQUEST_FILLER: ReadonlySet<string> = new Set([
+  "advice", "anyone", "anybody", "best", "connect", "contact", "contacts", "find", "help",
+  "intro", "introduce", "introduction", "know", "looking", "meet", "need", "network",
+  "people", "person", "please", "recommend", "show", "someone", "somebody", "suggest",
+  "talk", "want", "work", "works",
+]);
+
+/**
+ * Words that mostly say nothing: said of any job, company or place, of asking, or joining a
+ * sentence together. Each is also part of some name or title ("Via", "Associated Bank",
+ * "experience designer"), so they are looked for lightly rather than dropped.
+ */
+export const GENERAL_WORDS: ReadonlySet<string> = new Set([
+  // Asking
+  "connected", "connecting", "connection", "connections", "finding", "helped", "helpful",
+  "helping", "helps", "introductions", "intros", "knew", "meeting", "meets", "met", "needed",
+  "needs", "recommendation", "recommendations", "recommended", "suggestion", "suggestions",
+  "talking", "wanted", "wants", "worked", "working",
+  // Getting hold of someone, and what for.
+  "answer", "answers", "ask", "asking", "chat", "chatting", "discuss", "feedback", "get", "got",
+  "learn", "look", "looks", "name", "question", "questions", "reach", "remember", "see", "seeking",
+  "speak", "speaks", "tell", "think", "trying", "understand", "understands",
+  // Someone good at it, or fond of it.
+  "able", "enjoy", "enjoys", "good", "great", "interested", "knowledgeable", "like", "likes",
+  "love", "loves", "relevant", "right", "skilled", "top", "useful", "willing", "worth",
+  // Whoever it is.
+  "called", "everybody", "everyone", "folks", "guys", "individuals", "list", "named", "nobody",
+  "whoever", "whos",
+  // Any job, company or place
+  "associated", "attended", "attends", "background", "based", "companies", "company", "degree",
+  "department", "doing", "done", "employee", "employees", "employer", "employers", "experience",
+  "experienced", "expert", "expertise", "experts", "firm", "firms", "goes", "going", "gone",
+  "graduated", "handles", "industries", "industry", "involved", "job", "jobs", "joined", "lived",
+  "lives", "located", "organisation", "organisations", "organization", "organizations", "position", "positions",
+  "profession", "professionals", "region", "related", "responsible", "role", "roles", "sector",
+  "specialise", "specialised", "specialises", "specialising", "specialize", "specialized",
+  "specializes", "specializing", "studied", "team", "use", "uses", "using", "went", "years",
+  "about", "actually", "after", "again", "all", "already", "also", "always", "am", "among",
+  "another", "any", "anything", "anywhere", "because", "before", "between", "both", "currently",
+  "during", "each", "either", "else", "elsewhere", "even", "ever", "every", "everything", "few",
+  "he", "her", "here", "him", "his", "into", "just", "kind", "kinds", "lately", "lot", "lots",
+  "many", "maybe", "might", "more", "most", "much", "must", "near", "nearby", "not", "now",
+  "often", "only", "other", "others", "own", "perhaps", "previously", "really", "recently",
+  "regarding", "several", "she", "some", "something", "somewhere", "sort", "sorts", "still", "stuff", "such",
+  "than", "then", "there", "thing", "things", "through", "today", "too", "until", "usually",
+  "very", "via", "while", "within", "without",
+]);
+
+/** General words that start no name even right after "at" or "left": "at another firm", "left recently". */
+export const STARTS_NO_NAME: ReadonlySet<string> = new Set([
+  "a", "after", "all", "already", "an", "another", "any", "before", "both", "each", "either", "elsewhere", "every", "few",
+  "here", "lately", "many", "more", "most", "much", "now", "other", "others", "recently", "several", "some", "such", "that",
+  "the", "there", "this", "today",
+]);
+
+export const DETERMINERS: ReadonlySet<string> = new Set(["a", "an", "any", "every", "some", "that", "the", "this"]);
+export const PRONOUNS: ReadonlySet<string> = new Set(["he", "i", "it", "she", "that", "they", "this", "we", "which", "who", "you"]);
+export const WHERE: ReadonlySet<string> = new Set(["around", "at", "by", "here", "in", "near", "nearby", "there"]);
+
+/** General words only right after one of these: "the guy who", "who will be", "in charge". */
+export const FILLER_AFTER: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["charge", new Set(["in"])],
+  ["gal", DETERMINERS],
+  ["girl", DETERMINERS],
+  ["guy", DETERMINERS],
+  ["lady", DETERMINERS],
+  ["living", new Set(["a"])],
+  ["man", DETERMINERS],
+  ["may", PRONOUNS],
+  ["one", new Set(["the"])],
+  ["touch", new Set(["in"])],
+  ["will", PRONOUNS],
+  ["woman", DETERMINERS],
+]);
+
+/** The same, right before one of these: "lives in", and not "live music". */
+export const FILLER_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["call", new Set(["about", "for", "if", "when"])],
+  ["catch", new Set(["up"])],
+  ["focus", new Set(["on"])],
+  ["focused", new Set(["on"])],
+  ["focuses", new Set(["on"])],
+  ["focusing", new Set(["on"])],
+  ["go", new Set(["to"])],
+  ["live", WHERE],
+  ["living", WHERE],
+  ["out", new Set(["to"])],
+  ["turn", new Set(["to"])],
+]);
+
+/** "The wine space", "the Boston area": after a field or a place these add little to it. */
+export const KIND_OF_PLACE: ReadonlySet<string> = new Set(["area", "arena", "field", "scene", "space", "world"]);
+
+/** Kept apart from `FTS_STOPWORDS` of `search-tokens.ts`, whose other readers already ignore words this short. */
+export const SHORT_FILLER: ReadonlySet<string> = new Set([
+  "or", "if", "so", "us", "no", "up", "as", "by",
+]);
+
+/** Words of asking that can be all there is of a name: "Contact" is a company. */
+export const NAMES_ALONE: ReadonlySet<string> = new Set(["best", "connect", "contact", "network", "show", "work", "works"]);
+/** Words of asking that nobody and nothing is called. The others are also names: "Mark Best", "Help Scout". */
+export const NEVER_A_NAME: ReadonlySet<string> = new Set([
+  "anybody", "anyone", "contacts", "introduce", "introduction", "please", "recommend", "somebody", "someone", "suggest",
+]);
+/** "Find designers" is asking, and "Ann Need" is a name. */
+export const STARTS_ASKING: ReadonlySet<string> = new Set(["find", "know", "need", "want"]);
+/** Beside a company these are more often what is asked of it: "who at Quill works in sales". */
+export const VERBS_OF_ASKING: ReadonlySet<string> = new Set(["find", "know", "looking", "meet", "need", "want", "work", "works"]);
+/** "Works for", "went to", "lives in" and "moved to": the verb decides what the next word means. */
+export const WORKING: ReadonlySet<string> = new Set(["intern", "interned", "work", "worked", "working", "works"]);
+export const GOING: ReadonlySet<string> = new Set(["go", "goes", "going", "gone", "went"]);
+export const STUDYING: ReadonlySet<string> = new Set(["graduated", "studied"]);
+/** "Tufts grads", and "graduates of Tufts". */
+export const ALUMNI: ReadonlySet<string> = new Set([
+  "alum", "alumna", "alumni", "alumnus", "alums", "grad", "grads", "graduate", "graduates",
+]);
+/** Said of graduates, and of nobody's school: "new grads", "recent Tufts grads". */
+export const DESCRIBES_GRADUATES: ReadonlySet<string> = new Set([
+  "current", "experienced", "fellow", "fresh", "future", "good", "great", "helpful", "interested", "local", "new",
+  "recent", "relevant", "skilled", "top", "useful", "young",
+]);
+/** What someone graduated from or with, and a school only with its name: "college grads". */
+export const KIND_OF_DEGREE: ReadonlySet<string> = new Set([
+  "bachelor", "bachelors", "college", "degree", "doctoral", "master", "masters", "mba", "phd", "school", "undergrad",
+  "undergraduate", "university",
+]);
+export const EMPLOYEES: ReadonlySet<string> = new Set(["employee", "employees"]);
+export const EMPLOYERS: ReadonlySet<string> = new Set(["companies", "employers", "firms", "organisations", "organizations"]);
+export const LIVING: ReadonlySet<string> = new Set(["based", "live", "lived", "lives", "living", "located"]);
+export const MOVING: ReadonlySet<string> = new Set(["moved", "moving", "relocated", "relocating"]);
+
+/** Said of somewhere people no longer are, as "used to" and "left" can be. */
+export const NO_LONGER: ReadonlySet<string> = new Set(["ex", "former", "formerly", "previously"]);
+/** At the end these say the same of everything before them: "who was at Harper before?" */
+export const NO_LONGER_LAST: ReadonlySet<string> = new Set(["before", "formerly", "previously"]);
+export const NOT_A_VERB_AFTER: ReadonlySet<string> = new Set(["at", "for", "from", "in", "of", "on", "the", "to"]);
+/** What comes after one of these is true today. */
+export const TODAY: ReadonlySet<string> = new Set(["currently", "now", "that", "which", "who"]);
+/** "Former manager" says how the user knows someone, and may well be in their notes. */
+export const KNOWN_FROM: ReadonlySet<string> = new Set([
+  "boss", "classmate", "client", "colleague", "coworker", "flatmate", "manager", "neighbor", "neighbour", "roommate",
+  "teammate",
+]);
+/** What is said of a word holds past these: "at the University of Sterling", "in greater Boston". */
+export const JOINING: ReadonlySet<string> = new Set(["a", "an", "and", "both", "either", "greater", "of", "or", "the"]);
+/** The words inside a name that a name may also start or end without. */
+export const OF_THE: ReadonlySet<string> = new Set(["of", "the"]);
+
+/** Ends in "s" without being a plural. */
+export const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sales"]);
+
+/**
+ * What is left of these without their ending starts other words: "office", "Juniper", "mental".
+ * The forms of them that this misses are in `SAME_ROOT`.
+ */
+export const KEEPS_ENDING: ReadonlySet<string> = new Set([
+  "barber", "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer",
+  "director", "engineer", "former", "founder", "house", "housing", "junior", "mentor", "officer",
+  "party", "pastor", "plane", "reporter", "senior", "singer", "state", "store", "study", "tailor",
+  "trade", "trader", "trading",
+]);
+/** These start other words as they are: "doctorate", "mechanical", "production", "Salesforce". */
+export const WHOLE_WORDS: ReadonlySet<string> = new Set([
+  "author", "doctor", "intern", "mechanic", "physics", "product", "sales",
+]);

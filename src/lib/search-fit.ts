@@ -8,7 +8,8 @@
  * A leaf, like `search-request.ts`: nothing here may import anything that reaches `@/db`.
  */
 import { nameTokens } from "@/lib/names/key";
-import { isLoneLetter, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { isLoneLetter } from "@/lib/search-cues";
+import { wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 
 export type Candidate = {
