@@ -178,10 +178,11 @@ function matcherOf(word: RequestWord): Matcher {
     shortInTag: short.flatMap(wholeWord),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
-    // is looked for too, since a stem cut short ("Müll" of "Müller") is not a whole word.
-    org: !org || org === stem
+    // is looked for too, since a stem cut short ("Müll" of "Müller", "fox" of "Foxes Den") is not
+    // a whole word.
+    org: !org || (org === stem && word.prefix)
       ? form(org)
-      : [org, normalizeCompanyKey(clean(word.text))].filter(picksOutCompany).flatMap(wholeWord),
+      : [org, normalizeCompanyKey(clean(word.text))].filter((key) => key === stem || picksOutCompany(key)).flatMap(wholeWord),
   };
 }
 

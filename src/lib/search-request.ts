@@ -230,10 +230,9 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
 }
 
 function orgStemOf(word: string, stem: string): string | null {
-  const key = normalizeCompanyKey(stem);
-  // The word is checked too: "limited" stems to "limit".
-  if (!key || LEGAL_SUFFIXES.has(word) || LEGAL_SUFFIXES.has(key)) return null;
-  return key;
+  // "Limited" stems to "limit", and "corps" to "corp".
+  if (LEGAL_SUFFIXES.has(word)) return null;
+  return [stem, word].map(normalizeCompanyKey).find((key) => key && !LEGAL_SUFFIXES.has(key)) ?? null;
 }
 
 readVocabulary();

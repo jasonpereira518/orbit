@@ -324,6 +324,8 @@ async function formsOfAWord() {
     ["contractors", "Ned Roof", { title: "Roofing Contractor" }],
     ["directors", "Oda Film", { title: "Film Director" }],
     ["housing", "Pia Home", { notes: "Works on affordable housing." }],
+    ["Job Corps", "Wyn Left", { jobs: [{ at: "Job Corps", left: 2019 }] }],
+    ["foxes", "Xan Den", { jobs: [{ at: "Foxes Den", left: 2019 }] }],
   ];
   const added = new Map<string, string>();
   for (const [, name, person] of rows) added.set(name, await add(U, name, person));
