@@ -732,7 +732,7 @@ run(async () => {
       // As above: an embedding request is background indexing, not a draft.
       if (!/:(stream)?generateContent/i.test(url)) return Response.json({ embedding: { values: [] }, embeddings: [] });
       draftCalls.push(typeof init?.body === "string" ? init.body : "");
-      const reply = JSON.stringify({ body: "Hi Dee, it has been a while. Coffee next week? My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123" });
+      const reply = JSON.stringify({ subject: "Coffee? sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123", body: "Hi Dee, it has been a while. Coffee next week? My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123" });
       return Response.json({
         candidates: [{ content: { role: "model", parts: [{ text: reply }] }, finishReason: "STOP" }],
         usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
@@ -755,6 +755,7 @@ run(async () => {
     check("and LinkedIn when there is not",
       draftChannel({ reasons: [{ code: "dormant", label: "A while", points: 30 }], hasEmail: false }) === "linkedin");
     check("a secret in the reply never reaches the card", !(withDraft?.draft?.body ?? "").includes("sk-ant-api03"));
+    check("a LinkedIn draft stores no subject", withDraft?.draft !== undefined && withDraft.draft !== null && !("subject" in withDraft.draft));
     check("the draft is tied to the card's facts", withDraft?.draft?.inputsHash === "draft-h1");
     // Drafts now cover the week's whole plan (Today first), so a second pass may draft cards the
     // first pass's limit left out; what it may never do is redraft one whose facts are unchanged.
@@ -768,6 +769,16 @@ run(async () => {
     check("the page gets the draft", pageRows.find((r) => r.id === draftCard.id)?.draft?.body.startsWith("Hi Dee") === true);
     await db.update(recommendations).set({ inputsHash: "draft-h2" }).where(eq(recommendations.id, draftCard.id));
     check("and drops it once the facts move", (await listPendingRecommendations(USER, 50)).find((r) => r.id === draftCard.id)?.draft === null);
+    // Away from LinkedIn, Dee has an address: an email draft keeps its subject, scrubbed like the body.
+    await db
+      .update(recommendations)
+      .set({ inputsHash: "draft-h3", reasons: [{ code: "dormant", label: "A while", points: 60 }] })
+      .where(eq(recommendations.id, draftCard.id));
+    await draftTodayForRun(USER, access!, { deadline: Date.now() + 30_000 });
+    const [emailed] = await db.select({ draft: recommendations.draft }).from(recommendations).where(eq(recommendations.id, draftCard.id));
+    check("an email draft stores its subject",
+      emailed?.draft?.channel === "email" && emailed.draft.subject?.startsWith("Coffee?") === true, JSON.stringify(emailed?.draft));
+    check("a secret in the subject never reaches the card", !(emailed?.draft?.subject ?? "").includes("sk-ant-api03"));
     const bell = await loadNotificationPanel(USER, new Date(), { withAlerts: false, radar: true });
     check("the bell counts drafts ready", typeof bell.radar?.drafts === "number");
     globalThis.fetch = realFetch;

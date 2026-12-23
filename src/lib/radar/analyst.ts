@@ -455,8 +455,10 @@ export async function applyRadarDraftBatch(
       }
       const body = guarded.text.slice(0, DRAFT_MAX).trim();
       if (!body) continue;
+      const subject = guardModelOutput((finalized.subject ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
 
       const draft: RadarDraft = {
+        ...(item.channel === "email" && subject ? { subject } : {}),
         body,
         channel: item.channel ?? "linkedin",
         inputsHash: item.inputsHash,

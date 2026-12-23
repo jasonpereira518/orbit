@@ -129,7 +129,8 @@ export async function draftTodayForRun(
       });
       const body = guardModelOutput((result.body ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
       if (!body) return;
-      const draft: RadarDraft = { body, channel, inputsHash: target.inputsHash, generatedAt: new Date().toISOString() };
+      const subject = guardModelOutput((result.subject ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
+      const draft: RadarDraft = { ...(channel === "email" && subject ? { subject } : {}), body, channel, inputsHash: target.inputsHash, generatedAt: new Date().toISOString() };
       // Only onto the card as it was when the draft was asked for, as with the AI note.
       await db
         .update(recommendations)

@@ -37,7 +37,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   const [pending, start] = useTransition();
   const [exiting, setExiting] = useState(false);
   const [entering, setEntering] = useState(() => restored.has(rec.id));
-  const [draftOpen, setDraftOpen] = useState(false);
 
   useEffect(() => {
     if (!entering) return;
@@ -96,8 +95,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   return {
     pending,
     collapsed: exiting || entering,
-    draftOpen,
-    setDraftOpen,
     schedule,
     confirmInvite: (overrides?: { startTime?: string; title?: string; agenda?: string }) =>
       resolve(
@@ -107,7 +104,7 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
         },
         "Calendar invite confirmed and added"
       ),
-    /** Fold the card away for an email sent from its sheet; the send resolves it server-side. */
+    /** Fold the card away for a message sent from the composer; the send resolves it server-side. */
     hide: () => setExiting(true),
     /** Undo took the email back: the card is still live. */
     unhide: () => setExiting(false),

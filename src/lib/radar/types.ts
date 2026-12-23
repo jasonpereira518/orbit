@@ -306,6 +306,8 @@ export type RadarAiNote = {
  * draft, and nothing is spent writing it again.
  */
 export type RadarDraft = {
+  /** Email only; drafts written before it was kept have none. */
+  subject?: string;
   body: string;
   channel: "email" | "linkedin" | "sms";
   inputsHash: string;

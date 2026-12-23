@@ -4,8 +4,9 @@ import { formatDay } from "@/lib/dates";
 import Link from "next/link";
 import { ArrowRight, CalendarPlus, PenLine, Radar, X } from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
-import { preloadFollowUpDraftSheet } from "@/components/follow-up/follow-up-draft-sheet-lazy";
-import { RecommendationDraftSheet, type RecommendationCardData } from "@/components/radar/recommendation-card";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
+import { openRecommendationDraft, type RecommendationCardData } from "@/components/radar/recommendation-card";
 import { useRecommendationActions } from "@/components/radar/use-recommendation-actions";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -180,6 +181,7 @@ const iconButton =
 /** One person, compact: who, the one line of why, and draft / schedule / dismiss. */
 function BriefingRow({ rec }: { rec: RecommendationCardData }) {
   const actions = useRecommendationActions(rec);
+  const composeLive = useComposeLive();
   const line = cardLine(rec);
   return (
     <li
@@ -221,20 +223,22 @@ function BriefingRow({ rec }: { rec: RecommendationCardData }) {
               <span className="max-sm:sr-only">Invite</span>
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant={rec.draft ? "default" : "outline"}
-            className="h-8 shrink-0"
-            disabled={actions.pending}
-            onPointerEnter={preloadFollowUpDraftSheet}
-            onFocus={preloadFollowUpDraftSheet}
-            onClick={() => actions.setDraftOpen(true)}
-            aria-label={rec.draft ? `Review draft for ${rec.contactName}` : `Draft a message to ${rec.contactName}`}
-          >
-            <PenLine className="size-3.5" aria-hidden />
-            <span className="max-sm:sr-only">{rec.draft ? "Review draft" : "Draft"}</span>
-          </Button>
+          {composeLive && (
+            <Button
+              type="button"
+              size="sm"
+              variant={rec.draft ? "default" : "outline"}
+              className="h-8 shrink-0"
+              disabled={actions.pending}
+              onPointerEnter={preloadComposer}
+              onFocus={preloadComposer}
+              onClick={() => openRecommendationDraft(rec, actions)}
+              aria-label={rec.draft ? `Review draft for ${rec.contactName}` : `Draft a message to ${rec.contactName}`}
+            >
+              <PenLine className="size-3.5" aria-hidden />
+              <span className="max-sm:sr-only">{rec.draft ? "Review draft" : "Draft"}</span>
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger className={iconButton} disabled={actions.pending} aria-label={`Schedule a follow-up with ${rec.contactName}`}>
               <CalendarPlus className="size-4" aria-hidden />
@@ -257,7 +261,6 @@ function BriefingRow({ rec }: { rec: RecommendationCardData }) {
           </button>
         </div>
       </div>
-      {actions.draftOpen && <RecommendationDraftSheet rec={rec} actions={actions} />}
     </li>
   );
 }
