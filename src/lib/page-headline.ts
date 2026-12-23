@@ -5,6 +5,7 @@
  * `first` must come from the same ranked result as the list below the sentence (the tiers in
  * `due-counts.ts`), so the two cannot disagree. Voice: calm, no jokes, no "!" (docs/brand.md).
  */
+import type { ReminderActionKind } from "@/db/schema";
 import { daysBetweenYmd } from "@/lib/reminder-due-bucket";
 
 export type Headline = { title: string; sub: string };
@@ -70,4 +71,29 @@ export function dashboardHeadline(day: DashboardDay): Headline {
   }
   if (due === null) return { title: "Reach out to someone today", sub: "" };
   return { title: "You’re all caught up", sub: "Nothing is due today." };
+}
+
+export type RemindersDay = {
+  overdue: number;
+  /** Due today, and not late yet. */
+  dueToday: number;
+  /** Everything not done, dated or not. */
+  open: number;
+  done: number;
+  /** The most overdue one, which is on the card under the sentence. */
+  first: { person: string | null; actionKind: ReminderActionKind; waitingOnThem: boolean } | null;
+};
+
+const things = (n: number, rest: string) => `${countWord(n)} ${n === 1 ? "thing is" : "things are"} ${rest}`;
+
+export function remindersHeadline({ overdue, dueToday, open, done, first }: RemindersDay): string {
+  // A missed meeting is counted: nobody is waiting for a message about it.
+  if (first?.person && first.actionKind !== "meet") {
+    if (first.waitingOnThem) return `You’re still waiting on ${first.person}`;
+    return `${first.person} is still waiting ${first.actionKind === "task" ? "on you" : "to hear from you"}`;
+  }
+  if (overdue > 0) return things(overdue, "overdue");
+  if (dueToday > 0) return things(dueToday, "due today");
+  if (open > 0) return "Nothing is due today";
+  return done > 0 ? "You’re all caught up" : "Nothing to remember yet";
 }

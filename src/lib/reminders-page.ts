@@ -84,6 +84,10 @@ export type ReminderRow = {
   contactEmail: string | null;
   contactPhone: string | null;
   contactLastTouch: string | null;
+  /** "9 days ago". Worded on the server, so the first paint and the browser cannot disagree. */
+  contactLastTouchAgo: string | null;
+  /** A photo address the browser can use (`clientAvatarUrlSql`), never picture data. */
+  contactPhoto: string | null;
   noteBatchId: string | null;
   sourceExcerpt: string | null;
   rawDatePhrase: string | null;

@@ -4,20 +4,10 @@ import { PriorityChip } from "@/components/reminders/priority-chip";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { memo, useCallback, type KeyboardEvent, type MouseEvent } from "react";
-import {
-  Check,
-  Coffee,
-  FolderInput,
-  Mail,
-  MessageCircle,
-  MoreHorizontal,
-  NotebookPen,
-  PanelRightOpen,
-  Phone,
-  Trash2,
-} from "lucide-react";
-import type { ReminderActionKind } from "@/db/schema";
+import { CalendarDays, FolderInput, MoreHorizontal, NotebookPen, PanelRightOpen, Trash2 } from "lucide-react";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DoneCircle } from "@/components/ui/done-circle";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,14 +18,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ReminderSnoozeMenu } from "@/components/reminders/reminder-snooze-menu";
 import { ListGlyph } from "@/components/reminders/list-glyph";
-import { ACTION_KIND_LABELS } from "@/lib/reminder-action-kind";
-import { dueLabelFor } from "@/lib/reminder-due-bucket";
-import {
-  isNoteworthyType,
-  reminderTypeLabel,
-  reminderTypeStyle,
-} from "@/lib/reminder-display";
+import { dueLabelFor, shortDayLabel } from "@/lib/reminder-due-bucket";
 import type { ReminderRow as ReminderRowData } from "@/lib/reminders-page";
+import { rowStory, unnamed } from "@/lib/reminders-view";
 import { cn } from "@/lib/utils";
 
 /** A list as the Move menus draw it; the style fields are optional for older callers. */
@@ -45,14 +30,6 @@ export type ListOption = {
   icon?: string | null;
   color?: string | null;
   isInbox?: boolean;
-};
-
-export const KIND_ICONS: Record<ReminderActionKind, typeof Phone | null> = {
-  call: Phone,
-  email: Mail,
-  meet: Coffee,
-  follow_up: MessageCircle,
-  task: null,
 };
 
 export type ReminderRowHandlers = {
@@ -70,19 +47,22 @@ export type ReminderRowHandlers = {
 };
 
 /**
- * One reminder in the queue: dense, one line of title and one of context, with the
- * frequent actions (done, snooze) in reach and the rest behind ⋯.
+ * One reminder in the list: who it is about, what to do, why, and when. Done is always in reach;
+ * snooze and the menu show on hover or focus, and the rest is in its details.
  *
- * The whole row is the "open details" target and carries the roving focus; the checkbox,
- * done circle and menus stop their clicks so they never also open the pane. Memoized: a
- * long queue re-renders on every selection change, and only the rows whose flags changed
- * need to.
+ * The whole row opens the details and carries the roving focus; the checkbox, the done circle
+ * and the menus stop their clicks so they never also open them. It lays itself out by the room
+ * the list has, not the screen's: beside the sidebar and the views, a small laptop's is narrow.
+ * Memoized: a long list re-renders on every selection change, and only the rows whose flags
+ * changed need to.
  */
 export const ReminderRow = memo(function ReminderRow({
   item,
   today,
   lists,
+  listName,
   selected,
+  selecting,
   focused,
   active,
   exiting,
@@ -95,9 +75,13 @@ export const ReminderRow = memo(function ReminderRow({
   item: ReminderRowData;
   today: string;
   lists: Array<ListOption>;
+  /** Said under a reminder about nobody. Null inside a list, which already says it. */
+  listName: string | null;
   selected: boolean;
+  /** Picking several: on a touch screen the done circle gives its place to the checkbox. */
+  selecting: boolean;
   focused: boolean;
-  /** Its details are open in the pane. */
+  /** Its details are open. */
   active: boolean;
   exiting: boolean;
   /** It just appeared in this view: it opens in place, the mirror of the exit fold. */
@@ -115,9 +99,13 @@ export const ReminderRow = memo(function ReminderRow({
     },
     [registerRow, item.id]
   );
-  const due = dueLabelFor(item.dueDay, today);
-  const KindIcon = KIND_ICONS[item.actionKind];
   const isDone = item.status === "done";
+  const due = dueLabelFor(item.dueDay, today);
+  // Something finished is not late any more, whatever its day.
+  const when = isDone ? item.dueDay && `Due ${shortDayLabel(item.dueDay)}` : due && `${due.text}${item.dueTime ? `, ${item.dueTime}` : ""}`;
+  const story = rowStory(item, listName);
+  // The story waits in the details where the day is the line under the title, but not the name.
+  const who = due && unnamed(item);
   const stop = (e: MouseEvent) => e.stopPropagation();
 
   function onKeyDown(e: KeyboardEvent<HTMLLIElement>) {
@@ -143,18 +131,21 @@ export const ReminderRow = memo(function ReminderRow({
       }}
       onClick={(e) => {
         if (exiting) return;
-        if (e.shiftKey || e.metaKey || e.ctrlKey) {
+        // A finger has no gutter to aim at: once picking, a tap anywhere on the row picks it.
+        // Not every browser says on a click what made it.
+        const tapped =
+          selecting && ((e.nativeEvent as PointerEvent).pointerType === "touch" || window.matchMedia("(pointer: coarse)").matches);
+        if (tapped || e.shiftKey || e.metaKey || e.ctrlKey) {
           handlers.onToggleSelect(item.id, e.shiftKey);
           return;
         }
-        handlers.onFocusRow(item.id);
         handlers.onOpen(item.id);
       }}
       onKeyDown={onKeyDown}
       className={cn(
         // Collapses on exit via grid rows, like the contacts list: a motion FLIP over a
         // long list reconciles every row on every commit.
-        "group/row grid cursor-pointer [contain-intrinsic-size:auto_60px] [content-visibility:auto]",
+        "group/row grid cursor-pointer [contain-intrinsic-size:auto_70px] [content-visibility:auto]",
         "transition-[grid-template-rows,opacity] duration-slow ease-house",
         "outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
         exiting ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100",
@@ -164,24 +155,35 @@ export const ReminderRow = memo(function ReminderRow({
       <div role="gridcell" className="overflow-hidden">
         <div
           className={cn(
-            // Coarse pointers: the checkbox's and the done circle's enlarged hit areas each reach
-            // 12px past their edges, so they need 24px between them to not overlap.
-            "relative flex items-start gap-2.5 px-3 py-2.5 transition-[background-color,translate] duration-slow ease-house pointer-coarse:gap-6 sm:px-4",
-            "hover:bg-muted/40",
-            selected && "bg-primary/[0.06] hover:bg-primary/[0.09]",
+            // Narrow: circle, title over its day, face. Wide: circle, face, title over its story,
+            // the row's own buttons, day.
+            "relative grid grid-cols-[1.5rem_minmax(0,1fr)_2.25rem] items-center gap-x-3.5 px-4 py-3 sm:px-5 lg:px-6.5",
+            "@lg/queue:min-h-[4.375rem] @lg/queue:grid-cols-[1.5rem_2.5rem_minmax(0,1fr)_auto_minmax(5.5rem,auto)]",
+            "transition-[background-color,translate] duration-slow ease-house hover:bg-muted/40",
+            // The line between rows stops where the text does, as the group's own line does.
+            "before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border/70 group-first/row:before:hidden sm:before:inset-x-5 lg:before:inset-x-6.5",
+            selected && "bg-primary/[0.06] hover:bg-primary/[0.06]",
             active && "bg-muted/60",
             exiting && "-translate-x-6"
           )}
         >
-          {/* The active row's marker: a bar, so it reads without relying on tint alone. */}
+          {/* The open row's marker: a bar, so it reads without relying on tint alone. */}
           <span
             aria-hidden
             className={cn(
-              "absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary transition-opacity duration-fast",
+              "absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary transition-opacity duration-fast",
               active ? "opacity-100" : "opacity-0"
             )}
           />
-          <div className="flex h-6 items-center" onClick={stop}>
+          <div
+            onClick={stop}
+            className={cn(
+              "absolute inset-y-0 left-0 flex items-center sm:left-0.5 lg:left-[0.3125rem]",
+              selecting
+                ? "pointer-coarse:static pointer-coarse:col-start-1 pointer-coarse:row-span-2 pointer-coarse:row-start-1 pointer-coarse:justify-center @lg/queue:pointer-coarse:row-span-1"
+                : "pointer-coarse:hidden"
+            )}
+          >
             <Checkbox
               checked={selected}
               onCheckedChange={() => handlers.onToggleSelect(item.id, false)}
@@ -189,15 +191,15 @@ export const ReminderRow = memo(function ReminderRow({
               tabIndex={-1}
               className={cn(
                 "transition-opacity duration-fast",
-                // Hidden until wanted on pointer devices; always there on touch, where
-                // there is no hover to reveal it.
-                !selected && "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"
+                !selecting &&
+                  "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-visible/row:opacity-100 focus-visible:opacity-100"
               )}
             />
           </div>
 
-          <button
-            type="button"
+          <DoneCircle
+            done={isDone}
+            still
             tabIndex={-1}
             {...tourAnchor("reminders.row-done")}
             onClick={(e) => {
@@ -207,92 +209,67 @@ export const ReminderRow = memo(function ReminderRow({
             }}
             aria-label={isDone ? `Mark “${item.title}” not done` : `Mark “${item.title}” done`}
             title={isDone ? "Reopen" : "Mark done (e)"}
+            className={cn("col-start-1 row-span-2 row-start-1 @lg/queue:row-span-1", selecting && "pointer-coarse:hidden")}
+          />
+
+          <span
+            aria-hidden
             className={cn(
-              "group/done tap-target relative mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors duration-fast",
-              isDone
-                ? "border-primary bg-primary text-primary-foreground"
-                : due?.bucket === "overdue"
-                  ? "border-amber-500/70 hover:border-primary hover:bg-primary/10"
-                  : "border-border hover:border-primary hover:bg-primary/10"
+              "col-start-3 row-span-2 row-start-1 @lg/queue:col-start-2 @lg/queue:row-span-1 @lg/queue:block",
+              !item.contactId && "hidden"
             )}
           >
-            <Check
-              className={cn(
-                "size-3 transition-opacity duration-fast",
-                isDone ? "opacity-100" : "text-primary opacity-0 group-hover/done:opacity-100"
-              )}
-            />
-          </button>
+            {item.contactId ? (
+              <ContactAvatar
+                contactId={item.contactId}
+                fullName={item.contactName ?? ""}
+                profileImageUrl={item.contactPhoto}
+                className="size-9 @lg/queue:size-10"
+              />
+            ) : (
+              <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                <CalendarDays className="size-4.5" />
+              </span>
+            )}
+          </span>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <PriorityChip priority={item.priority} />
-              {item.category === "waiting_on" && (
-                <span className="shrink-0 rounded-full px-2 py-0.5 text-3xs font-medium bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                  Waiting on them
-                </span>
+          <div className={cn("col-start-2 row-start-1 min-w-0 @lg/queue:col-span-1 @lg/queue:col-start-3", !item.contactId && "col-span-2")}>
+            <p
+              title={item.title}
+              className={cn(
+                "type-row line-clamp-2",
+                isDone && "text-muted-foreground line-through decoration-muted-foreground/50"
               )}
-              <p
-                className={cn(
-                  "truncate text-sm font-medium leading-6 text-foreground",
-                  isDone && "text-muted-foreground line-through decoration-muted-foreground/50"
-                )}
-              >
-                {item.title}
-              </p>
-            </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-              {due && (
-                <span
-                  className={cn(
-                    "tabular-nums",
-                    due.bucket === "overdue" && "font-medium text-warning",
-                    due.bucket === "today" && "font-medium text-primary"
-                  )}
-                >
-                  {due.text}
-                  {item.dueTime && `, ${item.dueTime}`}
-                </span>
-              )}
-              {item.timingRationale && (
-                <span className="hidden sm:inline-block text-3xs italic text-muted-foreground-subtle">
-                  {due && <span aria-hidden className="mr-1.5 text-border">·</span>}
-                  {item.timingRationale}
-                </span>
-              )}
-              {item.contactName && (
-                <span className="min-w-0 truncate">
-                  <span aria-hidden className="mr-2 text-border">·</span>
-                  {item.contactName}
-                </span>
-              )}
-              {KindIcon && (
-                <span className="inline-flex items-center gap-1" title={ACTION_KIND_LABELS[item.actionKind]}>
-                  <KindIcon className="size-3" aria-hidden />
-                  <span className="sr-only sm:not-sr-only">{ACTION_KIND_LABELS[item.actionKind]}</span>
-                </span>
-              )}
-              {isNoteworthyType(item.reminderType, item.noteBatchId) && (
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 py-px text-3xs font-medium uppercase tracking-wide",
-                    reminderTypeStyle(item.reminderType)
-                  )}
-                >
-                  {reminderTypeLabel(item.reminderType, item.noteBatchId)}
-                </span>
-              )}
-            </div>
+            >
+              {item.title}
+            </p>
+            {story && <p className={cn("type-support truncate @lg/queue:block", due && "hidden")}>{story}</p>}
           </div>
 
-          {/* Visible on hover/focus with a pointer; always on touch. Kept mounted while a
-              menu is open so the popup doesn't lose its anchor. */}
+          <p
+            className={cn(
+              "col-start-2 row-start-2 flex items-center gap-2 text-sm text-muted-foreground tabular-nums empty:hidden",
+              "@lg/queue:col-start-5 @lg/queue:row-start-1 @lg/queue:justify-end @lg/queue:whitespace-nowrap",
+              due?.bucket === "overdue" && !isDone && "font-medium text-warning",
+              due?.bucket === "today" && !isDone && "font-medium text-ink"
+            )}
+          >
+            {who && <span className="truncate font-normal text-muted-foreground @lg/queue:hidden">{who}</span>}
+            <PriorityChip priority={item.priority} />
+            {when && <span className="shrink-0">{when}</span>}
+          </p>
+
+          {/* Kept mounted while a menu is open so the popup doesn't lose its anchor. Where the title
+              needs the room, they lie over the day instead of beside it. A phone has the same
+              actions in the details, one tap away. */}
           <div
             className={cn(
-              "flex shrink-0 items-center gap-0.5 transition-opacity duration-fast pointer-coarse:gap-4",
-              snoozeOpen || moreOpen
-                ? "opacity-100"
-                : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"
+              "col-start-4 row-start-1 flex items-center gap-0.5 transition-opacity duration-fast pointer-coarse:gap-4",
+              "@max-lg/queue:pointer-coarse:hidden",
+              "@max-3xl/queue:pointer-fine:absolute @max-3xl/queue:pointer-fine:inset-y-0 @max-3xl/queue:pointer-fine:right-3 @max-3xl/queue:pointer-fine:my-auto @max-3xl/queue:pointer-fine:h-9 @max-3xl/queue:pointer-fine:rounded-lg @max-3xl/queue:pointer-fine:border @max-3xl/queue:pointer-fine:border-border/70 @max-3xl/queue:pointer-fine:bg-card @max-3xl/queue:pointer-fine:px-1 @max-3xl/queue:pointer-fine:shadow-sm",
+              !snoozeOpen &&
+                !moreOpen &&
+                "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:has-[:focus-visible]:opacity-100"
             )}
             onClick={stop}
           >
@@ -302,6 +279,7 @@ export const ReminderRow = memo(function ReminderRow({
                 open={snoozeOpen}
                 onOpenChange={(open) => handlers.onSnoozeOpenChange(item.id, open)}
                 onPick={(ymd, label) => handlers.onSnooze(item.id, ymd, label)}
+                triggerClassName="size-8 [&_svg]:size-4"
               />
             )}
             <DropdownMenu
@@ -311,9 +289,9 @@ export const ReminderRow = memo(function ReminderRow({
               <DropdownMenuTrigger
                 aria-label="More actions"
                 title="More actions"
-                className="tap-target relative inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="tap-target relative inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
-                <MoreHorizontal className="size-3.5" />
+                <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
                 <DropdownMenuItem onClick={() => handlers.onOpen(item.id)}>

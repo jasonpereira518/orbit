@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { Check, UserRound, X } from "lucide-react";
+import { Check, ChevronDown, UserRound, X } from "lucide-react";
 import { searchContactsForPicker } from "@/actions/contacts";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,7 @@ export function ReminderContactPicker({
   triggerClassName,
   id,
   align = "start",
+  chevron = false,
 }: {
   value: Option | null;
   onChange: (next: Option | null) => void;
@@ -31,6 +32,8 @@ export function ReminderContactPicker({
   triggerClassName?: string;
   id?: string;
   align?: "start" | "end";
+  /** Drawn as a filter beside others, with their arrow instead of the person icon. */
+  chevron?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -89,10 +92,11 @@ export function ReminderContactPicker({
           triggerClassName
         )}
       >
-        <UserRound className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className={cn("min-w-0 flex-1 truncate", !value && "text-muted-foreground")}>
+        {!chevron && <UserRound className="size-3.5 shrink-0 text-muted-foreground" />}
+        <span className={cn("min-w-0 flex-1 truncate", !value && !chevron && "text-muted-foreground")}>
           {value?.name ?? placeholder}
         </span>
+        {chevron && <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
       </PopoverTrigger>
       <PopoverContent
         align={align}

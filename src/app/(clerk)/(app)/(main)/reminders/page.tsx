@@ -97,6 +97,7 @@ async function RemindersContent({ searchParams }: { searchParams: Promise<Params
       counts={rail.counts}
       lists={rail.lists}
       inboxId={rail.inboxId}
+      leads={rail.leads}
       page={page}
       filters={{ q, kinds, sources, contact: page.contactFilter ?? null }}
       suggested={suggested}

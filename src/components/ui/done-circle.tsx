@@ -2,8 +2,16 @@ import { Check } from "lucide-react";
 import { SuccessCheck } from "@/components/motion/success-check";
 import { cn } from "@/lib/utils";
 
-/** The round tick at the start of something due. Pressed, it fills and its check draws itself. */
-export function DoneCircle({ done = false, className, ...props }: { done?: boolean } & React.ComponentProps<"button">) {
+/**
+ * The round tick at the start of something due. Pressed, it fills and its check draws itself;
+ * `still` is for a list of things already done, where fifty checks drawing at once is noise.
+ */
+export function DoneCircle({
+  done = false,
+  still = false,
+  className,
+  ...props
+}: { done?: boolean; still?: boolean } & React.ComponentProps<"button">) {
   return (
     <button
       type="button"
@@ -17,7 +25,9 @@ export function DoneCircle({ done = false, className, ...props }: { done?: boole
       )}
       {...props}
     >
-      {done ? (
+      {done && still ? (
+        <Check aria-hidden strokeWidth={3} className="size-3.5 text-primary-foreground" />
+      ) : done ? (
         <SuccessCheck color="var(--primary-foreground)" className="size-3.5" />
       ) : (
         <Check

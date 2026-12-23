@@ -235,7 +235,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     chipAnchor: "reminders.rail-today",
     title: "Clear what’s due",
     body: `Today holds what’s due and anything overdue: ${priya.firstName}’s resume is late and emailing ${marcus.firstName} is due today. Upcoming, Anytime and Done are one click away.`,
-    tryThis: "Tick the circle beside a reminder to mark it done.",
+    tryThis: "Press Mark done, or tick the circle beside a reminder.",
     missingHint: "Switch to Today to see what’s due.",
     chip: "Mark done",
     doneWhen: "reminder.done",

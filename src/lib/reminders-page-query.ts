@@ -22,6 +22,8 @@ import {
   reminders,
   suggestedReminders,
 } from "@/db/schema";
+import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
+import { formatLastTouch } from "@/lib/relative-date";
 import { dueDayOf, isDateOnlyDue, ymdInZone } from "@/lib/reminder-due-bucket";
 import {
   REMINDERS_PAGE_SIZE,
@@ -170,13 +172,103 @@ function filterConditions(
   return conds;
 }
 
+/** The join serves search (contact names) and the row's contact fields in one pass. */
+const contactJoinFor = (userId: string) => and(eq(contacts.id, reminders.contactId), eq(contacts.userId, userId));
+
+const rowColumns = (tz: string) => ({
+  id: reminders.id,
+  title: reminders.title,
+  description: reminders.description,
+  dueDate: reminders.dueDate,
+  status: reminders.status,
+  reminderType: reminders.reminderType,
+  actionKind: reminders.actionKind,
+  origin: reminders.origin,
+  confidenceScore: reminders.confidenceScore,
+  priority: reminders.priority,
+  category: reminders.category,
+  timingRationale: reminders.timingRationale,
+  importanceReason: reminders.importanceReason,
+  listId: reminders.listId,
+  contactId: reminders.contactId,
+  contactFullName: contacts.fullName,
+  contactPreferredName: contacts.preferredName,
+  contactEmail: contacts.email,
+  contactPhone: contacts.phone,
+  contactLastTouch: contacts.lastInteractionAt,
+  contactPhoto: clientAvatarUrlSql,
+  noteBatchId: reminders.noteBatchId,
+  sourceExcerpt: reminders.sourceExcerpt,
+  rawDatePhrase: reminders.rawDatePhrase,
+  createdAt: reminders.createdAt,
+  // Cursor material, exact (see the header comment). Spelled with qualified raw names:
+  // a column interpolated into a projection's sql`` loses its table prefix, and with
+  // `contacts` joined, an unqualified `created_at` is ambiguous.
+  cursorDay: sql<string>`coalesce(${dueDaySql(tz, true)}, ${INFINITE_DAY})::text`,
+  cursorDue: sql<string>`coalesce("reminders"."due_date", ${INFINITE_TS})::text`,
+  cursorCreated: sql<string>`"reminders"."created_at"::text`,
+});
+
+/** One selected row. Spelled out because the Db union hides what `rowColumns` selects. */
+type SelectedRow = Pick<
+  typeof reminders.$inferSelect,
+  | "id" | "title" | "description" | "dueDate" | "status" | "reminderType" | "actionKind" | "origin"
+  | "confidenceScore" | "priority" | "category" | "timingRationale" | "importanceReason" | "listId"
+  | "contactId" | "noteBatchId" | "sourceExcerpt" | "rawDatePhrase" | "createdAt"
+> & {
+  contactFullName: string | null;
+  contactPreferredName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactLastTouch: Date | null;
+  contactPhoto: string | null;
+};
+
+function toRow(r: SelectedRow, { tz, inboxId, now }: { tz: string; inboxId: string | null; now: Date }): ReminderRow {
+  return {
+    id: r.id,
+    title: r.title,
+    description: r.description,
+    dueDate: r.dueDate ? r.dueDate.toISOString() : null,
+    dueDay: dueDayOf(r.dueDate, tz),
+    dueTime:
+      r.actionKind === "meet" && r.dueDate && !isDateOnlyDue(r.dueDate)
+        ? r.dueDate.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" })
+        : null,
+    status: r.status,
+    reminderType: r.reminderType,
+    actionKind: (r.actionKind || "task"),
+    origin: (r.origin || "explicit"),
+    confidenceScore: r.confidenceScore,
+    priority: (r.priority || "normal"),
+    category: (r.category || "action_item"),
+    timingRationale: r.timingRationale,
+    importanceReason: r.importanceReason,
+    listId: r.listId ?? inboxId,
+    contactId: r.contactId,
+    contactName: r.contactId
+      ? r.contactPreferredName?.trim() || r.contactFullName || null
+      : null,
+    contactEmail: r.contactEmail ?? null,
+    contactPhone: r.contactPhone ?? null,
+    contactLastTouch: r.contactLastTouch ? r.contactLastTouch.toISOString() : null,
+    contactLastTouchAgo: r.contactLastTouch ? formatLastTouch(r.contactLastTouch, now) : null,
+    contactPhoto: r.contactPhoto ?? null,
+    noteBatchId: r.noteBatchId,
+    sourceExcerpt: r.sourceExcerpt,
+    rawDatePhrase: r.rawDatePhrase,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
 export async function queryRemindersPage(
   db: Db,
   userId: string,
   filters: RemindersPageFilters,
   opts: { inboxId: string | null; now?: Date }
 ): Promise<RemindersPage> {
-  const today = ymdInZone(opts.now ?? new Date(), filters.tz);
+  const now = opts.now ?? new Date();
+  const today = ymdInZone(now, filters.tz);
   const limit = Math.max(1, Math.min(200, filters.limit ?? REMINDERS_PAGE_SIZE));
   const done = !filters.listId && filters.view === "done";
   const dueDay = dueDaySql(filters.tz);
@@ -208,42 +300,9 @@ export async function queryRemindersPage(
         sql`${reminders.id} asc`,
       ];
 
-  // The join serves search (contact names) and the row's contact fields in one pass.
-  const contactJoin = and(eq(contacts.id, reminders.contactId), eq(contacts.userId, userId));
-
+  const contactJoin = contactJoinFor(userId);
   const rowsPromise = db
-    .select({
-      id: reminders.id,
-      title: reminders.title,
-      description: reminders.description,
-      dueDate: reminders.dueDate,
-      status: reminders.status,
-      reminderType: reminders.reminderType,
-      actionKind: reminders.actionKind,
-      origin: reminders.origin,
-      confidenceScore: reminders.confidenceScore,
-      priority: reminders.priority,
-      category: reminders.category,
-      timingRationale: reminders.timingRationale,
-      importanceReason: reminders.importanceReason,
-      listId: reminders.listId,
-      contactId: reminders.contactId,
-      contactFullName: contacts.fullName,
-      contactPreferredName: contacts.preferredName,
-      contactEmail: contacts.email,
-      contactPhone: contacts.phone,
-      contactLastTouch: contacts.lastInteractionAt,
-      noteBatchId: reminders.noteBatchId,
-      sourceExcerpt: reminders.sourceExcerpt,
-      rawDatePhrase: reminders.rawDatePhrase,
-      createdAt: reminders.createdAt,
-      // Cursor material, exact (see the header comment). Spelled with qualified raw names:
-      // a column interpolated into a projection's sql`` loses its table prefix, and with
-      // `contacts` joined, an unqualified `created_at` is ambiguous.
-      cursorDay: sql<string>`coalesce(${dueDaySql(filters.tz, true)}, ${INFINITE_DAY})::text`,
-      cursorDue: sql<string>`coalesce("reminders"."due_date", ${INFINITE_TS})::text`,
-      cursorCreated: sql<string>`"reminders"."created_at"::text`,
-    })
+    .select(rowColumns(filters.tz))
     .from(reminders)
     .leftJoin(contacts, contactJoin)
     .where(and(...withCursor))
@@ -265,38 +324,7 @@ export async function queryRemindersPage(
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
 
-  const items: ReminderRow[] = page.map((r) => ({
-    id: r.id,
-    title: r.title,
-    description: r.description,
-    dueDate: r.dueDate ? r.dueDate.toISOString() : null,
-    dueDay: dueDayOf(r.dueDate, filters.tz),
-    dueTime:
-      r.actionKind === "meet" && r.dueDate && !isDateOnlyDue(r.dueDate)
-        ? r.dueDate.toLocaleTimeString("en-US", { timeZone: filters.tz, hour: "numeric", minute: "2-digit" })
-        : null,
-    status: r.status,
-    reminderType: r.reminderType,
-    actionKind: (r.actionKind || "task"),
-    origin: (r.origin || "explicit"),
-    confidenceScore: r.confidenceScore,
-    priority: (r.priority || "normal"),
-    category: (r.category || "action_item"),
-    timingRationale: r.timingRationale,
-    importanceReason: r.importanceReason,
-    listId: r.listId ?? opts.inboxId,
-    contactId: r.contactId,
-    contactName: r.contactId
-      ? r.contactPreferredName?.trim() || r.contactFullName || null
-      : null,
-    contactEmail: r.contactEmail ?? null,
-    contactPhone: r.contactPhone ?? null,
-    contactLastTouch: r.contactLastTouch ? r.contactLastTouch.toISOString() : null,
-    noteBatchId: r.noteBatchId,
-    sourceExcerpt: r.sourceExcerpt,
-    rawDatePhrase: r.rawDatePhrase,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  const items = page.map((r) => toRow(r, { tz: filters.tz, inboxId: opts.inboxId, now }));
 
   return {
     items,
@@ -311,6 +339,33 @@ export async function queryRemindersPage(
     total,
     today,
   };
+}
+
+/**
+ * The most overdue reminders, for the card above the list in every view: the rows the All view
+ * starts with, as far as those are late.
+ */
+export async function queryMostOverdue(
+  db: Db,
+  userId: string,
+  opts: { tz: string; inboxId: string | null; limit: number; now?: Date }
+): Promise<ReminderRow[]> {
+  const now = opts.now ?? new Date();
+  const dueDay = dueDaySql(opts.tz);
+  const rows = await db
+    .select(rowColumns(opts.tz))
+    .from(reminders)
+    .leftJoin(contacts, contactJoinFor(userId))
+    .where(
+      and(
+        eq(reminders.userId, userId),
+        eq(reminders.status, "pending"),
+        sql`${dueDay} < ${ymdInZone(now, opts.tz)}::date`
+      )
+    )
+    .orderBy(sql`${dueDay} asc`, sql`${reminders.dueDate} asc`, sql`${reminders.id} asc`)
+    .limit(opts.limit);
+  return rows.map((row) => toRow(row, { ...opts, now }));
 }
 
 /**

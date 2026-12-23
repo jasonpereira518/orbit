@@ -21,6 +21,7 @@ import { DDL, applyScaleSchema } from "../src/db";
 import * as schema from "../src/db/schema";
 import {
   dueDaySql,
+  queryMostOverdue,
   queryReminderRailCounts,
   queryRemindersPage,
 } from "../src/lib/reminders-page-query";
@@ -109,8 +110,11 @@ async function main() {
   const people = await db
     .insert(schema.contacts)
     .values([
-      { userId: USER, fullName: "Alexandra Okafor", preferredName: "Alex" },
-      { userId: USER, fullName: "Priya Ng" },
+      {
+        userId: USER, fullName: "Alexandra Okafor", preferredName: "Alex",
+        profileImageUrl: "https://example.com/alex.jpg", lastInteractionAt: new Date("2026-09-09T15:00:00Z"),
+      },
+      { userId: USER, fullName: "Priya Ng", profileImageUrl: `data:image/png;base64,${"A".repeat(4000)}` },
       { userId: USER, fullName: "Zhang Wei" },
     ])
     .returning();
@@ -346,6 +350,33 @@ async function main() {
       want.today + want.upcoming + want.anytime === pend.length
     );
   }
+
+  console.log("\nfaces and last in touch");
+  {
+    const { items } = await queryRemindersPage(appDb, USER, { view: "all", listId: null, tz: "UTC", limit: 200 }, { inboxId: inbox.id, now: NOW });
+    const about = (name: string | null) => items.filter((r) => r.contactName === name);
+    check("a photo address is passed on", about("Alex").length > 0 && about("Alex").every((r) => r.contactPhoto === "https://example.com/alex.jpg"));
+    check(
+      "a photo kept in the row becomes its address, never the picture itself",
+      about("Priya Ng").length > 0 && about("Priya Ng").every((r) => r.contactPhoto?.startsWith("/api/avatars/") === true),
+      String(about("Priya Ng")[0]?.contactPhoto).slice(0, 60)
+    );
+    check("no photo, and nobody, is null", [...about("Zhang Wei"), ...about(null)].every((r) => r.contactPhoto === null));
+    check("last in touch is worded on the server", about("Alex").every((r) => r.contactLastTouchAgo === "9 days ago"), String(about("Alex")[0]?.contactLastTouchAgo));
+    check("never spoken to is null", about("Zhang Wei").every((r) => r.contactLastTouchAgo === null));
+  }
+
+  console.log("\nthe most overdue ones");
+  for (const tz of ZONES) {
+    const leads = await queryMostOverdue(appDb, USER, { tz, inboxId: inbox.id, now: NOW, limit: 2 });
+    const { items } = await queryRemindersPage(appDb, USER, { view: "all", listId: null, tz, limit: 2 }, { inboxId: inbox.id, now: NOW });
+    check(`${tz}: the same rows, field for field, as All starts with`, leads.length === 2 && JSON.stringify(leads) === JSON.stringify(items), `${leads.map((r) => r.id)} vs ${items.map((r) => r.id)}`);
+  }
+  check(
+    "nothing overdue, nothing for the card: due today and undated do not count",
+    (await queryMostOverdue(appDb, USER, { tz: "UTC", inboxId: inbox.id, now: new Date("2026-08-01T15:00:00Z"), limit: 3 })).length === 0
+  );
+  check("nobody else's", (await queryMostOverdue(appDb, "u3", { tz: "UTC", inboxId: null, now: NOW, limit: 3 })).length === 0);
 
   console.log("\ncursor hygiene");
   const first = await queryRemindersPage(appDb, USER, { view: "today", listId: null, tz: "UTC", limit: 5 }, { inboxId: inbox.id, now: NOW });

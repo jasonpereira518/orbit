@@ -34,8 +34,7 @@ import { DraftLinkWarning } from "@/components/follow-up/draft-link-warning";
 
 /**
  * Everything about one reminder, editable in place: the fields, the person it's about,
- * where it came from, and a drafted follow-up. The same component fills the inline pane
- * on wide screens and the sheet on narrow ones.
+ * where it came from, and a drafted follow-up. Fills the sheet a row or the card opens.
  */
 export function ReminderDetailPane({
   item,
@@ -125,7 +124,7 @@ export function ReminderDetailPane({
         {due && (
           <p
             className={cn(
-              "text-xs font-medium",
+              "text-sm font-medium",
               due.bucket === "overdue" ? "text-warning" : "text-muted-foreground"
             )}
           >
@@ -158,7 +157,7 @@ export function ReminderDetailPane({
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
-    <h3 className="mb-2 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+    <h3 className="mb-2 text-sm font-semibold">
       {children}
     </h3>
   );
@@ -193,7 +192,7 @@ function ContactSection({ item }: { item: ReminderRow }) {
         <IntentLink href={`/contacts/${item.contactId}`} className="text-sm font-medium text-primary hover:underline">
           {item.contactName ?? "Linked contact"}
         </IntentLink>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <p className="type-support mt-0.5">
           {item.contactLastTouch
             ? `Last in touch ${longRelativeLabel(new Date(item.contactLastTouch))}`
             : "No logged conversations yet"}
@@ -226,7 +225,7 @@ function ContactSection({ item }: { item: ReminderRow }) {
         {draft && (
           <div className="mt-3 rounded-lg bg-muted/50 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-3xs font-medium uppercase tracking-wide text-muted-foreground">Draft</p>
+              <p className="text-sm font-medium">Draft</p>
               <Button
                 type="button"
                 size="sm"
@@ -268,7 +267,7 @@ function ProvenanceSection({ item }: { item: ReminderRow }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <PriorityChip priority={item.priority} />
           {item.category === "waiting_on" && (
-            <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-3xs font-medium text-sky-700 dark:text-sky-300">
+            <span className="rounded-full bg-muted px-2 py-0.5 text-3xs font-medium text-foreground">
               Waiting on them
             </span>
           )}

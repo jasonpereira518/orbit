@@ -47,52 +47,52 @@ export function GenericPageSkeleton() {
 }
 
 /**
- * The reminders page's stand-in. Tracks `reminders-stage.tsx` class for class — same
- * fill-the-route root, same header, same `lg` rail at `w-52`, same queue card — so nothing
- * moves when the real stage streams in. (The old skeleton put its rail at `md` while the
- * page put it at `lg`, and every load jumped on tablet widths.)
+ * The reminders page's stand-in: the name, the sentence, the card and the list panel, in the
+ * places `reminders-stage.tsx` puts them.
  */
 export function RemindersStageSkeleton() {
   return (
-    <LoadingRegion
-      label="Loading reminders"
-      data-fill-route
-      className="flex min-h-0 flex-1 flex-col gap-4"
-    >
-      {/* Drawn here, not with PageHeader: this file is imported by the marketing pages'
-          loading.tsx, and PageHeader brings BackLink's router code into their bundle. */}
-      <h1 className="shrink-0 font-heading text-3xl text-ink">Reminders</h1>
-      <div className="flex min-h-0 flex-1 gap-4 xl:gap-5">
-        <div className="hidden w-52 shrink-0 space-y-1 lg:block">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-8 rounded-lg" />
-          ))}
-          <div className="pt-5">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="mb-1 h-8 rounded-lg" />
-            ))}
-          </div>
+    <LoadingRegion label="Loading reminders" className="flex flex-col gap-4 lg:gap-5">
+      <div className="mb-1 sm:mb-2">
+        {/* Drawn here, not with PageHeader: this file is imported by the marketing pages'
+            loading.tsx, and PageHeader brings BackLink's router code into their bundle. */}
+        <h1 className="text-base leading-11 text-muted-foreground sm:leading-9.5">Reminders</h1>
+        <Skeleton className="mt-1 h-8 w-4/5 max-w-lg rounded-lg sm:mt-2 sm:h-11" />
+      </div>
+      <div className="panel flex items-center gap-3.5 p-4.5 sm:gap-5.5 sm:p-6">
+        <Skeleton className="size-14 shrink-0 rounded-full sm:size-17" />
+        <div className="flex-1 space-y-2.5">
+          <Skeleton className="h-5 w-3/5 max-w-sm rounded" />
+          <Skeleton className="h-4 w-2/5 max-w-60 rounded" />
         </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card">
-          <div className="flex shrink-0 flex-col gap-3 border-b border-border/60 p-3 sm:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-7 w-32 rounded-lg" />
-              <Skeleton className="h-8 w-32 rounded-lg" />
+        <Skeleton className="hidden h-9.5 w-64 rounded-lg sm:block" />
+      </div>
+      <div className="flex gap-2 overflow-hidden py-1 lg:hidden">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Skeleton key={i} className="h-10 w-24 shrink-0 rounded-full" />
+        ))}
+      </div>
+      <div className="lg:panel lg:grid lg:grid-cols-[14.75rem_minmax(0,1fr)]">
+        <div className="hidden space-y-0.5 border-r border-border/70 px-3.5 pt-4.5 pb-6 lg:block">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="flex h-10 items-center px-3">
+              <Skeleton className="h-4 w-28 rounded" />
             </div>
-            <Skeleton className="h-10 w-full rounded-full" />
-          </div>
-          <div className="min-h-10 shrink-0 border-b border-border/60" />
-          <div className="min-h-0 flex-1 basis-0 overflow-hidden">
-            {Array.from({ length: 7 }).map((_, i) => (
-              <div
-                key={i}
-                className="flex items-start gap-2.5 border-b border-border/40 px-3 py-2.5 sm:px-4"
-              >
-                <div className="size-4" />
-                <Skeleton className="mt-0.5 size-5 rounded-full" />
-                <div className="flex-1 space-y-1.5 py-0.5">
+          ))}
+        </div>
+        <div className="lg:px-6.5 lg:pt-5 lg:pb-3.5">
+          <Skeleton className="h-10 w-full rounded-lg lg:h-9.5" />
+          <div className="mt-4 max-lg:panel max-lg:px-4 lg:mt-5.5">
+            <div className="flex h-13 items-center border-b border-border/70">
+              <Skeleton className="h-5 w-32 rounded" />
+            </div>
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex h-[4.375rem] items-center gap-3.5 border-b border-border/70 last:border-0">
+                <Skeleton className="size-6 shrink-0 rounded-full" />
+                <Skeleton className="hidden size-10 shrink-0 rounded-full sm:block" />
+                <div className="flex-1 space-y-2">
                   <Skeleton className="h-4 w-3/5 rounded" />
-                  <Skeleton className="h-3 w-2/5 rounded" />
+                  <Skeleton className="h-3.5 w-2/5 rounded" />
                 </div>
               </div>
             ))}

@@ -7,7 +7,7 @@ import type { ReminderActionKind, ReminderPriority } from "@/db/schema";
 import { formatToday } from "@/lib/dates";
 import { rankToday, rowAction, TODAY_MEETINGS, type RankedRow } from "@/lib/dashboard-today";
 import type { TodayDue, TodayDueItem } from "@/lib/due-counts";
-import { firstNameOf } from "@/lib/names/parse";
+import { firstNameOf, saysWho } from "@/lib/names/parse";
 import { dashboardHeadline, type Headline } from "@/lib/page-headline";
 import { lastInTouchLabel } from "@/lib/relative-date";
 import { dueDayOf, dueLabelFor } from "@/lib/reminder-due-bucket";
@@ -77,11 +77,6 @@ export function dayPerson(c: Named): DayPerson {
   return { id: c.id, name, first: firstNameOf(name), photo: c.avatarUrl ?? null };
 }
 
-/** "Read Sarah’s essay" already says who; "Send the deck" does not. */
-function saysWho(title: string, person: DayPerson): boolean {
-  return title.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(person.first.toLowerCase());
-}
-
 function dueRow(item: TodayDueItem, { today, contactById }: DayData, now: Date): DueRow {
   const contact = item.contactId ? contactById.get(item.contactId) : undefined;
   const person = contact ? dayPerson(contact) : null;
@@ -92,7 +87,7 @@ function dueRow(item: TodayDueItem, { today, contactById }: DayData, now: Date):
     id: item.id,
     contactId: item.contactId,
     title: item.title,
-    sub: [person && !saysWho(item.title, person) && person.name, item.waitingOnThem && "Waiting on them", story].filter(Boolean).join(". ") || null,
+    sub: [person && !saysWho(item.title, person.first) && person.name, item.waitingOnThem && "Waiting on them", story].filter(Boolean).join(". ") || null,
     when: due?.text ?? "Today",
     overdue: due?.bucket === "overdue",
     priority: item.priority,

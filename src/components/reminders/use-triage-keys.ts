@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { overlayOpen } from "@/lib/overlay-open";
 import { triageCommandFor, type TriageCommand } from "@/lib/triage-keys";
 
@@ -38,6 +38,8 @@ export function useTriageKeys(
       });
       if (!command) return;
       e.preventDefault();
+      // Held down, these would go through the whole list.
+      if (e.repeat && (command === "done" || command === "delete")) return;
       handler.current(command, e);
     }
     window.addEventListener("keydown", onKey);
@@ -49,21 +51,4 @@ function withinScope(scope: HTMLElement | null, target: HTMLElement | null) {
   if (!scope) return false;
   if (!target || target === document.body || target === document.documentElement) return true;
   return scope.contains(target);
-}
-
-/**
- * Whether a media query matches. Server-renders as false, so use it to choose BEHAVIOUR
- * (open a sheet or the inline pane), never to choose markup — layout stays in CSS
- * breakpoints, or the first paint would disagree with the server's.
- */
-export function useMediaQuery(query: string) {
-  return useSyncExternalStore(
-    (onChange) => {
-      const mql = window.matchMedia(query);
-      mql.addEventListener("change", onChange);
-      return () => mql.removeEventListener("change", onChange);
-    },
-    () => window.matchMedia(query).matches,
-    () => false
-  );
 }

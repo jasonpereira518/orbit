@@ -51,7 +51,7 @@ const OFF_ROUTE_MS = 2500;
 const PUSH_RETRY_MS = 1800;
 /** …and one that still has not is replaced by a full page load. */
 const HARD_NAV_MS = 6000;
-const VIEWPORT_LOCKED = new Set(["/chat", "/graph", "/reminders"]);
+const VIEWPORT_LOCKED = new Set(["/chat", "/graph"]);
 const EXTRACTED = new Set(["ready", "reviewing", "saving", "saved"]);
 
 type CaptureSnapshot = { id: string; status: string } | null;

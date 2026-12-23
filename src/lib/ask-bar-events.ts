@@ -34,7 +34,6 @@ export function showAskBarFor(
     pathname === "/chat" ||
     under(pathname, "/settings") ||
     under(pathname, "/graph") ||
-    pathname === "/reminders" ||
     pathname === "/knowledge"
   );
 }

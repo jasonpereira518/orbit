@@ -166,18 +166,15 @@ export function AppShell({
     pathname === "/settings" || pathname.startsWith("/settings/");
   const isConstellation =
     pathname === "/graph" || pathname.startsWith("/graph/");
-  // The reminders page is a three-pane workspace whose panes scroll on their own, so it
-  // fills the viewport like /chat and /graph rather than scrolling as a document.
-  const isReminders = pathname === "/reminders";
   // Knowledge is a list beside a dossier, each scrolling inside its own pane under a header
   // that holds still, so it is locked to the viewport as well.
   const isKnowledge = pathname === "/knowledge";
-  const isViewportLocked = isChat || isConstellation || isReminders || isKnowledge;
+  const isViewportLocked = isChat || isConstellation || isKnowledge;
   // The ask bar is not a link to /chat — it streams answers from `/api/chat` inline, so it IS chat.
   // Hiding the Chat page while leaving the bar up would leave the feature fully reachable
   // from every screen, which is the whole thing hiding is supposed to prevent.
-  // The route rules live in `showAskBarFor` (smoke-ask-bar-visibility): tour, reminders and
-  // knowledge keep their reasons there; /radar waits until Radar is on.
+  // The route rules live in `showAskBarFor` (smoke-ask-bar-visibility): tour and knowledge
+  // keep their reasons there; /radar waits until Radar is on.
   const showAskBar = showAskBarFor(pathname, {
     tourActive: tour.active,
     chatHidden: hiddenSet.has("page.chat"),

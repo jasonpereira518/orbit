@@ -4,7 +4,7 @@ import { PriorityChip } from "@/components/reminders/priority-chip";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
-import { Check, ChevronDown, ChevronUp, Pencil, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Pencil, X } from "lucide-react";
 import { runToastAction } from "@/lib/toast";
 import {
   confirmSuggestedReminder,
@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DatePickerButton } from "@/components/ui/date-picker";
+import { EmptyState } from "@/components/ui/empty-state";
 import { shortDayLabel } from "@/lib/reminder-due-bucket";
 import { cn } from "@/lib/utils";
 
@@ -23,58 +24,32 @@ function isoDayValue(d: Date) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function formatDue(d: Date) {
-  return formatDay(d);
-}
-
-export function SuggestedRemindersPanel({
-  items,
-  embedded = false,
-}: {
-  items: SuggestedReminderRow[];
-  /**
-   * Inside the reminders queue, which already titles it: no card or heading of its own, and
-   * an empty state instead of disappearing.
-   */
-  embedded?: boolean;
-}) {
+/** Dates found in notes, waiting for a yes or no: the reminders page's Suggested view. */
+export function SuggestedRemindersPanel({ items }: { items: SuggestedReminderRow[] }) {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const visible = items.filter((i) => !dismissed.has(i.id));
 
   if (!visible.length) {
-    return embedded ? (
-      <div className="flex min-h-48 flex-col items-center justify-center gap-1 text-center">
-        <p className="font-medium">All reviewed</p>
-        <p className="text-sm text-muted-foreground">
-          Dates Orbit finds in your notes will wait here for you.
-        </p>
-      </div>
-    ) : null;
+    return (
+      <EmptyState
+        art="moon"
+        headingLevel={3}
+        title="All reviewed"
+        description="Dates Orbit finds in your notes will wait here for you."
+      />
+    );
   }
 
   return (
-    <section
-      className={cn(
-        "space-y-3",
-        !embedded && "rounded-2xl border border-amber-500/30 bg-amber-500/[0.04] p-5"
-      )}
-    >
-      {!embedded && (
-        <div className="flex items-center gap-2">
-          <Sparkles className="size-4 text-amber-600 dark:text-amber-300" />
-          <h2 className="text-sm font-medium text-foreground">
-            Suggested from your notes
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            {visible.length} to review
-          </span>
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground">
-        Dates Orbit found written in notes you captured. Nothing is scheduled until
-        you confirm it.
-      </p>
-      <ul className="space-y-2">
+    <section aria-labelledby="suggested-reminders">
+      <div className="flex items-baseline gap-2.5">
+        <h3 id="suggested-reminders" className="type-section">
+          Suggested from your notes
+        </h3>
+        <span className="type-support tabular-nums">{visible.length}</span>
+      </div>
+      <p className="type-support mt-1 pb-3">Nothing is scheduled until you confirm it.</p>
+      <ul className="divide-y divide-border/70 border-t border-border/70">
         {visible.map((item) => (
           <SuggestionRow
             key={item.id}
@@ -141,7 +116,7 @@ function SuggestionRow({
   }
 
   return (
-    <li className="rounded-xl border border-border/70 bg-card p-3">
+    <li className="py-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           {editing ? (
@@ -157,7 +132,7 @@ function SuggestionRow({
                 label={shortDayLabel(dueDate)}
                 className={cn(
                   "h-8 font-normal",
-                  item.yearInferred && "ring-1 ring-amber-500/50"
+                  item.yearInferred && "ring-1 ring-warning/50"
                 )}
               />
             </div>
@@ -165,20 +140,16 @@ function SuggestionRow({
             <>
               <div className="flex flex-wrap items-center gap-1.5">
                 <PriorityChip priority={item.priority} />
-                <p className="truncate text-sm font-medium text-foreground">
-                  {title}
-                </p>
+                <p className="type-row">{title}</p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {formatDue(new Date(item.dueDate))}
-                {item.contactName ? ` · ${item.contactName}` : ""}
-                {item.timingRationale ? ` · ${item.timingRationale}` : ""}
+              <p className="type-support">
+                {[formatDay(item.dueDate), item.contactName, item.timingRationale].filter(Boolean).join(", ")}
               </p>
             </>
           )}
 
           {item.yearInferred && (
-            <p className="text-xs text-warning">
+            <p className="text-sm text-warning">
               Year not stated in the notes — assumed{" "}
               {new Date(item.dueDate).getFullYear()}
             </p>
@@ -187,7 +158,7 @@ function SuggestionRow({
           <button
             type="button"
             onClick={() => setShowSource((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            className="inline-flex items-center gap-1 text-left text-sm text-muted-foreground hover:text-foreground"
           >
             {showSource ? (
               <ChevronUp className="size-3" />
@@ -197,7 +168,7 @@ function SuggestionRow({
             from &ldquo;{item.rawDatePhrase}&rdquo;
           </button>
           {showSource && (
-            <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">
+            <p className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
               {item.sourceExcerpt}
             </p>
           )}
