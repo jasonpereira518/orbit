@@ -155,7 +155,7 @@ test("every app page has its own title", async ({ page }) => {
     await expect.poll(() => page.title()).not.toBe("");
     titles.set(route, await page.title());
   }
-  const generic = [...titles].filter(([, t]) => t === "Orbit — Personal Networking Tracker");
+  const generic = [...titles].filter(([, t]) => t === "Orbit — Personal Networking Intelligence");
   expect(generic, "pages still on the default title").toEqual([]);
   const seen = new Map<string, string>();
   for (const [route, title] of titles) {

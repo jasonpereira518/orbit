@@ -40,7 +40,7 @@ export const metadata: Metadata = {
   // `document.title` changes, so pages sharing one title navigated in silence.
   title: {
     template: "%s · Orbit",
-    default: "Orbit — Personal Networking Tracker",
+    default: "Orbit — Personal Networking Intelligence",
   },
   description:
     "Remember, organize, and act on every meaningful relationship in your network.",

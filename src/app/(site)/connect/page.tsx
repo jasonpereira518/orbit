@@ -10,6 +10,7 @@ import {
 } from "@/components/marketing/marketing-doc";
 import { MarketingDocShell } from "@/components/marketing/marketing-doc";
 import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { SHARE_CARD } from "@/lib/share-card";
 
 /**
  * How to use Orbit from an assistant.
@@ -20,6 +21,7 @@ import { isClerkConfigured, isDemoMode } from "@/lib/auth";
  * it reads as part of the same family without joining that set.
  */
 export const metadata: Metadata = {
+  ...SHARE_CARD,
   title: "Use Orbit from Claude and ChatGPT",
   description:
     "Connect Orbit to Claude, ChatGPT, Claude Code or Cursor. Ask who you know, log what you discussed, and let your assistant draft a message you approve before it sends.",

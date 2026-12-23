@@ -41,6 +41,11 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
 ```
+- **Link picture:** `public/brand/orbit-share-1.jpg`, what an app shows when someone shares an Orbit link. Sunrise over the East Coast at night, with city lights, thin gold arcs between cities, and "Keep your connections in Orbit." under the name. `SHARE_CARD` in `src/lib/share-card.ts` puts it on every public page; it never goes in the root layout, the `(site)` layout or an `opengraph-image` file, because all three would reach the waitlist. Apps remember a picture by its address, so a changed picture gets the next number in its file name and in `SHARE_CARD`. It is drawn by a script from the Earth map in `public/landing/earth`, with no Blender. The script fails over 300 KB, or if a word leaves the middle square that some apps crop to. `--draft` is quicker for trying a change:
+
+```bash
+npx tsx scripts/brand/render-share-card.ts --out public/brand/orbit-share-2.jpg
+```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
 ## Names and wording

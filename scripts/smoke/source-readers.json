@@ -519,6 +519,12 @@
     "src/components/settings/integrations-dialog.tsx",
     "src/lib/import-job-runner.ts"
   ],
+  "smoke-share-card.ts": [
+    "e2e/07-a11y.spec.ts",
+    "src/app",
+    "src/app/(site)/layout.tsx",
+    "src/app/layout.tsx"
+  ],
   "smoke-site-css-sources.ts": [
     "src/app/(clerk)/layout.tsx",
     "src/app/(site)/layout.tsx",

@@ -364,6 +364,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-import-finish": "pure",
   "smoke-finish-scene-geometry": "pure",
   "smoke-linkedin-slug-guard": "pglite",
+  "smoke-share-card": "pglite", // public pages carry the link picture; the waitlist never does
   "smoke-shared-avatars": "pglite",
   "smoke-shared-avatar-reads": "pglite",
   "smoke-shared-avatar-writes": "pglite",
