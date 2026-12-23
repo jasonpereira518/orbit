@@ -786,3 +786,160 @@ test("Radar’s cards open the composer without drafting, and close once sent", 
     await radarOff(page);
   }
 });
+
+/** Presses `button` until the composer for `name` is up: an early click lands before React does. */
+async function pressUntilOpen(page: Page, button: Locator, name: string | RegExp): Promise<Locator> {
+  const box = page.getByRole("dialog", { name });
+  await untilHydrated(
+    async () => {
+      if (await box.isVisible()) return;
+      await button.click({ timeout: 5_000 });
+    },
+    () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
+  );
+  return box;
+}
+
+/** The composer opened by "Follow up": nothing drafted, and focus is in it. */
+async function openedFree(page: Page, box: Locator, before: number): Promise<void> {
+  // Past a closing popover's focus return, which must not take focus back out of the window.
+  await page.waitForTimeout(1_000);
+  await expect(aboutIn(box)).toBeFocused();
+  await expect(messageIn(box)).toHaveValue("");
+  expect(await calls(page)).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+}
+
+/** Writes a reminder about a saved person, as their own: from the reminders page. */
+async function addReminder(page: Page, title: string, person: string): Promise<void> {
+  await page.goto("/reminders");
+  const titleInput = page.getByPlaceholder("Call Alex about intro");
+  await untilHydrated(
+    async () => {
+      if (!(await titleInput.isVisible())) await page.getByRole("button", { name: "New reminder" }).first().click({ timeout: 5_000 });
+    },
+    () => expect(titleInput).toBeVisible({ timeout: 5_000 })
+  );
+  await titleInput.fill(title);
+  await page.getByRole("button", { name: "Contact", exact: true }).click();
+  await page.getByRole("combobox", { name: "Search people" }).fill(person);
+  await page.getByRole("option", { name: person }).click();
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  await expect(titleInput).toHaveCount(0);
+}
+
+test("Follow up in a list opens the composer without drafting", async ({ page }) => {
+  test.setTimeout(360_000);
+  const name = "Lina Listed";
+  await addPerson(page, everyDetail(name));
+  await untilHydrated(
+    () => page.locator("#follow-up").getByRole("button", { name: "3d", exact: true }).click({ timeout: 5_000 }),
+    () => expect(page.locator("#follow-up").getByText(/^Due /)).toBeVisible({ timeout: 10_000 })
+  );
+  const before = await calls(page);
+
+  await page.goto("/contacts");
+  const popover = page.getByText("Easy follow-up", { exact: true });
+  const trigger = page.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: /^Follow-up due / });
+  await untilHydrated(
+    async () => {
+      if (!(await popover.isVisible())) await trigger.click({ timeout: 5_000 });
+    },
+    () => expect(popover).toBeVisible({ timeout: 5_000 })
+  );
+  const listed = await pressUntilOpen(page, page.getByRole("button", { name: "Follow up", exact: true }), `Message ${name}`);
+  await expect(popover).toHaveCount(0);
+  await openedFree(page, listed, before);
+  // Back where the press came from, though the popover that held the button is gone.
+  await expect(trigger).toBeFocused();
+
+  await page.goto("/graph");
+  const star = page.locator(".react-flow__node-contact").filter({ hasText: name });
+  const showAll = page.getByRole("button", { name: /^Show all \d+/ });
+  await expect(async () => {
+    if (await showAll.isVisible()) await showAll.click();
+    await expect(star).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 90_000 });
+  const schedule = page.getByRole("button", { name: "Schedule follow-up" });
+  await expect(async () => {
+    if (!(await schedule.isVisible())) await star.click({ timeout: 3_000 });
+    await expect(schedule).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
+  await schedule.click();
+  const graphed = await pressUntilOpen(page, page.getByRole("button", { name: "Follow up", exact: true }), `Message ${name}`);
+  await openedFree(page, graphed, before);
+});
+
+test("the dashboard’s follow-ups and reminders open the composer", async ({ page }) => {
+  test.setTimeout(360_000);
+  await addPerson(page, everyDetail("Dash Board"));
+  // Only someone met gets a follow-up booked for now, which is what this card lists.
+  const notes = page.getByRole("textbox", { name: "Notes" });
+  await untilHydrated(
+    async () => {
+      if (!(await notes.isVisible())) await page.getByRole("button", { name: "Log interaction" }).click({ timeout: 5_000 });
+    },
+    () => expect(notes).toBeVisible({ timeout: 5_000 })
+  );
+  await notes.fill("Caught up with Dash Board over coffee.");
+  await page.getByRole("dialog").getByRole("button", { name: "Log interaction" }).click();
+  await expect(notes).toHaveCount(0, { timeout: 60_000 });
+
+  await page.goto("/dashboard");
+  const followUp = page.getByRole("button", { name: "Follow up", exact: true }).first();
+  await untilHydrated(
+    async () => {
+      if (!(await followUp.isVisible())) await page.getByRole("button", { name: /^Generate (follow-ups|more)$/ }).click({ timeout: 5_000 });
+    },
+    () => expect(followUp).toBeVisible({ timeout: 30_000 })
+  );
+  const before = await calls(page);
+  await openedFree(page, await pressUntilOpen(page, followUp, /^Message /), before);
+
+  const card = page.locator("#reminders");
+  const drafted = await pressUntilOpen(page, card.getByRole("button", { name: "Draft follow-up" }).first(), /^Message /);
+  await expect(drafted.getByText(/^From your reminder “.+”$/)).toBeVisible();
+  await expect(messageIn(drafted)).toHaveValue(/stub draft/);
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
+});
+
+test("Draft follow-up writes one draft for its reminder, never over unsent text", async ({ page }) => {
+  test.setTimeout(360_000);
+  const name = "Ada Asked";
+  const title = "Ask Ada about the role on LinkedIn";
+  await addPerson(page, everyDetail(name));
+  await addReminder(page, title, name);
+
+  const draft = page.getByRole("button", { name: "Draft follow-up" });
+  await untilHydrated(
+    async () => {
+      if (!(await draft.isVisible())) await page.getByText(title, { exact: true }).first().click({ timeout: 5_000 });
+    },
+    () => expect(draft).toBeVisible({ timeout: 10_000 })
+  );
+  const before = await calls(page);
+  let box = await pressUntilOpen(page, draft, `Message ${name}`);
+  await expect(box.getByRole("tab", { name: "LinkedIn" })).toHaveAttribute("aria-selected", "true");
+  await expect(box.getByText(`From your reminder “${title}”`)).toBeVisible();
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  const written = await messageIn(box).inputValue();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+
+  box = await pressUntilOpen(page, draft, `Message ${name}`);
+  await expect(messageIn(box)).toHaveValue(written);
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
+
+  // Unsent words of their own stay put.
+  await messageIn(box).fill("Words of my own");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  box = await pressUntilOpen(page, draft, `Message ${name}`);
+  await expect(messageIn(box)).toHaveValue("Words of my own");
+  await expect(box.getByText("You started this earlier")).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
+});

@@ -3,12 +3,11 @@
 import { PriorityChip } from "@/components/reminders/priority-chip";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { longRelativeLabel } from "@/lib/relative-date";
 import {
   Check,
   Coffee,
-  Copy,
   FileText,
   Mail,
   NotebookPen,
@@ -18,23 +17,20 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { draftFollowUpResponse } from "@/actions/reminders";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
+import { openReminderDraft } from "@/components/reminders/reminder-card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ReminderFormFields } from "@/components/reminders/reminder-form-dialog";
 import { ReminderSnoozeMenu } from "@/components/reminders/reminder-snooze-menu";
-import { friendlyError } from "@/lib/errors";
 import { dueLabelFor } from "@/lib/reminder-due-bucket";
 import { reminderTypeLabel, reminderTypeStyle } from "@/lib/reminder-display";
 import type { ReminderRow } from "@/lib/reminders-page";
-import { toast } from "@/lib/toast";
-import { TOAST_COPY } from "@/lib/toast-copy";
-import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-import { DraftLinkWarning } from "@/components/follow-up/draft-link-warning";
 
 /**
  * Everything about one reminder, editable in place: the fields, the person it's about,
- * where it came from, and a drafted follow-up. The same component fills the inline pane
+ * where it came from, and the way to draft a follow-up. The same component fills the inline pane
  * on wide screens and the sheet on narrow ones.
  */
 export function ReminderDetailPane({
@@ -165,24 +161,10 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 }
 
 function ContactSection({ item }: { item: ReminderRow }) {
-  const [drafting, start] = useTransition();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [purpose, setPurpose] = useState("");
+  const composeLive = useComposeLive();
   const action = cn(buttonVariants({ variant: "outline", size: "sm" }), "h-8 gap-1.5");
   const showDraft =
     item.actionKind === "follow_up" || item.actionKind === "email" || item.actionKind === "task";
-
-  function generate() {
-    start(async () => {
-      try {
-        const result = await draftFollowUpResponse(item.id);
-        setDraft(result.body);
-        setPurpose(result.purpose);
-      } catch (err) {
-        toast.error(friendlyError(err, "Couldn’t draft that follow-up — try again?"));
-      }
-    });
-  }
 
   return (
     <section aria-labelledby={`contact-${item.id}`}>
@@ -216,39 +198,23 @@ function ContactSection({ item }: { item: ReminderRow }) {
               <Mail className="size-3.5" /> Email
             </a>
           )}
-          {showDraft && (
-            <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5" disabled={drafting} onClick={generate}>
+          {composeLive && showDraft && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5"
+              onPointerEnter={preloadComposer}
+              onFocus={preloadComposer}
+              onClick={() =>
+                openReminderDraft({ contactId: item.contactId!, reminderId: item.id, title: item.title, description: item.description })
+              }
+            >
               <Sparkles className="size-3.5" />
-              {drafting ? "Drafting…" : draft ? "Redraft" : "Draft follow-up"}
+              Draft follow-up
             </Button>
           )}
         </div>
-        {draft && (
-          <div className="mt-3 rounded-lg bg-muted/50 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className="text-3xs font-medium uppercase tracking-wide text-muted-foreground">Draft</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 gap-1 px-2 text-xs"
-                onClick={async () => {
-                  if (await copyText(draft)) toast.success("Copied to clipboard", { keep: false });
-                  else toast.error(TOAST_COPY.copyFailed);
-                }}
-              >
-                <Copy className="size-3" /> Copy
-              </Button>
-            </div>
-            {purpose ? (
-              <p className="mb-1.5 text-xs text-muted-foreground">
-                <span className="font-medium">Purpose</span> · {purpose}
-              </p>
-            ) : null}
-            <p className="whitespace-pre-wrap text-sm text-muted-foreground">{draft}</p>
-            <DraftLinkWarning text={draft} />
-          </div>
-        )}
       </div>
     </section>
   );

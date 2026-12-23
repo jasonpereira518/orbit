@@ -12,12 +12,9 @@ import {
   reminders,
   type ReminderActionKind,
 } from "@/db/schema";
-import { listActiveGoalTexts } from "@/actions/goals";
 import { requireAuthenticatedUser, requireUserId, getDisplayProfile } from "@/lib/auth";
 import { asActionResult, UserFacingError } from "@/lib/errors";
 import { reportError } from "@/lib/report-error";
-import { generateFollowUpDraft } from "@/lib/follow-up-drafts";
-import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import {
   inferReminderActionKind,
   isReminderActionKind,
@@ -850,14 +847,6 @@ export async function reopenDoneReminderAction(id: string) {
     .returning(); // bare: a field selector breaks over the Db union
   revalidateReminderPaths();
   return rows.length > 0 ? { reminderId: id } : null;
-}
-
-/** Draft a follow-up message grounded in the reminder contact's conversation history. */
-export async function draftFollowUpResponse(reminderId: string) {
-  const userId = await requirePageUser("page.reminders");
-  const goals = await listActiveGoalTexts();
-  const writingInstructions = await loadWritingInstructions(userId);
-  return generateFollowUpDraft(userId, reminderId, goals, { writingInstructions });
 }
 
 export async function snoozeReminderAction(id: string, days = 7) {
