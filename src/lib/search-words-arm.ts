@@ -488,16 +488,18 @@ export async function wordsArm(
           sql` `
         )} when ${has("faint", bit(i))} then ${alikeIn("combinations", fullBits)} when ${has("hit", bit(i))} then ${num(PLACE.exactInD)} else 0 end`;
   /**
-   * The place of a word. The state that "MA" may be short for counts for less than any other word
-   * does, so that "Laura Kim in MA" is Laura Kim, and no Laura in Boston. The letters count in full.
+   * The place of a word. The states that "MA" and the like may be short for count, all of them
+   * together, for less than any other word does, so that "Laura Kim in MA" is Laura Kim, and no
+   * Laura in Boston. The letters count in full.
    */
   const finalPlace = (i: number) => {
     const place = placeOf(wordMatchers[i], i, fullBits);
     const others = words.flatMap((word, j) => (j === i || isLight[j] || word.guessed ? [] : [col("weights.w", j)]));
     if (!words[i].guessed || !others.length) return place;
+    const most = LIGHT_TOTAL / words.filter((word) => word.guessed).length;
     const { exact, stem } = wordMatchers[i];
     const isTyped = sql`${has("(top.tagged | top.now_at | top.was_at)", bit(i))} or ${says(sql`top.search_tsv`, [...exact, ...stem])}`;
-    return sql`least(${place}, case when ${isTyped} then 1 else ${num(LIGHT_TOTAL)} * least(${sql.join(others, sql`, `)}) / ${col("weights.w", i)} end)`;
+    return sql`least(${place}, case when ${isTyped} then 1 else ${num(most)} * least(${sql.join(others, sql`, `)}) / ${col("weights.w", i)} end)`;
   };
   const roughExtra = hasExtra
     ? sql`case when ${has("rough", inRole(words.length) | inDetail(words.length))} then ${num(PLACE.shortInAB)}

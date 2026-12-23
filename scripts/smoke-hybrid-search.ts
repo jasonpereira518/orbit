@@ -765,7 +765,7 @@ async function statesWrittenShort(db: Db) {
     const hits = names(await hybridSearchContacts(account, { query }));
     check(`"${query}" finds ${also} too`, hits.includes(also), hits.join(", "));
   }
-  // The town or the name says more than the state, whoever is closer.
+  // The town, the name or the job says more than the state, whoever is closer.
   const towns = "smoke-hybrid-town-and-state-user";
   await addPeople(db, towns, [
     { fullName: "Ann Bos", location: "Boston", closeness: 5 },
@@ -775,8 +775,16 @@ async function statesWrittenShort(db: Db) {
     { fullName: "Sarah Chen", location: "Leeds", closeness: 5 },
     { fullName: "Sarah Lee", location: "Pittsburgh, Pennsylvania", closeness: 90 },
     { fullName: "Wei Chen", location: "Oslo", closeness: 90 },
+    { fullName: "Ed Des", title: "Designer", location: "Oslo", closeness: 5 },
+    { fullName: "Flo Kan", title: "Clerk", location: "Kansas City, Missouri", closeness: 90 },
+    { fullName: "Gus Ric", title: "Welder", location: "Richmond, Virginia", closeness: 5 },
+    { fullName: "Hal Osl", title: "Welder", location: "Oslo", closeness: 90 },
   ]);
-  for (const [query, first] of [["Boston MD", "Ann Bos"], ["Buffalo, NY", "Cy Buf"], ["Sarah Chen, PA", "Sarah Chen"]]) {
+  for (const [query, first] of [
+    ["Boston MD", "Ann Bos"], ["Buffalo, NY", "Cy Buf"], ["Sarah Chen, PA", "Sarah Chen"],
+    // And more than two states, but whoever has the job and lives in one of them is still the one.
+    ["designers in KS or MO", "Ed Des"], ["welders in VA or WV", "Gus Ric"],
+  ]) {
     const hits = names(await hybridSearchContacts(towns, { query }));
     check(`"${query}" finds ${first} first`, hits[0] === first, hits.join(", "));
   }

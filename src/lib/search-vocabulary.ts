@@ -422,7 +422,8 @@ export const SAME_PLACE: ReadonlyArray<readonly string[]> = [
  * MA", "Cambridge, MA") and after "in", "from", "near" and "around", and are a guess even there.
  * Without those that are small words ("in OR", "ME", "ON") and those that more often mean another
  * thing in all of these ("in AR", "in MS", "in QC"). Florida, New Jersey, New York and Texas never
- * do. They are places wherever they stand, listed among those too, and a guess only after a town.
+ * do. They are places wherever they stand, listed among those too, and a guess only after a town or
+ * a word that we do not know ("Buffalo NY", "Deloitte NY").
  */
 export const SHORT_STATES: Readonly<Record<string, string>> = {
   az: "arizona", bc: "british columbia", ca: "california", co: "colorado", ct: "connecticut", fl: "florida",

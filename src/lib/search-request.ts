@@ -46,8 +46,8 @@ export type RequestWord = {
   /** Part of a longer name, so no person: "Boston" of "Boston College alumni". */
   inName?: true;
   /**
-   * `alts` are of the state that the word may be short for: "MA" may be a degree as well. Whoever
-   * has only those comes after everyone who has one more of the other words.
+   * `alts` are of the state that the word may be short for: "MA" may be a degree as well. Beside
+   * other words those count for little, however many states there are.
    */
   guessed?: true;
 };

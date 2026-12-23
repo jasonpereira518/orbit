@@ -501,6 +501,16 @@ async function otherWaysOfSayingIt() {
   t.check("and the letters as typed for as much as ever", hitOf(named, both)!.places[2] > 0.9, show(hitOf(named, both)!.places));
   t.check("so whoever has the name comes first", ids(named)[0] === laura, show(named.hits.map((h) => [h.fullName, h.places])));
   placed("and where it is all that was typed the state counts in full", await search(V, "anyone in MA"), resident, [0.85]);
+
+  // Kansas City is in one state by its name and in the other by where it is.
+  const designer = await add(V, "Ann Orr", { title: "Designer", location: "Oslo" });
+  const city = await add(V, "Bo Fox", { location: "Kansas City, Missouri" });
+  const either = await search(V, "designers in KS or MO");
+  const [designers, ks, mo] = either.weights;
+  const [, inKansas, inMissouri] = hitOf(either, city)!.places;
+  t.check("two of them together count for less than any other word",
+    inKansas > 0 && inMissouri > 0 && inKansas * ks + inMissouri * mo <= 0.5 * designers + 1e-9, show([either.weights, hitOf(either, city)!.places]));
+  t.check("so the designer comes first", ids(either)[0] === designer, show(either.hits.map((h) => [h.fullName, h.places])));
 }
 
 /** However long the town's name is, whoever has the job elsewhere comes before those only living there. */
