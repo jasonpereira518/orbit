@@ -48,7 +48,7 @@ export function ContactRelatedReachOut({
         size="icon"
         variant="ghost"
         // Quiet until its row is pointed at or tabbed to. Always there on a touch screen.
-        className="text-muted-foreground opacity-0 group-focus-within/person:opacity-100 group-hover/person:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+        className="text-muted-foreground pointer-fine:opacity-0 group-focus-within/person:opacity-100 group-hover/person:opacity-100 focus-visible:opacity-100"
         aria-label={`Reach out to ${contactName}`}
         title="Reach out"
         onClick={() => setOpen(true)}

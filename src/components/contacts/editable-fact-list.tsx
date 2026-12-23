@@ -90,7 +90,7 @@ export function EditableFactList({
             className={cn(
               "-my-1 -mr-1.5 text-muted-foreground",
               items.length > 0 &&
-                "opacity-0 group-hover/facts:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                "pointer-fine:opacity-0 group-hover/facts:opacity-100 focus-visible:opacity-100"
             )}
             onClick={beginEdit}
             aria-label={`Edit ${title.toLowerCase()}`}
