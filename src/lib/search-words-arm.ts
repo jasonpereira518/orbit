@@ -102,9 +102,16 @@ type Said = Pick<RequestWord, "cue" | "unsure" | "inName">;
 const better = (a: Places, b: Places) =>
   Object.fromEntries(Object.entries(a).map(([place, worth]) => [place, Math.max(worth, b[place as keyof Places])])) as Places;
 
+/**
+ * What a name is worth where it is a guess that one was typed, as "Sarah" of "ex-Harper Sarah"
+ * is. More than a mention of it, and less than what was asked for: of "in Santa Barbara" the town,
+ * and no Barbara who lives elsewhere.
+ */
+const GUESSED_NAME = 0.8;
+
 function placesFor({ cue, unsure, inName }: Said): Places {
   if (!cue) return PLACE;
-  if (unsure) return better(SAID[cue], PLACE);
+  if (unsure) return { ...better(SAID[cue], PLACE), exactInA: GUESSED_NAME };
   // Who studied elsewhere and lives in Boston is not what "Boston College" asks for.
   return inName ? { ...SAID[cue], ...ONLY_MENTIONED } : SAID[cue];
 }
@@ -112,8 +119,8 @@ function placesFor({ cue, unsure, inName }: Said): Places {
 const mayBePerson = ({ cue, unsure, inName }: Said) => !cue || (unsure === true && !inName);
 /** Whether a past job is the best match there is, better even than a current one. */
 const leftIsBest = (said: Said) => placesFor(said).pastJob === 1;
-/** The labels of a person's name and role, or of the role alone where a name is not meant. */
-const roleLabels = (said: Said) => (mayBePerson(said) ? "AB" : "B");
+/** The labels of a person's name and role, or of the role alone where something was said of the word. */
+const roleLabels = (said: Said) => (said.cue ? "B" : "AB");
 
 /**
  * Longer than any real word or company name. Without a limit a pasted page reaches Postgres as
@@ -346,7 +353,6 @@ function placeOf(m: Matcher, i: number, { row, text, role }: Source = TOP): SQL 
         ...inTitle(place.exactInB, m.exact),
         ...inTitle(place.stemInAB, m.stem),
         ...inTitle(place.shortInAB, m.short),
-        ...inLabels(place.stemInAB, m.stem, "A"),
         ...inLabels(SAID.past.exactInB, inText(m), "B"),
       ]
     : [
@@ -361,7 +367,8 @@ function placeOf(m: Matcher, i: number, { row, text, role }: Source = TOP): SQL 
       [isNoCompany ? SAID.past.currentJob : place.currentJob, has(`${row}.now_at`, bit(i))],
       [place.shortInTag, has(`${row}.tagged_short`, bit(i))],
       [place.pastJob, has(`${row}.was_at`, bit(i))],
-      ...(mayBePerson(m) ? inLabels(place.exactInA, m.exact, "A") : []),
+      // A name that is guessed at counts the same in any form of the word.
+      ...(mayBePerson(m) ? inLabels(place.exactInA, m.cue ? [...m.exact, ...m.stem] : m.exact, "A") : []),
       ...inRole,
       ...inLabels(place.exactInC, m.exact, "C"),
       ...inLabels(place.shortInC, m.short, "C"),

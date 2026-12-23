@@ -902,10 +902,27 @@ async function guessesOnlyAdd(db: Db) {
     { fullName: "Harper Lee", title: "Clerk", closeness: 90 },
   ]);
   await db.insert(contactExperiences).values([leftJob(either, leftIt, "Harper"), { ...leftJob(either, there, "Harper"), isCurrent: true, endYear: null }]);
-  for (const query of ["who left Quill or Harper"]) {
+  for (const query of ["who left Quill or Harper", "who used to work at Quill or Harper"]) {
     const hits = await hybridSearchContacts(either, { query });
     check(`"${query}": whoever left Harper comes before somebody closer who is there, or has the name`,
       hits[0]?.fullName === "Ada Left" && hits.length === 3, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+  }
+
+  // A first name inside the name of a town or a company is a guess too, and worth less than the
+  // town or the company that was asked for.
+  const inside: [queries: string[], asked: Omit<Person, "fullName">, named: Person][] = [
+    [["people in Santa Barbara", "people from Santa Barbara", "who lives in Santa Barbara"],
+      { location: "Santa Barbara, California" }, { fullName: "Barbara Diaz", location: "Santa Cruz, California" }],
+    [["who works at Morgan Stanley", "people from Morgan Stanley"], { company: "Morgan Stanley" }, { fullName: "Stanley Kim", company: "JP Morgan" }],
+  ];
+  for (const [n, [queries, asked, named]] of inside.entries()) {
+    const userId = `smoke-hybrid-inside-${n}`;
+    await addPeople(db, userId, [{ fullName: "Ada There", title: "Clerk", closeness: 5, ...asked }, { title: "Clerk", closeness: 90, ...named }]);
+    for (const query of queries) {
+      const hits = await hybridSearchContacts(userId, { query });
+      check(`"${query}": whoever is there comes before somebody closer with part of it as a first name`,
+        same(names(hits), ["Ada There", named.fullName]), hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+    }
   }
 
   const accounts = GUESSED.map(([query, place, name, word], n) => {
