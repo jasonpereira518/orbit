@@ -97,7 +97,8 @@ function answer(v: Answer) {
 }
 function payload(i: number, swap: number) {
   const a = sides[swap].answers[i], b = sides[1-swap].answers[i];
-  if (!a && !b) return "unavailable";
+  // No credit for an unpaired answer. Keep the full suite denominator.
+  if ((!a && !b) || (suiteName === "transfer" && (!a || !b))) return "unavailable";
   if (!a || !b) throw Error("Asymmetric missing answer");
   const c = suite.cases[i];
   return JSON.stringify({records, update: c.id.endsWith("-withdrawn")
@@ -136,7 +137,7 @@ const pairs: Pair[] = suite.cases.map((c,i) => {
   return saved.find(p => p.id===c.id && p.digest===digest) ?? {id:c.id,digest,first:randomInt(2),votes:[]};
 });
 function verdict(p: Pair, index: number) {
-  if (!sides[0].answers[index]) return "unavailable";
+  if (sides.some(s => !s.answers[index])) return "unavailable";
   if (p.votes.length !== 2) return "pending";
   const [a,b] = p.votes.map(({winner},j) => winner==="tie" ? "tie" :
     ((winner==="A"?0:1)^j^p.first) ? "candidate" : "baseline");
@@ -148,7 +149,7 @@ async function main() {
     while (next<pairs.length) {
       const i=next++;
       const p=pairs[i];
-      if (!sides[0].answers[i]) continue;
+      if (sides.some(s => !s.answers[i])) continue;
       while (p.votes.length<2) {
         p.votes.push(await judge(payload(i,p.first^p.votes.length)));
         writeFileSync(cache,JSON.stringify({model,instructions,pairs},null,2)+"\n");
@@ -163,7 +164,7 @@ async function main() {
   console.log(summary);
   if (summary.pending) throw Error("Incomplete votes. Use --live to resume.");
   const metrics = sides.map(({answers,runs})=>{
-    const times=answers.flatMap(a=>a ? [a.elapsedMs] : []).sort((a,b)=>a-b);
+    const times=answers.flatMap((a,i)=>a && outcomes[i] !== "unavailable" ? [a.elapsedMs] : []).sort((a,b)=>a-b);
     const required=suite.cases.reduce((sum,c)=>sum+c.mustMention.length,0);
     return {required, named:required-answers.reduce((n,a,i)=>n+(a ? a.missing.length : suite.cases[i].mustMention.length),0),
       unknownCitations:answers.reduce((n,a)=>n+(a?.unknownCitations ?? 0),0),
