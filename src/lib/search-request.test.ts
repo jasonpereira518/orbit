@@ -928,16 +928,31 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
     ["former Via security people", ["security:past?"]],
     // Words that are one place are read alike.
     ["used to work at New York Life", ["new:past!", "york:past!", "life:past?"]],
-    // What comes after "and" or "or" may be another name, or what they do now.
-    ["who used to work at Quill or Harper", ["quill:past", "harper:past?"]],
-    ["anyone at Quill or Harper", ["quill:org", "harper:org?"]],
-    ["who left Google and teaches yoga", ["google:past", "teaches:past?", "yoga:past?"]],
-    ["who used to work at Google and invests", ["google:past", "invests:past?"]],
-    ["ex-Quill and Boston", ["quill:past", "boston:past?"]],
-    // Unless it is a place we know, where a place may be meant.
-    ["people from Quill and Boston", ["quill:org?", "boston:near"]],
+    // What comes after "or" is another of the same, read as the first one is.
+    ["who used to work at Quill or Harper", ["quill:past", "harper:past"]],
+    ["anyone at Quill or Harper", ["quill:org", "harper:org"]],
+    ["who works at Google or Google Ventures", ["google:org", "ventures:org?"]],
+    ["who left Google or Google Ventures", ["google:past", "ventures:past?"]],
+    ["who went to Harvard or Michigan State", ["harvard:alum?", "michigan:alum!", "state:alum?"]],
+    ["who works at Google or Boston Scientific", ["google:org", "boston:org!", "scientific:org?"]],
+    ["who studied at Quill or Texas", ["quill:alum", "texas:alum"]],
+    ["people near Keswick or Harper", ["keswick:near", "harper:near"]],
     ["people from Quill or Boston Scientific", ["quill:org?", "boston:org?", "scientific:org?"]],
     ["anyone in Boston or Chicago", ["boston:near", "chicago:near"]],
+    // After "and" a word may as well be what they do now.
+    ["who left Google and teaches yoga", ["google:past", "teaches:past?", "yoga:past?"]],
+    ["who used to work at Google and invests", ["google:past", "invests:past?"]],
+    // A place we know, or a word typed before, is another of the same there too.
+    ["people at Google and Boston Scientific", ["google:org", "boston:org!", "scientific:org?"]],
+    ["ex-Quill and Boston", ["quill:past", "boston:past"]],
+    ["people from Quill and Boston", ["quill:org?", "boston:near"]],
+    ["who left Google and Google Ventures", ["google:past", "ventures:past?"]],
+    // The same word twice is what the small word was said of, however the two are joined.
+    ["who works at Johnson and Johnson", ["johnson:org"]],
+    ["who works at Johnson & Johnson", ["johnson:org"]],
+    ["ex-Johnson and Johnson", ["johnson:past"]],
+    ["former Johnson & Johnson employees", ["johnson:past"]],
+    ["people from Quill, at Quill", ["quill:org"]],
     // The place an organization is named after, where that is what was asked for.
     ["who works at Boston Scientific", ["boston:org!", "scientific:org?"]],
     ["anyone at Bank of America", ["bank:org", "america:org!"]],
@@ -971,9 +986,7 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
   assert.ok(altsOf("ex-Quill Texas", 1).includes("austin"));
   assert.ok(altsOf("Texas employees").includes("austin"));
   // It is nobody's name there, as the first word is not: "ex-Quill and Sarah" is typed by no one.
-  for (const query of ["who left Quill or Harper", "anyone at Quill or Harper", "who left Google and teaches"]) {
-    assert.equal(full(query).at(-1)!.inName, true, query);
-  }
+  assert.equal(full("who left Google and teaches").at(-1)!.inName, true);
   // And a school is nowhere else: nobody is a Michigan alum for living in Detroit.
   assert.deepEqual(altsOf("Michigan alumni"), []);
   // Read two ways in one request, a word is read neither way.

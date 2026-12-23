@@ -866,8 +866,8 @@ const GUESSED: [query: string, place: "left" | "company" | "location", name: str
 ];
 
 /**
- * After "and", what somebody does today, or where they are: nothing that "left" or "used to" was
- * said of. Whoever has it as a title or a location comes before a closer mention.
+ * After "and", what somebody does today: nothing that "left" or "used to" was said of. Whoever has
+ * it as a title comes before a closer mention.
  */
 const AFTER_AND: [query: string, left: string, asked: Omit<Person, "fullName">, mention: string][] = [
   ["who left Google and teaches yoga", "Google", { title: "Yoga Teacher" }, "His wife teaches yoga."],
@@ -876,7 +876,45 @@ const AFTER_AND: [query: string, left: string, asked: Omit<Person, "fullName">, 
   ["who left McKinsey and consults", "McKinsey", { title: "Consultant" }, "Asked who consults."],
   ["who left Google and paints", "Google", { title: "Portrait Painter" }, "Paints at weekends."],
   ["ex-Google and security", "Google", { title: "Security Lead" }, "Asked about home security."],
-  ["ex-Quill and Boston", "Quill", { title: "Clerk", location: "Boston" }, "Loves Boston."],
+];
+
+type Placed = Person & { job?: [organization: string, isCurrent: boolean] };
+
+/**
+ * A name after "or", and one typed again after "and" or "&", is another of what the small word
+ * was said of. The first person of each row is the one asked for; the others are closer, and have
+ * only the name, the place in it, or the wrong side of "left".
+ */
+const ANOTHER_OF_THE_SAME: [queries: string[], people: Placed[]][] = [
+  [["who works at Johnson and Johnson", "anyone at Johnson and Johnson", "who works at Johnson & Johnson"], [
+    { fullName: "Ada Asked", title: "Chemist", company: "Johnson and Johnson", job: ["Johnson and Johnson", true], closeness: 5 },
+    { fullName: "Boris Johnson", title: "Teacher", closeness: 90 },
+  ]],
+  [["who used to work at Johnson and Johnson", "ex-Johnson and Johnson", "former Johnson and Johnson employees"], [
+    { fullName: "Ada Asked", title: "Chemist", job: ["Johnson and Johnson", false], closeness: 5 },
+    { fullName: "Dee There", title: "Clerk", company: "Johnson and Johnson", job: ["Johnson and Johnson", true], closeness: 90 },
+    { fullName: "Boris Johnson", title: "Teacher", closeness: 90 },
+  ]],
+  [["who left Google or Google Ventures", "who used to work at Google or Google Ventures", "who left Google and Google Ventures"], [
+    { fullName: "Ada Asked", title: "Clerk", job: ["Google", false], closeness: 5 },
+    { fullName: "Dee There", title: "Clerk", company: "Google", job: ["Google", true], closeness: 90 },
+  ]],
+  [["who works at Google or Boston Scientific", "people at Google and Boston Scientific"], [
+    { fullName: "Ada Asked", title: "Clerk", company: "Google", closeness: 5 },
+    { fullName: "Bo Boston", title: "Clerk", location: "Boston", closeness: 90 },
+  ]],
+  [["who went to Harvard or Michigan State", "who studied at Harvard or Michigan State"], [
+    { fullName: "Ada Asked", title: "Clerk", school: "Harvard", closeness: 5 },
+    { fullName: "Bo Detroit", title: "Clerk", location: "Detroit, Michigan", closeness: 90 },
+  ]],
+  [["who went to Michigan or Michigan State"], [
+    { fullName: "Ada Asked", title: "Clerk", school: "University of Michigan", closeness: 5 },
+    { fullName: "Bo Troy", title: "Clerk", location: "Troy, Michigan", closeness: 90 },
+  ]],
+  [["people near Keswick or Harper"], [
+    { fullName: "Ada Asked", title: "Clerk", location: "Harper", closeness: 5 },
+    { fullName: "Bo Works", title: "Clerk", company: "Harper", closeness: 90 },
+  ]],
 ];
 
 /** A guess at what a word is said of may add to what a match is worth, and takes nothing away. */
@@ -907,6 +945,28 @@ async function guessesOnlyAdd(db: Db) {
     check(`"${query}": whoever left Harper comes before somebody closer who is there, or has the name`,
       hits[0]?.fullName === "Ada Left" && hits.length === 3, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
   }
+
+  for (const [n, [queries, people]] of ANOTHER_OF_THE_SAME.entries()) {
+    const userId = `smoke-hybrid-another-${n}`;
+    const ids = await addPeople(db, userId, people.map(({ job: _job, ...person }) => person));
+    const jobs = people.flatMap(({ job }, i): Past[] => (job ? [{ ...leftJob(userId, ids[i], job[0]), ...(job[1] && { isCurrent: true, endYear: null }) }] : []));
+    if (jobs.length) await db.insert(contactExperiences).values(jobs);
+    for (const query of queries) {
+      const hits = await hybridSearchContacts(userId, { query });
+      check(`"${query}": whoever was asked for comes before somebody closer with less of it`,
+        hits[0]?.fullName === "Ada Asked", hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+    }
+  }
+  // A school named after a state is asked for by its name, and nobody for living in the state.
+  const school = "smoke-hybrid-or-school-user";
+  await addPeople(db, school, [
+    { fullName: "Ada Notes", title: "Clerk", notes: "Studied at Texas.", closeness: 50 },
+    { fullName: "Bo Marfa", title: "Clerk", location: "Marfa, Texas", closeness: 50 },
+    { fullName: "Cy Houston", title: "Clerk", location: "Houston", closeness: 50 },
+  ]);
+  const studied = names(await hybridSearchContacts(school, { query: "who studied at Quill or Texas" }));
+  check("\"who studied at Quill or Texas\": the notes that say so, then who lives there, and nobody for living in Houston",
+    same(studied, ["Ada Notes", "Bo Marfa"]), studied.join(", "));
 
   // A first name inside the name of a town or a company is a guess too, and worth less than the
   // town or the company that was asked for.

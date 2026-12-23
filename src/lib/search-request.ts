@@ -300,11 +300,16 @@ export function parseSearchRequest(text: string): SearchRequest {
       const lists = [...formsOf.get(same)!, alts];
       formsOf.set(same, lists);
       same.alts = inTurn(lists).filter((form) => form !== same.text);
-      // "Harper at Harper" is a person as much as a company.
-      if (same.cue !== (cue ?? undefined) || same.unsure !== (unsure || undefined)) {
+      if (same.cue !== (cue ?? undefined)) {
+        // "Harper at Harper" is a person as much as a company.
         delete same.cue;
         delete same.unsure;
         delete same.inName;
+      } else if (same.unsure && !unsure) {
+        // Of "Johnson & Johnson" the first is what "at" was said of, and so the name is.
+        delete same.unsure;
+        if (inName) same.inName = true;
+        else delete same.inName;
       }
       return;
     }

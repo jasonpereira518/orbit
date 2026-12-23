@@ -229,7 +229,7 @@ type Reading = {
   cue: Cue | null;
   /** The last word it was said of. Whatever comes after that one may be something else. */
   named: number | null;
-  /** An "and" or "or" came since: the next word may be another such name, or have nothing to do with it. */
+  /** An "and" came since: the next word may be another such name, or have nothing to do with it. */
   joined: boolean;
   /** Set while what is told is over, as after "used to". */
   over: boolean;
@@ -337,8 +337,9 @@ function readBetween(so: Reading, i: number): boolean {
   // One side of "near Paris and sells insurance" is no place, and "at Greater Giving" is a name.
   const isApart = (text === "and" && so.cue === "near") || (text === "greater" && so.nameNext && !isPlaceAt(so.typed, i, so.known));
   if (JOINING.has(text) && !isApart) {
-    // "At Quill or Harper" names two, and "left Quill and teaches" one.
-    so.joined ||= text === "and" || text === "or";
+    // Both of "at Quill or Harper" are what "at" is said of. "Left Quill and teaches" names one.
+    if (text === "or") so.named = null;
+    so.joined ||= text === "and";
     return true;
   }
   if (!isSuffix(so.typed, i) || so.read[i - 1].worth !== "full") return false;
@@ -367,7 +368,12 @@ function isMeant(so: Reading, i: number): boolean {
 
 /** Any other word, which is what the cue before it was said of. */
 function readMeant(so: Reading, i: number): void {
-  const { typed, known, read, cue, named, joined, mayBePlace } = so;
+  const { typed, known, read, cue, joined, mayBePlace } = so;
+  const isPlace = isPlaceAt(typed, i, known);
+  // After "and", a word may have nothing to do with what came before it, unless it is a place we
+  // know or was typed before. Those are another of the same: "Johnson and Johnson".
+  const isGuess = joined && !isPlace && !typed.slice(0, i).some(({ text }) => text === typed[i].text);
+  const named = joined && !isGuess ? null : so.named;
   const meant = isMeant(so, i);
   so.right = so.nameNext = so.joined = false;
   if (!meant) {
@@ -380,19 +386,16 @@ function readMeant(so: Reading, i: number): void {
   }
   so.named = cue && i;
   // "San" and "Francisco", or "real" and "estate", are one thing.
-  if (cue && named !== null && !joined && known[i] && known[i] === known[named]) {
+  if (cue && named !== null && !isGuess && known[i] && known[i] === known[named]) {
     read[i] = { ...read[named] };
     return;
   }
   // "Keswick-based": a place, unless it is "plant-based".
   const isBase = !cue && typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
-  // After "and" a word starts a name of its own, and nothing that came before settles what it is.
-  const startsName = named === null || joined;
-  const isFirst = startsName && !joined;
-  const isPlace = isPlaceAt(typed, i, known);
-  const goesOn = startsName && isPlace && mayStartName(typed, i, known);
+  const isFirst = named === null && !isGuess;
+  const goesOn = isFirst && isPlace && mayStartName(typed, i, known);
   // "From Boston" is a place, and so are both of "from Austin, Texas", unless they start a name.
-  if (cue === "org" && mayBePlace && isPlace && startsName && !goesOn) so.cue = "near";
+  if (cue === "org" && mayBePlace && isFirst && isPlace && !goesOn) so.cue = "near";
   if (isPlace && (isBase || so.cue === "in" || so.cue === "near")) {
     read[i] = { worth: "full", cue: "near" };
     return;
@@ -406,8 +409,8 @@ function readMeant(so: Reading, i: number): void {
     // Something else beside a place is not near anything: "based in Boston, sales".
     cue: isBase || (cue === "near" && !isFirst) ? "in" : cue,
     unsure: isBase || !isSettled,
-    // After "and" it is nobody's name either: "ex-Quill and Sarah" is typed by no one.
-    inName: isOfName || goesOn || joined || (isFirst && !isSettled),
+    // Such a word after "and" is nobody's name either: "ex-Quill and Sarah" is typed by no one.
+    inName: isOfName || goesOn || isGuess || (isFirst && !isSettled),
     isOrg: !mayBePlace,
   };
 }

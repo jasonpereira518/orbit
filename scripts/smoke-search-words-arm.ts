@@ -182,7 +182,8 @@ async function whatWasSaidOfAWord() {
     ["anyone based in Boston, Lincoln", [0.8, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
     // And where it can be no name, it counts as none.
     ["who was from Lincoln before?", [0.6, 0.7, 0.9, 0.97, 0.7, 1, 0.7]],
-    ["who left Quill or Lincoln", [0.6, 0.7, 0.9, 0.97, 0.7, 1, 0.7]],
+    // After "or" it is another they left, as the first is.
+    ["who left Quill or Lincoln", [0.6, 0.7, 0.7, 0.9, 0.7, 1, 0.7]],
     // And either a town or an employer.
     ["who moved to Lincoln", [0.6, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
   ];
