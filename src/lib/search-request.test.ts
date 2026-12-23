@@ -565,6 +565,10 @@ test("alumni of a place were once there", () => {
     ["any good Tufts grads", ["tufts:alum"]],
     ["designers who graduated from Tufts", ["designers", "tufts:alum"]],
     ["who studied at Tufts", ["tufts:alum"]],
+    // Where they studied, and not where they are.
+    ["who studied in Paris", ["paris:alum"]],
+    ["who went to school in Boston", ["school:alum", "boston:alum"]],
+    ["Tufts grads in Boston", ["tufts:alum", "boston:near"]],
     ["she went to Brown", ["brown:alum"]],
     ["who attended Brown?", ["brown:alum"]],
     // A job, or all that was typed.
@@ -574,6 +578,64 @@ test("alumni of a place were once there", () => {
     ["Bianca Grady", ["bianca", "grady"]],
   ];
   for (const [query, expected] of rows) assert.deepEqual(cues(query), expected, query);
+});
+
+/** Names made of ordinary words, or of places. */
+const NAMES = {
+  people: [
+    "Rita Most", "Paul Still", "Sandra Good", "Able Mensah", "June Right", "Chris Love", "Kim Best", "Paris Cole",
+    "Jordan London", "Ann Need",
+  ],
+  employers: [
+    "Via", "Even", "Just Eat", "Thing Testing", "Many Pets", "Reach Capital", "Best Buy", "Help Scout", "Harbor Network",
+    "Other Half Brewing", "Expert Systems", "Position Imaging", "Among Equals", "Near Protocol", "Team Rubicon",
+    "Background Press", "Boston Consulting", "Air France", "Houston Methodist", "Texas Instruments", "Used Goods Depot",
+    "Former Studio", "Left Coast Ventures", "Works Progress", "New York Life",
+    "Bank of America", "Associated Bank", "Bank of the West", "Chicago Community Bank", "First Republic Bank",
+  ],
+  schools: [
+    "University of Chicago", "University of Texas", "Boston College", "Washington State", "Michigan", "Georgia Tech",
+    "Paris School of Economics", "London Business School", "Texas Christian University", "New York University",
+  ],
+};
+/** What may be said of the words of a name in each way of asking. "None" is a word nothing is said of. */
+const WAYS: [names: string[], cues: string[], ways: string[]][] = [
+  [NAMES.people, ["none"], ["X", "do you know X?", "introduce me to X"]],
+  [NAMES.employers, ["org", "none"], [
+    "who works at X", "anyone at X?", "people from X", "someone from X", "who works for X", "do you know anyone at X", "people at X in Leeds", "X employees",
+  ]],
+  [NAMES.employers, ["past", "none"], ["who used to work at X", "ex-X"]],
+  [NAMES.employers, ["alum", "past", "none"], ["X alumni"]],
+  [NAMES.schools, ["alum", "org"], [
+    "who went to X", "who graduated from X", "who studied at X", "X alumni", "X grads", "graduates of X", "anyone at X?", "who went to X in Leeds",
+  ]],
+  // Two of them are states as well, which is what "from" most likely means.
+  [NAMES.schools.filter((name) => name !== "Michigan" && name !== "Washington State"), ["org"], ["people from X", "anyone from X in Leeds"]],
+];
+
+test("every word of a name is looked for, whatever it is made of and however it is asked for", () => {
+  let asked = 0;
+  for (const [names, allowed, ways] of WAYS) {
+    for (const name of names) {
+      for (const way of ways) {
+        const query = way.replace("X", name);
+        // As likely about whoever left Studio.
+        if (query === "Former Studio employees") continue;
+        const got = words(query);
+        const parts = name.toLowerCase().split(" ").filter((part) => part !== "of" && part !== "the");
+        const found = parts.map((part) => got.find((w) => w.text === part));
+        asked++;
+        assert.ok(found.every(Boolean), `"${query}" looks for ${got.map((w) => w.text).join(", ")}`);
+        const inFull = found.filter((w) => !w!.light);
+        assert.ok(inFull.length > 0 || got.every((w) => w.light), `"${query}" counts none of the name in full`);
+        for (const w of inFull) {
+          assert.ok(allowed.includes(w!.cue ?? "none"), `"${query}" reads ${w!.text} as ${w!.cue}`);
+          assert.equal(w!.share, undefined, `"${query}" counts ${w!.text} for less than the rest`);
+        }
+      }
+    }
+  }
+  assert.ok(asked > 400, String(asked));
 });
 
 test("without such a word nothing is said about a word", () => {

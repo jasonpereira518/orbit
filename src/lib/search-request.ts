@@ -457,7 +457,9 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
       over = false;
       cue = null;
     }
-    const given = startsName ? null : over && text === "of" ? "org" : cueOf(typed, i);
+    let given = startsName ? null : over && text === "of" ? "org" : cueOf(typed, i);
+    // "Who studied in Paris" and "went to school in Boston" say nothing of where they are now.
+    if (given === "in" && (cue === "alum" || STUDYING.has(typed[i - 1]?.text))) given = "alum";
     if (given) {
       // "Who left Harper and joined Quill" is there now.
       if (text === "joined" && !endsInPast) over = false;
@@ -466,7 +468,7 @@ function readInContext(typed: TypedWord[], known: Array<Known | undefined>, look
       onlyNext = false;
       right = text === "at" || text === "for";
       nameNext = NOT_A_VERB_AFTER.has(text) && (given === "org" || given === "alum");
-      mayBePlace = text === "from" || text === "to";
+      mayBePlace = text === "from" || text === "to" || text === "in";
       return;
     }
     // "Tufts grads" and "Quill employees", and neither "graduate students" nor "employee relations".
