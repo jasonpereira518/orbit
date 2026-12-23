@@ -34,7 +34,8 @@ export function RecipientField({
 }) {
   const listId = useId();
   const [text, setText] = useState("");
-  const [focused, setFocused] = useState(false);
+  // Whether suggestions are wanted: on by focus and typing, off by Escape, leaving, or a chip's X.
+  const [wanted, setWanted] = useState(false);
   const [results, setResults] = useState<ComposeRecipient[]>([]);
   const [active, setActive] = useState(0);
   const seq = useRef(0);
@@ -57,7 +58,7 @@ export function RecipientField({
   }, [text]);
 
   const options = (text.trim() ? results : suggestions).filter((r) => !value.includes(r.email));
-  const open = focused && options.length > 0;
+  const open = wanted && options.length > 0;
 
   function add(raw: string) {
     const parts = raw
@@ -104,6 +105,8 @@ export function RecipientField({
                   // Focus moves first: an X removed while focused sends the dialog after the focus,
                   // which lands late enough to blur whatever is being typed next.
                   input.current?.focus();
+                  // Not with the address just removed offered back, one Enter from returning.
+                  setWanted(false);
                   onChange(value.filter((v) => v !== email));
                 }}
               >
@@ -127,14 +130,22 @@ export function RecipientField({
           onChange={(e) => {
             setText(e.target.value);
             setActive(0);
+            setWanted(true);
           }}
-          onFocus={() => setFocused(true)}
+          onFocus={() => setWanted(true)}
           onBlur={() => {
-            // Let a click on a suggestion land first. Focus may be back by then (a chip's X).
-            setTimeout(() => setFocused(document.activeElement === input.current), 120);
+            // Let a click on a suggestion land first. Only ever closes: focus may be back by then (a chip's X).
+            setTimeout(() => {
+              if (document.activeElement !== input.current) setWanted(false);
+            }, 120);
             if (text.trim()) add(text);
           }}
           onKeyDown={(e) => {
+            if (!open && e.key === "ArrowDown") {
+              e.preventDefault();
+              setWanted(true);
+              return;
+            }
             if (open && e.key === "ArrowDown") {
               e.preventDefault();
               setActive((a) => Math.min(a + 1, options.length - 1));
@@ -147,7 +158,7 @@ export function RecipientField({
             }
             if (e.key === "Escape" && open) {
               e.stopPropagation();
-              setFocused(false);
+              setWanted(false);
               return;
             }
             if (e.key === "Enter" || e.key === "," || e.key === ";" || (e.key === "Tab" && text.trim())) {

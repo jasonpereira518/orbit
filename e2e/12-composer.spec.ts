@@ -103,6 +103,29 @@ test("opening the composer is free", async ({ page }) => {
   expect(await calls(page)).toBe(before);
 });
 
+test("removing an address doesn’t offer it straight back", async ({ page }) => {
+  await addPerson(page, everyDetail("Remy Removed"));
+  const box = await openComposer(page, "Remy Removed");
+  const to = box.getByLabel("To", { exact: true });
+  const remove = box.getByRole("button", { name: "Remove remy.removed@example.com" });
+  await to.focus();
+  await remove.click();
+  await expect(to).toBeFocused();
+  // Past the blur timer, which must not open the list either.
+  await page.waitForTimeout(500);
+  await expect(box.getByRole("option")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(remove).toHaveCount(0);
+  // Asking for it, or typing, opens it.
+  await page.keyboard.press("ArrowDown");
+  await expect(box.getByRole("option", { name: /remy\.removed@/ })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await remove.click();
+  await page.waitForTimeout(500);
+  await page.keyboard.type("remy.rem");
+  await expect(box.getByRole("option", { name: /remy\.removed@/ })).toBeVisible();
+});
+
 test("undo steps back through revisions and hand edits", async ({ page }) => {
   await addPerson(page, everyDetail("Uma Undo"));
   const box = await openComposer(page, "Uma Undo");
@@ -128,6 +151,13 @@ test("undo steps back through revisions and hand edits", async ({ page }) => {
   await expect(message).toHaveValue("Hi, short one. by hand");
   await press(box, "Undo");
   await expect(message).toHaveValue(drafted);
+
+  // A change of their own: the box closes and focus returns to what opened it, next to Undo.
+  await press(box, "Tell Orbit what to change");
+  await box.getByLabel("What should change?").fill("Mention Friday");
+  await press(box, "Change it");
+  await expect(box.getByLabel("What should change?")).toHaveCount(0);
+  await expect(box.getByRole("button", { name: "Tell Orbit what to change" })).toBeFocused();
 });
 
 test("one press buys one draft, on the tab it was pressed on", async ({ page }) => {
@@ -360,6 +390,7 @@ test("typed text survives closing, on every tab", async ({ page }) => {
   // Escape closes the box, not the window.
   await page.keyboard.press("Escape");
   await expect(change).toHaveCount(0);
+  await expect(box.getByRole("button", { name: "Tell Orbit what to change" })).toBeFocused();
   await expect(messageIn(box)).toHaveValue("Half a text");
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
@@ -508,9 +539,16 @@ test("LinkedIn words in a new message stay with the person they are for", async 
   await pick("lena.len", /Lena Lender/);
   await lena.getByRole("tab", { name: "LinkedIn" }).click();
   await messageIn(lena).fill("Hi Lena, congrats");
+  // Escape the moment the question appears, before anything else can run: it must not be dropped.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (![...document.querySelectorAll("p")].some((p) => p.textContent === "Did you send it?")) return;
+      watch.disconnect();
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+  });
   await press(lena, "Copy and open LinkedIn");
-  await expect(lena.getByText("Did you send it?")).toBeVisible();
-  await page.keyboard.press("Escape");
   await expect(lena).toHaveCount(0);
 
   // The next new message comes back to her, on that tab.

@@ -167,8 +167,11 @@ export function ComposeDialog({
       return null;
     }
   });
-  /** A send, a hand-off or "Mark as sent" under way. */
-  const [sending, startSend] = useGuardedTransition();
+  /** A send or "Mark as sent" under way: server work, so the window waits for it. */
+  const [saving, startSave] = useGuardedTransition();
+  /** Text being copied or opened elsewhere. The question it ends in paints before this clears, so it never holds the window open. */
+  const [handing, startHandOff] = useGuardedTransition();
+  const sending = saving || handing;
   const fileInput = useRef<HTMLInputElement>(null);
   /** Tabs a draft was asked for in this window, and tabs with a call still out. */
   const drafted = useRef(new Set<ComposeChannel>());
@@ -462,7 +465,7 @@ export function ComposeDialog({
   function send(provider: MailboxId, scheduledFor?: Date) {
     const sent = current();
     setProblem(null);
-    startSend(async () => {
+    startSave(async () => {
       try {
         const res = await sendComposedEmail({
           ...sent.people,
@@ -517,7 +520,7 @@ export function ComposeDialog({
   function handOff() {
     if (count.over && !overAsked) return setOverAsked(true);
     setOverAsked(false);
-    startSend(() => copyOrOpen(current()));
+    startHandOff(() => copyOrOpen(current()));
   }
 
   async function copyOrOpen(used: ReturnType<typeof current>) {
@@ -548,7 +551,7 @@ export function ComposeDialog({
     const { id } = person;
     const sent = current();
     setProblem(null);
-    startSend(async () => {
+    startSave(async () => {
       try {
         const { remindersClosed: n, snapshot } = await completeFollowUpWithTouch(id, {
           // Copied with no address to send it to, so there is no knowing how it went out.
@@ -580,7 +583,7 @@ export function ComposeDialog({
   const denial = draftProblem[channel] ? aiDenialFromMessage(draftProblem[channel]) : null;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (sending && !next ? undefined : onOpenChange(next))}>
+    <Dialog open={open} onOpenChange={(next) => (saving && !next ? undefined : onOpenChange(next))}>
       <DialogContent
         className={cn(
           "gap-3 sm:max-h-[calc(100dvh-2rem)] sm:max-w-xl sm:overflow-y-auto max-sm:top-auto max-sm:bottom-3 max-sm:max-h-[85dvh] max-sm:translate-y-0 max-sm:overflow-y-auto max-sm:rounded-3xl",
@@ -875,7 +878,8 @@ export function ComposeDialog({
                     <Button
                       type="button"
                       variant="ghost"
-                      disabled={sending}
+                      // Not while handing off, which this appears during: a disabled button can't take focus.
+                      disabled={saving}
                       // The button they pressed has just gone, and this is the answer that changes nothing.
                       autoFocus
                       onClick={() => {

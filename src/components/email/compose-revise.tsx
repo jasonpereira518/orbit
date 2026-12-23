@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Revise } from "@/lib/follow-up-drafts";
@@ -36,13 +36,20 @@ export function ComposeRevise({
   const [asking, setAsking] = useState(false);
   // Kept when the box closes or the change isn't made: these are the person's words too.
   const [words, setWords] = useState("");
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  /** Focus goes back to what opened the box, before the box takes it away with it. */
+  function close() {
+    toggle.current?.focus();
+    setAsking(false);
+  }
 
   async function submit() {
     const instruction = words.trim();
     if (!instruction || disabled) return;
     if (await onChange("custom", instruction)) {
       setWords("");
-      setAsking(false);
+      close();
     }
   }
 
@@ -58,7 +65,7 @@ export function ComposeRevise({
                 {label}
               </Button>
             ))}
-            <Button type="button" variant="outline" size="sm" disabled={disabled} {...HELD} aria-expanded={asking} onClick={() => setAsking(!asking)}>
+            <Button ref={toggle} type="button" variant="outline" size="sm" disabled={disabled} {...HELD} aria-expanded={asking} onClick={() => setAsking(!asking)}>
               Tell Orbit what to change
             </Button>
           </>
@@ -81,7 +88,7 @@ export function ComposeRevise({
             if (e.key !== "Escape") return;
             // This box, not the window around it.
             e.stopPropagation();
-            setAsking(false);
+            close();
           }}
         >
           <Input
