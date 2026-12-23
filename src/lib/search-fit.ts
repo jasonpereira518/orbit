@@ -255,7 +255,7 @@ function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
   };
   const [start] = prefix ? needle(stem, "") : [];
   const stemmed = prefix ? [] : [...needle(stem), ...needle(`${stem}s`)];
-  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((alt) => needle(alt))])];
+  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((alt) => needle(alt, alt.endsWith("*") ? "" : " "))])];
   // Whatever begins with a prefix stem is found by looking for the stem, so is not looked for again.
   return start ? [start, ...all.filter((other) => !other.startsWith(start))] : all;
 }

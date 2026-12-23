@@ -383,7 +383,8 @@ test("stems plurals without damaging short words", () => {
 const finds = (query: string, inProfile: string) => {
   const { text, stem, prefix, alts } = full(query)[0];
   const byStem = inProfile === `${stem}s` || (prefix ? inProfile.startsWith(stem) : inProfile === stem);
-  return inProfile === text || byStem || alts.includes(inProfile);
+  const byForm = alts.some((form) => (form.endsWith("*") ? inProfile.startsWith(form.slice(0, -1)) : inProfile === form));
+  return inProfile === text || byStem || byForm;
 };
 
 /** Every word whose ending is not simply cut, with the forms of it people write. */
@@ -414,7 +415,7 @@ const FAMILIES: string[][] = [
   ["plane", "planes"],
   ["product", "products"],
   ["reporter", "reporters"],
-  ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman"],
+  ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman", "saleswomen"],
   ["senior", "seniors"],
   ["singer", "singers", "singing", "sing", "sings"],
   ["state", "states"],
@@ -435,6 +436,31 @@ test("whoever has one form of a word is found by any other", () => {
   const listed = [...KEEPS_ENDING, ...WHOLE_WORDS].filter((word) => word !== "former");
   for (const word of listed) assert.ok(FAMILIES.some((family) => family.includes(word)), `${word} has its forms here`);
   for (const family of SAME_ROOT) assert.ok(FAMILIES.some((forms) => family.every((form) => forms.includes(form))), family.join());
+});
+
+test("a word finds what starts like it, for less than itself", () => {
+  const rows: [queries: string[], found: string[]][] = [
+    [["author", "authors"], ["authored", "authoring", "authorship"]],
+    [["contractor", "contractors"], ["contract", "contracts", "contracted", "contracting", "contractual"]],
+    [["director", "directors"], ["direct", "directs", "directed", "directing", "direction", "directorship"]],
+    [["houses", "housing"], ["house", "housed", "household", "housing"]],
+    [["physics"], ["physical", "physicist"]],
+    [["reporter", "reporters"], ["report", "reports", "reported", "reporting", "reportage"]],
+    [["sales"], ["sale", "saleswoman", "saleswomen", "salesperson", "salesforce"]],
+    [["trades", "trader", "traders", "trading"], ["trade", "traded", "trading", "tradesman", "tradeswoman", "tradeshow"]],
+  ];
+  for (const [queries, found] of rows) {
+    for (const query of queries) {
+      for (const word of found) assert.ok(finds(query, word), `${query} finds ${word}`);
+    }
+  }
+  // One of the policemen is a policeman.
+  for (const [query, word] of [["chairwomen", "chairman"], ["policemen", "policeman"], ["policemen", "police"], ["saleswomen", "sales"]]) {
+    assert.ok(finds(query, word), `${query} finds ${word}`);
+  }
+  // As another form, and not as the word itself.
+  assert.deepEqual([full("directors")[0].stem, ...altsOf("directors")], ["director", "direct*"]);
+  assert.deepEqual([full("sales")[0].stem, ...altsOf("sales")], ["sales", "sale*"]);
 });
 
 test("a short form is found by the long one, and the other way round, one or many", () => {
@@ -461,16 +487,8 @@ test("a word's ending is not cut where that leaves the start of another word", (
     ["officers", ["officer", "officers"], ["office", "offices"]],
     ["founders", ["founder", "founders", "founded", "founding"], ["foundation", "found"]],
     ["engineers", ["engineer", "engineering"], ["engine", "engines"]],
-    // Neither do its relatives where they are part of other jobs: trade marketing, a contract
-    // manager, "self-directed", "a sense of direction", "reported to the CEO", "best-selling".
-    ["traders", ["trader", "trading"], ["tradition", "traditional", "trade", "trades", "traded"]],
-    ["contractors", ["contractor", "contracting"], ["contraction", "contract", "contracts"]],
-    ["reporters", ["reporter"], ["report", "reporting", "reported"]],
-    ["housing", ["housing", "houses"], ["house"]],
     ["singers", ["singer", "singing"], ["single", "singapore"]],
     ["counselors", ["counselor", "counseling"], ["counsel"]],
-    ["directors", ["director", "directing"], ["direct", "directly", "directed", "direction"]],
-    ["authors", ["author", "authored"], ["authority", "authorized", "authoring"]],
     ["junior", ["junior"], ["juniper"]],
     ["former CEO of Nike", ["former"], ["format", "formal", "formula"]],
     ["barbers", ["barber", "barbers"], ["barbara", "barbados"]],
@@ -479,11 +497,11 @@ test("a word's ending is not cut where that leaves the start of another word", (
     ["parties", ["party"], ["partner", "partnerships"]],
     ["studies", ["study", "studying"], ["student", "studio"]],
     ["doctors", ["doctor"], ["doctorate", "doctoral"]],
-    ["sales", ["sales", "salespeople"], ["salesforce", "salem", "selling", "seller"]],
+    // A best-selling author is in no sales.
+    ["sales", ["sales", "salespeople"], ["selling", "seller"]],
     ["product", ["product", "products"], ["production", "productivity"]],
     ["interns", ["intern"], ["international", "internet"]],
     ["mentors", ["mentor", "mentoring"], ["mental"]],
-    ["director", ["directors", "directs"], ["directly"]],
     // A place is whole, or India would be in Indiana.
     ["India", ["india"], ["indiana", "indianapolis"]],
     // And where nothing goes wrong the ending is cut as before.

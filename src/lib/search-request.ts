@@ -11,8 +11,8 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK,
-  STARTS_ASKING, WHOLE_WORDS, WIDER_WORK,
+  FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PLACES_IN, REQUEST_FILLER, SAME_PLACE,
+  SAME_ROOT, SAME_WORK, STARTS_ASKING, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 export type RequestWord = {
@@ -21,7 +21,10 @@ export type RequestWord = {
   stem: string;
   /** True when the stem has 4+ letters: match it as a prefix. */
   prefix: boolean;
-  /** Other ways of saying it: "venture capital" for "vc", or "vc" for that phrase typed out. */
+  /**
+   * Other ways of saying it: "venture capital" for "vc", or "vc" for that phrase typed out. One
+   * that ends in "*" is what they start with: "contract*" for "contractors".
+   */
   alts: string[];
   /** The stem as company names are stored; null for "inc", "llc"… */
   orgStem: string | null;
@@ -127,6 +130,8 @@ function stemOf(word: string): string {
   if (word.includes(" ")) return word;
   // "business" and "process" keep their last "s", and no other ending can follow one.
   if (word.endsWith("ss") || NOT_PLURAL.has(word)) return word;
+  const man = word.replace(/men$/, "man");
+  if (man !== word && KNOWN_WORDS.has(man)) return man;
   const one = word.replace(/(?<=ch|sh|x)es$|s$/, "");
   if (one.length < word.length - 1) return one;
   if (KEEPS_ENDING.has(one) || WHOLE_WORDS.has(one)) return one;
@@ -134,7 +139,10 @@ function stemOf(word: string): string {
   if (KEEPS_ENDING.has(endingInY)) return endingInY;
   // "Biology" and "biologist", "economics" and "economist", "psychiatry" and "psychiatrist".
   const science = /^(.{2,}(?:olog|onom|iatr))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
-  if (science) return science[1];
+  return science ? science[1] : withoutEnding(word);
+}
+
+function withoutEnding(word: string): string {
   const cut = word.replace(/(ings?|ers?|ors?|ies|es|ed|s)$/, "");
   if (letterCount(cut) >= 4) return cut;
   // A short word ending in "s" is a plural only if enough is left ("labs"), or what is left
@@ -150,7 +158,9 @@ const ROOTS = new Map(SAME_ROOT.flatMap((family) => family.map((form): [string, 
 
 /** The forms of a word that looking for its stem does not find. */
 function relativesOf(word: string, stem: string, prefix: boolean): string[] {
-  return (ROOTS.get(word) ?? []).filter((form) => ![word, stem, `${stem}s`].includes(form) && !(prefix && form.startsWith(stem)));
+  const start = FOUND_BY_START.has(stem) ? withoutEnding(word) : null;
+  const others = (ROOTS.get(word) ?? []).filter((form) => ![word, stem, `${stem}s`].includes(form) && !(start && form.startsWith(start)));
+  return [...(start ? [`${start}*`] : []), ...others].filter((form) => !(prefix && form.startsWith(stem)));
 }
 
 /** As many forms as a word may have, one from each list in turn, so that a long list leaves none out. */

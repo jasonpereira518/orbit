@@ -190,7 +190,8 @@ function proseOnly(row: NamePolicyRow, q: string, otherForms: readonly string[])
   if (row.matchedArms.includes("semantic") || row.matchedArms.includes("experience")) return false;
   const fields = [row.company, row.title, row.school, row.email, row.location, row.industry, ...row.tags, ...row.keyFacts];
   const says = (text: string | null, form: string) =>
-    ` ${(text ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")} `.includes(` ${form} `);
+    ` ${(text ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")} `
+      .includes(form.endsWith("*") ? ` ${form.slice(0, -1)}` : ` ${form} `);
   return !fields.some((f) => wordStarts(f, q) || otherForms.some((form) => says(f, form)));
 }
 
@@ -201,9 +202,9 @@ function proseOnly(row: NamePolicyRow, q: string, otherForms: readonly string[])
  * dropped, so "Durham" still finds whoever's notes say Durham. Multi-token queries pass
  * through unchanged.
  *
- * `otherForms` are other ways of saying the query, as plain lower-case words. A role or place
- * that has one is no more a mere mention than one with the query itself: with a Peter in the
- * network, "pe" still finds who works in private equity.
+ * `otherForms` are other ways of saying the query, as plain lower-case words, or as the start of
+ * some and a "*". A role or place that has one is no more a mere mention than one with the query
+ * itself: with a Peter in the network, "pe" still finds who works in private equity.
  */
 export function applyNameMatchPolicy<T extends NamePolicyRow>(
   rows: T[],

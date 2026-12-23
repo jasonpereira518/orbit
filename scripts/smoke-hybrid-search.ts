@@ -291,6 +291,7 @@ async function main() {
   await graduates(db);
   await everyWordFirst(db);
   await guessesOnlyAdd(db);
+  await whatStartsAlike(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -868,6 +869,35 @@ async function guessesOnlyAdd(db: Db) {
   }
 }
 
+/** "Contractors" finds a contract electrician too, after the contractor. */
+async function whatStartsAlike(db: Db) {
+  const rows: [query: string, itself: string, employer: string, ...others: Omit<Person, "fullName">[]][] = [
+    ["anyone who trades?", "Trades", "Trading House", { title: "Head of Trading" }],
+    ["traders", "Trader", "Trade Desk", { notes: "Traded bonds for ten years." }, { title: "Trade Marketing Manager" }],
+    ["reporters", "Reporter", "Report for America", { notes: "Did investigative reporting for years." }, { notes: "Reported from Kyiv." }],
+    ["authors", "Author", "Authoring Tools", { notes: "Authoring a cookbook." }],
+    ["directors", "Director", "Direct Line", { title: "Art Direction" }, { notes: "Directed two films." }],
+    ["contractors", "Contractor", "Contract Interiors", { title: "Contract Electrician" }],
+    ["housing", "Housing", "House of Fraser", { title: "House Manager" }],
+    ["sales", "Sales", "Sale Room", { notes: "Runs a network of saleswomen." }],
+  ];
+  for (const [n, [query, itself, organization, ...others]] of rows.entries()) {
+    const userId = `smoke-hybrid-alike-${n}`;
+    const people = await addPeople(db, userId, [
+      { fullName: "Ann Itself", title: `${itself} lead`, closeness: 5 },
+      { fullName: "Bo Past", closeness: 90 }, { fullName: "Cy Now", closeness: 90 },
+      ...others.map((person, i) => ({ fullName: `Di Other ${i}`, closeness: 90, ...person })),
+    ]);
+    await db.insert(contactExperiences).values([1, 2].map((person): typeof contactExperiences.$inferInsert => ({
+      userId, contactId: people[person], kind: "role", organization, organizationNormalized: normalizeCompanyKey(organization),
+      isCurrent: person === 2, endYear: person === 2 ? null : 2019, source: "extension",
+    })));
+    const hits = await hybridSearchContacts(userId, { query });
+    check(`"${query}" finds ${itself} first, and then whatever starts alike`,
+      hits[0]?.fullName === "Ann Itself" && hits.length === people.length, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
+  }
+}
+
 /** "PE" is Peter and private equity, and a one-word lookup keeps both. */
 async function namesBesideOtherForms(db: Db) {
   const account = "smoke-hybrid-forms-user";
@@ -883,12 +913,16 @@ async function namesBesideOtherForms(db: Db) {
     { fullName: "Cologne Vale" },
     { fullName: "Finn Marsh", location: "Köln, Germany" },
     { fullName: "Gus Lane", notes: "Flies through Köln." },
+    { fullName: "Trader Vic" },
+    { fullName: "Hal Orr", title: "Head of Trade Finance" },
+    { fullName: "Ivy Pell", notes: "Traded bonds." },
   ]);
   const rows: [query: string, expected: string[]][] = [
     ["pe", ["Peter Hall", "Ada Moss"]],
     ["baker", ["Sam Baker", "Cleo Dunn"]],
     ["austin", ["Austin Webb", "Eli Frost"]],
     ["cologne", ["Cologne Vale", "Finn Marsh"]],
+    ["trader", ["Trader Vic", "Hal Orr"]],
   ];
   for (const [query, expected] of rows) {
     const found = names(await hybridSearchContacts(account, { query }));

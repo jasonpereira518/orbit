@@ -165,8 +165,12 @@ function distinct(terms: Term[]): Term[] {
   );
 }
 
-/** The terms that match one request word, or all the extra terms together. */
-type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[] } & Said;
+/**
+ * The terms that match one request word, or all the extra terms together. An employer found by
+ * `orgLoosely` counts as a past job does whether or not they have left, which is as much as
+ * another form of a word is worth.
+ */
+type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[]; orgLoosely: Term[] } & Said;
 
 const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
 const inTag = (m: Matcher) => [...m.exact, ...m.stem];
@@ -174,7 +178,8 @@ const inTag = (m: Matcher) => [...m.exact, ...m.stem];
 function matcherOf(word: RequestWord): Matcher {
   const form = word.prefix ? startOfWord : wholeWord;
   const stem = clean(word.stem);
-  const short = word.alts.map(clean);
+  const [starts, others] = [true, false].map((isStart) => word.alts.filter((alt) => alt.endsWith("*") === isStart).map(clean));
+  const byStart = starts.flatMap(startOfWord);
   const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
   return {
     cue: word.cue,
@@ -182,8 +187,9 @@ function matcherOf(word: RequestWord): Matcher {
     inName: word.inName,
     exact: asWritten(clean(word.text)),
     stem: form(stem),
-    short: short.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
-    shortInTag: short.flatMap(wholeWord),
+    short: [...others.flatMap(asWritten).map((term) => ({ ...term, notName: true })), ...byStart],
+    shortInTag: [...others.flatMap(wholeWord), ...byStart],
+    orgLoosely: byStart,
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
     // is looked for too, since a stem cut short ("Müll" of "Müller", "fox" of "Foxes Den") is not
@@ -217,6 +223,7 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
     short: terms.flatMap(asWritten),
     shortInTag: terms.flatMap(wholeWord),
     org: terms.map(normalizeCompanyKey).filter(picksOutCompany).flatMap(wholeWord),
+    orgLoosely: [],
   };
 }
 
@@ -528,16 +535,19 @@ export async function wordsArm(
       where ${has("(tag.tagged | tag.tagged_short)", bits)}
       union all
       select job.contact_id, 0, 0, 0,
-        case when job.is_current then found.bits else 0 end, case when job.is_current then 0 else found.bits end,
+        case when job.is_current then found.bits else 0 end,
+        case when job.is_current then 0 else found.bits end | found.loosely,
         job.end_year, 0
       from (
         -- "offset 0" has the padded name made once a row rather than once a pattern.
         select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
-        from contact_experiences where user_id = ${userId} and ${mayWorkAt(some.flatMap((m) => m.org))} offset 0
+        from contact_experiences where user_id = ${userId} and ${mayWorkAt(some.flatMap((m) => [...m.org, ...m.orgLoosely]))} offset 0
       ) job
-      cross join lateral (select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits) found
+      cross join lateral (
+        select ${bitsOf(matchers, (m) => m.org, worksAt)} as bits, ${bitsOf(matchers, (m) => m.orgLoosely, worksAt)} as loosely
+      ) found
       ${among(sql`job.contact_id`)}
-      where ${has("found.bits", bits)}`;
+      where ${has("(found.bits | found.loosely)", bits)}`;
 
   const db = await getDb();
   const result = await db.execute(sql`
