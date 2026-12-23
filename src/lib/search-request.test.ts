@@ -593,6 +593,16 @@ test("the name of a craft finds whoever does it", () => {
   assert.ok(!finds("acting CEO", "actor"));
 });
 
+test("the name of a craft finds whoever does it only at the end of its phrase", () => {
+  const rows: [query: string, title: string, isAsked: boolean][] = [
+    ["law in Boston", "attorney", true], ["photography, Austin", "photographer", true], ["law and policy", "lawyer", true],
+    // Before another word it only says of what kind that one is.
+    ["law students", "attorney", false], ["law school", "legal", false], ["history teachers", "historian", false],
+    ["Comedy Central", "comedian", false], ["photography studio", "photographer", false], ["photography studio", "photography", true],
+  ];
+  for (const [query, title, isAsked] of rows) assert.equal(isFormOf(query, title), isAsked, `${query}: ${title}`);
+});
+
 test("a phrase typed in full is found under its other names, whichever of its words is typed first", () => {
   const found = (query: string, one: string) => words(query).map((w) => w.alts.includes(one));
   assert.deepEqual(found("venture capital funds", "vc"), [true, true, false]);
@@ -1058,6 +1068,12 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
 test("\"ex\" and \"former\" reach over a whole name, and no further than the job after it", () => {
   const rows: [query: string, expected: string[]][] = [
     ["ex-Goldman Sachs bankers", ["goldman:past", "sachs:past", "bankers"]],
+    // The name of a craft starts many a firm's, and is a job by itself or before one.
+    ["ex-Comedy Central", ["comedy:past", "central:past"]],
+    ["former Comedy Central writers", ["comedy:past", "central:past", "writers"]],
+    ["ex-Quill Poetry Foundation", ["quill:past", "poetry:past", "foundation:past"]],
+    ["former law professor", ["former", "law", "professor"]],
+    ["ex-Quill law professors", ["quill:past", "law", "professors"]],
     ["ex-Goldman Sachs", ["goldman:past", "sachs:past"]],
     ["former Morgan Stanley analysts in London", ["morgan:past", "stanley:past", "analysts", "london:near"]],
     ["ex-Via designers", ["via:past", "designers"]],

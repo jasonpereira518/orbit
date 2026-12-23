@@ -273,10 +273,12 @@ export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
   ["trader", "traders", "trading", "traded", "trades"],
 ];
 
-/** Each finds the forms listed for it, which do not find it. */
-export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
-  accounting: ["auditor"],
-  // The name of a craft, for whoever does it. Not acting, which is as often what a CEO is for now.
+/**
+ * The name of a craft, for whoever does it. Before another word it only says of what kind that one
+ * is: law students are students, and Comedy Central is a firm. Not acting, which is as often what
+ * a CEO is for now.
+ */
+export const CRAFTS: Readonly<Record<string, readonly string[]>> = {
   activism: ["activist"],
   arbitration: ["arbitrator"],
   architecture: ["architect"],
@@ -300,6 +302,12 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   prosecution: ["prosecutor"],
   sculpture: ["sculptor"],
   therapy: ["therapist", "psychotherapist", "counselor", "counsellor"],
+};
+
+/** Each finds the forms listed for it, which do not find it. */
+export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
+  ...CRAFTS,
+  accounting: ["auditor"],
   actor: ["actress", "theater"],
   actress: ["actor"],
   ai: ["machine learning", "llm"],

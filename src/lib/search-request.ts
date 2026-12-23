@@ -8,10 +8,10 @@
  * A leaf, like `search-tokens.ts`: nothing here may import anything that reaches `@/db`.
  */
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
-import { readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
+import { describesNext, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN, REQUEST_FILLER,
+  CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN, REQUEST_FILLER,
   SAME_PLACE, SAME_ROOT, SAME_WORK, SHORT_STATES, STARTS_ASKING, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
@@ -213,7 +213,7 @@ function readVocabulary(): void {
   const places = new Set([...SAME_PLACE.flat(), ...Object.keys(PLACES_IN), ...Object.values(PLACES_IN).flat()]);
   for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places])) {
     const parts = term.split(" ");
-    const known = { forms: otherForms(term), isPlace: places.has(term), isPhrase: parts.length > 1 };
+    const known = { forms: otherForms(term), isPlace: places.has(term), isPhrase: parts.length > 1, isCraft: Object.hasOwn(CRAFTS, term) };
     if (!known.isPhrase) {
       KNOWN_WORDS.set(term, known);
       continue;
@@ -318,10 +318,12 @@ export function parseSearchRequest(text: string): SearchRequest {
     if (worth === "dropped") return;
     // "India" as the start of a word would be Indiana.
     const isPlace = known[i]?.isPlace === true;
-    const stem = isPlace ? text : stems[i];
+    // "Law students" asks for no lawyer, nor "photography studios" for a photographer.
+    const isKind = (known[i]?.isCraft || text.endsWith("graphy")) && describesNext(typed, i);
+    const stem = isPlace ? text : isKind ? withoutEnding(text) : stems[i];
     const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
     // Who works at Bank of America is not whoever is in New York, but who went to Texas may be in Austin.
-    const forms = isEmployer && isOrg && !unsure ? [] : known[i]?.forms ?? maybeState(typed, i);
+    const forms = isKind || (isEmployer && isOrg && !unsure) ? [] : known[i]?.forms ?? maybeState(typed, i);
     const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);

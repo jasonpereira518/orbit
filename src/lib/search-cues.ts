@@ -49,6 +49,8 @@ export type Known = {
   isPlace: boolean;
   /** Its words mean something only together: "user experience". */
   isPhrase: boolean;
+  /** The name of a craft: "law", "comedy". */
+  isCraft?: boolean;
 };
 
 export type Read = {
@@ -91,6 +93,16 @@ function worthOf(typed: TypedWord[], i: number): Worth {
 }
 
 const carriesMeaning = (typed: TypedWord[], i: number) => worthOf(typed, i) === "full";
+
+/** Another word follows directly that the one at `i` may only describe, as "law" does in "law students". */
+export const describesNext = (typed: TypedWord[], i: number) =>
+  i + 1 < typed.length && !typed[i + 1].afterComma && carriesMeaning(typed, i + 1);
+
+/** A job we know. The name of a craft is one by itself and before a job: "former law professor", and not "ex-Comedy Central". */
+function isJobAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
+  if (known[i]?.isPlace !== false) return false;
+  return !known[i].isCraft || i === typed.length - 1 || isJobAt(typed, i + 1, known);
+}
 
 /** The "Inc" of "Via Inc", which few people write and company names are stored without. */
 const isSuffix = (typed: TypedWord[], i: number) =>
@@ -141,7 +153,7 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
   if (text === "left") return i > 0 && !hyphened && !NOT_A_VERB_AFTER.has(typed[i - 1].text) && worthOf(typed, i + 1) !== "dropped";
   if (!NO_LONGER.has(text) || ["my", "our"].includes(typed[i - 1]?.text)) return false;
   const subject = typed.findIndex((word, at) => at > i && !JOINING.has(word.text));
-  return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || (known[subject] && !known[subject].isPlace));
+  return subject < 0 || !(KNOWN_FROM.has(typed[subject].text.replace(/(?<!s)s$/, "")) || isJobAt(typed, subject, known));
 }
 
 /** How most words for a job or a line of work end: "bakers", "editor", "artist", "chairwoman", "marketing". */
@@ -155,7 +167,7 @@ const JOB_ENDING = /(?:[eo]r|ist|yst|ian|ant|m[ae]n)s?$|\p{L}{4}ing$/u;
 function endOfName(typed: TypedWord[], i: number, known: Array<Known | undefined>, isNamed: boolean): number {
   for (let at = i; at < typed.length; at++) {
     const isFull = carriesMeaning(typed, at);
-    const isJob = known[at]?.isPlace === false || (!known[at] && JOB_ENDING.test(typed[at].text));
+    const isJob = isJobAt(typed, at, known) || (!known[at] && JOB_ENDING.test(typed[at].text));
     if (at > i && (isJob || (isNamed && !isFull && !JOINING.has(typed[at].text) && !isSuffix(typed, at)))) return at;
     isNamed ||= isFull;
   }

@@ -785,17 +785,34 @@ async function leftOrWentTo(db: Db) {
     { fullName: "Bo Reed", title: "Clerk" },
     { fullName: "Cy Gold", title: "Banker", closeness: 5 },
     { fullName: "Di Sax", title: "Banker", company: "Sachs Bakery", closeness: 90 },
+    { fullName: "Ed Com", title: "Writer", closeness: 5 },
+    { fullName: "Flo Cen", title: "Writer", company: "Comedy Central", closeness: 90 },
+    { fullName: "Gus Law", title: "Clerk", notes: "Former law professor.", closeness: 5 },
+    { fullName: "Hal Pro", title: "Law Professor", closeness: 90 },
   ]);
-  const jobs: [person: number, organization: string][] = [[0, "Via"], [1, "Via"], [1, "Reed Design"], [2, "Goldman Sachs"], [3, "Goldman Farms"]];
+  const jobs: [person: number, organization: string][] = [
+    [0, "Via"], [1, "Via"], [1, "Reed Design"], [2, "Goldman Sachs"], [3, "Goldman Farms"], [4, "Comedy Central"],
+  ];
   await db.insert(contactExperiences).values(jobs.map(([person, organization]): typeof contactExperiences.$inferInsert => ({
     userId: exes, contactId: past[person], kind: "role", organization,
     organizationNormalized: normalizeCompanyKey(organization), isCurrent: false, endYear: 2019, source: "extension",
   })));
-  for (const [query, first] of [["ex-Via designers", "Ann Via"], ["former Via designers", "Ann Via"], ["ex-Goldman Sachs bankers", "Cy Gold"]]) {
+  for (const [query, first] of [
+    ["ex-Via designers", "Ann Via"], ["former Via designers", "Ann Via"], ["ex-Goldman Sachs bankers", "Cy Gold"],
+    // The name of a craft is part of a firm's here, and then of a job.
+    ["ex-Comedy Central", "Ed Com"], ["former Comedy Central writers", "Ed Com"], ["former law professor", "Gus Law"],
+  ]) {
     const hits = await hybridSearchContacts(exes, { query });
     check(`"${query}" finds ${first} first`, hits[0]?.fullName === first, hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
   }
-  const found = names(await hybridSearchContacts("smoke-hybrid-left-user", { query: "Name.com" }));
+  // And here it says of what kind the students are. An attorney is none.
+  await addPeople(db, "smoke-hybrid-craft-user", [
+    { fullName: "Ann Cand", title: "JD Candidate", school: "Harvard Law School", closeness: 50 },
+    { fullName: "Bo Att", title: "Attorney", notes: "Mentors students.", closeness: 50 },
+  ]);
+  let found = names(await hybridSearchContacts("smoke-hybrid-craft-user", { query: "law students" }));
+  check("\"law students\" finds who studies law first", found[0] === "Ann Cand", found.join(", "));
+  found = names(await hybridSearchContacts("smoke-hybrid-left-user", { query: "Name.com" }));
   check("the name of a site is found in a job title", same(found, ["Ed Site"]), found.join(", "));
 }
 
