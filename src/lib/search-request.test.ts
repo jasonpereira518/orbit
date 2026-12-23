@@ -403,7 +403,7 @@ const FAMILIES: string[][] = [
   ["director", "directors", "directing", "directs", "directed"],
   ["doctor", "doctors"],
   ["engineer", "engineers", "engineering", "engineered"],
-  ["founder", "founders", "founded", "founding"],
+  ["founder", "founders", "founded", "founding", "cofounded"],
   ["grad", "grads", "graduate", "graduates", "graduated"],
   ["house", "houses"],
   ["houses", "housing"],
@@ -801,7 +801,7 @@ test("another way of saying a word is found by the word, its stem or its singula
   const rows: [query: string, one: string][] = [
     ["CTOs", "chief technology officer"], ["reporter", "journalist"], ["reporters", "journalist"],
     ["investors", "venture capital"], ["alumni", "alum"], ["alums", "alumni"], ["tech", "technology"],
-    ["VCs", "venture capital"],
+    ["VCs", "venture capital"], ["grads", "alum"], ["a grad", "alumni"],
   ];
   for (const [query, one] of rows) assert.ok(altsOf(query).includes(one), query);
   assert.deepEqual(altsOf("reports"), []);

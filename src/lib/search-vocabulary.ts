@@ -258,7 +258,7 @@ export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
   ["contractor", "contractors", "contracting", "contracted"],
   ["counselor", "counselors", "counsellor", "counseling", "counselling", "counseled"],
   ["director", "directors", "directing", "directs", "directed"],
-  ["founder", "founders", "founded", "founding"],
+  ["founder", "founders", "founded", "founding", "cofounded"],
   // "New graduates" is asked for by "graduates" alone, and most write "New grad".
   ["grad", "grads", "graduate", "graduates", "graduated"],
   ["houses", "housing"],
@@ -333,6 +333,7 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   economist: ["economics"],
   education: ["teacher", "teaching", "edtech"],
   finance: ["financial", "banking", "investment"],
+  grad: ["alumni", "alum"],
   graduate: ["alumni", "alum"],
   guitarist: ["guitar"],
   healthcare: ["health", "medical", "hospital", "clinical", "medicine"],

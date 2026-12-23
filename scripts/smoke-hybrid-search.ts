@@ -805,6 +805,15 @@ async function graduates(db: Db) {
   }
   const from = names(await hybridSearchContacts(account, { query: "who graduated from Tufts" }));
   check("\"graduated from\" one school finds nobody from another", !from.length, from.join(", "));
+  const noted = "smoke-hybrid-noted-user";
+  await addPeople(db, noted, [
+    { fullName: "Eve Alu", title: "Clerk", notes: "Proud Tufts alum." },
+    { fullName: "Flo Cof", title: "Clerk", notes: "Cofounded a bakery." },
+  ]);
+  for (const [query, who] of [["grads", "Eve Alu"], ["founders", "Flo Cof"]]) {
+    const found = names(await hybridSearchContacts(noted, { query }));
+    check(`"${query}" finds ${who}`, same(found, [who]), found.join(", "));
+  }
 }
 
 /** Requests, with what someone's profile says for each word that matters. Many of the words are general ones. */
