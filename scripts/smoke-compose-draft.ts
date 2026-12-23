@@ -6,11 +6,13 @@ import {
   clearComposeDraft,
   composeDraftKey,
   COMPOSE_DRAFT_TTL_MS,
+  keepHeld,
   readComposeDraft,
+  readUnsent,
   writeComposeDraft,
   type ComposeDraft,
 } from "../src/lib/compose-draft";
-import { clearTab, openTabs, putBack, replaceText, toStored, typeText, undoText } from "../src/lib/compose-text";
+import { clearTab, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
 import { isDeepStrictEqual } from "node:util";
 import { forgetPreviousAccount } from "../src/lib/local-data-owner";
 
@@ -250,6 +252,99 @@ check(
   const takenBack = putBack({ tabs: reopen(emptied), people: ada }, "email", { ...text("Sent words", "Sent"), people: bo });
   const under = undoText(takenBack.tabs, "email", takenBack.people);
   check("a send taken back over them leaves them theirs", takenBack.tabs.email.now.body === "Sent words" && under.tabs.email.now.body === "My words" && under.people?.to[0] === "ada@x.io");
+}
+// In a new message, LinkedIn and Text words are the picked person's own (src/lib/compose-draft.ts).
+{
+  const gil = { email: "gil@x.io", contactId: "gil" };
+  const bo = { email: "bo@y.io", contactId: "bo" };
+  const to = (...list: string[]) => ({ to: list, cc: [], bcc: [] });
+  const local = memory();
+  const stored = (contactId: string | null) => readComposeDraft(local, composeDraftKey("u1", contactId));
+  /** A window over the device, as the dialog runs one: every change goes through `keepHeld`. */
+  const open = (contactId: string | null, own?: { subject: string; body: string }, people = to()) => {
+    const unsent = readUnsent(local, "u1", contactId);
+    const { tabs, picks } = openTabs({ channel: "email", unsent, own, draft: false });
+    let held: Held = { tabs, picks, people: own || !unsent ? people : unsent, channel: unsent?.channel ?? "email" };
+    const change = (fn: (h: Held) => Held) => (held = keepHeld(local, "u1", contactId, held, fn(held)));
+    if (own) change((h) => ({ ...h }));
+    return {
+      now: () => held,
+      words: () => held.tabs.linkedin.now.body,
+      change,
+      type: (body: string) => change((h) => ({ ...h, channel: "linkedin", tabs: typeText(h.tabs, "linkedin", { body }) })),
+      pick: (p: typeof gil) => change((h) => ({ ...h, people: to(...h.people.to, p.email), picks: [...h.picks, p] })),
+      address: (...list: string[]) => change((h) => ({ ...h, people: to(...list) })),
+    };
+  };
+  const older = { ...text("Set aside", "Old"), ...to("ada@x.io") };
+  const own: ComposeDraft = { ...to("gil@x.io"), channel: "email", tabs: { email: text("Gil’s email", "Hi"), linkedin: text("Hi Gil") }, earlier: [older] };
+  writeComposeDraft(local, composeDraftKey("u1", "gil"), own, Date.now() - 60_000);
+  const before = local.getItem(composeDraftKey("u1", "gil"));
+
+  const message = open(null);
+  message.pick(gil);
+  check("picking someone shows the words already in their record", message.words() === "Hi Gil" && message.now().tabs.email.now.body === "");
+  message.change((h) => ({ ...h, tabs: typeText(h.tabs, "email", { body: "A new email" }) }));
+  check("writing the email leaves their record alone", local.getItem(composeDraftKey("u1", "gil")) === before);
+  message.type("Hi Gil, again");
+  check("edits go back there, and their own email stays as it was", isDeepStrictEqual(stored("gil"), { ...own, tabs: { ...own.tabs, linkedin: text("Hi Gil, again") } }));
+  check("the new message’s record holds the email and none of the words", stored(null)?.tabs.email?.body === "A new email" && !local.getItem(composeDraftKey("u1", null))!.includes("Hi Gil"));
+
+  message.address();
+  check("taking them out of To takes the words off the screen", message.words() === "" && stored("gil")?.tabs.linkedin?.body === "Hi Gil, again");
+  message.pick(bo);
+  check("the next person sees none of them", message.words() === "" && message.now().tabs.linkedin.undo.length === 0);
+  message.type("Hi Bo");
+  message.address("bo@y.io", "gil@x.io");
+  check("with both in To they are still the first one’s", message.words() === "Hi Bo");
+  message.address("gil@x.io");
+  check("a change of person swaps them", message.words() === "Hi Gil, again" && stored("bo")?.tabs.linkedin?.body === "Hi Bo");
+
+  message.change((h) => ({ ...h, tabs: clearTab(h.tabs, "email") }));
+  const back = readUnsent(local, "u1", null);
+  check("with no email written, a new message still comes back to them, that tab and the words", back?.channel === "linkedin" && back.to[0] === "gil@x.io" && open(null).words() === "Hi Gil, again" && ownerOf(null, open(null).now(), "linkedin") === "gil");
+
+  const recap = open(null, { subject: "Recap", body: "Notes" }, to("bo@y.io"));
+  check("a recap opened over it shows none of them, whoever it is to", recap.words() === "" && ownerOf(null, recap.now(), "linkedin") === undefined && !local.getItem(composeDraftKey("u1", null))!.includes("Gil"));
+  recap.change((h) => ({ ...h, tabs: clearTab(h.tabs, "email"), people: to() }));
+  check("…and once it is sent they are still in their own record", readUnsent(local, "u1", null) === null && open("gil").words() === "Hi Gil, again");
+
+  // Marked as sent to Gil, then undone while the window shows Bo.
+  const sent = { ...text("Hi Gil, again"), people: to("gil@x.io") };
+  open("gil").change((h) => ({ ...h, tabs: clearTab(h.tabs, "linkedin") }));
+  const other = open(null);
+  other.pick(bo);
+  check("an Undo belongs to the person it was for, not to whoever is on screen", ownerOf(null, other.now(), "linkedin") === "bo" && ownerOf("gil", open("gil").now(), "linkedin") === "gil" && ownerOf(null, other.now(), "email") === null);
+  open("gil").change((h) => ({ ...h, ...putBack(h, "linkedin", sent) }));
+  check("…so each has only their own", open("gil").words() === "Hi Gil, again" && other.words() === "Hi Bo" && stored("bo")?.tabs.linkedin?.body === "Hi Bo" && stored("gil")?.tabs.email?.body === "Gil’s email");
+
+  // An email set aside must not take the place of the person the words are for.
+  local.clear();
+  writeComposeDraft(local, composeDraftKey("u1", null), { ...to("ada@x.io"), channel: "email", tabs: { email: text("For Ada") } });
+  const over = open(null, { subject: "", body: "" });
+  over.pick(gil);
+  over.type("Hi Gil");
+  const again = open(null);
+  check("they come back ahead of an email that was set aside", again.now().people.to[0] === "gil@x.io" && again.words() === "Hi Gil");
+  again.change((h) => {
+    const { tabs, people } = undoText(h.tabs, "email", h.people);
+    return { ...h, tabs, people: people ?? h.people };
+  });
+  check("…which is one Undo away, and doesn’t show them", again.now().tabs.email.now.body === "For Ada" && again.words() === "" && stored("gil")?.tabs.linkedin?.body === "Hi Gil");
+
+  local.clear();
+  open(null).pick(gil);
+  check("someone picked and nothing written leaves nothing", local.length === 0);
+  const waiting = open(null);
+  waiting.pick(gil);
+  waiting.type("Hi Gil");
+  open("gil").change((h) => ({ ...h, tabs: clearTab(h.tabs, "linkedin") }));
+  check("words sent from their own window don’t leave a new message addressed to them", readUnsent(local, "u1", null) === null);
+  const general = composeDraftKey("u1", null);
+  local.setItem(general, JSON.stringify({ ...to("gil@x.io"), channel: "linkedin", tabs: { email: text("Mail"), linkedin: text("Hi Gil") }, savedAt: Date.now() }));
+  check("a new message stored before this reads, without the words", open(null).now().tabs.email.now.body === "Mail" && open(null).words() === "");
+  local.setItem(general, JSON.stringify({ ...to("gil@x.io"), channel: "email", tabs: { email: text("Mail") }, lender: { email: 5 }, savedAt: Date.now() }));
+  check("a malformed person costs only itself", isDeepStrictEqual(readUnsent(local, "u1", null)?.lender, undefined) && open(null).now().tabs.email.now.body === "Mail");
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {

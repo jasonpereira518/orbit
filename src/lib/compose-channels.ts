@@ -61,6 +61,30 @@ export function missingDetail(channel: ComposeChannel, has: ChannelDetails): str
   return has[channel] ? null : MISSING[channel];
 }
 
+/** Whether an email to `to` goes to the person: what the server checks before it closes their reminders. */
+export function reaches(personEmails: string[], to: string[]): boolean {
+  return to.some((a) => personEmails.includes(a.trim().toLowerCase()));
+}
+
+/** A saved person with no address, saved or typed: their email can only be copied. Null when nobody saved is picked. */
+export function onlyCopies({ personEmails, to }: { personEmails: string[] | null; to: string[] }): boolean {
+  return personEmails?.length === 0 && !to.length;
+}
+
+/** "Mark as sent" logs on the person, so an email that went to someone else must not ask. */
+export function asksIfSent({
+  channel,
+  personEmails,
+  to,
+}: {
+  channel: ComposeChannel;
+  personEmails: string[] | null;
+  to: string[];
+}): boolean {
+  if (!personEmails) return false;
+  return channel !== "email" || !personEmails.length || reaches(personEmails, to);
+}
+
 /** Who wrote the "What's this about?" line decides how the drafter hears it. */
 export type About = { text: string; by: "opener" | "orbit" | "you" };
 

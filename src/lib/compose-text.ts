@@ -15,6 +15,10 @@ export type KeptText = ComposeText & { typed?: ComposeText };
 export type ComposeStep = KeptText & { people?: ComposePeople };
 export type ComposeTabs = Record<ComposeChannel, { now: ComposeText; undo: ComposeStep[] }>;
 export type StoredDraft = { channel: ComposeChannel; subject?: string; body: string };
+/** A saved person picked from the list in To, and the address they were picked by. */
+export type Picked = { email: string; contactId: string };
+/** What a window is writing: every tab's text, who the email is for, the open tab, and in a new message who was picked. */
+export type Held = { tabs: ComposeTabs; people: ComposePeople; channel: ComposeChannel; picks: Picked[] };
 
 const EMPTY: ComposeText = { subject: "", body: "", aiBody: null };
 
@@ -22,6 +26,14 @@ export const isBlankText = (t: { subject: string; body: string }) => !t.subject.
 
 const textOf = ({ subject, body, aiBody }: ComposeStep): ComposeText => ({ subject, body, aiBody });
 const peopleOf = ({ to, cc, bcc }: ComposePeople): ComposePeople => ({ to, cc, bcc });
+
+/** In a new message, the saved person it is to: the first in To. LinkedIn and Text words are kept in their record. */
+export const lenderOf = ({ picks, people }: Pick<Held, "picks" | "people">): Picked | undefined =>
+  people.to.flatMap((email) => picks.find((p) => p.email === email) ?? [])[0];
+
+/** Whose record a tab's text is kept in: a contact's id, null for the new message's own, undefined for nobody's. */
+export const ownerOf = (contactId: string | null, held: Pick<Held, "picks" | "people">, channel: ComposeChannel) =>
+  contactId ?? (channel === "email" ? null : lenderOf(held)?.contactId);
 
 /** The newest step of this text the person had a hand in: not one Orbit wrote and nobody touched. */
 const typedIn = (undo: ComposeStep[]) => undo.findLast((s) => !s.people && s.body.trim() && s.body !== s.aiBody);
@@ -51,9 +63,12 @@ export function openTabs({
   own?: { subject: string; body: string } | null;
   stored?: StoredDraft | null;
   draft: boolean;
-}): { tabs: ComposeTabs; startedEarlier: boolean; shouldDraft: boolean } {
+}): { tabs: ComposeTabs; picks: Picked[]; startedEarlier: boolean; shouldDraft: boolean } {
+  // Content of its own is a new message to someone else, so the words it borrowed go back.
+  const picks = !own && unsent?.lender ? [unsent.lender] : [];
   const tab = (c: ComposeChannel): ComposeTabs[ComposeChannel] => {
-    const { typed, ...now }: KeptText = unsent?.tabs[c] ?? EMPTY;
+    const returned = own && unsent?.lender && c !== "email";
+    const { typed, ...now }: KeptText = (!returned && unsent?.tabs[c]) || EMPTY;
     return { now, undo: typed ? [textOf(typed)] : [] };
   };
   const tabs: ComposeTabs = { email: tab("email"), linkedin: tab("linkedin"), sms: tab("sms") };
@@ -66,14 +81,14 @@ export function openTabs({
     const other = (t?: ComposeText) => (t?.subject === own.subject && t.body === own.body ? undefined : t);
     email.undo = unsent ? setAside(email, unsent).flatMap((s) => asStep(other(s), other(s.typed), s.people!)) : [];
     email.now = { subject: own.subject, body: own.body, aiBody: null };
-    return { tabs, startedEarlier: false, shouldDraft: false };
+    return { tabs, picks, startedEarlier: false, shouldDraft: false };
   }
   const offered = stored?.channel === channel ? stored : null;
   if (!isBlankText(tabs[channel].now)) {
-    return { tabs, startedEarlier: draft || Boolean(offered), shouldDraft: false };
+    return { tabs, picks, startedEarlier: draft || Boolean(offered), shouldDraft: false };
   }
   if (offered) tabs[channel].now = { subject: offered.subject ?? "", body: offered.body, aiBody: offered.body };
-  return { tabs, startedEarlier: false, shouldDraft: draft && !offered };
+  return { tabs, picks, startedEarlier: false, shouldDraft: draft && !offered };
 }
 
 export function typeText(tabs: ComposeTabs, channel: ComposeChannel, patch: { subject?: string; body?: string }): ComposeTabs {
@@ -137,17 +152,24 @@ export function clearTab(tabs: ComposeTabs, channel: ComposeChannel): ComposeTab
   return { ...tabs, [channel]: { now: EMPTY, undo: tabs[channel].undo.filter((s) => s.people) } };
 }
 
-export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: ComposeChannel): ComposeDraft {
+/** `lender`: in a new message, whose LinkedIn and Text words these are. Only the way back to them is kept here. */
+export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: ComposeChannel, lender?: Picked): ComposeDraft {
   const kept: ComposeDraft["tabs"] = {};
   for (const c of COMPOSE_CHANNELS) {
     const { now, undo } = tabs[c];
     const typed = typedIn(undo);
     if (typed || !isBlankText(now)) kept[c] = { ...now, ...(typed ? { typed } : {}) };
   }
-  // Oldest first. An empty email tab hands its slot to the newest text set aside from another one.
+  const back = kept.linkedin || kept.sms ? lender : undefined;
+  if (lender) {
+    delete kept.linkedin;
+    delete kept.sms;
+  }
+  // Oldest first. An empty email tab hands its slot to the newest text set aside from another one,
+  // unless that would cost the way back.
   const aside = tabs.email.undo.filter((s) => s.people);
   let to = people;
-  if (!kept.email && aside.length) {
+  if (!kept.email && aside.length && !back) {
     const { people: theirs, ...text } = aside.pop()!;
     kept.email = text;
     to = theirs!;
@@ -157,5 +179,6 @@ export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: Comp
     channel,
     tabs: kept,
     ...(aside.length ? { earlier: aside.map(({ people: theirs, ...text }) => ({ ...text, ...theirs! })) } : {}),
+    ...(back ? { lender: back } : {}),
   };
 }

@@ -198,6 +198,16 @@ test("with no mailbox connected, Gmail opens filled in and Orbit asks", async ({
   await press(box, "Open in Gmail");
   await expect(box.getByRole("link", { name: "Open Gmail" })).toHaveAttribute("href", /^https:\/\/mail\.google\.com\//);
   await expect(box.getByText("Did you send it?")).toHaveCount(0);
+
+  // An email to someone else isn't Nell's to log.
+  await refuse(page, { blockWindows: false });
+  await box.getByLabel("Remove nell.nomailbox@example.com").click();
+  await box.getByLabel("To", { exact: true }).fill("someone.else@example.com");
+  await page.keyboard.press("Enter");
+  await press(box, "Open in Gmail");
+  await expect.poll(async () => (await recorded(page)).opened.length).toBe(2);
+  await expect(box.getByRole("button", { name: "Open in Gmail" })).toBeEnabled();
+  await expect(box.getByText("Did you send it?")).toHaveCount(0);
 });
 
 test("LinkedIn copies the text and opens the profile", async ({ page }) => {
@@ -282,6 +292,58 @@ test("a tab with nothing saved says so and still drafts", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL((url) => !url.searchParams.has("edit"));
+});
+
+test("someone with nothing saved can still be drafted to, copied and marked as sent", async ({ page }) => {
+  await addPerson(page, { name: "Nils Nothing" });
+  const box = await openComposer(page, "Nils Nothing");
+  await expect(box.getByText("No email address saved")).toBeVisible();
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  // An address to send to brings the ways to send back.
+  await box.getByLabel("To", { exact: true }).fill("nils@example.com");
+  await page.keyboard.press("Enter");
+  await expect(box.getByRole("button", { name: "Open in Gmail" })).toBeEnabled();
+  await box.getByLabel("Remove nils@example.com").click();
+
+  await press(box, "Copy message");
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  const { opened, copied } = await recorded(page);
+  expect(opened).toEqual([]);
+  expect(copied).toEqual([await messageIn(box).inputValue()]);
+  await press(box, "Mark as sent");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" })).toBeVisible();
+  await expect(box).toHaveCount(0);
+  const rows = page.locator('li[id^="interaction-"]');
+  await expect(rows).toHaveCount(1, { timeout: 60_000 });
+  // Orbit can't know how it went out.
+  await expect(rows.filter({ hasText: "Sent follow-up email" })).toHaveCount(0);
+});
+
+test("nothing can be marked or opened while the message is being changed", async ({ page }) => {
+  await addPerson(page, everyDetail("Rhea Revised"));
+  const box = await openComposer(page, "Rhea Revised");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill("Hi Rhea, still up for Friday?");
+  await press(box, "Copy and open LinkedIn");
+  await expect(box.getByRole("button", { name: "Mark as sent" })).toBeEnabled();
+  await nextDraft(page, { delay: 4_000 });
+  await press(box, "Shorter");
+  await expect(box.getByRole("button", { name: "Mark as sent" })).toBeDisabled();
+  await expect(messageIn(box)).toHaveValue("Hi, short one.");
+  // What was copied is no longer this message, so there is nothing to ask.
+  await expect(box.getByText("Did you send it?")).toHaveCount(0);
+
+  await refuse(page, { blockWindows: true });
+  await press(box, "Copy and open LinkedIn");
+  const link = box.getByRole("link", { name: "Open LinkedIn" });
+  await expect(link).toBeVisible();
+  await nextDraft(page, { delay: 4_000 });
+  await press(box, "Warmer");
+  await expect(link).toHaveCount(0);
+  await expect(box.getByRole("button", { name: "Copy and open LinkedIn" })).toBeDisabled();
+  await expect(messageIn(box)).toHaveValue("Hi, so good to hear from you.");
+  await expect(box.getByRole("button", { name: "Copy and open LinkedIn" })).toBeEnabled();
 });
 
 test("typed text survives closing, on every tab", async ({ page }) => {
@@ -420,6 +482,53 @@ test("in a new message, picking a saved person offers their other tabs", async (
   await page.getByRole("option", { name: /Gil General/ }).first().click();
   await box.getByRole("tab", { name: "LinkedIn" }).click();
   await expect(messageIn(box)).toHaveValue("Words for LinkedIn");
+});
+
+test("LinkedIn words in a new message stay with the person they are for", async ({ page }) => {
+  await addPerson(page, everyDetail("Bram Second"));
+  await addPerson(page, everyDetail("Lena Lender"));
+  const unnamed = page.getByRole("dialog", { name: "New message" });
+  const lena = composer(page, "Lena Lender");
+  const bram = composer(page, "Bram Second");
+  const ask = () => page.evaluate(() => void window.dispatchEvent(new CustomEvent("orbit:compose", { detail: { contactId: null } })));
+  const pick = async (typed: string, name: RegExp) => {
+    await unnamed.getByLabel("To", { exact: true }).fill(typed);
+    await page.getByRole("option", { name }).first().click();
+  };
+  await untilHydrated(
+    async () => {
+      if (!(await unnamed.isVisible())) await ask();
+    },
+    () => expect(messageIn(unnamed)).toBeVisible({ timeout: 15_000 })
+  );
+  await pick("lena.len", /Lena Lender/);
+  await lena.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(lena).fill("Hi Lena, congrats");
+  await press(lena, "Copy and open LinkedIn");
+  await expect(lena.getByText("Did you send it?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(lena).toHaveCount(0);
+
+  // The next new message comes back to her, on that tab.
+  await ask();
+  await expect(messageIn(lena)).toHaveValue("Hi Lena, congrats");
+  await press(lena, "Copy and open LinkedIn");
+  await expect(lena.getByText("Did you send it?")).toBeVisible();
+
+  await lena.getByRole("tab", { name: "Email" }).click();
+  await lena.getByLabel("Remove lena.lender@example.com").click();
+  await pick("bram.sec", /Bram Second/);
+  await bram.getByRole("tab", { name: "LinkedIn" }).click();
+  await expect(messageIn(bram)).toHaveValue("");
+  await expect(bram.getByText("Did you send it?")).toHaveCount(0);
+  await messageIn(bram).fill("Hi Bram");
+  await page.keyboard.press("Escape");
+  await expect(bram).toHaveCount(0);
+
+  // Her own window has them.
+  await openComposer(page, "Lena Lender");
+  await lena.getByRole("tab", { name: "LinkedIn" }).click();
+  await expect(messageIn(lena)).toHaveValue("Hi Lena, congrats");
 });
 
 test("opened to draft, it writes one, and never over unsent text", async ({ page }) => {

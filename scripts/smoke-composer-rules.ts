@@ -2,7 +2,17 @@
  * The composer's rules: which tabs are offered, which one opens, and how the drafter hears
  * the "What's this about?" line. Run: npx tsx scripts/smoke-composer-rules.ts
  */
-import { aboutPayload, CHANNEL_LIMIT, channelsFor, missingDetail, offeredChannel, openingChannel } from "../src/lib/compose-channels";
+import {
+  aboutPayload,
+  asksIfSent,
+  CHANNEL_LIMIT,
+  channelsFor,
+  missingDetail,
+  offeredChannel,
+  onlyCopies,
+  openingChannel,
+  reaches,
+} from "../src/lib/compose-channels";
 import type { Mailbox, SendCapability } from "../src/lib/email/sender";
 import { pickSendChoice, sendRows, WINDOW_SUPPORT, windowLink } from "../src/lib/email/send-choices";
 import { LINKEDIN_DM_MAX, SMS_MAX } from "../src/lib/message-format";
@@ -48,6 +58,20 @@ check("nothing missing", missingDetail("sms", all) === null);
 check("no email", missingDetail("email", none) === "No email address saved");
 check("no LinkedIn", missingDetail("linkedin", none) === "No LinkedIn profile saved");
 check("no phone", missingDetail("sms", none) === "No phone number saved");
+
+console.log("did you send it");
+const { personEmails } = person;
+check("no address saved or typed: an email can only be copied", onlyCopies({ personEmails: [], to: [] }));
+check("…until one is typed", !onlyCopies({ personEmails: [], to: ["new@z.io"] }));
+check("with an address saved, an empty To waits for one", !onlyCopies({ personEmails, to: [] }));
+check("nobody saved: nothing to copy for", !onlyCopies({ personEmails: null, to: [] }));
+check("one of their addresses in To reaches them, however it is typed", reaches(personEmails, ["bo@y.io", " Ada@Home.io "]) && !reaches(personEmails, ["bo@y.io"]) && !reaches([], []));
+const asks = (channel: "email" | "linkedin" | "sms", emails: string[] | null, ...list: string[]) => asksIfSent({ channel, personEmails: emails, to: list });
+check("an email to them asks", asks("email", personEmails, "ada@x.io"));
+check("an email to someone else doesn’t: it would be logged on the wrong person", !asks("email", personEmails, "bo@y.io"));
+check("someone with no address saved: any email asks", asks("email", [], "new@z.io") && asks("email", []));
+check("LinkedIn and Text always go to them", asks("linkedin", personEmails, "bo@y.io") && asks("sms", []));
+check("nobody saved: nowhere to log it", !asks("email", null, "ada@x.io") && !asks("linkedin", null));
 
 console.log("about");
 check("an opener's reason is a hint", JSON.stringify(aboutPayload({ text: "Ask for an intro", by: "opener" })) === '{"about":"Ask for an intro"}');

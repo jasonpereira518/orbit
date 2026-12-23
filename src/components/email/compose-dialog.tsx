@@ -27,29 +27,33 @@ import { noteStatus } from "@/lib/chat-draft-block";
 import { copyText } from "@/lib/clipboard";
 import {
   aboutPayload,
+  asksIfSent,
   CHANNEL_LIMIT,
   channelsFor,
   missingDetail,
   offeredChannel,
+  onlyCopies,
   openingChannel,
+  reaches,
   type About,
 } from "@/lib/compose-channels";
-import { composeDraftKey, readComposeDraft, writeComposeDraft } from "@/lib/compose-draft";
+import { keepHeld, readUnsent } from "@/lib/compose-draft";
 import type { ComposeRequest } from "@/lib/compose-events";
 import {
   clearTab,
   COMPOSE_CHANNELS,
   isBlankText,
+  lenderOf,
   openTabs,
+  ownerOf,
   putBack,
   replaceText,
-  toStored,
   typeText,
   undoText,
   type ComposeChannel,
   type ComposePeople,
-  type ComposeTabs,
   type ComposeText,
+  type Held,
 } from "@/lib/compose-text";
 import type { ComposeContext, ComposeRecipient } from "@/lib/email/compose";
 import { replySubject } from "@/lib/email/reply-subject";
@@ -68,8 +72,6 @@ import { TOAST_COPY } from "@/lib/toast-copy";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { cn } from "@/lib/utils";
 
-/** What is being written: the text of every tab, who the email is for, and the tab that is open. */
-type Held = { tabs: ComposeTabs; people: ComposePeople; channel: ComposeChannel };
 /** After text left for another window or app: a question, or a link when the browser blocked the window. */
 type After = "ask" | { url: string; label: string };
 type PerTab<T> = Partial<Record<ComposeChannel, T>>;
@@ -85,16 +87,21 @@ const REVISE_FAILED = "Couldn’t make that change, so your text is as it was";
 const NOBODY: ComposePeople = { to: [], cc: [], bcc: [] };
 
 /** The mounted window, so an Undo on a toast changes the text it holds instead of racing it. */
-let live: { key: string; change: (fn: (held: Held) => Held) => void } | null = null;
+let live: {
+  userId: string;
+  /** Whose record a tab's text is in, as `ownerOf` says. */
+  owner: (tab: ComposeChannel) => string | null | undefined;
+  change: (fn: (held: Held) => Held) => void;
+} | null = null;
 
-/** Changes what is being written under `key`: in its window when there is one, else on the device. */
-function changeHeld(key: string, fn: (held: Held) => Held) {
-  if (live?.key === key) return live.change(fn);
-  const unsent = readComposeDraft(window.localStorage, key);
+/** Changes a tab's text in its owner's record: in the window that shows it when there is one, else on the device. */
+function changeHeld(userId: string, owner: string | null, tab: ComposeChannel, fn: (held: Held) => Held) {
+  if (live?.userId === userId && live.owner(tab) === owner) return live.change(fn);
+  const unsent = readUnsent(window.localStorage, userId, owner);
   const channel = unsent?.channel ?? "email";
-  const { tabs } = openTabs({ channel, unsent, draft: false });
-  const next = fn({ tabs, people: unsent ?? NOBODY, channel });
-  writeComposeDraft(window.localStorage, key, toStored(next.tabs, next.people, next.channel));
+  const { tabs, picks } = openTabs({ channel, unsent, draft: false });
+  const held = { tabs, picks, people: unsent ?? NOBODY, channel };
+  keepHeld(window.localStorage, userId, owner, held, fn(held));
 }
 
 /** Copies, or leaves the text selected to copy by hand. */
@@ -132,7 +139,6 @@ export function ComposeDialog({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const key = composeDraftKey(userId, request.contactId);
   const [ctx, setCtx] = useState<ComposeContext | null | "unavailable">(null);
   // Read and written together: handlers and landing drafts start from `heldRef`, never from a
   // render that is already behind it.
@@ -152,8 +158,7 @@ export function ComposeDialog({
   const [picking, setPicking] = useState(false);
   // A reply key (P5). Not kept in the local draft: reopening starts as a new email.
   const [replyKey, setReplyKey] = useState<string | null>(request.replyTo ?? null);
-  // In a new message, the saved people picked from To, and what is known about the one in charge.
-  const [picks, setPicks] = useState<ComposeRecipient[]>([]);
+  // In a new message, what is known about the saved person it is to.
   const [pickedCtx, setPickedCtx] = useState<ComposeContext | null>(null);
   const [remembered, setRemembered] = useState<string | null>(() => {
     try {
@@ -177,17 +182,19 @@ export function ComposeDialog({
   }, []);
   const change = useCallback(
     (fn: (held: Held) => Held) => {
-      if (!heldRef.current) return;
-      const next = fn(heldRef.current);
+      const prev = heldRef.current;
+      if (!prev) return;
+      const next = keepHeld(window.localStorage, userId, request.contactId, prev, fn(prev));
       hold(next);
-      writeComposeDraft(window.localStorage, key, toStored(next.tabs, next.people, next.channel));
+      // Whatever was opened or copied was for the person before.
+      if (lenderOf(prev)?.contactId !== lenderOf(next)?.contactId) setAfter({});
     },
-    [hold, key]
+    [hold, userId, request.contactId]
   );
 
   const ready = ctx !== null && ctx !== "unavailable" ? ctx : null;
   const people = held?.people ?? NOBODY;
-  const pickedId = request.contactId ? null : (picks.find((p) => people.to.includes(p.email))?.contactId ?? null);
+  const pickedId = held && !request.contactId ? (lenderOf(held)?.contactId ?? null) : null;
   const personCtx = request.contactId ? ready : pickedCtx?.contact?.id === pickedId ? pickedCtx : null;
   const person = personCtx?.contact ?? null;
   const offered = channelsFor({ personId: person?.id ?? null, personEmails: person?.emails ?? [], people });
@@ -205,7 +212,7 @@ export function ComposeDialog({
       request.subject || request.body || request.fresh
         ? { subject: request.subject ?? "", body: stripSignature(request.body ?? "", c.signature) }
         : null;
-    const unsent = readComposeDraft(window.localStorage, key);
+    const unsent = readUnsent(window.localStorage, userId, request.contactId);
     const leftOn = unsent ? ([unsent.channel, ...COMPOSE_CHANNELS].find((t) => unsent.tabs[t]) ?? null) : null;
     const primary = c.contact?.emails[0];
     // The unsent email goes back to its own recipients; so does a new message, which has no other.
@@ -220,23 +227,24 @@ export function ComposeDialog({
       lastUsed: c.contact?.lastChannel ?? null,
       has: c.contact && detailsOf(c.contact),
     });
-    const tab = offeredChannel(first, channelsFor({ personId: c.contact?.id ?? null, personEmails: c.contact?.emails ?? [], people: to }));
+    // Words borrowed from someone's record wait on their tab, which is offered once their details are in.
+    const lender = own ? undefined : unsent?.lender;
+    const offers = channelsFor({ personId: c.contact?.id ?? null, personEmails: c.contact?.emails ?? [], people: to });
+    const tab = lender ? first : offeredChannel(first, offers);
     const opening = openTabs({ channel: tab, unsent, own, stored: request.stored, draft: Boolean(request.draft && c.contact) });
-    live = { key, change };
-    hold({ tabs: opening.tabs, people: to, channel: tab });
+    live = { userId, owner: (t) => heldRef.current && ownerOf(request.contactId, heldRef.current, t), change };
+    hold({ tabs: opening.tabs, people: to, channel: tab, picks: opening.picks });
     if (own) change((h) => h);
     if (opening.startedEarlier) setStartedEarlier(tab);
     setCtx(c);
     // The ref keeps React's second run of this effect in development from buying a second draft.
     if (opening.shouldDraft && c.contact && !drafted.current.size) void draft(tab, c.contact.id);
-    if (!request.contactId && theirs && to.to.length === 1 && !to.cc.length && !to.bcc.length) {
-      // Their LinkedIn or text message was written to a saved person: find them again by address.
+    if (!request.contactId && theirs && !lender && to.to.length === 1 && !to.cc.length && !to.bcc.length) {
+      // This email may be to a saved person: find them again by address.
       searchRecipientsAction(to.to[0]).then(
         (found) => {
-          const who = found.find((r) => r.contactId && r.email === to.to[0]);
-          if (!who) return;
-          setPicks([who]);
-          if (first !== tab) change((h) => ({ ...h, channel: first }));
+          const contactId = found.find((r) => r.email === to.to[0])?.contactId;
+          if (contactId && live?.change === change) change((h) => ({ ...h, picks: [...h.picks, { email: to.to[0], contactId }] }));
         },
         () => {}
       );
@@ -312,10 +320,16 @@ export function ComposeDialog({
   const missing = has && missingDetail(channel, has);
   const count = noteStatus(text.body, CHANNEL_LIMIT[channel] ?? Infinity);
   const locked = sending || Boolean(busy[channel]);
+  const copies = channel === "email" && onlyCopies({ personEmails: person?.emails ?? null, to: people.to });
   const canUse =
-    Boolean(text.body.trim()) && !locked && (channel !== "email" || (people.to.length > 0 && !files.uploading && !files.overLimit));
-  const nextSubject = request.origin === "follow_up" && person && !replyTo ? `Following up · ${person.name}` : null;
+    Boolean(text.body.trim()) &&
+    !locked &&
+    (channel !== "email" || copies || (people.to.length > 0 && !files.uploading && !files.overLimit));
+  const nextSubject =
+    request.origin === "follow_up" && person && !replyTo && reaches(person.emails, people.to) ? `Following up · ${person.name}` : null;
   const asking = after[channel];
+  // Not while the message is being changed: it would open for words that are about to go.
+  const blocked = asking !== "ask" && !locked ? asking : undefined;
 
   /** The text or the people changed, so whatever was opened or copied is no longer this message. */
   function settle(tab: ComposeChannel) {
@@ -427,7 +441,8 @@ export function ComposeDialog({
     recordUse(tab, sent);
     // Only the person stays in To: anyone else on the email would hide their other tabs.
     const rest = { ...NOBODY, to: person ? sent.people.to.filter((a) => person.emails.includes(a)).slice(0, 1) : [] };
-    changeHeld(key, (h) => {
+    const owner = request.contactId ?? (tab === "email" || !person ? null : person.id);
+    changeHeld(userId, owner, tab, (h) => {
       const { subject, body } = h.tabs[tab].now;
       if (subject !== sent.subject || body !== sent.body) return h;
       return { ...h, tabs: clearTab(h.tabs, tab), people: tab === "email" ? rest : h.people };
@@ -436,7 +451,7 @@ export function ComposeDialog({
     request.onSent?.();
     router.refresh();
     return () => {
-      changeHeld(key, (h) => ({ ...h, ...putBack(h, tab, sent) }));
+      changeHeld(userId, owner, tab, (h) => ({ ...h, ...putBack(h, tab, sent) }));
       request.onUndone?.();
       router.refresh();
     };
@@ -483,13 +498,14 @@ export function ComposeDialog({
     });
   }
 
-  /** Something really opened, or was copied. Asked only about a saved person: there is nowhere to log the rest. */
-  function askIfSent(tab: ComposeChannel, used: ComposeText) {
+  /** Something really opened, or was copied. Asked only when it went to a saved person: there is nowhere to log the rest. */
+  function askIfSent(tab: ComposeChannel, used: ReturnType<typeof current>) {
     recordUse(tab, used);
-    setAfter((a) => ({ ...a, [tab]: person ? "ask" : undefined }));
+    const asks = asksIfSent({ channel: tab, personEmails: person?.emails ?? null, to: used.people.to });
+    setAfter((a) => ({ ...a, [tab]: asks ? "ask" : undefined }));
   }
 
-  function openWindow(tab: ComposeChannel, used: ComposeText, url: string, label: string) {
+  function openWindow(tab: ComposeChannel, used: ReturnType<typeof current>, url: string, label: string) {
     // Not "noopener": that always returns null, and a blocked window could not be told apart.
     const opened = window.open(url, "_blank");
     if (!opened) return setAfter((a) => ({ ...a, [tab]: { url, label } }));
@@ -505,7 +521,7 @@ export function ComposeDialog({
   }
 
   async function copyOrOpen(used: ReturnType<typeof current>) {
-    if (channel === "email") {
+    if (channel === "email" && !copies) {
       if (!choice || choice.id === "gmail" || choice.id === "outlook") return;
       const subject = used.subject.trim() || nextSubject || "";
       const { url, copyBody } = windowLink(choice.id, { ...used.people, subject, body: used.body });
@@ -535,7 +551,8 @@ export function ComposeDialog({
     startSend(async () => {
       try {
         const { remindersClosed: n, snapshot } = await completeFollowUpWithTouch(id, {
-          channel: TAB[channel].touch,
+          // Copied with no address to send it to, so there is no knowing how it went out.
+          channel: copies ? "note" : TAB[channel].touch,
           notes: sent.body.trim() || undefined,
         });
         const restore = finish(channel, sent);
@@ -612,7 +629,9 @@ export function ComposeDialog({
                           label="To"
                           value={people.to}
                           onChange={(to) => setPeople({ to })}
-                          onPick={(r) => !request.contactId && r.contactId && setPicks((list) => [...list, r])}
+                          onPick={({ email, contactId }) => {
+                            if (!request.contactId && contactId) change((h) => ({ ...h, picks: [...h.picks, { email, contactId }] }));
+                          }}
                           suggestions={suggestions}
                         />
                       </div>
@@ -836,7 +855,7 @@ export function ComposeDialog({
                   </span>
                 </div>
               )}
-              {picking && channel === "email" && filesFrom && (
+              {picking && channel === "email" && filesFrom && !copies && (
                 <SchedulePicker
                   disabled={!canUse}
                   onCancel={() => setPicking(false)}
@@ -866,7 +885,7 @@ export function ComposeDialog({
                     >
                       Not yet
                     </Button>
-                    <Button type="button" disabled={sending} onClick={markSent}>
+                    <Button type="button" disabled={locked} onClick={markSent}>
                       {sending && <Loader2 className="animate-spin" aria-hidden />}
                       Mark as sent
                     </Button>
@@ -895,22 +914,22 @@ export function ComposeDialog({
                       </>
                     )}
                     <span className="min-w-0 text-xs text-muted-foreground">
-                      {asking ? "Your browser blocked the window" : capped ? "You’ve reached today’s email limit" : channel === "email" && fromLine}
+                      {blocked ? "Your browser blocked the window" : capped ? "You’ve reached today’s email limit" : channel === "email" && fromLine}
                     </span>
                   </div>
-                  {asking ? (
+                  {blocked ? (
                     <a
                       data-slot="button"
                       className={buttonVariants()}
-                      href={asking.url}
+                      href={blocked.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => askIfSent(channel, current())}
                     >
                       <ExternalLink aria-hidden />
-                      {asking.label}
+                      {blocked.label}
                     </a>
-                  ) : channel === "email" && capability ? (
+                  ) : channel === "email" && capability && !copies ? (
                     <SendMenu
                       rows={rows}
                       choice={choice}
