@@ -476,10 +476,13 @@ test("in a new message, picking a saved person offers their other tabs", async (
   await messageIn(box).fill("Words for LinkedIn");
   await box.getByRole("tab", { name: "Email" }).click();
   await expect(messageIn(box)).toHaveValue("");
+  await box.getByLabel("To", { exact: true }).focus();
   await box.getByLabel("Remove gil.general@example.com").click();
   await expect(unnamed.getByRole("tab")).toHaveCount(1);
+  // The X leaves focus in its own field. Typed without clicking it again, so suggestions must still be on.
+  await expect(unnamed.getByLabel("To", { exact: true })).toBeFocused();
   // Nobody to send a LinkedIn message to now, but the words are kept for when there is.
-  await unnamed.getByLabel("To", { exact: true }).fill("gil.gen");
+  await page.keyboard.type("gil.gen");
   await page.getByRole("option", { name: /Gil General/ }).first().click();
   await box.getByRole("tab", { name: "LinkedIn" }).click();
   await expect(messageIn(box)).toHaveValue("Words for LinkedIn");

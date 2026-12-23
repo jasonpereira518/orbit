@@ -38,6 +38,7 @@ export function RecipientField({
   const [results, setResults] = useState<ComposeRecipient[]>([]);
   const [active, setActive] = useState(0);
   const seq = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const term = text.trim();
@@ -99,7 +100,12 @@ export function RecipientField({
                 aria-label={`Remove ${email}`}
                 // 24px box (SC 2.5.8) pulled into the chip's padding so the chip keeps its height.
                 className="relative tap-target -my-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-full hover:bg-foreground/10"
-                onClick={() => onChange(value.filter((v) => v !== email))}
+                onClick={() => {
+                  // Focus moves first: an X removed while focused sends the dialog after the focus,
+                  // which lands late enough to blur whatever is being typed next.
+                  input.current?.focus();
+                  onChange(value.filter((v) => v !== email));
+                }}
               >
                 <X className="size-3" />
               </button>
@@ -107,6 +113,7 @@ export function RecipientField({
           );
         })}
         <input
+          ref={input}
           id={id}
           role="combobox"
           aria-expanded={open}
@@ -123,8 +130,8 @@ export function RecipientField({
           }}
           onFocus={() => setFocused(true)}
           onBlur={() => {
-            // Let a click on a suggestion land first.
-            setTimeout(() => setFocused(false), 120);
+            // Let a click on a suggestion land first. Focus may be back by then (a chip's X).
+            setTimeout(() => setFocused(document.activeElement === input.current), 120);
             if (text.trim()) add(text);
           }}
           onKeyDown={(e) => {
