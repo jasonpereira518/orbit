@@ -288,6 +288,7 @@ async function main() {
   await namesOfOrdinaryWords(db);
   await namesWithAPlace(db);
   await leftOrWentTo(db);
+  await alumniOfAPlace(db);
   await graduates(db);
   await everyWordFirst(db);
   await guessesOnlyAdd(db);
@@ -818,6 +819,30 @@ async function everyWordFirst(db: Db) {
     const lost = people.filter(({ fullName, text, tagged, left }) =>
       !place.has(fullName) && [...text, ...tagged, ...left].some((said) => inFull.some(({ stem }) => said.toLowerCase().startsWith(stem))));
     check(`"${query}": whoever has a word that finds people is found`, !lost.length, lost.slice(0, 4).map(({ fullName }) => fullName).join("; "));
+  }
+}
+
+/**
+ * "Michigan alumni" went to Michigan. First whoever has it as a school or a past job, then whoever's
+ * notes say so, and only then those who live there, however close. Living in Detroit says nothing.
+ */
+async function alumniOfAPlace(db: Db) {
+  const userId = "smoke-hybrid-alumni-user";
+  const [, left] = await addPeople(db, userId, [
+    { fullName: "Ann School", title: "Clerk", school: "University of Michigan", closeness: 5 },
+    { fullName: "Bo Left", title: "Clerk", closeness: 5 },
+    { fullName: "Cy Notes", title: "Clerk", notes: "Michigan alum.", closeness: 5 },
+    { fullName: "Di Lives", title: "Clerk", location: "Troy, Michigan", closeness: 90 },
+    { fullName: "Ed Detroit", title: "Clerk", location: "Detroit", closeness: 90 },
+  ]);
+  await db.insert(contactExperiences).values({
+    userId, contactId: left, kind: "education", organization: "University of Michigan",
+    organizationNormalized: normalizeCompanyKey("University of Michigan"), isCurrent: false, endYear: 2012, source: "extension",
+  });
+  for (const query of ["Michigan alumni", "any Michigan alums?"]) {
+    const found = names(await hybridSearchContacts(userId, { query }));
+    check(`"${query}": school or past job, then the notes, then who lives there, and nobody for living in Detroit`,
+      same([found.slice(0, 2).sort(), found.slice(2)], [["Ann School", "Bo Left"], ["Cy Notes", "Di Lives"]]), found.join(", "));
   }
 }
 

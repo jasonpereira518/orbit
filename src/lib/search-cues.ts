@@ -299,11 +299,13 @@ function readWhose(so: Reading, i: number): boolean {
   const name = nameBefore(so.typed, so.read, i);
   // "Former Quill alumni" has said it already.
   if (!name.length && !(comesAfterKept(so, i) && so.read[i - 1].cue)) return false;
+  const isSchool = ALUMNI.has(text);
   for (const at of name) {
-    // "Google London employees" are in London, and "Texas employees" may be.
-    const mayBeElse = name.length > 1 || isPlaceAt(so.typed, at, so.known);
+    // "Google London employees" are in London, and "Texas employees" may be. "Texas alumni" went
+    // to a school of that name, as after "went to", wherever they live.
+    const mayBeElse = name.length > 1 || (!isSchool && isPlaceAt(so.typed, at, so.known));
     const unsure = mayBeElse && !isPlaceOfName(so.typed, at, so.known, true);
-    so.read[at] = { worth: "full", cue: ALUMNI.has(text) ? "alum" : "org", unsure, inName: mayBeElse, isOrg: true };
+    so.read[at] = { worth: "full", cue: isSchool ? "alum" : "org", unsure, inName: mayBeElse, isOrg: true };
   }
   so.cue = null;
   return true;

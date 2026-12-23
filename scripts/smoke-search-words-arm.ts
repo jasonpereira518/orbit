@@ -198,6 +198,16 @@ async function whatWasSaidOfAWord() {
   placed("a place in the name of a school is worth most as the school", alumni, studied, [0.97, 0.97, 0]);
   placed("  and less as where someone lives", alumni, lives, [0.7, 0.97, 0]);
 
+  // "Alumni" is looked for as well, in any form of it, for the little a small word is worth.
+  const school = fakeUserId("cue_alumni");
+  const alum = await add(school, "Alum", { notes: "Michigan alum." });
+  const resident = await add(school, "Resident", { location: "Troy, Michigan" });
+  const nearby = await add(school, "Nearby", { location: "Detroit" });
+  const michigan = await search(school, "Michigan alumni");
+  placed("a note that says \"alum\" has both words of \"Michigan alumni\"", michigan, alum, [0.7, 0.6]);
+  placed("  and who lives there the one, as a mention", michigan, resident, [0.7, 0]);
+  t.check("  and nobody is an alum of a state for living in one of its towns", !hitOf(michigan, nearby), show(ids(michigan)));
+
   const sales = fakeUserId("cue_field");
   const title = await add(sales, "Hal Title", { title: "Sales Director" });
   const field = await add(sales, "Ida Field", { industry: "sales" });

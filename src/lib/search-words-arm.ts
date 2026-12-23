@@ -389,8 +389,10 @@ export async function wordsArm(
   const { filter } = options;
 
   const full = new Set(wordsInFull(request.words));
-  // A light word is looked for as typed. Its other forms would cost more than it can settle.
-  const words = request.words.map((word) => (full.has(word) ? word : { ...word, alts: [], alike: undefined }));
+  // A light word is looked for as typed, and in the forms of it: an "alum" is one of the "alumni".
+  // Other ways of saying it would cost more than it can settle.
+  const words = request.words.map((word) =>
+    full.has(word) ? word : { ...word, alts: relativesOf(word.text, word.stem, word.prefix), alike: undefined });
   const isLight = request.words.map((word) => !full.has(word));
   const wordMatchers = words.map(matcherOf);
   const extraMatcher = extraMatcherOf(options.expansionTerms, wordMatchers);

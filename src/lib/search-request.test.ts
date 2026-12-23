@@ -391,6 +391,7 @@ const finds = (query: string, inProfile: string) =>
 
 /** Every word whose ending is not simply cut, with the forms of it people write. */
 const FAMILIES: string[][] = [
+  ["alum", "alums", "alumna", "alumni", "alumnus"],
   ["author", "authors", "authored", "coauthor"],
   ["barber", "barbers", "barbering"],
   ["cancer", "cancers"],
@@ -942,6 +943,10 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
     ["people from Bank of America", ["bank:org?", "america:org?"]],
     ["Google London employees", ["google:org?", "london:org?"]],
     ["Texas employees", ["texas:org?"]],
+    // One word before "alumni" is a school, as after "went to", whatever else has that name.
+    ["Michigan alumni", ["michigan:alum"]],
+    ["any Michigan alums?", ["michigan:alum"]],
+    ["Texas grads", ["texas:alum"]],
     // A place we know after "from" and "in" is one, and so is anything after "near" and "lives in".
     ["people from Boston", ["boston:near"]],
     ["people in Boston sales", ["boston:near", "sales:in?"]],
@@ -957,6 +962,8 @@ test("whatever a cue takes away, it takes from a word that is settled", () => {
   // A guess leaves a place its other names.
   assert.ok(altsOf("ex-Quill Texas", 1).includes("austin"));
   assert.ok(altsOf("Texas employees").includes("austin"));
+  // And a school is nowhere else: nobody is a Michigan alum for living in Detroit.
+  assert.deepEqual(altsOf("Michigan alumni"), []);
   // Read two ways in one request, a word is read neither way.
   assert.deepEqual(settled("ex-Quill Harper, now at Harper"), ["quill:past", "harper"]);
   assert.deepEqual(settled("anyone at Boston Scientific in Boston"), ["boston", "scientific:org?"]);

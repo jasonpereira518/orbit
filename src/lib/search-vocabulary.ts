@@ -251,6 +251,8 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
  * form of "sales", or a best-selling author would be in sales.
  */
 export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
+  // Listed with the jobs as well. Here its forms are looked for even where "alumni" is a small word.
+  ["alum", "alums", "alumna", "alumni", "alumnus"],
   ["author", "authors", "authored", "coauthor"],
   ["center", "centers", "centre", "centres"],
   ["contractor", "contractors", "contracting", "contracted"],
