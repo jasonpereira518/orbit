@@ -578,7 +578,9 @@ test("the small words before a word say what kind of thing it is", () => {
     ["in the greater Keswick area", ["keswick:in"]],
     ["Keswick-based bakers", ["keswick:in", "bakers"]],
     ["bakers, Keswick based", ["bakers", "keswick:in"]],
-    ["who moved to Lincoln", ["moved", "lincoln:near"]],
+    ["who moved to Boston", ["moved", "boston:near"]],
+    // Which may as well be a company.
+    ["who moved to Lincoln", ["moved", "lincoln:in"]],
     // Somewhere they no longer are.
     ["who used to work at Quill", ["quill:past"]],
     ["used to run design at Quill", ["run", "design", "quill:past"]],
@@ -860,19 +862,67 @@ test("\"in\" says a place where the word is one we know, and leaves a field alon
   assert.deepEqual(cues("someone from Boston Area Transit"), ["boston:org", "area:org", "transit:org"]);
   assert.deepEqual(cues("people from the Berlin team"), ["berlin:org"]);
   assert.ok(altsOf("someone from sunny Texas", 1).includes("austin"));
-  const inName = (query: string) => words(query).filter((w) => w.inName).map((w) => w.text);
-  assert.deepEqual(inName("who went to Boston College"), ["boston"]);
-  assert.deepEqual(inName("Boston College alumni"), ["boston"]);
-  assert.deepEqual(inName("anyone at Bank of America"), ["america"]);
-  assert.deepEqual(inName("used to work at New York Life"), ["new", "york"]);
-  assert.deepEqual(inName("people from the Berlin team"), ["berlin"]);
-  for (const query of ["who went to New York", "Michigan alumni", "bakers in Boston", "Boston"]) assert.deepEqual(inName(query), [], query);
   assert.deepEqual(cues("anyone at Texas Instruments"), ["texas:org", "instruments:org"]);
-  assert.deepEqual(altsOf("who works for Air Canada", 1), []);
   assert.deepEqual(altsOf("anyone at Bank of America", 1), []);
-  assert.deepEqual(altsOf("used to work at Air France", 1), []);
+  assert.deepEqual(altsOf("used to work at Texas Instruments"), []);
+  // Nothing tells Air Canada from Google Canada, whose people may be in Toronto.
+  assert.ok(altsOf("who works for Google Canada", 1).includes("toronto"));
   assert.deepEqual(cues("anyone at NYU"), ["nyu:org"]);
   assert.ok(altsOf("anyone at NYU").includes("new york university"));
+});
+
+test("whatever a cue takes away, it takes from a word that is settled", () => {
+  /** With a "?" after what is only a guess, and a "!" after a place that is surely part of a name. */
+  const settled = (query: string) =>
+    full(query).map((w) => (w.cue ? `${w.text}:${w.cue}${w.unsure ? "?" : w.inName ? "!" : ""}` : w.text));
+  const rows: [query: string, expected: string[]][] = [
+    // The first word after "ex-", "former", "left" and "at" is the name. What follows may be anything.
+    ["ex-Quill security people", ["quill:past", "security:past?"]],
+    ["ex-Goldman Sachs", ["goldman:past", "sachs:past?"]],
+    ["ex-Via Boston", ["via:past", "boston:past?"]],
+    ["ex-Quill Sarah", ["quill:past", "sarah:past?"]],
+    ["former Quill coaches in Leeds", ["quill:past", "coaches:past?", "leeds:near"]],
+    ["former head of security", ["head:past", "security:past?"]],
+    ["who left Morgan Reed", ["morgan:past", "reed:past?"]],
+    ["who works at Quill Boston", ["quill:org", "boston:org?"]],
+    ["used to work at Quill security", ["quill:past", "security:past?"]],
+    // A general word may be all of the name, as Via is.
+    ["former Via security people", ["security:past?"]],
+    // Words that are one place are read alike.
+    ["used to work at New York Life", ["new:past!", "york:past!", "life:past?"]],
+    // Two of them are both the first.
+    ["who used to work at Quill or Harper", ["quill:past", "harper:past"]],
+    // The place an organization is named after, where that is what was asked for.
+    ["who works at Boston Scientific", ["boston:org!", "scientific:org?"]],
+    ["anyone at Bank of America", ["bank:org", "america:org!"]],
+    ["Bank of New York alumni", ["bank:alum?", "new:alum!", "york:alum!"]],
+    ["people from the University of Texas at Austin", ["university:org?", "texas:org!", "austin:org"]],
+    ["Boston College alumni", ["boston:alum!", "college:alum?"]],
+    // And where it may be just the place.
+    ["people from Austin, TX", ["austin:org?", "tx:org?"]],
+    ["people from the Boston suburbs", ["boston:org?", "suburbs:org?"]],
+    ["people from the south of France", ["south:org?", "france:org?"]],
+    ["people from Bank of America", ["bank:org?", "america:org?"]],
+    ["Google London employees", ["google:org?", "london:org?"]],
+    ["Texas employees", ["texas:org?"]],
+    // A place we know after "from" and "in" is one, and so is anything after "near" and "lives in".
+    ["people from Boston", ["boston:near"]],
+    ["people in Boston sales", ["boston:near", "sales:in?"]],
+    ["bakers near Keswick", ["bakers", "keswick:near"]],
+    ["who lives in Keswick", ["keswick:near"]],
+    // Nobody who went to a town is said to live there, but it may be an event, and how we met.
+    ["who went to Lisbon", ["lisbon:alum"]],
+    ["who went to Web Summit", ["web:alum?", "summit:alum?"]],
+    ["who went to Michigan State", ["michigan:alum!", "state:alum?"]],
+    ["who moved to Quill", ["moved", "quill:in?"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(settled(query), expected, query);
+  // A guess leaves a place its other names.
+  assert.ok(altsOf("ex-Quill Texas", 1).includes("austin"));
+  assert.ok(altsOf("Texas employees").includes("austin"));
+  // Read two ways in one request, a word is read neither way.
+  assert.deepEqual(settled("ex-Quill Harper, now at Harper"), ["quill:past", "harper"]);
+  assert.deepEqual(settled("anyone at Boston Scientific in Boston"), ["boston", "scientific:org?"]);
 });
 
 test("\"ex\" and \"former\" reach over a whole name, and no further than the job after it", () => {
@@ -884,16 +934,13 @@ test("\"ex\" and \"former\" reach over a whole name, and no further than the job
     ["former Via designers", ["designers"]],
     ["ex-Just Eat designers", ["just:past", "eat:past", "designers"]],
     ["ex-Bank of America tellers", ["bank:past", "america:past", "tellers"]],
-    ["former Bank of New York architects", ["bank:past", "new:past", "york:past", "architects"]],
+    ["former Bank of New York bakers", ["bank:past", "new:past", "york:past", "bakers"]],
     ["ex-Air France pilots", ["air:past", "france:past", "pilots"]],
     ["ex-Quill and Reed bakers", ["quill:past", "reed:past", "bakers"]],
-    ["former Google head of design", ["google:past", "head", "design"]],
-    ["ex-Google sales people", ["google:past", "sales"]],
     ["ex-Quill now at Harper", ["quill:past", "harper:org"]],
     ["ex-Goldman Sachs employees in London", ["goldman:past", "sachs:past", "london:near"]],
     ["ex-Via employees in London", ["via:past", "london:near"]],
-    // Those of a school are its graduates, and not whoever left a job there.
-    ["former students of Tufts", ["students:past", "tufts"]],
+    ["former students of Tufts", ["students:past", "tufts:past"]],
     ["who previously worked in London", ["london"]],
     ["formerly at Goldman Sachs", ["goldman:past", "sachs:past"]],
   ];
@@ -901,7 +948,6 @@ test("\"ex\" and \"former\" reach over a whole name, and no further than the job
 });
 
 test("a place beside another is a place, unless some other word makes one name of them", () => {
-  const inName = (query: string) => words(query).filter((w) => w.inName).map((w) => w.text);
   const places: [query: string, expected: string[]][] = [
     ["people from Austin, Texas", ["austin", "texas"]],
     ["people from San Diego, California", ["san", "diego", "california"]],
@@ -917,24 +963,20 @@ test("a place beside another is a place, unless some other word makes one name o
   ];
   for (const [query, expected] of places) {
     assert.deepEqual(cues(query), expected.map((text) => `${text}:near`), query);
-    assert.deepEqual(inName(query), [], query);
   }
-  const names: [query: string, expected: string[], places: string[]][] = [
-    ["people from the University of California, Berkeley", ["university", "california", "berkeley"], ["california"]],
-    ["people from the University of Houston, Texas", ["university", "houston", "texas"], ["houston", "texas"]],
-    ["people from the University of Texas at Austin", ["university", "texas", "austin"], ["texas"]],
-    ["people from Bank of New York", ["bank", "new", "york"], ["new", "york"]],
-    ["people from the University of Northern Iowa", ["university", "northern", "iowa"], ["iowa"]],
-    ["someone from Northern Ireland Water", ["northern", "ireland", "water"], ["ireland"]],
-    ["people from Austin, Texas Instruments", ["austin", "texas", "instruments"], ["austin", "texas"]],
-    ["someone from Northern Trust", ["northern", "trust"], []],
-    ["who works at Western Digital", ["western", "digital"], []],
-    ["who works at Greater Giving", ["greater", "giving"], []],
+  const names: [query: string, expected: string[]][] = [
+    ["people from the University of California, Berkeley", ["university", "california", "berkeley"]],
+    ["people from the University of Houston, Texas", ["university", "houston", "texas"]],
+    ["people from the University of Texas at Austin", ["university", "texas", "austin"]],
+    ["people from Bank of New York", ["bank", "new", "york"]],
+    ["people from the University of Northern Iowa", ["university", "northern", "iowa"]],
+    ["someone from Northern Ireland Water", ["northern", "ireland", "water"]],
+    ["people from Austin, Texas Instruments", ["austin", "texas", "instruments"]],
+    ["someone from Northern Trust", ["northern", "trust"]],
+    ["who works at Western Digital", ["western", "digital"]],
+    ["who works at Greater Giving", ["greater", "giving"]],
   ];
-  for (const [query, expected, inside] of names) {
-    assert.deepEqual(cues(query), expected.map((text) => `${text}:org`), query);
-    assert.deepEqual(inName(query), inside, query);
-  }
+  for (const [query, expected] of names) assert.deepEqual(cues(query), expected.map((text) => `${text}:org`), query);
   // "Greater Boston" is Boston, and no part of it.
   for (const query of ["anyone in greater Boston", "someone from greater Boston", "anyone from the greater Keswick area"]) {
     assert.ok(lightOnes(query).includes("greater"), query);

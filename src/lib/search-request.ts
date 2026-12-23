@@ -36,7 +36,9 @@ export type RequestWord = {
    * there are others, and only settles who comes first among people who match those.
    */
   light?: true;
-  /** A place that is only part of a longer name, as in "at Bank of America" and "Boston College alumni". */
+  /** What `cue` says of it is only a guess, which may add to what a match is worth and takes nothing away. */
+  unsure?: true;
+  /** Part of a longer name, so no person: "Boston" of "Boston College alumni". */
   inName?: true;
 };
 
@@ -262,14 +264,14 @@ export function parseSearchRequest(text: string): SearchRequest {
   const formsOf = new Map<RequestWord, string[][]>();
   const placeNames = new Map<Known, RequestWord[]>();
   typed.forEach(({ text }, i) => {
-    const { worth, cue, inName, isOrg } = inContext[i];
+    const { worth, cue, unsure, inName, isOrg } = inContext[i];
     if (worth === "dropped") return;
     // "India" as the start of a word would be Indiana.
     const isPlace = known[i]?.isPlace === true;
     const stem = isPlace ? text : stems[i];
     const isEmployer = isPlace && (cue === "org" || cue === "past" || cue === "alum");
-    // Who works at Air Canada is not whoever is in Toronto, but who went to Texas may be in Austin.
-    const forms = isEmployer && isOrg ? [] : known[i]?.forms ?? [];
+    // Who works at Bank of America is not whoever is in New York, but who went to Texas may be in Austin.
+    const forms = isEmployer && isOrg && !unsure ? [] : known[i]?.forms ?? [];
     const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
@@ -281,7 +283,11 @@ export function parseSearchRequest(text: string): SearchRequest {
       formsOf.set(same, lists);
       same.alts = inTurn(lists).filter((form) => form !== same.text);
       // "Harper at Harper" is a person as much as a company.
-      if (same.cue !== (cue ?? undefined)) delete same.cue;
+      if (same.cue !== (cue ?? undefined) || same.unsure !== (unsure || undefined)) {
+        delete same.cue;
+        delete same.unsure;
+        delete same.inName;
+      }
       return;
     }
     const word: RequestWord = {
@@ -292,7 +298,8 @@ export function parseSearchRequest(text: string): SearchRequest {
       orgStem: orgStemOf(text, stem),
       ...(cue && { cue }),
       ...(worth === "light" && { light: true }),
-      ...(isEmployer && inName && { inName: true }),
+      ...(cue && unsure && { unsure: true }),
+      ...(cue && inName && { inName: true }),
     };
     byStem.set(stem, word);
     formsOf.set(word, [alts]);

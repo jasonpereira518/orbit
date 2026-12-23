@@ -645,10 +645,12 @@ export const DESCRIBES_GRADUATES: ReadonlySet<string> = new Set([
   "current", "experienced", "fellow", "fresh", "future", "good", "great", "helpful", "interested", "local", "new",
   "recent", "relevant", "skilled", "top", "useful", "young",
 ]);
+/** Beside a place these make a school of it: "Boston College", "the University of Texas". */
+export const KINDS_OF_SCHOOL: ReadonlySet<string> = new Set(["college", "school", "university"]);
 /** What someone graduated from or with, and a school only with its name: "college grads". */
 export const KIND_OF_DEGREE: ReadonlySet<string> = new Set([
-  "bachelor", "bachelors", "college", "degree", "doctoral", "master", "masters", "mba", "phd", "school", "undergrad",
-  "undergraduate", "university",
+  ...KINDS_OF_SCHOOL, "bachelor", "bachelors", "degree", "doctoral", "master", "masters", "mba", "phd", "undergrad",
+  "undergraduate",
 ]);
 export const EMPLOYEES: ReadonlySet<string> = new Set(["employee", "employees"]);
 export const EMPLOYERS: ReadonlySet<string> = new Set(["companies", "employers", "firms", "organisations", "organizations"]);
@@ -657,11 +659,6 @@ export const MOVING: ReadonlySet<string> = new Set(["moved", "moving", "relocate
 
 /** Said of somewhere people no longer are, as "used to" and "left" can be. */
 export const NO_LONGER: ReadonlySet<string> = new Set(["ex", "former", "formerly", "previously"]);
-/** Jobs and lines of work that neither the lists above nor their endings tell from a name: "ex-Harper sales". */
-export const JOBS: ReadonlySet<string> = new Set([
-  "agent", "aide", "architect", "associate", "chair", "chief", "clerk", "coach", "crew", "design", "guard", "guide",
-  "head", "host", "lead", "partner", "president", "product", "sales", "staff", "student", "support",
-]);
 /** At the end these say the same of everything before them: "who was at Harper before?" */
 export const NO_LONGER_LAST: ReadonlySet<string> = new Set(["before", "formerly", "previously"]);
 export const NOT_A_VERB_AFTER: ReadonlySet<string> = new Set(["at", "for", "from", "in", "of", "on", "the", "to"]);

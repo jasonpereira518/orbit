@@ -169,11 +169,17 @@ async function whatWasSaidOfAWord() {
 
   const rows: [query: string, places: number[]][] = [
     ["lincoln", [1, 0.97, 0.9, 0.97, 0.97, 0.85, 0.7]],
-    ["anyone at Lincoln", [0.6, 0.97, 0.9, 0.97, 0.97, 0.85, 0.7]],
+    ["anyone at Lincoln", [0.6, 1, 0.9, 0.97, 1, 0.85, 0.7]],
     ["anyone in Lincoln", [0.6, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
     ["anyone near Lincoln", [0.6, 0.7, 1, 0.97, 0.7, 0.7, 0.7]],
     ["used to work at Lincoln", [0.6, 0.7, 0.7, 0.9, 0.7, 1, 0.7]],
     ["Lincoln alumni", [0.6, 0.97, 0.7, 0.97, 0.97, 1, 0.7]],
+    // After a name it may be anything but where someone is today, and is worth as much as with no small word.
+    ["ex-Quill Lincoln", [1, 0.7, 0.9, 0.97, 0.7, 1, 0.7]],
+    ["who works at Quill Lincoln", [1, 1, 0.9, 0.97, 1, 0.85, 0.7]],
+    ["anyone based in Boston, Lincoln", [1, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
+    // And either a town or an employer.
+    ["who moved to Lincoln", [0.6, 0.97, 1, 0.97, 0.97, 0.85, 0.7]],
   ];
   for (const [query, places] of rows) {
     const result = await search(U, query);
@@ -201,7 +207,15 @@ async function whatWasSaidOfAWord() {
   // Only the word it is said of.
   const both = fakeUserId("cue_one_word");
   const jordan = await add(both, "Jordan Quill", { company: "Harper" });
-  placed("\"at\" leaves the other words alone", await search(both, "Jordan at Harper"), jordan, [1, 0.97]);
+  placed("\"at\" leaves the other words alone", await search(both, "Jordan at Harper"), jordan, [1, 1]);
+
+  // A company and a title have the same label, and only one of them is where they are today.
+  const titled = fakeUserId("cue_titled");
+  const lead = await add(titled, "Lead", { title: "Lincoln lead" });
+  const inBoth = await add(titled, "Both", { title: "Lincoln lead", company: "Lincoln" });
+  const formerQuill = await search(titled, "ex-Quill Lincoln");
+  placed("after a name a title counts in full", formerQuill, lead, [0, 0, 0.97]);
+  placed("and also for someone at a company of that name", formerQuill, inBoth, [0, 0, 0.97]);
 
   // "Joined" is about where they went.
   const moved = fakeUserId("cue_joined");
@@ -219,6 +233,7 @@ async function whatWasSaidOfAWord() {
   t.check("the same for \"near\"", ids(await search(crowd, "anyone near Lincoln"))[0] === local);
   t.check("the one who left leads 450 who are there", ids(await search(crowd, "who used to work at Lincoln"))[0] === former);
   t.check("the same for alumni", ids(await search(crowd, "Lincoln alumni"))[0] === former);
+  t.check("and after another name", ids(await search(crowd, "ex-Quill Lincoln"))[0] === former);
   const settled = fakeUserId("cue_settled");
   await addCrowd(settled, { location: "Lincoln" });
   const gone = await add(settled, "Gone", { id: lastId(), notes: "Left Lincoln in 2019." });

@@ -5,14 +5,19 @@
  * `readInContext` goes over the words once, from the first to the last. Each kind of small word
  * has a rule of its own below, and `Reading` is what one word leaves behind for the next.
  *
+ * Small words settle what the first word after them is, and hardly ever what a second one is:
+ * "ex-Harper Collins" and "ex-Harper Sarah" are typed alike. What is not settled is `unsure`, and
+ * may then add to what a match is worth and take nothing away, so that no list has to be complete.
+ *
  * A leaf, like `search-request.ts`: nothing here may import anything that reaches `@/db`.
  */
 import { LEGAL_SUFFIXES } from "@/lib/company-name";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ALUMNI, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE, GENERAL_WORDS, GOING, JOBS, JOINING,
-  KIND_OF_DEGREE, KIND_OF_PLACE, KNOWN_FROM, LIVING, MOVING, NEVER_A_NAME, NO_LONGER, NO_LONGER_LAST, NOT_A_VERB_AFTER,
-  OF_THE, PART_OF_PLACE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY, VERBS_OF_ASKING, WHERE, WORKING,
+  ALUMNI, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE, GENERAL_WORDS, GOING, JOINING,
+  KIND_OF_DEGREE, KIND_OF_PLACE, KINDS_OF_SCHOOL, KNOWN_FROM, LIVING, MOVING, NEVER_A_NAME, NO_LONGER, NO_LONGER_LAST,
+  NOT_A_VERB_AFTER, OF_THE, PART_OF_PLACE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY,
+  VERBS_OF_ASKING, WHERE, WORKING,
 } from "@/lib/search-vocabulary";
 
 /**
@@ -47,7 +52,9 @@ export type Known = {
 export type Read = {
   worth: Worth;
   cue: Cue | null;
-  /** Part of a name that has other words too. */
+  /** The cue is only a guess: "Collins" of "ex-Harper Collins", as nothing tells it from "Sarah". */
+  unsure?: boolean;
+  /** Part of the name of an organization, or else a place, and either way no person: "Boston" of "from Boston Scientific". */
   inName?: boolean;
   /** Said to be an employer or a school outright, as "from" and "went to" do not. */
   isOrg?: boolean;
@@ -98,7 +105,8 @@ function cueOf(typed: TypedWord[], i: number): Cue | null {
     case "for":
       return WORKING.has(before) ? "org" : null;
     case "to":
-      return GOING.has(before) ? "alum" : MOVING.has(before) ? "near" : null;
+      // People move to a company or a job as well as to a town.
+      return GOING.has(before) ? "alum" : MOVING.has(before) ? "in" : null;
     case "attended":
       return "alum";
     case "joined":
@@ -137,28 +145,16 @@ function endsWhatFollows(typed: TypedWord[], i: number, known: Array<Known | und
 /** How most words for a job or a line of work end: "bakers", "editor", "artist", "chairwoman", "marketing". */
 const JOB_ENDING = /(?:[eo]r|ist|yst|ian|ant|m[ae]n)s?$|\p{L}{4}ing$/u;
 
-/** The word at `i` is for a job, or for a line of work. */
-function isJobAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
-  const { text } = typed[i];
-  return (known[i] && !known[i].isPlace) || JOBS.has(text) || JOBS.has(text.replace(/s$/, "")) || JOB_ENDING.test(text);
-}
-
 /**
  * Where the name that starts at `i` ends, for "ex" and "former" to say nothing of what follows:
  * before the job in "ex-Goldman Sachs bankers", and before the "in" of "ex-Harper in London".
- * `isName` is set where even a general word there is a name.
+ * `isNamed` is set where even a general word at `i` is a name.
  */
-function endOfName(typed: TypedWord[], i: number, known: Array<Known | undefined>, isName: boolean): number {
-  // "Via" of "ex-Via employees" is all of the name, and "Just" of "ex-Just Eat" only its start.
-  let isNamed = isName && !(i + 1 < typed.length && carriesMeaning(typed, i + 1));
+function endOfName(typed: TypedWord[], i: number, known: Array<Known | undefined>, isNamed: boolean): number {
   for (let at = i; at < typed.length; at++) {
-    const { text } = typed[at];
-    // The first word is the name whatever it looks like, as Harper does, unless it is what
-    // somebody was: "former members of Quill".
-    if (at > i && (isJobAt(typed, at, known) || (text === "of" && isJobAt(typed, at - 1, known)))) return at;
-    if (JOINING.has(text) || isSuffix(typed, at)) continue;
     const isFull = carriesMeaning(typed, at);
-    if (at > i && isNamed && !isFull) return at;
+    const isJob = known[at]?.isPlace === false || (!known[at] && JOB_ENDING.test(typed[at].text));
+    if (at > i && (isJob || (isNamed && !isFull && !JOINING.has(typed[at].text) && !isSuffix(typed, at)))) return at;
     isNamed ||= isFull;
   }
   return typed.length;
@@ -172,10 +168,10 @@ function isPlaceAt(typed: TypedWord[], i: number, known: Array<Known | undefined
 }
 
 /**
- * The place at `i` goes on into a name that is no place: Durham University, the Berlin team.
+ * The place at `i` may go on into a name that is no place: Durham University, the Berlin team.
  * Another place after it, as in "Austin, Texas", does not make it one.
  */
-function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
+function mayStartName(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
   let next = i + 1;
   while (next < typed.length && isPlaceAt(typed, next, known)) next++;
   if (next >= typed.length) return false;
@@ -184,11 +180,19 @@ function startsLongerName(typed: TypedWord[], i: number, known: Array<Known | un
   return !isArea && (typed[next].text === "team" || carriesMeaning(typed, next));
 }
 
-/** Whether the place at `i` ends a longer name: "from the University of Texas", "from Air France". */
-function endsLongerName(typed: TypedWord[], read: Read[], i: number, known: Array<Known | undefined>, cue: Cue): boolean {
+/**
+ * The word at `i` is the place in a school's name, as in "Boston College" and "University of Texas",
+ * or in any other name with an "of" where `isOrg` says that an organization is meant: "at Bank of
+ * America". "From the south of France" has an "of" too.
+ */
+function isPlaceOfName(typed: TypedWord[], i: number, known: Array<Known | undefined>, isOrg: boolean): boolean {
+  if (!isPlaceAt(typed, i, known)) return false;
+  let next = i + 1;
+  while (known[next] && known[next] === known[i]) next++;
   let before = i - 1;
-  while (before >= 0 && (isPlaceAt(typed, before, known) || OF_THE.has(typed[before].text))) before--;
-  return read[before]?.cue === cue;
+  while (known[before] && known[before] === known[i]) before--;
+  const isSchool = (at: number) => KINDS_OF_SCHOOL.has(typed[at]?.text ?? "");
+  return isSchool(next) || (typed[before]?.text === "of" && (isOrg || isSchool(before - 1)));
 }
 
 /**
@@ -196,7 +200,7 @@ function endsLongerName(typed: TypedWord[], read: Read[], i: number, known: Arra
  * Network alumni", and "Bank" and "America" of "Bank of America employees". None in "new grads".
  * The words that turn out to describe, or to be part of the name after all, are made light.
  */
-function nameBefore(typed: TypedWord[], read: Read[], i: number): Read[] {
+function nameBefore(typed: TypedWord[], read: Read[], i: number): number[] {
   const before: number[] = [];
   for (let at = i - 1; at >= 0; at--) {
     const { text, negated } = typed[at];
@@ -208,8 +212,8 @@ function nameBefore(typed: TypedWord[], read: Read[], i: number): Read[] {
   }
   while (before.length && DESCRIBES_GRADUATES.has(typed[before[0]].text)) read[before.shift()!].worth = "light";
   if (before.every((at) => KIND_OF_DEGREE.has(typed[at].text))) return [];
-  const words = before.filter((at) => !isSuffix(typed, at)).map((at) => read[at]);
-  const first = words.findIndex(({ worth }) => worth === "full");
+  const words = before.filter((at) => !isSuffix(typed, at));
+  const first = words.findIndex((at) => read[at].worth === "full");
   return first < 0 ? words : words.slice(first);
 }
 
@@ -223,6 +227,8 @@ type Reading = {
   read: Read[];
   /** What is said of the next word that matters. */
   cue: Cue | null;
+  /** The last word it was said of. Whatever comes after that one may be something else. */
+  named: number | null;
   /** Set while what is told is over, as after "used to". */
   over: boolean;
   /** The last word that mattered was "at", or "for" after "works". */
@@ -231,7 +237,7 @@ type Reading = {
   nameNext: boolean;
   /** Where what "ex" is said of ends, since "ex-Harper bakers" bake today. */
   nameEnds: number | null;
-  /** "From" is said of a place as much as of a company, and "went to" as much as of a school. */
+  /** "From" is said of a place as much as of a company, and "went to" of a place or an event as much as of a school. */
   mayBePlace: boolean;
 };
 
@@ -250,6 +256,7 @@ function readPast(so: Reading, i: number): boolean {
   const { text } = so.typed[i];
   so.over = true;
   so.cue = text === "used" ? null : "past";
+  so.named = null;
   so.right = so.mayBePlace = false;
   // "Who left Via" and "ex-Via", and not "ex-employees of Quill".
   so.nameNext = text === "left" || (text === "ex" && !NOT_A_VERB_AFTER.has(so.typed[i + 2]?.text));
@@ -278,10 +285,10 @@ function readCue(so: Reading, i: number): boolean {
   const isOrg = given === "org" || given === "alum";
   // Where someone used to live is not where they are, and nothing says so but their notes.
   so.cue = !so.over ? given : isOrg ? "past" : null;
-  so.nameEnds = null;
+  so.named = so.nameEnds = null;
   so.right = text === "at" || text === "for";
   so.nameNext = isOrg && NOT_A_VERB_AFTER.has(text);
-  so.mayBePlace = text === "from" || text === "to" || text === "in";
+  so.mayBePlace = ["from", "to", "in", "attended"].includes(text);
   return true;
 }
 
@@ -292,8 +299,12 @@ function readWhose(so: Reading, i: number): boolean {
   const name = nameBefore(so.typed, so.read, i);
   // "Former Quill alumni" has said it already.
   if (!name.length && !(comesAfterKept(so, i) && so.read[i - 1].cue)) return false;
-  const said: Read = { worth: "full", cue: ALUMNI.has(text) ? "alum" : "org", inName: name.length > 1, isOrg: true };
-  for (const word of name) Object.assign(word, said);
+  for (const at of name) {
+    // "Google London employees" are in London, and "Texas employees" may be.
+    const mayBeElse = name.length > 1 || isPlaceAt(so.typed, at, so.known);
+    const unsure = mayBeElse && !isPlaceOfName(so.typed, at, so.known, true);
+    so.read[at] = { worth: "full", cue: ALUMNI.has(text) ? "alum" : "org", unsure, inName: mayBeElse, isOrg: true };
+  }
   so.cue = null;
   return true;
 }
@@ -319,7 +330,11 @@ function readBetween(so: Reading, i: number): boolean {
   }
   // One side of "near Paris and sells insurance" is no place, and "at Greater Giving" is a name.
   const isApart = (text === "and" && so.cue === "near") || (text === "greater" && so.nameNext && !isPlaceAt(so.typed, i, so.known));
-  if (JOINING.has(text) && !isApart) return true;
+  if (JOINING.has(text) && !isApart) {
+    // Both of "at Quill or Harper" are what "at" is said of.
+    if (text === "and" || text === "or") so.named = null;
+    return true;
+  }
   if (!isSuffix(so.typed, i) || so.read[i - 1].worth !== "full") return false;
   so.read[i] = { worth: "light", cue: so.cue };
   return true;
@@ -346,23 +361,46 @@ function isMeant(so: Reading, i: number): boolean {
 
 /** Any other word, which is what the cue before it was said of. */
 function readMeant(so: Reading, i: number): void {
-  const { typed, known, read, cue, mayBePlace } = so;
+  const { typed, known, read, cue, named, mayBePlace } = so;
   const meant = isMeant(so, i);
   so.right = so.nameNext = false;
   if (!meant) {
     // Of "ex-Just Eat" the small word is part of what is over, and is not the whole of it.
-    if (cue === "past" && read[i].worth === "light") read[i].cue = cue;
-    else so.cue = null;
+    if (cue === "past" && read[i].worth === "light") {
+      read[i].cue = cue;
+      so.named = i;
+    } else so.cue = null;
+    return;
+  }
+  so.named = cue && i;
+  // "San" and "Francisco", or "real" and "estate", are one thing.
+  if (cue && named !== null && known[i] && known[i] === known[named]) {
+    read[i] = { ...read[named] };
     return;
   }
   // "Keswick-based": a place, unless it is "plant-based".
   const isBase = !cue && typed[i + 1]?.text === "based" && !WHERE.has(typed[i + 2]?.text);
-  // "Went to Michigan" may be either, and "from Boston" is a place unless that is part of a name.
-  const inName =
-    (cue === "org" || cue === "alum" || cue === "past") &&
-    (startsLongerName(typed, i, known) || endsLongerName(typed, read, i, known, cue));
-  const isPlace = isPlaceAt(typed, i, known) && (isBase || cue === "in" || (mayBePlace && cue === "org" && !inName));
-  read[i] = { worth: "full", cue: isPlace ? "near" : isBase ? "in" : cue, inName, isOrg: !mayBePlace };
+  const isFirst = named === null;
+  const isPlace = isPlaceAt(typed, i, known);
+  const goesOn = isFirst && isPlace && mayStartName(typed, i, known);
+  // "From Boston" is a place, and so are both of "from Austin, Texas", unless they start a name.
+  if (cue === "org" && mayBePlace && isFirst && isPlace && !goesOn) so.cue = "near";
+  if (isPlace && (isBase || so.cue === "in" || so.cue === "near")) {
+    read[i] = { worth: "full", cue: "near" };
+    return;
+  }
+  const isOfName = isPlaceOfName(typed, i, known, !mayBePlace);
+  // What the first word is, is settled by "at" and "near", and by the lists where it is a place.
+  // "Went to Michigan State" asks for nobody who lives in Michigan.
+  const isSettled = isOfName || (isFirst && (!mayBePlace || cue === "near" || (isPlace && (!goesOn || cue === "alum"))));
+  read[i] = {
+    worth: "full",
+    // Something else beside a place is not near anything: "based in Boston, sales".
+    cue: isBase || (cue === "near" && !isFirst) ? "in" : cue,
+    unsure: isBase || !isSettled,
+    inName: isOfName || goesOn || (isFirst && !isSettled),
+    isOrg: !mayBePlace,
+  };
 }
 
 /**
@@ -376,7 +414,7 @@ export function readInContext(typed: TypedWord[], known: Array<Known | undefined
   const endsInPast = typed.length > 1 && NO_LONGER_LAST.has(typed.at(-1)!.text);
   const so: Reading = {
     typed, known, looksLikeName, endsInPast,
-    read: [], cue: null, over: endsInPast, right: false, nameNext: false, nameEnds: null, mayBePlace: false,
+    read: [], cue: null, named: null, over: endsInPast, right: false, nameNext: false, nameEnds: null, mayBePlace: false,
   };
   typed.forEach((_, i) => {
     so.read.push({ worth: worthOf(typed, i) === "dropped" ? "dropped" : "light", cue: null });

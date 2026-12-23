@@ -290,6 +290,7 @@ async function main() {
   await leftOrWentTo(db);
   await graduates(db);
   await everyWordFirst(db);
+  await guessesOnlyAdd(db);
   await filterInACrowd(db);
   await placesAsTyped(db);
   await searchContext(db);
@@ -662,6 +663,14 @@ async function namesWithAPlace(db: Db) {
     ["people from the University of California, San Diego", "Ed Ucs"],
     ["people from Bank of New York", "Ned Ban"], ["someone from Northern Trust", "Oda Nor"],
   ]);
+  // What else is said of a place may make a name of it, and may not.
+  for (const [query, lives, mentions] of [
+    ["people from Austin, Texas originally", "Ann Aus", "Cy Ask"], ["people from the Portland, Oregon suburbs", "Flo Ore", "Gus Lov"],
+    ["someone from the north of Italy", "Lea Mil", "Max Jus"],
+  ]) {
+    const hits = names(await hybridSearchContacts(towns, { query }));
+    check(`"${query}" finds ${lives} before a closer mention`, hits.includes(lives) && hits.indexOf(lives) < hits.indexOf(mentions), hits.slice(0, 5).join(", "));
+  }
   // Few who live in part of a place say so. Whoever is anywhere in it still comes first.
   for (const [query, first] of [
     ["people from upstate New York", "Jo Buf"], ["someone from northern Italy", "Lea Mil"], ["people from central London", "Hal Lon"],
@@ -808,6 +817,54 @@ async function everyWordFirst(db: Db) {
     const lost = people.filter(({ fullName, text, tagged, left }) =>
       !place.has(fullName) && [...text, ...tagged, ...left].some((said) => inFull.some(({ stem }) => said.toLowerCase().startsWith(stem))));
     check(`"${query}": whoever has a word that finds people is found`, !lost.length, lost.slice(0, 4).map(({ fullName }) => fullName).join("; "));
+  }
+}
+
+/**
+ * Requests where nothing says whether the last word is part of the name before it: a field, a job,
+ * a town or a first name, some of them in no list. And where the name itself is in a profile.
+ */
+const GUESSED: [query: string, place: "left" | "company" | "location", name: string, word: string][] = [
+  ["ex-Quill security people", "left", "Quill", "Security"],
+  ["ex-Quill Sarah", "left", "Quill", "Sarah"],
+  ["ex-Quill, Keswick", "left", "Quill", "Keswick"],
+  ["ex-Via Boston", "left", "Via", "Boston"],
+  ["former Quill glaziers", "left", "Quill", "Glazier"],
+  ["former Quill quantum folks", "left", "Quill", "Quantum"],
+  ["former Quill coaches in Leeds", "left", "Quill", "Coach"],
+  ["people from Quill security", "company", "Quill", "Security"],
+  ["someone from Quill, Boston", "company", "Quill", "Boston"],
+  ["people from Austin, TX", "location", "Austin", "TX"],
+  ["people from Boston retail", "location", "Boston", "Retail"],
+  ["someone from Keswick, Sarah", "location", "Keswick", "Sarah"],
+];
+
+/** A guess at what a word is said of may add to what a match is worth, and takes nothing away. */
+async function guessesOnlyAdd(db: Db) {
+  const accounts = GUESSED.map(([query, place, name, word], n) => {
+    const asAsked = { title: "Clerk", company: place === "company" ? name : null, location: place === "location" ? name : null };
+    const people: Person[] = [
+      { ...asAsked, fullName: "Ada Title", title: word, closeness: 5 },
+      { ...asAsked, fullName: "Bo Place", location: [asAsked.location, word].filter(Boolean).join(", "), closeness: 5 },
+      { ...asAsked, fullName: `${word} Name`, closeness: 5 },
+      { ...asAsked, fullName: "Cy Mention", notes: `Asked about ${word.toLowerCase()}.`, closeness: 90 },
+    ];
+    return { query, userId: `smoke-hybrid-guess-${n}`, people, left: place === "left" ? name : null };
+  });
+  const added = await db.insert(contacts).values(
+    accounts.flatMap(({ userId, people }) => people.map(({ similarity: _similarity, ...person }) => ({ userId, ...person })))).returning();
+  const leftAt = new Map(accounts.map(({ userId, left }) => [userId, left]));
+  type Past = typeof contactExperiences.$inferInsert;
+  await db.insert(contactExperiences).values(added.flatMap(({ id, userId }): Past[] => {
+    const organization = leftAt.get(userId);
+    return organization
+      ? [{ userId, contactId: id, organization, organizationNormalized: normalizeCompanyKey(organization), kind: "role", isCurrent: false, endYear: 2019, source: "extension" }]
+      : [];
+  }));
+  for (const { query, userId } of accounts) {
+    const hits = await hybridSearchContacts(userId, { query });
+    check(`"${query}": a title, a location and a name come before a closer mention`,
+      hits.length === 4 && hits[3].fullName === "Cy Mention", hits.map((h) => `${h.fullName} ${h.fit?.toFixed(2)}`).join(", "));
   }
 }
 

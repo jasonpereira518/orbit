@@ -79,14 +79,14 @@ type Places = Record<keyof typeof PLACE, number>;
 const ONLY_MENTIONED = { exactInC: PLACE.exactInD, shortInC: PLACE.exactInD, stemInC: PLACE.other };
 
 /**
- * What a match is worth for a word something was said of. A name is then worth the least of all:
- * whoever asks who is at Jasper, in Paris or near Lincoln means no person of that name. Labels
- * cannot tell a company from a title, or a location from an industry, so "in" takes nothing from
- * a title and "near" is the only one to count a company for less. Where people live now is neither
- * what they left nor where they studied.
+ * What a match is worth for a word something was said of. The place that was asked for is worth
+ * the most, and a name the least: whoever asks who is at Jasper, in Paris or near Lincoln means
+ * no person of that name. Labels cannot tell a company from a title, or a location from an
+ * industry, so "in" takes nothing from a title. Where people live now is neither what they left
+ * nor where they studied.
  */
 const SAID: Record<Cue, Places> = {
-  org: PLACE,
+  org: { ...PLACE, exactInB: 1, currentJob: 1 },
   in: { ...PLACE, exactInC: 1, stemInC: 0.9 },
   near: { ...PLACE, exactInC: 1, stemInC: 0.9, exactInB: 0.7, currentJob: 0.7, stemInAB: 0.7, shortInAB: 0.7, pastJob: 0.7 },
   alum: { ...PLACE, ...ONLY_MENTIONED, pastJob: 1 },
@@ -94,17 +94,24 @@ const SAID: Record<Cue, Places> = {
 };
 
 /** What the request says of a word, which decides what each place is worth for it. */
-type Said = Pick<RequestWord, "cue" | "inName">;
+type Said = Pick<RequestWord, "cue" | "unsure" | "inName">;
 
-function placesFor({ cue, inName }: Said): Places {
-  const places = cue ? SAID[cue] : PLACE;
+/** Of each place, the more it is worth in one or the other. */
+const better = (a: Places, b: Places) =>
+  Object.fromEntries(Object.entries(a).map(([place, worth]) => [place, Math.max(worth, b[place as keyof Places])])) as Places;
+
+function placesFor({ cue, unsure, inName }: Said): Places {
+  if (!cue) return PLACE;
+  if (unsure) return better(SAID[cue], PLACE);
   // Who studied elsewhere and lives in Boston is not what "Boston College" asks for.
-  return inName ? { ...places, ...ONLY_MENTIONED } : places;
+  return inName ? { ...SAID[cue], ...ONLY_MENTIONED } : SAID[cue];
 }
+/** Whether it may be somebody's name, as "Sarah" of "ex-Harper Sarah" is. */
+const mayBePerson = ({ cue, unsure, inName }: Said) => !cue || (unsure === true && !inName);
 /** Whether a past job is the best match there is, better even than a current one. */
 const leftIsBest = (said: Said) => placesFor(said).pastJob === 1;
 /** The labels of a person's name and role, or of the role alone where a name is not meant. */
-const roleLabels = (cue?: Cue) => (cue ? "B" : "AB");
+const roleLabels = (said: Said) => (mayBePerson(said) ? "AB" : "B");
 
 /**
  * Longer than any real word or company name. Without a limit a pasted page reaches Postgres as
@@ -171,6 +178,7 @@ function matcherOf(word: RequestWord): Matcher {
   const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
   return {
     cue: word.cue,
+    unsure: word.unsure,
     inName: word.inName,
     exact: asWritten(clean(word.text)),
     stem: form(stem),
@@ -262,9 +270,9 @@ const has = (mask: string, bits: number) => sql.raw(`(${mask} & ${bits}) > 0`);
  * role, tag or current job, and in a name. Each is as wide as a full request and its extra terms.
  *
  * A word something was said of leaves its bit for a name unset, since a name is then worth less
- * than the notes. Where a past job is the best place there is, as after "used to work at", that
- * bit is for one. A tag goes with the roles, or with the details where a role is worth less than
- * a tag, as after "near".
+ * than the notes. Where a past job is worth as much as anything, as after "used to work at", that
+ * bit is for one as well. A tag goes with the roles, or with the details where a role is worth
+ * less than a tag, as after "near".
  */
 const MASK_WIDTH = 10;
 const inDetail = (i: number) => bit(i);
@@ -307,27 +315,43 @@ function bestOf(steps: Step[], otherwise: number): SQL {
   return sql`${sql.join(inOrder.map(([place, applies]) => sql`when ${applies} then ${num(place)}`), sql` `)} else ${num(otherwise)}`;
 }
 
-/**
- * The highest place that applies to one matcher, or 0 for someone it does not match. `row` has
- * the masks, and `vector` the text.
- */
-function placeOf(m: Matcher, i: number, row = "top", vector = sql`top.search_tsv`): SQL {
+/** Where to read about somebody: the masks, all of their text, and what is in "B" but for the company. */
+type Source = { row: string; text: SQL; role: SQL };
+const TOP: Source = { row: "top", text: sql`top.search_tsv`, role: sql`concat_ws(' ', top.school, top.title)` };
+const MATCHED: Source = { row: "matched", text: sql`contacts.search_tsv`, role: sql`concat_ws(' ', contacts.school, contacts.title)` };
+
+/** The highest place that applies to one matcher, or 0 for someone it does not match. */
+function placeOf(m: Matcher, i: number, { row, text, role }: Source = TOP): SQL {
   const place = placesFor(m);
-  const role = roleLabels(m.cue);
   const inLabels = (worth: number, terms: Term[], labels: string): Step[] =>
-    terms.length ? [[worth, says(vector, terms, labels)]] : [];
+    terms.length ? [[worth, says(text, terms, labels)]] : [];
+  const inTitle = (worth: number, terms: Term[]): Step[] =>
+    terms.length ? [[worth, says(sql`to_tsvector('simple', ${role})`, terms)]] : [];
+  // "Sachs" of "ex-Goldman Sachs" may turn out to be a job or a name, but not where they are today.
+  const isNoCompany = m.cue === "past" && m.unsure;
+  const inRole = isNoCompany
+    ? [
+        ...inTitle(place.exactInB, m.exact),
+        ...inTitle(place.stemInAB, m.stem),
+        ...inTitle(place.shortInAB, m.short),
+        ...inLabels(place.stemInAB, m.stem, "A"),
+        ...inLabels(SAID.past.exactInB, inText(m), "B"),
+      ]
+    : [
+        ...inLabels(place.exactInB, m.exact, "B"),
+        ...inLabels(place.stemInAB, m.stem, roleLabels(m)),
+        ...inLabels(place.shortInAB, m.short, roleLabels(m)),
+      ];
   // The bits come first, being quicker to check than text.
   return sql`case when not ${has(`${row}.hit`, bit(i))} then 0 ${bestOf(
     [
       [place.tag, has(`${row}.tagged`, bit(i))],
-      [place.currentJob, has(`${row}.now_at`, bit(i))],
+      [isNoCompany ? SAID.past.currentJob : place.currentJob, has(`${row}.now_at`, bit(i))],
       [place.shortInTag, has(`${row}.tagged_short`, bit(i))],
       [place.pastJob, has(`${row}.was_at`, bit(i))],
-      ...(m.cue ? [] : inLabels(place.exactInA, m.exact, "A")),
-      ...inLabels(place.exactInB, m.exact, "B"),
+      ...(mayBePerson(m) ? inLabels(place.exactInA, m.exact, "A") : []),
+      ...inRole,
       ...inLabels(place.exactInC, m.exact, "C"),
-      ...inLabels(place.stemInAB, m.stem, role),
-      ...inLabels(place.shortInAB, m.short, role),
       ...inLabels(place.shortInC, m.short, "C"),
       ...inLabels(place.stemInC, m.stem, "C"),
       ...inLabels(place.exactInD, m.exact, "D"),
@@ -402,9 +426,9 @@ export async function wordsArm(
   const roughInText = [
     ...asked.map((i) => {
       const m = wordMatchers[i];
-      const role = m.cue
-        ? sql`when ${labelled(m, "B")} then ${num(inRole(i))}`
-        : sql`when ${labelled(m, "AB")} then case when ${labelled(m, "A")} then ${num(inName(i))} else ${num(inRole(i))} end`;
+      const role = mayBePerson(m)
+        ? sql`when ${labelled(m, "AB")} then case when ${labelled(m, "A")} then ${num(inName(i))} else ${num(inRole(i))} end`
+        : sql`when ${labelled(m, "B")} then ${num(inRole(i))}`;
       const detail = sql`when ${labelled(m, "C")} then ${num(inDetail(i))}`;
       const { exactInB, exactInC } = placesFor(m);
       // A detail worth no more than a mention is one, and needs no bit.
@@ -456,11 +480,11 @@ export async function wordsArm(
   // the crowd ranks above them (450 people named Johnson and one at John Deere, for "john"), or
   // when all of them have it only in a detail or the notes.
   const closerPlace = (i: number) => {
-    // After these a detail may be worth more than a role, so every place has to be told apart.
-    if (words[i].cue === "in" || tagIsDetail(words[i])) return placeOf(wordMatchers[i], i, "matched", tsv);
-    const { exact, stem, short, cue } = wordMatchers[i];
+    // After these a detail or a past job may be worth more than a role, so every place has to be told apart.
+    if (words[i].cue === "in" || tagIsDetail(words[i]) || leftIsBest(words[i])) return placeOf(wordMatchers[i], i, MATCHED);
+    const { exact, stem, short } = wordMatchers[i];
     const place = placesFor(wordMatchers[i]);
-    const role = roleLabels(cue);
+    const role = roleLabels(wordMatchers[i]);
     // A tag or a current job is worth as much in any form of the word.
     const steps: Step[] = [
       [place.tag, has("matched.tagged", bit(i))],
@@ -588,7 +612,8 @@ export async function wordsArm(
       ) ranked
     ), top as materialized (
       -- Contacts are joined only here, for those who can still make the shortlist.
-      select matched.*, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name
+      select matched.*, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name,
+        contacts.school, contacts.title
       from scored join matched using (hit, rough)
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${asked.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
