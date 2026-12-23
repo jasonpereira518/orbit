@@ -27,6 +27,7 @@ import { getDb, rowsOf, closeDb } from "../src/db";
 import { resolveOrCreateContact } from "../src/lib/contact-resolve";
 import { backfillContactIdentities } from "../src/lib/contact-identity";
 import { claimIdentities } from "../src/lib/contact-identity";
+import { mergeConfidentDuplicates } from "../src/lib/duplicate-sweep";
 import { identityKeysFor } from "../src/lib/duplicates";
 import { createContactsBulkForUser, type ContactInput } from "../src/lib/contact-writes";
 import { createCompanyResolver } from "../src/lib/companies";
@@ -240,6 +241,40 @@ async function main() {
         )
       ))[0]!.v === 1
     );
+  }
+
+  // ---------------------------------------------------------------------------------
+  console.log("\n...unless they are plainly two people: then it asks...");
+  await reset();
+  {
+    const bob = await resolve({ fullName: "Bob Reyes", linkedinUrl: "https://linkedin.com/in/bob-reyes", company: "Globex" });
+    const alice = await resolve({ fullName: "Alice Park", email: "alice@acme.com" });
+    // Alice's own record, with Bob's LinkedIn link on it by mistake.
+    const mixed = await resolve({
+      fullName: "Alice Park",
+      email: "alice@acme.com",
+      linkedinUrl: "https://linkedin.com/in/bob-reyes",
+      title: "Designer",
+    });
+    check("both people are kept", (await contactCount()) === 2);
+    check("the record lands on the person it names", mixed.contactId === alice.contactId, `${mixed.contactId} vs bob ${bob.contactId}`);
+    const [row] = await rowsOf<{ title: string | null; linkedin_url: string | null }>(
+      await db.execute(sql`SELECT title, linkedin_url FROM contacts WHERE id = ${alice.contactId}::uuid`)
+    );
+    check("what is theirs is saved", row?.title === "Designer", String(row?.title));
+    check("the other person's link is not", row?.linkedin_url === null, String(row?.linkedin_url));
+    check(
+      "and the pair is queued as a question",
+      (await rowsOf<{ v: number }>(
+        await db.execute(sql`SELECT count(*)::int AS v FROM duplicate_suggestions WHERE user_id = ${USER} AND status = 'pending'`)
+      ))[0]!.v === 1
+    );
+    check("the sweep does not merge them later either", (await mergeConfidentDuplicates(USER)).merged === 0 && (await contactCount()) === 2);
+
+    // The same mix-up already saved on a contact, by an older write or a hand edit.
+    await db.execute(sql`UPDATE contacts SET linkedin_url = 'https://linkedin.com/in/bob-reyes' WHERE id = ${alice.contactId}::uuid`);
+    const swept = await mergeConfidentDuplicates(USER);
+    check("one link on two different names is asked about, not merged", swept.merged === 0 && (await contactCount()) === 2, `merged ${swept.merged}`);
   }
 
   // ---------------------------------------------------------------------------------

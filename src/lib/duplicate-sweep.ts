@@ -7,7 +7,7 @@
  *
  * The rule is the same one every write path uses: at or above `DUPLICATE_MERGE_CONFIDENCE`
  * (0.85) the app decides, below it a human does. So a shared email, LinkedIn profile or X
- * handle is merged here, as is a shared name + company (0.90) or name + title (0.85), except
+ * handle is merged here (unless the two names are plainly different people's), as is a shared name + company (0.90) or name + title (0.85), except
  * name + title across two different LinkedIn profiles. A bare shared full name (0.60) is not — two different people can be called the same thing, and
  * that is the one case worth interrupting someone for.
  *
@@ -31,7 +31,7 @@ import {
 } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { canAct, NO_ENGINES, type Engines } from "@/lib/decisions/engine";
-import { DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
+import { clearlyDifferentPeople, DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
 import { loadPersonCards, nameMergeVetoes, samePersonProbabilities } from "@/lib/decisions/duplicates";
 
 export type SweepResult = {
@@ -71,11 +71,18 @@ async function bareNamePairs(userId: string, limit: number): Promise<Pair[]> {
   const time = (v: Date | string | null) => (v ? new Date(v).getTime() : 0);
   return raw.map((r) => {
     const aFirst = time(r.a_created) !== time(r.b_created) ? time(r.a_created) < time(r.b_created) : r.a < r.b;
-    return { keepId: aFirst ? r.a : r.b, mergeId: aFirst ? r.b : r.a, reason: "Same full name", confidence: 0.6 };
+    return { keepId: aFirst ? r.a : r.b, mergeId: aFirst ? r.b : r.a, reason: "Same full name", confidence: 0.6, twoNames: false };
   });
 }
 
-type Pair = { keepId: string; mergeId: string; reason: string; confidence: number };
+type Pair = {
+  keepId: string;
+  mergeId: string;
+  reason: string;
+  confidence: number;
+  /** One identifier on two plainly different names: a mistyped link or a shared inbox, not one person. */
+  twoNames: boolean;
+};
 
 /**
  * Pairs of contacts the app can be sure about, newest evidence first.
@@ -152,7 +159,8 @@ async function confidentPairs(userId: string, limit: number): Promise<Pair[]> {
          AND btrim(coalesce(a.full_name, '')) <> ''
     )
     SELECT p.a::text AS a, p.b::text AS b, p.reason, p.confidence,
-           ca.created_at AS a_created, cb.created_at AS b_created
+           ca.created_at AS a_created, cb.created_at AS b_created,
+           ca.full_name AS a_name, cb.full_name AS b_name
       FROM pairs p
       JOIN contacts ca ON ca.id = p.a
       JOIN contacts cb ON cb.id = p.b
@@ -166,7 +174,9 @@ async function confidentPairs(userId: string, limit: number): Promise<Pair[]> {
                -- Without this, any pass that cannot ask the model again merged it. A shared
                -- identifier found since is new evidence, and still merges.
                OR (s.status = 'pending' AND p.reason LIKE 'Same name%'
-                   AND s.reason LIKE ${`%${HELD_FOR_REVIEW}`})))
+                   AND s.reason LIKE ${`%${HELD_FOR_REVIEW}`})
+               -- Or held for this very identifier, because the names differ (twoNames).
+               OR (s.status = 'pending' AND s.reason = p.reason || ${HELD_FOR_REVIEW}::text)))
      ORDER BY p.confidence DESC
      LIMIT ${limit}
   `);
@@ -178,6 +188,8 @@ async function confidentPairs(userId: string, limit: number): Promise<Pair[]> {
     confidence: number;
     a_created: Date | string | null;
     b_created: Date | string | null;
+    a_name: string | null;
+    b_name: string | null;
   }[];
 
   const time = (v: Date | string | null) => (v ? new Date(v).getTime() : 0);
@@ -192,6 +204,7 @@ async function confidentPairs(userId: string, limit: number): Promise<Pair[]> {
       mergeId: aFirst ? r.b : r.a,
       reason: r.reason,
       confidence: r.confidence,
+      twoNames: clearlyDifferentPeople(r.a_name, r.b_name),
     };
   });
 }
@@ -232,7 +245,22 @@ export async function mergeConfidentDuplicates(
     );
     if (!pairs.length) break;
 
-    // Name evidence is checked before it merges anything; identifier evidence never is.
+    // A shared identifier on two different names is a question, never a merge.
+    const twoNames = pairs.filter((p) => p.twoNames);
+    for (const pair of twoNames) keptApart.add(`${pair.keepId}:${pair.mergeId}`);
+    if (twoNames.length) {
+      await recordDuplicateSuggestions(
+        userId,
+        twoNames.map((pair) => ({
+          contactIdA: pair.keepId,
+          contactIdB: pair.mergeId,
+          reason: `${pair.reason}${HELD_FOR_REVIEW}`,
+          confidence: Math.min(pair.confidence, DUPLICATE_MERGE_CONFIDENCE - 0.01),
+        }))
+      ).catch(() => null);
+    }
+
+    // Name evidence goes to the decision model before it merges anything; identifiers never do.
     const byName = pairs.filter((p) => p.reason.startsWith("Same name"));
     const remaining = deadline - Date.now();
     if (engines.jev && byName.length && remaining > 150) {

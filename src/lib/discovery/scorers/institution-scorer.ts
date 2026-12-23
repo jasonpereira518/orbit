@@ -6,6 +6,7 @@
  */
 
 import { normalizeCompanyKey } from "@/lib/company-name";
+import { sameSchool } from "@/lib/school-match";
 import type { InstitutionalTies, RawCandidate, UserDiscoveryContext } from "../types";
 
 export type InstitutionScoreResult = {
@@ -13,14 +14,6 @@ export type InstitutionScoreResult = {
   institutionalTies: InstitutionalTies | null;
   reasons: string[];
 };
-
-function normalizeSchool(school: string): string {
-  return school
-    .toLowerCase()
-    .replace(/\b(university|college|institute|of|at|the)\b/g, "")
-    .replace(/[^\p{L}\p{N}]/gu, "")
-    .trim();
-}
 
 export function scoreInstitutionalAffinity(
   candidate: RawCandidate,
@@ -35,12 +28,7 @@ export function scoreInstitutionalAffinity(
   let matchedCompanyName: string | null = null;
 
   // 1. Check School / Alma Mater
-  const userSchoolNorms = (context.schools || []).map((s) => ({
-    original: s,
-    norm: normalizeSchool(s),
-  }));
-
-  const candidateSchools = candidate.schoolHistory || [];
+  const candidateSchools = [...(candidate.schoolHistory || [])];
   if (candidate.signals) {
     for (const sig of candidate.signals) {
       if (sig.startsWith("Alum:") || sig.startsWith("School:")) {
@@ -50,15 +38,11 @@ export function scoreInstitutionalAffinity(
   }
 
   for (const cSchool of candidateSchools) {
-    const cNorm = normalizeSchool(cSchool);
-    if (!cNorm) continue;
-    const match = userSchoolNorms.find(
-      (u) => u.norm.length > 2 && (u.norm.includes(cNorm) || cNorm.includes(u.norm))
-    );
+    const match = (context.schools || []).find((mine) => sameSchool(mine, cSchool));
     if (match) {
       score += 10;
-      matchedSchool = match.original;
-      reasons.push(`Fellow ${match.original} alum`);
+      matchedSchool = match;
+      reasons.push(`Fellow ${match} alum`);
       break;
     }
   }
@@ -72,12 +56,13 @@ export function scoreInstitutionalAffinity(
     candidateCompanyKeys.add(normalizeCompanyKey(exp.organization));
   }
 
-  const userPastCompanyKeys = (context.userPastCompanies || []).map(normalizeCompanyKey);
-  for (const uCompany of userPastCompanyKeys) {
-    if (uCompany && candidateCompanyKeys.has(uCompany)) {
+  for (const uCompany of context.userPastCompanies || []) {
+    const key = normalizeCompanyKey(uCompany);
+    if (key && candidateCompanyKeys.has(key)) {
       score += 10;
       matchedPastEmployer = uCompany;
-      reasons.push(`Shared former employer (${uCompany})`);
+      // They may still work there, so not "former" for both.
+      reasons.push(`You have both worked at ${uCompany}`);
       break;
     }
   }

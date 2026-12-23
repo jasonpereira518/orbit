@@ -362,6 +362,39 @@ async function main() {
     check("…and the reduce's answer is the digest", d.summary === "meeting.digest.reduce");
   }
 
+  // ── One bad call is not the whole meeting ──────────────────────────────────────────
+  {
+    const long = Array.from({ length: 80 }, (_, i) => `Minute ${i}. ${"We talked about the pilot rollout. ".repeat(30)}`);
+    const input = { paragraphs: long, title: null, startedAtIso: "2026-09-11T17:00:00.000Z", userName: null, attendees: [] };
+    /** Fails the `failOn`th map call, once or every time that piece is asked. */
+    const flaky = (message: string, forGood: boolean) => {
+      const asked: string[] = [];
+      const complete: CompleteJsonFn = async (_u, i) => {
+        const key = `${i.operation}:${i.system}`;
+        const again = asked.includes(key);
+        asked.push(key);
+        await new Promise((r) => setTimeout(r, 5));
+        if (i.operation === "meeting.digest.map" && /part 2 of/i.test(i.system) && (forGood || !again)) throw new Error(message);
+        return reply({ summary: i.operation });
+      };
+      const maps = () => asked.filter((k) => k.startsWith("meeting.digest.map"));
+      return { complete, maps };
+    };
+
+    const blip = flaky("503 Service Unavailable", false);
+    const d = await analyzeMeetingTranscript("u", input, { complete: blip.complete, parseJson: JSON.parse }).catch((e: Error) => e);
+    check("a piece that fails once is asked again, and the meeting is kept", !(d instanceof Error) && d.summary === "meeting.digest.reduce", String(d));
+    const pieces = new Set(blip.maps()).size;
+    check("…only that piece", blip.maps().length === pieces + 1, `${blip.maps().length} calls for ${pieces} pieces`);
+
+    const dead = flaky("401 invalid api key", true);
+    const err = await analyzeMeetingTranscript("u", input, { complete: dead.complete, parseJson: JSON.parse }).catch((e: Error) => e);
+    check("a refused key is not asked twice", err instanceof Error && dead.maps().length === new Set(dead.maps()).size, String(dead.maps().length));
+    const atFailure = dead.maps().length;
+    await new Promise((r) => setTimeout(r, 60));
+    check("…and no further piece is paid for", dead.maps().length === atFailure && atFailure < pieces, `${dead.maps().length} of ${pieces}`);
+  }
+
   {
     const complete: CompleteJsonFn = async () => "not json at all";
     let threw = false;

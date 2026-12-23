@@ -16,6 +16,7 @@ import {
 } from "../src/lib/ai-opportunity-schema";
 import {
   MAX_OPPORTUNITIES_PER_PERSON,
+  resolveDuePhrase,
   validateOpportunities,
 } from "../src/lib/opportunity-extract";
 
@@ -243,6 +244,12 @@ console.log("\nthe legacy bare-string shape still parses");
   check("null list parses to empty", opportunityListSchema.parse(null).length === 0);
   check("missing list parses to empty", opportunityListSchema.parse(undefined).length === 0);
   check("empty labels are dropped", opportunityListSchema.parse(["  ", "real one"]).length === 1);
+}
+
+{
+  const late = { today: new Date(2026, 11, 22, 12), anchor: new Date(2026, 10, 20, 12) };
+  check("an old note's passed deadline is not next year's", resolveDuePhrase("Dec 1", late) === null, String(resolveDuePhrase("Dec 1", late)));
+  check("and January after a November note is next January", resolveDuePhrase("Jan 8", late)?.getFullYear() === 2027);
 }
 
 console.log("\nAll opportunity extraction checks passed.");

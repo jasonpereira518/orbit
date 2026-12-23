@@ -208,6 +208,7 @@
     "src/actions/recruiter-messages.ts"
   ],
   "smoke-email-sends.ts": [
+    "src/app/api/email/drain/route.ts",
     "src/lib/email/outbox.ts"
   ],
   "smoke-env-documented.ts": [

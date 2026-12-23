@@ -36,14 +36,14 @@ function check(label: string, ok: boolean, detail?: string) {
 
 const USER = "user_cloud_notes_smoke";
 const DOC = "application/vnd.google-apps.document";
-type Doc = { id: string; name: string; text: string };
+type Doc = { id: string; name: string; text: string; modified?: string };
 
 /** A fake Drive: the backlog listing, change pages keyed by cursor, and each doc's text. */
-function fakeDrive(backlog: Doc[], changes: Record<string, { docs: Doc[]; next: string }>) {
+function fakeDrive(backlog: Doc[], changes: Record<string, { docs: Doc[]; next: string }>, limited: string[] = []) {
   const texts = new Map<string, string>();
   for (const d of [...backlog, ...Object.values(changes).flatMap((c) => c.docs)]) texts.set(d.id, d.text);
   const exported: string[] = [];
-  const file = (d: Doc) => ({ id: d.id, name: d.name, mimeType: DOC, modifiedTime: "2026-10-10T10:00:00Z" });
+  const file = (d: Doc) => ({ id: d.id, name: d.name, mimeType: DOC, modifiedTime: d.modified ?? "2026-10-10T10:00:00Z" });
   const fetchImpl: typeof fetch = async (input) => {
     const url = String(input);
     if (url.includes("/changes/startPageToken")) return Response.json({ startPageToken: "s1" });
@@ -54,6 +54,7 @@ function fakeDrive(backlog: Doc[], changes: Record<string, { docs: Doc[]; next: 
     if (url.includes("/export")) {
       const id = decodeURIComponent(url.split("/files/")[1].split("/export")[0]);
       exported.push(id);
+      if (limited.includes(id)) return new Response("", { status: 429 });
       return new Response(texts.get(id) ?? "", { status: texts.has(id) ? 200 : 404 });
     }
     if (url.includes("/files?")) return Response.json({ files: backlog.map(file) });
@@ -156,6 +157,39 @@ async function main() {
   const onOpen = await scanStaleCloudNotesForUser(USER, deps(pass5.fetchImpl, after(90)));
   check("the open scan reads the changes and files the new notes", onOpen.scanned === 1 && onOpen.found === 1);
   check("…and the drive is fresh again", (await source()).lastScanAt?.getTime() === after(90).getTime() && (await source()).cursor === "s5");
+
+  console.log("\nA doc still being written");
+  const at = (min: number) => new Date(after(90).getTime() + min * 60_000);
+  const live = (modified: number, text: string) => ({ id: "doc-live-aaaa", name: "Call with Priya", text, modified: at(modified).toISOString() });
+  const liveRow = async () => (await rows()).find((r) => r.fileId === "doc-live-aaaa");
+  const half = fakeDrive([], { s5: { docs: [live(25, NOTES)], next: "s6" } });
+  const w1 = await scanSource(USER, "google", deps(half.fetchImpl, at(30)));
+  check("it is found, but not extracted half-written", w1.found === 1 && w1.autoExtracted === 0 && (await liveRow())?.status === "found");
+  const more = fakeDrive([], { s6: { docs: [live(55, `${NOTES}\nMore to come`)], next: "s7" } });
+  const w2 = await scanSource(USER, "google", deps(more.fetchImpl, at(60)));
+  check("…nor while the edits keep coming", w2.autoExtracted === 0 && (await liveRow())?.status === "found");
+  const FINAL = `${NOTES}\nPriya will send the deck.`;
+  const quiet = fakeDrive([live(55, FINAL)], { s7: { docs: [], next: "s8" } });
+  const w3 = await scanSource(USER, "google", deps(quiet.fetchImpl, at(90)));
+  const done = await liveRow();
+  check("once it goes quiet it is extracted", w3.autoExtracted === 1 && done?.status === "queued");
+  const [liveJob] = done?.captureJobId ? await db.select().from(captureJobs).where(eq(captureJobs.id, done.captureJobId)) : [];
+  check("…with everything that was written", liveJob?.inputText === FINAL, liveJob?.inputText ?? "no job");
+  const leftover = (await rows()).filter((r) => r.fileId.startsWith("doc-brst") && r.status === "found").length;
+  check("…and docs left waiting by the cap stay waiting", leftover === 2, String(leftover));
+
+  console.log("\nThe drive asks Orbit to slow down");
+  const pair = [
+    { id: "doc-slow-aaaa", name: "Intro call A", text: NOTES, modified: at(1).toISOString() },
+    { id: "doc-slow-bbbb", name: "Intro call B", text: NOTES, modified: at(0).toISOString() },
+  ];
+  const slow = fakeDrive([], { s8: { docs: pair, next: "s9" } }, ["doc-slow-bbbb"]);
+  await scanSource(USER, "google", deps(slow.fetchImpl, at(120)));
+  check("what was read is kept", (await rows()).some((r) => r.fileId === "doc-slow-aaaa"));
+  check("the place in the drive is held", (await source()).cursor === "s8", (await source()).cursor ?? "null");
+  const calm = fakeDrive([], { s8: { docs: pair, next: "s9" } });
+  await scanSource(USER, "google", deps(calm.fetchImpl, at(150)));
+  check("so the doc it couldn't open is found next time", (await rows()).some((r) => r.fileId === "doc-slow-bbbb") && (await source()).cursor === "s9");
 
   console.log("\nA dead grant");
   const dead: typeof fetch = async () => new Response("", { status: 401 });

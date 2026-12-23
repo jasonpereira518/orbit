@@ -32,14 +32,14 @@ export function generateIntroRequestDraft(params: IntroDraftParams): IntroDraftR
 
   const projectHook = params.projectTitle
     ? `I've been working on ${params.projectTitle}${params.sharedTopic ? ` around ${params.sharedTopic}` : ""} and noticed their work aligns really closely.`
-    : `I came across their work and saw you both were connected via ${params.relationshipContext}.`;
+    : `I came across their work and thought you might have crossed paths (${params.relationshipContext.charAt(0).toLowerCase()}${params.relationshipContext.slice(1)}).`;
 
   const body = [
     `Hi ${params.introducerFirstName},`,
     "",
     `Hope you're having a great week!`,
     "",
-    `I saw that you're connected with ${candidateDescriptor}. ${projectHook}`,
+    `Do you happen to know ${candidateDescriptor}? ${projectHook}`,
     "",
     `Would you be open to introducing us over a quick email if you feel comfortable? Happy to send over a forwardable blurb if that makes it easier.`,
     "",

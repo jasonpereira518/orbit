@@ -738,7 +738,9 @@ export function FindProspectsSearch({
                         </span>
                         <div className="truncate">
                           <span className="font-medium text-emerald-950 dark:text-emerald-200 block truncate text-xs">
-                            Warm intro via {candidate.introPath.introducerName}
+                            {candidate.introPath.introFeasibility === "high"
+                              ? `Warm intro via ${candidate.introPath.introducerName}`
+                              : `${candidate.introPath.introducerName} may know them`}
                           </span>
                           <span className="text-2xs text-muted-foreground block truncate">
                             {candidate.introPath.relationshipContext}
