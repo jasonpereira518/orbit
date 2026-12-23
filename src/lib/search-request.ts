@@ -238,9 +238,17 @@ function orgStemOf(word: string, stem: string): string | null {
 
 readVocabulary();
 
-/** As much of a query as is read, without the word it would end in the middle of. */
+/**
+ * As much of a query as is read, without the word it would end in the middle of. A hundred
+ * letters on end are no word but text written without spaces, and those are kept.
+ */
 function startOf(query: string): string {
-  return query.length > MAX_LENGTH ? query.slice(0, MAX_LENGTH).replace(/\s+\S*$/, "") : query;
+  if (query.length <= MAX_LENGTH) return query;
+  // Not half of a letter that takes two.
+  const start = query.slice(0, MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, "");
+  const isCut = /^['’‘&.-]*[\p{L}\p{M}\p{N}]/u.test(query.slice(start.length));
+  const rest = isCut ? start.replace(/(?<![\p{L}\p{M}\p{N}'’‘&.-])[\p{L}\p{M}\p{N}'’‘&.-]{1,100}$/u, "") : start;
+  return /[\p{L}\p{N}]/u.test(rest) ? rest : start;
 }
 
 export function parseSearchRequest(text: string): SearchRequest {

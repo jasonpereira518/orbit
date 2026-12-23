@@ -964,6 +964,32 @@ test("only the start of a very long text is read", () => {
   }
 });
 
+test("a long text is cut only at the word the limit falls in", () => {
+  /** The limit falls after the first `inside` characters of `end`. */
+  const across = (end: string, inside: number) => "gardening".padEnd(1000 - inside) + end;
+  assert.deepEqual(texts(across(" bakes", 3)), ["gardening"]);
+  assert.deepEqual(texts(across(" bakes well", 6)), ["gardening", "bakes"]);
+  assert.deepEqual(texts(across(" bakes, sews", 6)), ["gardening", "bakes"]);
+  assert.deepEqual(texts(across(" Name.com", 6)), ["gardening"]);
+  // An accent or a letter in two halves is part of the word too.
+  assert.deepEqual(texts(across(" cafe\u0301", 5)), ["gardening"]);
+  assert.deepEqual(texts(across(" ab\u{1D49C}", 4)), ["gardening"]);
+
+  // Text without spaces is read up to the limit, whatever comes before it.
+  const chinese = "认识在北京工作的律师吗，最好懂知识产权，也可以是会计，";
+  const words = texts(chinese);
+  assert.equal(words.length, 3);
+  for (const start of ["", "\n", "你好 "]) {
+    assert.deepEqual(texts(start + chinese.repeat(45)), [...texts(start), ...words], JSON.stringify(start));
+  }
+  assert.deepEqual(texts(` ${"baker,lawyer,nurse,".repeat(60)}`), ["baker", "lawyer", "nurse"]);
+  assert.deepEqual(texts(`你好 ${"知".repeat(1200)}`), ["你好", "知".repeat(997)]);
+  // And it is never cut to nothing.
+  assert.deepEqual(texts(across("bakes", 3)), ["gardening"]);
+  assert.deepEqual(texts(`${" ".repeat(997)}bakes`), ["bak"]);
+  assert.equal(texts(`\n${"gardening".repeat(200)}`).length, 1);
+});
+
 test("a company called Work & Co is nobody's co-worker", () => {
   for (const query of ["who works at Work & Co", "Work & Co", "Work & Co alumni"]) {
     for (const word of words(query)) assert.ok(!word.alts.includes("colleague"), query);
