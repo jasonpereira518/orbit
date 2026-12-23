@@ -413,14 +413,20 @@ async function whatStartsAlike() {
     same(history, [[false, true, false, null], [false, true, false, null]]), show(history));
   t.check("and a title or a tag that does is in their text", alike.slice(0, 4).every((id) => hitOf(sales, id)?.viaText && !hitOf(sales, id)?.viaHistory));
 
-  // A form of the word in an employer's name is that employer, as the word itself is.
+  // A form of the word in an employer's name is a mention of it, whether they are there or not
+  // and whatever is said of the word. The word itself names the employer.
   const there = await add(U, "Hal There", { jobs: [{ at: "Salesmen United", current: true }] });
   const gone = await add(U, "Ida Gone", { jobs: [{ at: "Salesmen United", left: 2020 }] });
-  const forms = await search(U, "sales");
-  placed("a form of the word names a current employer", forms, there, [0.97]);
-  placed("  or a past one", forms, gone, [0.85]);
-  t.check("  and that is a job they have or left", same(
-    [there, gone].map((id) => hitOf(forms, id)).map((h) => [h?.viaHistory, h?.current, h?.leftIn]), [[true, true, null], [true, false, 2020]]));
+  const itself = await add(U, "Jo Itself", { jobs: [{ at: "Sales Partners", left: 2020 }] });
+  for (const [query, worth] of [["sales", 0.85], ["who left sales", 1], ["former sales people", 1]] as const) {
+    const forms = await search(U, query);
+    const word = parseSearchRequest(query).words.findIndex(({ text }) => text === "sales");
+    const got = [there, gone, itself].map((id) => hitOf(forms, id)?.places[word]);
+    t.check(`"${query}": a form of the word in an employer's name is a mention, and the word itself a job`, same(got, [0.6, 0.6, worth]), show(got));
+    t.check("  found through their history, and no job they have or left", same(
+      [there, gone, itself].map((id) => hitOf(forms, id)).map((h) => [h?.viaText, h?.viaHistory, h?.current, h?.leftIn]),
+      [[false, true, false, null], [false, true, false, null], [false, true, false, 2020]]));
+  }
 
   // Before the closer look as well, or a crowd of them would keep the others out of it.
   const crowds: [by: string, traits: Partial<Record<Trait, string>>, then?: (userId: string) => Promise<unknown>][] = [

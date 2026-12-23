@@ -1029,7 +1029,8 @@ const STARTS_ALIKE: [query: string, title: string, notes: string, firm: string, 
 /**
  * Whoever has the word, or a form of it, comes before somebody closer who has only a word that
  * starts like it, whatever is said of the word. Those are found all the same, and after "former"
- * an employer of that kind is no job they left.
+ * an employer of that kind is no job they left. A firm named with a form of the word is a mention
+ * of it: whoever is there comes after the title, however close, and before what starts alike.
  */
 async function whatStartsAlike(db: Db) {
   for (const [n, [word, title, notes, firm, alikeTitle, employer, town]] of STARTS_ALIKE.entries()) {
@@ -1042,6 +1043,7 @@ async function whatStartsAlike(db: Db) {
       { fullName: "Ed Now", title: "Clerk", closeness: 90 },
       { fullName: "Fay Left", title: "Clerk", closeness: 90 },
       { fullName: "Gus Firm", title: "Clerk", closeness: 5 },
+      { fullName: "Hal There", title: "Clerk", closeness: 90 },
     ]);
     type Past = typeof contactExperiences.$inferInsert;
     const job = (contactId: string, organization: string, isCurrent: boolean): Past => ({
@@ -1050,12 +1052,14 @@ async function whatStartsAlike(db: Db) {
     });
     await db.insert(contactExperiences).values([
       ...people.map((id) => job(id, "Quill", false)), job(people[4], employer, true), job(people[5], employer, false),
-      job(people[6], firm, false),
+      job(people[6], firm, false), job(people[7], firm, true),
     ]);
     for (const query of [word, `former ${word}`, `who left ${word}`, `ex-Quill ${word}`]) {
       const found = names(await hybridSearchContacts(userId, { query }));
       check(`"${query}": the word or a form of it, wherever it is, comes before what only starts like it, which is found too`,
-        same(found.slice(0, 3).sort(), ["Ann Title", "Bo Notes", "Gus Firm"]) && found.length === people.length, found.join(", "));
+        same(found.slice(0, 4).sort(), ["Ann Title", "Bo Notes", "Gus Firm", "Hal There"]) && found.length === people.length, found.join(", "));
+      check(`"${query}": the title comes before somebody closer at a firm named with a form of the word`,
+        found.indexOf("Ann Title") < found.indexOf("Hal There"), found.join(", "));
     }
   }
 }
