@@ -1116,8 +1116,13 @@ test("a word of any request stands for nobody", () => {
   const rows = [
     "who did I meet in college", "who was in school with me", "who works in schools", "who is in university now",
     "who got fired last year", "who has an app", "who is on track", "who runs a company", "who works on the roadmap",
+    "who is running a bakery", "somebody running late",
   ];
   for (const query of rows) assert.deepEqual(full(query).flatMap(({ who = [] }) => who), [], query);
+  // Whoever wants to hire a designer looks for designers, and no recruiter.
+  for (const query of ["I want to hire a designer", "designers to hire", "who can I hire", "who is hiring"]) {
+    assert.deepEqual(full(query).flatMap(({ alts }) => alts).filter((form) => /recruit|headhunt/.test(form)), [], query);
+  }
 });
 
 test("whoever sees to what somebody needs is looked for as well", () => {
