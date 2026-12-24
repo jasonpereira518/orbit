@@ -518,6 +518,8 @@ export async function wordsArm(
    * somebody a job there.
    */
   const seen = words.flatMap(({ who }, i) => (who && !(creditedBits & bit(i)) ? [i] : []));
+  /** Which words somebody has nothing of and only sees to, where there is any to see to. */
+  const onlySees = seen.length ? sql`, only_sees` : sql``;
   const needPlace = (i: number) => {
     const own = sql.join(inNeed(i).map((j) => col("w", j)), sql` + `);
     return sql`${num(PLACE.other)} * least(${sql.join([sql`1`, ...beside(i).map((j) => sql`${col("w", j)} / ${num(words[j].share ?? 1)} / (${own})`)], sql`, `)})`;
@@ -689,16 +691,15 @@ export async function wordsArm(
         bit_or(said | tagged | tagged_short | now_at | was_at | alike | alike_at | form_at | sees) | ${num(creditedBits)} as hit,
         -- The words they have nothing of but one that starts alike.
         bit_or(alike | alike_at) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at | sees) | ${num(creditedBits)}) as faint,
-        bit_or(sees) as sees,
-        -- The words they have nothing of, and only see to.
-        bit_or(sees) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at) | ${num(creditedBits)}) as only_sees,
+        bit_or(sees) as sees${
+          seen.length ? sql`, bit_or(sees) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at) | ${num(creditedBits)}) as only_sees` : sql``
+        },
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
       from ${lightOnes.length ? sql`(select * from hits union all select * from light_hits) hits` : sql`hits`} group by id
     ), combinations as materialized (
-      select hit, rough, faint, only_sees, count(*) as people from matched group by hit, rough, faint, only_sees
+      select hit, rough, faint${onlySees}, count(*) as people from matched group by hit, rough, faint${onlySees}
     ), weights as materialized (
-      select *${seen.length ? sql`, ${sql.join(seen.map((i) => sql`${needPlace(i)} as ${col("s", i)}`), sql`, `)}` : sql``}
-      from (select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
+      ${seen.length ? sql`select *, ${sql.join(seen.map((i) => sql`${needPlace(i)} as ${col("s", i)}`), sql`, `)} from (` : sql``}select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
       from (
         select ${forEachWord(
           (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("r", i)}`,
@@ -711,7 +712,7 @@ export async function wordsArm(
           )}
           from combinations
         ) counted
-      ) rarity) weighed
+      ) rarity${seen.length ? sql`) weighed` : sql``}
     ), scored as materialized (
       -- "ahead" is how many people come before everyone with these places, and "upto" counts
       -- them and their equals too.
@@ -719,7 +720,7 @@ export async function wordsArm(
         order by typed desc, score desc groups between unbounded preceding and 1 preceding
       ), 0) as ahead, sum(people) over (order by typed desc, score desc) as upto
       from (
-        select hit, rough, faint, only_sees, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
+        select hit, rough, faint${onlySees}, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
         from (
           select combinations.*, ${roughExtra} as extra, ${forEachWord((i) => sql`${orNeed("combinations", i, roughPlace(i))} as ${col("p", i)}`, sql`, `)}
           from combinations${seen.length ? sql` cross join weights` : sql``}
@@ -729,14 +730,14 @@ export async function wordsArm(
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name,
         contacts.school, contacts.title
-      from scored join matched using (hit, rough, faint, only_sees)
+      from scored join matched using (hit, rough, faint${onlySees})
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${asked.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
       order by scored.typed desc, scored.score desc, ${closerScore}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
-        top.sees, top.only_sees, (top.said | top.tagged | top.tagged_short | top.alike | top.sees) > 0 as via_text,
+        top.sees${onlySees}, (top.said | top.tagged | top.tagged_short | top.alike | top.sees) > 0 as via_text,
         (top.now_at | top.was_at | top.other_at) > 0 as via_history, top.now_at > 0 as current,
         ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length, fullBits)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
         ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : orNeed("top", i, finalPlace(i))} as ${col("p", i)}`, sql`, `)}
@@ -758,7 +759,7 @@ export async function wordsArm(
   type Row = Pick<WordHit, "id" | "closeness" | "extra" | "current"> &
     Record<`p${number}`, number> & {
       sees: number;
-      only_sees: number;
+      only_sees?: number;
       full_name: string;
       preferred_name: string | null;
       via_text: boolean;
@@ -774,7 +775,7 @@ export async function wordsArm(
    */
   const read = (hit: Row): Pick<WordHit, "places" | "seesTo"> => {
     const places = words.map((_, i) => hit[`p${i}`]);
-    const seesTo = words.map((_, i) => (hit.only_sees & bit(i)) > 0);
+    const seesTo = words.map((_, i) => ((hit.only_sees ?? 0) & bit(i)) > 0);
     for (const { whole, place } of needs.filter((need) => need.whole.some((i) => hit.sees & bit(i)))) {
       const said = whole.map((i) => (seesTo[i] ? 0 : places[i]));
       const isNeed = said.reduce((sum, one) => sum + one, 0) < place * whole.length;
