@@ -20,10 +20,10 @@ All five hold for the ask bar, the v1 API and the MCP tool. Elsewhere, and for m
 
 | Where | What is different |
 | --- | --- |
-| Contacts | One or two letters find literal matches only, as before: "VC" does not find an "Investor". Literal matches are shown first and the new order a moment later, unless another sort is chosen. A filter picks from the literal matches and the best 80 |
+| Contacts | One or two letters find literal matches only, as before: "VC" does not find an "Investor". Literal matches are shown first, or, where nobody matches every word, the best 80 without goals and meaning. The new order follows a moment later, unless another sort is chosen. A filter picks from the literal matches and the best 80 |
 | Chat, before it answers | Its search does not answer "who should I talk to this week?" from the goals; the tool that chat can call does. Where a model has made Google a filter, who left counts no more than who is there. When an open question finds more than 12 people, a model may choose among them, so the order here is not the last word |
 | The constellation | This search lights up the best 40 at most, so the order decides who is among them |
-| Somebody named in chat; the ranking of mail | Closeness and goals add nothing to the score |
+| Somebody named in chat; the ranking of mail | Closeness and goals add nothing to the search's score |
 | Meaning | Contacts, the ask bar and the constellation ask for it from three words on, and so does chat's search, for any question. The API and the MCP tool do not |
 
 | Part | What it does | Files in `src/lib` |

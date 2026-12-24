@@ -16,6 +16,7 @@ import { run } from "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts } from "../src/db/schema";
+import { ENRICHMENT_EMBED_TIMEOUT_MS, startContactRanking } from "../src/lib/contact-ranking";
 import { enrichContactsSearch, listContactsPage } from "../src/lib/contacts-page-query";
 import { findAvatarBackfillCandidates, countAvatarBackfillCandidates } from "../src/lib/avatar-backfill";
 import { findNameCollisions } from "../src/lib/duplicate-review";
@@ -34,7 +35,23 @@ function check(label: string, ok: boolean, detail = "") {
  * lexical arms awaited after the embedding) this meter read 2, 2 and 5 for the three
  * contacts paths.
  */
-const PATHS: Array<{ name: string; max: number; run: () => Promise<unknown> }> = [
+type Path = {
+  name: string;
+  max: number;
+  run: () => Promise<unknown>;
+  /**
+   * What the path leaves running when it is done, waited for before the next one is measured.
+   * Such a path is judged by how many answers it waited for one after another: what runs beside
+   * it keeps something in flight all along, which would hide its own round trips.
+   */
+  rest?: () => Promise<unknown>;
+};
+
+/** Everybody in the fixture has some of these words, and nobody all of them. */
+const NOBODY_IN_FULL = "engineer at acme zanzibar";
+let ranking: ReturnType<typeof startContactRanking> | undefined;
+
+const PATHS: Path[] = [
   { name: "contacts first page", max: 1, run: () => listContactsPage(USER, { limit: 50 }) },
   { name: "contacts search 'hop' (prefix)", max: 1, run: () => listContactsPage(USER, { q: "ho", limit: 50 }) },
   { name: "contacts search 'engineer at acme'", max: 3, run: () => listContactsPage(USER, { q: "engineer at acme", limit: 50 }) },
@@ -51,6 +68,22 @@ const PATHS: Array<{ name: string; max: number; run: () => Promise<unknown> }> =
       const lexical = await listContactsPage(USER, f, { search: "lexical" });
       return enrichContactsSearch(USER, f, { lexicalPage: { ids: lexical.items.map((i) => i.id), overflow: lexical.lexicalOverflow ?? false } });
     },
+  },
+  // Nobody matches every word, so the first page is the ranking's first answer. The ranking runs
+  // beside the page, as on the contacts route, so that takes one more read and no more waiting.
+  {
+    name: `contacts search '${NOBODY_IN_FULL}' (ranked first page)`,
+    max: 2,
+    run: async () => {
+      const page = listContactsPage(
+        USER,
+        { q: NOBODY_IN_FULL, limit: 50, sort: "relevance" },
+        { search: "lexical", instant: () => ranking!.instant }
+      );
+      ranking = startContactRanking(USER, NOBODY_IN_FULL, 80, { embedTimeoutMs: ENRICHMENT_EMBED_TIMEOUT_MS });
+      if (!(await page).items.length) throw new Error("the ranked first page is empty, so it measures nothing");
+    },
+    rest: async () => ranking?.final,
   },
   { name: "duplicates name scan", max: 1, run: () => findNameCollisions(USER, 99) },
   {
@@ -70,20 +103,26 @@ function depthMeter() {
   const query = pg.query.bind(pg);
   let inFlight = 0;
   let depth = 0;
+  /** The longest row of statements each sent after the one before had answered: sent, and answered. */
+  let sent = 0;
+  let answered = 0;
   pg.query = async (...args: unknown[]) => {
     if (inFlight === 0) depth++;
     inFlight++;
+    const place = answered + 1;
+    sent = Math.max(sent, place);
     try {
       return await query(...args);
     } finally {
       inFlight--;
+      answered = Math.max(answered, place);
     }
   };
   return {
-    async measure(fn: () => Promise<unknown>) {
-      depth = 0;
+    async measure({ run: fn, rest }: Path) {
+      depth = sent = answered = 0;
       await fn();
-      return depth;
+      return rest ? sent : depth;
     },
     restore() {
       pg.query = query;
@@ -97,11 +136,12 @@ run(async () => {
   const rows = scaleContactRows(USER, 600, { inlineAvatarShare: 0.3, longNotesShare: 0.5 });
   for (let i = 0; i < rows.length; i += 200) await db.insert(contacts).values(rows.slice(i, i + 200));
 
-  for (const p of PATHS) await p.run(); // warm: per-instance memos, the schema reconcile
+  for (const p of PATHS) await p.run().then(p.rest); // warm: per-instance memos, the schema reconcile
   const meter = depthMeter();
   try {
     for (const p of PATHS) {
-      const depth = await meter.measure(p.run);
+      const depth = await meter.measure(p);
+      await p.rest?.();
       check(`${p.name}: ${depth} sequential round trips (ceiling ${p.max})`, depth <= p.max);
     }
   } finally {
