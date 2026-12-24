@@ -58,13 +58,15 @@ import { CONTACT_PAGE_SUGGESTIONS, type ChatSuggestion } from "@/lib/chat-sugges
 import { CHAT_QUESTION_MAX_CHARS } from "@/lib/chat-question";
 import { getAskBarContact } from "@/actions/contacts";
 import { searchDashboardContacts } from "@/actions/search";
-import { createReminder } from "@/actions/reminders";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Button } from "@/components/ui/button";
 import type { KeywordSearchHit } from "@/lib/keyword-search";
 import { companyBrandText } from "@/lib/company-brand";
 import { cn } from "@/lib/utils";
 import { TOAST_COPY } from "@/lib/toast-copy";
+import { ContactCard } from "@/components/chat/cards/contact-card";
+import { FollowUps, PeopleFold } from "@/components/chat/cards/answer-body";
+import { photosById, recsForIds, rolesById } from "@/lib/chat-card-data";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
 /**
@@ -131,6 +133,8 @@ type AssistantMessage = {
   proposedActions?: StoredProposedAction[];
   /** Stop was pressed: what arrived stays, but the server saved none of it. */
   stopped?: boolean;
+  /** Rule-derived next questions, from `done`. */
+  followUps?: string[];
 };
 
 type ThreadMessage = UserMessage | AssistantMessage;
@@ -618,7 +622,13 @@ export function FloatingAskBar() {
               // Landed after the person started over: its chat in /chat gets the unread dot.
               else markThreadUnread(activeId);
               ensurePlaceholder();
-              patch((m) => ({ ...m, retrieved: info.retrieved, messageId: info.messageId, streaming: false }));
+              patch((m) => ({
+                ...m,
+                retrieved: info.retrieved,
+                messageId: info.messageId,
+                followUps: info.followUps,
+                streaming: false,
+              }));
               if (info.notice && here()) toast.message(info.notice);
               notifyAnswerLanded({ threadId: activeId, messageId: info.messageId, title: info.title });
             },
@@ -984,6 +994,7 @@ export function FloatingAskBar() {
                           msg={msg}
                           onNavigate={setOpen}
                           onActionSettled={settleAction}
+                          onFollowUp={sendQuestion}
                         />
                       )
                     )}
@@ -1279,7 +1290,7 @@ function BrandedQuestion({ question, company }: { question: string; company?: st
 const UserBubble = memo(function UserBubble({ msg }: { msg: UserMessage }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary/[0.08] px-3 py-1.5 text-sm text-ink dark:bg-primary/[0.14]">
+      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3 py-1.5 text-sm break-words text-primary-foreground">
         {msg.content}
       </div>
     </div>
@@ -1290,10 +1301,12 @@ const AssistantBubble = memo(function AssistantBubble({
   msg,
   onNavigate,
   onActionSettled,
+  onFollowUp,
 }: {
   msg: AssistantMessage;
   onNavigate: (open: boolean) => void;
   onActionSettled: (assistantId: string, actionId: string, next: StoredProposedAction) => void;
+  onFollowUp: (question: string) => void;
 }) {
   const steps = msg.steps ?? [];
   const nameById = useMemo(() => {
@@ -1306,21 +1319,26 @@ const AssistantBubble = memo(function AssistantBubble({
   // sentence that says why, and not again in the list below.
   const placed = useMemo(() => new Set(peopleIdsIn(msg.answer)), [msg.answer]);
   const listed = msg.recommendations.filter((r) => !r.contact_id || !placed.has(r.contact_id));
+  const roles = useMemo(() => rolesById(msg.retrieved, msg.blocks), [msg.retrieved, msg.blocks]);
+  const photos = useMemo(() => photosById(msg.steps), [msg.steps]);
+  // The same card as /chat, compact for this narrower panel.
+  const renderCard = (r: ChatRecommendation) => (
+    <ContactCard
+      key={r.recruiter_id || r.contact_id || r.name}
+      rec={r}
+      density="compact"
+      role={r.contact_id ? roles.get(r.contact_id)?.role : undefined}
+      company={r.contact_id ? roles.get(r.contact_id)?.company : undefined}
+      photoUrl={r.contact_id ? photos.get(r.contact_id) : undefined}
+      messageId={msg.messageId ?? undefined}
+    />
+  );
+  // While streaming the recommendations have not arrived yet; the block data names them.
   const renderPeople = (ids: string[]) => (
-    <div className="space-y-2">
-      {ids.map((id) => {
-        const rec = msg.recommendations.find((r) => r.contact_id === id);
-        const person = msg.blocks?.people[id];
-        // While streaming the recommendations have not arrived yet; the block data names them.
-        const shown = rec ?? (person
-          ? { contact_id: id, recruiter_id: null, name: person.name, reason: person.subtitle ?? "", suggested_action: "", draft_message: null }
-          : null);
-        return shown ? <MiniRecommendation key={id} rec={shown} /> : null;
-      })}
-    </div>
+    <PeopleFold cards={recsForIds(ids, msg.recommendations, msg.blocks).map(renderCard)} />
   );
   return (
-    <div className="space-y-2">
+    <div className="group/answer space-y-2">
       {steps.length > 0 && (
         <ChatActivity
           steps={steps}
@@ -1350,16 +1368,12 @@ const AssistantBubble = memo(function AssistantBubble({
           messageId={msg.messageId ?? msg.id}
           actions={msg.proposedActions!}
           nameById={nameById}
+          photoById={photos}
           pending={!msg.messageId}
           onSettled={(actionId, next) => onActionSettled(msg.id, actionId, next)}
         />
       )}
-      {listed.map((r) => (
-        <MiniRecommendation
-          key={r.recruiter_id || r.contact_id || r.name}
-          rec={r}
-        />
-      ))}
+      <PeopleFold cards={listed.map(renderCard)} />
       {msg.retrieved.length > 0 &&
         msg.recommendations.length === 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -1375,73 +1389,7 @@ const AssistantBubble = memo(function AssistantBubble({
             ))}
           </div>
         )}
-    </div>
-  );
-});
-
-const MiniRecommendation = memo(function MiniRecommendation({
-  rec,
-}: {
-  rec: ChatRecommendation;
-}) {
-  const [pending, start] = useTransition();
-  const href = rec.recruiter_id
-    ? `/recruiters/${rec.recruiter_id}`
-    : rec.contact_id
-      ? `/contacts/${rec.contact_id}`
-      : "#";
-  const canRemind = Boolean(rec.contact_id);
-
-  return (
-    <div className="rounded-2xl border border-border/60 bg-background/60 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <Link
-            href={href}
-            className="text-sm font-medium text-ink hover:underline"
-          >
-            {rec.name}
-          </Link>
-          {rec.recruiter_id && (
-            <span className="text-xs text-muted-foreground"> · Recruiter</span>
-          )}
-          <p className="mt-0.5 text-xs text-muted-foreground">{rec.reason}</p>
-          {rec.suggested_action && (
-            <p className="mt-1 text-xs">
-              <span className="text-muted-foreground">Next: </span>
-              {rec.suggested_action}
-            </p>
-          )}
-        </div>
-        {canRemind && (
-          <Button
-            size="xs"
-            variant="outline"
-            className="rounded-full"
-            disabled={pending}
-            onClick={() =>
-              start(async () => {
-                await createReminder({
-                  contactId: rec.contact_id!,
-                  title: `Reach out to ${rec.name}`,
-                  description: rec.suggested_action,
-                  dueDate: new Date(
-                    Date.now() + 3 * 24 * 60 * 60 * 1000
-                  ).toISOString(),
-                });
-                toast.success(TOAST_COPY.reminderSet);
-              })
-            }
-          >
-            Remind me
-          </Button>
-        )}
-      </div>
-      {rec.draft_message && (
-        <div className="mt-2 rounded-xl bg-muted/50 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-          {rec.draft_message}
-        </div>
-      )}
+      {!msg.streaming && <FollowUps questions={msg.followUps} onPick={onFollowUp} />}
     </div>
   );
 });

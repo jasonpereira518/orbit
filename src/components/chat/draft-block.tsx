@@ -1,11 +1,11 @@
 "use client";
 
 import { AlertTriangle, Check, Copy, Loader2, Mail, UserPlus } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 
 import { saveChatDraftBlock } from "@/actions/chat";
+import { ChatCard, ChatChip, KindMark, SendEmailButton, SentLine, useCopied } from "@/components/chat/cards/chat-card";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
@@ -60,29 +60,35 @@ function kindLabel(channel: DraftParts["channel"]) {
   return channel === "email" ? "Email draft" : "LinkedIn connection note";
 }
 
-function Header({ channel, name, children }: { channel: DraftParts["channel"]; name?: string | null; children?: React.ReactNode }) {
-  const Icon = channel === "email" ? Mail : UserPlus;
+/** The chat card, headed by what kind of draft this is and who it is for. */
+function DraftCard({
+  channel,
+  name,
+  status,
+  ...rest
+}: { channel: DraftParts["channel"]; name?: string | null; status?: React.ReactNode } & Omit<ComponentProps<typeof ChatCard>, "mark" | "title" | "subtitle" | "trailing">) {
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <Badge variant="secondary" className="gap-1 text-3xs">
-          <Icon className="size-3" aria-hidden />
-          {kindLabel(channel)}
-        </Badge>
-        {name && <span className="min-w-0 truncate text-xs text-muted-foreground">for {name}</span>}
-      </div>
-      {children}
-    </div>
+    <ChatCard
+      mark={<KindMark icon={channel === "email" ? Mail : UserPlus} />}
+      title={kindLabel(channel)}
+      subtitle={name ? `for ${name}` : undefined}
+      trailing={status}
+      className="my-1 text-sm"
+      {...rest}
+    />
   );
 }
 
-const SHELL = "my-1 rounded-lg border border-border/70 bg-muted/40 p-3 text-sm";
-
 function DraftPreview({ draft, name, live }: { draft: DraftSegment; name?: string | null; live: boolean }) {
   return (
-    <div className={SHELL} role="group" aria-label={`${kindLabel(draft.channel)}${live ? ", being written" : ", cut off"}`} aria-busy={live}>
-      <Header channel={draft.channel} name={name}>
-        <span className="flex items-center gap-1 text-2xs text-muted-foreground">
+    <DraftCard
+      channel={draft.channel}
+      name={name}
+      role="group"
+      aria-label={`${kindLabel(draft.channel)}${live ? ", being written" : ", cut off"}`}
+      aria-busy={live}
+      status={
+        <span className="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
           {live ? (
             <>
               <Loader2 className="size-3 animate-spin" aria-hidden /> Writing…
@@ -91,10 +97,13 @@ function DraftPreview({ draft, name, live }: { draft: DraftSegment; name?: strin
             "Cut off before it finished"
           )}
         </span>
-      </Header>
-      {draft.channel === "email" && draft.subject && <p className="mb-1 font-medium">{draft.subject}</p>}
-      <p className="whitespace-pre-wrap text-foreground/90">{draft.body}</p>
-    </div>
+      }
+    >
+      <div>
+        {draft.channel === "email" && draft.subject && <p className="mb-1 font-medium">{draft.subject}</p>}
+        <p className="whitespace-pre-wrap text-foreground/90">{draft.body}</p>
+      </div>
+    </DraftCard>
   );
 }
 
@@ -116,7 +125,7 @@ function DraftEditorBlock({
   const [subject, setSubject] = useState(draft.subject);
   const [body, setBody] = useState(draft.body);
   const [save, setSave] = useState<SaveState>("idle");
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useCopied();
   const [confirmCopy, setConfirmCopy] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(null);
@@ -199,9 +208,8 @@ function DraftEditorBlock({
     try {
       await navigator.clipboard.writeText(email && subject.trim() ? `Subject: ${subject.trim()}\n\n${body.trim()}` : body.trim());
       setConfirmCopy(false);
-      setCopied(true);
+      flashCopied();
       void recordDraftOutcome({ surface: "chat", kind: email ? "email" : "linkedin", aiText: aiBody.current, finalText: body }).catch(() => {});
-      setTimeout(() => setCopied(false), 1600);
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }
@@ -220,19 +228,23 @@ function DraftEditorBlock({
             : "";
 
   return (
-    <div className={SHELL} role="group" aria-label={`${kindLabel(draft.channel)}${name ? ` for ${name}` : ""}`}>
-      <Header channel={draft.channel} name={name}>
+    <DraftCard
+      channel={draft.channel}
+      name={name}
+      role="group"
+      aria-label={`${kindLabel(draft.channel)}${name ? ` for ${name}` : ""}`}
+      status={
         <span
           role="status"
           aria-live="polite"
-          className={cn("text-2xs", save === "failed" || save === "empty" ? "text-destructive" : "text-muted-foreground")}
+          className={cn("shrink-0 text-2xs", save === "failed" || save === "empty" ? "text-destructive" : "text-muted-foreground")}
         >
           {status}
         </span>
-      </Header>
-
+      }
+    >
       {email && (
-        <div className="mb-2 flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <label htmlFor={`${id}-subject`} className="text-xs font-medium text-muted-foreground">
             Subject
           </label>
@@ -286,42 +298,29 @@ function DraftEditorBlock({
       {confirmCopy && (
         <div
           role="alert"
-          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-foreground"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-foreground"
         >
           <span className="min-w-0 flex-1">
             This note is {-note.remaining} characters over LinkedIn’s {LINKEDIN_NOTE_MAX}-character limit, so LinkedIn will cut it off or
             refuse it.
           </span>
-          <span className="flex gap-1.5">
-            <button type="button" onClick={() => void copy(true)} className={ACTION}>
-              Copy anyway
-            </button>
-            <button type="button" onClick={() => setConfirmCopy(false)} className={ACTION}>
-              Keep editing
-            </button>
+          <span className="flex gap-1.5 pointer-coarse:gap-4">
+            <ChatChip onClick={() => void copy(true)}>Copy anyway</ChatChip>
+            <ChatChip onClick={() => setConfirmCopy(false)}>Keep editing</ChatChip>
           </span>
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <button type="button" onClick={() => void copy()} className={ACTION}>
+      <div className="flex flex-wrap items-center gap-1.5 pointer-coarse:gap-4">
+        <ChatChip onClick={() => void copy()}>
           {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
           {copied ? "Copied" : email ? "Copy email" : "Copy note"}
-        </button>
+        </ChatChip>
         {canSend &&
           (sent ? (
-            <span className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-              <Check className="size-3.5" aria-hidden />
-              {sent.maybe ? "May have been sent — check your Sent folder" : `Sent${name ? ` to ${name}` : ""}`}
-            </span>
+            <SentLine name={name} maybe={sent.maybe} />
           ) : (
-            <button
-              type="button"
-              onClick={() => void flush().then(() => setSendOpen(true))}
-              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-2xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-            >
-              <Mail className="size-3.5" aria-hidden /> Send email…
-            </button>
+            <SendEmailButton onClick={() => void flush().then(() => setSendOpen(true))} />
           ))}
       </div>
 
@@ -341,9 +340,6 @@ function DraftEditorBlock({
           onUndone={() => setSent(null)}
         />
       )}
-    </div>
+    </DraftCard>
   );
 }
-
-const ACTION =
-  "inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-background px-2.5 py-1 text-2xs font-medium text-foreground/80 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
