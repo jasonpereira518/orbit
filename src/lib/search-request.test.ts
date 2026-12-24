@@ -603,7 +603,6 @@ const FAMILIES: string[][] = [
   ["grad", "grads", "graduate", "graduates", "graduated"],
   ["hand", "hands"],
   ["hike", "hikes", "hiked", "hiking", "hiker", "hikers"],
-  ["hire", "hires", "hired", "hiring"],
   ["house", "houses"],
   ["houses", "housing"],
   ["intern", "interns", "interned", "interning", "internship", "internships"],
@@ -1166,7 +1165,7 @@ test("a word of any request stands for nobody", () => {
   for (const query of rows) assert.deepEqual(full(query).flatMap(({ who = [] }) => who), [], query);
   // Whoever wants to hire a designer looks for designers, and no recruiter.
   for (const query of ["I want to hire a designer", "designers to hire", "who can I hire", "who is hiring"]) {
-    assert.deepEqual(full(query).flatMap(({ alts }) => alts).filter((form) => /recruit|headhunt/.test(form)), [], query);
+    assert.deepEqual(full(query).flatMap(({ alts }) => alts).filter((form) => /recruit|headhunt|hiring/.test(form)), [], query);
   }
 });
 
@@ -1177,7 +1176,7 @@ test("whoever sees to what somebody needs is looked for as well", () => {
     ["a leaking sink", [["leaking", undefined], ["sink", "plumber"]]],
     ["who can help with taxes for my small business", [["taxes", "accountant"]]],
     // What says something only together still has each of its words.
-    ["who could help me raise money?", [["raise", "investor"], ["money", "investor"]]],
+    ["who could help me raise money?", [["raise", "angel investor"], ["money", "angel investor"]]],
     ["my cat in Leeds", [["cat", "veterinarian"], ["leeds", undefined]]],
     ["someone who keeps the books", [["keeps", "bookkeeper"], ["books", "bookkeeper"]]],
     ["head of design", [["head", "director"], ["design", undefined]]],
@@ -1198,6 +1197,41 @@ test("whoever sees to what somebody needs is looked for as well", () => {
       assert.ok(words.every((word) => word.alts.length + (word.who?.length ?? 0) <= 6), one);
     }
   }
+});
+
+test("nobody sees to a need for sharing a word with whoever does", () => {
+  const rows: [query: string, title: string][] = [
+    ["who can help with anxiety", "massage therapist"], ["who treats depression", "physical therapist"],
+    ["who could help us raise money", "investor relations manager"], ["who can reduce our churn", "growth equity associate"],
+    ["who likes drawing", "house painter"], ["who can repaint my kitchen", "cake decorator"],
+    ["who could redecorate the hall", "cake decorator"], ["who goes jogging", "food runner"],
+    ["who can help with a college application", "hospital admissions clerk"], ["we need a maid", "dry cleaner"],
+    ["someone to clean my home", "data cleaning specialist"], ["who can speak about leadership", "film director"],
+    ["who is in leadership", "fire chief"], ["who is the VP of finance", "head chef"], ["someone to fix my car", "parking garage attendant"],
+    ["my brakes are squealing", "automotive designer"], ["I need insurance", "mortgage underwriter"], ["exam prep for my son", "yoga teacher"],
+    ["who can write a press release", "satellite communications engineer"], ["how do I ask for a pay rise", "workers compensation judge"],
+    ["who could fix my diet", "animal nutrition scientist"], ["who can draw a blueprint", "architectural photographer"],
+    ["who knows about money laundering", "environmental compliance engineer"], ["who knows about tariffs", "customs folklore lecturer"],
+  ];
+  for (const [query, title] of rows) {
+    const who = words(query).flatMap((word) => word.who ?? []);
+    assert.ok(who.length > 0, query);
+    assert.deepEqual(who.filter((one) => ` ${title} `.includes(` ${one} `)), [], query);
+  }
+});
+
+test("what is said of somebody is asked of them, and not of whoever sees to it", () => {
+  const whoOf = (query: string) => words(query).flatMap((word) => word.who ?? []);
+  for (const query of [
+    "who is pregnant", "who had cancer", "who has allergies", "who got hacked", "who was evicted", "who has a mortgage", "someone who has a dog",
+    "people who have a boat", "anyone who had an eviction", "who has a green card", "who had brain surgery",
+  ]) assert.deepEqual(whoOf(query), [], query);
+  for (const query of [
+    // Something else is said of them, or nothing is.
+    "who has experience with taxes", "who is good with cars", "who can help with my mortgage", "my dog is ill", "someone for my dog", "who knows insurance",
+    // These say who somebody is.
+    "who is a bookworm", "who is sporty", "who is Dutch", "who is the head of design", "who has their own business", "who is a bean counter", "who is our IT guy",
+  ]) assert.ok(whoOf(query).length > 0, query);
 });
 
 test("a word meant in another sense stands for nobody who sees to it", () => {
@@ -1603,7 +1637,7 @@ test("the vocabulary is plain words, and no word has more than six other forms",
       assert.equal(form, form.normalize("NFC").toLowerCase(), list.join());
     }
   }
-  for (const form of NEEDS.flat(2)) {
+  for (const form of NEEDS.flatMap(([asked, who]) => [...asked, ...who])) {
     assert.match(form, /^\p{L}[\p{L}0-9]*( [\p{L}0-9]+)*$/u, form);
     assert.equal(form, form.normalize("NFC").toLowerCase());
   }

@@ -295,7 +295,6 @@ export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
   // "New graduates" is asked for by "graduates" alone, and most write "New grad".
   ["grad", "grads", "graduate", "graduates", "graduated"],
   ["hike", "hikes", "hiked", "hiking", "hiker", "hikers"],
-  ["hire", "hires", "hired", "hiring"],
   ["houses", "housing"],
   ["intern", "interns", "interned", "interning", "internship", "internships"],
   ["inventory", "inventories"],
@@ -466,10 +465,12 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
  * that limps is taken to a vet. Before another word these only say of what kind that one is, as the
  * name of a craft does: a tax lawyer is a lawyer. Each row is a field, with what is asked for first.
  * Whoever sees to it is looked for in titles, fields and tags, so nothing here is only in notes,
- * nor anything with a second meaning in a title: "owner" (of a product), "coach" (of executives),
- * "vet" (of the army), "power" (BI).
+ * nor anything that is somebody else's job with the most usual other word before or after it: "owner"
+ * (of a product), "therapist" (massage), "runner" (food), "growth" (equity), "investor" (relations).
+ * What `describes` somebody is still asked for by "who is a bookworm", where "who is pregnant" and
+ * "who has a dog" ask for no midwife and no vet.
  */
-export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: readonly string[]]> = [
+export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: readonly string[], describes?: "describes"]> = [
   // The home
   [["bookcase", "bookshelf", "bookshelves", "cupboard", "furniture", "shelves", "shelving", "staircase", "wardrobe",
     "woodwork"],
@@ -478,16 +479,16 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["boiler", "radiator"], ["plumber", "plumbing", "heating engineer", "hvac"]],
   [["fuse box", "light switch", "rewiring", "wiring"], ["electrician", "electrical contractor"]],
   [["gutter", "roof"], ["roofer", "roofing"]],
-  [["repaint", "wallpaper"], ["house painter", "painting contractor", "decorator"]],
+  [["repaint", "wallpaper"], ["house painter", "painting contractor"]],
   [["decorate my flat", "decorate my home", "decorate my house", "home decor", "redecorate"],
-    ["interior designer", "interior design", "interior decorator", "decorator"]],
-  [["blueprint", "design a house", "floor plan"], ["residential architect", "architecture firm", "architectural"]],
+    ["interior designer", "interior design", "interior decorator"]],
+  [["blueprint", "design a house", "floor plan"], ["residential architect", "architecture firm"]],
   [["garden", "lawn", "yard"], ["gardener", "landscaper", "landscaping"]],
   [["attic", "basement", "loft", "remodel", "remodeling", "renovate", "renovation"],
     ["construction", "general contractor", "home builder", "house builder", "carpenter"]],
   [["change the lock", "door lock", "key cut", "locked out of my flat", "locked out of my house"], ["locksmith"]],
   [["fix thing", "odd job"], ["handyman", "handywoman", "home repair", "carpenter"]],
-  [["clean my flat", "clean my home", "clean my house", "maid"], ["cleaner", "cleaning", "housekeeper", "janitor"]],
+  [["clean my flat", "clean my home", "clean my house", "maid"], ["house cleaner", "house cleaning", "home cleaning", "cleaning service", "housekeeper", "janitor"]],
   [["cattle", "cow", "livestock"], ["farmer", "farming", "rancher", "agriculture"]],
   [["bed bug", "termites", "wasps"], ["pest control", "exterminator"]],
   [["dishwasher", "dryer", "fridge", "oven", "washing machine"], ["appliance repair", "handyman"]],
@@ -499,7 +500,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
 
   // Cars and getting about
   [["brakes", "car", "gearbox", "oil change", "tire", "tyre"],
-    ["mechanic", "auto repair", "car repair", "garage", "automotive"]],
+    ["mechanic", "auto repair", "car repair", "garage owner", "automotive technician"]],
   [["aeroplane", "aircraft", "airplane", "fly a plane", "fly plane"],
     ["airline pilot", "commercial pilot", "helicopter pilot", "private pilot", "aviator", "aviation"]],
   [["parcel"], ["courier", "delivery driver", "logistics", "shipping"]],
@@ -515,11 +516,11 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["mortgage"], ["mortgage broker", "loan officer", "lending"]],
   [["funding", "fundraise", "fund my startup", "pitch deck", "raise a round", "raise capital", "raise funding",
     "raise money", "seed funding", "seed money", "seed round", "term sheet"],
-    ["investor", "venture capital", "vc", "venture capitalist", "angel investor"]],
-  [["insurance"], ["insurer", "underwriter", "actuary"]],
+    ["angel investor", "venture capital", "vc", "venture capitalist", "seed investor", "startup investor"]],
+  [["insurance"], ["insurer", "actuary"]],
   [["inflation", "interest rate", "recession"], ["economist", "economics"]],
-  [["fraud", "money laundering", "scam"], ["risk analyst", "fraud analyst", "anti money laundering", "aml", "compliance"]],
-  [["import export", "tariff"], ["international trade", "customs", "logistics", "supply chain"]],
+  [["fraud", "money laundering", "scam"], ["risk analyst", "fraud analyst", "anti money laundering", "aml", "compliance officer"]],
+  [["import export", "tariff"], ["international trade", "customs broker", "logistics", "supply chain"]],
   [["stock market", "stocks and shares"], ["trader", "stockbroker", "equity research", "portfolio manager"]],
 
   // The law
@@ -536,9 +537,9 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["cover letter", "find a job", "find me a job", "get a job", "job hunt", "job hunting", "job search", "my cv",
     "my resume"],
     ["recruiter", "recruiting", "talent acquisition", "headhunter", "career coach"]],
-  [["pay rise"], ["human resources", "hr", "people operations", "compensation"]],
+  [["pay rise"], ["human resources", "hr", "people operations", "compensation and benefits"]],
   [["own business", "own company", "start a business", "start a company", "their own business", "their own company"],
-    ["founder", "cofounder", "co founder", "entrepreneur", "business owner"]],
+    ["founder", "cofounder", "co founder", "entrepreneur", "business owner"], "describes"],
 
   // Health
   [["dog", "kitten", "pet", "puppy"], ["veterinarian", "veterinary", "animal hospital"]],
@@ -559,9 +560,9 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["allergies", "allergy"], ["allergist", "immunologist", "immunology"]],
   [["give birth", "pregnancy", "pregnant"], ["midwife", "obstetrician", "doula"]],
   [["medication", "prescription"], ["pharmacist", "pharmacy"]],
-  [["anxiety", "depression"], ["therapist", "psychologist", "psychiatrist", "psychotherapist"]],
+  [["anxiety", "depression"], ["family therapist", "psychologist", "psychiatrist", "psychotherapist"]],
   [["diet", "eat better", "healthy eating", "lose weight", "weight loss"],
-    ["nutritionist", "dietitian", "dietician", "nutrition"]],
+    ["nutritionist", "dietitian", "dietician", "nutrition coach"]],
   [["clinical trial", "drug approval", "fda approval"],
     ["clinical research", "regulatory affairs", "pharmaceutical", "biotech"]],
   [["vaccine"], ["immunologist", "epidemiologist", "virologist", "immunology", "epidemiology"]],
@@ -569,10 +570,10 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["get fit", "get in shape", "workout"], ["personal trainer", "fitness trainer", "fitness coach", "gym", "fitness"]],
 
   // Children and studying
-  [["exam prep", "homework", "math help", "sat prep"], ["tutor", "teacher", "tutoring"]],
+  [["exam prep", "homework", "math help", "sat prep"], ["tutor", "tutoring", "school teacher", "math teacher"]],
   [["look after my kid", "mind my kid", "watch my kid"], ["nanny", "babysitter", "childcare", "daycare"]],
   [["college admission", "college application", "university application"],
-    ["admissions", "admissions officer", "college counselor"]],
+    ["admissions officer", "college counselor"]],
   [["dissertation", "my thesis"], ["professor", "phd", "academic", "lecturer"]],
 
   // Food and parties
@@ -605,8 +606,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
     ["site reliability", "sre", "devops", "system administrator"]],
   [["spreadsheet"], ["financial analyst", "data analyst", "business analyst", "accountant"]],
   [["online shop", "online store", "sell online"], ["ecommerce", "e commerce", "shopify", "online retail"]],
-  [["churn"], ["growth", "customer success", "product analytics"]],
-  [["user growth"], ["customer success", "product analytics"]],
+  [["churn", "user growth"], ["customer success", "product analytics"]],
 
   // Words, pictures and being heard of
   [["ad copy", "catchphrase", "slogan", "tagline"], ["copywriter", "copywriting"]],
@@ -620,7 +620,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
     ["proofreader", "copyeditor", "copy editor", "book editor"]],
   [["narrate", "voiceover"], ["voice actor", "narrator", "voice artist"]],
   [["brand awareness", "promote my", "word out"], ["marketing", "marketer", "advertising", "branding"]],
-  [["press coverage", "press release", "publicity"], ["public relations", "pr", "publicist", "communications"]],
+  [["press coverage", "press release", "publicity"], ["public relations", "pr", "publicist", "communications manager", "corporate communications"]],
   [["publish a book", "publish my book", "publish my novel"], ["publisher", "literary agent", "book editor", "author"]],
   [["screenplay"], ["screenwriter", "playwright", "scriptwriter"]],
   [["my speech"], ["speechwriter", "speech writer", "speaking coach"]],
@@ -629,36 +629,36 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["music"], ["musician", "singer", "guitarist", "pianist", "composer", "songwriter"]],
 
   // What people do for fun
-  [["athletic", "sporty"], ["marathon", "triathlon", "tennis", "athlete", "soccer", "cycling"]],
-  [["bookworm"], ["book club", "novels", "reading"]],
-  [["camping", "outdoors", "outdoorsy"], ["hiking", "camping", "backpacking", "climbing", "kayaking"]],
+  [["athletic", "sporty"], ["marathon", "triathlon", "tennis", "athlete", "soccer", "cycling"], "describes"],
+  [["bookworm"], ["book club", "novels", "reading"], "describes"],
+  [["camping", "outdoors", "outdoorsy"], ["hiking", "camping", "backpacking", "climbing", "kayaking"], "describes"],
   [["bicycle", "bike", "cycling"], ["cyclist", "cycling", "triathlon", "triathlete"]],
   [["bird", "birding", "birdwatching"], ["birder", "birdwatcher", "birdwatching", "ornithologist"]],
   [["boat", "sailing"], ["sailor", "sailing", "yacht", "skipper"]],
   [["bouldering", "climbing"], ["climber", "bouldering", "mountaineer", "mountaineering", "alpinist"]],
   [["choir"], ["choral", "chorister", "singer"]],
   [["dance", "dancing"], ["choreographer", "ballet", "ballerina"]],
-  [["drawing", "painting", "sketching"], ["visual artist", "painter", "illustrator"]],
+  [["drawing", "painting", "sketching"], ["visual artist", "portrait painter", "illustrator"]],
   [["fishing"], ["angler", "angling", "fisherman"]],
   [["hiking", "trekking"], ["trekking", "backpacking", "mountaineering", "rambler"]],
   [["martial art", "self defence", "self defense"], ["karate", "judo", "jiu jitsu", "taekwondo", "boxing", "kickboxing"]],
-  [["jogging", "marathon"], ["runner", "marathon", "marathons", "jogging", "triathlon"]],
+  [["jogging", "marathon"], ["distance runner", "trail runner", "marathon", "marathons", "jogging", "triathlon"]],
   [["skiing", "snowboarding"], ["snowboarder", "snowboarding", "ski instructor"]],
   [["soccer"], ["footballer", "football"]],
   [["sport"], ["athlete", "olympian", "footballer"]],
   [["stargazing"], ["astronomer", "astronomy"]],
 
   // Whoever has the say, whatever the title is called there
-  [["head of"], ["director", "lead", "vp", "vice president", "chief"]],
-  [["director of", "vp of"], ["head", "lead", "vp", "vice president", "chief"]],
-  [["leadership"], ["head of", "director", "vp", "chief", "ceo", "founder"]],
+  [["head of"], ["director", "lead", "vp", "vice president", "chief"], "describes"],
+  [["director of", "vp of"], ["head of", "lead", "vp", "vice president", "chief"], "describes"],
+  [["leadership"], ["head of", "managing director", "executive director", "vp", "ceo", "founder"]],
 
   // What people who do such work are called behind their backs
-  [["bean counter"], ["accountant", "accounting", "bookkeeper", "cpa", "finance"]],
-  [["number cruncher", "number person"], ["statistician", "accountant", "finance", "actuary", "data analyst"]],
-  [["money guy", "money person"], ["finance", "accountant", "cfo", "bookkeeper"]],
+  [["bean counter"], ["accountant", "accounting", "bookkeeper", "cpa", "finance"], "describes"],
+  [["number cruncher", "number person"], ["statistician", "accountant", "finance", "actuary", "data analyst"], "describes"],
+  [["money guy", "money person"], ["finance", "accountant", "cfo", "bookkeeper"], "describes"],
   [["computer person", "computer whiz", "it guy", "it person"],
-    ["it support", "technical support", "system administrator", "help desk", "software engineer"]],
+    ["it support", "technical support", "system administrator", "help desk", "software engineer"], "describes"],
 
   // The word itself is one of asking.
   [["recommendation algorithm", "recommendation engine", "recommendation system"],

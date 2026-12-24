@@ -516,20 +516,20 @@ async function seenTo(db: Db) {
     { fullName: "Pia Pet", title: "Veterinarian", location: "Boston", notes: "Plays tennis and chess.", closeness: 40 },
   ]);
   await db.insert(userGoals).values({ userId: several, text: "Find a veterinarian" });
-  for (const query of ["who has a dog in Boston and plays tennis", "chess and tennis players in Boston with a dog", "who has a dog"]) {
+  for (const query of ["who in Boston plays tennis and knows dogs", "chess and tennis players in Boston with a dog", "someone with a dog"]) {
     const people = names(await hybridSearchContacts(several, { query }));
     check(`"${query}" finds the one with a dog, then the closer vet`, same(people, ["Ann Rex", "Vic Pet", "Pia Pet"]), people.join(", "));
   }
 }
 
-/** Who has a dog comes before the vet, who is asked for by "my dog" all the same. */
+/** Whoever has a dog comes before the vet, and "who has a dog" asks for no vet at all. */
 async function needs(db: Db) {
   const account = "smoke-hybrid-needs";
   await addPeople(db, account, [
     { fullName: "Vic Vet", title: "Veterinarian", closeness: 90 },
     { fullName: "Ann Rex", title: "Clerk", notes: "Has a dog named Rex.", closeness: 5 },
     { fullName: "Bo Walk", title: "Dog walker", closeness: 5 },
-    { fullName: "Cy Fund", title: "Investor", closeness: 5 },
+    { fullName: "Cy Fund", title: "Angel investor", closeness: 5 },
     { fullName: "Di Money", title: "Clerk", notes: "Raised her voice about money.", closeness: 95 },
     { fullName: "Sam Baker", title: "Clerk", closeness: 95 },
     { fullName: "Ed Roll", title: "Pastry chef", closeness: 5 },
@@ -542,7 +542,8 @@ async function needs(db: Db) {
   ]);
   const found = async (query: string) => names(await hybridSearchContacts(account, { query, context: false }));
   const rows: [query: string, expected: string[]][] = [
-    ["who has a dog", ["Bo Walk", "Ann Rex", "Vic Vet"]],
+    ["someone for a dog", ["Bo Walk", "Ann Rex", "Vic Vet"]],
+    ["who has a dog", ["Bo Walk", "Ann Rex"]],
     ["dog walkers", ["Bo Walk", "Ann Rex"]],
     // In any form, like "a wardrobe" for wardrobes.
     ["wardrobes", ["Flo Robe", "Gil Wood"]],

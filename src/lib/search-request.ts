@@ -263,7 +263,7 @@ for (const [term, forms] of [...Object.entries(WIDER_WORK), ...Object.entries(PL
   LISTED.set(term, [...(LISTED.get(term) ?? []), ...forms]);
 }
 
-type Need = { asked: string; who: readonly string[]; isPlace?: true };
+type Need = { asked: string; who: readonly string[]; isPlace?: true; describes?: boolean };
 
 /** Who sees to each thing in `NEEDS`, and where the people of a place are. Phrases go by their stems. */
 const SEEN_TO_BY = new Map<string, Need>();
@@ -289,7 +289,7 @@ let longestPhrase = 1;
 const STATE_FORMS = new Map<string, string[]>();
 
 function readVocabulary(): void {
-  const lists = [SAME_WORK, Object.entries(WIDER_WORK), SAME_PLACE, Object.entries(PLACES_IN), NEEDS, PEOPLE_OF, SAME_ROOT];
+  const lists = [SAME_WORK, Object.entries(WIDER_WORK), SAME_PLACE, Object.entries(PLACES_IN), NEEDS.map(([asked, who]) => [asked, who]), PEOPLE_OF, SAME_ROOT];
   for (const word of lists.flat(3).flatMap((term) => term.split(" "))) {
     SPELLED.add(word);
     if (word.length < MIN_MISSPELLED) continue;
@@ -299,8 +299,8 @@ function readVocabulary(): void {
   for (const [short, state] of Object.entries(SHORT_STATES)) {
     STATE_FORMS.set(short, [state, ...otherForms(state)].slice(0, MAX_FORMS));
   }
-  const needs = NEEDS.map(([asked, who]) => ({ asked, who }));
-  const people = PEOPLE_OF.map(([asked, place]) => ({ asked, who: [place, ...(PLACES_IN[place] ?? [])], isPlace: true as const }));
+  const needs = NEEDS.map(([asked, who, describes]) => ({ asked, who, describes: !!describes }));
+  const people = PEOPLE_OF.map(([asked, place]) => ({ asked, who: [place, ...(PLACES_IN[place] ?? [])], isPlace: true as const, describes: true }));
   for (const { asked, ...rest } of [...needs, ...people]) {
     for (const one of asked) {
       const parts = one.split(" ");
@@ -382,6 +382,9 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
   return found;
 }
 
+/** What says of somebody that they are or have something themselves, after a word for them. */
+const IS_OR_HAS = new Set(["is", "was", "are", "were", "has", "have", "had", "got", "gets"]);
+
 /**
  * For each typed word, the need it says by itself or together with its neighbours. It only adds to
  * what the word is found by. Before another word it is no need, but says of what kind that one is:
@@ -405,7 +408,11 @@ function needsIn(typed: TypedWord[], stems: string[]): Array<Need | undefined> {
     if (end === start) continue;
     // "Head of design" has the word that is described after an "of".
     const last = typed.findLastIndex(({ text }, i) => i < end && (i === start || !FTS_STOPWORDS.has(text)));
-    if (!describesNext(typed, last)) found.fill(needAt(start, end), start, end);
+    const need = needAt(start, end)!;
+    // "Who is pregnant" and "who has a dog" ask for no midwife and no vet.
+    const verb = ARTICLES.includes(typed[start - 1]?.text) ? start - 2 : start - 1;
+    const isTheirs = !need.describes && IS_OR_HAS.has(typed[verb]?.text) && ["who", "someone", "anyone", "people"].includes(typed[verb - 1]?.text);
+    if (!describesNext(typed, last)) found.fill(isTheirs ? { ...need, who: [] } : need, start, end);
     start = end - 1;
   }
   return found;
@@ -499,7 +506,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       orgStem: orgStemOf(text, stem),
       ...(who.length && { who }),
       ...(who.length && need?.isPlace && { whoLives: true as const }),
-      ...(need?.asked.includes(" ") && { need: need.asked }),
+      ...(need?.asked.includes(" ") && need.who.length && { need: need.asked }),
       ...(raised && { raised: true as const }),
       ...(alike && { alike }),
       ...(cue && { cue }),
