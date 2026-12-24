@@ -1301,6 +1301,9 @@ test("a word one letter off a known one may be that word", () => {
     // What is found by its start already.
     ["investers", undefined],
     ["printing", undefined],
+    ...["beekeeper", "cartoon", "deliveroo", "hearing", "hiring", "hurting", "meditation", "patient"].map((right): [string, undefined] => [right, undefined]),
+    ["hiknig", "hiking"],
+    ["bookeepers", "bookkeeper"],
     ["Taylor", undefined],
     ["zymurgist", undefined],
   ];

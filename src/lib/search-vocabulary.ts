@@ -1299,19 +1299,20 @@ export const VERBS_IN_E: ReadonlySet<string> = new Set([
  * painting. So are the names after them.
  */
 export const SPELLED_RIGHT: ReadonlySet<string> = new Set([
-  "banner", "battery", "bitter", "booking", "border", "bottle", "breath", "broken", "bullet", "butter", "calling",
-  "cancel", "castle", "chance", "change", "channel", "charge", "charity", "clarity", "clearer", "clearing", "coming",
-  "consent", "contact", "content", "contest", "context", "contrast", "cooking", "corner", "counter", "country",
-  "custom", "defense", "deliver", "denial", "differ", "directory", "diverse", "drilling", "driven", "finish",
-  "former", "garbage", "genetic", "heading", "hiding", "hitting", "horse", "hungry", "instead", "inventor", "latter",
-  "leading", "letter", "literally", "looked", "making", "marine", "marker", "matter", "message", "missing", "mixing",
-  "normal", "office", "offline", "operation", "outdoor", "placed", "placing", "planet", "played", "player", "playing",
-  "pointer", "polite", "poster", "printing", "processor", "produce", "properly", "protect", "removal", "resource",
-  "retain", "rolling", "rotate", "rubber", "scroll", "seeing", "sensor", "setting", "settle", "shopping", "signing",
-  "smiling", "sooner", "source", "stated", "street", "strike", "suffer", "supplier", "tracing", "tracking", "trailer",
-  "trapped", "visually", "winner", "worried", "written",
-  "alexandra", "antonia", "austen", "barker", "barrett", "bauman", "brooke", "burgess", "caroline", "carson",
-  "carter", "carver", "dalton", "francis", "freeman", "gardner", "goodman", "landon", "marion", "pearson", "porter",
+  "banner", "battery", "beekeeper", "bitter", "booking", "border", "bottle", "breath", "broken", "bullet", "butter",
+  "calling", "cancel", "cartoon", "castle", "chance", "change", "channel", "charge", "charity", "clarity", "clearer",
+  "clearing", "coming", "consent", "contact", "content", "contest", "context", "contrast", "cooking", "corner",
+  "counter", "country", "custom", "defense", "deliver", "denial", "differ", "directory", "diverse", "drilling",
+  "driven", "finish", "former", "garbage", "genetic", "heading", "hearing", "hiding", "hiring", "hitting", "horse",
+  "hungry", "hurting", "instead", "inventor", "latter", "leading", "letter", "literally", "looked", "making", "marine",
+  "marker", "matter", "meditation", "message", "missing", "mixing", "normal", "office", "offline", "operation",
+  "outdoor", "patient", "placed", "placing", "planet", "played", "player", "playing", "pointer", "polite", "poster",
+  "printing", "processor", "produce", "properly", "protect", "removal", "resource", "retain", "rolling", "rotate",
+  "rubber", "scroll", "seeing", "sensor", "setting", "settle", "shopping", "signing", "smiling", "sooner", "source",
+  "stated", "street", "strike", "suffer", "supplier", "tracing", "tracking", "trailer", "trapped", "visually",
+  "winner", "worried", "written",
+  "alexandra", "antonia", "austen", "barker", "barrett", "bauman", "brooke", "burgess", "caroline", "carson", "carter",
+  "carver", "dalton", "deliveroo", "francis", "freeman", "gardner", "goodman", "landon", "marion", "pearson", "porter",
   "sidney", "taylor", "tucker", "wright",
 ]);
 /**

@@ -444,6 +444,8 @@ async function misspelled(db: Db) {
     { fullName: "Di Green", title: "Gardener", closeness: 95 },
     { fullName: "Ed Marle", title: "Clerk", notes: "Knows a good desinger.", closeness: 5 },
     { fullName: "Flo Reed", title: "Designer", closeness: 95 },
+    { fullName: "Gus Moor", title: "Clerk", notes: "Goes hiking on Sundays.", closeness: 5 },
+    { fullName: "Hal Till", title: "Manager", company: "Stripe", closeness: 95 },
   ]);
   const rows: [query: string, expected: string[]][] = [
     ["acountant in philidelphia", ["Ann Count", "Bo Count"]],
@@ -451,6 +453,10 @@ async function misspelled(db: Db) {
     ["desinger", ["Ed Marle", "Flo Reed"]],
     // A surname is no slip.
     ["Gardner", ["Cy Gardner"]],
+    // Nor is a word of its own.
+    ["who is hiring", []],
+    ["who is hiring at Stripe", ["Hal Till"]],
+    ["who goes hiknig", ["Gus Moor"]],
   ];
   for (const [query, expected] of rows) {
     const people = names(await hybridSearchContacts(account, { query, context: false }));
