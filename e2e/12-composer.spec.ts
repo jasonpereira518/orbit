@@ -529,15 +529,19 @@ test("on a phone it is a sheet that fits, with targets big enough to press", asy
 test("in a new message, picking a saved person offers their other tabs", async ({ page }) => {
   await addPerson(page, everyDetail("Gil General"));
   const unnamed = page.getByRole("dialog", { name: "New message" });
+  // The shortcut toggles, so it is pressed again only while the app has not taken it (no
+  // preventDefault: not hydrated yet). Once taken, the box may take a while to load: wait, never repeat.
+  type Keyed = Window & { lastKey?: KeyboardEvent };
   await untilHydrated(
     async () => {
-      if (await unnamed.isVisible()) return;
+      await page.evaluate(() => window.addEventListener("keydown", (e) => void ((window as Keyed).lastKey = e)));
       await page.keyboard.press("ControlOrMeta+k");
-      await page.keyboard.type("email");
-      await page.getByRole("option", { name: /email|message/i }).first().click({ timeout: 5_000 });
     },
-    () => expect(unnamed.getByLabel("To", { exact: true })).toBeFocused({ timeout: 15_000 })
+    async () => expect(await page.evaluate(() => (window as Keyed).lastKey?.defaultPrevented)).toBe(true)
   );
+  await page.getByRole("combobox", { name: "Search Orbit" }).fill("email", { timeout: 60_000 });
+  await page.getByRole("option", { name: /^Write an email/ }).click();
+  await expect(unnamed.getByLabel("To", { exact: true })).toBeFocused({ timeout: 60_000 });
   await expect(unnamed.getByRole("tab")).toHaveCount(1);
   await page.keyboard.type("gil.gen");
   await page.getByRole("option", { name: /Gil General/ }).first().click();
