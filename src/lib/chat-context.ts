@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst, focusEnabled } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -587,7 +587,11 @@ async function retrieveRankedContacts(
   // and search order is good enough for background. This is the fast path's biggest saving.
   // At or under the final count there is nothing to choose between either. In both cases no
   // step claims a ranking that never happened.
-  const ranks = parsedQuery.shape === "open" && candidates.length > FINAL_CONTACT_COUNT;
+  // In the routing experiment the role-aware selector below already
+  // promotes complementary matches. Preserve dedicated rankers.
+  const localRanking = strategy && expertise.length >= 2 && !decider &&
+    focusEnabled(userId) && quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_ROUTING === "on";
+  const ranks = !localRanking && parsedQuery.shape === "open" && candidates.length > FINAL_CONTACT_COUNT;
   if (ranks) {
     steps.start(
       "rank",

@@ -19,6 +19,7 @@ export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.
 
 export function focusedInstructions(question:string) {
   return [
+    process.env.ORBIT_STRATEGY_ROUTING === "on" && "Use one concrete recorded detail per recommendation with an inline source. Cross-check each role against the dated interactions before using profiles. When advice is requested, give the exact question to ask and how its answer changes the decision. Fit simple answers in 1–2 sentences.",
     "Resolve each requested role independently from dated notes. Match the work AND audience. Before answering, check for a better direct offer and any withdrawal. Never fill a gap with an unrelated match.",
     "Lead with the decision. For each role give one short line: name, decisive detail [eN], exact ask or next move. Preserve conditions, limits and ownership. Mark suggestions as such. Make dependencies explicit. No recap, unsolicited drafts or generic advice.",
     /test|experiment|pilot|users|measur|growth|validat/i.test(question) &&
@@ -126,6 +127,17 @@ export function complementaryExperts<T extends { id: string; title: string | nul
   }
   return chosen;
 }
+// Advice may be phrased as an assignment, a constraint or a decision.
+export function networkDecision(q:string) {
+  if (/\b(?:search the web|look up online|send (?:a|an|the)|delete|remove my|update my|add to|schedule a|remind me)\b/i.test(q)) return false;
+  if (/^\s*(?:list|count|show|find|when|what did|how many|search|look up|where does|who (?:is|works at|lives in))\b/i.test(q)) return false;
+  const people = /\b(?:who|whom|whose|people|contacts?|partners?|experts?|mentors?|advisors?|investors?|introduc\w*|intro|referral|reviewers?|collaborators?|conversations?|network|hosts?|organizers?)\b/i.test(q);
+  const assignment = /\b(?:match|assign|split|divide|prioriti[sz]e|pair|map|sequence|recommend|choose|separate|approach|involve|connect|identify|ask|name|suggest|compare|advise|plan|reach out)\b/i.test(q);
+  const choice = /\b(?:can|could|should|would|which|how|who|whose|whom|what|where|best|need|ready|enough|first|before|after|versus|next|both|each|two)\b/i.test(q);
+  const opportunity = /\b(?:pilots?|demos?|funding|pitch|trials?|critique|offers?|feedback|review|portfolios?|recruit\w*|hiring|distribution|assess|access|startup|launch|promis\w*|requirements?|gates?|committed|conversations?|advice|test|outreach|unlock\w*)\b/i.test(q);
+  return (people && (assignment || choice || opportunity)) || (opportunity && (assignment || choice));
+}
+
 export function strategyPlan(q: string, userId: string) {
   if (!strategyEnabled(userId) || /\b(rewrite|compose|translate|summarize)\b/i.test(q) ||
     (/\bdraft\b/i.test(q) && !/\b(who|which contacts?)\b.*\b(review|critique|read|check)\b.*\bdraft\b/i.test(q))) return null;
@@ -137,7 +149,8 @@ export function strategyPlan(q: string, userId: string) {
   const decision = process.env.ORBIT_STRATEGY_DECISIONS === "on" &&
     /\b(which (?:person|contact|two|pair|route|people|investor|expert|connection)|who (?:has|knows|runs|works|fits|offered|is|would)|whom|anyone (?:who|in)|prioriti[sz]e|put me in touch|pick (?:one|two)|worth asking|first move|complementary|right person|best fit|best contact|where should|what order)\b/i.test(q) &&
     /\b(ask|advi\w+|connect\w*|help|review|reach|pilot|test|start|approach|interview|intro\w*|feedback|learn|choose|first|order|decision|contact|recommend\w*|consult)\b/i.test(q);
-  if (!(advice.test(q) || alternate.test(q) || route || decision) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
+  const inferred = focusEnabled(userId) && process.env.ORBIT_STRATEGY_ROUTING === "on" && networkDecision(q);
+  if (!(inferred || advice.test(q) || alternate.test(q) || route || decision) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
   const growth = /\b(users?|activation|activated|onboarding|adoption|customers?|grow\w*|traction|launch\w*|distribution|go.to.market|cohorts?|design partners?|product trials?)\b/i.test(
     q.replace(/\bgrowth (marketer|lead|manager|specialist|engineer)s?\b/gi, ""));
   const career = /\b(mts|roles?|intern\w*|jobs?|careers?|openings?|hiring|recruiters?|referrals?|interviews?|opportunities at)\b/i.test(q)

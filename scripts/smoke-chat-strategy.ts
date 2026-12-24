@@ -8,12 +8,16 @@ import { factLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
 import { backfillStrategy, strategyContext, decideProject, sweepStrategy } from "../src/lib/strategy-store";
-import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder, complementaryExperts, expertiseTerms, disciplineHints } from "../src/lib/strategy";
+import { networkDecision, strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder, complementaryExperts, expertiseTerms, disciplineHints } from "../src/lib/strategy";
 import { listActiveProjectsForUser } from "../src/lib/projects/store";
 import { resolvePassage } from "../src/lib/chat-evidence-snippet";
 
 async function main() {
   assert(!process.env.DATABASE_URL);
+  assert(networkDecision("Divide the research interviews between my contacts."));
+  assert(networkDecision("Is a prototype enough for the pilot?"));
+  assert(!networkDecision("Schedule a meeting with the hosts"));
+  assert(!networkDecision("What is the weather?"));
   const db = await getDb();
   const userId = "strategy-" + crypto.randomUUID();
   const stripe = "Who can I talk to about getting MTS opportunities at Stripe?";

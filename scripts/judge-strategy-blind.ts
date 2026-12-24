@@ -14,7 +14,7 @@ type Run = { label: string; model: string; fixtures: string; runs: number; netwo
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
 const suiteName = strategySuite();
-const largeSuite = ["extended","transfer","field","network2","decisions","outlook"].includes(suiteName);
+const largeSuite = ["extended","transfer","field","network2","decisions","outlook","horizon"].includes(suiteName);
 const holdout = suiteName !== "blind";
 const prior = process.argv.includes("--vs-prior");
 const regression = process.argv.includes("--coverage-regression");
@@ -27,7 +27,7 @@ const dir = regression ? "docs/ai-evals/coverage-regression/" : holdout ? "docs/
 const fixture = (file: string) => JSON.parse(readFileSync("scripts/eval-fixtures/"+file+"-eval.json","utf8"));
 const suite: ChatEvalFixture = fixture("strategy-" + suiteName);
 const large = fixture("chat-large-network");
-if (["network2","decisions","outlook"].includes(suiteName)) {
+if (["network2","decisions","outlook","horizon"].includes(suiteName)) {
   const extra = fixture("network2-records");
   large.contacts.push(...extra.contacts);
   large.notes.push(...extra.notes);
@@ -79,7 +79,7 @@ function load(variant: string) {
     // Never send empty answers to the judge or silently shrink the denominator.
     // A shared infrastructure failure must also be present in a separate retry.
     if (!row && (largeSuite || regression) && run.tasks.chat.cases === 20 && run.tasks.chat.misses.includes(c.id)) {
-      const retryLabel = (["field","network2","decisions","outlook"].includes(suiteName) ? "recovery-"+(i+1)+"-" : "recovery-")+run.label;
+      const retryLabel = (["field","network2","decisions","outlook","horizon"].includes(suiteName) ? "recovery-"+(i+1)+"-" : "recovery-")+run.label;
       const retry: Run = JSON.parse(readFileSync(dir+retryLabel+".json","utf8"));
       if (retry.label !== retryLabel || retry.model !== run.model || retry.fixtures !== run.fixtures ||
           retry.commit !== run.commit || retry.tasks.chat.cases !== 1 || retry.runs !== 1 || retry.network !== run.network)
@@ -112,7 +112,7 @@ function answer(v: Answer) {
 function payload(i: number, swap: number) {
   const a = sides[swap].answers[i], b = sides[1-swap].answers[i];
   // No credit for an unpaired answer. Keep the full suite denominator.
-  if ((!a && !b) || (["transfer","field","network2","decisions","outlook"].includes(suiteName) && (!a || !b))) return "unavailable";
+  if ((!a && !b) || (["transfer","field","network2","decisions","outlook","horizon"].includes(suiteName) && (!a || !b))) return "unavailable";
   if (!a || !b) throw Error("Asymmetric missing answer");
   const c = suite.cases[i];
   return JSON.stringify({records, update: c.id.endsWith("-withdrawn")

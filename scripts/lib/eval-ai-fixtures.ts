@@ -10,7 +10,7 @@
 import type { QuestionShape } from "../../src/lib/chat-retrieval";
 
 export function strategySuite() {
-  const selected = ["outlook", "decisions", "network2", "field", "transfer", "extended", "coverage", "validation", "holdout"].filter(name => process.argv.includes(name === "decisions" ? "--decision-suite" : "--" + name));
+  const selected = ["horizon", "outlook", "decisions", "network2", "field", "transfer", "extended", "coverage", "validation", "holdout"].filter(name => process.argv.includes(name === "decisions" ? "--decision-suite" : "--" + name));
   if (selected.length > 1) throw Error("Choose one blind suite");
   return selected[0] ?? "blind";
 }

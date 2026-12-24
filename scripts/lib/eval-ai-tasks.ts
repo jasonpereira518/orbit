@@ -1426,7 +1426,7 @@ type SearchFixture = { contacts: SearchFixtureContact[] };
 const largeNetwork = () => {
   if (process.env.ORBIT_EVAL_NETWORK !== "large") return null;
   const base = fixture<LargeNetworkFixture>("chat-large-network-eval.json");
-  if (!["network2","decisions","outlook"].includes(strategySuite())) return base;
+  if (!["network2","decisions","outlook","horizon"].includes(strategySuite())) return base;
   const extra = fixture<Pick<LargeNetworkFixture,"contacts"|"notes">>("network2-records-eval.json");
   return {...base, contacts:[...base.contacts,...extra.contacts], notes:[...base.notes,...extra.notes]};
 };
@@ -1647,7 +1647,7 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
           return await runQuestion();
         } catch (error) {
           // Synthetic-only retry. Include the failed attempt in elapsed time.
-          if (!strategyOnly || !["extended","transfer","field","network2","decisions","outlook"].includes(strategySuite()) ||
+          if (!strategyOnly || !["extended","transfer","field","network2","decisions","outlook","horizon"].includes(strategySuite()) ||
               !(error instanceof Error) || !error.message.includes("Configure Clerk API keys")) throw error;
           log("  RETRY " + c.id + " after local Clerk failure");
           retried = true;
