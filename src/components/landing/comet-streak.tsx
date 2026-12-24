@@ -2,7 +2,7 @@ import dust from "@/components/landing/comet/dust.webp";
 import gas from "@/components/landing/comet/gas.webp";
 import haze from "@/components/landing/comet/haze.webp";
 import rock from "@/components/landing/comet/rock.webp";
-import { CometSky } from "@/components/landing/comet-sky";
+import { ScrollPlay } from "@/components/landing/scroll-play";
 import "./comet-streak.css";
 
 const ART = { dust, gas, haze, rock };
@@ -13,7 +13,7 @@ const ART = { dust, gas, haze, rock };
  * padding makes the room).
  *
  * The markup is the comet at rest: that is what reduced motion and no JavaScript show. Otherwise
- * comet-sky.tsx loads comet-flight.ts, which flies it with the scroll, and comet-gl.ts draws the
+ * scroll-play.tsx loads comet-flight.ts, which flies it with the scroll, and comet-gl.ts draws the
  * tails and dust on the canvas in place of the two still tail pictures, which stay if there is no
  * WebGL.
  * The images come from scripts/brand/landing-comet-{rock,tails}.py. They are imported, not kept
@@ -22,7 +22,7 @@ const ART = { dust, gas, haze, rock };
  */
 export function CometStreak() {
   return (
-    <CometSky>
+    <ScrollPlay scene="comet" className="comet-sky pointer-events-none absolute inset-0 overflow-hidden">
       <canvas className="absolute inset-0 size-full" />
       <div className="comet">
         <div className="comet-body">
@@ -38,7 +38,7 @@ export function CometStreak() {
           </div>
         </div>
       </div>
-    </CometSky>
+    </ScrollPlay>
   );
 }
 

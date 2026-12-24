@@ -192,3 +192,77 @@ for (const size of SIZES) {
     });
   });
 }
+
+/** A phone (its own layout), the tightest fit beside the words, and a window shorter than the drawing. */
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 1024, height: 768 },
+  { width: 1280, height: 600 },
+]) {
+  test.describe(`constellation at ${size.width}x${size.height}`, () => {
+    test.use({ viewport: size });
+
+    /** The drawing for this screen size: the other one has no box. */
+    const sky = (page: Page) => page.locator(".scene-constellations [aria-hidden] > div:visible");
+    const labels = (page: Page) =>
+      sky(page).locator("[data-in] p, p[data-in]").evaluateAll((els) =>
+        els.map((el) => {
+          // The words themselves: a block is as wide as its widest line.
+          const words = document.createRange();
+          words.selectNodeContents(el);
+          const { top, bottom, left, right } = words.getBoundingClientRect();
+          const shown = Number(getComputedStyle(el.closest("[data-in]")!).opacity);
+          return { text: el.textContent, shown, top, bottom, left, right };
+        })
+      );
+
+    test("the stars gather with the scroll and only with it, and everyone ends up named", async ({ page }) => {
+      await page.goto("/");
+      /** Puts the drawing's middle this far down the window; returns where its stars come to rest. */
+      const holdAt = (down: number) =>
+        sky(page).evaluate(async (el, to) => {
+          const stars = () => Array.from(el.querySelectorAll<SVGElement>("[data-star]"), (s) => s.style.transform).join();
+          let was = "";
+          for (let still = 0; still < 12; ) {
+            const r = el.getBoundingClientRect();
+            const off = Math.round(r.top + r.height / 2 - to * window.innerHeight);
+            if (off) window.scrollBy(0, off); // again if the sections above changed height
+            await new Promise(requestAnimationFrame);
+            still = stars() === was ? still + 1 : 0;
+            was = stars();
+          }
+          return was;
+        }, down);
+
+      await holdAt(1.1);
+      // Its motion loads after the page.
+      await expect(sky(page).locator("[data-star]").first()).toHaveAttribute("style", /translate/, { timeout: 20_000 });
+      const loose = await holdAt(1.02);
+      const gathering = await holdAt(0.88);
+      const finished = await holdAt(0.4);
+      expect(new Set([loose, gathering, finished]).size, "scrolling on moves the stars").toBe(3);
+
+      const names = await labels(page);
+      expect(names).toHaveLength(14); // six people, the gold star's two lines, three groups' two each
+      for (const [i, a] of names.entries()) {
+        expect(a.shown, `${a.text} shows`).toBe(1);
+        expect(a.left, `${a.text} stays in the window`).toBeGreaterThanOrEqual(0);
+        expect(a.right, `${a.text} stays in the window`).toBeLessThanOrEqual(size.width);
+        for (const b of names.slice(i + 1)) {
+          const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top + 3 || b.bottom <= a.top + 3;
+          expect(apart, `${a.text} clears ${b.text}`).toBe(true);
+        }
+      }
+      expect(await holdAt(0.88), "scrolling back undoes it").toBe(gathering);
+    });
+
+    test("with motion turned down it is finished from the start", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await sky(page).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(1000);
+      expect((await labels(page)).every((label) => label.shown === 1), "everyone is named").toBe(true);
+      expect(await sky(page).locator("[data-star][style]").count(), "no star has moved").toBe(0);
+    });
+  });
+}

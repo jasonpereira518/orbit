@@ -61,9 +61,9 @@
 @source "../components/interest/waitlist-skeleton.tsx";
 @source "../components/landing/comet-flight.ts";
 @source "../components/landing/comet-gl.ts";
-@source "../components/landing/comet-sky.tsx";
 @source "../components/landing/comet-streak.tsx";
 @source "../components/landing/constellation-figure.tsx";
+@source "../components/landing/constellation-gather.ts";
 @source "../components/landing/early-access-pill.tsx";
 @source "../components/landing/earth-globe-mount.tsx";
 @source "../components/landing/earth-globe.tsx";
@@ -88,6 +88,7 @@
 @source "../components/landing/landing-trailer.tsx";
 @source "../components/landing/landing-visuals.tsx";
 @source "../components/landing/scene-features.tsx";
+@source "../components/landing/scroll-play.tsx";
 @source "../components/landing/starfield.tsx";
 @source "../components/landing/use-active-landing-section.ts";
 @source "../components/landing/use-is-lg.ts";
@@ -152,7 +153,6 @@
 @source "../lib/avatar-encode.ts";
 @source "../lib/avatar-schedule.ts";
 @source "../lib/avatar-sources.ts";
-@source "../lib/big-dipper-figure.ts";
 @source "../lib/blob-lazy.ts";
 @source "../lib/bot-check.ts";
 @source "../lib/botid-client.ts";

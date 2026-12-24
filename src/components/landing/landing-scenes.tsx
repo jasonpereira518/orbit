@@ -22,10 +22,14 @@ export function SceneConstellations() {
   return (
     <section
       aria-labelledby="groups-heading"
-      className="landing-scene scene-constellations relative z-10 flex min-h-[72svh] items-center px-8 py-20 md:min-h-[min(110svh,60rem)] md:px-10 md:py-44"
+      className="landing-scene scene-constellations relative z-10 flex min-h-[72svh] items-center px-8 py-20 md:min-h-[min(110svh,60rem)] md:px-10 md:py-32"
     >
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
-        <div id="groups">
+      {/* The menu link's target is the whole row: the figure is taller than the words. */}
+      <div
+        id="groups"
+        className="mx-auto grid w-full max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,0.66fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,0.74fr)_minmax(0,1fr)]"
+      >
+        <div>
           <Reveal className="reveal-celestial">
             <p className={KICKER}>Who you know, where</p>
           </Reveal>
@@ -35,16 +39,15 @@ export function SceneConstellations() {
             </h2>
           </Reveal>
           <Reveal className="reveal-celestial" delay={160}>
-            {/* Names fade in as the figure draws; this paragraph still
-             * carries the grouping payload for assistive tech. */}
+            {/* The figure is decoration to assistive tech, so this carries the point. */}
             <p className={BODY}>
-              Orbit groups your contacts by employer, school, and old team — so
-              the company at the top of your list stops being a cold
-              application and starts being a warm intro.
+              Orbit groups your contacts by employer, school, and old team, so the
+              company at the top of your list stops being a cold application
+              and starts being a warm intro.
             </p>
           </Reveal>
         </div>
-        <ConstellationFigure className="mx-auto max-w-[32.5rem] lg:mx-0 lg:justify-self-end" />
+        <ConstellationFigure className="mx-auto w-full max-w-[40rem]" />
       </div>
     </section>
   );
