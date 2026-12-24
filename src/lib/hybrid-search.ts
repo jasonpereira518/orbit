@@ -819,7 +819,7 @@ async function search(
     const rows = applyNameMatchPolicy(
       ordered.map(({ id, fit }) => ({ ...profileOf.get(id)!, fit })),
       options.query,
-      wordsInFull(request.words).flatMap((word) => word.alts)
+      wordsInFull(request.words).flatMap((word) => [...word.alts, ...(word.who ?? [])])
     ).slice(0, limit);
     results = withRelevance(rows, (row) => scoreOf.get(row.id)!);
   }

@@ -11,7 +11,7 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
+  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
   REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, STARTS_ASKING,
   VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
@@ -24,6 +24,8 @@ export type RequestWord = {
   prefix: boolean;
   /** Other ways of saying it: "venture capital" for "vc", or "vc" for that phrase typed out. */
   alts: string[];
+  /** Whoever sees to what the word is, for something people need: a vet for "my dog". They come after whoever has the word. */
+  who?: string[];
   /**
    * What other words start with that it is found by as well: "direct" for "directors". Whoever
    * has only such a word has no form of this one, and comes after everyone who does.
@@ -212,6 +214,9 @@ for (const [term, forms] of [...Object.entries(WIDER_WORK), ...Object.entries(PL
   LISTED.set(term, [...(LISTED.get(term) ?? []), ...forms]);
 }
 
+/** Who sees to each thing in `NEEDS`. */
+const SEEN_TO_BY = new Map(NEEDS.flatMap(([asked, who]) => asked.map((one): [string, readonly string[]] => [one, who])));
+
 /** Every other way of saying a term, without those that would find nothing the others do not. */
 export function otherForms(term: string): string[] {
   const forms = [...new Set(LISTED.get(term))].filter((form) => form !== term);
@@ -236,9 +241,12 @@ function readVocabulary(): void {
     STATE_FORMS.set(short, [state, ...otherForms(state)].slice(0, MAX_FORMS));
   }
   const places = new Set([...SAME_PLACE.flat(), ...Object.keys(PLACES_IN), ...Object.values(PLACES_IN).flat()]);
-  for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places])) {
+  for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places, ...SEEN_TO_BY.keys()])) {
     const parts = term.split(" ");
-    const known = { forms: otherForms(term), isPlace: places.has(term), isPhrase: parts.length > 1, isCraft: Object.hasOwn(CRAFTS, term) };
+    const known = {
+      forms: otherForms(term), who: SEEN_TO_BY.get(term), isPlace: places.has(term), isPhrase: parts.length > 1,
+      isCraft: Object.hasOwn(CRAFTS, term),
+    };
     if (!known.isPhrase) {
       KNOWN_WORDS.set(term, known);
       continue;
@@ -309,6 +317,29 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
   return found;
 }
 
+/**
+ * The typed words with what is known of each, where something people need is one word: "raise
+ * money" and "keep the books" say nothing apart. Not before another word, which it then only
+ * describes, and whoever has any of its words may be meant: "house price index".
+ */
+function readWords(query: string): { typed: TypedWord[]; stems: string[]; known: Array<Known | undefined> } {
+  const typed = typedWords(query);
+  const stems = typed.map((word) => stemOf(word.text));
+  const known = lookUp(typed, stems);
+  for (let i = typed.length - 1; i > 0; i--) {
+    const need = known[i];
+    if (!need?.isPhrase || !need.who || describesNext(typed, i)) continue;
+    let start = i;
+    while (start > 0 && known[start - 1] === need) start--;
+    const text = typed.slice(start, i + 1).map((word) => word.text).join(" ");
+    typed.splice(start, i + 1 - start, { ...typed[start], text });
+    stems.splice(start, i + 1 - start, text);
+    known.splice(start, i + 1 - start, need);
+    i = start;
+  }
+  return { typed, stems, known };
+}
+
 function orgStemOf(word: string, stem: string): string | null {
   // "Limited" stems to "limit", and "corps" to "corp".
   if (LEGAL_SUFFIXES.has(word)) return null;
@@ -332,10 +363,8 @@ function startOf(query: string): string {
 
 export function parseSearchRequest(text: string): SearchRequest {
   const query = startOf(text);
-  const typed = typedWords(query);
+  const { typed, stems, known } = readWords(query);
   const looksLikeName = mayBeName(typed);
-  const stems = typed.map((word) => stemOf(word.text));
-  const known = lookUp(typed, stems);
   const inContext = readInContext(typed, known, looksLikeName);
   const forAnyone = asksForAnyone(typed) && { forAnyone: true as const };
 
@@ -358,6 +387,8 @@ export function parseSearchRequest(text: string): SearchRequest {
     const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
+    // A tax lawyer is a lawyer, and a dog walker is no vet.
+    const who = describesNext(typed, i) ? [] : (known[i]?.who ?? []).slice(0, MAX_FORMS - alts.length);
     const alike = whatItStartsLike(text, stem, prefix);
     const same = byStem.get(stem);
     if (same && !same.light) {
@@ -386,6 +417,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       prefix,
       alts,
       orgStem: orgStemOf(text, stem),
+      ...(who.length && { who }),
       ...(alike && { alike }),
       ...(cue && { cue }),
       ...(worth === "light" && { light: true }),

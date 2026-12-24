@@ -274,14 +274,14 @@ function textOf(person: PersonText): string {
 }
 
 /** What to look for in a text to find one word, by the search's own rule. */
-function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
+function needlesOf({ text, stem, prefix, alts, who = [] }: RequestWord): string[] {
   const needle = (term: string, ending = " ") => {
     const phrase = wordsOf(term).join(" ");
     return phrase ? [` ${phrase}${ending}`] : [];
   };
   const [start] = prefix ? needle(stem, "") : [];
   const stemmed = prefix ? [] : [...needle(stem), ...needle(`${stem}s`)];
-  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((alt) => needle(alt))])];
+  const all = [...new Set([...needle(text), ...stemmed, ...[...alts, ...who].flatMap((other) => needle(other))])];
   // Whatever begins with a prefix stem is found by looking for the stem, so is not looked for again.
   return start ? [start, ...all.filter((other) => !other.startsWith(start))] : all;
 }

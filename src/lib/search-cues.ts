@@ -44,8 +44,10 @@ export type TypedWord = {
 
 /** What the vocabulary has on a word, or on the phrase it is part of. */
 export type Known = {
-  /** The other ways of saying it. */
+  /** The other ways of saying it. None for what is only something people need. */
   forms: string[];
+  /** Whoever sees to it, for something people need. */
+  who?: readonly string[];
   isPlace: boolean;
   /** Its words mean something only together: "user experience". */
   isPhrase: boolean;
@@ -106,7 +108,7 @@ export function describesNext(typed: TypedWord[], i: number): boolean {
 
 /** A job we know. The name of a craft is one by itself and before a job: "former law professor", and not "ex-Comedy Central". */
 function isJobAt(typed: TypedWord[], i: number, known: Array<Known | undefined>): boolean {
-  if (known[i]?.isPlace !== false) return false;
+  if (known[i]?.isPlace !== false || !known[i].forms.length) return false;
   return !known[i].isCraft || i === typed.length - 1 || isJobAt(typed, i + 1, known);
 }
 
@@ -173,7 +175,7 @@ export const JOB_ENDING = /(?:[eo]r|ist|yst|ian|ant|m[ae]n)s?$|\p{L}{4}ing$/u;
 function endOfName(typed: TypedWord[], i: number, known: Array<Known | undefined>, isNamed: boolean): number {
   for (let at = i; at < typed.length; at++) {
     const isFull = carriesMeaning(typed, at);
-    const isJob = isJobAt(typed, at, known) || (!known[at] && JOB_ENDING.test(typed[at].text));
+    const isJob = isJobAt(typed, at, known) || (!known[at]?.forms.length && JOB_ENDING.test(typed[at].text));
     if (at > i && (isJob || (isNamed && !isFull && !JOINING.has(typed[at].text) && !isSuffix(typed, at)))) return at;
     isNamed ||= isFull;
   }
@@ -377,7 +379,7 @@ function isMeant(so: Reading, i: number): boolean {
   const { typed, known, read, endsInPast } = so;
   const { text } = typed[i];
   // "User experience" is not somebody's experience, but the "of" in "chief of staff" is still "of".
-  if (known[i]?.isPhrase && !FTS_STOPWORDS.has(text) && !isLoneLetter(text)) return true;
+  if (known[i]?.isPhrase && known[i].forms.length && !FTS_STOPWORDS.has(text) && !isLoneLetter(text)) return true;
   if (endsInPast && i === typed.length - 1) return false;
   const worth = worthOf(typed, i);
   // "The Boston area", "the wine space".

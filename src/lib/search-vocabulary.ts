@@ -90,6 +90,17 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["software as a service", "saas"],
   ["virtual reality", "vr"],
   ["technology", "tech"],
+  ["web developer", "web development", "web designer", "webmaster"],
+  ["mobile developer", "app developer", "ios developer", "android developer"],
+  ["data engineer", "data engineering"],
+  ["user research", "user researcher", "ux research", "ux researcher"],
+  ["computer vision", "image recognition"],
+  ["speech recognition", "voice recognition"],
+  ["chatbot", "chatbots", "conversational ai"],
+  ["self driving", "autonomous vehicles", "autonomous driving", "driverless"],
+  ["electric vehicle", "electric vehicles", "ev", "evs"],
+  ["internet of things", "iot"],
+  ["drone", "drones", "uav"],
 
   // Science and engineering
   ["research and development", "r d"],
@@ -109,6 +120,7 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["paralegal", "legal assistant"],
   ["intellectual property", "ip"],
   ["civil servant", "civil service", "public servant", "public sector", "government"],
+  ["judge", "magistrate", "judiciary"],
   ["lobbyist", "government affairs", "government relations", "public affairs"],
   ["urban planner", "city planner", "town planner", "urban planning"],
   ["diplomat", "ambassador", "foreign service", "diplomacy"],
@@ -142,6 +154,9 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["paramedic", "emt", "ambulance"],
   ["nutritionist", "dietitian", "dietician", "nutrition"],
   ["massage therapist", "masseuse", "masseur"],
+  ["speech therapist", "speech therapy", "speech pathologist", "speech language pathologist"],
+  ["occupational therapist", "occupational therapy"],
+  ["gynecologist", "gynaecologist", "ob gyn", "obgyn"],
 
   // Arts and media
   ["journalist", "reporter", "correspondent", "journalism", "columnist"],
@@ -161,6 +176,13 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["fashion", "apparel", "clothing"],
   ["jeweler", "jeweller", "jewelry", "jewellery", "goldsmith"],
   ["ceramicist", "potter", "pottery", "ceramics"],
+  ["violinist", "violin", "fiddler", "fiddle"],
+  ["cellist", "cello"],
+  ["flutist", "flautist", "flute"],
+  ["saxophonist", "saxophone", "sax"],
+  ["blogger", "blog", "blogs", "blogging"],
+  ["screenwriter", "scriptwriter", "screenwriting"],
+  ["social media manager", "community manager", "social media"],
 
   // Food, travel and the home
   ["chef", "cook", "culinary"],
@@ -194,15 +216,25 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["mechanic", "auto mechanic", "auto repair", "car repair"],
   ["tailor", "seamstress", "dressmaker", "tailoring"],
   ["farmer", "farming", "agriculture", "agricultural", "agtech", "rancher"],
-  ["truck driver", "trucker", "lorry driver", "trucking"],
+  ["truck driver", "trucker", "lorry driver", "trucking", "haulage"],
   ["taxi driver", "cab driver", "chauffeur"],
   ["postman", "mailman", "mail carrier"],
   ["police officer", "policeman", "policewoman", "police", "law enforcement"],
   ["firefighter", "fireman", "fire department"],
   ["private investigator", "private detective"],
 
+  ["bouncer", "doorman", "door supervisor", "security guard"],
+  ["bodyguard", "close protection"],
+  ["surveyor", "surveying"],
+
   // Industries
   ["financial technology", "fintech"],
+  ["lending", "loan", "loans"],
+  ["compliance", "regulation", "regulatory", "regulator"],
+  ["data protection", "privacy"],
+  ["gym", "fitness", "health club", "fitness center", "fitness centre", "fitness studio"],
+  ["nursing home", "care home", "assisted living"],
+  ["waste management", "recycling"],
   ["telecommunications", "telecom", "telecoms", "telco"],
   ["consumer packaged goods", "cpg", "fmcg", "consumer goods"],
   ["digital health", "healthtech", "health tech"],
@@ -210,7 +242,8 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["defense", "defence"],
 
   // Known from
-  ["colleague", "coworker", "co worker", "teammate", "workmate"],
+  ["colleague", "coworker", "co worker", "teammate", "workmate", "worked together"],
+  ["classmate", "schoolmate", "studied together"],
   ["roommate", "flatmate", "housemate"],
   ["neighbor", "neighbour"],
 
@@ -395,16 +428,245 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   sustainability: ["climate", "environmental"],
   tester: ["qa", "quality assurance", "test engineer", "sdet"],
   vet: ["veterinarian", "veterinary"],
-  violinist: ["violin"],
   veteran: ["military", "army", "navy", "marines"],
   writer: ["author", "novelist", "copywriter", "blogger", "screenwriter"],
   author: ["writer", "novelist"],
   "wedding planner": ["event planner"],
   "yoga teacher": ["yoga instructor"],
+  beer: ["homebrewing", "homebrewer", "homebrew"],
+  brewing: ["homebrewing", "homebrewer", "homebrew"],
+  "electricity bill": ["utilities", "energy", "power"],
+  "energy bill": ["utilities", "electricity", "power"],
+  "gas bill": ["utilities", "energy", "oil and gas"],
+  freight: ["haulage", "trucking", "shipping", "logistics"],
+  trucking: ["freight"],
+  shipping: ["freight", "maritime", "logistics"],
+  hire: ["recruiter", "recruiting", "headhunter"],
+  lending: ["credit", "mortgage"],
+  piano: ["pianist"],
+  relative: ["cousin", "uncle", "aunt", "nephew", "niece"],
+  // What people who do such work are called behind their backs.
+  "bean counter": ["accountant", "accounting", "bookkeeper", "cpa", "finance"],
+  "number cruncher": ["accountant", "analyst", "statistician", "finance", "actuary"],
+  "number person": ["accountant", "analyst", "statistician", "finance", "actuary"],
+  shrink: ["therapist", "psychologist", "psychiatrist", "psychotherapist", "counselor"],
+  "it guy": ["it support", "technical support", "system administrator", "help desk"],
+  "it person": ["it support", "technical support", "system administrator", "help desk"],
+  "money person": ["finance", "accountant", "cfo", "bookkeeper"],
+  "computer person": ["it support", "technical support", "system administrator", "software engineer"],
+  // Whoever has the say, whatever the title is called there.
+  leadership: ["head", "director", "vp", "chief", "ceo", "founder"],
+  "decision maker": ["ceo", "founder", "head", "director", "vp", "chief"],
+  // What a recommender is mostly called: the word itself is one of asking.
+  "recommendation algorithm": ["recommender", "recommendation systems", "personalization"],
+  "recommendation engine": ["recommender", "recommendation systems", "personalization"],
+  "recommendation system": ["recommender", "recommendation systems", "personalization"],
+  // A kind of company, and the ones everybody knows. Only names that are nothing else.
+  "ai lab": ["openai", "anthropic", "deepmind"],
+  airline: ["aviation", "airlines", "airways", "lufthansa"],
+  "big four": ["deloitte", "pwc", "kpmg", "ernst young", "ey"],
+  "big tech": ["google", "amazon", "microsoft", "meta", "apple", "netflix"],
+  "car company": ["automotive", "tesla", "toyota", "ford", "general motors", "volkswagen"],
+  "car maker": ["automotive", "tesla", "toyota", "ford", "general motors", "volkswagen"],
+  "crypto exchange": ["coinbase", "kraken", "binance"],
+  faang: ["facebook", "meta", "apple", "amazon", "netflix", "google"],
+  "fast food": ["mcdonalds", "burger king", "taco bell", "kfc", "chipotle"],
+  "food delivery": ["doordash", "uber eats", "grubhub", "deliveroo", "instacart"],
+  "grocery store": ["supermarket", "grocery", "whole foods", "walmart", "kroger", "tesco"],
+  "hotel chain": ["hospitality", "hotels", "marriott", "hilton", "hyatt", "accor"],
+  "investment bank": ["goldman sachs", "morgan stanley", "jpmorgan", "merrill lynch", "barclays", "investment banking"],
+  "management consulting": ["mckinsey", "bain", "bcg", "boston consulting", "deloitte", "accenture"],
+  payments: ["payment processing", "stripe", "paypal", "adyen"],
+  "ride sharing": ["uber", "lyft"],
+  "social network": ["facebook", "instagram", "linkedin", "tiktok", "snapchat"],
+  streaming: ["netflix", "hulu", "spotify", "twitch", "roku"],
+  supermarket: ["grocery", "whole foods", "walmart", "kroger", "tesco"],
+  vegetarian: ["vegan", "plant based"],
+  // A kind of school, and the ones everybody knows.
+  "art school": ["risd", "parsons", "pratt institute", "calarts", "school of visual arts", "rhode island school of design"],
+  "business school": ["mba", "wharton", "insead", "harvard business school", "london business school", "kellogg"],
+  conservatory: ["juilliard", "berklee", "curtis institute", "royal academy of music"],
+  hbcu: ["howard university", "spelman", "morehouse", "hampton university", "tuskegee"],
+  "music school": ["juilliard", "berklee", "conservatory", "curtis institute", "royal academy of music"],
   // By their full names where a place has the short one: British Columbia, and Cambridge in Massachusetts.
   "ivy league": ["harvard", "yale", "princeton university", "columbia university", "cornell university", "dartmouth college"],
   oxbridge: ["oxford university", "university of oxford", "cambridge university", "university of cambridge"],
 };
+
+/**
+ * What people need or have, for whoever sees to it: a wardrobe is built by a carpenter, and a dog
+ * that limps is taken to a vet. Before another word these only say of what kind that one is, as the
+ * name of a craft does: a tax lawyer is a lawyer. Each row is a field, with what is asked for first.
+ */
+export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: readonly string[]]> = [
+  // The home
+  [["bookcase", "bookshelf", "bookshelves", "cabinet", "cupboard", "furniture", "shelves", "shelving", "staircase", "wardrobe", "woodwork"],
+    ["carpenter", "joiner", "joinery", "cabinetmaker", "woodworker"]],
+  [["bathroom", "drain", "faucet", "leak", "pipe", "sink", "tap", "toilet"], ["plumber", "plumbing"]],
+  [["boiler", "radiator"], ["plumber", "plumbing", "heating engineer", "hvac"]],
+  [["fuse box", "light switch", "rewiring", "socket", "wiring"], ["electrician", "electrical contractor"]],
+  [["gutter", "roof"], ["roofer", "roofing"]],
+  [["paint my", "repaint", "wallpaper"], ["painter", "decorator"]],
+  [["decorate my", "home decor", "redecorate"], ["interior designer", "interior design", "interior decorator", "decorator"]],
+  [["blueprint", "design a house", "floor plan"], ["architect", "architecture"]],
+  [["garden", "hedge", "lawn", "yard"], ["gardener", "landscaper", "landscaping"]],
+  [["attic", "basement", "extension", "loft", "remodel", "remodeling", "renovate", "renovation"],
+    ["builder", "construction", "general contractor", "architect", "carpenter"]],
+  [["key cut", "lock", "locked out"], ["locksmith"]],
+  [["assemble my", "fix thing", "odd job"], ["handyman", "handywoman", "home repair", "carpenter"]],
+  [["clean my", "maid"], ["cleaner", "cleaning", "housekeeper", "janitor"]],
+  [["cattle", "cow", "crop", "livestock"], ["farmer", "farming", "rancher", "agriculture"]],
+  [["bed bug", "mice", "rats", "termites", "wasps"], ["pest control", "exterminator"]],
+  [["dishwasher", "dryer", "fridge", "oven", "washing machine"], ["appliance repair", "handyman"]],
+  [["move house", "moving company", "removals"], ["mover", "moving company", "removals", "relocation"]],
+  [["apartment", "buy a home", "buy a house", "first home", "flat", "house hunting", "landlord", "rent a place", "sell my home", "sell my house"],
+    ["realtor", "real estate", "estate agent", "letting agent", "property manager"]],
+  [["house price", "housing"], ["real estate", "realtor", "estate agent"]],
+
+  // Cars and getting about
+  [["brakes", "car", "gearbox", "oil change", "tire", "tyre"], ["mechanic", "auto repair", "car repair", "garage", "automotive"]],
+  [["aeroplane", "aircraft", "airplane", "fly a plane", "fly plane"], ["pilot", "aviator", "aviation"]],
+  [["package", "parcel"], ["courier", "delivery driver", "logistics", "shipping"]],
+  [["holiday", "trip", "vacation"], ["travel agent", "travel agency", "travel advisor", "tour operator"]],
+
+  // Money
+  [["tax", "taxes", "tax return"], ["accountant", "tax advisor", "tax adviser", "cpa", "bookkeeper", "accounting"]],
+  [["keep my book", "keep our book", "keep the book", "do my book", "do our book", "do the book", "invoice", "payroll"],
+    ["bookkeeper", "accountant", "accounting"]],
+  [["pension", "retirement", "savings"], ["financial advisor", "financial adviser", "financial planner", "wealth manager", "wealth management"]],
+  [["mortgage"], ["mortgage broker", "loan officer", "lending"]],
+  [["funding", "fundraise", "fund my startup", "pitch deck", "raise a round", "raise capital", "raise funding", "raise money", "seed funding", "seed money", "seed round", "term sheet"],
+    ["investor", "venture capital", "vc", "venture capitalist", "angel investor"]],
+  [["insurance"], ["insurer", "underwriter", "actuary"]],
+  [["inflation", "interest rate", "recession"], ["economist", "economics", "macro"]],
+  [["fraud", "money laundering", "scam"], ["risk analyst", "anti money laundering", "aml", "compliance", "risk"]],
+  [["export", "import", "tariff"], ["international trade", "customs", "logistics", "supply chain"]],
+  [["stock market", "stocks and shares"], ["trader", "stockbroker", "equity research", "portfolio manager"]],
+
+  // The law
+  [["contract", "evicted", "eviction", "lawsuit", "sue", "sued", "suing"], ["lawyer", "attorney", "solicitor", "litigation", "litigator"]],
+  [["custody battle", "divorce", "prenup"], ["family lawyer", "family law", "divorce lawyer", "lawyer", "attorney", "solicitor"]],
+  [["my will", "probate"], ["estate planning", "lawyer", "attorney", "solicitor"]],
+  [["copyright", "patent", "trademark"], ["intellectual property", "ip", "lawyer", "attorney"]],
+  [["green card", "immigration", "visa", "work permit"], ["immigration lawyer", "immigration attorney", "immigration"]],
+
+  // Work
+  [["cover letter", "find a job", "find me a job", "get a job", "job hunt", "job hunting", "job search", "my cv", "my resume"],
+    ["recruiter", "recruiting", "talent acquisition", "headhunter", "career coach"]],
+  [["layoff", "parental leave", "pay rise"], ["human resources", "hr", "people operations", "compensation"]],
+  [["own business", "own company", "start a business", "start a company", "their own business", "their own company"],
+    ["founder", "cofounder", "co founder", "entrepreneur", "owner"]],
+
+  // Health
+  [["dog", "kitten", "pet", "puppy"], ["veterinarian", "vet", "veterinary", "animal hospital"]],
+  // "Cat" alone is a name as well.
+  [["cat doctor", "doctor for my cat", "doctor for my dog", "doctor for my pet", "dog doctor", "pet doctor"],
+    ["veterinarian", "vet", "veterinary", "animal hospital"]],
+  [["my cat", "our cat", "sick cat"], ["veterinarian", "vet", "veterinary", "animal hospital", "cat", "cats"]],
+  [["brace", "teeth", "tooth", "toothache"], ["dentist", "dental", "orthodontist"]],
+  [["eyesight", "glasses"], ["optometrist", "optician", "ophthalmologist"]],
+  [["back pain", "bad back", "bad knee", "sore back", "sore knee", "sports injury"],
+    ["physical therapist", "physiotherapist", "physio", "chiropractor", "osteopath"]],
+  [["heart"], ["cardiologist", "cardiology", "cardiac"]],
+  [["acne", "rash", "skin"], ["dermatologist", "dermatology"]],
+  [["cancer"], ["oncologist", "oncology"]],
+  [["brain"], ["neurologist", "neuroscientist", "neurosurgeon", "neurology", "neuroscience"]],
+  [["allergies", "allergy"], ["allergist", "immunologist", "immunology"]],
+  [["birth", "pregnancy", "pregnant"], ["midwife", "obstetrician", "doula"]],
+  [["medication", "prescription"], ["pharmacist", "pharmacy"]],
+  [["anxiety", "depression", "stress"], ["therapist", "psychologist", "psychiatrist", "counselor", "counsellor"]],
+  [["diet", "eat better", "eating", "lose weight", "weight loss"], ["nutritionist", "dietitian", "dietician", "nutrition"]],
+  [["clinical trial", "drug approval", "fda approval"], ["clinical research", "regulatory affairs", "pharmaceutical", "biotech"]],
+  [["vaccine", "virus"], ["immunologist", "epidemiologist", "virologist", "immunology", "epidemiology"]],
+  [["elder care", "elderly parent"], ["caregiver", "carer", "home care", "nursing home"]],
+  [["get fit", "get in shape", "workout"], ["personal trainer", "fitness trainer", "fitness coach", "gym", "fitness"]],
+
+  // Children and studying
+  [["exam prep", "homework", "math help", "sat prep"], ["tutor", "teacher", "tutoring"]],
+  [["look after my kid", "mind my kid", "watch my kid"], ["nanny", "babysitter", "childcare", "daycare"]],
+  [["college admission", "college application", "university application"], ["admissions", "admissions officer", "college counselor"]],
+  [["dissertation", "thesis"], ["professor", "phd", "academic", "lecturer"]],
+
+  // Food and parties
+  [["birthday cake", "cake", "wedding cake"], ["baker", "bakery", "pastry chef", "patisserie", "cake decorator"]],
+  [["buffet", "catering", "dinner party"], ["caterer", "chef"]],
+  [["recipe"], ["chef", "cook", "baker"]],
+  [["cocktail"], ["bartender", "mixologist"]],
+  [["wine"], ["winemaker", "sommelier", "vintner", "vineyard"]],
+  [["birthday party", "gala", "throw a party", "wedding"], ["wedding planner", "event planner", "event manager", "event coordinator", "caterer"]],
+  [["conference", "event"], ["event planner", "event manager", "event coordinator", "event producer"]],
+  [["bouquet", "flower"], ["florist", "flower shop", "floristry"]],
+  [["engagement ring", "wedding ring"], ["jeweler", "jeweller", "jewelry", "jewellery", "goldsmith"]],
+
+  // How one looks
+  [["alteration", "wedding dress"], ["tailor", "seamstress", "dressmaker"]],
+  [["haircut", "my hair"], ["hairdresser", "hairstylist", "hair stylist", "barber", "hair salon"]],
+
+  // Computers
+  [["homepage", "make a website", "web design", "website", "web site"], ["web developer", "web designer", "web development", "webmaster", "frontend"]],
+  [["build an app", "make an app", "mobile app", "my app", "our app"], ["app developer", "mobile developer", "ios", "android", "software engineer"]],
+  [["laptop", "my computer", "printer", "wifi"], ["it support", "technical support", "help desk", "computer repair"]],
+  [["data breach", "hacked", "hacker", "hacking", "phishing"], ["cybersecurity", "information security", "security engineer", "penetration tester"]],
+  [["downtime", "keep crashing", "keep going down", "outage", "site down", "site is down", "uptime"],
+    ["site reliability", "sre", "devops", "system administrator"]],
+  [["spreadsheet"], ["analyst", "accountant"]],
+  [["online shop", "online store", "sell online"], ["ecommerce", "e commerce", "shopify", "online retail"]],
+  [["churn", "user growth"], ["growth", "customer success", "product analytics"]],
+
+  // Words, pictures and being heard of
+  [["ad copy", "catchphrase", "slogan", "tagline"], ["copywriter", "copywriting"]],
+  [["brochure", "business card", "flyer", "logo"], ["graphic designer", "graphic design", "brand designer", "visual designer", "illustrator"]],
+  [["family photo", "headshot", "photo shoot", "photoshoot", "portrait", "take photo", "take picture", "wedding photo"],
+    ["photographer", "photography"]],
+  [["make a video", "promo video", "shoot a video", "video shoot"], ["videographer", "video producer", "video editor", "filmmaker"]],
+  [["edit my book", "edit my essay", "proofread", "proofreading"], ["editor", "proofreader", "copyeditor", "copy editor"]],
+  [["narrate", "voiceover"], ["voice actor", "narrator", "voice artist"]],
+  [["brand awareness", "promote my", "word out"], ["marketing", "marketer", "advertising", "branding"]],
+  [["press coverage", "press release", "publicity"], ["public relations", "pr", "publicist", "communications"]],
+  [["publish a book", "publish my book", "publish my novel"], ["publisher", "literary agent", "editor", "author"]],
+  [["screenplay"], ["screenwriter", "playwright", "scriptwriter"]],
+  [["my speech"], ["speechwriter", "speech writer", "speaking coach"]],
+  [["instrument", "musical instrument"], ["musician", "guitarist", "pianist", "violinist", "guitar", "piano"]],
+  [["band", "gig"], ["musician", "guitarist", "drummer", "singer", "dj", "bassist"]],
+  [["music"], ["musician", "singer", "guitarist", "pianist", "composer", "songwriter"]],
+
+  // At home
+  [["child", "children", "kid"], ["daughter", "daughters", "son", "sons", "twins", "toddler"]],
+  [["baby", "newborn"], ["pregnant", "parental leave", "maternity leave", "paternity leave", "midwife", "newborn"]],
+  [["married"], ["wife", "husband", "wedding", "honeymoon"]],
+
+  // What people do for fun
+  [["athletic", "sporty"], ["marathon", "triathlon", "tennis", "athlete", "soccer", "cycling"]],
+  [["bookworm"], ["book club", "novels", "reading"]],
+  [["camping", "outdoors", "outdoorsy"], ["hiking", "camping", "backpacking", "climbing", "kayaking"]],
+  [["bicycle", "bike", "cycling"], ["cyclist", "cycling", "triathlon", "triathlete"]],
+  [["bird", "birding", "birdwatching"], ["birder", "birdwatcher", "birdwatching", "ornithologist"]],
+  [["boat", "sailing"], ["sailor", "sailing", "yacht", "skipper"]],
+  [["bouldering", "climbing"], ["climber", "bouldering", "mountaineer", "mountaineering", "alpinist"]],
+  [["choir"], ["choral", "chorister", "singer"]],
+  [["dance", "dancing"], ["choreographer", "ballet", "ballerina"]],
+  [["drawing", "painting", "sketching"], ["artist", "painter", "illustrator"]],
+  [["fishing"], ["angler", "angling", "fisherman"]],
+  [["hiking", "trekking"], ["trekking", "backpacking", "mountaineering", "rambler"]],
+  [["martial art", "self defence", "self defense"], ["karate", "judo", "jiu jitsu", "taekwondo", "boxing", "kickboxing"]],
+  [["jogging", "marathon", "running"], ["runner", "marathon", "marathons", "jogging", "triathlon"]],
+  [["skiing", "snowboarding"], ["snowboarder", "snowboarding", "ski instructor"]],
+  [["soccer"], ["footballer", "football"]],
+  [["sport"], ["athlete", "olympian", "footballer", "coach"]],
+  [["stargazing"], ["astronomer", "astronomy"]],
+
+  // Whoever has the say, whatever the title is called there
+  [["head of"], ["director", "lead", "vp", "vice president", "chief"]],
+  [["director of", "vp of"], ["head", "lead", "vp", "vice president", "chief"]],
+
+  // The world
+  [["carbon footprint", "green energy"], ["sustainability", "climate", "renewable energy", "cleantech", "environmental"]],
+  [["earthquake", "fossil", "volcano"], ["geologist", "geology", "paleontologist", "seismologist"]],
+  [["weather"], ["meteorologist", "meteorology"]],
+  [["map"], ["cartographer", "cartography", "gis", "mapping"]],
+  [["burglary", "crime"], ["police", "detective", "criminologist"]],
+  [["electricity", "energy"], ["utilities", "power", "oil and gas", "renewables", "solar"]],
+];
 
 /** Other names of one place. */
 export const SAME_PLACE: ReadonlyArray<readonly string[]> = [

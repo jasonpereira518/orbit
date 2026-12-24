@@ -176,14 +176,18 @@ function distinct(terms: Term[]): Term[] {
 }
 
 /**
- * The terms that match one request word, or all the extra terms together. `alike` finds what only
+ * The terms that match one request word, or all the extra terms together. `who` finds whoever sees
+ * to it, in a text only: that is worth the least there is. `alike` finds what only
  * starts like the word, in a text, a tag or the name of an employer. `orgForm` finds a form of the
  * word in an employer's name, which says no more of them than a mention does: a receptionist at
  * Apex Trading is no trader.
  */
-type Matcher = { exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; org: Term[]; orgForm: Term[]; alike: Term[] } & Said;
+type Matcher = {
+  exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; who: Term[]; org: Term[]; orgForm: Term[]; alike: Term[];
+} & Said;
 
-const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
+const isSaid = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
+const inText = (m: Matcher) => [...isSaid(m), ...m.who];
 const inTag = (m: Matcher) => [...m.exact, ...m.stem];
 
 function matcherOf(word: RequestWord): Matcher {
@@ -200,6 +204,7 @@ function matcherOf(word: RequestWord): Matcher {
     stem: form(stem),
     short: others.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
     shortInTag: others.flatMap(wholeWord),
+    who: (word.who ?? []).map(clean).flatMap(asWritten).map((term) => ({ ...term, notName: true })),
     alike: startOfWord(clean(word.alike ?? "")),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
@@ -234,6 +239,7 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
     stem: [],
     short: terms.flatMap(asWritten),
     shortInTag: terms.flatMap(wholeWord),
+    who: [],
     org: terms.map(normalizeCompanyKey).filter(picksOutCompany).flatMap(wholeWord),
     orgForm: [],
     alike: [],
@@ -364,7 +370,7 @@ function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Sourc
         ...inTitle(place.exactInB, m.exact),
         ...inTitle(place.stemInAB, m.stem),
         ...inTitle(place.shortInAB, m.short),
-        ...inLabels(SAID.past.exactInB, inText(m), "B"),
+        ...inLabels(SAID.past.exactInB, isSaid(m), "B"),
       ]
     : [
         ...inLabels(place.exactInB, m.exact, "B"),
@@ -410,7 +416,7 @@ export async function wordsArm(
   // A light word is looked for as typed, and in the forms of it: an "alum" is one of the "alumni".
   // Other ways of saying it would cost more than it can settle.
   const words = request.words.map((word) =>
-    full.has(word) ? word : { ...word, alts: relativesOf(word.text, word.stem, word.prefix), alike: undefined });
+    full.has(word) ? word : { ...word, alts: relativesOf(word.text, word.stem, word.prefix), who: undefined, alike: undefined });
   const isLight = request.words.map((word) => !full.has(word));
   const wordMatchers = words.map(matcherOf);
   const extraMatcher = extraMatcherOf(options.expansionTerms, wordMatchers);
@@ -455,7 +461,7 @@ export async function wordsArm(
         ? sql`(select count(*) from allowed)`
         : sql`(select count(*) from contacts where contacts.user_id = ${userId})`;
   const tsv = sql`contacts.search_tsv`;
-  const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, inText(m), labels);
+  const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, isSaid(m), labels);
   /** The highest rough place of each word in someone's text. A credited one counts in full anyway. */
   const roughInText = [
     ...asked.map((i) => {

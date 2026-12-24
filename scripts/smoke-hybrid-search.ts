@@ -299,6 +299,7 @@ async function main() {
   await searchContext(db);
   await goalsInNotes(db);
   await goalsAlone(db);
+  await needs(db);
   done("smoke-hybrid-search");
 }
 
@@ -378,6 +379,33 @@ async function goalsAlone(db: Db) {
   check("nor does anyone while the goals never come", found.length === 0, names(found).join(", "));
   found = await find("who did I have coffee with");
   check("a coffee that was had is looked for in the notes", names(found)[0] === "Di Week", names(found).join(", "));
+}
+
+/** Who has a dog comes before the vet, who is asked for by "my dog" all the same. */
+async function needs(db: Db) {
+  const account = "smoke-hybrid-needs";
+  await addPeople(db, account, [
+    { fullName: "Vic Vet", title: "Veterinarian", closeness: 90 },
+    { fullName: "Ann Rex", title: "Clerk", notes: "Has a dog named Rex.", closeness: 5 },
+    { fullName: "Bo Walk", title: "Dog walker", closeness: 5 },
+    { fullName: "Cy Fund", title: "Investor", closeness: 5 },
+    { fullName: "Di Money", title: "Clerk", notes: "Raised her voice about money.", closeness: 95 },
+    { fullName: "Sam Baker", title: "Clerk", closeness: 95 },
+    { fullName: "Ed Roll", title: "Pastry chef", closeness: 5 },
+  ]);
+  const found = async (query: string) => names(await hybridSearchContacts(account, { query, context: false }));
+  const rows: [query: string, expected: string[]][] = [
+    ["who has a dog", ["Bo Walk", "Ann Rex", "Vic Vet"]],
+    ["dog walkers", ["Bo Walk", "Ann Rex"]],
+    // What says something only together is looked for together.
+    ["someone to help me raise money", ["Cy Fund"]],
+    // And a name says nothing of what somebody sees to.
+    ["a cake", ["Ed Roll"]],
+  ];
+  for (const [query, expected] of rows) {
+    const people = await found(query);
+    check(`"${query}" finds ${expected.join(", ")}`, same(people, expected), people.join(", "));
+  }
 }
 
 async function ranking(db: Db) {

@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { otherForms, parseSearchRequest, wordsInFull } from "@/lib/search-request";
 import {
-  GENERAL_WORDS, KEEPS_ENDING, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, WHOLE_WORDS, WIDER_WORK,
+  GENERAL_WORDS, KEEPS_ENDING, NEEDS, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
@@ -996,6 +996,35 @@ test("jobs are found under their other names", () => {
   }
 });
 
+test("whoever sees to what somebody needs is looked for as well", () => {
+  const whoOf = (query: string) => full(query).map(({ text, who = [] }): [string, string | undefined] => [text, who[0]]);
+  const rows: [query: string, expected: [string, string | undefined][]][] = [
+    ["someone for a wardrobe", [["wardrobe", "carpenter"]]],
+    ["a leaking tap", [["leaking", undefined], ["tap", "plumber"]]],
+    ["who can help with taxes for my small business", [["taxes", "accountant"], ["small", undefined], ["business", undefined]]],
+    // What says something only together is one word.
+    ["who could help me raise money?", [["raise money", "investor"]]],
+    ["my cat in Leeds", [["my cat", "veterinarian"], ["leeds", undefined]]],
+    ["someone who keeps the books", [["keeps the books", "bookkeeper"]]],
+    ["our site is down again", [["site is down", "site reliability"]]],
+    ["head of design", [["head", "director"], ["design", undefined]]],
+    // Before another word it only says of what kind that one is.
+    ["tax lawyers", [["tax", undefined], ["lawyers", undefined]]],
+    ["dog walkers", [["dog", undefined], ["walkers", undefined]]],
+    ["house price index", [["house", undefined], ["price", undefined], ["index", undefined]]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(whoOf(query), expected, query);
+  // It is no job, so "ex" goes on being said of it.
+  assert.deepEqual(cues("ex-Harbor Wine"), ["harbor:past", "wine:past"]);
+  for (const [asked, who] of NEEDS) {
+    for (const one of asked) {
+      const word = full(one).at(-1)!;
+      assert.ok(who.includes(word.who?.[0] ?? word.text), `${one} finds ${who[0]}`);
+      assert.ok(word.alts.length + (word.who?.length ?? 0) <= 6, one);
+    }
+  }
+});
+
 test("a place counts as one word however many its name has", () => {
   const shares = (query: string) => words(query).map((w) => Number((w.share ?? 1).toFixed(2)));
   const rows: [query: string, expected: number[]][] = [
@@ -1306,6 +1335,11 @@ test("the vocabulary is plain words, and no word has more than six other forms",
       assert.equal(form, form.normalize("NFC").toLowerCase(), list.join());
     }
   }
+  for (const form of NEEDS.flat(2)) {
+    assert.match(form, /^\p{L}[\p{L}0-9]*( [\p{L}0-9]+)*$/u, form);
+    assert.equal(form, form.normalize("NFC").toLowerCase());
+  }
+  for (const [asked, who] of NEEDS) assert.ok(new Set(who).size === who.length && who.length <= 6, asked.join());
   for (const term of new Set(lists.map(([key]) => key).concat([...SAME_WORK, ...SAME_PLACE].flat()))) {
     const forms = otherForms(term);
     assert.ok(forms.length > 0, `${term} finds nothing else`);
