@@ -19,6 +19,20 @@ const recorded = (page: Page) => page.evaluate(() => (window as unknown as Recor
 const refuse = (page: Page, what: Partial<Recorded>) =>
   page.evaluate((w) => void Object.assign((window as unknown as RecordedWindow).recorded, w), what);
 
+/** Holds every server call that mentions `what`, until the function it returns is called. */
+async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**", async (route) => {
+    if (route.request().postData()?.includes(what)) await held;
+    await route.continue();
+  });
+  return async () => {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const seen = { opened: [] as string[], copied: [] as string[], blockWindows: false, refuseCopy: false };
@@ -158,6 +172,15 @@ test("undo steps back through revisions and hand edits", async ({ page }) => {
   await press(box, "Change it");
   await expect(box.getByLabel("What should change?")).toHaveCount(0);
   await expect(box.getByRole("button", { name: "Tell Orbit what to change" })).toBeFocused();
+
+  // Unless they are back in the message by the time it lands.
+  await press(box, "Tell Orbit what to change");
+  await box.getByLabel("What should change?").fill("Mention Monday");
+  await nextDraft(page, { delay: 3_000 });
+  await press(box, "Change it");
+  await message.focus();
+  await expect(box.getByLabel("What should change?")).toHaveCount(0);
+  await expect(message).toBeFocused();
 });
 
 test("one press buys one draft, on the tab it was pressed on", async ({ page }) => {
@@ -401,6 +424,16 @@ test("typed text survives closing, on every tab", async ({ page }) => {
   await box.getByRole("tab", { name: "Email" }).click();
   await expect(messageIn(box)).toHaveValue("Half an email");
   await expect(box.getByLabel("Subject")).toHaveValue("Half a subject");
+
+  // Taking out the only Cc that came back leaves its row there for the right one.
+  await press(box, "Cc/Bcc");
+  await box.getByLabel("Cc", { exact: true }).fill("wrong.cc@example.com");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await openComposer(page, "Kit Kept");
+  await press(box, "Remove wrong.cc@example.com");
+  await expect(box.getByLabel("Cc", { exact: true })).toBeFocused();
 });
 
 test("words typed before a draft are still one Undo away after closing", async ({ page }) => {
@@ -480,6 +513,17 @@ test("on a phone it is a sheet that fits, with targets big enough to press", asy
   expect(short).toEqual([]);
   await press(box, "Message Pia Phone");
   await expect(box.getByLabel("To", { exact: true })).toBeVisible();
+
+  // To someone else, the heading no longer says who gets it, so To shows without a tap.
+  await press(box, "Remove pia.phone@example.com");
+  await box.getByLabel("To", { exact: true }).fill("bo.other@example.com");
+  await page.keyboard.press("Enter");
+  await messageIn(box).fill("Hi Bo, one more thing.");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await openComposer(page, "Pia Phone");
+  await expect(messageIn(box)).toHaveValue("Hi Bo, one more thing.");
+  await expect(box.getByText("bo.other@example.com", { exact: true })).toBeVisible();
 });
 
 test("in a new message, picking a saved person offers their other tabs", async ({ page }) => {
@@ -517,10 +561,27 @@ test("in a new message, picking a saved person offers their other tabs", async (
   await page.getByRole("option", { name: /Gil General/ }).first().click();
   await box.getByRole("tab", { name: "LinkedIn" }).click();
   await expect(messageIn(box)).toHaveValue("Words for LinkedIn");
+
+  // Once an email from here is sent, the next new message is to nobody, and those words wait in Gil’s own window.
+  await box.getByRole("tab", { name: "Email" }).click();
+  await messageIn(box).fill("Lunch on Friday?");
+  await press(box, "Open in Gmail");
+  await press(box, "Mark as sent");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.evaluate(() => void window.dispatchEvent(new CustomEvent("orbit:compose", { detail: { contactId: null } })));
+  await expect(unnamed.getByLabel("To", { exact: true })).toBeFocused();
+  await expect(unnamed.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+  await expect(messageIn(unnamed)).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(unnamed).toHaveCount(0);
+  await openComposer(page, "Gil General");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await expect(messageIn(box)).toHaveValue("Words for LinkedIn");
 });
 
 test("LinkedIn words in a new message stay with the person they are for", async ({ page }) => {
   await addPerson(page, everyDetail("Bram Second"));
+  const bramId = new URL(page.url()).pathname.split("/").pop()!;
   await addPerson(page, everyDetail("Lena Lender"));
   const unnamed = page.getByRole("dialog", { name: "New message" });
   const lena = composer(page, "Lena Lender");
@@ -567,6 +628,17 @@ test("LinkedIn words in a new message stay with the person they are for", async 
   await page.keyboard.press("Escape");
   await expect(bram).toHaveCount(0);
 
+  // An email started before Bram’s details are in stays on screen when the other tabs appear.
+  const release = await holdCalls(page, bramId);
+  await ask();
+  await messageIn(unnamed).fill("An email for Bram");
+  await release();
+  await expect(bram.getByRole("tab")).toHaveCount(3);
+  await expect(bram.getByRole("tab", { name: "Email" })).toHaveAttribute("aria-selected", "true");
+  await expect(messageIn(bram)).toHaveValue("An email for Bram");
+  await page.keyboard.press("Escape");
+  await expect(bram).toHaveCount(0);
+
   // Her own window has them.
   await openComposer(page, "Lena Lender");
   await lena.getByRole("tab", { name: "LinkedIn" }).click();
@@ -586,7 +658,17 @@ test("opened to draft, it writes one, and never over unsent text", async ({ page
   const ask = (more: object) =>
     page.evaluate((detail) => void window.dispatchEvent(new CustomEvent("orbit:compose", { detail })), { contactId, channel: "linkedin", ...more });
 
+  // Closed before it has loaded, it buys nothing.
   const before = await calls(page);
+  const release = await holdCalls(page, contactId);
+  await ask({ draft: true });
+  await expect(page.getByText("Getting ready…")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await release();
+  await page.waitForTimeout(2_000);
+  expect(await calls(page)).toBe(before);
+
   await ask({ draft: true, reason: "From your reminder", about: "their new role" });
   await expect(messageIn(box)).toHaveValue(/stub draft/);
   await expect(box.getByRole("tab", { name: "LinkedIn" })).toHaveAttribute("aria-selected", "true");

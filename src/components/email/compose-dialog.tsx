@@ -42,6 +42,7 @@ import type { ComposeRequest } from "@/lib/compose-events";
 import {
   clearTab,
   COMPOSE_CHANNELS,
+  hasOwnSubject,
   isBlankText,
   lenderOf,
   openTabs,
@@ -176,7 +177,6 @@ export function ComposeDialog({
   /** Tabs a draft was asked for in this window, and tabs with a call still out. */
   const drafted = useRef(new Set<ComposeChannel>());
   const inFlight = useRef(new Set<ComposeChannel>());
-  const orbitSubjects = useRef(new Set([request.stored?.subject]));
   const recorded = useRef(new Set<string>());
 
   const hold = useCallback((next: Held) => {
@@ -226,7 +226,6 @@ export function ComposeDialog({
     const first = openingChannel({
       asked: own ? "email" : (request.channel ?? request.stored?.channel),
       unsent: leftOn,
-      words: [request.about, request.reason],
       lastUsed: c.contact?.lastChannel ?? null,
       has: c.contact && detailsOf(c.contact),
     });
@@ -240,8 +239,9 @@ export function ComposeDialog({
     if (own) change((h) => h);
     if (opening.startedEarlier) setStartedEarlier(tab);
     setCtx(c);
-    // The ref keeps React's second run of this effect in development from buying a second draft.
-    if (opening.shouldDraft && c.contact && !drafted.current.size) void draft(tab, c.contact.id);
+    // Closed while this loaded, there is nobody to draft for. The ref keeps React's second run of
+    // this effect in development from buying a second one.
+    if (opening.shouldDraft && open && c.contact && !drafted.current.size) void draft(tab, c.contact.id);
     if (!request.contactId && theirs && !lender && to.to.length === 1 && !to.cc.length && !to.bcc.length) {
       // This email may be to a saved person: find them again by address.
       searchRecipientsAction(to.to[0]).then(
@@ -341,24 +341,25 @@ export function ComposeDialog({
   }
 
   function edit(patch: { subject?: string; body?: string }) {
-    change((h) => ({ ...h, tabs: typeText(h.tabs, channel, patch) }));
+    // Their tab from here on: one that was only waiting to be offered must not take over mid-sentence.
+    change((h) => ({ ...h, channel, tabs: typeText(h.tabs, channel, patch) }));
     settle(channel);
   }
 
   function setPeople(patch: Partial<ComposePeople>) {
     change((h) => ({ ...h, people: { ...h.people, ...patch } }));
+    // Emptied, the row stays for the right address.
+    if (patch.cc || patch.bcc) setShowCopies(true);
     settle("email");
   }
 
   /** Orbit's text for a tab. A subject the person wrote stays, unless this is `instead` of their email. */
   function land(tab: ComposeChannel, next: { subject?: string; body: string }, instead = false) {
     change((h) => {
-      const { subject } = h.tabs[tab].now;
-      const theirs = !next.subject?.trim() || (subject.trim() && !orbitSubjects.current.has(subject));
+      const theirs = !next.subject?.trim() || hasOwnSubject(h.tabs[tab].now);
       const keep = tab !== "email" || (theirs && !instead);
       return { ...h, tabs: replaceText(h.tabs, tab, { body: next.body, ...(keep ? {} : { subject: next.subject ?? "" }) }) };
     });
-    orbitSubjects.current.add(next.subject);
     setStartedEarlier((c) => (c === tab ? null : c));
     settle(tab);
   }
@@ -395,7 +396,6 @@ export function ComposeDialog({
       return false;
     }
     if (revise) {
-      orbitSubjects.current.add(res.subject);
       change((h) => ({ ...h, tabs: replaceText(h.tabs, tab, { body: res.body, ...(tab === "email" && res.subject.trim() ? { subject: res.subject } : {}) }) }));
       settle(tab);
     } else {
@@ -442,8 +442,9 @@ export function ComposeDialog({
   /** The message is gone: empty its tab, close, and hand back what an Undo needs to return it. */
   function finish(tab: ComposeChannel, sent: ComposeText & { people: ComposePeople }) {
     recordUse(tab, sent);
-    // Only the person stays in To: anyone else on the email would hide their other tabs.
-    const rest = { ...NOBODY, to: person ? sent.people.to.filter((a) => person.emails.includes(a)).slice(0, 1) : [] };
+    // Only the window's own person stays in To: anyone else on the email would hide their other
+    // tabs, and the next new message is to nobody yet.
+    const rest = { ...NOBODY, to: request.contactId && person ? sent.people.to.filter((a) => person.emails.includes(a)).slice(0, 1) : [] };
     const owner = request.contactId ?? (tab === "email" || !person ? null : person.id);
     changeHeld(userId, owner, tab, (h) => {
       const { subject, body } = h.tabs[tab].now;
@@ -485,7 +486,7 @@ export function ComposeDialog({
           return;
         }
         const restore = finish("email", sent);
-        const who = person?.name ?? res.to[0] ?? "them";
+        const who = person && reaches(person.emails, sent.people.to) ? person.name : (res.to[0] ?? "them");
         const others = res.to.length - 1;
         showUndoSendToast({
           sendId: res.sendId,
@@ -573,8 +574,10 @@ export function ComposeDialog({
     lowOnSends && `${capability.remainingToday} recipients left today`,
   ].filter(Boolean).join(" · ");
   const capped = channel === "email" && capability && !capability.ok && capability.reason === "cap_reached";
-  // On a phone the heading already names the one person this goes to.
-  const quietPeople = Boolean(person) && (channel !== "email" || (people.to.length === 1 && !people.cc.length && !people.bcc.length));
+  // On a phone the heading already names the one person this goes to, when it is to them.
+  const quietPeople =
+    person !== null &&
+    (channel !== "email" || (people.to.length === 1 && !people.cc.length && !people.bcc.length && reaches(person.emails, people.to)));
   const suggestions = useMemo<ComposeRecipient[]>(
     () => (person ? person.emails.map((email) => ({ email, contactId: person.id, name: person.name, avatarUrl: person.avatarUrl })) : []),
     [person]

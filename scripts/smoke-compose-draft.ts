@@ -12,7 +12,7 @@ import {
   writeComposeDraft,
   type ComposeDraft,
 } from "../src/lib/compose-draft";
-import { clearTab, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
+import { clearTab, hasOwnSubject, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
 import { isDeepStrictEqual } from "node:util";
 import { forgetPreviousAccount } from "../src/lib/local-data-owner";
 
@@ -252,6 +252,42 @@ check(
   const takenBack = putBack({ tabs: reopen(emptied), people: ada }, "email", { ...text("Sent words", "Sent"), people: bo });
   const under = undoText(takenBack.tabs, "email", takenBack.people);
   check("a send taken back over them leaves them theirs", takenBack.tabs.email.now.body === "Sent words" && under.tabs.email.now.body === "My words" && under.people?.to[0] === "ada@x.io");
+}
+// "Draft again" replaces Orbit's own subject and never the person's, before or after closing.
+{
+  const ada = { to: ["ada@x.io"], cc: [], bcc: [] };
+  const bo = { to: ["bo@y.io"], cc: [], bcc: [] };
+  const local = memory();
+  const blank = openTabs({ channel: "email", unsent: null, draft: false }).tabs;
+  const reopen = (tabs: typeof blank) => {
+    writeComposeDraft(local, key, toStored(tabs, ada, "email"));
+    return openTabs({ channel: "email", unsent: readComposeDraft(local, key), draft: false }).tabs;
+  };
+  /** Whose the subject is, in the window and again after closing it. */
+  const whose = (tabs: typeof blank) => [tabs, reopen(tabs)].map((t) => (hasOwnSubject(t.email.now) ? "theirs" : "Orbit’s")).join();
+  const orbits = "Orbit’s,Orbit’s";
+  const theirs = "theirs,theirs";
+
+  const drafted = replaceText(blank, "email", { subject: "New role", body: "Draft" });
+  check("a subject Orbit wrote stays Orbit’s after closing", whose(drafted) === orbits, whose(drafted));
+  check("…and after a revision that leaves it as it was", whose(replaceText(drafted, "email", { subject: "New role", body: "Shorter" })) === orbits);
+  const overnight = openTabs({ channel: "email", unsent: null, stored: { channel: "email", subject: "New role", body: "Overnight" }, draft: false }).tabs;
+  check("…and when a draft Orbit already had brought it", whose(overnight) === orbits);
+  const mine = typeText(drafted, "email", { subject: "Mine" });
+  check("one typed over it is theirs", whose(mine) === theirs);
+  check("…and after a revision hands it back, or a draft leaves it alone", whose(replaceText(mine, "email", { subject: "Mine", body: "Shorter" })) === theirs && whose(replaceText(mine, "email", { body: "Draft two" })) === theirs);
+  check("…and once Undo steps back to it", whose(undoText(reopen(replaceText(typeText(mine, "email", { body: "Draft, by hand" }), "email", { subject: "Two", body: "Two" })), "email").tabs) === theirs);
+  check("one typed before any draft is theirs", whose(typeText(blank, "email", { subject: "Mine" })) === theirs);
+  const recap = openTabs({ channel: "email", unsent: toStored(drafted, ada, "email"), own: { subject: "Recap", body: "Notes" }, draft: false }).tabs;
+  check("so is one an opener brings, and the email set aside keeps its own", whose(recap) === theirs && whose(undoText(reopen(recap), "email", bo).tabs) === orbits);
+
+  local.setItem(key, JSON.stringify({ ...draft, savedAt: Date.now() }));
+  const old = readComposeDraft(local, key);
+  check("a record from before this loads, its subject theirs", isDeepStrictEqual(old, draft) && hasOwnSubject(old!.tabs.email!));
+  const odd = { ...text("Coffee?", "Hi"), aiSubject: 5 };
+  const plain = text("Coffee?", "Hi");
+  local.setItem(key, JSON.stringify({ ...draft, tabs: { email: { ...odd, typed: odd } }, earlier: [{ ...odd, ...bo }], savedAt: Date.now() }));
+  check("one that can’t be read costs only itself", isDeepStrictEqual(readComposeDraft(local, key), { ...draft, tabs: { email: { ...plain, typed: plain } }, earlier: [{ ...plain, ...bo }] }));
 }
 // In a new message, LinkedIn and Text words are the picked person's own (src/lib/compose-draft.ts).
 {

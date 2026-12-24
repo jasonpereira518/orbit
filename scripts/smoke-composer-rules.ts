@@ -25,10 +25,9 @@ function check(label: string, ok: boolean) {
 
 console.log("opening tab");
 const all = { email: true, linkedin: true, sms: true };
-const base = { words: [], lastUsed: null, has: all };
-check("the opener's tab wins", openingChannel({ ...base, asked: "sms", unsent: "email", words: ["email her"] }) === "sms");
-check("then the tab unsent text was left on", openingChannel({ ...base, unsent: "linkedin", words: ["email her"] }) === "linkedin");
-check("then the words", openingChannel({ ...base, words: ["DM him on LinkedIn"], lastUsed: "email" }) === "linkedin");
+const base = { lastUsed: null, has: all };
+check("the opener's tab wins", openingChannel({ ...base, asked: "sms", unsent: "email", lastUsed: "linkedin" }) === "sms");
+check("then the tab unsent text was left on", openingChannel({ ...base, unsent: "linkedin", lastUsed: "email" }) === "linkedin");
 check("then the last one used", openingChannel({ ...base, lastUsed: "linkedin" }) === "linkedin");
 check("then the first with details", openingChannel({ ...base, has: { email: false, linkedin: false, sms: true } }) === "sms");
 check("nobody saved: email", openingChannel({ ...base, has: null }) === "email");

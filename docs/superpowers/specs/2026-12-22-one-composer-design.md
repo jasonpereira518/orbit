@@ -70,7 +70,8 @@ Attach                                  [Send from Gmail | v]
 **Heading.** "Message {name}", then one line saying why it opened. No line when there is no reason. With no person yet: "New message".
 
 **Channel tabs.** Email, LinkedIn, Text, drawn with `SegmentedTabs`.
-- The tab it opens on: the one the opener asked for, else the one your words name, else the one you last used with this person (`channelFromWords` and `channelFromHistory`), else the first one they have details for, in the order email, LinkedIn, text.
+- The tab it opens on: the one the opener asked for, else the one your unsent text was left on, else the one you last used with this person (`channelFromHistory`), else the first one they have details for, in the order email, LinkedIn, text.
+- An opener whose text is your own, such as a reminder, reads the channel from it (`channelFromWords`) and asks for that tab. Orbit's own words never pick one.
 - A missing email, profile or phone number doesn't hide the tab. It says what is missing and links to the contact's edit form.
 - LinkedIn and Text need exactly one saved contact in To. With nobody, a typed address, or several people, only Email shows.
 - Each tab keeps its own text. Switching never loses anything.

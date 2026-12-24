@@ -642,7 +642,7 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
           if ("error" in done) return JSON.stringify({ error: done.error });
           return JSON.stringify({
             ...("writing" in done ? { writing: done.writing } : { done: done.note }),
-            next: "Tell the user to read it and press Send when it looks right. You never send; point_at compose.send if they ask where.",
+            next: "Tell the user to read it and press the send button when it looks right. You never send; point_at compose.send if they ask where.",
           });
         }
         if (tool === CLICK_TOOL || tool === TYPE_INTO_TOOL) {

@@ -6,8 +6,11 @@ import type { ComposeDraft } from "@/lib/compose-draft";
 
 export const COMPOSE_CHANNELS = ["email", "linkedin", "sms"] as const;
 export type ComposeChannel = (typeof COMPOSE_CHANNELS)[number];
-/** `aiBody` is Orbit's last draft of this text, after revisions; null when Orbit wrote none. */
-export type ComposeText = { subject: string; body: string; aiBody: string | null };
+/**
+ * `aiBody` is Orbit's last draft of this text, after revisions; null when Orbit wrote none.
+ * `aiSubject` is the subject Orbit gave it, if any: one that differs is the person's own.
+ */
+export type ComposeText = { subject: string; body: string; aiBody: string | null; aiSubject?: string };
 export type ComposePeople = { to: string[]; cc: string[]; bcc: string[] };
 /** Text as it is put away, on the device or set aside. `typed` is the undo step under it that outlives the window. */
 export type KeptText = ComposeText & { typed?: ComposeText };
@@ -23,8 +26,10 @@ export type Held = { tabs: ComposeTabs; people: ComposePeople; channel: ComposeC
 const EMPTY: ComposeText = { subject: "", body: "", aiBody: null };
 
 export const isBlankText = (t: { subject: string; body: string }) => !t.subject.trim() && !t.body.trim();
+/** A subject the person wrote, which "Draft again" leaves alone. */
+export const hasOwnSubject = ({ subject, aiSubject }: ComposeText) => Boolean(subject.trim()) && subject !== aiSubject;
 
-const textOf = ({ subject, body, aiBody }: ComposeStep): ComposeText => ({ subject, body, aiBody });
+const textOf = ({ subject, body, aiBody, aiSubject }: ComposeStep): ComposeText => ({ subject, body, aiBody, ...(aiSubject && { aiSubject }) });
 const peopleOf = ({ to, cc, bcc }: ComposePeople): ComposePeople => ({ to, cc, bcc });
 
 /** In a new message, the saved person it is to: the first in To. LinkedIn and Text words are kept in their record. */
@@ -87,7 +92,7 @@ export function openTabs({
   if (!isBlankText(tabs[channel].now)) {
     return { tabs, picks, startedEarlier: draft || Boolean(offered), shouldDraft: false };
   }
-  if (offered) tabs[channel].now = { subject: offered.subject ?? "", body: offered.body, aiBody: offered.body };
+  if (offered) tabs[channel].now = { subject: offered.subject ?? "", body: offered.body, aiBody: offered.body, aiSubject: offered.subject };
   return { tabs, picks, startedEarlier: false, shouldDraft: draft && !offered };
 }
 
@@ -98,10 +103,12 @@ export function typeText(tabs: ComposeTabs, channel: ComposeChannel, patch: { su
 /** A draft or a revision: what was on screen becomes one undo step. */
 export function replaceText(tabs: ComposeTabs, channel: ComposeChannel, next: { subject?: string; body: string }): ComposeTabs {
   const { now, undo } = tabs[channel];
+  const subject = next.subject ?? now.subject;
   return {
     ...tabs,
     [channel]: {
-      now: { subject: next.subject ?? now.subject, body: next.body, aiBody: next.body },
+      // A subject handed back as it was is still whoever's it was.
+      now: { subject, body: next.body, aiBody: next.body, aiSubject: subject === now.subject ? now.aiSubject : subject },
       undo: [...undo, now],
     },
   };
