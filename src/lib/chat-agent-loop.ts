@@ -30,7 +30,7 @@ import { createProposalSink, proposerTools } from "@/lib/tools/chat-proposals";
 import { createAutoApplyGate, EXPLICIT_ASK_RE, rollBackApplied, type AutoApplyGate } from "@/lib/chat-auto-apply";
 import { randomUUID } from "node:crypto";
 import { createToolDriver, type ModelTool, type ToolCall, type ToolDriver } from "@/lib/ai-tools";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance, quickPlanEnabled, evidenceFirst, evidenceInstructions } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance, quickPlanEnabled, evidenceFirst, evidenceInstructions, focusEnabled, focusedInstructions } from "./strategy";
 import type { AiAccess } from "@/lib/ai-access";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import { cleanMemoryText } from "./chat-memory-text";
@@ -412,12 +412,13 @@ export async function answerWithLookups(
     seekingPilot ? "A design partner means an early customer who experiences the specific problem. Rank explicit pilot interest above job titles, designers, community owners and follow-up dates. Verify fit and name the matching evidence." : "",
     history ? "Cite each historical fact with the matching [eN] above. Use effective dates for past state, observed dates for what was known. A profile update date is when the record changed, never proof of a job start or departure date. Snapshots are partial. Do not project today's profile into the past or treat inferred facts as confirmed." : "",
   ].join("\n") : prompt.user;
+  const focused = !!plan && focusEnabled(userId);
   const precise = evidenceFirst(userId) && !!plan;
   const decisions = !precise && quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_DECISIONS === "on";
   const userPrompt = [
     contextPrompt,
-    plan && (precise ? evidenceInstructions(ctx.q) : strategyGuidance(ctx.q, plan)),
-    quickPlanEnabled(userId) && "If supplied records answer the question, answer directly without redundant lookups. For a fact, give the answer and its dated source in one or two sentences. For advice, use one compact line per role: evidence with citation, then an actionable ask. Add only the requested sequence, decision or experiment. Avoid restating the question or repeating a name in a closing summary. Preserve all conditions, uncertainties and requested detail.",
+    plan && (focused ? focusedInstructions(ctx.q) : precise ? evidenceInstructions(ctx.q) : strategyGuidance(ctx.q, plan)),
+    !focused && quickPlanEnabled(userId) && "If supplied records answer the question, answer directly without redundant lookups. For a fact, give the answer and its dated source in one or two sentences. For advice, use one compact line per role: evidence with citation, then an actionable ask. Add only the requested sequence, decision or experiment. Avoid restating the question or repeating a name in a closing summary. Preserve all conditions, uncertainties and requested detail.",
     plan && /\bintro(?:duction)?s?\b/i.test(ctx.q) && "Verify who explicitly offered to introduce the user, to whom, and under what conditions. Being introduced to someone is not an offer by them. An employee or previous collaborator alone is not an introduction path.",
     history && "Lead with the historical result. Do not describe current search results or headcounts as historical evidence. Distinguish the record date from a real-world employment date. If prior knowledge is missing, say only what the dated observations support.",
     decisions && "Check each claim against its own record before answering. Prefer first-hand notes about concrete work or commitments over industry labels and incidental mentions. Quote only the decisive phrase with its citation directly beside it. Never merge two people's facts. Never draft a message unless requested.",

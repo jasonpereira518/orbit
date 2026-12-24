@@ -317,7 +317,7 @@ function fixtureDigest(): string {
     "ai-research-eval.json", "passage-search-eval.json", "ai-relationship-eval.json",
     "chat-large-network-eval.json",
     ...(process.argv.includes("--blind-suite") ? ["strategy-" + strategySuite() + "-eval.json"] : []),
-    ...(["network2","decisions"].includes(strategySuite()) ? ["network2-records-eval.json"] : []),
+    ...(["network2","decisions","outlook"].includes(strategySuite()) ? ["network2-records-eval.json"] : []),
     // The decision-model tasks' own fixtures.
     "ai-chat-routing-eval.json", "ai-duplicates-eval.json", "ai-mentions-eval.json",
     "ai-calendar-eval.json", "ai-capture-checks-eval.json", "ai-skip-gates-eval.json",

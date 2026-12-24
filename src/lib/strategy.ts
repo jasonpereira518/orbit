@@ -15,6 +15,17 @@ export const strategyEnabled = (userId: string) => strategySettings(userId).chat
 export const evidenceFirst = (userId: string) => strategyEnabled(userId) &&
   process.env.ORBIT_STRATEGY_DECISIONS === "on" && process.env.ORBIT_STRATEGY_EVIDENCE === "on";
 
+export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.env.ORBIT_STRATEGY_FOCUS === "on";
+
+export function focusedInstructions(question:string) {
+  return [
+    "Resolve each requested role independently from dated notes. Match the work AND audience. Before answering, check for a better direct offer and any withdrawal. Never fill a gap with an unrelated match.",
+    "Lead with the decision. For each role give one short line: name, decisive detail [eN], exact ask or next move. Preserve conditions, limits and ownership. Mark suggestions as such. Make dependencies explicit. No recap, unsolicited drafts or generic advice.",
+    /test|experiment|pilot|users|measur|growth|validat/i.test(question) &&
+      "If planning a test, propose a timebox, measurable pass/fail threshold and next decision. Separate reach from actual use.",
+  ].filter(Boolean).join("\n");
+}
+
 export function evidenceInstructions(question: string) {
   const experiment = /\b(test\w*|experiment\w*|measur\w*|metric\w*|threshold|how many|validat\w*|activation\w*|pilot plan)\b/i.test(question);
   return [

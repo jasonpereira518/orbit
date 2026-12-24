@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { chatMessages, chatThreads, memoryChunks, strategySignals, strategyDecisions, userProjects } from "@/db/schema";
 import { indexSignal, memorySourceHashSql, SIGNAL_VERSION } from "./memory-chunks";
-import { discoveryEnabled, strategyPlan, topics, evidenceFirst, type StrategyPlan } from "./strategy";
+import { discoveryEnabled, strategyPlan, topics, evidenceFirst, focusEnabled, type StrategyPlan } from "./strategy";
 import type { NotePassage } from "./chat-lanes";
 import { strategyPilot } from "./env";
 import { backfillHistory } from "./knowledge-history";
@@ -366,6 +366,21 @@ export async function strategicEvidence(
     });
     for (const [i,row] of candidates.entries()) {
       row.relevance = Number(row.relevance) + hits[i].reduce((s,t)=>s+4/Math.sqrt(frequency.get(t)!),0);
+    }
+    // Give complementary evidence a slot before redundant hits on one topic.
+    if (!target && focusEnabled(userId)) {
+      const covered = new Set<string>();
+      for (let slot=0; slot<4; slot++) {
+        let best = -1, gain = 0;
+        hits.forEach((words,i) => {
+          const extra = words.reduce((sum,t) => sum+(covered.has(t) ? 0 : 1/Math.sqrt(frequency.get(t)!)),0);
+          const value = extra * (1+Math.min(20,candidates[i].relevance)/20);
+          if (value>gain) { gain=value; best=i; }
+        });
+        if (best<0) break;
+        hits[best].forEach(t=>covered.add(t));
+        candidates[best].relevance += 6-slot;
+      }
     }
     candidates.sort((a,b)=>b.relevance-a.relevance);
   }
