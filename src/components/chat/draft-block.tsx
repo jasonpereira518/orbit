@@ -1,10 +1,11 @@
 "use client";
 
-import { AlertTriangle, Check, Copy, Loader2, Mail, UserPlus } from "lucide-react";
+import { AlertTriangle, Check, Copy, Loader2, Mail, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 
 import { saveChatDraftBlock } from "@/actions/chat";
-import { ChatCard, ChatChip, KindMark, SendEmailButton, SentLine, useCopied } from "@/components/chat/cards/chat-card";
+import { ChatButton, ChatCard, KindMark, PersonMark, SendEmailButton, SentLine, useCopied } from "@/components/chat/cards/chat-card";
+import { PLAIN_FIELD } from "@/components/chat/draft-editor";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,6 +30,9 @@ const NEAR_LIMIT = 20;
 
 export type DraftSegment = DraftParts & { index: number; closed: boolean };
 
+/** Who a draft is for, when the answer named a contact. */
+type Recipient = { name?: string | null; photoUrl?: string | null; company?: string | null };
+
 /**
  * A draft the assistant wrote into its answer, as a block you can edit where it stands: an
  * email's Subject and Body, or one connection-request note with a live count against
@@ -39,56 +43,61 @@ export function DraftBlock({
   draft,
   streaming,
   messageId,
-  name,
   onSaved,
+  ...to
 }: {
   draft: DraftSegment;
   /** The answer is still arriving (or was cut off): show the text, do not edit it. */
   streaming: boolean;
   /** The saved answer this block lives in. Absent until it is saved: edits wait for it. */
   messageId?: string;
-  /** Who it is for, when the answer named a contact. */
-  name?: string | null;
   /** Told the text each time a save lands, so the message in memory matches what is stored. */
   onSaved?: (index: number, edit: { subject: string; body: string }) => void;
-}) {
-  if (streaming || !draft.closed) return <DraftPreview draft={draft} name={name} live={streaming} />;
-  return <DraftEditorBlock draft={draft} messageId={messageId} name={name} onSaved={onSaved} />;
+} & Recipient) {
+  if (streaming || !draft.closed) return <DraftPreview draft={draft} to={to} live={streaming} />;
+  return <DraftEditorBlock draft={draft} messageId={messageId} to={to} onSaved={onSaved} />;
 }
 
 function kindLabel(channel: DraftParts["channel"]) {
   return channel === "email" ? "Email draft" : "LinkedIn connection note";
 }
 
-/** The chat card, headed by what kind of draft this is and who it is for. */
+/** The chat card, headed by who the draft is for (or what kind it is, when that is nobody yet). */
 function DraftCard({
-  channel,
-  name,
+  draft,
+  to,
   status,
   ...rest
-}: { channel: DraftParts["channel"]; name?: string | null; status?: React.ReactNode } & Omit<ComponentProps<typeof ChatCard>, "mark" | "title" | "subtitle" | "trailing">) {
+}: { draft: DraftSegment; to: Recipient; status?: React.ReactNode } & Omit<ComponentProps<typeof ChatCard>, "mark" | "title" | "subtitle" | "trailing">) {
+  const label = kindLabel(draft.channel);
   return (
     <ChatCard
-      mark={<KindMark icon={channel === "email" ? Mail : UserPlus} />}
-      title={kindLabel(channel)}
-      subtitle={name ? `for ${name}` : undefined}
+      mark={
+        to.name ? (
+          <PersonMark contactId={draft.contactId} name={to.name} photoUrl={to.photoUrl} company={to.company} />
+        ) : (
+          <KindMark icon={draft.channel === "email" ? Mail : UserPlus} />
+        )
+      }
+      title={to.name || label}
+      subtitle={to.name ? label : undefined}
       trailing={status}
-      className="my-1 text-sm"
+      className="my-1"
       {...rest}
     />
   );
 }
 
-function DraftPreview({ draft, name, live }: { draft: DraftSegment; name?: string | null; live: boolean }) {
+function DraftPreview({ draft, to, live }: { draft: DraftSegment; to: Recipient; live: boolean }) {
   return (
     <DraftCard
-      channel={draft.channel}
-      name={name}
+      draft={draft}
+      to={to}
       role="group"
       aria-label={`${kindLabel(draft.channel)}${live ? ", being written" : ", cut off"}`}
       aria-busy={live}
       status={
-        <span className="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
+        <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
           {live ? (
             <>
               <Loader2 className="size-3 animate-spin" aria-hidden /> Writing…
@@ -99,9 +108,9 @@ function DraftPreview({ draft, name, live }: { draft: DraftSegment; name?: strin
         </span>
       }
     >
-      <div>
+      <div className="border-t pt-3 text-base leading-relaxed">
         {draft.channel === "email" && draft.subject && <p className="mb-1 font-medium">{draft.subject}</p>}
-        <p className="whitespace-pre-wrap text-foreground/90">{draft.body}</p>
+        <p className="whitespace-pre-wrap">{draft.body}</p>
       </div>
     </DraftCard>
   );
@@ -112,15 +121,16 @@ type SaveState = "idle" | "saving" | "saved" | "failed" | "empty";
 function DraftEditorBlock({
   draft,
   messageId,
-  name,
+  to,
   onSaved,
 }: {
   draft: DraftSegment;
   messageId?: string;
-  name?: string | null;
+  to: Recipient;
   onSaved?: (index: number, edit: { subject: string; body: string }) => void;
 }) {
   const id = useId();
+  const { name } = to;
   const email = draft.channel === "email";
   const [subject, setSubject] = useState(draft.subject);
   const [body, setBody] = useState(draft.body);
@@ -229,45 +239,38 @@ function DraftEditorBlock({
 
   return (
     <DraftCard
-      channel={draft.channel}
-      name={name}
+      draft={draft}
+      to={to}
       role="group"
       aria-label={`${kindLabel(draft.channel)}${name ? ` for ${name}` : ""}`}
       status={
         <span
           role="status"
           aria-live="polite"
-          className={cn("shrink-0 text-2xs", save === "failed" || save === "empty" ? "text-destructive" : "text-muted-foreground")}
+          className={cn("shrink-0 text-sm", save === "failed" || save === "empty" ? "text-destructive" : "text-muted-foreground")}
         >
           {status}
         </span>
       }
     >
-      {email && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-subject`} className="text-xs font-medium text-muted-foreground">
-            Subject
-          </label>
+      <div className="space-y-1 border-t pt-2.5">
+        {email && (
           <Input
-            id={`${id}-subject`}
             value={subject}
+            aria-label="Subject"
+            placeholder="Subject"
             maxLength={DRAFT_SUBJECT_MAX}
             onChange={(e) => {
               setSubject(e.target.value);
               edited(e.target.value, body);
             }}
             onBlur={() => void flush()}
+            className={cn(PLAIN_FIELD, "font-medium")}
           />
-        </div>
-      )}
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor={`${id}-body`} className="text-xs font-medium text-muted-foreground">
-          {email ? "Message" : "Note"}
-        </label>
+        )}
         <Textarea
-          id={`${id}-body`}
           value={body}
+          aria-label={email ? "Message" : "Note"}
           maxLength={email ? DRAFT_MAX_CHARS : LINKEDIN_NOTE_STORE_MAX}
           aria-invalid={!email && note.over ? true : undefined}
           aria-describedby={email ? undefined : `${id}-count`}
@@ -276,10 +279,10 @@ function DraftEditorBlock({
             edited(subject, e.target.value);
           }}
           onBlur={() => void flush()}
-          className="min-h-20 bg-background text-sm md:text-sm"
+          className={cn(PLAIN_FIELD, "max-h-none min-h-0 leading-relaxed")}
         />
         {!email && (
-          <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center justify-between gap-2 text-sm">
             <span
               id={`${id}-count`}
               className={cn("tabular-nums", note.over ? "font-medium text-destructive" : band === "near" ? "text-foreground" : "text-muted-foreground")}
@@ -298,30 +301,30 @@ function DraftEditorBlock({
       {confirmCopy && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-foreground"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-2.5 text-sm text-foreground"
         >
           <span className="min-w-0 flex-1">
             This note is {-note.remaining} characters over LinkedIn’s {LINKEDIN_NOTE_MAX}-character limit, so LinkedIn will cut it off or
             refuse it.
           </span>
-          <span className="flex gap-1.5 pointer-coarse:gap-4">
-            <ChatChip onClick={() => void copy(true)}>Copy anyway</ChatChip>
-            <ChatChip onClick={() => setConfirmCopy(false)}>Keep editing</ChatChip>
+          <span className="flex gap-2">
+            <ChatButton onClick={() => void copy(true)}>
+              <Copy aria-hidden /> Copy anyway
+            </ChatButton>
+            <ChatButton kind="bare" onClick={() => setConfirmCopy(false)}>
+              <X aria-hidden /> Keep editing
+            </ChatButton>
           </span>
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5 pointer-coarse:gap-4">
-        <ChatChip onClick={() => void copy()}>
-          {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+      <div className="flex flex-wrap items-center gap-2">
+        {canSend && !sent && <SendEmailButton onClick={() => void flush().then(() => setSendOpen(true))} />}
+        <ChatButton onClick={() => void copy()}>
+          {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           {copied ? "Copied" : email ? "Copy email" : "Copy note"}
-        </ChatChip>
-        {canSend &&
-          (sent ? (
-            <SentLine name={name} maybe={sent.maybe} />
-          ) : (
-            <SendEmailButton onClick={() => void flush().then(() => setSendOpen(true))} />
-          ))}
+        </ChatButton>
+        {canSend && sent && <SentLine name={name} maybe={sent.maybe} />}
       </div>
 
       {canSend && (

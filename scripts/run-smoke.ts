@@ -183,6 +183,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-user-clock": "pure",
   "smoke-split-meetings": "pure",
   "smoke-chat-route": "pure",
+  "smoke-row-hover": "pure",
   "smoke-chat-directives": "pure",
   "smoke-chat-web-decision": "pure",
   "smoke-chat-limits": "pure",

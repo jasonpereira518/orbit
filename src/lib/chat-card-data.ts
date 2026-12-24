@@ -9,12 +9,18 @@ import type { ChatStep } from "@/lib/chat-stream-protocol";
 
 type RetrievedRow = { id: string; title: string | null; company: string | null };
 
+/** A person on a reopened chat's cards, read with the thread (`loadCardPeople`). */
+export type CardPerson = { name: string; title: string | null; company: string | null; photoUrl: string | null };
+export type CardPeople = Readonly<Record<string, CardPerson>>;
+
 /**
  * Each person's title and company: retrieval's own rows when the answer has landed, the
- * blocks the server streamed before that. Never the model's words.
+ * blocks the server streamed before that, and on a reopened chat the contact as it is now.
+ * Never the model's words.
  */
-export function rolesById(retrieved: readonly RetrievedRow[] | undefined, blocks: ChatBlocks | null | undefined) {
+export function rolesById(retrieved: readonly RetrievedRow[] | undefined, blocks: ChatBlocks | null | undefined, saved?: CardPeople) {
   const map = new Map<string, { role: string | null; company: string | null }>();
+  for (const [id, p] of Object.entries(saved ?? {})) map.set(id, { role: p.title, company: p.company });
   for (const [id, p] of Object.entries(blocks?.people ?? {})) {
     const company = p.company ?? null;
     // The server writes "title · company"; the company is drawn on its own, in its colour.
@@ -25,9 +31,10 @@ export function rolesById(retrieved: readonly RetrievedRow[] | undefined, blocks
   return map;
 }
 
-/** Photos the activity steps learned, so a card shows the same face the orbit did. */
-export function photosById(steps: readonly ChatStep[] | undefined) {
+/** Photos the activity steps learned, so a card shows the same face the orbit did; a reopened chat's own read first. */
+export function photosById(steps: readonly ChatStep[] | undefined, saved?: CardPeople) {
   const map = new Map<string, string>();
+  for (const [id, p] of Object.entries(saved ?? {})) if (p.photoUrl) map.set(id, p.photoUrl);
   for (const step of steps ?? []) {
     for (const ref of step.refs ?? []) {
       if (ref.kind === "contact" && ref.photoUrl && !map.has(ref.id)) map.set(ref.id, ref.photoUrl);
