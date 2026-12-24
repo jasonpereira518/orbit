@@ -93,6 +93,13 @@ const HOW_KNOWN = KNOWN_AS.map(([asked, noted]) => ({
   noted: NOTED + noted,
 }));
 
+const ARTICLES = ["a", "an", "the"];
+
+/** Whether a stem finds every longer word it starts, and not only itself. */
+export function isStart(stem: string): boolean {
+  return !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
+}
+
 /** Marks are left out, so an accent never turns one letter into two. */
 function letterCount(word: string): number {
   return [...word.replace(/\p{M}/gu, "")].length;
@@ -359,7 +366,7 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
     }
     const word = typed[start].text;
     // "Drives a truck"
-    const object = ["a", "an", "the"].includes(typed[start + 1]?.text) ? start + 2 : start + 1;
+    const object = ARTICLES.includes(typed[start + 1]?.text) ? start + 2 : start + 1;
     const doer = isAgent(word) ? undefined : PHRASES_VERB_FIRST.get(`${stems[start]} ${stems[object]}`);
     if (doer) {
       found[start] = found[object] = doer;
@@ -387,8 +394,10 @@ function readWords(query: string): { typed: TypedWord[]; stems: string[]; known:
     let start = i;
     while (start > 0 && known[start - 1] === need) start--;
     const text = typed.slice(start, i + 1).map((word) => word.text).join(" ");
+    // "Drives a truck" is said by "driving trucks" as well.
+    const stem = stems.slice(start, i + 1).filter((_, at) => !ARTICLES.includes(typed[start + at].text)).join(" ");
     typed.splice(start, i + 1 - start, { ...typed[start], text });
-    stems.splice(start, i + 1 - start, text);
+    stems.splice(start, i + 1 - start, stem);
     known.splice(start, i + 1 - start, need);
     i = start;
   }
@@ -439,7 +448,7 @@ export function parseSearchRequest(text: string): SearchRequest {
     const guessed = state.length > 0 && (!known[i] || isAfterTown(typed, i, known));
     // Who works at Bank of America is not whoever is in New York, but who went to Texas may be in Austin.
     const forms = isKind || (isEmployer && isOrg && !unsure) ? [] : known[i]?.forms ?? state;
-    const prefix = !isPlace && !stem.includes(" ") && !WHOLE_WORDS.has(stem) && letterCount(stem) >= 4;
+    const prefix = !isPlace && !stem.includes(" ") && isStart(stem);
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
     // A tax lawyer is a lawyer, and a dog walker is no vet.

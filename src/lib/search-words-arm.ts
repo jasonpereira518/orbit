@@ -16,7 +16,8 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
-import { relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { FTS_STOPWORDS } from "@/lib/search-tokens";
+import { isStart, relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
   id: string;
@@ -132,9 +133,10 @@ const MAX_TERM_LENGTH = 100;
 
 /**
  * A cleaned word or phrase. `prefix` also takes the longer words it starts. `notName` leaves out
- * names, as every other way of saying a word does: Sam Baker is not a pastry chef.
+ * names, as every other way of saying a word does: Sam Baker is not a pastry chef. `loose` takes
+ * every word of a phrase in any form, "near" with up to one more between them: "raised some money".
  */
-type Term = { phrase: string; prefix: boolean; notName?: boolean };
+type Term = { phrase: string; prefix: boolean; notName?: boolean; loose?: "near" | "anywhere" };
 
 /**
  * Letters, digits and single spaces only, so nothing in a term can end the quotes it is put in
@@ -164,7 +166,7 @@ function startOfWord(phrase: string): Term[] {
 
 /** Everything `b` finds, `a` finds as well. */
 function covers(a: Term, b: Term): boolean {
-  if (a.notName && !b.notName) return false;
+  if ((a.notName && !b.notName) || (b.loose && b.loose !== a.loose)) return false;
   return a.prefix ? b.phrase.startsWith(a.phrase) : !b.prefix && a.phrase === b.phrase;
 }
 
@@ -178,7 +180,7 @@ function distinct(terms: Term[]): Term[] {
 /**
  * The terms that match one request word, or all the extra terms together. `who` finds whoever sees
  * to it, in a text only: that is worth the least there is. `alike` finds what only
- * starts like the word, in a text, a tag or the name of an employer. `orgForm` finds a form of the
+ * starts like the word or has its parts apart, in a text, a tag or the name of an employer. `orgForm` finds a form of the
  * word in an employer's name, which says no more of them than a mention does: a receptionist at
  * Apex Trading is no trader.
  */
@@ -194,6 +196,9 @@ function matcherOf(word: RequestWord): Matcher {
   const form = word.prefix ? startOfWord : wholeWord;
   const stem = clean(word.stem);
   const others = word.alts.map(clean);
+  // Of a need of several words, "my back" is not said by "my background", nor a note's "back" by itself.
+  const parts = word.who && stem.includes(" ") ? stem.split(" ") : [];
+  const telling = parts.filter((part) => !FTS_STOPWORDS.has(part));
   const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
   const orgForms = relativesOf(word.text, word.stem, word.prefix).map((other) => normalizeCompanyKey(clean(other))).filter(picksOutCompany);
   return {
@@ -201,11 +206,11 @@ function matcherOf(word: RequestWord): Matcher {
     unsure: word.unsure,
     inName: word.inName,
     exact: asWritten(clean(word.text)),
-    stem: form(stem),
+    stem: parts.length && parts.length === telling.length ? [{ phrase: stem, prefix: false, loose: "near" }] : form(stem),
     short: others.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
     shortInTag: others.flatMap(wholeWord),
     who: (word.who ?? []).map(clean).flatMap(asWritten).map((term) => ({ ...term, notName: true })),
-    alike: startOfWord(clean(word.alike ?? "")),
+    alike: telling.length ? [{ phrase: telling.join(" "), prefix: false, loose: "anywhere" }] : startOfWord(clean(word.alike ?? "")),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
     // is looked for too, since a stem cut short ("Müll" of "Müller", "fox" of "Foxes Den") is not
@@ -249,11 +254,17 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
 /** `vector` holds one of the terms, under one of `labels` when given. */
 function says(vector: SQL, terms: Term[], labels = ""): SQL {
   const query = distinct(terms)
-    .flatMap(({ phrase, prefix, notName }) => {
+    .flatMap(({ phrase, prefix, notName, loose }) => {
       const allowed = notName ? (labels || "ABCD").replace("A", "") : labels;
       if (notName && !allowed) return [];
-      const flags = `${prefix ? "*" : ""}${allowed}`;
-      return flags ? `'${phrase}':${flags}` : `'${phrase}'`;
+      const lexeme = (text: string, isPrefix: boolean) => `'${text}':${isPrefix ? "*" : ""}${allowed}`.replace(/:$/, "");
+      if (!loose) return [lexeme(phrase, prefix)];
+      const words = phrase.split(" ").map((stem) => {
+        const forms = isStart(stem) ? [] : ["s", "es", "ed"].map((ending) => stem + ending);
+        const all = [...forms, stem.replace(/e$/, "") + "ing", ...relativesOf(stem, stem, isStart(stem))];
+        return `(${[lexeme(stem, isStart(stem)), ...all.map((form) => lexeme(form, false))].join(" | ")})`;
+      });
+      return (loose === "near" ? [" <-> ", " <2> "] : [" & "]).map((apart) => `(${words.join(apart)})`);
     })
     .join(" | ");
   if (!query) return sql`false`;
