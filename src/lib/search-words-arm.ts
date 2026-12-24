@@ -285,10 +285,16 @@ function seesTo({ who, whoLives }: Matcher): SqlText {
   return sql`(${says(sql`contacts.search_tsv`, who, whoLives ? "C" : "BC")} and ${saysOfJob(sql`to_tsvector('simple', ${field})`, who)})`;
 }
 
-/** A "1" or "0" for each word, in order: whether somebody's notes or summary have it or a form of it. */
+/**
+ * A "1" or "0" for each word, in order: whether somebody's notes or summary have it or a form of it.
+ *
+ * Postgres keeps the index of long notes packed and unpacks it at every look, so the looks are at
+ * a copy, which "offset 0" has made once a person.
+ */
 export function saidInNotes(words: RequestWord[]): SQL<string> {
-  const found = words.map((word) => sql`case when ${says(sql`contacts.search_tsv`, inText(matcherOf(word)), "D")} then '1' else '0' end`);
-  return toSql(sql`(${sql.join([sql`''`, ...found], sql` || `)})`);
+  if (!words.length) return toSql(sql`('')`);
+  const found = words.map((word) => sql`case when ${says(sql`notes.words`, inText(matcherOf(word)), "D")} then '1' else '0' end`);
+  return toSql(sql`(select ${sql.join(found, sql` || `)} from (select ts_filter(contacts.search_tsv, '{d}') as words offset 0) notes)`);
 }
 
 /**
@@ -775,14 +781,20 @@ export async function wordsArm(
       select id, closeness, search_tsv, full_name, preferred_name, school, title, said, tagged, tagged_short, now_at, was_at, alike, sees,
         case when now_at = 0 then left_in end as left_in, ${outcome((masks) => sql`(${masks})`)}
       from (
-        select contacts.*, ${inOwnText.said} as said, coalesce(tagged, 0) as tagged, coalesce(tagged_short, 0) as tagged_short,
+        select contact_id as id, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name, contacts.school,
+          contacts.title, ${inOwnText.said} as said, coalesce(tagged, 0) as tagged, coalesce(tagged_short, 0) as tagged_short,
           coalesce(now_at, 0) as now_at, coalesce(was_at, 0) as was_at, coalesce(alike, 0) | ${inOwnText.alike} as alike,
           coalesce(alike_at, 0) as alike_at, coalesce(form_at, 0) as form_at, coalesce(sees, 0) | ${inOwnText.sees} as sees,
           left_in, finders
-        from everyone contacts left join links on links.id = contacts.id${
-          creditedBits ? sql`` : sql`
-        where finders > 0 or ${mayHave(finders)}`
-        } offset 0
+        from (
+          -- As in "saidInNotes", the index is copied once for the many looks at it.
+          select links.*, contacts.id as contact_id, contacts.closeness, ts_filter(contacts.search_tsv, '{a,b,c,d}') as search_tsv,
+            contacts.full_name, contacts.preferred_name, contacts.school, contacts.title, contacts.industry, contacts.location
+          from everyone contacts left join links on links.id = contacts.id${
+            creditedBits ? sql`` : sql`
+          where finders > 0 or ${mayHave(finders)}`
+          } offset 0
+        ) contacts offset 0
       ) found${creditedBits ? sql`` : sql` where finders > 0 or (said | alike | sees) > 0`}
     )`;
 
