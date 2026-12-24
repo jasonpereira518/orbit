@@ -19,6 +19,7 @@ export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.
 
 export function focusedInstructions(question:string) {
   return [
+    process.env.ORBIT_STRATEGY_DIRECT === "on" && "When the supplied records answer the question, answer directly now. Do not look up a contact again to restate known facts. Use tools for genuine gaps. Give a concise answer without a recap.",
     process.env.ORBIT_STRATEGY_ROUTING === "on" && "Use one concrete recorded detail per recommendation with an inline source. Cross-check each role against the dated interactions before using profiles. When advice is requested, give the exact question to ask and how its answer changes the decision. Fit simple answers in 1–2 sentences.",
     "Resolve each requested role independently from dated notes. Match the work AND audience. Before answering, check for a better direct offer and any withdrawal. Never fill a gap with an unrelated match.",
     "Lead with the decision. For each role give one short line: name, decisive detail [eN], exact ask or next move. Preserve conditions, limits and ownership. Mark suggestions as such. Make dependencies explicit. No recap, unsolicited drafts or generic advice.",
