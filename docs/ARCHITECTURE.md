@@ -145,9 +145,13 @@ Naming trap: `lib/background-jobs.ts` is the *browser* job widget, and `lib/jobs
   search.
 - **Safety** (`lib/ai-security.ts`, `lib/mcp/sanitize.ts`): prompt-injection sanitising, secret
   redaction in streams.
-- **Chat** (`app/api/chat/route.ts`, SSE): retrieval (`lib/chat-context.ts`), evidence gathering
-  with deadlines (`lib/chat-gather.ts`), a tool loop (`lib/chat-tool-loop.ts`) and hybrid search
-  (`lib/hybrid-search.ts`, pgvector + full text).
+- **Chat** (`app/api/chat/route.ts`, SSE): retrieval (`lib/chat-context.ts`), a tool loop
+  (`lib/chat-tool-loop.ts`) and people search.
+- **People search** (`lib/hybrid-search.ts`; Contacts, chat, the API and MCP): the request is read by word
+  lists, without AI (`lib/search-request.ts`, `lib/search-cues.ts`, `lib/search-vocabulary.ts`). One statement
+  finds and shortlists by text, tags and work history (`lib/search-words-arm.ts`), beside a name query and a
+  meaning query (pgvector). `lib/search-fit.ts` orders them by fit, then a little by closeness and goals. How
+  well it does, every constant and the known limits: [audit note](audits/2026-12-22-people-search-ranking.md).
 - **Tools** (`lib/tools/`): one registry shared by in-app chat and the MCP server.
 - **Decisions** (`lib/decisions/`): a chain of Jev (TypeSafe classifier) → the account's LLM → a
   deterministic rule, used by capture, duplicates, calendar, notes, recruiters and chat routing.
@@ -238,8 +242,9 @@ scripts). No Clerk keys on `next dev` means demo mode, with a seeded workspace (
   with a stub AI server (`e2e/ai-stub-server.mjs`, wired in through the Gemini SDK's `GOOGLE_GEMINI_BASE_URL`).
 - `npm run test:unit`: `node:test` unit tests (`src/**/*.test.ts`, `scripts/**/*.test.ts`) run through tsx.
 - `npm run eval:search`: people search on graded questions, the live ranking beside a frozen copy of the
-  earlier one. `npm run eval:retrieval`: note passage search. AI evals are in `scripts/eval-ai.ts` and
-  `docs/ai-evals/`.
+  earlier one. `smoke-people-search-ranking` fails when a score falls below its floor. Whoever tunes the
+  search passes `--set tuning` and never opens the held-back questions. `npm run eval:retrieval`: note
+  passage search. AI evals are in `scripts/eval-ai.ts` and `docs/ai-evals/`.
 
 ## Decision records
 
