@@ -887,44 +887,41 @@ async function hydrate(
   goalWords: RequestWord[]
 ): Promise<{ profiles: RankedContact[]; inNotes: Map<string, string> }> {
   const db = await getDb();
-  const rows = await db.query.contacts.findMany({
-    where: filter
-      ? and(eq(contacts.userId, userId), inArray(contacts.id, ids), filter)
-      : and(eq(contacts.userId, userId), inArray(contacts.id, ids)),
-    columns: {
-      id: true,
-      fullName: true,
-      preferredName: true,
-      company: true,
-      school: true,
-      title: true,
-      location: true,
-      email: true,
-      industry: true,
-      notes: withProse,
-      aiSummary: true,
-      keyFacts: true,
-      opportunities: withProse,
-      relationshipScore: true,
-      priorityLevel: true,
-      closeness: true,
-      closenessTier: true,
-      phone: true,
-      linkedinUrl: true,
-      howMet: true,
-      dateMet: true,
-      nextFollowUpAt: true,
-    },
-    // Which of the goals' words the notes have. Bringing the notes back to look would cost every
-    // caller their text, and the order would depend on `withProse`.
-    extras: { inNotes: saidInNotes(goalWords).as("in_notes") },
-    with: { contactTags: { with: { tag: true } } },
-  });
-  // A runtime column switch leaves Drizzle unable to type the two prose columns as present,
-  // so they are read as optional: absent exactly when `withProse` is false.
-  type HydratedRow = (typeof rows)[number] & { notes?: string | null; opportunities?: string[] | null };
+  // A plain select: with the tags as a relation, reading a page of people took a fifth longer.
+  const rows = await db
+    .select({
+      id: contacts.id,
+      fullName: contacts.fullName,
+      preferredName: contacts.preferredName,
+      company: contacts.company,
+      school: contacts.school,
+      title: contacts.title,
+      location: contacts.location,
+      email: contacts.email,
+      industry: contacts.industry,
+      aiSummary: contacts.aiSummary,
+      keyFacts: contacts.keyFacts,
+      relationshipScore: contacts.relationshipScore,
+      priorityLevel: contacts.priorityLevel,
+      closeness: contacts.closeness,
+      closenessTier: contacts.closenessTier,
+      phone: contacts.phone,
+      linkedinUrl: contacts.linkedinUrl,
+      howMet: contacts.howMet,
+      dateMet: contacts.dateMet,
+      nextFollowUpAt: contacts.nextFollowUpAt,
+      ...(withProse && { notes: contacts.notes, opportunities: contacts.opportunities }),
+      // Which of the goals' words the notes have. Bringing the notes back to look would cost every
+      // caller their text, and the order would depend on `withProse`.
+      inNotes: saidInNotes(goalWords),
+      tags: sql<Array<string | null> | null>`(
+        select json_agg((select tags.name from tags where tags.id = link.tag_id and tags.user_id = ${userId}))
+        from contact_tags link where link.contact_id = contacts.id)`,
+    })
+    .from(contacts)
+    .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids), filter ?? undefined));
   const inNotes = new Map(rows.map((row) => [row.id, row.inNotes]));
-  const profiles = (rows as HydratedRow[]).map((row) => {
+  const profiles = rows.map((row) => {
     const entry = fused.get(row.id)!;
     return {
       id: row.id,
@@ -949,7 +946,7 @@ async function hydrate(
       howMet: row.howMet,
       dateMet: row.dateMet,
       nextFollowUpAt: row.nextFollowUpAt,
-      tags: row.contactTags?.map((ct) => ct.tag.name) ?? [],
+      tags: row.tags?.filter((name) => name !== null) ?? [],
       rrfScore: entry.score,
       relevance: 0, // set by the caller, once the order is known
       matchedArms: entry.arms,
