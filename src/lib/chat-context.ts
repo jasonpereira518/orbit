@@ -1408,7 +1408,7 @@ export function buildChatBlocks(ctx: ChatContext): ChatBlocks {
     lists: Object.fromEntries(
       ctx.orgRosters.map((r, i) => [
         `r${i + 1}`,
-        { label: r.name, total: r.total, truncated: r.truncated, people: r.people },
+        { label: r.name, kind: r.kind, total: r.total, truncated: r.truncated, people: r.people },
       ])
     ),
   };

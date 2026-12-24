@@ -114,7 +114,8 @@ const REASON_COPY: Record<ClaimFail["reason"], string> = {
 };
 
 export type CommitResult =
-  | { ok: true; resultId: string | null }
+  /** `href` and `undo` as just stored, so the card offers both without waiting for a reload. */
+  | ({ ok: true; resultId: string | null } & Pick<StoredProposedAction, "href" | "undo">)
   | { ok: false; reason: string };
 
 /**
@@ -146,7 +147,7 @@ export async function commitProposedAction(messageId: string, actionId: string):
       href: outcome.href,
       undo: outcome.undo,
     });
-    return { ok: true, resultId: outcome.resultId };
+    return { ok: true, resultId: outcome.resultId, href: outcome.href, undo: outcome.undo };
   } catch (err) {
     // Release the claim so a retry is possible — a transient failure (the contact was
     // deleted between propose and click, a DB hiccup) must not permanently strand the card.

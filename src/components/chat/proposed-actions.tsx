@@ -99,7 +99,7 @@ function draftOf(action: StoredProposedAction): { contactId: string; body: strin
 async function commitOne(messageId: string, action: StoredProposedAction): Promise<StoredProposedAction> {
   try {
     const res = await commitProposedAction(messageId, action.id);
-    if (res.ok) return { ...action, status: "done", resultId: res.resultId ?? null };
+    if (res.ok) return { ...action, status: "done", resultId: res.resultId ?? null, href: res.href, undo: res.undo };
     toast.error(res.reason);
   } catch {
     toast.error("Couldn’t do that — try again?");

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Check, Handshake, Loader2, NotebookPen, Undo2 } from "lucide-react";
+import { Bell, Check, Handshake, Loader2, NotebookPen } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { deleteInteraction, logInteraction } from "@/actions/contacts";
@@ -10,7 +10,7 @@ import {
   deleteReminderAction,
   undoClearContactFollowUpAction,
 } from "@/actions/reminders";
-import { CHAT_CHIP, ChatChip } from "@/components/chat/cards/chat-card";
+import { CHAT_CHIP, ChatChip, UndoLine } from "@/components/chat/cards/chat-card";
 import { ReminderSnoozeMenu } from "@/components/reminders/reminder-snooze-menu";
 import { Button } from "@/components/ui/button";
 import { toLocalYmd } from "@/components/ui/date-picker";
@@ -179,23 +179,7 @@ export function useQuickActions({
         )}
         <ul aria-live="polite" className="space-y-1">
           {results.map((r) => (
-            // One sentence that wraps as text, so Undo stays beside the words it undoes.
-            <li key={r.key} className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
-              <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
-              <span>
-                {r.text} ·{" "}
-                <button
-                  type="button"
-                  onClick={() => void undo(r)}
-                  disabled={Boolean(busy)}
-                  className="relative inline-flex tap-target items-center gap-1 align-bottom text-primary underline underline-offset-2 disabled:opacity-50"
-                  aria-label={`Undo: ${r.text}`}
-                >
-                  {busy === "undo" ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Undo2 className="size-3" aria-hidden />}
-                  Undo
-                </button>
-              </span>
-            </li>
+            <UndoLine key={r.key} text={r.text} onUndo={() => void undo(r)} busy={Boolean(busy)} undoing={busy === "undo"} />
           ))}
         </ul>
       </div>

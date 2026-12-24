@@ -77,7 +77,8 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
   );
 }
 
-function PrepBrief({ prep, eventId }: { prep: MeetingPrep; eventId: string }) {
+/** The brief itself; chat's meeting card shows it under its Prep chip too. */
+export function PrepBrief({ prep, eventId }: { prep: MeetingPrep; eventId: string }) {
   return (
     <div className="max-h-[50dvh] space-y-3 overflow-y-auto border-t border-border/60 pt-2 text-xs">
       {prep.lastTime && (prep.lastTime.actionItems.length > 0 || prep.lastTime.decisions.length > 0) && (
