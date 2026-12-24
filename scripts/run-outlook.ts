@@ -6,8 +6,8 @@ import {existsSync, readFileSync} from "node:fs";
 const [variant, live, keys] = process.argv.slice(2);
 if (!["candidate","prior","baseline"].includes(variant) || live !== "--live" || !keys)
   throw Error("Expected candidate|prior|baseline --live <key file>");
-const suite = process.argv.includes("--harbor") ? "harbor" : process.argv.includes("--compass") ? "compass" : process.argv.includes("--horizon") ? "horizon" : "outlook";
-const test = ["harbor","compass"].includes(suite) && variant!=="baseline";
+const suite = process.argv.includes("--atlas") ? "atlas" : process.argv.includes("--harbor") ? "harbor" : process.argv.includes("--compass") ? "compass" : process.argv.includes("--horizon") ? "horizon" : "outlook";
+const test = ["atlas","harbor","compass"].includes(suite) && variant!=="baseline";
 const dir = "docs/ai-evals/"+suite+"/";
 function batch(part:number, retry?:number) {
   const label = (retry ? "recovery-"+retry+"-" : "")+"blind-"+variant+"-"+part;
@@ -20,7 +20,8 @@ function batch(part:number, retry?:number) {
       {stdio:"inherit",env:{...process.env,SMOKE_ALLOW_REMOTE:"0",ORBIT_PGLITE_DIR:"",
         ORBIT_STRATEGY_USERS:"eval-ai-user",ORBIT_STRATEGY:variant==="baseline"?"off":"on",
         ORBIT_STRATEGY_FAST_RANK:"on",ORBIT_STRATEGY_QUICK_PLAN:"on",ORBIT_STRATEGY_DECISIONS:"on",
-        ORBIT_STRATEGY_EVIDENCE:"on",ORBIT_STRATEGY_SCOPE:suite==="harbor" && variant==="candidate"?"on":"off",
+        ORBIT_STRATEGY_EVIDENCE:"on",ORBIT_STRATEGY_BALANCED:suite==="atlas" && variant==="candidate"?"on":"off",
+        ORBIT_STRATEGY_SCOPE:["atlas","harbor"].includes(suite) && variant==="candidate"?"on":"off",
         ORBIT_STRATEGY_SYNTHESIS:test && variant==="candidate"?"on":"off",
         ORBIT_STRATEGY_DIRECT:test?"on":"off",ORBIT_STRATEGY_FOCUS:test || variant==="candidate"?"on":"off",
         ORBIT_STRATEGY_ROUTING:test || suite==="horizon" && variant==="candidate"?"on":"off"}});

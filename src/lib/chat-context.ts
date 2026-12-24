@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst, focusEnabled } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst, focusEnabled, balancedEnabled, balancedExpertise } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -519,7 +519,8 @@ async function retrieveRankedContacts(
   const expertise = strategy ? [...new Set([...hints, ...expertiseTerms([q, ...audience].join(" "))])] : [];
   const expertiseP = expertise.length >= 2
     ? hybridSearchContacts(userId, {
-        query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4),
+        ...(balancedEnabled(userId) ? balancedExpertise(expertise) :
+          {query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4)}),
         filters: parsedQuery.filters, limit: 24,
       }).catch(() => [] as RankedContact[])
     : Promise.resolve([] as RankedContact[]);

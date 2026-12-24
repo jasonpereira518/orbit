@@ -20,12 +20,25 @@ export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.
 export const scopeEnabled = (userId:string) => focusEnabled(userId) &&
   process.env.ORBIT_STRATEGY_SYNTHESIS === "on" && process.env.ORBIT_STRATEGY_SCOPE === "on";
 
+export const balancedEnabled = (userId:string) =>
+  scopeEnabled(userId) && process.env.ORBIT_STRATEGY_BALANCED==="on";
+
+// Split the query budget between the two ends. Keep the middle available
+// as expansion terms instead of repeating the first search terms.
+export function balancedExpertise(terms:string[]) {
+  const concrete = terms.filter(t=>!/^(provide|identify|include|specifically|trying|prefer|available|options?|possible|right|tell|relevant|talking|based|also|decision|consider|share|asks?|action|names?|really|give|finding|looking|request|needs?|people|seeking|prioritize|practical|recent|speak|reach|recommendations?|across|directly)$/.test(t));
+  const words = concrete.length>=2 ? concrete : terms;
+  if (words.length<=8) return {query:words.join(" "),expansionTerms:[]};
+  return {query:[...words.slice(0,4),...words.slice(-4)].join(" "),expansionTerms:words.slice(4,-4).slice(0,4)};
+}
+
 export function scopeInstructions(question:string) {
   const condition = /\b(must|require\w*|condition\w*|need\w*|before|after|only|already|enough|without|promise\w*|offer\w*|constraint\w*|can I|guarantee\w*)\b/i.test(question);
   const growth = /\b(pilot|experiment|growth|users?|activat\w*|adoption|test|metric\w*|scale)\b/i.test(question);
   return [
     "Use the supplied records directly. Only look up missing decisive facts, silently before answering. Give one final answer. Omit unrelated goals and follow-ups.",
     "Lead with the choice or correction. Ground each role separately: full name, exact supporting detail and inline citation [eN]. A title, language, audience or affiliation alone cannot prove a skill, eligibility rule or offer. If no match, say so.",
+    process.env.ORBIT_STRATEGY_BALANCED==="on" && "Cover each requested capability exactly once. Prefer first-hand work to a matching title. Name the best supported person for each in order, with the narrowest useful question or handoff. State an unresolved gap plainly. Keep each role to one sentence where possible.",
     condition && "Check each premise. Distinguish stated requirements from preferences and your suggestions. Do not transfer one person's conditions to someone else. Note what remains unconfirmed.",
     "For a fact give only the requested evidence. For advice give an immediately usable ask per role and the decision it informs. Show dependencies only where supported. Do not add an outreach draft or recap.",
     growth && "For experiments propose a specific comparison, timebox, pass threshold and fallback. Measure the requested outcome rather than exposure.",

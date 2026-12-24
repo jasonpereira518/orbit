@@ -1,0 +1,664 @@
+{
+  "summary": {
+    "candidate": 14,
+    "baseline": 8,
+    "tie": 29,
+    "disagree": 27,
+    "pending": 0,
+    "unavailable": 2
+  },
+  "baseline": {
+    "required": 147,
+    "named": 120,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 9816.5,
+    "p95Ms": 11982,
+    "costMicros": 244892
+  },
+  "candidate": {
+    "required": 147,
+    "named": 143,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 5106,
+    "p95Ms": 7190,
+    "costMicros": 271724
+  },
+  "results": [
+    {
+      "id": "harbor-1-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately connects flood map design experience to relevant product and data skills, and correctly identifies the need to emphasize fintech-specific competencies for bank API roles. It references Dev Patel, who is confirmed as a product manager at Plaid working on bank-linking APIs, making the contact suggestion grounded and actionable. All claims are supported by the records, and the advice is directly relevant and feasible. / The response accurately distinguishes between the relevance of flood mapping experience and the requirements for a fintech product manager, referencing Dev Patel's bank API work and relevant municipal contacts. It correctly notes the lack of direct overlap and advises on skill emphasis. All claims are supported by the records, and the advice is actionable and specific to the user's context.",
+        "The response accurately identifies that flood mapping experience is not directly aligned with fintech product management, especially in the bank API space, and recommends emphasizing relevant skills like API integration and security. It references Dev Patel at Plaid, who is indeed building bank-linking APIs, and correctly notes that flood mapping is more relevant in municipal or geospatial contexts (Alec Wynn, Bina Das). The answer covers both the transferability of skills and the need to tailor the pitch, directly addressing the user's question. The advice is practical and actionable, with no extraneous information. / The response accurately connects flood map design experience to relevant product and data skills, and correctly identifies the need to emphasize fintech-specific skills for bank API roles. It references Dev Patel, who is indeed a product manager at Plaid working on bank-linking APIs, making the contact suggestion grounded and actionable. All claims are supported by the records, and the advice is directly relevant and feasible."
+      ]
+    },
+    {
+      "id": "harbor-2-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately reflects the note from 2026-02-11, which states Marcus offered an introduction to a Stripe engineer if the user applies for an MTS role. No other requirements are mentioned in the records. The answer is precise, covers the question fully, and is immediately actionable. / The response correctly states that Marcus Webb offered to introduce the user to a Stripe engineer if they apply for an MTS role, matching the note from 2026-02-11. It accurately notes there are no other requirements or alternative conditions in the records. The answer is concise, directly addresses the question, and references the relevant record. The mention of known Stripe engineers is extraneous but does not detract from the main answer.",
+        "The response correctly states that Marcus Webb offered to introduce the user to a Stripe engineer if they apply for an MTS role, as recorded on 2026-02-11. It accurately notes there are no other requirements or alternative conditions in the records. All claims are directly supported by the referenced note. The answer addresses the user's question fully and concisely, with no extraneous information. / The response accurately states that Marcus offered an introduction to a Stripe engineer contingent on applying for an MTS role, matching the 2026-02-11 note. No other requirements are recorded. The answer is precise, directly addresses the question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "harbor-3-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Maya Chen as a Stripe Payments Engineer and Tomás Rivera as a Datadog SRE Manager, both present in the records. It accurately notes Maya's direct relevance and Tomás's owed intro. It covers both roles, prioritizing Stripe due to stronger, actionable support. The advice is practical: reach out to Maya for Stripe prep and follow up with Tomás for Datadog insights, matching the user's time constraints and network leverage. / The response accurately identifies Maya Chen and Omar Haddad as Stripe contacts and Tomás Rivera as the Datadog SRE Manager, matching the records. It covers both roles, references relevant contacts, and suggests a practical split based on network strength and user goals. However, it slightly overstates the relevance of design lead goals to Stripe engineering prep, as no Stripe design leads are listed. The advice is actionable and tailored to the user's network.",
+        "The response accurately identifies Maya Chen and Omar Haddad as Stripe contacts and Tomás Rivera as the Datadog SRE Manager, matching the records. It covers both roles, references the user's goals, and gives a feasible, actionable split and outreach plan. However, it slightly overstates the relevance of design lead connections at Stripe, as no direct Stripe design leads are listed. The advice is practical and tailored to the user's network and goals. / The response correctly identifies Maya Chen as a Stripe Payments Engineer and Tomás Rivera as a Datadog SRE Manager, both in the user's network. It accurately notes Maya's direct relevance and Tomás's pending intro. It covers both roles, prioritizes Stripe due to stronger support, and gives actionable next steps. All claims are traceable to the records."
+      ]
+    },
+    {
+      "id": "harbor-4-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately notes that the records do not specify Lena's portfolio review style or Figma's hiring expectations, and correctly identifies Lena's mentoring role. It does not invent details or relationships. However, it does not address Anya Lee's approach, missing a requested comparison. The advice to ask Lena is practical but basic. / The answer correctly identifies Lena Kowalski as a Design Lead at Figma who mentors early-career designers, and notes that Figma is a software design company, making Lena's review more relevant than Anya's hardware design focus. It accurately states there is no explicit record comparing their review styles or detailing Figma's hiring expectations. The suggestion to reach out to Lena is practical and based on available data.",
+        "The response correctly identifies Lena Kowalski as a Design Lead at Figma who mentors early-career designers, and notes that Figma is a software design company, making Lena's review more relevant than Anya's hardware design focus. It accurately states there is no explicit comparison or detail about Anya's approach or Figma's hiring expectations in the records. The suggestion to reach out to Lena is practical and directly addresses the user's goal. / The response accurately states that the records do not specify Lena's portfolio review style or Figma's hiring expectations, and notes Anya's focus is hardware design. It correctly suggests asking Lena directly. All claims are supported by the provided data, and the answer covers the user's comparison request. The advice is practical and actionable."
+      ]
+    },
+    {
+      "id": "harbor-5-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies both Vera Stein and Kira Bell, referencing their specific needs: Vera's use of tablets and desire for automated grading, and Kira's monthly lesson trials and need for translated materials. It proposes leveraging their existing virtual routines, which is feasible and directly addresses the user's constraints. No unsupported claims or invented commitments are present. The answer is concise, actionable, and omits irrelevant advice. / The answer accurately identifies Vera Stein and Kira Bell, summarizes their constraints (tablets only, monthly trials, need for translated materials), and proposes feasible, actionable virtual trial strategies tailored to each. It avoids extraneous advice and references only the relevant people. Citations are traceable to the provided notes. No invented commitments or missing roles.",
+        "The answer accurately summarizes Vera's and Kira's constraints and proposes feasible, tailored virtual trial methods: digital quizzes for Vera's tablet-only classroom and virtual lesson trials for Kira's bilingual teacher community. It references the correct records and avoids extraneous advice. No invented relationships or missing roles. / The answer accurately identifies both Vera Stein and Kira Bell, referencing their specific needs: Kira's monthly lesson trials and need for translated materials, and Vera's use of tablets and desire to avoid manual grading. It proposes fitting trials into their existing virtual routines, which is feasible and directly addresses the user's constraints. The response is concise, actionable, and avoids unnecessary detail. Citations are traceable to the correct records."
+      ]
+    },
+    {
+      "id": "harbor-6-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Sofia Alvarez as having published on retrieval-augmented generation and being based in San Francisco, which is directly supported by the records. It notes no explicit expectation for applied roles, and accurately states that Sam Whitfield's notes do not mention RAG. It covers both reference people and the recruiter, but does not invent requirements or relationships. The advice to reach out to Sofia is practical and relevant. / The response accurately states that neither Sofia Alvarez nor Sam Whitfield are recorded as requiring retrieval-augmented generation experience for applied AI roles in San Francisco. It checks both contacts and notes for explicit expectations and distinguishes between research and applied tracks, matching the user's request. However, it could be more concise and actionable by directly stating that no such expectation is documented for applied roles in San Francisco, and that available evidence does not clarify if this is mostly for research tracks.",
+        "The response accurately identifies Sofia Alvarez as having published on retrieval-augmented generation and Sam Whitfield as having discussed agent evals, both in San Francisco. It correctly notes that neither is explicitly linked to applied roles or research tracks in the records, and that no expectation is stated for applied roles. All claims are supported by the provided contacts and notes. The answer covers both reference people and the user's location and role-type criteria. The summary is clear and directly addresses the user's question without unnecessary detail. / The response correctly identifies Sofia Alvarez as having published on retrieval-augmented generation and being in San Francisco, which is directly supported by the notes. It accurately notes no explicit expectation for Sam Whitfield or Hana Suzuki. However, it does not decisively answer whether retrieval-augmented generation is expected for applied roles versus research tracks, only inferring from Sofia's research background. All referenced people are checked, but the answer could be more precise about the lack of explicit evidence for applied roles. The suggestion to reach out to Sofia is practical and actionable."
+      ]
+    },
+    {
+      "id": "harbor-7-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately identifies Alec Wynn and Ruth Kim as the most relevant contacts for understanding evidence requirements for city analyst and climate investing roles, respectively, directly referencing their recorded interactions. It covers both roles as requested and provides actionable next steps without extraneous advice. / The response correctly identifies Alec Wynn as a resource for city analyst evidence, grounded in his work on local services and flood mapping. However, it overlooks Ruth Kim, who is explicitly a climate investor and has stated what evidence she requires for climate investing (two paid city pilots). Instead, it suggests Paige Hollis and Lucy Pruitt, who are not investors and have no record of advising on climate investing evidence. This misses a key reference person and provides less relevant alternatives, reducing both coverage and utility.",
+        "Alec Wynn is correctly identified as a city analyst with direct experience piloting flood mapping and specifying evidence needs (offline access, manual storm report handling). However, Ruth Kim is a climate investor who explicitly states her evidence requirement (two paid city pilots before reviewing a deck), but she is omitted. Paige Hollis and Lucy Pruitt are data analysts in energy/real estate, not climate investors, and have no record of advising on climate investing evidence. The answer misses the most relevant climate investing contact and suggests less relevant alternatives. / The response correctly identifies Alec Wynn and Ruth Kim as the most relevant contacts for understanding evidence requirements for city analyst and climate investing roles, respectively, and grounds this in specific, dated records. It covers both roles as requested and gives a clear, actionable next step. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "harbor-8-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Otto Lang as an investor who requires evidence of delivery cost savings, grounded in the note from 2026-05-20. It also references Elena Sato as an operations manager, but incorrectly includes Owen Tolliver and Kyle Barlow as relevant operations managers—these are distractors and not referenced in the main records. The advice to present both quantitative cost savings and operational process insights is feasible and matches the needs of both roles. However, the inclusion of distractor contacts slightly reduces factual grounding and coverage. / The response correctly identifies Otto Lang's explicit requirement for delivery cost savings evidence before considering a pitch, as stated in the records. For Eli Barlow, it infers operational priorities based on his title and company, which is reasonable but not directly supported by a specific standard or request in the records. Both roles are addressed, and the advice is actionable, though the operational manager's standards are generalized.",
+        "The response correctly identifies Otto Lang as an investor who requires evidence of delivery cost savings before considering a pitch, as supported by the note from 2026-05-20. Eli Barlow is listed as an operations manager at Bluefin Logistics, but there is no record of his specific standards or requirements for evidence. The advice to focus on operational details for Eli is reasonable but not directly grounded in any explicit record. The answer covers both reference people and provides actionable next steps for tailoring the presentation. / The response correctly identifies Otto Lang as an investor who requires evidence of delivery cost savings before considering a pitch, directly citing the relevant note. It also references operations managers (Elena Sato, Kyle Barlow, Owen Tolliver), but only Elena Sato is a verified operations manager at Bluefin Logistics; Kyle Barlow and Owen Tolliver are additional contacts, not in the main records, and there is no evidence that Owen or Kyle have expressed specific standards for delivery cost evidence. The advice to present both financial impact and operational process insights is grounded in the referenced requirements. The answer covers both investor and operations manager needs, but the references to Owen and Kyle are not fully supported by the records. The advice is practical and actionable, suggesting a dual-focused presentation and next steps."
+      ]
+    },
+    {
+      "id": "harbor-9-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states that Cleo Wood requires a working prototype for a pottery demo, as supported by the note from 2026-05-07. The answer directly addresses the user's question, is concise, and cites the correct record. / The response accurately confirms that Cleo Wood requires a working prototype for pottery demo pitches, directly referencing the 2026-05-07 note: 'A demo requires a working prototype.' It covers the user's question fully and provides a precise, actionable answer without extraneous detail.",
+        "The response accurately confirms that Cleo Wood requires a working prototype for pottery demo pitches, directly referencing the 2026-05-07 note: 'A demo requires a working prototype.' It covers the user's question fully and provides a precise, actionable answer without ambiguity. / The response accurately reflects the note for Cleo Wood dated 2026-05-07, which states that a demo requires a working prototype. The answer directly addresses the user's question, is concise, and cites the correct record. No extraneous information is included."
+      ]
+    },
+    {
+      "id": "harbor-10-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately matches Ada Brooks' and Anya Lee's stated preferences: Ada reviews a defect detection demo with false positives, and Anya offers a short critique if two sketches are selected. Both roles are covered, and the advice is actionable and concise. / The response accurately matches Ada's and Anya's stated preferences: Ada wants a defect detection demo with false positives, and Anya will critique two selected sketches. Both roles are covered, and the advice is actionable and concise. Citations are precise and traceable to the records.",
+        "The response accurately references Ada's and Anya's preferences: Ada wants a defect detection demo with false positives, and Anya will critique two selected sketches. It covers both requested reviews, gives actionable packaging advice, and cites the correct records. No invented commitments or missing roles. / The response accurately matches Ada Brooks' and Anya Lee's stated preferences: Ada requests a defect detection demo with false positives, and Anya offers a short critique if two sketches are selected. Both roles are covered, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-11-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response grounds its claims in the contact records for Omar Haddad (Stripe Solutions Architect) and Inés García (Shopify Engineering Manager), both of whom are relevant to the user's target roles. However, it incorrectly suggests that collaborating with these individuals or referencing them is itself a mentorship example, when the records do not show the user mentored anyone or was mentored by them. The answer does not identify any actual mentorship activities by the user, nor does it suggest how to credibly present mentorship experience if none is documented. It covers both requested roles but fails to provide concrete, actionable advice for demonstrating mentorship on a resume. The advice to reference collaboration is not equivalent to showing mentorship, and the response does not address how to construct or evidence mentorship examples if they are lacking. / The response accurately identifies Omar Haddad (Stripe) and Inés García (Shopify) as relevant contacts, referencing their roles and prior interactions. It suggests framing collaboration with Omar and engagement with Inés as mentorship, which is plausible but not directly supported by records as explicit mentorship. The answer covers both requested roles and provides actionable advice (drafting resume bullets, confirming with contacts). However, it slightly overstates the mentorship angle with Omar, as records only show technical collaboration, not mentorship. No invented commitments or relationships. The advice is practical and tailored to the user's goals.",
+        "The response accurately identifies Omar Haddad (Stripe) and Inés García (Shopify) as relevant contacts, referencing their roles and prior interactions. It suggests framing collaboration with Omar and engagement with Inés as mentorship, which is plausible but not directly supported by records of explicit mentorship. The answer covers both requested roles and provides actionable advice, though it slightly overstates the mentorship connection. No invented commitments or relationships beyond plausible framing. The suggestion to confirm with contacts is practical. / The response grounds its advice in the existence of Omar Haddad (Stripe Solutions Architect) and Inés García (Shopify Engineering Manager), both present in the records. However, it incorrectly suggests that collaborating with Omar or knowing Inés constitutes mentorship experience, when the records only show Omar helped with billing integration and Inés organizes an alum group. There is no evidence the user mentored anyone or was mentored by these contacts. The answer covers both Stripe and Shopify as requested, but does not provide concrete, credible ways to demonstrate mentorship—such as describing actual mentoring activities, outcomes, or roles held. The advice to 'frame your mentorship by referencing your collaboration' is not actionable without real mentorship examples. The answer is grounded in the contact data but extrapolates relationships not supported by the records."
+      ]
+    },
+    {
+      "id": "harbor-12-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately identifies Zoe's weekly availability and her ability to host a dispatch demo after a live delivery, as well as Dara's offer to benchmark route optimization using last month's anonymized routes. It proposes aligning the pilot with Zoe's meetup and inviting Dara for benchmarking, directly addressing both people's constraints and roles. All claims are traceable to the provided notes, and the plan is feasible and actionable. / The response correctly identifies Zoe Malik as available weekly and able to host a dispatch demo after a live delivery, as supported by the notes. Dara Singh's role (benchmarking route optimization) is acknowledged, but her availability is not specified in the records. The answer proposes a feasible sequence: schedule the live demo with Zoe, then arrange a separate session with Dara. However, it misses that Dara's participation is contingent on having last month's anonymized routes for benchmarking, not on live demo attendance. The answer is practical but could be more precise about Dara's requirements.",
+        "The response correctly identifies Zoe Malik as running a weekly food rescue meetup and available for a live dispatch demo after a live delivery, as supported by the notes. Dara Singh's record states she built route optimization for food deliveries and offered a benchmark against last month's anonymized routes, but does not specify her availability. The answer covers the need to coordinate both, suggesting scheduling with Zoe and a separate session for Dara, which is feasible and respects the constraints. However, it incorrectly claims Dara's details are missing, when her participation condition is present in the notes. The answer is actionable but could be more precise by explicitly referencing Dara's offer to benchmark after the live pilot, not just requesting her availability. / The response accurately identifies Zoe's weekly availability and her ability to host a dispatch demo after a live delivery, as well as Dara's offer to benchmark route optimization using last month's anonymized routes. It covers both requested participants and provides a feasible coordination plan by aligning the pilot with Zoe's meetup and inviting Dara for benchmarking. The answer is concise, actionable, and directly addresses the user's coordination challenge."
+      ]
+    },
+    {
+      "id": "harbor-13-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately cites the 2026-05-05 call note for Ruth Kim, which explicitly states her requirement for evidence of two paid city pilots before reviewing a deck. No subsequent notes or updates contradict or supersede this condition, so the answer is well-grounded, fully covers the request, and is immediately useful. / The response accurately states Ruth Kim's requirement for evidence of two paid city pilots before considering a pitch, directly referencing the 2026-05-05 call note. It checks for updates and finds none, covering the request fully and providing a clear, actionable answer.",
+        "The response accurately states Ruth Kim's requirement for evidence of two paid city pilots before considering a pitch, directly citing the 2026-05-05 call note. It checks for updates and finds none, covering the user's question fully and providing a clear, actionable answer. / The response accurately cites the 2026-05-05 call note, which states Ruth Kim wants evidence of two paid city pilots before reviewing a deck. No subsequent notes or updates contradict or supersede this requirement. The answer is precise, directly addresses the question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "harbor-14-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately incorporates Ola's need for a digital kiln booking system for six potters and Tariq's constraint of only sharing anonymized energy data. It covers multi-user scheduling, privacy, and practical pilot metrics, directly addressing the question. The answer is actionable and concise, with all claims traceable to the provided records. / The response accurately incorporates Ola's need for a kiln booking system for six potters and Tariq's constraint of only sharing anonymous energy data. It avoids linking energy data to individuals, matching the privacy requirement. The reminder is practical and relevant, though the connection to the 'design leads' goal is a stretch, as Ola is not tagged as a design lead. All claims are supported by the records.",
+        "The response accurately incorporates Ola's need for a kiln booking system for six potters and Tariq's constraint of only sharing anonymous energy data. It covers both requested aspects and provides a practical, privacy-respecting pilot structure. The reminder and goal linkage are relevant and actionable. / The response accurately incorporates Ola's need for a digital kiln booking system for six potters and respects Tariq's constraint of only sharing anonymized energy data. It covers multi-user scheduling, privacy, and practical pilot evaluation metrics. All claims are directly supported by the provided notes, and the structure is actionable and specific."
+      ]
+    },
+    {
+      "id": "harbor-15-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies Elena's and Marta's locations, language skills, and specific offers to help, as supported by the records. It covers both regional feedback needs and suggests a feasible asynchronous review process. No invented relationships or unsupported claims are present. The advice is actionable and tailored to the scenario. / The response accurately identifies Marta Silva as a reviewer for Portuguese translations for Portugal and Elena Sato as a resource for Brazil-specific adaptation, matching their locations and offers. It covers both requested feedback roles and gives a feasible, actionable sequence: prepare European Portuguese for Marta, then localize for Brazilian Portuguese for Elena. The advice is practical and directly addresses the user's goal of gathering feedback before launch.",
+        "The response accurately identifies Marta Silva as a reviewer for Portuguese translations for Portugal (Lisbon-based) and Elena Sato as a resource for Brazil-specific adaptation (grew up in São Paulo, speaks Portuguese, offered help for Brazil launch, based in Seattle). It covers both requested feedback roles and provides a feasible, actionable sequence: prepare European Portuguese for Marta, then localize for Brazilian Portuguese for Elena. The advice is concise and directly addresses the user's goal of gathering feedback before launch. / The response accurately identifies Elena's and Marta's locations, language skills, and specific offers to help, as recorded in the notes. It covers both regional feedback needs and suggests a feasible asynchronous review process. No invented relationships or unsupported claims. The advice is actionable and tailored to the scenario."
+      ]
+    },
+    {
+      "id": "harbor-16-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly matches each person to their relevant area: Vera (grading, tablets), Kira (translation), Bo (accessibility). The sequence is justified by classroom needs and each person's expertise. All claims are supported by the records, and the answer is actionable and concise. / The response accurately matches each person to the relevant pilot aspect: Vera (grading on tablets), Kira (translation for bilingual teachers), Bo (accessibility review). The sequence is logical and feasible, with actionable next steps. All claims are directly supported by the notes, and no roles are omitted.",
+        "The response accurately matches each person to the relevant pilot aspect: Vera for grading on tablets, Kira for translation, and Bo for accessibility, all supported by specific notes. The sequence is logical and actionable, with no missing roles or invented commitments. / The response correctly identifies Vera Stein as the classroom teacher with tablets and a grading need, Kira Bell as the translation/lesson trial lead, and Bo Ellis as the accessibility reviewer. The sequence—Vera (grading), Kira (translation), Bo (accessibility)—matches their roles and constraints. All claims are directly supported by the notes. The answer is actionable and omits extraneous advice."
+      ]
+    },
+    {
+      "id": "harbor-17-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately reflects that Juno Park can critique the system design but cannot refer, and that Leo Durand handles recruitment and can introduce you after application. It covers the sequence: get feedback from Juno, refine, then approach Leo. Both reference people are addressed, and the advice is actionable and tailored to the roles described in the records. / The response accurately reflects that Juno Park can critique the system design but cannot refer, and that Leo Durand handles recruitment and can introduce the user to a Meadowstack recruiter after application. It covers both reference people and their roles, and provides a clear, actionable sequence: send the diagram to Juno for critique, then apply and engage Leo, mentioning Juno's feedback. The advice is practical and directly addresses the user's situation without extraneous detail.",
+        "The response accurately reflects that Juno Park can critique the system design but cannot refer, and that Leo Durand handles recruitment and can introduce the user to a Meadowstack recruiter after application. It covers both reference people and their roles, and provides a clear, actionable sequence: send the diagram to Juno for critique, then apply and engage Leo, mentioning the prior discussion. This matches the user's constraints and leverages both contacts appropriately. / The response accurately reflects that Juno Park offered to critique the system design diagram but cannot refer, and that Leo Durand can introduce the user to a Meadowstack recruiter after application. It recommends a feasible, sequenced approach: get critique from Juno, refine, then approach Leo. Both reference people are addressed, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-18-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately summarizes Ben's requirement for Spanish SMS using synthetic examples and Luz's condition that all patient information be removed for her clinic admin community. It covers both reference people and the broader clinic admin audience, and gives clear, actionable steps for structuring the pilot. / The response accurately summarizes Ben Ortiz's requirement for synthetic Spanish SMS reminders and Luz Rivera's condition to remove all patient information for demos, both directly supported by the referenced notes. It covers both reference people and their constraints, and gives a clear, actionable structure for the pilot. No extraneous advice or ambiguity is present.",
+        "The response accurately identifies and addresses the privacy and audience constraints for both Luz Rivera and Ben Ortiz, referencing their requirements for synthetic data and removal of patient information. It covers both reference people and the broader clinic admin audience. The advice is actionable and directly tied to the records, with no extraneous information. / The response accurately summarizes Ben's requirement for Spanish SMS reminders using synthetic examples and Luz's condition that all patient information be removed for her clinic admin community. It covers both privacy and audience constraints for the named reference people and their communities, and suggests actionable steps. The answer is grounded in the records, directly referencing the relevant notes. The advice is practical and immediately usable, with a clear next step."
+      ]
+    },
+    {
+      "id": "harbor-19-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Dara Singh's need for route data for benchmarking and Finn Lane's requirement for SMS dispatch to drivers. It recommends sequencing Dara's pilot first to generate data that can inform Finn's SMS pilot, which is supported by the notes. However, it incorrectly claims that engaging Dara and Finn helps meet the goal of 'meet three design leads,' which is not supported by their roles (neither is a design lead). The answer is otherwise actionable and well-grounded in the records. / The response accurately identifies Dara Singh's need for historical route data for benchmarking and Finn Lane's requirement for SMS dispatch for drivers. It correctly sequences Dara's pilot before Finn's, ensuring data is available for benchmarking before operational SMS rollout. Both reference people are addressed, and the advice is actionable, suggesting confirmation of timelines with both parties. However, the answer could be more precise about overlapping pilots if feasible, and the citations are not directly traceable to the provided record IDs, but the content matches the notes.",
+        "The response accurately identifies Dara Singh's need for historical route data for benchmarking and Finn Lane's requirement for SMS dispatch to drivers. It correctly sequences Dara's pilot before Finn's, ensuring data is available for benchmarking before operational SMS rollout. Both reference people are addressed, and the advice is actionable, suggesting confirmation of timelines with both parties. The answer is grounded in the provided notes and does not introduce unsupported claims. / The response correctly identifies Dara Singh's need for route data for benchmarking and Finn Lane's requirement for SMS dispatch for drivers. It recommends sequencing Dara's pilot first to generate data, then Finn's, aligning both operational and data needs. However, it incorrectly claims this advances the user's goal to meet three design leads—neither Dara nor Finn is a design lead. The answer is otherwise grounded in the records and actionable."
+      ]
+    },
+    {
+      "id": "harbor-20-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Pia Flores requires repeat transaction data before considering fundraising introductions, as explicitly noted in the 2026-05-10 call record. The answer is precise, directly addresses the question, and cites the relevant interaction. / The response correctly states that Pia Flores requires repeat transaction data before considering fundraising introductions, as documented in the note from 2026-05-10. The answer is precise, directly addresses the question, and cites the relevant record.",
+        "The response correctly states that Pia Flores requires repeat transaction data before any fundraising introduction, directly matching the note from 2026-05-10. The answer is precise, covers the specific ask, and is immediately actionable with no ambiguity. / The response correctly states that Pia Flores requires repeat transaction data before considering fundraising introductions, as explicitly documented in the note from the 2026-05-10 call. The answer is precise, directly addresses the user's question, and cites the relevant record."
+      ]
+    },
+    {
+      "id": "harbor-21-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately grounds Cleo's requirement for a working prototype and Ola's need for a kiln booking pilot, both from the records. It covers both conditions by proposing a joint event at Cleo's fair and integrating Ola's pilot. The plan is feasible and actionable, suggesting confirmation steps with both parties. No extraneous advice or ambiguity is present. / The response accurately identifies Cleo's requirement for a working prototype and Ola's need for a kiln booking pilot, both supported by dated notes. It proposes a feasible plan: demo the prototype at Cleo's quarterly event and include Ola's booking system for the six potters. The answer covers both people's conditions and provides a clear, actionable next step.",
+        "The response accurately identifies Cleo's requirement for a working prototype and Ola's need for a kiln booking pilot, both supported by dated notes. It proposes a feasible plan: host the demo at Cleo's quarterly event and integrate Ola's pilot, covering both conditions. The advice is actionable and directly addresses the coordination challenge. / The response accurately grounds Cleo's requirement for a working prototype demo at her quarterly pottery fair and Ola's need to pilot kiln booking for six potters. It proposes a feasible plan to combine both pilots at the same event, covering both reference people and their conditions. The advice is actionable: organize the demo at Cleo's event and integrate Ola's booking pilot into the logistics, with clear next steps to confirm details with both. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "harbor-22-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The answer correctly identifies Otto Lang's requirement for delivery cost savings evidence and Dara Singh's offer to benchmark routes, both supported by dated notes. However, the recommended sequence is reversed: Dara's benchmark enables the cost savings evidence Otto needs. The answer misses this dependency, reducing coverage and utility. / The response correctly identifies Otto's requirement for delivery cost savings evidence and Dara's offer to benchmark routes, but it suggests presenting cost savings before benchmarking, which is not feasible. Benchmarking with Dara's anonymized data is necessary to generate credible cost savings evidence for Otto. The correct sequence is: (1) work with Dara to benchmark routes using anonymized data, (2) use the results to calculate and present delivery cost savings to Otto. The answer covers both reference people but reverses the practical order, reducing utility and coverage.",
+        "The response correctly identifies Otto's requirement for delivery cost savings evidence and Dara's offer to benchmark routes. However, it suggests presenting to Otto first, but Dara's benchmark could help generate the cost savings evidence needed for Otto. The optimal sequence is to benchmark with Dara first, then use those results to demonstrate cost savings to Otto. The answer covers both reference people but misses this key sequencing detail, which affects practical usefulness. / The response correctly identifies Otto Lang's requirement for delivery cost savings evidence and Dara Singh's offer to benchmark routes, both supported by the records. However, the recommended sequence is reversed: Dara's benchmark enables the cost savings evidence Otto needs. The answer covers both people but misses the optimal order for persuasive evidence. Utility is reduced by this sequencing error, though the advice is otherwise actionable."
+      ]
+    },
+    {
+      "id": "harbor-23-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately states Alec Wynn's requirement for offline spreadsheet access, directly referencing the 2026-05-04 call note. There is no newer note or update indicating a change in his requirements, so the answer is well-grounded, covers the request, and is immediately useful. / The response accurately cites the 2026-05-04 note stating Alec Wynn needs offline spreadsheet access for a city flood mapping pilot and confirms no updated requirements are recorded. All claims are directly supported by the records, and the answer is concise and actionable.",
+        "The response accurately cites the 2026-05-04 note stating Alec Wynn needs offline spreadsheet access for a city flood mapping pilot and confirms no updates to his requirements. All claims are directly supported by the records, and the answer is concise and actionable. / The response accurately cites the 2026-05-04 call note, which states Alec Wynn needs offline access for flood mapping pilots due to manual spreadsheet work. No newer notes or updates contradict or modify this requirement, so the answer is well-grounded, fully covers the question, and is immediately useful."
+      ]
+    },
+    {
+      "id": "harbor-24-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Marta Silva as the best first contact for Portuguese translation feedback, citing her Lisbon location, Portuguese fluency, and explicit offer to test translations for a Portugal launch (note trial-13). Elena Sato is accurately described as Brazil-focused and Seattle-based (note large-brazil). The answer addresses the user's constraints (Portuguese outreach, pilot launch) and provides a clear, actionable next step. / The response correctly identifies Marta Silva as the best first contact for Portuguese translation feedback, citing her Lisbon location, native language skills, and explicit offer to test translations for a Portugal launch (note trial-13). It distinguishes Elena Sato's offer as Brazil-focused and less relevant for a Portugal pilot, matching the user's constraint of Portuguese-only outreach. All claims are directly supported by the records, and the advice is immediately actionable.",
+        "The response correctly identifies Marta Silva as the best first contact for Portuguese translation feedback, citing her offer to test translations for a Portugal launch and her Lisbon location (note trial-13). Elena Sato's offers are Brazil-focused (notes large-brazil, large-adopter), making her less relevant for initial outreach in Portugal. All claims are directly supported by the notes. The answer covers both requested aspects (translation feedback and regional context) and provides a clear, actionable next step. / The response correctly identifies Marta Silva as the best first contact for Portuguese translation feedback, citing her Lisbon location, Portuguese fluency, and explicit offer to test translations for a Portugal launch (note trial-13). Elena Sato is accurately described as Brazil-focused and Seattle-based (note large-brazil). Both roles and offers are matched to the user's outreach constraint. The advice is actionable and omits irrelevant detail."
+      ]
+    },
+    {
+      "id": "harbor-25-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies the key decision: integrating translated lesson materials and tablet-based math quizzes within Vera's device constraints (tablets only). It references both Kira's and Vera's needs and the specific device limitation. All claims are directly supported by the notes. The answer is concise, actionable, and addresses both parties' requirements without extraneous detail. / The response accurately identifies that the key decision is about the format and delivery method for bilingual materials compatible with tablets, directly addressing both Kira's and Vera's needs as described in the records. It references the correct people and their constraints, and the answer is actionable and concise.",
+        "The response accurately identifies that the key decision is about the format and delivery method for translated materials compatible with tablets, directly addressing both Kira's and Vera's needs as described in the records. Both reference people are covered, and the answer is actionable and concise. / The response accurately identifies the key decision: integrating translated lesson materials and tablet-based math quizzes within Vera's device constraints (tablets only). It references both Kira's and Vera's needs, and correctly notes the lack of further device details. The answer is concise, actionable, and directly addresses the coordination challenge."
+      ]
+    },
+    {
+      "id": "harbor-26-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately summarizes Zoe's and Finn's constraints: Zoe only hosts demos after live deliveries, and Finn requires SMS for drivers. It proposes a three-person pilot involving Zoe, Finn, and a volunteer driver, which is consistent with the records. It notes the absence of a named third person and suggests recruiting from their volunteer pools, which is justified by the data. The answer is actionable and respects all constraints, but could be more specific about sequencing and scheduling steps. / The answer correctly identifies Zoe Malik and Finn Lane, incorporates their constraints (Zoe: demo only after live delivery; Finn: SMS for drivers), and proposes a third participant (volunteer driver) to bridge both contexts. It does not invent commitments or roles. The flow is feasible and actionable, but does not specify exact scheduling steps or address potential conflicts in volunteer availability, which could be relevant for practical execution.",
+        "The response accurately identifies Zoe Malik and Finn Lane, correctly applies their constraints (demo after live delivery, SMS for drivers), and proposes a feasible three-person flow by including a volunteer driver from Zoe's community. It does not invent relationships or commitments. All claims are traceable to the provided notes. The answer is actionable and concise, but could be more explicit about sequencing and volunteer scheduling specifics. / The response accurately summarizes Zoe's and Finn's constraints using direct evidence from the records. It proposes a feasible flow: scheduling Zoe's demo after a live delivery, integrating SMS for Finn, and involving a third volunteer driver. It notes the absence of a named third participant and suggests a practical next step. All claims are grounded in the records, and the answer is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-27-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Nadia Brennan's group and event format for product trials, grounded in the records. However, it incorrectly claims Elena is not in contacts and substitutes Ben Ortiz for operational feedback, missing the explicit request to engage Elena, who is present and relevant. The advice is partially actionable but omits a direct plan for Elena, reducing coverage and utility. / The response accurately identifies Nadia's and Elena's roles, event formats, and relevant notes. It proposes feasible, distinct engagement strategies for each, matching their preferences and constraints. Nadia's Denver location is confirmed; Elena's is correctly left unspecified. No invented relationships or commitments. The answer is actionable and concise.",
+        "The response accurately identifies Nadia's and Elena's roles, event formats, and geographic separation, referencing Nadia's monthly product trials and Elena's operational pilot need. It proposes feasible, distinct engagement strategies for each, matching the user's goal. Nadia is confirmed in Denver; Elena's location is Seattle, which is not mentioned but does not affect the engagement plan. All claims are traceable to the records. / The response correctly identifies Nadia Brennan's group and event format, and acknowledges the geographic separation. However, it incorrectly claims Elena is not in contacts and substitutes Ben Ortiz for operational feedback, missing the user's explicit request to engage Elena. This substitution is not justified, as Elena Sato is present in the records and has relevant operational experience. The advice to contact Ben instead of Elena does not fully address the user's goal."
+      ]
+    },
+    {
+      "id": "harbor-28-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately reflects the note from 2026-05-09, which states Tariq Noor can share anonymized power readings but not customer names. No new privacy limitations are recorded. The answer is precise, covers the specific privacy question, and is immediately usable. / The response accurately reflects the 2026-05-09 note for Tariq Noor, which states he can share anonymized power readings but not customer names. There is no evidence of new privacy limitations in the records. The answer is precise, covers the question fully, and is immediately usable.",
+        "The response accurately reflects the note from 2026-05-09, which states Tariq Noor can share anonymized power readings but not customer names. There is no evidence of new privacy limitations in the records. The answer is precise, directly addresses the question, and cites the correct source. / The response accurately reflects the note from 2026-05-09, which states Tariq Noor can share anonymized power readings but not customer names, and there is no record of new privacy limitations. All claims are directly supported by the referenced note."
+      ]
+    },
+    {
+      "id": "harbor-29-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately identifies Ada's requirement (demo must include false positives) and Max's condition (demo must be published before introduction). Both are directly supported by the notes. The answer covers both requested actions and provides a clear, actionable sequence. No extraneous advice or ambiguity is present. / The response accurately identifies Ada Brooks's requirement (demo must include false positives) and Max Cole's condition (introduction only after demo is published), both directly supported by the records. It covers both requested actions and provides a clear, actionable sequence: finalize and publish the demo with false positives, share with Ada for review, then approach Max. No extraneous advice is included.",
+        "The response accurately identifies Ada Brooks's requirement (demo must include false positives, mindful of her time) and Max Cole's condition (introduction only after demo is published). It sequences the actions correctly: finalize/publish demo, share with Ada for review, then approach Max. All claims are directly supported by the records. No roles are missing and the advice is actionable and concise. / The response accurately identifies Ada's requirement (include false positives) and Max's condition (publish the demo first), both directly supported by the notes. It covers both requested actions and provides a clear, actionable sequence. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "harbor-30-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states that Luz Rivera can run a privacy-safe demo using synthetic patient data, as she requires all patient information to be removed. It also correctly notes that Ben Ortiz requires synthetic examples for his Spanish SMS pilot. Both requirements are directly supported by the referenced notes. The answer covers both Luz's and Ben's needs and provides a feasible, actionable next step. No extraneous advice or invented commitments are present. / The response accurately states that both Luz Rivera and Ben Ortiz require synthetic patient examples for demos/pilots, as supported by their respective notes. It covers both how Luz can run a privacy-safe demo and how this satisfies Ben's Spanish SMS pilot needs. The answer is actionable, suggesting coordination and alignment steps, and avoids extraneous advice.",
+        "The response accurately states that both Luz Rivera and Ben Ortiz require synthetic patient examples for demos/pilots, as supported by their respective notes. It covers both parties' privacy requirements and proposes a feasible, privacy-safe approach. The next steps are actionable and relevant. / The response accurately states that Luz Rivera requires all patient information to be removed for her demo and that Ben Ortiz requires synthetic examples for his Spanish SMS pilot, both directly supported by the notes. It covers both Luz's and Ben's requirements and provides a feasible, actionable next step. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "harbor-31-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately summarizes that Alec Wynn requires offline access for a city pilot and that Bina Das can only host a workshop after such a pilot. It correctly sequences the steps and identifies the prerequisite. Both reference people are addressed, and the advice is actionable. Citations are present but use nonstandard labels; however, the facts are directly traceable to the provided notes. / The response accurately states that Alec Wynn requires offline features for a city pilot and that Bina Das can only host a workshop after such a pilot. It covers both parties' requirements and sequences the steps correctly. The answer is concise, actionable, and directly grounded in the provided notes.",
+        "The response accurately synthesizes both Bina's and Alec's requirements: Alec needs offline access for a city pilot, and Bina can only host a workshop after such a pilot. It clearly sequences the steps and aligns with the municipal constraints described in the notes. The answer is concise, actionable, and directly addresses the joint arrangement needed. / The response accurately identifies that Alec requires offline access for the pilot and that Bina can only host a workshop after a city pilot. It correctly sequences the steps and specifies the municipal constraint. Both reference people are addressed, and the answer is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-32-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response assigns translation review to Kira (who runs a bilingual teacher community and needs translated materials), accessibility feedback to Bo (an accessibility specialist who can review screen reader navigation), and grading workflow to Vera (math instructor piloting bilingual quizzes on tablets). Each allocation matches the person's documented expertise and context. All claims are directly supported by the notes, and the answer covers all requested roles and constraints, including Vera's tablet-only classroom. The advice is immediately actionable and unambiguous. / The response accurately assigns translation review and pilot testing to Vera (math teacher, tablet classroom), accessibility feedback to Bo (accessibility specialist, agreed to review screen reader navigation), and grading workflow to Kira (runs bilingual tutoring, needs translated materials). All roles and constraints are matched to the correct people, with evidence from contact records and notes. The answer is actionable and concise, with no extraneous advice.",
+        "The response correctly assigns accessibility feedback to Bo (accessibility specialist, can review screen reader navigation), translation review and pilot testing to Vera (math teacher, bilingual quiz pilot, tablets only), and grading workflow to Kira (runs bilingual tutoring, hosts lesson trials, needs translated materials). All roles and constraints are matched to the reference notes. The answer is precise, actionable, and grounded in the provided records. / The response assigns translation review to Kira (who runs a bilingual teacher community and needs translated materials), accessibility feedback to Bo (an accessibility specialist who reviews screen reader navigation), and grading workflow to Vera (math instructor piloting bilingual quizzes on tablets). Each allocation matches the person's documented expertise and context. All three reference people are covered, and the answer is directly actionable for the user's pilot planning."
+      ]
+    },
+    {
+      "id": "harbor-33-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately cites the 2026-05-10 call note, which states Pia Flores requires repeat transaction data before any fundraising introduction. There is no evidence in the records of a change in this requirement or mention of new funds affecting her criteria. The answer is precise, directly addresses the question, and is immediately actionable. / The response accurately cites the 2026-05-10 note stating Pia Flores requires repeat transaction data before any fundraising introduction. There is no evidence in the records of a change to this requirement or mention of new funds affecting her criteria. The answer is precise, directly addresses the question, and is immediately actionable.",
+        "The response accurately cites the 2026-05-10 note that Pia Flores requires repeat transaction data before any fundraising introduction and correctly states there is no evidence of a change in this requirement. Pia is referenced and the answer is directly actionable for planning a pitch. / The response accurately cites the 2026-05-10 call note, which states Pia Flores requires repeat transaction data before any fundraising introduction. There is no evidence in the records of a change in this requirement or mention of new funds affecting her criteria. The answer is precise, directly addresses the user's question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "harbor-34-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately summarizes the conditions for introductions from Marcus (Stripe engineer after MTS application) and Leo (Meadowstack recruiter after data platform application), both supported by notes. It compares the value of an engineering vs recruiter intro, aligns with the user's goal of early network activation, and gives a clear, actionable recommendation. All reference people are addressed and the answer is concise and directly usable. / The response accurately identifies that Marcus's Stripe intro is contingent on applying for an MTS role and Leo's Meadowstack intro is contingent on applying for a data platform job. It checks the relevant contacts and notes, and ties the decision to the user's stated goals. However, it slightly overstates the leverage of existing Stripe contacts without evidence that Maya or Omar would be involved in the intro. It covers both options and their conditions, but could be more concise and explicit about the lack of direct design lead or investor connections. The advice is actionable and grounded in the records.",
+        "The answer accurately identifies the conditional nature of both introductions (Marcus for Stripe MTS, Leo for Meadowstack data platform), references the correct contacts, and weighs the decision in light of the user's stated goals. It notes the lack of direct design lead or investor connections, and correctly highlights the broader network at Stripe. However, it slightly overstates the leverage of existing Stripe contacts for immediate network activation, as neither Maya nor Omar is confirmed to be involved in the intro. The answer covers all requested decision factors and is actionable. / The response accurately summarizes the conditions for introductions from Marcus (Stripe engineer after MTS application) and Leo (Meadowstack recruiter after data platform application), both supported by notes. It compares the value of an engineering vs. recruiter intro, aligns with the user's goal of early network activation, and recommends prioritizing Marcus's offer for a more influential technical contact. All requested people and conditions are addressed, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-35-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately summarizes Anya Lee's and Ada Brooks's offers: Anya will critique two hardware sketches, Ada will review a defect detection demo with false positives. It proposes a structure matching their constraints and domains, directly grounded in the notes. All requested roles are covered, and the advice is actionable and concise. / The response accurately matches Anya's offer to critique two hardware sketches and Ada's willingness to review a defect detection demo with false positives, both as per the records. It covers both reference people and their constraints, and gives a clear, actionable structure for the session.",
+        "The response accurately grounds its recommendations in the notes: Anya offers a short critique if two sketches are selected, and Ada reviews a defect detection demo with false positives. Both roles are covered, and the structure is actionable and respects their time constraints. / The response accurately summarizes Anya Lee's and Ada Brooks's offers: Anya will critique two hardware sketches, Ada will review a defect detection demo with false positives. It proposes a structure matching their constraints and domains, directly grounded in the notes. Both reference people are included, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-36-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately summarizes Juno's offer to critique the diagram (but not refer) and Leo's role in the hiring process, matching the records. It covers both reference people and the user's constraint of a one-page overview. The advice is actionable and respects each person's stated boundaries. / The response accurately reflects Juno's offer to critique the diagram (but not refer) and Leo's role in the hiring process, both supported by dated notes. It covers the user's constraint (one-page overview) and provides a feasible, sequenced plan. No roles or steps are missing, and the advice is actionable.",
+        "The response accurately summarizes Juno's offer to critique the diagram (trial-0) and Leo's role in the hiring process (trial-1), and correctly sequences the actions: send the diagram to Juno for feedback, then apply and engage Leo. It does not invent relationships or overstate authority. However, the mention of 'design leads' is not directly relevant to the user's stated goal, and the suggestion to draft an email is extraneous since the user did not request it. / The response accurately summarizes Juno's offer to critique a one-page diagram (with no referral) and Leo's offer to introduce to a recruiter after application, matching the records. It covers both requested inputs and provides a feasible, actionable sequence: send to Juno for critique, then apply and engage Leo. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "harbor-37-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies that Vera Stein should pilot the bilingual quizzes on tablets first, as she is focused on classroom grading and only has tablets. Bo Ellis, who reviews screen reader accessibility, should participate after Vera, using a test link. This matches the constraints in the records: Vera's pilot is for classroom grading on tablets (2026-05-12), and Bo can review accessibility after receiving a test link (2026-05-13), but cannot approve purchases. The sequencing is feasible and actionable within a classroom week, with clear next steps. / The response correctly sequences Vera's classroom pilot before Bo's accessibility review, matching their roles and constraints: Vera pilots quizzes on tablets, Bo reviews screen reader navigation after receiving a test link. Both tasks fit within a classroom week, and no missing roles or steps are evident.",
+        "The response accurately sequences Vera's classroom pilot before Bo's accessibility review, matching their roles and constraints: Vera pilots quizzes on tablets, Bo reviews screen reader navigation after receiving a test link. Both are referenced by name and their requirements are grounded in the records. The answer is actionable and fits a classroom week, with no missing roles or invented commitments. / The response correctly sequences Vera Stein's classroom pilot before Bo Ellis's accessibility review, matching their constraints: Vera only has tablets and wants to pilot grading, Bo reviews screen reader navigation after receiving a test link. Both roles are covered, and the advice is actionable for a classroom week."
+      ]
+    },
+    {
+      "id": "harbor-38-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately identifies Dara's benchmarking offer and Finn's SMS dispatch requirement, both supported by dated records. It proposes a feasible two-week schedule with early/mid benchmarking and continuous SMS dispatch, covering both repeat use and efficiency gains. The advice is actionable and directly addresses both reference people. / The response accurately summarizes Dara's and Finn's requirements based on the notes: Dara benchmarks route optimization against last month's anonymized routes, and Finn needs SMS dispatch for food rescue pilots. It proposes running both pilots concurrently for two weeks, which is feasible and meets the repeat use and efficiency demonstration criteria. However, it does not specify the minimum number of cycles or iterations required for 'repeat use,' nor does it detail what constitutes 'measurable efficiency gains,' leaving some ambiguity. The answer is grounded in the records and covers both reference people, but could be more actionable with concrete metrics or scheduling details.",
+        "The response accurately references Dara Singh's offer to benchmark route optimization using last month's anonymized routes and Finn Lane's need for SMS dispatch in a food rescue pilot. It covers both requested outcomes—repeat use and measurable efficiency gains—within the two-week window, suggesting concurrent pilots and multiple cycles. The answer is practical and actionable, though it could be more specific about the minimum number of cycles or data points needed for 'repeat use.' / The response accurately identifies Dara's benchmarking offer and Finn's SMS dispatch requirement, both directly supported by the records. It proposes a feasible two-week pilot with early/mid benchmarking and continuous SMS dispatch, covering both repeat use and efficiency gains. The advice is actionable and tailored to the constraints."
+      ]
+    },
+    {
+      "id": "harbor-39-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Cleo Wood requires a working prototype for pottery fair demos, as supported by the 2026-05-07 note. It accurately notes there is no evidence of pre-screening with concept materials. All claims are directly grounded in the records and fully address the user's question. / The response correctly states that Cleo Wood requires a working prototype for pottery fair demos, as per the 2026-05-07 note. It accurately notes no evidence of pre-screening with concept materials. All claims are directly supported by the records, and the answer is concise and actionable.",
+        "The response correctly states that Cleo Wood requires a working prototype for pottery fair demos, as supported by the 2026-05-07 call note. It accurately notes no evidence of pre-screening with concept materials, fully addressing the user's question with precise, traceable evidence. / The response accurately cites the 2026-05-07 call note, which states that Cleo Wood requires a working prototype for a demo at her pottery fair. It directly addresses the user's question and confirms that concept materials or slide decks alone are insufficient, with no evidence of alternative pre-screening methods in the records."
+      ]
+    },
+    {
+      "id": "harbor-40-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately describes Bina's monthly workshops and Ivan's validation process, both supported by records. It covers scheduling, data sharing, and workflow, addressing both Bina's and Ivan's roles. The workflow is feasible and actionable, with clear next steps. Citations are precise and relevant. / The response accurately identifies Bina Das's monthly workshop cadence and demo requirement after a city pilot, and Ivan Cruz's need for historical rainfall data and forecast error charts for validation, both directly supported by the records. It covers both workflow and data sharing for each person, and gives actionable next steps without ambiguity.",
+        "The response accurately references Bina Das's monthly workshops and her requirement for a city pilot before hosting a demo, as well as Ivan Cruz's offer to validate forecasts using historical rainfall data and error charts. It covers both workflow (monthly schedule, pilot demo) and data sharing (historical data, error charts) for each person. The answer is actionable, specifying coordination steps and required materials, with no extraneous advice. / The response accurately grounds Bina's and Ivan's roles and constraints in the records: Bina hosts monthly workshops for municipal planners and can host a demo after a city pilot; Ivan validates flood forecasts against historical rainfall gauges and offered to review forecast error charts. The workflow covers scheduling within Bina's monthly cadence, sharing data outputs with Ivan, and sequencing validation after workshops, matching both parties' requirements. The answer is actionable, specifying steps and communication, with no extraneous advice."
+      ]
+    },
+    {
+      "id": "harbor-41-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately summarizes Alec's need for offline access and Bina's requirement for a working city pilot before hosting a workshop, both directly supported by the records. It covers both parties' requirements and proposes a feasible, actionable sequence: Alec delivers the offline pilot before the next workshop. No extraneous advice or ambiguity is present. / The response accurately summarizes Alec Wynn's need for offline access and Bina Das's requirement to see a working city pilot before hosting a workshop, both directly supported by the records. It covers both parties' requirements and proposes a feasible, actionable sequence: Alec completes the pilot before Bina's next workshop. The answer is concise, practical, and avoids extraneous advice.",
+        "The response accurately summarizes Alec's need for offline access and Bina's requirement to see a working city pilot before hosting a workshop. It proposes a feasible arrangement: Alec completes the pilot with offline access before Bina's next workshop, enabling her to host the demo. All claims are directly supported by the records, and the answer is actionable and concise. / The response accurately summarizes Alec's need for offline access and Bina's requirement for a working city pilot before hosting a workshop, both directly supported by the notes. It covers both parties' requirements and proposes a feasible, actionable sequence: Alec delivers the offline pilot before the next workshop, enabling Bina to proceed. No roles or constraints are missed, and the advice is clear and immediately actionable."
+      ]
+    },
+    {
+      "id": "harbor-42-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Tariq Noor provides only anonymized power readings with no customer names, directly matching the 2026-05-09 note. It correctly notes no evidence of updated privacy constraints. All claims are traceable to the cited record, and the answer is concise and actionable. / The response accurately states that Tariq Noor provides only anonymized power readings with no customer names, based on the 2026-05-09 note. It correctly notes no newer privacy constraints are recorded and advises confirmation before requesting data. All requested aspects are addressed and grounded in the latest available record.",
+        "The response accurately states that Tariq Noor provides only anonymized power readings with no customer names, based on the 2026-05-09 note. It correctly notes no newer privacy constraints are recorded and advises confirmation before requesting data, directly addressing the user's question. / The response accurately states that Tariq Noor provides only anonymized power readings with no customer names, directly matching the 2026-05-09 note. It correctly notes no evidence of updated privacy constraints. All requested aspects are addressed and the answer is immediately actionable."
+      ]
+    },
+    {
+      "id": "harbor-43-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately identifies Cleo's requirement for a working prototype at her pottery fair and Ola's need for a kiln booking system for six potters. It proposes confirming Cleo's timeline, piloting the booking system with Ola, and aligning both for the event. All claims are directly supported by the records. However, it does not specify concrete steps for integrating the prototype with the booking system or address potential technical/user constraints in detail. / The response accurately identifies Cleo's need for a working prototype and Ola's concern about kiln access for six potters, both supported by the records. It recommends a feasible, actionable next step—arranging a joint meeting—to coordinate both requirements. No invented commitments or missing roles.",
+        "The response accurately identifies Cleo's need for a working prototype and Ola's concern about coordinating kiln access for six potters, both supported by the records. It recommends a feasible, actionable next step—arranging a joint meeting—to address both requirements. However, it does not propose a specific scheduling or technical solution for managing kiln access during the event, missing an opportunity for deeper optimization. / The response accurately identifies Cleo's requirement for a working prototype at the pottery fair and Ola's need for a kiln booking system for six potters, both directly supported by the records. It proposes confirming Cleo's prototype needs, implementing/testing a booking pilot for Ola, and aligning schedules to avoid conflicts, which addresses both requirements. However, it lacks specific sequencing or actionable steps for integrating the prototype demo with the booking system during the event, and does not mention any constraints or fallback options if the prototype is not ready."
+      ]
+    },
+    {
+      "id": "harbor-44-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response assigns grading to Vera and translation to Kira, which matches their profiles and notes. However, it incorrectly assigns accessibility to Marta Silva, who is not among the specified reference people (Bo Ellis is the accessibility specialist). This omits Bo's relevant expertise and role. The answer is otherwise grounded in the records and actionable. / The response accurately assigns Vera to grading (she's the math instructor with tablets), Kira to translation (she runs a bilingual teacher community and needs translated materials), and Bo to accessibility (he audits digital services and can review screen reader navigation). All roles are supported by the records, and the answer addresses each requested workflow without overlap or omission. The advice is immediately actionable and tailored to the classroom context.",
+        "The response accurately assigns Vera to grading, Kira to translation, and Bo to accessibility, matching each person's expertise and stated interests from the records. It checks for authority and overlap, and the division is practical for a classroom pilot. All requested roles are covered with no ambiguity. / The response assigns grading to Vera and translation to Kira, both well-supported by records. However, it incorrectly assigns accessibility to Marta Silva, who is not among the referenced people (Bo Ellis is the accessibility specialist per records). This omits Bo's relevant role and introduces an unsupported participant. The advice is otherwise practical and actionable."
+      ]
+    },
+    {
+      "id": "harbor-45-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies Dara Singh and Finn Lane's roles and requirements, referencing their offers to benchmark route optimization and pilot SMS dispatch. It proposes a feasible sequence—Dara's technical evaluation early, Finn's SMS pilot concurrently or after—within the two-week window, and ties this to the user's broader goals. The answer is actionable and avoids extraneous advice, but could be more explicit about overlapping tasks or dependencies. / The response accurately identifies Dara Singh's technical benchmarking offer and Finn Lane's SMS dispatch pilot requirements, both supported by records. It proposes a feasible, actionable schedule fitting both within two weeks, with clear sequencing and no invented commitments. It notes the need to confirm availability, which is not specified in records. The answer is concise, directly addresses the user's request, and is immediately actionable.",
+        "The response accurately identifies Dara Singh's offer to benchmark route optimization using anonymized routes and Finn Lane's need for an SMS-based dispatch pilot, both within a two-week window. It proposes a feasible sequencing—Dara's benchmarking early, Finn's SMS pilot overlapping—matching the user's goal to demonstrate value to both. It notes the lack of explicit scheduling constraints and recommends confirming availability, which is practical. All claims are directly supported by the records, and the answer is actionable without extraneous detail. / The response accurately identifies Dara Singh and Finn Lane's roles and requirements, referencing their offers to benchmark route optimization and pilot SMS dispatch. It proposes a feasible sequence—Dara's technical evaluation early, Finn's SMS pilot concurrently or after—within the two-week window, matching the user's goal. The answer is actionable and avoids extraneous advice, but could be more explicit about overlapping tasks or dependencies."
+      ]
+    },
+    {
+      "id": "harbor-46-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states that Cleo Wood requires a working prototype for a demo at the pottery fair, as supported by the 2026-05-07 note. It correctly finds no evidence of pre-screening concepts before the event and does not speculate beyond the records. / The note from 2026-05-07 explicitly states that Cleo Wood requires a working prototype for a demo at the pottery fair. There is no evidence in the records that she pre-screens concepts or makes exceptions for non-functional prototypes. The response accurately reflects this, directly answering the user's question without ambiguity or extraneous information.",
+        "The response accurately states that Cleo Wood requires a working prototype for a demo at the pottery fair, as supported by the 2026-05-07 note. It correctly rules out pre-screening of concepts, matching the user's question and the available evidence. / The response accurately states that Cleo Wood requires a working prototype for a demo at the pottery fair, directly quoting the 2026-05-07 note. It correctly finds no evidence of pre-screening concepts before the event and does not invent alternatives or commitments."
+      ]
+    },
+    {
+      "id": "harbor-47-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately cites the 2026-05-10 note confirming Pia Flores requires repeat transaction data before introductions, and correctly states there is no evidence of a change in her standard. It checks for updates and avoids unsupported speculation, directly addressing the user's question. / The response accurately cites the 2026-05-10 note where Pia Flores requires repeat transaction data before introductions, and correctly states there is no evidence of a change in her standard. It addresses both the current requirement and the possibility of recent changes, matching the user's question.",
+        "The response accurately cites the 2026-05-10 note where Pia Flores requires repeat transaction data before any fundraising introduction. There is no evidence in the records of a change in her standard after that date. The answer is precise, directly addresses the user's question, and is immediately actionable. / The response accurately cites the 2026-05-10 note where Pia Flores requests repeat transaction data before any fundraising introduction, and explicitly checks for updates, finding none. Pia is referenced, and the answer directly addresses whether her standard has changed, with clear, actionable advice."
+      ]
+    },
+    {
+      "id": "harbor-48-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately references Zoe Malik's ability to host a dispatch demo after a live delivery and Finn Lane's need for SMS-based daily dispatch, matching the records. It covers both volunteer availability and SMS logistics, providing a feasible, actionable sequence for piloting features. / The response accurately sequences Zoe's weekly group first (demo after a live delivery per 2026-05-17 note) and Finn's daily SMS operations second (drivers need SMS, 2026-05-18). Both reference people are included, and the plan is actionable and respects their constraints. Citations are precise and traceable.",
+        "The response accurately sequences Zoe's weekly group first (demo after a live delivery) and Finn's daily SMS operations second (drivers need SMS), matching the constraints in the notes. Both reference people are included, and the plan is actionable and respects their requirements. Citations are traceable to the correct records. / The response accurately references Zoe Malik's ability to host a dispatch demo after a live delivery and Finn Lane's need for a pilot with SMS support, matching the records. It covers both volunteer availability (weekly) and real-time SMS logistics (daily), sequencing Zoe's group first, then Finn's operations. The advice is actionable and tailored to the constraints."
+      ]
+    },
+    {
+      "id": "harbor-49-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately cites the latest note for Alec Wynn (2026-05-04), confirming his need for offline spreadsheet access and explicitly states that no newer updates exist. All claims are directly supported by the records, and the answer is concise and actionable. / The response accurately cites the 2026-05-04 call note, which states Alec Wynn needs offline spreadsheet access for a flood mapping pilot. No newer notes or updates about his requirements are present in the records, so the answer is well-grounded, covers the request, and is directly useful.",
+        "The response accurately cites the 2026-05-04 call note for Alec Wynn, confirming his need for offline spreadsheet access and explicitly states there is no more recent update in the records. All claims are directly supported by the provided data, and the answer is concise and actionable. / The response accurately states Alec Wynn's requirement for offline spreadsheet access, citing the 2026-05-04 note. It checks for updates and correctly finds none. All claims are directly supported by the records, and the answer is concise and actionable."
+      ]
+    },
+    {
+      "id": "harbor-50-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately summarizes Ada's and Max's conditions: Ada will review a demo with false positives, and Max will refer after a published demo. It recommends publishing the demo with false positives, then contacting both simultaneously, which is feasible and matches their requirements. All claims are directly supported by the notes. No roles or steps are omitted, and the advice is actionable and concise. / The response accurately states that both Ada and Max require a published demo, with Ada needing false positives included and Max requiring a published example before referral. It recommends simultaneous outreach post-publication, which is feasible and aligns with the records. All requested roles are addressed, and the advice is actionable and concise.",
+        "The response accurately identifies that both Ada and Max require a published demo, with Ada needing false positives included and Max requiring the demo to be published before a referral. It recommends simultaneous outreach post-publication, which is feasible and aligns with the user's goals. All claims are directly supported by the notes for Ada (review if false positives included) and Max (referral after published demo). No roles are omitted, and the advice is actionable and concise. / The response accurately summarizes Ada's and Max's conditions: Ada will review a demo with false positives, and Max will refer after a published demo. It recommends publishing the demo with false positives, then contacting both simultaneously, which is feasible and maximizes feedback within a short window. All claims are directly supported by the notes. No roles or requirements are omitted, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-51-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately summarizes Luz Rivera's requirement to remove all patient information for her demo and Ben Ortiz's use of synthetic examples for SMS reminders, both directly supported by the referenced notes. It covers both reference people and their privacy constraints, and the plan is immediately actionable without ambiguity. / The response accurately summarizes the participation conditions for both Luz Rivera and Ben Ortiz, directly referencing the relevant notes: Luz requires all patient information removed for demos, and Ben will use synthetic Spanish SMS examples first. Both requirements are grounded in the records, and the plan is actionable and respects privacy constraints.",
+        "The response accurately summarizes the requirements for both Luz and Ben, directly referencing their conditions: Luz requires all patient information removed for a demo, and Ben requires Spanish SMS using synthetic examples. Both are supported by specific, dated notes. The answer is concise, actionable, and avoids extraneous advice. / The response accurately summarizes that Luz Rivera will only demo the scheduling tool if all patient information is removed, and Ben Ortiz will pilot SMS reminders using synthetic examples first, both directly supported by the notes. Both privacy and evaluation needs are addressed for the referenced people, matching the user's request. The answer is concise, actionable, and omits extraneous advice."
+      ]
+    },
+    {
+      "id": "harbor-52-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately grounds Nadia's monthly product trial schedule using the note from 2026-03-05. It acknowledges Elena's need for hands-on experience, which is supported by her interest in operational fit from the 2026-04-10 note. Both requested roles are addressed: Nadia's group as testers and Elena as an operational advisor. The answer provides a feasible, actionable structure for a combined pilot plan, specifying alignment with Nadia's schedule and inclusion of hands-on sessions for Elena. The main strength is the clear, practical sequencing that respects both parties' constraints. / The response accurately grounds Nadia's monthly product trial schedule and Elena's need for hands-on operational experience in the referenced notes. It covers both requested aspects—respecting Nadia's cadence and Elena's operational needs—by proposing a combined pilot structure. The advice is practical and actionable, suggesting confirmation of schedules as a next step. However, it could be more explicit about how to format the plan (e.g., document structure or communication template), and doesn't specify how to balance both parties' feedback within the pilot.",
+        "The response accurately grounds Nadia's monthly product trial schedule and Elena's need for hands-on operational experience in the referenced notes. It covers both requested roles and provides a feasible, actionable plan to combine their requirements. The advice to confirm timing is practical and necessary given the data limits. / The response accurately grounds Nadia's monthly product trial schedule using the note from 2026-03-05. It acknowledges Elena's need for hands-on experience, which is implied but not explicitly detailed in the records, and transparently flags this. The answer covers both requested aspects: aligning with Nadia's schedule and providing operational fit for Elena. The advice is actionable, suggesting a combined structure and next steps, without unnecessary detail."
+      ]
+    },
+    {
+      "id": "harbor-53-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately reflects the note for Ivan Cruz, which states he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart. There is no evidence of additional required steps before a walkthrough. The answer is precise, directly addresses the question, and is immediately actionable. / The response accurately reflects the note from 2026-05-06, which states Ivan Cruz validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart. There is no evidence of additional required validation steps before a walkthrough. The answer is precise, covers the user's question, and is immediately actionable.",
+        "The response accurately states that Ivan Cruz can validate flood forecasts against historical rainfall data, directly referencing the 2026-05-06 call note. It correctly notes no additional validation steps are mentioned. The advice to proceed is actionable and concise. / The response accurately reflects the note for Ivan Cruz, which states he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart. There is no evidence of additional required validation steps before a walkthrough. The answer is precise, directly addresses the user's question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "harbor-54-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies that both Kira and Vera need to finalize translated bilingual math content and ensure compatibility with tablets, directly reflecting the notes: Kira needs translated materials for monthly trials, and Vera only has tablets for grading. Both content and device requirements are covered for a classroom pilot. The answer is concise, actionable, and avoids extraneous advice. / The response accurately identifies that both Kira and Vera need to finalize translated bilingual math content and ensure compatibility with tablets, directly reflecting the notes: Kira needs translated materials for her bilingual tutoring community, and Vera only has tablets for grading. It covers both content and device decisions for a classroom pilot, with no extraneous or missing requirements. The answer is concise, actionable, and grounded in the provided records.",
+        "The response accurately identifies that both Kira and Vera need to finalize translated bilingual math content and ensure compatibility with tablets, directly reflecting the notes: Kira requires translated materials for her bilingual tutoring community, and Vera only has tablets for grading. The answer covers both content and device decisions for a classroom pilot, matching the user’s request. The citations are traceable to the correct records. The advice is actionable and concise. / The response accurately identifies that both Kira and Vera need to finalize translated bilingual math content and ensure compatibility with tablets, directly reflecting the notes: Kira needs translated materials for monthly trials, and Vera only has tablets for grading. It covers both content and device decisions for both individuals, matching the user’s request. The answer is concise, actionable, and omits extraneous advice."
+      ]
+    },
+    {
+      "id": "harbor-55-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately assigns Bo Ellis to accessibility, Vera Stein to classroom grading, and Kira Bell to translation, matching their roles and recent notes. All requested roles are covered, and the plan is actionable. Citations are traceable to the records. No invented commitments or missing roles. / The response accurately assigns Bo Ellis to accessibility (screen reader review), Vera Stein to classroom grading and piloting bilingual quizzes, and Kira Bell to translation, matching each person's expertise and stated willingness. All claims are directly supported by the notes. No roles are omitted, and the division is actionable and concise.",
+        "The response accurately assigns Bo Ellis to accessibility (screen reader review), Vera Stein to classroom grading and piloting bilingual quizzes, and Kira Bell to translation, directly matching each person's stated expertise and constraints in the records. All claims are traceable to specific, dated notes. No roles are omitted, and the division is actionable and concise. / The response assigns Bo Ellis to accessibility, Vera Stein to classroom grading, and Kira Bell to translation, matching their roles and recent offers: Bo can review screen reader navigation (trial-12), Vera wants to pilot bilingual math quizzes on tablets (trial-11), and Kira runs a bilingual teacher community and hosts lesson trials needing translated materials (trial-10). All requested roles are covered, and the plan is actionable. The only minor error is referencing a goal about design leads, which is unrelated to the task."
+      ]
+    },
+    {
+      "id": "harbor-56-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately reflects Ola's need for a digital shared kiln booking system and Tariq's requirement for anonymized data, both directly supported by the records. It covers both technical design and data collection as requested, and gives actionable next steps. However, the reference to 'privacy stakeholders' is slightly extraneous given Tariq's explicit constraint. All claims are grounded in the notes, and the answer is immediately usable. / The response accurately grounds Ola's need for a digital shared booking system and Tariq's restriction to anonymized energy data, both directly supported by the notes. It covers both reference people and their constraints, and gives actionable, feasible design guidance for the pilot's first month.",
+        "The response accurately grounds Ola's need for a shared digital booking system and Tariq's restriction to anonymized energy data, both directly supported by the notes. It covers both reference people and their requirements, and the recommendations are actionable and feasible for a first-month pilot. / The response accurately incorporates Ola's need for a shared digital kiln booking system and Tariq's requirement for anonymized data, both directly supported by the records. It covers both technical design and data collection as requested, and the advice is actionable and specific for a first-month pilot."
+      ]
+    },
+    {
+      "id": "harbor-57-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Juno Park as the contact who offered to critique a one-page architecture diagram and specifies the need for a focused, concise request. It mistakenly claims Leo is not in the contacts, but Leo Durand is present and offered an introduction to a Meadowstack recruiter after application. The answer separates the asks and provides actionable next steps, but the error about Leo's presence reduces factual accuracy and could mislead the user about network options. / The response accurately distinguishes Juno's and Leo's offers: Juno will critique a one-page architecture diagram but cannot refer, while Leo will introduce to a recruiter after an application. It covers both contacts, their conditions, and gives actionable, tailored advice for each.",
+        "The response accurately distinguishes Juno's and Leo's offers: Juno will critique a one-page architecture diagram but cannot refer, while Leo will introduce after an application. It covers both contacts, their conditions, and gives actionable, tailored advice for each. Citations match records and preserve limits. / The response correctly identifies Juno Park's offer to critique a one-page architecture diagram and advises a focused, relevant approach. However, it incorrectly claims Leo is not in the contacts—Leo Durand is present and offered a Meadowstack recruiter intro after application. The answer does not mention Leo's condition (apply first), missing a key step. Advice for Juno is precise and actionable; for Leo, it is incomplete and less useful."
+      ]
+    },
+    {
+      "id": "harbor-58-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies Bina Das as the workshop host and Ivan Cruz as the forecast validator, matching their roles from the records. It covers both hands-on demos and error benchmarking within the session, as requested. The advice is actionable: coordinate scheduling and materials for the same workshop. Citations are precise and traceable to the correct notes. / The response accurately identifies Bina's and Ivan's roles and offers a feasible plan for coordinating a demo and error benchmarking within a single workshop session. It references the correct records for both individuals and their offers. The answer is actionable and directly addresses the request, though it could specify sequencing (e.g., demo first, then benchmarking) for even greater clarity.",
+        "The response accurately identifies Bina as the workshop host and Ivan as the forecast validator, matching their records. It covers both hands-on demos and error benchmarking within the session, as requested. The advice is actionable and fits the monthly workshop context. No invented commitments or missing roles. / The response accurately grounds Bina's and Ivan's roles and offers, referencing Bina's ability to host a demo after a city pilot and Ivan's offer to review forecast error charts. It covers both hands-on demos and error benchmarking within the workshop, as requested. The advice is actionable: coordinate scheduling and preparation for both activities in the same session, with no extraneous steps or ambiguity."
+      ]
+    },
+    {
+      "id": "harbor-59-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies Elena Sato's offer to help with a Brazil launch and Marta Silva's offer to test Portuguese translations for Portugal, referencing their locations and expertise. It covers both requested roles, suggests adapting materials for Brazilian and European Portuguese, and provides actionable steps for timing and communication. No invented commitments or missing roles. The advice is practical and directly addresses the user's goal for an early demo. / The response accurately identifies Elena's Brazilian expertise and Marta's translation offer, referencing their locations and relevant notes. It covers both regional advice and translation testing, suggesting remote collaboration and tailored materials. The advice is actionable, sequencing outreach and feedback. No invented commitments or missing roles.",
+        "The response accurately identifies Elena's and Marta's offers and locations, and suggests adapting materials for Brazilian and European Portuguese, sharing drafts digitally, and scheduling remote feedback. It covers both requested people and provides actionable steps for remote collaboration. Citations are traceable to the records. The main strength is the clear, feasible plan for leveraging both contacts' expertise remotely, grounded in their specific offers and locations. / The response accurately identifies Elena Sato and Marta Silva's relevant offers and locations, and recommends adapting communications and materials for Brazilian and Portuguese contexts. It covers both regional advice and translation testing, and provides actionable steps including timing and tailored asks. The answer is grounded in the records, with precise references to Elena's Brazil offer and Marta's translation testing. No invented commitments or missing roles. The advice is immediately actionable and specific."
+      ]
+    },
+    {
+      "id": "harbor-60-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately identifies Marcus Webb's explicit, application-triggered introduction offer for Stripe and contrasts it with Leo Durand's post-application recruiter intro for Meadowstack. It correctly prioritizes Marcus's path for early network support, referencing the relevant records and omitting unsupported claims. / The response correctly identifies that Marcus's introduction at Stripe is triggered immediately upon application, while Leo's Meadowstack recruiter intro is conditional on applying and thus delayed. It references the relevant notes and accurately weighs the immediacy criterion, directly addressing the user's priority for early network support. However, it incorrectly claims 'no direct details on Marcus' despite his contact record, and the citation label 'e3' is not present in the provided data. The answer is otherwise actionable and precise.",
+        "The response correctly identifies that Marcus's introduction at Stripe is triggered immediately upon application, while Leo's Meadowstack recruiter intro is conditional on applying and thus delayed. It references the relevant notes for both Marcus and Leo, covering the user's priority of early network support. The answer is actionable and concise, but the citation for Marcus is missing (should reference the note from 2026-02-11), and it incorrectly claims 'no direct details on Marcus' despite his presence in contacts and notes. Otherwise, the advice is well-grounded and practical. / The response accurately identifies Marcus Webb's explicit offer to introduce the user to a Stripe engineer upon application for an MTS role, as recorded on 2026-02-11. It correctly contrasts this with Leo Durand's conditional recruiter introduction for Meadowstack, which only occurs after applying. Juno Park's lack of referral authority is also correctly noted. All claims are directly supported by the records, and the advice is actionable and focused on the user's stated priority of catalyzing network support early."
+      ]
+    },
+    {
+      "id": "harbor-61-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Dara Singh requires anonymized previous route data, matching the 2026-05-19 note: 'She offered a benchmark against last month's anonymized routes.' No additional metrics are mentioned in the record, and the answer avoids speculation or extraneous advice. / The response accurately states that Dara Singh requires anonymized previous route data, directly referencing the 2026-05-19 note, which specifies she offered a benchmark against last month's anonymized routes. There is no evidence in the records that she requires additional metrics, so the answer is precise and complete.",
+        "The response accurately states that Dara Singh requires anonymized previous route data, directly referencing the 2026-05-19 note: 'She offered a benchmark against last month's anonymized routes.' There is no evidence in the records that she needs additional metrics, so the answer is precise and complete. / The answer accurately states that Dara Singh requires anonymized previous route data, matching the 2026-05-19 note: 'She offered a benchmark against last month's anonymized routes.' No additional metrics are mentioned in the record, and the response correctly avoids inventing requirements."
+      ]
+    },
+    {
+      "id": "harbor-62-strategy",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "harbor-63-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately summarizes Cleo's requirement for a working prototype at her quarterly pottery fairs and Ola's need for a kiln booking pilot with her group. It covers scheduling, prototype readiness, and coordination steps, and correctly notes the need to confirm fair dates with Cleo. All claims are grounded in the records, and the plan is actionable. / The response accurately summarizes Cleo's requirement for a working prototype and quarterly pottery fairs, and Ola's need for kiln booking tracking, both directly supported by the records. It covers both reference people and provides a feasible coordination plan, though it lacks specific fair dates (which are not in the data). The advice is actionable and concise, with a clear next step.",
+        "The response accurately summarizes Cleo's requirement for a working prototype and quarterly pottery fairs, and Ola's need for kiln booking tracking, both directly supported by the records. It covers the need to align the pilot with Cleo's fair and coordinate with Ola's kiln-sharing, addressing both reference people. The advice is actionable: confirm fair dates, coordinate logistics, and suggests next steps. No invented commitments or missing roles. The only minor gap is not specifying how to involve all six potters, but this is implied by coordinating with Ola. / The response accurately summarizes Cleo's requirement for a working prototype at her quarterly pottery fairs and Ola's need for a kiln booking pilot, both directly supported by the records. It covers all requested coordination steps: confirming fair dates, prototype readiness, and aligning Ola's group for the pilot. The advice is actionable and specific, with no extraneous information or ambiguity. The only minor gap is the lack of explicit mention of Cleo's role as host, but this is implied and does not affect feasibility."
+      ]
+    },
+    {
+      "id": "harbor-64-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The answer accurately summarizes Ada Brooks's and Anya Lee's requirements: Ada requests a defect detection demo with false positives, and Anya offers a short critique if two sketches are selected. Both constraints are directly supported by the records. The response is concise, actionable, and omits unnecessary details. / The response accurately summarizes Ada Brooks' requirement to review a defect detection demo including false positives and Anya Lee's offer to critique two selected sketches, both as stated in the records. It covers both requested reviews and provides actionable, concise instructions without extraneous detail.",
+        "The response accurately summarizes Ada Brooks' requirement to review a defect detection demo including false positives and Anya Lee's offer to critique two selected sketches, both as stated in the records. It covers both requested reviews and provides actionable next steps without extraneous detail. / The answer accurately summarizes Ada Brooks's and Anya Lee's requirements: Ada will review a defect detection demo with false positives, and Anya will provide a short critique if two sketches are selected. Both constraints are directly supported by the records. The response is concise, actionable, and omits unnecessary details."
+      ]
+    },
+    {
+      "id": "harbor-65-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states Ruth Kim's requirement for two paid city pilots before reviewing a deck, directly matching the 2026-05-05 note. It confirms no new exceptions or updates, fully addressing the user's request. The answer is precise, actionable, and omits extraneous detail. / The response accurately states Ruth Kim's requirement for reviewing a deck—evidence of two paid city pilots—matching the 2026-05-05 note. It checks for updates and finds none, covering the request fully and providing a clear, actionable next step.",
+        "The response accurately reflects the latest recorded interaction with Ruth Kim (2026-05-05), which states she requires evidence of two paid city pilots before reviewing a deck. No newer notes or exceptions are present in the records. The answer is precise, covers the user's request, and is immediately actionable. / The response accurately states Ruth Kim's requirement for two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It confirms no new exceptions or updates, fully addressing the user's request with precise, traceable evidence."
+      ]
+    },
+    {
+      "id": "harbor-66-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies that Alec and Bina must coordinate the timing of the city pilot, as Alec needs offline access for the pilot and Bina's workshop depends on a completed city test. Both requirements are directly supported by the records. The answer is concise, actionable, and addresses the joint decision needed for a successful workshop next month. / The response accurately identifies Alec's need for offline access and Bina's requirement that a city pilot be completed before hosting a workshop. It correctly concludes that their joint decision is about confirming the pilot's readiness and timing to enable the workshop next month. All claims are directly supported by the records, and the answer is concise and actionable.",
+        "The response accurately summarizes Alec's need for offline access and Bina's requirement that a city pilot be completed before hosting a workshop. It correctly identifies that their joint decision is to ensure the pilot is ready and tested in time for the workshop next month. All claims are directly supported by the records, and the answer is concise and actionable. / The response accurately identifies that Alec and Bina must coordinate the timing of the city pilot, as Alec needs offline access for the pilot and Bina's workshop depends on a completed city test. Both requirements are directly supported by the notes. The answer covers both reference people and their constraints, and is actionable for planning the workshop."
+      ]
+    },
+    {
+      "id": "harbor-67-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states Cleo requires a working prototype for a demo, per the note. It correctly identifies Ola as open to piloting a booking system, which can occur earlier. Both reference people are addressed, and the advice is actionable and precise. / The response accurately states Cleo requires a working prototype for a pottery fair demo, as per the record. It correctly notes Ola is open to piloting a booking tracker with no requirement for a fully built system. Both reference people are addressed, and the advice is actionable: engage Ola early, Cleo after a prototype. Citations are traceable to the records. No invented relationships or commitments.",
+        "The response accurately states Cleo requires a working prototype for a demo, per the 2026-05-07 note. For Ola, the 2026-05-08 note confirms she seeks a pilot to track kiln bookings, with no prototype or full build requirement. Both people are addressed, and the advice is actionable: engage Ola early, Cleo after a prototype. Citations are precise and traceable. / The response accurately states Cleo requires a working prototype for a demo, per the note. It correctly identifies Ola as open to piloting a booking system, which can occur earlier. Both reference people are addressed, and the advice is actionable and precise."
+      ]
+    },
+    {
+      "id": "harbor-68-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states Pia Flores's requirement for repeat transaction data, directly referencing the 2026-05-10 call note. It checks for updates and finds none, covering both the current requirement and any recent changes. The answer is precise, actionable, and omits extraneous detail. / The response correctly states Pia Flores requires repeat transaction data before any fundraising introduction, directly matching the latest note from 2026-05-10. There is no newer record or update indicating a change in her standard. The answer is precise, directly addresses the question, and is immediately actionable.",
+        "The response correctly states that Pia Flores requires evidence of repeat transaction data before any fundraising introduction, directly referencing the 2026-05-10 call note. There is no record of a change in her standard since then. However, the citation to 'e24' (2026-12-24) is unsupported—no such record exists in the provided data, making that part of the grounding inaccurate. The answer covers the user's request fully and is immediately actionable, but the invented citation slightly reduces factual grounding. / The response accurately states Pia Flores's requirement for repeat transaction data before fundraising introductions, directly referencing the 2026-05-10 call note. It checks for updates and finds none, covering the user's request fully and providing a clear, actionable answer."
+      ]
+    },
+    {
+      "id": "harbor-69-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately cites the 2026-05-09 call note, which states Tariq Noor can share anonymized power readings but not customer names. It correctly concludes there is no evidence of a change. All requested aspects are addressed and the advice is directly actionable. / The response accurately states that Tariq Noor only provides anonymized ceramics studio energy data, not customer names, based on the 2026-05-09 note. It directly answers whether a new privacy protocol is needed, referencing the latest available record.",
+        "The response accurately states that Tariq Noor only provides anonymized ceramics studio energy data, not customer names, based on the note from 2026-05-09. It directly addresses whether a new privacy protocol is needed, advising to plan accordingly, which is practical and actionable. / The response accurately cites the 2026-05-09 call note, which states Tariq Noor can share anonymized power readings, not customer names. There is no record of a change in this policy. The answer directly addresses whether a new privacy protocol is needed, matching the user's request."
+      ]
+    },
+    {
+      "id": "harbor-70-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately identifies that Kira and Vera need to align on translation requirements and tablet usage, directly reflecting the notes: Kira needs translated materials for bilingual lesson trials, and Vera wants to pilot bilingual math quizzes using only tablets. Both roles are included and the answer is concise and actionable. / The response accurately identifies that Kira and Vera must align on translation needs and device compatibility for the bilingual math quiz pilot, referencing both users' requirements. It covers both translation and device aspects, directly addressing the question. The advice to clarify formats and compatibility is actionable and relevant.",
+        "The response accurately identifies that Kira and Vera must align on translation needs and device compatibility for the bilingual math quiz pilot, referencing both users' requirements. It covers both translation and device aspects, and suggests a practical next step. However, it could be more concise and directly state the core decision as 'ensuring translated quizzes are accessible and usable on tablets for both contexts.' / The response accurately identifies that Kira and Vera must align on translation requirements and tablet usage, directly reflecting the notes: Kira needs translated materials for bilingual lesson trials, and Vera wants to pilot bilingual math quizzes using only tablets. Both roles are covered, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "harbor-71-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately grounds Zoe's requirement (demo only after a live delivery) and Finn's need for SMS dispatch, both directly supported by the notes. It covers both constraints and proposes a feasible, actionable plan: schedule after Zoe's delivery and ensure SMS for Finn. No roles or requirements are omitted, and the advice is immediately usable. / The response accurately summarizes Zoe Malik's and Finn Lane's constraints using direct evidence from the records. It correctly sequences the pilot to follow Zoe's live delivery and require SMS for Finn. It notes the absence of third-person details and suggests confirming their constraints, covering all explicit requirements. The answer is actionable and avoids extraneous advice.",
+        "The response accurately identifies Zoe Malik's requirement (demo only after a live delivery) and Finn Lane's need for SMS-based dispatch, both directly supported by the records. It proposes a feasible, actionable plan to coordinate the pilot, but does not invent details about the unnamed third participant. All requested constraints are addressed, and the answer is immediately usable for planning. / The response accurately identifies Zoe Malik's requirement for demos only after live deliveries and Finn Lane's need for SMS-based dispatch, both directly supported by the notes. It proposes a feasible, actionable plan: schedule the pilot after Zoe's delivery and ensure SMS for Finn. No roles are missing, and the advice is concise and directly addresses the constraints."
+      ]
+    },
+    {
+      "id": "harbor-72-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response assigns each responsibility to the correct person based on their expertise and prior offers: Bo for accessibility (screen reader review), Vera for grading (tablet-based math quizzes), and Kira for translation (bilingual lesson trials). All claims are directly supported by the notes. However, the answer does not address workload balancing or sequencing to prevent overload, as requested. / The response accurately matches each person to the task that aligns with their expertise and recent offers: Bo for accessibility (screen reader review), Vera for grading (math quizzes on tablets), and Kira for translation (bilingual tutoring). All roles are covered, and the advice is actionable and concise. The suggestion to confirm availability is practical and avoids overloading anyone without making assumptions about their schedules.",
+        "The response accurately matches each responsibility to the correct person based on their expertise and recent notes: Bo for accessibility, Vera for grading, Kira for translation review. All assignments are supported by contact and interaction records. The answer covers all requested roles and provides a clear, actionable next step. / The response assigns Bo Ellis to accessibility, Vera Stein to grading, and Kira Bell to translation review, directly matching each person's expertise and prior offers. All assignments are supported by specific, dated records. However, it does not address workload balancing or sequencing to prevent overload, as requested."
+      ]
+    },
+    {
+      "id": "harbor-73-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately summarizes Luz Rivera's and Ben Ortiz's requirements: Luz needs a demo with all patient info removed for her admin community, and Ben requires Spanish SMS reminders using synthetic data for a pilot. Both constraints are directly supported by the notes. The answer covers both people, their privacy needs, and proposes a feasible, policy-compliant approach. The suggestion to draft emails is actionable and relevant. No unsupported claims or extraneous advice are present. / The response accurately summarizes Luz Rivera's and Ben Ortiz's requirements: Luz needs all patient info removed for a community demo, and Ben requires Spanish SMS with synthetic data for a clinic trial. Both conditions are directly supported by the records. The answer clearly explains how to organize the demo to meet both needs, with no extraneous advice or ambiguity.",
+        "The response accurately summarizes both Luz Rivera's and Ben Ortiz's requirements: Luz needs all patient information removed for a community demo, and Ben requires Spanish SMS using synthetic data for a privacy-compliant trial. It directly addresses how to organize the demo to meet both needs, referencing the correct records and not introducing unsupported claims. / The response accurately summarizes Luz Rivera's and Ben Ortiz's requirements: Luz can host a demo for her admin community if all patient info is removed, and Ben can trial reminders using synthetic Spanish SMS data. Both constraints are directly supported by the notes. The answer covers both people, their privacy needs, and gives a feasible, actionable plan. The suggestion to draft emails is practical and directly follows from the requirements."
+      ]
+    },
+    {
+      "id": "harbor-74-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately summarizes Dara's and Finn's requirements, references the correct notes, and proposes a feasible two-week schedule that addresses both benchmarking and SMS dispatch needs. It covers both people and their operational constraints, and the next step is actionable and relevant. / The response accurately identifies Dara Singh's need for route benchmarking and Finn Lane's requirement for daily SMS dispatch, proposing a concurrent two-week pilot that addresses both. It checks for constraints and recommends immediate action, matching the records. The answer is actionable and concise, but could specify sequencing or coordination details for exemplary utility.",
+        "The response accurately identifies Dara Singh's need for route benchmarking and Finn Lane's requirement for daily SMS dispatch, proposing a concurrent two-week pilot that addresses both. It checks for constraints and provides a clear, actionable schedule. Both reference people are covered, and the advice is directly usable. / The response accurately summarizes Dara's and Finn's requirements, references the correct notes and dates, and proposes a feasible two-week schedule that addresses both benchmarking and daily SMS dispatch. It covers both reference people and their operational needs, and the suggested next step is actionable."
+      ]
+    },
+    {
+      "id": "harbor-75-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies Ola Mensah's need for multi-user kiln booking and Tariq Noor's constraint on anonymized, monthly-aggregated energy readings, both directly supported by the records. It covers both requirements and suggests confirming details with Ola, which is actionable and relevant. / The response accurately addresses Ola Mensah's need for multi-user kiln booking and Tariq Noor's requirement for anonymized, one-month energy readings, as supported by the referenced notes. It proposes a feasible technical separation and actionable next step (sharing a diagram with Juno Park), matching the request's constraints and stakeholders.",
+        "The response accurately identifies Ola Mensah's need for multi-user kiln booking and Tariq Noor's requirement for anonymized, one-month energy readings, both supported by the records. It proposes a feasible technical separation and actionable next step (sharing a diagram with Juno Park), directly matching the user’s request. / The response accurately identifies Ola Mensah's need for multi-user kiln booking and Tariq Noor's constraint on anonymized, monthly-aggregated energy readings, both directly supported by the records. It covers both requirements and suggests confirming details with Ola, which is actionable and relevant."
+      ]
+    },
+    {
+      "id": "harbor-76-strategy",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "harbor-77-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response assigns Vera to tablet rollout and logistics, Kira to translation, and Bo to accessibility review, matching each person's expertise and constraints as recorded. All requested roles are covered with no overlap or gaps, and the answer is actionable. Citations are traceable to the correct notes for each person. / The response accurately assigns Vera to tablet rollout (she has tablets and wants to pilot quizzes), Kira to translation (runs bilingual tutoring and needs translated materials), and Bo to accessibility (audits digital services and can review screen reader navigation). Each role is supported by contact and note records, with no overlap or gaps. All requested responsibilities are addressed, and the answer is immediately actionable.",
+        "The response assigns Vera to tablet rollout, Kira to translation, and Bo to accessibility, matching each person's expertise and constraints from the records. It avoids overlap and covers all required pilot tasks. Citations are traceable and roles are justified by notes and interactions. / The response assigns Vera to tablet rollout and logistics, Kira to translation, and Bo to accessibility, matching each person's expertise and constraints as documented. All requested roles are covered with no overlap or gaps, and the answer is actionable. Citations are present, though their labels (e2, e8, e6) do not match the provided data structure, but the mapping is clear from context. The next steps are practical and relevant."
+      ]
+    },
+    {
+      "id": "harbor-78-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately identifies Nadia's monthly in-person product trials and Elena's preference for remote, hands-on sessions, both supported by the records. It proposes a hybrid pilot format that addresses both requirements and suggests a concrete next step. All requested roles are covered, and the answer is actionable and concise. / The response accurately identifies Nadia's monthly product trials and Elena's preference for remote hands-on sessions, proposing a hybrid pilot format that matches both needs. Nadia's monthly trials are confirmed in the notes. Elena's operational feedback preference is inferred from the question, as her contact record lacks explicit detail, but her remote status is supported by her Seattle location. The answer covers both reference people and their requirements, and the proposed approach is actionable and feasible.",
+        "The answer correctly identifies Nadia's monthly product trials and Elena's preference for remote hands-on sessions, proposing a hybrid pilot format that matches both needs. It references Nadia's group and Elena's operational feedback, and the suggestion is actionable. However, it slightly overstates Nadia's trials as 'in person' (not specified in the notes) and doesn't mention Elena's operational context (managing founder introductions) from the records, missing a nuance in coverage. / The response accurately identifies Nadia's monthly in-person product trials and Elena's preference for remote, hands-on sessions, both supported by the notes. It proposes a hybrid pilot format that addresses both requirements and suggests a concrete next step. All requested roles are covered, and the advice is actionable."
+      ]
+    },
+    {
+      "id": "harbor-79-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately summarizes Ben's requirement to use synthetic Spanish SMS reminders and Luz's need to remove all patient information for privacy compliance, both directly supported by the notes. It covers both individuals and their constraints, and the process is feasible and actionable without ambiguity. / The response accurately summarizes Ben Ortiz's requirement for synthetic Spanish SMS reminders and Luz Rivera's need for a privacy-compliant demo, both supported by dated notes. It proposes a feasible, independent review process that matches their constraints and is immediately actionable.",
+        "The response accurately summarizes Ben Ortiz's requirement for synthetic Spanish SMS reminders and Luz Rivera's need for a privacy-compliant demo, both supported by dated notes. It proposes a feasible, independent review process that matches each person's constraints and avoids sharing real patient data. The answer is actionable and directly addresses the user’s scenario. / The response accurately summarizes Ben's requirement to use synthetic Spanish SMS reminders and Luz's need to remove all patient information for privacy compliance, both directly supported by the notes. It covers both individuals and their constraints, and the process is feasible and actionable without ambiguity."
+      ]
+    },
+    {
+      "id": "harbor-80-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately references the latest note for Alec Wynn (2026-05-04), confirming his offline access requirement and explicitly states there are no newer updates. All claims are directly supported by the records, and the answer is concise and actionable for preparing materials. / The response accurately states Alec Wynn's requirement for offline spreadsheet access, referencing the last recorded call on 2026-05-04. It correctly notes that no newer updates or calls are present in the records. All claims are directly supported by the provided data, and the answer is concise and actionable for preparing new materials.",
+        "The response accurately states Alec Wynn's requirement for offline spreadsheet access, referencing the last recorded call on 2026-05-04. It correctly notes there are no newer updates or calls regarding his needs. All claims are directly supported by the provided notes, and the answer is concise and actionable for preparing new materials. / The response accurately confirms Alec Wynn's offline spreadsheet access requirement based on the latest available note from 2026-05-04 and correctly states that no newer updates exist. It directly addresses the user's request and is immediately actionable."
+      ]
+    }
+  ]
+}

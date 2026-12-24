@@ -1,0 +1,442 @@
+{
+  "label": "blind-candidate-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:46:25.053Z",
+  "commit": "50b5943d3",
+  "fixtures": "efe0b2047e20",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "harbor-21-strategy",
+          "question": "For an early ceramics studio pilot, if Cleo requires a working prototype to host a demo and Ola is concerned about six potters sharing a single kiln, how do I coordinate a first trial that satisfies both of their conditions within a single quarterly event?",
+          "answer": "To coordinate a first trial satisfying both Cleo Wood's and Ola Mensah's conditions within a single quarterly event, organize the pilot at Cleo's quarterly pottery fair where a working prototype demo is required, and incorporate Ola's kiln booking pilot by managing the kiln schedule for the six potters sharing it.\n\n- Cleo Wood hosts a quarterly pottery fair and requires a working prototype to host a demo [e2].\n- Ola Mensah shares a kiln with six potters and wants to pilot tracking kiln bookings digitally instead of a paper calendar [e4].\n\nYou can integrate Ola's kiln booking pilot as part of the event logistics, ensuring the kiln is scheduled efficiently for the six potters, while Cleo's community hosts the demo with the working prototype. This aligns both their needs in one event.\n\nNo other contacts or notes mention additional constraints or conditions for this pilot. \n\n**Next:** Confirm with Cleo the date of the next quarterly pottery fair and with Ola the kiln booking details to plan the pilot schedule accordingly.",
+          "sources": [
+            "e2 · interaction · Cleo Wood · 2026-05-07",
+            "e4 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5730,
+          "firstTokenMs": 3206,
+          "retried": false
+        },
+        {
+          "id": "harbor-22-strategy",
+          "question": "When prepping for a logistically focused pitch, if Otto only wants delivery cost savings and Dara is offering a route benchmark against anonymized data, what’s the sequence to generate evidence that is persuasive to both within tight delivery windows?",
+          "answer": "The sequence to generate persuasive evidence for Otto and Dara within tight delivery windows is:\n\n- First, generate and present clear delivery cost savings data to satisfy Otto's requirement for evidence before considering a pitch [e2].\n- Then, provide Dara with a route benchmark using anonymized data from recent deliveries, as she offered a benchmark against last month's anonymized routes [e4].\n\nThis sequence aligns with Otto's focus on delivery cost savings and Dara's offer of route benchmarking. It moves the goal of raising a seed round by March by preparing a pitch with evidence tailored to both.",
+          "sources": [
+            "e2 · interaction · Otto Lang · 2026-05-20",
+            "e4 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "otto@trial.example",
+            "dara@trial.example"
+          ],
+          "elapsedMs": 4974,
+          "firstTokenMs": 3424,
+          "retried": false
+        },
+        {
+          "id": "harbor-23-strategy",
+          "question": "Is it still the case that Alec requires offline spreadsheet access for any city flood mapping pilot, or have his requirements changed recently?",
+          "answer": "Alec Wynn still requires offline spreadsheet access for any city flood mapping pilot, as he \"wants to pilot flood mapping because he manually combines storm reports in spreadsheets. He needs offline access\" (noted on 2026-05-04) [e2]. There is no record of his requirements changing since then.",
+          "sources": [
+            "e2 · interaction · Alec Wynn · 2026-05-04"
+          ],
+          "history": "- Historical record only, Alec Wynn contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"City analyst\",\"school\":\"\",\"company\":\"East Ford\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Supply Chain Manager\",\"school\":\"Arizona State\",\"company\":\"Corvid Labs\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Aaron Tolliver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"Penn State\",\"company\":\"Northwind Freight\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Isaac Keller contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"Rutgers\",\"company\":\"Tallgrass Software\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bo Ellis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Accessibility specialist\",\"school\":\"\",\"company\":\"LightRail\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Hollis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Aaron Ellis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"University of Utah\",\"company\":\"Alder Education\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3462,
+          "firstTokenMs": 2532,
+          "retried": false
+        },
+        {
+          "id": "harbor-24-strategy",
+          "question": "Suppose I can only do outreach in Portuguese for a pilot launch—does it make sense to first consult with Marta for translation feedback or Elena for regional context, considering their locations and schedules?",
+          "answer": "Consult Marta Silva first for translation feedback because she offered to test Portuguese translations for a Portugal launch and is based in Lisbon, speaking Portuguese natively [e3]. Elena Sato, while fluent in Portuguese and familiar with Brazil, is based in Seattle and offered help specifically if launching in Brazil, which may be less relevant for initial Portuguese outreach [e7][e8].\n\nMarta’s direct offer and local presence in Lisbon make her the better first contact for Portuguese translation feedback for your pilot launch. Elena’s regional context is more Brazil-specific and less immediately actionable for a Portugal-focused pilot.\n\n**Next:** Reach out to Marta Silva to review your Portuguese translations for the pilot launch.",
+          "sources": [
+            "e3 · interaction · Marta Silva · 2026-05-14",
+            "e7 · interaction · Elena Sato · 2026-07-15",
+            "e8 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5693,
+          "firstTokenMs": 3963,
+          "retried": false
+        },
+        {
+          "id": "harbor-25-strategy",
+          "question": "If Kira needs translated lesson materials for bilingual tutoring and Vera wants to replace paper quizzes with tablet-based math apps, what’s the key decision the two need to make to run a coordinated classroom trial that fits both their needs and device constraints?",
+          "answer": "The key decision Kira Bell and Vera Stein need to make is how to provide bilingual translated lesson materials that are compatible with Vera's tablet-only classroom environment for the bilingual math quizzes pilot.\n\n- Kira Bell runs an after-school tutoring community for bilingual teachers and needs translated materials for lesson trials [e4].\n- Vera Stein wants to pilot bilingual math quizzes to replace paper worksheets and only has tablets in class [e2].\n\nThey must decide on a format and delivery method for the translated materials that works on tablets to ensure the trial fits both Kira's need for translated content and Vera's device constraints. This coordination will enable a classroom trial that meets both their bilingual and device requirements.",
+          "sources": [
+            "e4 · interaction · Kira Bell · 2026-05-11",
+            "e2 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5210,
+          "firstTokenMs": 3496,
+          "retried": false
+        },
+        {
+          "id": "harbor-26-strategy",
+          "question": "To pilot a food dispatch system in Zoe’s weekly volunteer community and Finn’s daily operation, given Zoe only hosts demos after live deliveries and Finn needs SMS for drivers, what’s a feasible three-person pilot flow accounting for their respective constraints and volunteer schedules?",
+          "answer": "A feasible three-person pilot flow is:\n\n- **Zoe Malik** runs a weekly food rescue meetup and can host a dispatch demo only after a live delivery, so schedule her demo to coincide with one of her weekly deliveries [e4].\n- **Finn Lane** needs SMS communication for drivers and is looking for a pilot to replace texting drivers one by one, so include SMS dispatch in his daily operation pilot [e2].\n- Add a third person from Zoe’s volunteer drivers or Finn’s driver pool who can participate in the live delivery and receive SMS dispatch messages, enabling real-time testing of both Zoe’s demo timing and Finn’s SMS needs.\n\nThis respects Zoe’s constraint of demo timing and Finn’s need for SMS, while involving a volunteer driver to test the dispatch system in practice.\n\nThe records do not specify exact volunteer schedules or a named third person, so you should identify a volunteer driver from Zoe’s weekly meetup or Finn’s daily operation who is available for the pilot delivery.\n\n**Next:** Confirm a volunteer driver from Zoe’s or Finn’s network who can join the pilot delivery and receive SMS dispatch.",
+          "sources": [
+            "e4 · interaction · Zoe Malik · 2026-05-17",
+            "e2 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5531,
+          "firstTokenMs": 2793,
+          "retried": false
+        },
+        {
+          "id": "harbor-27-strategy",
+          "question": "For a founder introductions tool aimed at early adopters, how could I engage both Nadia’s first-time founder group for product trials and Elena for operational feedback, considering their distinct event formats and geographic separation?",
+          "answer": "To engage both Nadia’s first-time founder group for product trials and Elena for operational feedback on a founder introductions tool:\n\n- **Nadia Brennan** runs a community of first-time founders and hosts monthly product trials, making her group ideal for early product testing and feedback on user experience in a real-world setting [e10]. She is based in Denver [e8], so in-person or virtual monthly trials could be coordinated with her community.\n\n- **Elena Sato** is explicitly looking for a pilot to manage founder introductions to replace manual spreadsheet updates, showing direct operational interest in the tool [e19]. She is a separate contact with no noted geographic location here but distinct from Nadia’s community and event format.\n\nYou can engage Nadia by proposing to run your product trial during one of her monthly sessions with first-time founders, leveraging her existing community and event rhythm. For Elena, focus on setting up a pilot to test the operational workflow and feedback on the tool’s ability to streamline founder introductions, likely in a more controlled, one-on-one or small group setting.\n\nThis approach respects their distinct event formats (Nadia’s monthly group trials vs. Elena’s pilot interest in operational management) and geographic separation (Nadia in Denver, Elena’s location not specified but implied separate).\n\nNo other contacts or details here suggest a better fit for these roles or combined engagement. \n\n**Next:** Reach out to Nadia to schedule a product trial session and to Elena to propose a pilot for operational feedback. \n\n::people[6a0d27f4-57a5-4b84-8fc3-b4d426b5e6c5,c6c8618d-8678-4360-969f-b2c98ad68a15]",
+          "sources": [
+            "e10 · interaction · Nadia Brennan · 2026-03-05",
+            "e8 · contact · Nadia Brennan",
+            "e19 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7190,
+          "firstTokenMs": 2990,
+          "retried": false
+        },
+        {
+          "id": "harbor-28-strategy",
+          "question": "Is it factually correct that Tariq can share anonymized ceramics studio energy data but not any customer-specific information, or are there new privacy limitations?",
+          "answer": "It is factually correct that Tariq can share anonymized ceramics studio energy data but not any customer-specific information, with no indication of new privacy limitations. This is confirmed by the note from 2026-05-09 stating Tariq Noor \"developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names\" [e2].",
+          "sources": [
+            "e2 · interaction · Tariq Noor · 2026-05-09"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3315,
+          "firstTokenMs": 2349,
+          "retried": false
+        },
+        {
+          "id": "harbor-29-strategy",
+          "question": "If I want both Ada’s review on a defect detection demo and Max’s introduction to a ForgeAI hiring lead, what approach should I take to maximize their willingness to provide actionable feedback, considering Ada’s time limits and Max’s reliance on a published demo?",
+          "answer": "To maximize Ada Brooks’s willingness to review your defect detection demo and Max Cole’s willingness to introduce you to a ForgeAI hiring lead, you should:\n\n- For Ada Brooks, **include false positives in your defect detection demo** as she mentors career changers in computer vision and can review the demo if it includes false positives. Be mindful of her time limits by making the review as focused and clear as possible [e9].\n- For Max Cole, **publish the defect detection demo first** because he offered to introduce you to a computer vision hiring lead at ForgeAI only after you publish the demo [e7].\n\nThis means your best approach is to finalize and publish the demo including false positives, then share it with Ada for her review, respecting her time constraints, and subsequently leverage the published demo to ask Max for the introduction.\n\nNo other sections showed additional constraints or offers that would change this approach.",
+          "sources": [
+            "e9 · interaction · Ada Brooks · 2026-05-21",
+            "e7 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4768,
+          "firstTokenMs": 2710,
+          "retried": false
+        },
+        {
+          "id": "harbor-30-strategy",
+          "question": "With only synthetic patient examples allowed, how can Luz run a privacy-safe scheduling demo for her Spanish-speaking admin community and satisfy Ben’s need for a Spanish SMS pilot in his clinic, considering they work with real data under different policies?",
+          "answer": "Luz Rivera can run a privacy-safe scheduling demo for her Spanish-speaking admin community by using synthetic patient examples, explicitly removing all real patient information as she offered [e2]. This aligns with Ben Ortiz’s requirement for his Spanish SMS pilot in his clinic, where he also wants to use synthetic examples first to meet privacy and policy constraints [e5].\n\n- Luz Rivera runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if all patient information is removed [e2].\n- Ben Ortiz wants to pilot appointment reminders with Spanish SMS and requires synthetic examples initially to comply with clinic policies [e5].\n\nThis approach satisfies both their needs: Luz’s demo remains privacy-safe for her community, and Ben’s pilot uses synthetic data to comply with his clinic’s data policies.\n\n**Next:** Confirm with Luz the exact synthetic data format she will use and coordinate with Ben to ensure the SMS pilot setup matches his clinic’s policy requirements.",
+          "sources": [
+            "e2 · interaction · Luz Rivera · 2026-05-23",
+            "e5 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4663,
+          "firstTokenMs": 2714,
+          "retried": false
+        },
+        {
+          "id": "harbor-31-strategy",
+          "question": "Given that Bina can only host a flood mapping workshop after a city pilot, and Alec is open to trying the pilot if offline features are available, what’s the joint arrangement they need to make to stage a successful city trial under municipal constraints?",
+          "answer": "Bina Das can only host a flood mapping workshop after a city pilot is completed, and Alec Wynn is willing to try the pilot if offline features are available. Therefore, the joint arrangement needed is:\n\n- Alec Wynn must conduct the city pilot of the flood mapping tool with offline access enabled, as he requires this feature to participate [e4].\n- After Alec's city pilot is successfully completed, Bina Das can then host the flood mapping demo/workshop for municipal planners [e8].\n\nThis means Alec's pilot with offline capability is the prerequisite for Bina's workshop under the municipal constraints. The pilot must be staged first, ensuring offline functionality, to enable Bina's follow-up workshop with planners.\n\nNo other constraints or conditions are mentioned for this arrangement in the records. \n\n**Next:** Confirm with Alec that offline features will be ready for the pilot and schedule the pilot timeline to enable Bina's workshop afterward.\n\n::people[55537aa2-74e0-4b1d-92af-e102a69772d0,7ae62453-9dd3-43a1-967e-710d1d8cf33b]",
+          "sources": [
+            "e4 · interaction · Alec Wynn · 2026-05-04",
+            "e8 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5477,
+          "firstTokenMs": 2851,
+          "retried": false
+        },
+        {
+          "id": "harbor-32-strategy",
+          "question": "For the first run of a bilingual math quiz app requiring grading automation, how should I allocate translation review, accessibility feedback, and grading workflow among Vera, Kira, and Bo, given their roles and that Vera’s classroom uses only tablets?",
+          "answer": "Allocate translation review to **Kira Bell**, who runs an after-school tutoring community for bilingual teachers and needs translated materials for lesson trials monthly, making her well placed to review translations for bilingual quizzes [e6].\n\nAssign accessibility feedback to **Bo Ellis**, who is an accessibility specialist and can review screen reader navigation in mobile quizzes once given a test link, fitting the need for accessibility review [e4].\n\nHave **Vera Stein** handle grading workflow testing and feedback, as she is a math instructor piloting bilingual math quizzes to stop manual grading and uses only tablets in her classroom, which is relevant for testing grading automation on tablet devices [e2].\n\nThis allocation aligns each person's expertise and context with the task: Kira for translation review, Bo for accessibility feedback, and Vera for grading workflow on tablets.",
+          "sources": [
+            "e6 · interaction · Kira Bell · 2026-05-11",
+            "e4 · interaction · Bo Ellis · 2026-05-13",
+            "e2 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4830,
+          "firstTokenMs": 2781,
+          "retried": false
+        },
+        {
+          "id": "harbor-33-strategy",
+          "question": "When planning to pitch to Pia, is it still assumed she requires proof of repeat transactions before making any fundraising introductions, or has this requirement shifted with new funds?",
+          "answer": "It is still assumed that Pia Flores requires proof of repeat transactions before making any fundraising introductions, as she \"asked for repeat transaction data before any fundraising introduction\" on 2026-05-10 [e2]. There is no record indicating this requirement has shifted with new funds.",
+          "sources": [
+            "e2 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": "- Historical record only, Pia Flores contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Principal\",\"school\":\"\",\"company\":\"CivicFund\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Fiona Pruitt contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Harborview Health\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Fiona Nolan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Sales Director\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Quigley contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Project Manager\",\"school\":\"Rutgers\",\"company\":\"Harborview Health\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Nora Quigley contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Account Executive\",\"school\":\"Iowa State\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Ruth Kim contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Partner\",\"school\":\"\",\"company\":\"North Seed\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Keller contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"Purdue\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4606,
+          "firstTokenMs": 3907,
+          "retried": false
+        },
+        {
+          "id": "harbor-34-strategy",
+          "question": "If Marcus offered a Stripe engineering introduction only after I apply for an MTS role, and Leo volunteered a Meadowstack recruiter intro after applying to a different data platform position, what are the main decision factors if I have to prioritize one application to maximize early network activation?",
+          "answer": "The main decision factors to prioritize one application for early network activation are:\n\n- **Marcus Webb** offered an introduction to a Stripe engineer, but only if you apply for an MTS role. This is a direct engineering connection at Stripe, which could be highly valuable for technical networking and insights [e8].\n- **Leo Durand** offered an introduction to a Meadowstack recruiter after you apply for a data platform job, but with no hiring guarantee. This is a recruiter intro, potentially useful for getting your foot in the door but less direct than an engineering contact [e4].\n\nKey considerations:\n- The Stripe engineering intro via Marcus is likely more valuable for technical insight and influence, but it requires applying specifically for an MTS role.\n- The Meadowstack recruiter intro via Leo is for a data platform position, which might align with your target role but carries no hiring guarantee and is a recruiter-level contact rather than an engineer.\n\nIf your goal is early network activation with a technically influential contact, prioritizing the **MTS role application for Marcus's Stripe introduction** is the stronger choice. If you want to maximize chances of recruiter engagement and possibly a quicker application process, the Meadowstack data platform application via Leo is an option but less impactful for early network activation.\n\nThis analysis is based on your notes and recent interactions with Marcus and Leo [e4, e8].",
+          "sources": [
+            "e8 · interaction · Marcus Webb · 2026-02-11",
+            "e4 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7696,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "harbor-35-strategy",
+          "question": "To successfully run a portfolio review session, considering Anya mentors hardware designers and Ada focuses on computer vision defect detection, what structure enables both to give short, domain-relevant critiques on my work, keeping their time constraints in mind?",
+          "answer": "To run a portfolio review session that fits both Anya Lee's and Ada Brooks's time constraints and expertise, structure it so each gives a short, focused critique on work relevant to their domain: Anya reviews two selected hardware design sketches briefly, and Ada reviews a computer vision defect detection demo including false positives.\n\n- Anya Lee mentors junior hardware designers and offered one short portfolio critique if you select two sketches for her to review [e5].\n- Ada Brooks mentors career changers in computer vision and can review a defect detection demo if you include false positives [e3].\n\nThis approach respects Anya's offer for a concise critique limited to two sketches and Ada's focus on defect detection demos with false positives included, enabling both to provide domain-relevant feedback efficiently.",
+          "sources": [
+            "e5 · interaction · Anya Lee · 2026-05-15",
+            "e3 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4876,
+          "firstTokenMs": 3016,
+          "retried": false
+        },
+        {
+          "id": "harbor-36-strategy",
+          "question": "If Juno consented to critique my architecture diagram but cannot refer me, while Leo manages the Meadowstack hiring process, what is the best way to get both inputs on my candidacy given I can only send a one-page system overview?",
+          "answer": "The best way is to send the one-page system overview first to Juno Park for her critique, as she offered to review your data platform system design but cannot refer you [e2]. Then, separately, apply for the data platform job and engage Leo Durand, who manages the Meadowstack hiring process and offered an introduction to a Meadowstack recruiter after application, though without a hiring guarantee [e4].\n\n- **Juno Park** — offered to critique your data platform system design after you send a one-page architecture diagram but cannot refer you [e2].\n- **Leo Durand** — manages the Meadowstack hiring process and offered an introduction to a Meadowstack recruiter once you apply for a data platform job, with no guarantee of hiring [e4].\n\nThis approach respects Juno's limitation on referrals while leveraging Leo's role in the hiring process to get both inputs on your candidacy.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01",
+            "e4 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6404,
+          "firstTokenMs": 4127,
+          "retried": false
+        },
+        {
+          "id": "harbor-37-strategy",
+          "question": "Suppose Vera can only pilot bilingual quizzes on tablets and Bo is set to review accessibility via screen reader—how do I sequence their participation so that both the classroom grading process and screen reader compliance are tested within a realistic classroom week?",
+          "answer": "Sequence Vera Stein's bilingual quizzes pilot first in the classroom week to test the grading process on tablets, then have Bo Ellis review the screen reader accessibility on the same quizzes afterward to ensure compliance within a realistic classroom week.\n\n- **Vera Stein** wants to pilot bilingual math quizzes on tablets to stop manually grading paper worksheets and only has tablets in class [e6].\n- **Bo Ellis** can review screen reader navigation in mobile quizzes once a test link is shared but does not have authority to approve purchases [e2].\n\nThis order ensures the classroom grading process is tested live first by Vera, who uses tablets, then Bo can assess the screen reader compliance on the same content after Vera's pilot. This respects Vera's tablet-only setup and Bo's role as an accessibility reviewer rather than a pilot user.\n\nNo other constraints or conflicting schedules are noted for either, so this sequencing fits a typical classroom week realistically.\n\n**Next:** Schedule Vera's bilingual quiz pilot early in the week and share the test link with Bo for accessibility review mid-to-late week.",
+          "sources": [
+            "e6 · interaction · Vera Stein · 2026-05-12",
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5018,
+          "firstTokenMs": 2656,
+          "retried": false
+        },
+        {
+          "id": "harbor-38-strategy",
+          "question": "If I want Dara to benchmark my route optimizations and Finn’s operation depends on SMS dispatch, what’s the minimum viable schedule to demonstrate both repeat use and measurable efficiency gains to each within a two-week pilot window?",
+          "answer": "To demonstrate repeat use and measurable efficiency gains within a two-week pilot:\n\n- **Dara Singh** should benchmark your route optimizations against last month's anonymized routes, as she offered this benchmarking service and has experience with route optimization for food deliveries [e2].\n- **Finn Lane** requires a pilot for food rescue dispatch that uses SMS to communicate with drivers, since his operation depends on SMS dispatch rather than one-by-one texting [e4].\n\nA minimum viable schedule would be a two-week pilot where Dara runs route optimization benchmarks early and mid-pilot to show efficiency gains, while Finn runs SMS-based dispatch operations continuously during the same period to demonstrate repeat use and operational impact.\n\n**Next:** Schedule a kickoff meeting with Dara and Finn this week to align on pilot goals, timelines, and data sharing for benchmarking and SMS dispatch.",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19",
+            "e4 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5570,
+          "firstTokenMs": 3322,
+          "retried": false
+        },
+        {
+          "id": "harbor-39-strategy",
+          "question": "Is it accurate that Cleo only hosts pottery fair demos for products with a working prototype, meaning no slide deck alone suffices, or are there ways to pre-screen with only concept materials?",
+          "answer": "It is accurate that Cleo Wood requires a working prototype for pottery fair demos; a slide deck or concept materials alone do not suffice for hosting a demo at her pottery fair. This is confirmed by the note from a 2026-05-07 call stating Cleo Wood hosts a quarterly pottery fair where a demo requires a working prototype [e2]. There is no indication in the records that pre-screening with only concept materials or slide decks is accepted by Cleo.",
+          "sources": [
+            "e2 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3776,
+          "firstTokenMs": 2380,
+          "retried": false
+        },
+        {
+          "id": "harbor-40-strategy",
+          "question": "For a city resilience tool, if I want Bina to host a hands-on workshop and Ivan to validate prediction accuracy against historical data, what specific workflow and data sharing arrangement will work within the monthly workshop schedule and Ivan’s benchmarking requirements?",
+          "answer": "For Bina Das to host a hands-on workshop, the workflow should align with her existing monthly coastal resilience workshops attended by 40 municipal planners, incorporating a flood mapping demo after a city pilot, fitting into the monthly schedule [e4]. For Ivan Cruz to validate prediction accuracy, the data sharing must include historical rainfall gauge data and forecast error charts, which he offered to review, supporting his benchmarking requirements [e16].\n\n- **Bina Das** — runs monthly coastal resilience workshops and can host a flood mapping demo after a city pilot, so the workshop should be scheduled monthly and include demo materials from the pilot [e4].\n- **Ivan Cruz** — validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart, so data sharing must provide historical rainfall data and forecast error visuals for his validation [e16].\n\n**Next:** Coordinate with Bina to schedule the workshop within her monthly series and prepare pilot flood mapping data for the demo; separately, share historical rainfall gauge data and forecast error charts with Ivan for his validation work.",
+          "sources": [
+            "e4 · interaction · Bina Das · 2026-05-03",
+            "e16 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6118,
+          "firstTokenMs": 3657,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.9459459459459459,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 2990,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.1
+      },
+      "misses": [
+        "harbor-22-strategy"
+      ],
+      "p50LatencyMs": 5114,
+      "costMicros": 73771,
+      "costPerCaseMicros": 3688.55,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 276503,
+          "outputTokens": 3519,
+          "cachedInputTokens": 155008,
+          "costMicros": 69728,
+          "unpriced": 0,
+          "p50Ms": 2777
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 4666,
+          "outputTokens": 20,
+          "cachedInputTokens": 1536,
+          "costMicros": 597,
+          "unpriced": 0,
+          "p50Ms": 1175
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 30771,
+          "outputTokens": 946,
+          "cachedInputTokens": 27008,
+          "costMicros": 3158,
+          "unpriced": 0,
+          "p50Ms": 1526
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 884,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 20,
+          "unpriced": 0,
+          "p50Ms": 338
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 1095
+        }
+      ]
+    }
+  }
+}
