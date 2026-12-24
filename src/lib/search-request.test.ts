@@ -216,6 +216,49 @@ test("what is said of whoever asks says nothing of whoever is asked for", () => 
   assert.deepEqual(texts("my cousin"), ["cousin"]);
 });
 
+test("a phrase of asking says nothing of whoever is asked for", () => {
+  const asks = [
+    "who could walk me through X", "someone to teach me X", "someone to guide me with X", "who can talk me through X",
+    "whose brain can I pick about X", "who can I pick the brain of about X", "I want to pick their brains on X",
+    "who should I bug about X", "who should I email about X", "someone to text about X", "who do I ping about X",
+    "who is familiar with X", "anyone keen on X", "who's obsessed with X", "who is crazy about X", "who's a fan of X",
+    "who is passionate about X", "who does X in their spare time", "who does X on the side",
+    "I need a hand with X", "I'm stuck on X", "I'm struggling with X", "I'm curious about X", "I'm thinking about X",
+    "hey who knows X", "quick question, who knows X", "I forgot who does X", "who told me about X", "who mentioned X",
+    "who talked about X", "who said something about X", "who brought up X", "who is getting into X", "who cares about X",
+    "who would be a good fit for X", "who would be perfect for X", "who deals with X",
+    "who oversees X", "a reliable X person", "a decent X person", "any tips on X", "any leads in X",
+    "any ideas who does X", "thoughts on X", "a couple of X people", "the closest X person",
+    "an X guru", "a pro at X", "who can point me to X", "who can point me in the right direction for X",
+    "who can check my X", "who can review my X", "someone to handle our X", "when did I last talk about X",
+    "anyone out there doing X",
+  ];
+  for (const ask of asks) assert.deepEqual(texts(ask.replace("X", "pottery")), ["pottery"], ask);
+  // The same words, where they are the thing itself.
+  const kept: [string, string[]][] = [
+    ["brain surgeon", ["brain", "surgeon"]],
+    ["home care", ["home", "care"]],
+    ["care workers", ["care", "workers"]],
+    ["someone to take care of my mother", ["care"]],
+    ["tour guide", ["tour", "guide"]],
+    ["guide dogs", ["guide", "dogs"]],
+    ["text analytics", ["text", "analytics"]],
+    ["image to text", ["image", "text"]],
+    ["email marketing", ["email", "marketing"]],
+    ["a hobby shop", ["hobby", "shop"]],
+    ["spare parts", ["spare", "parts"]],
+    ["point of sale", ["point", "sale"]],
+    ["hand surgeon", ["hand", "surgeon"]],
+    ["fan engagement", ["fan", "engagement"]],
+    ["code review", ["code", "review"]],
+    ["sales leads", ["sales", "leads"]],
+    ["someone to teach chemistry", ["teach", "chemistry"]],
+    ["who deals art", ["deals", "art"]],
+    ["pick and pack", ["pick", "pack"]],
+  ];
+  for (const [query, expected] of kept) assert.deepEqual(texts(query), expected, query);
+});
+
 test("how the user knows somebody is looked for in the words of a note", () => {
   const rows: [query: string, full: string[], light: string[]][] = [
     ["people I used to work with in Oslo", ["oslo"], ["colleague"]],
