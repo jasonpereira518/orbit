@@ -1098,13 +1098,16 @@ export const ASKS_FOR_ANYONE = new RegExp(`^(?:${[
 const IS_OR_HAS = "(?:is|are|was|were|be|been|being|has|have|had|got|gets?|getting|owns?)";
 const LATELY = "(?:already|also|currently|ever|just|may|might|never|now|recently|still)";
 const SOME = "(?:an?|the|any|some|one|two|three|several|many|new|old|their own)";
-/** Before what somebody is or has themselves: "who's", "does anybody have two", "who has kids and a". */
+/**
+ * What somebody is or has themselves: "who's |", "does anybody have two |", "who has kids and a |".
+ * In this and the next a bar stands for the need, with a space at each end of the whole.
+ */
 export const THEIR_OWN = new RegExp(
   ` (?:(?:is|are|was|were) ${SOMEBODY}|${SOMEBODY}(?: (?:else|here|in my network|that|${LATELY}))* ${IS_OR_HAS})` +
-  `(?: (?:${IS_OR_HAS}|${LATELY}|${SOME}))*(?: \\S+ (?:and|or)(?: ${SOME})?)? $`
+  `(?: (?:${IS_OR_HAS}|${LATELY}|${SOME}))*(?: \\S+ (?:and|or)(?: ${SOME})?)? \\|`
 );
-/** After what they only know about or do for others: "who has *tax* experience", "who has *funding* for startups". */
-export const KNOWN_ABOUT = new RegExp(`^ (?:for|to) |^(?: (?:and|or)(?: \\S+){1,2})? (?:${[
+/** What they only know about or have for others: "who has | experience", as of tax, and "who has | for startups". */
+export const KNOWN_ABOUT = new RegExp(`(?:has|have|had|got)(?: ${SOME})* \\| (?:for|to) |\\|(?: (?:and|or)(?: \\S+){1,2})? (?:${[
   "advice", "background", "company", "companies", "degree", "department", "experience", "expert", "experts", "expertise",
   "firms?", "industry", "jobs?", "knowledge", "people", "person", "position", "professionals?", "recommendations",
   "related", "roles?", "sector", "skills?", "suggestions", "team",

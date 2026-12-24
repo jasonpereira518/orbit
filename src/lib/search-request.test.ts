@@ -1219,6 +1219,7 @@ test("what is said of somebody is asked of them, and not of whoever sees to it",
     "who is pregnant", "who had cancer", "who has allergies", "who got hacked", "who was evicted", "who has a mortgage", "someone who has a dog",
     "people who have a boat", "anyone who had an eviction", "who has a green card", "who had brain surgery",
     "who's pregnant", "who has kids and a dog", "who in my network has a boat", "is anyone pregnant", "who got a new mortgage",
+    "who is fishing for compliments", "who's hiking to the lake",
   ]) assert.deepEqual(whoOf(query), [], query);
   for (const query of [
     // Something else is said of them, or nothing is.

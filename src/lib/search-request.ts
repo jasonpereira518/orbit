@@ -409,8 +409,9 @@ function needsIn(typed: TypedWord[], stems: string[]): Array<Need | undefined> {
     const last = typed.findLastIndex(({ text }, i) => i < end && (i === start || !FTS_STOPWORDS.has(text)));
     const need = needAt(start, end)!;
     // "Who is pregnant" and "who has a dog" ask for no midwife and no vet, but "who has tax experience" for an accountant.
-    const isKnownAbout = !need.isPlace && KNOWN_ABOUT.test(` ${said.slice(end).join(" ")} `);
-    const isTheirs = !need.describes && !isKnownAbout && THEIR_OWN.test(` ${said.slice(0, start).join(" ")} `);
+    const around = ` ${[...said.slice(0, start), "|", ...said.slice(end)].join(" ")} `;
+    const isKnownAbout = !need.isPlace && KNOWN_ABOUT.test(around);
+    const isTheirs = !need.describes && !isKnownAbout && THEIR_OWN.test(around);
     if (isKnownAbout || !describesNext(typed, last)) found.fill(isTheirs ? { ...need, who: [] } : need, start, end);
     start = end - 1;
   }
