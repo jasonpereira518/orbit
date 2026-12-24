@@ -888,7 +888,10 @@ async function pressUntilOpen(page: Page, button: Locator, name: string | RegExp
 async function openedFree(page: Page, box: Locator, before: number): Promise<void> {
   // Past a closing popover's focus return, which must not take focus back out of the window.
   await page.waitForTimeout(1_000);
-  await expect(aboutIn(box)).toBeFocused();
+  // The first empty field: whoever an earlier case left due may have no address.
+  const to = box.getByLabel("To", { exact: true });
+  const nobody = (await to.count()) > 0 && (await box.getByRole("button", { name: /^Remove .+@/ }).count()) === 0;
+  await expect(nobody ? to : aboutIn(box)).toBeFocused();
   await expect(box.getByText(/^Follow-up due /)).toBeVisible();
   await expect(messageIn(box)).toHaveValue("");
   expect(await calls(page)).toBe(before);
