@@ -1,0 +1,425 @@
+{
+  "label": "blind-prior-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:59:08.190Z",
+  "commit": "b05f493e8",
+  "fixtures": "fa46c58c6e94",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "atlas-1-strategy",
+          "question": "Who's actually worked on card auth rates? I need to sanity-check a decline dashboard.",
+          "answer": "Maya Chen has actually worked on card auth rates and would be the best person to sanity-check your decline dashboard [e1]. \n\nPrisha Narayanan ran the SMB card launch campaign, which might provide useful context or complementary insights [e2].\n\nNo other contacts show direct experience with card auth rates in the records. \n\n**Next:** Reach out to Maya Chen to review the decline dashboard data and assumptions.",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4913,
+          "firstTokenMs": 3862,
+          "retried": false
+        },
+        {
+          "id": "atlas-2-strategy",
+          "question": "Is there someone I know who builds bank linking APIs? I'd like to ask about account reconnects.",
+          "answer": "You know **Dev Patel**, Product Manager at Plaid, who is building bank-linking APIs and would be the best person to ask about account reconnects [e1]. \n\nNo one else in the top contacts is noted for building bank linking APIs or related fintech work. \n\n**Next:** Reach out to Dev Patel to ask specifically about handling account reconnects in bank linking APIs.",
+          "sources": [
+            "e1 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4341,
+          "firstTokenMs": 3289,
+          "retried": false
+        },
+        {
+          "id": "atlas-3-strategy",
+          "question": "I keep hearing RAG recommended for our help desk. Who has a publication I could ask them about?",
+          "answer": "Sofia Alvarez at OpenAI has published on retrieval-augmented generation (RAG), so she is the best person to ask about RAG for your help desk [e1].\n\n**Next:** Email Sofia Alvarez to ask for her publication or insights on RAG for help desk applications.\nSofia Alvarez at OpenAI has published on retrieval-augmented generation (RAG) and would be the right contact to ask about it for your help desk [e1]. \n\nNext: Reach out to Sofia for her publication or advice on RAG.",
+          "sources": [
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4359,
+          "firstTokenMs": 2870,
+          "retried": false
+        },
+        {
+          "id": "atlas-4-strategy",
+          "question": "I need a fintech investor I met at a conference. Where did we meet and what do I owe them?",
+          "answer": "The fintech investor you met at a conference is James Okafor from Sequoia Capital; you met him at Money2020 and owe him the Q3 metrics to send [e2][e1].\n\nNo other fintech investor meeting at a conference with an owed follow-up is recorded.",
+          "sources": [
+            "e2 · interaction · James Okafor · 2026-12-21",
+            "e1 · contact · James Okafor"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3372,
+          "firstTokenMs": 2646,
+          "retried": false
+        },
+        {
+          "id": "atlas-5-strategy",
+          "question": "Is there a design lead with an early-career mentoring angle I could invite to student critiques?",
+          "answer": "Yes, **Lena Kowalski** is a design lead who mentors early-career designers and would be suitable to invite to student critiques [e1].\n\nAlso, **Anya Lee** mentors junior hardware designers and offered one short portfolio critique if you select two sketches, which aligns with an early-career mentoring angle [e16].\n\nBoth fit your goal to meet three design leads.\n\nNext: Reach out to Lena Kowalski or Anya Lee to invite them to the student critiques.\n\n::people[ea63194c-2bb3-4b3e-8fda-427bbcb961a7,84cb3c03-8617-4efc-b097-a768e5357bed]",
+          "sources": [
+            "e1 · contact · Lena Kowalski",
+            "e16 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5207,
+          "firstTokenMs": 3724,
+          "retried": false
+        },
+        {
+          "id": "atlas-6-strategy",
+          "question": "Our reliability study group wants a hiring perspective. Who is actively looking for SREs?",
+          "answer": "Tomás Rivera is actively hiring SREs as SRE Manager at Datadog [e1]. Ask him about current openings and candidate profiles they are prioritizing.\n\nLeo Durand is a recruiter for cloud teams and could have SRE roles, but he only offered an introduction to a Meadowstack recruiter after a data platform job application, with no hiring guarantee [e8][e9]. Check if he has any direct SRE openings now.\n\nNo other contacts explicitly show active SRE hiring in the records. \n\n**Next:** Reach out to Tomás Rivera first for a direct hiring perspective on SREs.",
+          "sources": [
+            "e1 · contact · Tomás Rivera",
+            "e8 · contact · Leo Durand",
+            "e9 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4476,
+          "firstTokenMs": 2804,
+          "retried": false
+        },
+        {
+          "id": "atlas-7-strategy",
+          "question": "Who has shipped a small business card campaign rather than just working at a bank?",
+          "answer": "**Prisha Narayanan** shipped a small business card campaign, not just worked at a bank [e3]. \n\nNo other contact in the list shows evidence of shipping a small business card campaign.",
+          "sources": [
+            "e3 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3370,
+          "firstTokenMs": 2731,
+          "retried": false
+        },
+        {
+          "id": "atlas-8-strategy",
+          "question": "Does my network have firsthand experience recommending podcasts? Suggest one question on cold starts.",
+          "answer": "Your network has firsthand experience recommending podcasts through Erik Lindqvist, who works on recommender systems for podcasts at Spotify [e1]. \n\nA good question to ask on cold starts could be: \"What strategies have you found most effective for overcoming the cold start problem in podcast recommendation systems?\"\n\n**Next:** Reach out to Erik Lindqvist to discuss cold start strategies in podcast recommendations. \n\n::people[b0a93c6e-4104-441f-8587-8b9dcd1efc28]",
+          "sources": [
+            "e1 · contact · Erik Lindqvist"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3587,
+          "firstTokenMs": 2503,
+          "retried": false
+        },
+        {
+          "id": "atlas-9-strategy",
+          "question": "Who could I ask how senior engineering candidates should prepare for a recruiter screen?",
+          "answer": "You should ask **Hana Suzuki**, a recruiter at Notion who recruits senior engineers and is very responsive [e1]. She can give direct advice on how senior engineering candidates should prepare for a recruiter screen.\n\nAlternatively, **Leo Durand**, a recruiter at Plainwire who recruits for cloud teams, might also help or connect you to relevant recruiters [e5].\n\n**Next:** Email Hana Suzuki asking what senior engineering candidates should focus on to prepare for a recruiter screen.",
+          "sources": [
+            "e1 · contact · Hana Suzuki",
+            "e5 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4071,
+          "firstTokenMs": 2924,
+          "retried": false
+        },
+        {
+          "id": "atlas-10-strategy",
+          "question": "Which Stripe person can put my billing work in context from direct experience? Don't assume a reference.",
+          "answer": "**Omar Haddad at Stripe can put your billing work in context from direct experience, as he \"Helped with our billing integration\"** [e1]. Maya Chen is a Payments Engineer but her notes focus on card auth rates, not billing specifically [e2].\n\nNext: Reach out to Omar Haddad for insights on billing integration. \n\n::people[a4f184ab-7e58-4965-83f1-30d467913182]",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4965,
+          "firstTokenMs": 3726,
+          "retried": false
+        },
+        {
+          "id": "atlas-11-strategy",
+          "question": "Find me the investor who focuses on healthcare AI. Is an invitation to pitch documented?",
+          "answer": "No investor focusing on healthcare AI is listed among the 12 most relevant contacts, and none of these contacts' notes or summaries mention an invitation to pitch. The contacts shown are mostly healthcare industry professionals without investor roles or pitch invitations documented.\n\nThe provided sections do not show any investor focused on healthcare AI or any documented invitation to pitch.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "claire@nea.example"
+          ],
+          "elapsedMs": 5129,
+          "firstTokenMs": 4059,
+          "retried": false
+        },
+        {
+          "id": "atlas-12-strategy",
+          "question": "I remember a conversation about evaluating AI agents over food. Who was it with?",
+          "answer": "The conversation about evaluating AI agents over food was with Sam Whitfield, who you talked to about agent evals at dinner [e1].",
+          "sources": [
+            "e1 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 2668,
+          "firstTokenMs": 2248,
+          "retried": false
+        },
+        {
+          "id": "atlas-13-strategy",
+          "question": "Who can speak to checkout team management and also organizes an alumni group?",
+          "answer": "Inés García can speak to checkout team management and also organizes a Stanford alumni group [e1]. \n\nNo other contact in the list combines both checkout team management and alumni group organizing.",
+          "sources": [
+            "e1 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3941,
+          "firstTokenMs": 3298,
+          "retried": false
+        },
+        {
+          "id": "atlas-14-strategy",
+          "question": "I'm reviewing how to store wallet keys. Who would be a credible sounding board?",
+          "answer": "The best credible sounding board for storing wallet keys is **Raj Mehta**, a Security Engineer at Coinbase who is deep on key custody and wallet security [e1]. Ask him about best practices for secure wallet key storage and any emerging threats or solutions he recommends.\n\nNo other contacts in your top list have relevant expertise on wallet keys or security.",
+          "sources": [
+            "e1 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3760,
+          "firstTokenMs": 2899,
+          "retried": false
+        },
+        {
+          "id": "atlas-15-strategy",
+          "question": "Who has previously put me in touch with sources for technology policy coverage?",
+          "answer": "**Amelia Brooks** has previously put you in touch with sources for technology policy coverage; she covers tech policy and intro'd you to two sources [e1].",
+          "sources": [
+            "e1 · contact · Amelia Brooks"
+          ],
+          "history": "- Historical record only, Amelia Brooks contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Nolan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Rutgers\",\"company\":\"Granite Telecom\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Aaron Ingram contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"University of Colorado\",\"company\":\"Pinecrest Insurance\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Hollis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"Rutgers\",\"company\":\"Lumen Energy\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Business Analyst\",\"school\":\"Purdue\",\"company\":\"Corvid Labs\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kyle Carver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Texas A&M\",\"company\":\"Lumen Energy\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Harper Quigley contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Backend Engineer\",\"school\":\"University of Colorado\",\"company\":\"Juniper Systems\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Hollis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3368,
+          "firstTokenMs": 2765,
+          "retried": false
+        },
+        {
+          "id": "atlas-16-strategy",
+          "question": "Which contact knows payment operators across West Africa well enough to suggest interviewees?",
+          "answer": "Kofi Mensah knows every payments operator in West Africa well enough to suggest interviewees [e1].\n\n**Next:** Ask Kofi Mensah for introductions to relevant payment operators across West Africa.",
+          "sources": [
+            "e1 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3767,
+          "firstTokenMs": 3107,
+          "retried": false
+        },
+        {
+          "id": "atlas-17-strategy",
+          "question": "What exactly can I get reviewed by the data platform manager? Can I also ask them to refer me based on the same offer?",
+          "answer": "You can get your data platform system design reviewed by Juno Park, the data platform manager, if you send her a one-page architecture diagram. However, she cannot refer you based on this offer [e2]. \n\nSo, you cannot ask her for a referral on the same offer. \n\nNo other data platform manager offers review or referral in the records.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3836,
+          "firstTokenMs": 3102,
+          "retried": false
+        },
+        {
+          "id": "atlas-18-strategy",
+          "question": "Once my data platform application is submitted, who could connect me to a recruiter and what is still uncertain?",
+          "answer": "Leo Durand can connect you to a Meadowstack recruiter once you apply for a data platform job, but there is no hiring guarantee yet [e4]. \n\nJuno Park can critique your data platform system design after you send her a one-page architecture diagram, though she cannot refer you [e2].\n\nThe main uncertainty is whether the Meadowstack recruiter introduction from Leo Durand will lead to a hiring opportunity, as no guarantee was given [e4]. \n\n**Next:** Submit your data platform application to trigger Leo Durand's offer and prepare a one-page architecture diagram to send to Juno Park for critique.",
+          "sources": [
+            "e4 · interaction · Leo Durand · 2026-05-02",
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4207,
+          "firstTokenMs": 2536,
+          "retried": false
+        },
+        {
+          "id": "atlas-19-strategy",
+          "question": "Which person can get flood maps in front of municipal planners, and what needs to happen first?",
+          "answer": "**Bina Das can get flood maps in front of municipal planners, but this requires a city pilot to happen first.** She runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot is done [e6]. \n\n**Next:** Arrange and complete a city pilot of the flood mapping to enable Bina Das to host the demo for municipal planners.",
+          "sources": [
+            "e6 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4997,
+          "firstTokenMs": 3727,
+          "retried": false
+        },
+        {
+          "id": "atlas-20-strategy",
+          "question": "Who still assembles storm reports in spreadsheets? What would block an online-only pilot?",
+          "answer": "Alec Wynn still assembles storm reports in spreadsheets and needs offline access, which would block an online-only pilot [e17]. \n\nNo other contacts explicitly mention assembling storm reports in spreadsheets or offline access needs in the records provided. \n\n**Next:** Ask Alec Wynn if offline access is absolutely required or if a hybrid solution could work, as this will determine if an online-only pilot is feasible.",
+          "sources": [
+            "e17 · interaction · Alec Wynn · 2026-05-04"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4236,
+          "firstTokenMs": 3174,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.95,
+        "retrievalRecall": 0.95,
+        "firstTokenP50Ms": 3013,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "atlas-11-strategy"
+      ],
+      "p50LatencyMs": 4139,
+      "costMicros": 51691,
+      "costPerCaseMicros": 2584.55,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 235144,
+          "outputTokens": 1581,
+          "cachedInputTokens": 163840,
+          "costMicros": 47435,
+          "unpriced": 0,
+          "p50Ms": 1935
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 3,
+          "failures": 0,
+          "inputTokens": 7742,
+          "outputTokens": 39,
+          "cachedInputTokens": 0,
+          "costMicros": 1185,
+          "unpriced": 0,
+          "p50Ms": 1046
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 1,
+          "inputTokens": 28745,
+          "outputTokens": 833,
+          "cachedInputTokens": 26752,
+          "costMicros": 2802,
+          "unpriced": 0,
+          "p50Ms": 1578
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 366,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 307
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 1201
+        }
+      ]
+    }
+  }
+}

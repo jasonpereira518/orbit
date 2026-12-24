@@ -11,7 +11,10 @@ Database history triggers apply to all accounts once migrated, including account
 | `ORBIT_STRATEGY_EVIDENCE=on` | Pilot multiple supporting records and condition-aware advice with decision mode enabled. Off by default. See [evaluation](ai-evals/evidence-review.md). |
 | `ORBIT_STRATEGY_FOCUS=on` | Requires evidence mode. Pilot complementary note selection and concise role-specific instructions. Off by default. |
 | `ORBIT_STRATEGY_ROUTING=on` | Requires focus mode. Detect indirect advice requests. With quick planning and at least two expertise terms, rely on hybrid retrieval and local role selection for open questions without a dedicated ranker. Off by default. See [isolated judge trials](ai-evals/isolated-review.md). |
-| `ORBIT_STRATEGY_DIRECT=on` | Requires focus mode. Prefer an immediate answer when the supplied records suffice. Off by default. Tested as a Horizon recheck only. |
+| `ORBIT_STRATEGY_DIRECT=on` | Requires focus mode. Prefer an immediate answer when the supplied records suffice. Off by default. Used by the controls on Compass and Harbor. |
+| `ORBIT_STRATEGY_SYNTHESIS=on` | Requires focus mode. Use concise role-specific guidance and suppress exact whole-answer replays across unsteered advice rounds. Off by default. |
+| `ORBIT_STRATEGY_SCOPE=on` | Requires synthesis. Check prerequisites separately, suppress unrelated attention reminders and allow complementary evidence alongside an employer-specific route. Off by default. See [full evidence trials](ai-evals/full-evidence-review.md). |
+| `ORBIT_STRATEGY_BALANCED=on` | Requires scope mode. Distribute the expertise search budget across the start and end of a request. Off by default. |
 | `ORBIT_STRATEGY_DECISIONS=on` | Pilot the revised role matching and evidence selection. Enable fast ranking and quick planning too for the tested planner and guidance. Leave unset outside trials. See [results](ai-evals/decision-review.md). |
 | `ORBIT_STRATEGY_QUICK_PLAN=on` | Opt into shorter query planning and answer guidance when strategy and compact ranking are both enabled. Off by default. See [the 80-question comparison](ai-evals/extended-review.md). |
 | `ORBIT_STRATEGY_FAST_RANK=on` | Opt into compact model ranking for strategy accounts without a dedicated ranker. Unset or off retains full ranking. See [speed and quality validation](ai-evals/coverage-review.md). |

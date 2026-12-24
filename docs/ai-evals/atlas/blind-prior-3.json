@@ -1,0 +1,463 @@
+{
+  "label": "blind-prior-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T12:01:14.149Z",
+  "commit": "b05f493e8",
+  "fixtures": "fa46c58c6e94",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "atlas-41-strategy",
+          "question": "I want planners using flood maps during storms. Give me a technical check, an end-user test and a group demo, including the people and prerequisites.",
+          "answer": "For planners using flood maps during storms, the best technical check is with **Ivan Cruz**, who validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart [e3]. Ask him to review the flood map accuracy and forecast error visuals.\n\nFor an end-user test, **Alec Wynn** is ideal since he wants to pilot flood mapping and needs offline access, reflecting a real planner's workflow during storms [e21]. Provide him with a test version including offline functionality and measure usability and reliability under storm conditions.\n\nFor a group demo, **Bina Das** can host a flood mapping demo after a city pilot, engaging 40 municipal planners in a workshop setting [e20]. Coordinate with her to schedule the demo and prepare materials based on the pilot results.\n\nPrerequisites: \n- Complete a city pilot to have real data and use cases for the demo (Bina Das requires this).\n- Ensure offline access is implemented for the end-user test with Alec Wynn.\n- Prepare forecast error charts for Ivan Cruz's technical review.\n\n**Next:** Arrange the city pilot and share the forecast error chart with Ivan Cruz for technical validation. Then coordinate the offline test with Alec Wynn and plan the demo with Bina Das.\nFor planners using flood maps during storms:\n\n- Technical check: Ivan Cruz, who validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart [e3]. Ask him to review flood map accuracy and forecast error visuals.\n- End-user test: Alec Wynn, who wants to pilot flood mapping and requires offline access, reflecting a planner's needs during storms [e21]. Provide a test version with offline capability and gather feedback.\n- Group demo: Bina Das, who runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e20]. Schedule the demo post-pilot.\n\nPrerequisites: Complete a city pilot to provide real data for the demo, implement offline access for the test, and prepare forecast error charts for the technical review.\n\nNext: Initiate the city pilot, share forecast error charts with Ivan Cruz, set up the offline test with Alec Wynn, and plan the group demo with Bina Das.",
+          "sources": [
+            "e3 · interaction · Ivan Cruz · 2026-05-06",
+            "e21 · interaction · Alec Wynn · 2026-05-04",
+            "e20 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8881,
+          "firstTokenMs": 3012,
+          "retried": false
+        },
+        {
+          "id": "atlas-42-strategy",
+          "question": "We're one paid city short of our climate pitch threshold. Map an offline pilot and planner demo to investor readiness without assuming anyone will pay.",
+          "answer": "Map an offline pilot and planner demo to investor readiness by focusing on Alec Wynn for the offline pilot and Bina Das for the planner demo, then use these to meet Ruth Kim's requirement of two paid city pilots before pitching.\n\n- Alec Wynn wants to pilot flood mapping with offline access due to manual spreadsheet work [e4]. Confirm his interest and set up the offline pilot.\n- Bina Das runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e17]. Arrange the demo with her following Alec's pilot.\n- Ruth Kim, a climate investor, requires evidence of two paid city pilots before reviewing a deck [e2]. Use the pilot with Alec and the demo with Bina as the two pilots to meet this threshold.\n\nNext: Confirm Alec Wynn's commitment to the offline pilot and schedule the demo with Bina Das to create the two pilots needed for investor readiness.",
+          "sources": [
+            "e4 · interaction · Alec Wynn · 2026-05-04",
+            "e17 · interaction · Bina Das · 2026-05-03",
+            "e2 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5243,
+          "firstTokenMs": 3030,
+          "retried": false
+        },
+        {
+          "id": "atlas-43-strategy",
+          "question": "I'm building a dashboard for shared kilns. Who can check scheduling, who has power data, and where could a working demo be shown?",
+          "answer": "- Check scheduling: Luz Rivera runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient information is removed. Ask her to confirm the current status of scheduling data access and demo availability [e19].\n- Has power data: Tariq Noor developed kiln energy monitoring and can share anonymized power readings. Confirm with him the data format and how to integrate it into the dashboard [e21].\n- Working demo location: Cleo Wood hosts a community of independent ceramic artists and organizes a quarterly pottery fair; a demo requires a working prototype. She could be a good place to show a working demo once ready [e20].\n\n**Next:** Reach out to Luz Rivera for scheduling access and demo details, Tariq Noor for power data sharing, and Cleo Wood to discuss demo presentation opportunities.",
+          "sources": [
+            "e19 · interaction · Luz Rivera · 2026-05-23",
+            "e21 · interaction · Tariq Noor · 2026-05-09",
+            "e20 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "ola@trial.example"
+          ],
+          "elapsedMs": 4869,
+          "firstTokenMs": 2907,
+          "retried": false
+        },
+        {
+          "id": "atlas-44-strategy",
+          "question": "How would you test whether shared pottery reservations lead to repeat transactions? Give me a pilot user, distribution contact and funding gate.",
+          "answer": "Pilot user: Ola Mensah, who shares a kiln with six potters and is looking for a pilot to track kiln bookings instead of a paper calendar, fits well for testing shared pottery reservations and repeat transactions [e21].  \nDistribution contact: Cleo Wood, who hosts a community of independent ceramic artists and organizes a quarterly pottery fair, can help distribute the pilot and gather user feedback [e20].  \nFunding gate: Pia Flores backs marketplace startups and asked for repeat transaction data before any fundraising introduction, making her the right contact to validate pilot success for fundraising [e18].  \n\nNext: Propose a pilot with Ola to run for 6-8 weeks, measure repeat booking rate above a set threshold (e.g., 30%), then share data with Pia Flores for funding consideration. Reach out to Cleo Wood to coordinate community engagement and distribution.",
+          "sources": [
+            "e21 · interaction · Ola Mensah · 2026-05-08",
+            "e20 · interaction · Cleo Wood · 2026-05-07",
+            "e18 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5204,
+          "firstTokenMs": 2859,
+          "retried": false
+        },
+        {
+          "id": "atlas-45-strategy",
+          "question": "I want 100 teachers actually grading quizzes. Sequence an accessibility check, a tablet classroom trial and a teacher session. What counts as success?",
+          "answer": "Success means having 100 teachers actively grading quizzes in the pilot, confirmed by completing these three steps in sequence: an accessibility check, a tablet classroom trial, and a teacher session.\n\n- Accessibility check: Bo Ellis can review screen reader navigation in mobile quizzes once you share a test link. Confirm his feedback to ensure accessibility compliance [e2].\n- Tablet classroom trial: Vera Stein wants to pilot bilingual math quizzes on tablets in her class, which fits the tablet trial requirement [e4].\n- Teacher session: Kira Bell runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly, making her a good candidate to run or participate in a teacher session [e9].\n\nMeasure success by 100 teachers completing quiz grading through this process, with feedback from Bo Ellis on accessibility, Vera Stein’s classroom trial results, and engagement or feedback from Kira Bell’s teacher session.",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13",
+            "e4 · interaction · Vera Stein · 2026-05-12",
+            "e9 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4945,
+          "firstTokenMs": 2846,
+          "retried": false
+        },
+        {
+          "id": "atlas-46-strategy",
+          "question": "For a Portuguese math product I have raw English worksheets. Which contacts could help with Lisbon translation, a classroom pilot and teacher distribution?",
+          "answer": "For Portuguese translation help in Lisbon, Marta Silva is the best contact; she offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon [e18]. For a classroom pilot, Vera Stein wants to pilot bilingual math quizzes and has tablets in class, which fits a pilot scenario [e17]. For teacher distribution, Kira Bell runs an after-school tutoring community for bilingual teachers and hosts monthly lesson trials, needing translated materials [e20].\n\nNext: Reach out to Marta Silva to confirm her availability and scope for translation testing, then coordinate with Vera Stein for the pilot setup and Kira Bell for distribution logistics.\nFor Portuguese translation in Lisbon, Marta Silva offered to test Portuguese translations and teaches evening classes there [e18]. For a classroom pilot, Vera Stein wants to pilot bilingual math quizzes and has tablets in class [e17]. For teacher distribution, Kira Bell runs an after-school tutoring community for bilingual teachers and needs translated materials [e20].\n\nNext: Contact Marta Silva to start translation testing, Vera Stein to arrange the pilot, and Kira Bell to discuss teacher distribution.",
+          "sources": [
+            "e18 · interaction · Marta Silva · 2026-05-14",
+            "e17 · interaction · Vera Stein · 2026-05-12",
+            "e20 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7539,
+          "firstTokenMs": 3270,
+          "retried": false
+        },
+        {
+          "id": "atlas-47-strategy",
+          "question": "Can one volunteer dispatch trial give me a live demo and the evidence for a logistics pitch? Who should I talk to and what should I measure?",
+          "answer": "Yes, Zoe Malik can give you a live demo and evidence for a logistics pitch by hosting a dispatch demo after a live delivery with volunteer drivers [e18]. \n\nYou should talk to:\n- Zoe Malik, who runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo [e18].\n- Finn Lane, who is looking for a pilot for food rescue dispatch replacing texting drivers one by one and requires SMS for drivers [e2].\n\nYou should measure delivery cost savings and driver SMS engagement as key evidence, since Otto Lang will consider a pitch only after seeing delivery cost savings [e19], and Finn Lane's focus on SMS dispatch pilots aligns with measuring driver communication efficiency [e2]. \n\n**Next:** Reach out to Zoe Malik to schedule a live dispatch demo and discuss pilot parameters with Finn Lane, focusing on delivery cost savings and SMS usage metrics.",
+          "sources": [
+            "e18 · interaction · Zoe Malik · 2026-05-17",
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e19 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5522,
+          "firstTokenMs": 3426,
+          "retried": false
+        },
+        {
+          "id": "atlas-48-strategy",
+          "question": "Which three people could help compare SMS dispatch with manual texting and decide if the delivery savings justify a pitch? Give me the order.",
+          "answer": "The three people to help compare SMS dispatch with manual texting and decide if delivery savings justify a pitch, in order, are:\n\n1. Finn Lane — looking for a pilot for food rescue dispatch using SMS instead of texting drivers one by one [e2].\n2. Otto Lang — invests in logistics software and will consider a pitch only after seeing evidence of delivery cost savings [e18].\n3. Zoe Malik — runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e19].\n\nNext: Ask Finn Lane about current manual texting costs and delivery challenges to frame the comparison, then gather Otto Lang’s criteria for cost savings, and coordinate with Zoe Malik to schedule a demo after a pilot delivery.",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e18 · interaction · Otto Lang · 2026-05-20",
+            "e19 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example"
+          ],
+          "elapsedMs": 6550,
+          "firstTokenMs": 3642,
+          "retried": false
+        },
+        {
+          "id": "atlas-49-strategy",
+          "question": "Who could supply a routing benchmark, recruit a dispatch pilot and host a food rescue demo? Keep actual commitments separate.",
+          "answer": "- Routing benchmark: Dara Singh offered a benchmark against last month's anonymized routes for food deliveries [e20]. Ask Dara to provide the benchmark data and discuss how to integrate it.\n\n- Recruit a dispatch pilot: Finn Lane is looking for a pilot for food rescue dispatch to replace texting drivers one by one, with drivers needing SMS [e2]. Confirm Finn's readiness to run the pilot and clarify requirements.\n\n- Host a food rescue demo: Zoe Malik runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e19]. Arrange with Zoe to schedule the demo following a delivery event.\n\nNo actual commitments were found for these roles.",
+          "sources": [
+            "e20 · interaction · Dara Singh · 2026-05-19",
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e19 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4294,
+          "firstTokenMs": 2632,
+          "retried": false
+        },
+        {
+          "id": "atlas-50-strategy",
+          "question": "I built embedded defect detection software. Who could review firmware debugging, who could assess visual errors, and what's my route to a vision hiring lead?",
+          "answer": "- For firmware debugging review, **Kai Reed** is the best contact; he hires embedded engineers and prefers a debugging trace over a polished video [e2].\n- For assessing visual errors in defect detection, **Ada Brooks** can review a defect detection demo if you include false positives [e19].\n- To reach a vision hiring lead, **Max Cole** offered to introduce you to a computer vision hiring lead at ForgeAI after you publish a defect detection demo [e18].\n\n**Next:** Publish your defect detection demo including false positives, then ask Max Cole for the introduction to the vision hiring lead.",
+          "sources": [
+            "e2 · interaction · Kai Reed · 2026-05-16",
+            "e19 · interaction · Ada Brooks · 2026-05-21",
+            "e18 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4833,
+          "firstTokenMs": 3324,
+          "retried": false
+        },
+        {
+          "id": "atlas-51-strategy",
+          "question": "I need the first ten clinics using our AI scheduler. Plan a safe pilot and a Spanish-speaking admin demo before I approach a healthcare investor.",
+          "answer": "The first ten clinics using your AI scheduler are not explicitly listed in the records provided. However, for planning a safe pilot and a Spanish-speaking admin demo, you have these leads:\n\n- Ben Ortiz wants to pilot appointment reminders to reduce no-shows and requires Spanish SMS with synthetic examples first, making him a prime candidate for the Spanish-speaking admin demo [e24].\n- Luz Rivera runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient information is removed, ideal for the Spanish-speaking admin demo [e17].\n\nNo direct list of the first ten clinics is found in the records. For the pilot, start with Ben Ortiz for appointment reminders and Luz Rivera for the Spanish-speaking demo.\n\n**Next:** Confirm pilot details and Spanish demo requirements with Ben Ortiz and Luz Rivera before approaching the healthcare investor.\n\n::people[be49e99f-e7e4-4c09-b7d0-692bf38924fc,d43ba814-03b7-435b-8cff-d126bbd67b22]",
+          "sources": [
+            "e24 · interaction · Ben Ortiz · 2026-05-24",
+            "e17 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": "- Historical record only, Claire Dubois contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Principal\",\"school\":\"Wharton\",\"company\":\"NEA\",\"location\":\"Washington DC\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Marsh contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Customer Success Manager\",\"school\":\"Penn State\",\"company\":\"Ridgeline Biotech\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Ingram contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"Arizona State\",\"company\":\"Copperleaf Realty\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Tara Carver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Account Executive\",\"school\":\"Purdue\",\"company\":\"Quarry Analytics\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sam Whitfield contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Applied AI Engineer\",\"school\":\"CMU\",\"company\":\"Anthropic\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sofia Alvarez contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Research Engineer\",\"school\":\"MIT\",\"company\":\"OpenAI\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "claire@nea.example"
+          ],
+          "elapsedMs": 6968,
+          "firstTokenMs": 3438,
+          "retried": false
+        },
+        {
+          "id": "atlas-52-strategy",
+          "question": "For Stripe MTS, distinguish who knows my billing work, who knows card auth and who could introduce me. I've just applied.",
+          "answer": "For Stripe MTS:\n\n- Knows your billing work: Omar Haddad helped with your billing integration [e2]. Ask him for insights or advice on billing specifics at Stripe.\n- Knows card auth: Maya Chen worked on card auth rates [e1]. Reach out to her for details on card authentication.\n- Could introduce you: Marcus Webb offered to introduce you to a Stripe engineer if you apply for an MTS role [e14]. Confirm with him if he can make the introduction now that you have applied.\n\nNo other contacts in your Stripe roster show relevant billing or card auth experience or direct intro offers. \n\nNext: Contact Marcus Webb to request the introduction to a Stripe engineer.\n\nMarcus Webb, who offered to introduce you to a Stripe engineer if you apply for an MTS role, is an Account Executive at Tallgrass Software and you met him at a regional conference [e14]. You can now ask him to make the introduction since you have applied.",
+          "sources": [
+            "e2 · contact · Omar Haddad",
+            "e1 · contact · Maya Chen",
+            "e14 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7240,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "atlas-53-strategy",
+          "question": "Considering Meadowstack data platform work and SRE jobs elsewhere. Who could critique my system design, unlock recruiting access and discuss an active reliability opening?",
+          "answer": "- For critiquing your data platform system design, **Juno Park** at Meadowstack offered to review your one-page architecture diagram but cannot refer you [e3].\n- To unlock recruiting access for Meadowstack, **Leo Durand** offered an introduction to a Meadowstack recruiter once you apply for a data platform job, though no hiring guarantee was given [e18].\n- For discussing an active reliability opening and recruiting, **Tomás Rivera**, SRE Manager at Datadog, is hiring SREs and owes you an intro to the Datadog platform team [e7][e8].\n\n**Next:** Send your architecture diagram to Juno Park for critique, apply for the data platform role to trigger Leo Durand's intro offer, and follow up with Tomás Rivera on the Datadog platform team introduction.\n\nFor critiquing your data platform system design, Juno Park at Meadowstack offered to review your one-page architecture diagram but cannot refer you [e3]. To unlock recruiting access for Meadowstack, Leo Durand, a recruiter at Plainwire, offered an introduction to a Meadowstack recruiter once you apply for a data platform job, though no hiring guarantee was given [e18]. For discussing an active reliability opening and recruiting, Tomás Rivera, SRE Manager at Datadog, is hiring SREs and owes you an intro to the Datadog platform team [e7][e8].\n\nNext: Send your architecture diagram to Juno Park for critique, apply for the data platform role to trigger Leo Durand's intro offer, and follow up with Tomás Rivera on the Datadog platform team introduction.",
+          "sources": [
+            "e3 · interaction · Juno Park · 2026-05-01",
+            "e18 · interaction · Leo Durand · 2026-05-02",
+            "e7 · contact · Tomás Rivera",
+            "e8 · interaction · Tomás Rivera · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10595,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "atlas-54-strategy",
+          "question": "Our podcast assistant mixes document retrieval and recommendations. Who should assess those components separately and who can challenge our agent eval plan?",
+          "answer": "- Assess the document retrieval component: **Sofia Alvarez**, who published on retrieval-augmented generation, is the best fit to assess document retrieval [e2].\n- Assess the recommendation component: **Erik Lindqvist**, who works on recommender systems for podcasts at Spotify, should assess the recommendation part [e3].\n- Challenge the agent evaluation plan: **Sam Whitfield** discussed agent evals with you at dinner and is an applied AI engineer at Anthropic, making him suitable to challenge your agent eval plan [e1].\n\n**Next:** Reach out to Sofia and Erik to review their respective components and ask Sam for feedback on the agent evaluation plan.",
+          "sources": [
+            "e2 · contact · Sofia Alvarez",
+            "e3 · contact · Erik Lindqvist",
+            "e1 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4357,
+          "firstTokenMs": 2752,
+          "retried": false
+        },
+        {
+          "id": "atlas-55-strategy",
+          "question": "I'm exploring bank-linked wallets in West Africa. Name people for local payments access, API integration and wallet security. Give each one specific question.",
+          "answer": "For local payments access in West Africa, contact **Kofi Mensah**, who knows every payments operator in West Africa [e1]. Ask: \"Which local payment operators in West Africa are most accessible for bank-linked wallets, and what are their integration requirements?\"\n\nFor API integration, contact **Dev Patel** at Plaid, who is building bank-linking APIs [e2]. Ask: \"What are the main challenges and best practices you see in integrating bank-linked APIs for West African markets?\"\n\nFor wallet security, contact **Raj Mehta** at Coinbase, who is deep on key custody and wallet security [e9]. Ask: \"What security measures do you recommend for protecting bank-linked wallets in emerging markets like West Africa?\"\n\nThese three cover your roles precisely with relevant expertise and regional insight.",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Dev Patel",
+            "e9 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4702,
+          "firstTokenMs": 2902,
+          "retried": false
+        },
+        {
+          "id": "atlas-56-strategy",
+          "question": "Who can help me test a fintech pitch from three angles: card authorization, SMB launch execution and investor demand?",
+          "answer": "For card authorization testing, **Maya Chen** at Stripe is the best fit; she worked on card auth rates and can provide technical insight [e2]. For SMB launch execution, **Prisha Narayanan** ran the SMB card launch campaign and can advise on execution details [e1]. For investor demand, **James Okafor** at Sequoia Capital leads fintech investments and is a key contact for fundraising feedback [e6,e7].\n\nNext: Send James the Q3 metrics as planned to keep investor engagement active. Then ask Maya for feedback on card authorization scenarios and Prisha for insights on SMB launch challenges.",
+          "sources": [
+            "e2 · contact · Maya Chen",
+            "e1 · contact · Prisha Narayanan",
+            "e6 · contact · James Okafor",
+            "e7 · interaction · James Okafor · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5270,
+          "firstTokenMs": 3153,
+          "retried": false
+        },
+        {
+          "id": "atlas-57-strategy",
+          "question": "I see abandonment at checkout after bank linking and billing errors. Who should debug each layer with me?",
+          "answer": "Debug bank linking with **Dev Patel**, who builds bank-linking APIs at Plaid [e1]. Ask him to review the integration logs and API responses for errors during checkout.\n\nDebug billing errors with **Omar Haddad**, who helped with your Stripe billing integration [e2]. Ask him to check the billing system logs and error handling for failed transactions.\n\nDebug checkout abandonment with **Inés García**, who manages the checkout team at Shopify [e3]. Ask her to analyze user flow and error reports around checkout to identify UX or system issues causing drop-off.",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Omar Haddad",
+            "e3 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3760,
+          "firstTokenMs": 2376,
+          "retried": false
+        },
+        {
+          "id": "atlas-58-strategy",
+          "question": "My mentee needs design mentorship, a tightly scoped hardware critique and a reality check on senior engineering hiring. Which help has been offered?",
+          "answer": "Your mentee's design mentorship and hardware critique needs have partial offers: \n\n- Anya Lee mentors junior hardware designers and offered one short portfolio critique if you select two sketches [e12]. \n- Lena Kowalski mentors early-career designers, which may cover design mentorship broadly [e4].\n\nFor senior engineering hiring reality check:\n\n- Kai Reed hires embedded engineers and reviews firmware projects, which could provide relevant hiring insight [e7].\n\nNo direct offer for senior engineering hiring reality check is recorded. \n\n**Next:** Select two sketches to get Anya Lee's hardware critique and ask Kai Reed about senior engineering hiring specifics.",
+          "sources": [
+            "e12 · interaction · Anya Lee · 2026-05-15",
+            "e4 · contact · Lena Kowalski",
+            "e7 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "hana@notion.example"
+          ],
+          "elapsedMs": 5048,
+          "firstTokenMs": 3543,
+          "retried": false
+        },
+        {
+          "id": "atlas-59-strategy",
+          "question": "How can I test a founder introductions marketplace with a real spreadsheet user and community, then earn a fundraising introduction? Who needs repeat transactions?",
+          "answer": "Test a founder introductions marketplace with Elena Sato, who is looking for a pilot to manage founder introductions instead of updating spreadsheets manually [e21]. Use Nadia Brennan's community of first-time founders who host monthly product trials as the real spreadsheet user and community for testing [e23]. \n\nFor earning a fundraising introduction, Pia Flores backs marketplace startups and explicitly asked for repeat transaction data before any fundraising introduction [e15]. She needs evidence of repeat transactions to proceed.\n\nRuth Kim needs repeat transactions in the form of two paid city pilots before reviewing a deck and considering investment [e19].\n\nSummary:\n- Elena Sato — pilot founder introductions marketplace, replacing manual spreadsheet updates [e21], ask to run a pilot.\n- Nadia Brennan — community of first-time founders with monthly product trials [e23], use for real user and community testing.\n- Pia Flores — backs marketplaces, requires repeat transaction data before fundraising intro [e15], ask for criteria and share repeat transaction data.\n- Ruth Kim — wants two paid city pilots (repeat transactions) before reviewing deck [e19], aim to secure pilots as proof.\n\n**Next:** Propose a pilot with Elena Sato using Nadia Brennan's community and gather repeat transaction data to share with Pia Flores and Ruth Kim for fundraising introductions.",
+          "sources": [
+            "e21 · interaction · Elena Sato · 2026-04-10",
+            "e23 · interaction · Nadia Brennan · 2026-03-05",
+            "e15 · interaction · Pia Flores · 2026-05-10",
+            "e19 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5831,
+          "firstTokenMs": 3124,
+          "retried": false
+        },
+        {
+          "id": "atlas-60-strategy",
+          "question": "I need an operator interview in West Africa, a tech policy perspective and a fintech investor check. Which people are relevant and what hasn't been promised?",
+          "answer": "For the operator interview in West Africa, **Kofi Mensah** is the key contact as he knows every payments operator in West Africa [e1]. Reach out to him to arrange or get referrals for operator interviews.\n\nFor the tech policy perspective, **Amelia Brooks** covers tech policy and has introduced you to two sources already [e2]. Ask her for insights or connections relevant to fintech tech policy.\n\nFor the fintech investor check, **James Okafor** leads fintech investments at Sequoia Capital and you owe him the Q3 metrics to maintain engagement [e5][e6]. Send the Q3 metrics to James and then request his perspective or check on fintech investment interest.\n\nNo one has explicitly promised these specific asks yet, aside from your commitment to send James the Q3 metrics.\n\nNext: Send James Okafor the Q3 metrics, then ask him for a fintech investor check; contact Kofi Mensah for operator interview leads in West Africa; approach Amelia Brooks for tech policy insights. \n\n::people[17dfa6c4-703c-439d-9643-8be8691af96,a8b9fb1a-487c-44bf-8898-8a5fdfffefda,54e5049d-80d7-46b3-9a98-d9cc8e8d875a]",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Amelia Brooks",
+            "e5 · contact · James Okafor",
+            "e6 · interaction · James Okafor · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6756,
+          "firstTokenMs": 3007,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.9333333333333333,
+        "retrievalRecall": 0.9666666666666667,
+        "firstTokenP50Ms": 3021,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 1,
+        "falseAbstentions": 0,
+        "meanLookups": 0.1
+      },
+      "misses": [
+        "atlas-43-strategy",
+        "atlas-48-strategy",
+        "atlas-51-strategy",
+        "atlas-58-strategy"
+      ],
+      "p50LatencyMs": 5256.5,
+      "costMicros": 54185,
+      "costPerCaseMicros": 2709.25,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 22,
+          "failures": 0,
+          "inputTokens": 238156,
+          "outputTokens": 3935,
+          "cachedInputTokens": 168448,
+          "costMicros": 51022,
+          "unpriced": 0,
+          "p50Ms": 2958
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 1,
+          "inputTokens": 28909,
+          "outputTokens": 868,
+          "cachedInputTokens": 26368,
+          "costMicros": 2879,
+          "unpriced": 0,
+          "p50Ms": 1681
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 541,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 16,
+          "unpriced": 0,
+          "p50Ms": 340
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 886
+        }
+      ]
+    }
+  }
+}
