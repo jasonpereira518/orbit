@@ -709,7 +709,7 @@ async function ranking(db: Db) {
   const instant: string[][] = [];
   const onInstant = (ids: string[]) => void instant.push(ids);
   let atEmbedding = { calls: -1, statements: -1 };
-  forgetContactCount(RANKED);
+  forgetContactCount();
   startQueryCount();
   hits = await search("welder", {
     onInstant,

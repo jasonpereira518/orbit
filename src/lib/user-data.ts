@@ -1,4 +1,5 @@
 import { cancelBatchJobsFor } from "@/lib/ai-batch";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { reportError } from "@/lib/report-error";
 import { retireStripeCustomer } from "@/lib/stripe-customer-retire";
@@ -767,6 +768,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
         )
       );
       await db.delete(contacts).where(eq(contacts.userId, userId));
+      contactCountChanged(userId);
       // Cascades from `companies`, and deleted explicitly for the same reason as the
       // duplicate-prevention rows above — it carries its own `user_id`. It's also a
       // statement of intent — where this person wants to work — which is not something to

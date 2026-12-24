@@ -16,7 +16,7 @@
 import type { SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
-import { forgetContactCount, lastContactCount, rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
+import { contactChanges, lastContactCount, rememberAtLeast, rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
@@ -502,6 +502,7 @@ export async function wordsArm(
   // move a weight or, in "ahead", take up a place on the shortlist.
   const inFilter = (contactId: SqlText) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
   const known = rememberedContactCount(userId);
+  const changesBefore = contactChanges();
   /** Counts the people of the account: where nobody did in the last minute, or where they are all read anyway. */
   const count = everyone ? sql`(select count(*) from everyone)` : known === undefined ? sql`(select people from network)` : null;
   const total =
@@ -869,8 +870,8 @@ export async function wordsArm(
   const [row] = rowsOf<Answer>(result);
   if (row.people !== undefined) {
     // Those who pass a filter are not all there are, but may be too many to go on in one pass.
-    if (!filter) rememberContactCount(userId, Number(row.people));
-    else if (Number(row.people) > SHORTLIST) forgetContactCount(userId);
+    if (!filter) rememberContactCount(userId, Number(row.people), changesBefore);
+    else if (Number(row.people) > SHORTLIST) rememberAtLeast(userId, Number(row.people));
   }
   const needs = [...new Map(seen.map((i) => [inNeed(i)[0], { whole: inNeed(i), place: Number(row[`s${i}`]) }])).values()];
   /**

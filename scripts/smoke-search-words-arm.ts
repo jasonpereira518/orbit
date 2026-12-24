@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { contactExperiences, contactTags, contacts, tags } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
-import { forgetContactCount, rememberContactCount } from "../src/lib/contact-count-memo";
+import { contactChanges, forgetContactCount, rememberContactCount } from "../src/lib/contact-count-memo";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { goalMatcher, LOOKS_ALIKE, ONLY_LOOKS_ALIKE, type PersonText } from "../src/lib/search-fit";
 import { parseSearchRequest, type RequestWord } from "../src/lib/search-request";
@@ -83,12 +83,12 @@ const bothWays = { asked: 0, differing: [] as string[] };
  * Whoever was added since the last search counts, so nothing is remembered from it.
  */
 async function search(userId: string, query: string, options: Options = {}) {
-  forgetContactCount(userId);
+  forgetContactCount();
   const result = await once(userId, query, options);
   const [{ people }] = rowsOf<{ people: number }>(
     await (await getDb()).execute(sql`select count(*)::int as people from contacts where user_id = ${userId}`)
   );
-  rememberContactCount(userId, people);
+  rememberContactCount(userId, people, contactChanges());
   if (fitsCloserLook(userId)) {
     bothWays.asked++;
     const inOne = await once(userId, query, { ...options, everyone: { names: null } });
@@ -1068,12 +1068,12 @@ async function countedOnce() {
   t.check("and in one pass", ids(await once(U, "welder lisbon", { everyone: { names: null } }))[0] === newcomer);
   await addCrowd(U, { title: "Welder", location: "Lisbon" });
   const last = await add(U, "Di Last", { title: "Welder", company: "Lisbon Welder", closeness: 90 });
-  rememberContactCount(U, 3);
+  rememberContactCount(U, 3, contactChanges());
   t.check("one pass over more people than were counted still looks at all of them",
     fitsCloserLook(U) && ids(await once(U, "welder lisbon", { everyone: { names: null } })).length === 200 &&
     ids(await once(U, "lisbon welder", { everyone: { names: null } }))[0] === last);
   t.check("and has counted them, so that the next takes two", !fitsCloserLook(U));
-  rememberContactCount(U, 3);
+  rememberContactCount(U, 3, contactChanges());
   await once(U, "welder lisbon", { filter: sql`contacts.title is not null`, everyone: { names: null } });
   t.check("as it does after a filter that as many pass", !fitsCloserLook(U));
 }

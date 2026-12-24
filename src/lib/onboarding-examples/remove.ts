@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { markCohortDirty } from "@/lib/closeness-materialize";
 import { normalizeCompanyKey } from "@/lib/company-name";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { deleteNoteBatchForUser } from "@/lib/note-batch-save";
 import { EXAMPLE_COMPANY_NAMES, EXAMPLE_FULL_NAMES } from "@/lib/onboarding-examples/cast";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
@@ -127,6 +128,7 @@ export async function removeTourExamples(
       ),
     );
     await db.delete(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)));
+    contactCountChanged(userId);
   }
 
   if (tourBatches.length) {
