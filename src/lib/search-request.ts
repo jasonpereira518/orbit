@@ -11,7 +11,8 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
+  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL,
+  PART_OF_PLACE, PEOPLE_OF, PLACES_IN,
   REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, STARTS_ASKING,
   VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
@@ -224,8 +225,11 @@ for (const [term, forms] of [...Object.entries(WIDER_WORK), ...Object.entries(PL
   LISTED.set(term, [...(LISTED.get(term) ?? []), ...forms]);
 }
 
-/** Who sees to each thing in `NEEDS`. */
-const SEEN_TO_BY = new Map(NEEDS.flatMap(([asked, who]) => asked.map((one): [string, readonly string[]] => [one, who])));
+/** Who sees to each thing in `NEEDS`, and where the people of a place are. */
+const SEEN_TO_BY = new Map(
+  [...NEEDS, ...PEOPLE_OF.map(([asked, place]) => [asked, [place, ...(PLACES_IN[place] ?? [])]] as const)]
+    .flatMap(([asked, who]) => asked.map((one): [string, readonly string[]] => [one, who]))
+);
 
 /** Every other way of saying a term, without those that would find nothing the others do not. */
 export function otherForms(term: string): string[] {

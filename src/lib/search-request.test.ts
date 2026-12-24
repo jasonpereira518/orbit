@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import { otherForms, parseSearchRequest, wordsInFull } from "@/lib/search-request";
 import {
-  GENERAL_WORDS, KEEPS_ENDING, NEEDS, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, WHOLE_WORDS, WIDER_WORK,
+  GENERAL_WORDS, KEEPS_ENDING, NEEDS, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
@@ -1138,6 +1138,25 @@ test("whoever sees to what somebody needs is looked for as well", () => {
       assert.ok(word.alts.length + (word.who?.length ?? 0) <= 6, one);
     }
   }
+});
+
+test("the people of a place are looked for by the place", () => {
+  const whoOf = (query: string) => full(query).map(({ text, who = [] }): [string, string | undefined] => [text, who[0]]);
+  const rows: [query: string, expected: [string, string | undefined][]][] = [
+    ["any Germans", [["germans", "germany"]]],
+    ["who is Swedish", [["swedish", "sweden"]]],
+    ["who speaks Portuguese", [["portuguese", "portugal"]]],
+    ["bakers who are Texans", [["bakers", undefined], ["texans", "texas"]]],
+    // What it describes is asked for.
+    ["French teachers", [["french", undefined], ["teachers", undefined]]],
+    ["German engineers", [["german", undefined], ["engineers", undefined]]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(whoOf(query), expected, query);
+  for (const [asked, place] of PEOPLE_OF) {
+    for (const one of asked) assert.equal(full(one).at(-1)?.who?.[0], place, one);
+  }
+  // And none of them stands in the way of a place.
+  for (const place of Object.keys(PLACES_IN)) assert.ok(!full(`bakers in ${place}`).some(({ who }) => who), place);
 });
 
 test("a place counts as one word however many its name has", () => {

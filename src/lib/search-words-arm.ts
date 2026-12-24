@@ -390,7 +390,8 @@ function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Sourc
       ...inLabels(place.exactInC, m.exact, "C"),
       ...inLabels(place.shortInC, m.short, "C"),
       ...inLabels(place.stemInC, m.stem, "C"),
-      ...inLabels(place.exactInD, m.exact, "D"),
+      // Whoever has the word in any form comes before who only sees to it.
+      ...inLabels(place.exactInD, m.who.length ? isSaid(m) : m.exact, "D"),
     ],
     place.other
   )} end`;

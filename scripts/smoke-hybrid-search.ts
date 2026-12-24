@@ -392,11 +392,18 @@ async function needs(db: Db) {
     { fullName: "Di Money", title: "Clerk", notes: "Raised her voice about money.", closeness: 95 },
     { fullName: "Sam Baker", title: "Clerk", closeness: 95 },
     { fullName: "Ed Roll", title: "Pastry chef", closeness: 5 },
+    { fullName: "Flo Robe", title: "Clerk", notes: "Built a wardrobe.", closeness: 5 },
+    { fullName: "Gil Wood", title: "Carpenter", closeness: 95 },
+    { fullName: "Hans Rhein", title: "Clerk", location: "Berlin", closeness: 95 },
+    { fullName: "Ida Weiss", title: "Clerk", notes: "German, and lives in Leeds.", closeness: 5 },
   ]);
   const found = async (query: string) => names(await hybridSearchContacts(account, { query, context: false }));
   const rows: [query: string, expected: string[]][] = [
     ["who has a dog", ["Bo Walk", "Ann Rex", "Vic Vet"]],
     ["dog walkers", ["Bo Walk", "Ann Rex"]],
+    // In any form, like "a wardrobe" for wardrobes.
+    ["wardrobes", ["Flo Robe", "Gil Wood"]],
+    ["any Germans", ["Ida Weiss", "Hans Rhein"]],
     // What says something only together is looked for together.
     ["someone to help me raise money", ["Cy Fund"]],
     // And a name says nothing of what somebody sees to.
