@@ -401,6 +401,16 @@ async function goalsAlone(db: Db) {
   ]);
   found = await hybridSearchContacts(one, { query: asked });
   check("whoever is at the company of a goal comes before whoever sees to the rest of it", same(names(found).slice(0, 4).sort(), atStripe) && names(found)[4] === "Rex Hunt", names(found).join(", "));
+  // What the need is for says nothing of where they are, so whoever sees to it comes first.
+  const purpose = "smoke-hybrid-goals-purpose";
+  await db.insert(userGoals).values({ userId: purpose, text: "Raise money for my app that helps nurses plan their shifts" });
+  await addPeople(db, purpose, [
+    { fullName: "Ang Fund", title: "Investor", closeness: 40 },
+    ...["Ann", "Bo", "Cy", "Di"].map((first) => ({ fullName: `${first} Ward`, title: "Nurse", closeness: 40 })),
+    ...crowd(6, { title: "Clerk", closeness: 50 }),
+  ]);
+  found = await hybridSearchContacts(purpose, { query: asked });
+  check("whoever sees to a goal comes before those it is for", names(found)[0] === "Ang Fund" && found.length === 5, names(found).join(", "));
   // Two goals are no request for both at once, so what one needs is not weighed by the other.
   const two = "smoke-hybrid-goals-two";
   await db.insert(userGoals).values(["Fix the sink", "Meet people in Porto"].map((text) => ({ userId: two, text })));

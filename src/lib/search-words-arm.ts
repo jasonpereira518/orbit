@@ -509,8 +509,14 @@ export async function wordsArm(
    * of one need weigh the same, or a rare "raise" in a title would come before an investor.
    */
   const rarityOf = (i: number) => sql`((${sql.join(inNeed(i).map((j) => col("r", j)), sql` + `)}) / ${num(inNeed(i).length)})`;
-  /** What was asked for beside a word and the need it is part of, but for the light words. */
-  const beside = (i: number) => words.flatMap(({ goal }, j) => (isLight[j] || inNeed(i).includes(j) || goal !== words[i].goal ? [] : [j]));
+  /**
+   * What was asked for beside a word and the need it is part of, but for the light words. A goal is
+   * mostly about what the need is for, "raise money for my app that helps nurses", so of its words
+   * only those count that say where somebody is: "get a job at Stripe".
+   */
+  const beside = (i: number) =>
+    words.flatMap(({ goal, cue }, j) =>
+      isLight[j] || inNeed(i).includes(j) || goal !== words[i].goal || (goal !== undefined && !cue) ? [] : [j]);
   const leastRare = (some: number[]) => sql`least(${sql.join(some.map((j) => col("r", j)), sql`, `)})`;
   const weightOf = (i: number) =>
     isLight[i]
