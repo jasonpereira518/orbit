@@ -82,6 +82,9 @@
     "src/components/chat/chat-panel.tsx",
     "src/lib/chat-answer-landed.ts"
   ],
+  "smoke-chat-change-copy.ts": [
+    "src/components/chat/proposed-actions.tsx"
+  ],
   "smoke-chat-draft-block.ts": [
     "src/actions/chat-send.ts",
     "src/app/api/chat/route.ts",
@@ -549,6 +552,7 @@
     "src/components/capture/capture-source-card.tsx",
     "src/components/capture/capture-summary.tsx",
     "src/components/capture/ignored-people-section.tsx",
+    "src/components/chat/cards/chat-card.tsx",
     "src/components/composer/markdown-toolbar.tsx",
     "src/components/contacts/contacts-list.tsx",
     "src/components/reminders/reminder-bulk-bar.tsx",

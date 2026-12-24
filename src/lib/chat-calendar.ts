@@ -27,6 +27,8 @@ export type ChatCalendar = {
   /** Known attendees, for the recommendation allowlist and people cards. */
   people: Array<{ id: string; name: string }>;
   eventCount: number;
+  /** Every meeting the text lists, by its `[meeting_id=…]`: what a `::meeting` card may show. */
+  eventIds: string[];
 };
 
 function wordsOf(s: string): string[] {
@@ -140,7 +142,7 @@ export async function loadChatCalendar(
     const others = e.attendeeCount - known.length;
     const who = [known.join(", "), others > 0 ? `+${others} other${others === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
     const when = e.allDay ? "all day" : `${hhmmInZone(e.startAt, tz)}${e.endAt ? `–${hhmmInZone(e.endAt, tz)}` : ""}`;
-    return `- ${when} ${(e.title || "Untitled").replace(/\s+/g, " ").slice(0, 120)}${e.conferenceKind ? ` (${e.conferenceKind} call)` : ""}${who ? ` — with ${who}` : ""}`;
+    return `- ${when} ${(e.title || "Untitled").replace(/\s+/g, " ").slice(0, 120)}${e.conferenceKind ? ` (${e.conferenceKind} call)` : ""}${who ? ` — with ${who}` : ""} [meeting_id=${e.id}]`;
   };
   if (past.length) {
     lines.push("Already happened:");
@@ -170,5 +172,6 @@ export async function loadChatCalendar(
     text: `Times are in ${tz}. The user's ${scope}, ${range}:\n${lines.length ? lines.join("\n") : "none"}`,
     people: [...people].map(([id, name]) => ({ id, name })),
     eventCount: shown.length + past.length,
+    eventIds: [...past, ...shown].map((e) => e.id),
   };
 }
