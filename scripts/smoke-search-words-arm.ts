@@ -7,11 +7,13 @@
  */
 import "./smoke/_env";
 
+import { mock } from "node:test";
 import { sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contactExperiences, contactTags, contacts, tags } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
-import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { forgetContactCount } from "../src/lib/contact-count-memo";
+import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { goalMatcher, LOOKS_ALIKE, ONLY_LOOKS_ALIKE, type PersonText } from "../src/lib/search-fit";
 import { parseSearchRequest, type RequestWord } from "../src/lib/search-request";
 import { NEEDS, partOfOtherJobs, SOMEBODY_ELSES_JOB } from "../src/lib/search-vocabulary";
@@ -70,8 +72,14 @@ let lastIds = 0;
 const lastId = () => `ffffffff-ffff-4fff-bfff-fffffffff${(++lastIds).toString(16).padStart(3, "0")}`;
 
 type Options = Partial<Parameters<typeof wordsArm>[2]>;
-const search = (userId: string, query: string, options: Options = {}) =>
+const once = (userId: string, query: string, options: Options = {}) =>
   wordsArm(userId, parseSearchRequest(query), { filter: null, credited: [], expansionTerms: [], ...options });
+
+/** Whoever was added since the last search counts, so nothing is remembered from it. */
+const search: typeof once = (userId, ...asked) => {
+  forgetContactCount(userId);
+  return once(userId, ...asked);
+};
 
 const ids = (result: { hits: WordHit[] }) => result.hits.map((hit) => hit.id);
 const hitOf = (result: { hits: WordHit[] }, id: string) => result.hits.find((hit) => hit.id === id);
@@ -1000,12 +1008,45 @@ async function statements() {
   const U = fakeUserId("statements");
   await add(U, "Ann Welder", { title: "Welder" });
   startQueryCount();
-  await search(U, "welder lisbon", { filter: sql`contacts.title is not null`, credited: [0], expansionTerms: ["metal"] });
+  await once(U, "welder lisbon", { filter: sql`contacts.title is not null`, credited: [0], expansionTerms: ["metal"] });
   t.check("a search is one statement", stopQueryCount() === 1);
   startQueryCount();
-  const nothing = await search(U, "???", { filter: sql`contacts.title is not null`, credited: [0], expansionTerms: ["metal"] });
+  const nothing = await once(U, "???", { filter: sql`contacts.title is not null`, credited: [0], expansionTerms: ["metal"] });
   const sent = stopQueryCount();
   t.check("no words, no statement", sent === 0 && same(nothing, { hits: [], weights: [] }), `${sent} sent`);
+}
+
+/** The count of an account's people is kept for a minute, and never says whom to look at. */
+async function countedOnce() {
+  const [U, other] = [fakeUserId("counted"), fakeUserId("counted_other")];
+  await add(U, "Ann Welder", { title: "Welder" });
+  await add(other, "Bo Welder", { title: "Welder" });
+  const counts = async (userId: string, query = "welder lisbon", options: Options = {}) => {
+    startQueryCount();
+    const result = await once(userId, query, options);
+    stopQueryCount();
+    return { ...result, counted: capturedQueries().some((text) => text.includes("network as materialized")) };
+  };
+  const now = Date.now();
+  mock.timers.enable({ apis: ["Date"], now });
+  try {
+    t.check("the first search counts the people", (await counts(U)).counted);
+    mock.timers.tick(59_000);
+    t.check("the next within a minute does not", !(await counts(U)).counted);
+    t.check("another account's are counted for itself", (await counts(other)).counted);
+    mock.timers.tick(2_000);
+    t.check("after a minute they are counted again", (await counts(U)).counted);
+    mock.timers.tick(61_000);
+    t.check("a filtered search neither counts them nor passes for a count",
+      !(await counts(U, "welder lisbon", { filter: sql`contacts.title is not null` })).counted && (await counts(U)).counted);
+    mock.timers.tick(61_000);
+    t.check("one word counts them too, for the searches after it", (await counts(U, "welder")).counted && !(await counts(U)).counted);
+  } finally {
+    mock.timers.reset();
+  }
+
+  const newcomer = await add(U, "Cy Newcomer", { title: "Welder", location: "Lisbon" });
+  t.check("somebody added since is found all the same", ids(await once(U, "welder lisbon"))[0] === newcomer);
 }
 
 async function main() {
@@ -1030,6 +1071,7 @@ async function main() {
   await hostileText();
   await otherAccounts();
   await statements();
+  await countedOnce();
   t.done("smoke-search-words-arm");
 }
 

@@ -13,6 +13,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
+import { rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
@@ -474,13 +475,11 @@ export async function wordsArm(
   // for each. "top" leaves out anyone from another account, so the most a stray link can do is
   // move a weight or, in "ahead", take up a place on the shortlist.
   const inFilter = (contactId: SQL) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
-  const total =
-    // One word is the whole request whatever it weighs, so its people are not worth counting.
-    words.length === 1
-      ? sql`0`
-      : filter
-        ? sql`(select count(*) from allowed)`
-        : sql`(select count(*) from contacts where contacts.user_id = ${userId})`;
+  /** How many people there are, where a search in the last minute counted them. With a filter only those that pass count. */
+  const size = filter ? undefined : rememberedContactCount(userId);
+  const counts = !filter && size === undefined;
+  // One word is the whole request whatever it weighs.
+  const total = words.length === 1 ? sql`0` : filter ? sql`(select count(*) from allowed)` : counts ? sql`(select people from network)` : sql`${size}`;
   const tsv = sql`contacts.search_tsv`;
   const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, inText(m), labels);
   /** The highest rough place of each word in someone's text. A credited one counts in full anyway. */
@@ -669,6 +668,8 @@ export async function wordsArm(
       select contacts.id from contacts where contacts.user_id = ${userId} and (${filter})
     ), `
         : sql``
+    }${
+      counts ? sql`network as materialized (select count(*) as people from contacts where contacts.user_id = ${userId}), ` : sql``
     }tag_matches as materialized (
       select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
         ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short,
@@ -765,7 +766,7 @@ export async function wordsArm(
           placed.closeness desc nulls last, placed.left_in desc nulls first, placed.id
         limit ${num(MAX_HITS)}
       ) best
-    ) as hits
+    ) as hits${counts ? sql`, (select people from network) as people` : sql``}
     from weights
   `);
 
@@ -779,7 +780,8 @@ export async function wordsArm(
       via_history: boolean;
       left_in: number | null;
     };
-  const [row] = rowsOf<Record<`${"w" | "s"}${number}`, number> & { hits: Row[] | null }>(result);
+  const [row] = rowsOf<Record<`${"w" | "s"}${number}`, number> & { hits: Row[] | null; people?: number }>(result);
+  if (counts) rememberContactCount(userId, Number(row.people));
   const needs = [...new Map(seen.map((i) => [inNeed(i)[0], { whole: inNeed(i), place: Number(row[`s${i}`]) }])).values()];
   /**
    * Of a need of several words a person has either the words or the need, whichever is worth more.
