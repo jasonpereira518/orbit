@@ -254,22 +254,47 @@ export const SAME_ROOT: ReadonlyArray<readonly string[]> = [
   // Listed with the jobs as well. Here its forms are looked for even where "alumni" is a small word.
   ["alum", "alums", "alumna", "alumni", "alumnus"],
   ["author", "authors", "authored", "coauthor"],
+  ["bike", "bikes", "biking", "biker", "bikers"],
+  ["build", "builds", "building", "built"],
   ["center", "centers", "centre", "centres"],
   ["contractor", "contractors", "contracting", "contracted"],
   ["counselor", "counselors", "counsellor", "counseling", "counselling", "counseled"],
+  ["county", "counties"],
   ["director", "directors", "directing", "directs", "directed"],
+  ["dive", "dives", "diving", "diver", "divers"],
   ["founder", "founders", "founded", "founding", "cofounded"],
+  ["facility", "facilities"],
+  ["gene", "genes", "genetic", "genetics", "genomics"],
   // "New graduates" is asked for by "graduates" alone, and most write "New grad".
   ["grad", "grads", "graduate", "graduates", "graduated"],
+  ["hike", "hikes", "hiked", "hiking", "hiker", "hikers"],
+  ["hire", "hires", "hired", "hiring"],
   ["houses", "housing"],
   ["intern", "interns", "interned", "interning", "internship", "internships"],
+  ["inventory", "inventories"],
+  ["jog", "jogs", "jogging", "jogger", "joggers"],
+  ["knit", "knits", "knitting", "knitter", "knitters"],
+  ["marketing", "marketer", "marketers", "marketed"],
+  ["miner", "miners", "mining"],
+  ["nurse", "nurses", "nursing"],
+  ["operator", "operators", "operates"],
   ["party", "parties"],
   ["pastor", "pastors", "pastoral"],
   ["physics", "physicist", "physicists"],
+  ["plan", "plans", "planning", "planner", "planned"],
+  ["policy", "policies"],
+  ["producer", "producers", "produced", "produces", "producing"],
   ["reporter", "reporters", "reported"],
+  ["rower", "rowers", "rowing"],
   ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman", "saleswomen"],
+  ["sew", "sews", "sewing", "sewn"],
   ["singer", "singers", "singing", "sing", "sings"],
+  ["ski", "skis", "skiing", "skier", "skiers"],
+  ["story", "stories"],
   ["study", "studies", "studied", "studying"],
+  ["supply", "supplies"],
+  ["surf", "surfs", "surfing", "surfer", "surfers"],
+  ["swim", "swims", "swimming", "swimmer", "swimmers"],
   ["trader", "traders", "trading", "traded", "trades"],
 ];
 
@@ -766,22 +791,30 @@ export const JOINING: ReadonlySet<string> = new Set(["a", "an", "and", "both", "
 /** The words inside a name that a name may also start or end without. */
 export const OF_THE: ReadonlySet<string> = new Set(["of", "the"]);
 
-/** Ends in "s" without being a plural. */
-export const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sales"]);
+/** Ends in "s" without being a plural, or not of the word it would be: securities are traded, and security is not. */
+export const NOT_PLURAL: ReadonlySet<string> = new Set(["news", "physics", "sales", "securities"]);
 
 /**
  * What is left of these without their ending starts other words: "office", "Juniper", "mental".
  * The forms of them that this misses are in `SAME_ROOT`.
  */
 export const KEEPS_ENDING: ReadonlySet<string> = new Set([
-  "barber", "cancer", "career", "center", "contractor", "counsellor", "counselor", "customer",
-  "director", "engineer", "former", "founder", "house", "housing", "junior", "mentor", "officer",
-  "party", "pastor", "plane", "reporter", "senior", "singer", "state", "store", "study", "tailor",
-  "trade", "trader", "trading",
+  "barber", "builder", "cancer", "career", "center", "contractor", "corner", "counsellor", "counselor", "county",
+  "creator", "customer", "director", "engineer", "facility", "flower", "former", "founder", "house", "housing",
+  "inventory", "junior", "mentor", "nursing", "officer", "operator", "party", "pastor", "plane", "policy", "producer",
+  "reporter", "security", "senior", "server", "shower", "singer", "state", "store", "story", "study", "summer",
+  "supply", "tailor", "trade", "trader", "trading",
 ]);
-/** These start other words as they are: "doctorate", "mechanical", "production", "Salesforce". */
+/** These start other words as they are: "doctorate", "mechanical", "production", "startup", "Portland". */
 export const WHOLE_WORDS: ReadonlySet<string> = new Set([
-  "author", "doctor", "intern", "mechanic", "physics", "product", "sales",
+  "author", "band", "bill", "build", "camp", "card", "care", "cast", "cell", "dive", "diver", "doctor", "engine",
+  "form", "gene", "hand", "intern", "land", "mark", "market", "mechanic", "nurse", "office", "opera", "part",
+  "partner", "physics", "pipe", "plan", "port", "post", "product", "road", "rock", "sales", "shop", "sign", "star",
+  "surf", "trip", "unit", "week", "wind", "word",
+]);
+/** What people do for a living, whose other forms go without the "e": "driver", "managing", "written". */
+export const VERBS_IN_E: ReadonlySet<string> = new Set([
+  "compose", "curate", "dance", "donate", "drive", "manage", "massage", "restore", "skate", "write",
 ]);
 /**
  * Those of both lists that are looked for without their ending all the same, as they always were:
@@ -789,5 +822,6 @@ export const WHOLE_WORDS: ReadonlySet<string> = new Set([
  * the word and is no form of it, so it comes after everyone who has one.
  */
 export const FOUND_BY_START: ReadonlySet<string> = new Set([
-  "author", "contractor", "director", "house", "housing", "physics", "reporter", "sales", "trade", "trader", "trading",
+  "author", "builder", "contractor", "director", "house", "housing", "market", "partner", "physics", "reporter", "sales",
+  "shop", "trade", "trader", "trading",
 ]);

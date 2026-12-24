@@ -418,40 +418,103 @@ const finds = (query: string, inProfile: string) =>
 const FAMILIES: string[][] = [
   ["alum", "alums", "alumna", "alumni", "alumnus"],
   ["author", "authors", "authored", "coauthor"],
+  ["band", "bands"],
   ["barber", "barbers", "barbering"],
+  ["bike", "bikes", "biking", "biker", "bikers"],
+  ["bill", "bills"],
+  ["build", "builds", "building", "built"],
+  ["builder", "builders"],
+  ["camp", "camps"],
   ["cancer", "cancers"],
+  ["card", "cards"],
+  ["care", "cares"],
   ["career", "careers"],
+  ["cast", "casts"],
+  ["cell", "cells"],
   ["center", "centers", "centre", "centres"],
   ["contractor", "contractors", "contracting", "contracted"],
+  ["corner", "corners"],
   ["counselor", "counselors", "counseling", "counselling", "counsellor", "counseled"],
+  ["county", "counties"],
+  ["creator", "creators"],
   ["customer", "customers"],
   ["director", "directors", "directing", "directs", "directed"],
+  ["dive", "dives", "diving", "diver", "divers"],
   ["doctor", "doctors"],
+  ["engine", "engines"],
   ["engineer", "engineers", "engineering", "engineered"],
+  ["facility", "facilities"],
+  ["flower", "flowers"],
+  ["form", "forms"],
   ["founder", "founders", "founded", "founding", "cofounded"],
+  ["gene", "genes", "genetic", "genetics", "genomics"],
   ["grad", "grads", "graduate", "graduates", "graduated"],
+  ["hand", "hands"],
+  ["hike", "hikes", "hiked", "hiking", "hiker", "hikers"],
+  ["hire", "hires", "hired", "hiring"],
   ["house", "houses"],
   ["houses", "housing"],
   ["intern", "interns", "interned", "interning", "internship", "internships"],
+  ["inventory", "inventories"],
+  ["jog", "jogs", "jogging", "jogger", "joggers"],
   ["junior", "juniors"],
+  ["knit", "knits", "knitting", "knitter", "knitters"],
+  ["land", "lands"],
+  ["mark", "marks"],
+  ["market", "markets"],
+  ["marketing", "marketer", "marketers", "marketed"],
   ["mechanic", "mechanics"],
   ["mentor", "mentors", "mentoring", "mentored"],
+  ["miner", "miners", "mining"],
+  ["nurse", "nurses", "nursing"],
+  ["office", "offices"],
   ["officer", "officers"],
+  ["opera", "operas"],
+  ["operator", "operators", "operates"],
+  ["part", "parts"],
+  ["partner", "partners"],
   ["party", "parties"],
   ["pastor", "pastors", "pastoral"],
   ["physics", "physicist", "physicists"],
+  ["pipe", "pipes"],
+  ["plan", "plans", "planning", "planner", "planned"],
   ["plane", "planes"],
+  ["policy", "policies"],
+  ["port", "ports"],
+  ["post", "posts"],
+  ["producer", "producers", "produced", "produces", "producing"],
   ["product", "products"],
   ["reporter", "reporters", "reported"],
+  ["road", "roads"],
+  ["rock", "rocks"],
+  ["rower", "rowers", "rowing"],
   ["sales", "salespeople", "salesperson", "salesman", "salesmen", "saleswoman", "saleswomen"],
+  ["security"],
   ["senior", "seniors"],
+  ["server", "servers"],
+  ["sew", "sews", "sewing", "sewn"],
+  ["shop", "shops"],
+  ["shower", "showers"],
+  ["sign", "signs"],
   ["singer", "singers", "singing", "sing", "sings"],
+  ["ski", "skis", "skiing", "skier", "skiers"],
+  ["star", "stars"],
   ["state", "states"],
   ["store", "stores"],
+  ["story", "stories"],
   ["study", "studies", "studied", "studying"],
+  ["summer", "summers"],
+  ["supply", "supplies"],
+  ["surf", "surfs", "surfing", "surfer", "surfers"],
+  ["swim", "swims", "swimming", "swimmer", "swimmers"],
   ["tailor", "tailors", "tailoring", "tailored"],
   ["trade", "trades"],
   ["trader", "traders", "trading", "traded", "trades"],
+  ["trip", "trips"],
+  ["unit", "units"],
+  ["week", "weeks"],
+  ["wind", "winds"],
+  ["word", "words"],
 ];
 
 test("whoever has one form of a word is found by any other", () => {
@@ -482,6 +545,10 @@ test("a word finds what starts like it, which is no form of it", () => {
       for (const word of found) assert.ok(finds(query, word), `${query} finds ${word}`);
     }
   }
+  assert.ok(!isFormOf("markets", "marketing") && finds("markets", "marketing"));
+  assert.ok(!isFormOf("shops", "shopping") && finds("shops", "shopping"));
+  assert.ok(!isFormOf("partners", "partnerships") && finds("partners", "partnerships"));
+  assert.ok(!isFormOf("builders", "building") && finds("builders", "building"));
   // One of the policemen is a policeman.
   for (const [query, word] of [["chairwomen", "chairman"], ["policemen", "policeman"], ["policemen", "police"], ["saleswomen", "sales"]]) {
     assert.ok(finds(query, word), `${query} finds ${word}`);
@@ -547,6 +614,35 @@ test("a word's ending is not cut where that leaves the start of another word", (
     ["product", ["product", "products"], ["production", "productivity"]],
     ["interns", ["intern"], ["international", "internet"]],
     ["mentors", ["mentor", "mentoring"], ["mental"]],
+    ["producers", ["producer", "produced"], ["product", "products", "production"]],
+    ["nurses", ["nurse", "nursing"], ["nursery"]],
+    ["operators", ["operator"], ["operations", "operational"]],
+    ["servers", ["server"], ["service", "services"]],
+    ["creators", ["creator"], ["creative", "created"]],
+    ["flowers", ["flower", "flowers"], ["flow", "workflow"]],
+    ["offices", ["office"], ["officer", "official"]],
+    // The one is guarded, and the other traded.
+    ["securities", ["securities"], ["security"]],
+    ["security", ["security"], ["securities"]],
+    ["policies", ["policy"], ["police"]],
+    ["stories", ["story"], ["storage", "store"]],
+    ["corner", ["corner"], ["cornell"]],
+    ["summer camp", ["summer"], ["summit", "summary"]],
+    ["divers", ["diver", "diving"], ["diversity", "diverse"]],
+    ["cards", ["card"], ["cardiology"]],
+    ["stars", ["star"], ["startup", "started"]],
+    ["ports", ["port"], ["portland", "portfolio"]],
+    ["parts", ["part"], ["partner", "particular"]],
+    ["engines", ["engine"], ["engineer", "engineering"]],
+    ["genes", ["gene", "genetics"], ["general", "generator"]],
+    ["care", ["care"], ["career", "careful"]],
+    ["plans", ["plan", "planner", "planning"], ["planet", "plant"]],
+    ["surfing", ["surf", "surfer"], ["surface"]],
+    ["wind turbines", ["wind"], ["windows"]],
+    ["weeks", ["week"], ["weekly"]],
+    // A longer word keeps what makes it another one.
+    ["marketing", ["marketing", "marketer"], ["market", "marketplace"]],
+    ["posters", ["poster", "posters"], ["postal", "postgres"]],
     // A place is whole, or India would be in Indiana.
     ["India", ["india"], ["indiana", "indianapolis"]],
     // And where nothing goes wrong the ending is cut as before.
@@ -564,6 +660,36 @@ test("a word's ending is not cut where that leaves the start of another word", (
     for (const word of found) assert.ok(finds(query, word), `${query} finds ${word}`);
     for (const word of not) assert.ok(!finds(query, word), `${query} does not find ${word}`);
   }
+});
+
+test("a verb finds whoever does it, and one bakery finds several", () => {
+  const rows: [query: string, found: string[], not: string[]][] = [
+    ["write", ["writer", "writing", "written"], []],
+    ["drive", ["driver", "driving"], []],
+    ["manage", ["manager", "managing", "management"], []],
+    ["translate", ["translator", "translation"], []],
+    ["negotiate", ["negotiator", "negotiation"], []],
+    ["supervise", ["supervisor", "supervising"], []],
+    ["dance", ["dancer", "dancing"], []],
+    ["compose", ["composer", "composition"], []],
+    ["bakery", ["bakeries"], []],
+    ["charity", ["charities"], []],
+    ["agency", ["agencies"], ["agent"]],
+    ["library", ["libraries", "librarian"], []],
+    // And no more than that: an office has no officer, and Kelly is no Keller.
+    ["office", ["office", "offices"], ["officer", "official"]],
+    ["produce", ["produce"], ["product", "production"]],
+    ["police", ["police"], ["policy", "policies"]],
+    ["Kelly", ["kelly"], ["keller"]],
+    ["county", ["county"], ["counter", "counting", "country"]],
+    ["apple", ["apple"], ["applied"]],
+  ];
+  for (const [query, found, not] of rows) {
+    for (const word of found) assert.ok(finds(query, word), `${query} finds ${word}`);
+    for (const word of not) assert.ok(!finds(query, word), `${query} does not find ${word}`);
+  }
+  // So that whoever has the job is asked for by what they do in any of its forms.
+  for (const query of ["someone to drive a truck", "who can manage a product"]) assert.ok(full(query)[0].alts.length > 0, query);
 });
 
 test("a science finds whoever practises it, and the other way round", () => {

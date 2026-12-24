@@ -13,7 +13,7 @@ import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
   ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
   REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, STARTS_ASKING,
-  WHOLE_WORDS, WIDER_WORK,
+  VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 export type RequestWord = {
@@ -161,7 +161,13 @@ function stemOf(word: string): string {
   if (KEEPS_ENDING.has(endingInY)) return endingInY;
   // "Biology" and "biologist", "economics" and "economist", "photography" and "photographer".
   const science = /^(.{2,}(?:olog|onom|iatr|graph))(?:ists?|y|ies|ics?|ical|icians?|ers?)$/.exec(word);
-  return science ? science[1] : withoutEnding(word);
+  if (science) return science[1];
+  // "Post" is whole, so "poster" is as well, or it would be no more than a post.
+  const cut = withoutEnding(word);
+  if (WHOLE_WORDS.has(cut)) return one;
+  // "Bakery" finds "bakeries", and "negotiate" whoever does it. In short words more would start like that.
+  const losesLast = /^.{4,}[^aeiou]y$|^.{4,}ate$|^.{3,}[iy][sz]e$/.test(word) || VERBS_IN_E.has(word);
+  return cut === word && losesLast ? word.slice(0, -1) : cut;
 }
 
 function withoutEnding(word: string): string {
