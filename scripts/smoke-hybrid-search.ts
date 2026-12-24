@@ -377,6 +377,18 @@ async function goalsAlone(db: Db) {
     found = await find(query);
     check(`"${query}" finds the same people`, same(names(found), inOrder), names(found).join(", "));
   }
+  // A company, or what somebody does, is asked for by a word that is one of asking elsewhere.
+  const named = "smoke-hybrid-goals-named";
+  await db.insert(userGoals).values({ userId: named, text: "Find a new winemaker" });
+  await addPeople(db, named, [
+    { fullName: "Vi Porto", title: "Winemaker", closeness: 95 },
+    { fullName: "Ann Grab", title: "Clerk", company: "Next", closeness: 5 },
+    { fullName: "Bo Talk", title: "Speaks at weddings", closeness: 5 },
+  ]);
+  for (const [query, person] of [["any connections to Next", "Ann Grab"], ["I need an intro to Next", "Ann Grab"], ["who could I ask to speak", "Bo Talk"]]) {
+    found = await hybridSearchContacts(named, { query });
+    check(`"${query}" finds ${person}, and nobody by a goal`, same(names(found), [person]), names(found).join(", "));
+  }
   found = await find(asked, { context: false });
   check("a caller without context gets nobody by a goal", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
   found = await find(asked, { context: () => new Promise(() => {}) });

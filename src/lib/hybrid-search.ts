@@ -19,7 +19,7 @@ import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
-import { ONLY_IN_GOALS, SAYS_NOT_WHO } from "@/lib/search-vocabulary";
+import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
 import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
 
 export type SearchFilters = {
@@ -710,7 +710,7 @@ function withRelevance(rows: RankedContact[], valueOf: (row: RankedContact) => n
 function requestOf(goals: SearchRequest[]): SearchRequest {
   const byStem = new Map<string, RequestWord>();
   for (const word of goalMatcher(goals, { words: [], looksLikeName: false }).words) {
-    if (byStem.has(word.stem) || SAYS_NOT_WHO.has(word.text) || ONLY_IN_GOALS.has(word.text)) continue;
+    if (byStem.has(word.stem) || SAYS_NOT_WHO.has(word.text)) continue;
     byStem.set(word.stem, { ...word, alike: undefined });
   }
   return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false };

@@ -1046,50 +1046,47 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "very", "via", "while", "within", "without",
 ]);
 
-/** Who a request asks for when it asks for nobody in particular: "who should I talk to", "any good introductions?" */
-export const ANYONE: ReadonlySet<string> = new Set([
-  "anybody", "anyone", "connection", "connections", "intro", "introduction", "introductions", "intros", "people",
-  "person", "recommendation", "recommendations", "somebody", "someone", "suggestion", "suggestions", "who", "whom",
-]);
 /**
- * What such a request is made of besides the words of asking and the smallest ones. They say
- * nothing of who is meant only where nothing else in the request does, since a coffee roaster is
- * somebody in particular, and most of them only where they are said as below. Without the ways of
- * being in touch that are a trade or a thing as often: writing, email, text, phones.
+ * The requests that say nothing of who is meant: "who should I talk to this week". Each is written
+ * out whole. Nearly any word of asking or of a time is also a company, a trade or a tag ("an intro
+ * to Next", "someone to speak"), so what is not written here names something.
  */
-const IN_TOUCH = [
-  "approach", "ask", "asking", "call", "catch", "chat", "chatting", "discuss", "focus", "follow", "get", "grab", "helping",
-  "invite", "message", "ping", "prioritize", "question", "questions", "reach", "reaching", "reconnect", "see", "speak",
-  "talking", "touch",
-  "breakfast", "coffee", "dinner", "drink", "drinks", "lunch",
-];
-/** Of whoever is good to do that with: "someone interesting to have lunch with". */
-export const SAYS_HOW_GOOD: ReadonlySet<string> = new Set([
-  "able", "available", "free", "good", "great", "helpful", "interesting", "new", "relevant", "right", "top", "useful",
-  "valuable", "worth", "worthwhile",
-]);
-/** After "this", "next" and the like: "this week". */
-export const SPANS_OF_TIME: ReadonlySet<string> = new Set([
-  "afternoon", "day", "days", "evening", "moment", "month", "morning", "time", "week", "weekend", "year",
-]);
-/** After "my": "who can help me with my goals". */
-export const GOAL_WORDS: ReadonlySet<string> = new Set(["goal", "goals", "plans", "priorities"]);
-/** Whatever stands before them. */
-const SAYS_NOTHING = [
-  "currently", "first", "later", "next", "now", "soon", "today", "tomorrow", "tonight",
-  "about", "actually", "also", "another", "any", "anything", "back", "else", "ever", "just", "maybe", "might", "more", "most", "much",
-  "must", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing", "things", "up",
-];
-/** In a request a trade or a thing as often as not, and in a goal mostly what the user is going to do. */
-export const ONLY_IN_GOALS: ReadonlySet<string> = new Set([
-  "email", "networking", "phone", "project", "projects", "speaking", "text", "write",
-]);
-export const ASKERS_WORDS: ReadonlySet<string> = new Set(IN_TOUCH);
+const SOMEBODY = "(?:who|anyone|anybody|someone|somebody|people)";
+const THERE = "(?:(?:is|are) there )?";
+const IS = "(?:(?:would|might|could) be |is |are )?";
+const GOOD = "(?:good|great|best|right|interesting|useful|helpful|relevant) ";
+const WHEN =
+  "(?: (?:right now|now|today|tonight|tomorrow|soon|next|first|(?:this|next) (?:week|weekend|month|morning|afternoon|evening|year)))?";
+const MEAL = "(?:coffee|lunch|dinner|breakfast|drinks?|chat|call)";
+/** Ways of being in touch that take somebody after them, which says whose act it is: one speaks *to* them. */
+const TALK_TO =
+  "(?:(?:talk|speak)(?:ing)? (?:to|with)|reach(?:ing)? out to|(?:(?:get|getting|be) )?(?:back )?in touch with" +
+  `|(?:catch|follow)(?:ing)? up with|check(?:ing)? in with|reconnect(?:ing)? with|(?:have|having|get|grab) (?:an? )?${MEAL} with)`;
+const REACH = `(?:${TALK_TO}|ask(?: for (?:advice|help))?(?: with this)?|call|contact|invite|know|meet(?:ing)?|message|ping|prioritize|see)`;
+export const ASKS_FOR_ANYONE = new RegExp(`^(?:${[
+  `who (?:else )?(?:(?:should|can|could) (?:i|we) (?:else )?(?:be )?|do (?:i|we) need to )${REACH}${WHEN}`,
+  `${THERE}${SOMEBODY} (?:else )?(?:i|we) (?:should|can|could) ${REACH}${WHEN}`,
+  `${THERE}(?:${SOMEBODY}|the) ${IS}(?:the )?(?:${GOOD})?(?:person |people )?to ${TALK_TO}${WHEN}`,
+  `${THERE}${SOMEBODY} ${IS}worth (?:${TALK_TO}|(?:an? )?${MEAL})${WHEN}`,
+  `any (?:${GOOD})?(?:connections|introductions|intros|recommendations|suggestions) for (?:me|people to meet)${WHEN}`,
+  `(?:${SOMEBODY} )?who (?:can|could) help (?:me|us)(?: with (?:this|(?:my|our) goals?)${WHEN})?`,
+].join("|")})$`);
+
+/** Words that say nothing in a goal of who could help with it: what the user is going to do, and when. */
 export const SAYS_NOT_WHO: ReadonlySet<string> = new Set([
-  ...IN_TOUCH, ...SAYS_HOW_GOOD, ...SPANS_OF_TIME, ...GOAL_WORDS, ...SAYS_NOTHING,
+  "approach", "ask", "asking", "back", "call", "catch", "chat", "chatting", "discuss", "email", "focus", "follow", "get",
+  "grab", "helpful", "helping", "invite", "message", "networking", "phone", "ping", "prioritize", "project", "projects",
+  "question", "questions", "reach", "reaching", "reconnect", "see", "speak", "speaking", "talking", "text", "touch", "write",
+  "breakfast", "coffee", "dinner", "drink", "drinks", "lunch",
+  "able", "available", "free", "good", "great", "interesting", "new", "relevant", "right", "top", "useful", "valuable",
+  "worth", "worthwhile",
+  "afternoon", "currently", "day", "days", "evening", "first", "later", "moment", "month", "morning", "next", "now",
+  "soon", "time", "today", "tomorrow", "tonight", "week", "weekend", "year",
+  "about", "actually", "also", "another", "any", "anything", "else", "ever", "just", "maybe", "might", "more", "most",
+  "much", "must", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing",
+  "things", "up",
+  "goal", "goals", "plans", "priorities",
 ]);
-/** Small words that do say who after all: a place or an employer follows, or it is over: "who did I have coffee with". */
-export const SAYS_WHO: ReadonlySet<string> = new Set(["at", "did", "from", "had", "in", "near", "was", "were", "where"]);
 
 /** General words that start no name even right after "at" or "left": "at another firm", "left recently". */
 export const STARTS_NO_NAME: ReadonlySet<string> = new Set([

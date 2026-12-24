@@ -11,10 +11,9 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ANYONE, ASKERS_WORDS, CRAFTS, FOUND_BY_START, GENERAL_WORDS, GOAL_WORDS, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS,
-  NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PEOPLE_OF, PLACES_IN,
-  REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_HOW_GOOD, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES,
-  SPANS_OF_TIME, SPELLED_RIGHT, STARTS_ASKING, VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
+  ASKS_FOR_ANYONE, CRAFTS, FOUND_BY_START, GENERAL_WORDS, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME,
+  NOT_PLURAL, PART_OF_PLACE, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SHORT_STATES,
+  SPELLED_RIGHT, STARTS_ASKING, VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 export type RequestWord = {
@@ -71,8 +70,6 @@ export type SearchRequest = {
 
 /** The most words that are looked for. */
 export const MAX_WORDS = 8;
-/** Fewer may be the start of a sentence that goes on to say who: "who can help". */
-const MIN_SENTENCE = 4;
 /** Far more than anyone types. A pasted page is read no further, or it would take seconds. */
 const MAX_LENGTH = 1000;
 const MAX_NAME_WORDS = 4;
@@ -164,40 +161,9 @@ function mayBeName(typed: TypedWord[]): boolean {
   });
 }
 
-/** What is named after these: "who works for Grab". The last ones name only what is said of the person, not of the asker. */
-const NAMES_NEXT = new Set(["about", "as", "by", "for", "of", "on"]);
-const NAMES_THEIRS = new Set([...NAMES_NEXT, "does", "knows", "to", "with"]);
-const SETS_TIME = new Set(["another", "any", "every", "next", "some", "the", "these", "this"]);
-
-/**
- * Whether a request asks for people, and nothing in it says which. The ways of being in touch say
- * nothing where they are the asker's: "who should *I* call", "the right person *to* call". What
- * somebody does, has or is says who they are, and so does whatever may do either.
- */
-function asksForAnyone(all: TypedWord[]): boolean {
-  if (all.length < MIN_SENTENCE || !all.some(({ text }) => ANYONE.has(text))) return false;
-  // "Good for me to meet" is good to meet.
-  const isForMe = (i: number) => all[i]?.text === "for" && ["me", "us"].includes(all[i + 1]?.text);
-  const typed = all.filter((_, i) => !isForMe(i) && !isForMe(i - 1));
-  let isAskers = false;
-  return typed.every(({ text, negated, isName }, i) => {
-    const [before = "", after = ""] = [typed[i - 1]?.text, typed[i + 1]?.text];
-    const lead = ARTICLES.includes(before) ? typed[i - 2]?.text : before;
-    if (ANYONE.has(text)) isAskers = false;
-    else if (["i", "we", "worth"].includes(text) || (text === "to" && (ANYONE.has(before) || SAYS_HOW_GOOD.has(before)))) isAskers = true;
-    if (negated || isName || (SAYS_WHO.has(text) && after !== "touch")) return false;
-    // The only one of the smallest words that a company may be called by.
-    if (FTS_STOPWORDS.has(text) && text !== "contact") return true;
-    if (SPANS_OF_TIME.has(text)) return SETS_TIME.has(before);
-    if (isAskers ? NAMES_NEXT.has(lead) && SAYS_NOT_WHO.has(text) : NAMES_THEIRS.has(lead)) return false;
-    if (SAYS_HOW_GOOD.has(text)) {
-      const next = typed.find((word, at) => at > i && !SAYS_HOW_GOOD.has(word.text))?.text ?? "";
-      return isAskers || next === "to" || ANYONE.has(next) || (text === "right" && after === "now");
-    }
-    if (GOAL_WORDS.has(text)) return ["my", "our"].includes(before);
-    if (ASKERS_WORDS.has(text)) return isAskers;
-    return [REQUEST_FILLER, SHORT_FILLER, ANYONE, SAYS_NOT_WHO].some((words) => words.has(text));
-  });
+/** Whether a request asks for people, and nothing in it says which. */
+function asksForAnyone(typed: TypedWord[]): boolean {
+  return !typed.some(({ negated, isName }) => negated || isName) && ASKS_FOR_ANYONE.test(typed.map(({ text }) => text).join(" "));
 }
 
 function stemOf(word: string): string {

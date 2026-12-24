@@ -4,8 +4,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { otherForms, parseSearchRequest, wordsInFull } from "@/lib/search-request";
+import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  GENERAL_WORDS, KEEPS_ENDING, NEEDS, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, WHOLE_WORDS, WIDER_WORK,
+  ASKS_FOR_ANYONE, GENERAL_WORDS, KEEPS_ENDING, NEEDS, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK,
+  SAYS_NOT_WHO, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
@@ -333,13 +335,12 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
   const anyone = [
     "who can help me", "who should I talk to this week", "Who can help me with this?", "any good introductions for me?",
     "who's worth a coffee", "Who would be good to reach out to?", "who should I grab lunch with next week",
-    "is there anyone I should reconnect with?", "who else should I know",
-    "who should I get in touch with?", "anybody I should get back in touch with?", "who should I catch up with this week",
-    "who should I follow up with next", "who should I talk to next", "who can help me with this today",
-    "who can help me with my goals", "the right person to talk to", "someone interesting to have lunch with",
-    "who is available to chat this week", "who would be good for me to meet", "who can I call right now",
-    "is there anybody worth reaching out to", "who should I ask for help",
-    "who's the right person to ask about this", "someone I could have coffee with", "who should we see next month",
+    "is there anyone I should reconnect with?", "who else should I know", "who should I get in touch with?",
+    "anybody I should get back in touch with?", "who should I catch up with this week", "who should I follow up with next",
+    "who should I talk to next", "who can help me with this today", "who can help me with my goals", "the right person to talk to",
+    "someone interesting to have lunch with", "who can I call right now", "is there anybody worth reaching out to",
+    "who should I ask for help", "someone I could have coffee with", "who should we see next month", "who else should I be talking to",
+    "who would be worth a call", "who could I ask for advice", "any suggestions for people to meet", "who do I need to follow up with today",
   ];
   for (const query of anyone) assert.equal(parseSearchRequest(query).forAnyone, true, query);
   const someone = [
@@ -348,20 +349,35 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
     // Something is said of them after all.
     "who did I have coffee with", "who had lunch with me", "coffee roasters I should meet", "who should I meet in Oslo",
     "who's looking for a job", "who lives near me", "who can help me at work", "who needs help this week",
-    "who should I get in with", "who likes good coffee", "who has the most experience", "who am I meeting this week", "who knows about coffee roasting",
-    // A word of asking, or of a time, is what they do, have or are, or where they work.
-    "who works for Grab", "who works for Next", "do I know anyone who works for Focus", "who can introduce me to Day",
-    "who does the lunch", "who can help me write", "someone who can write", "who works on email", "who can help with email",
-    "someone who knows networking", "who can help with a project", "who is free right now", "who works for Meet", "who works for Contact",
-    "who can tell me about Time", "who should I talk to about breakfast", "somebody who does coffee", "who has the drinks",
-    "do people know somebody as Early or Day", "someone who can call", "who can I talk to about Next",
-    "who is good at coffee", "who has a free day", "who is the top person at Reach", "who can answer questions", "who runs Catch",
+    "who should I get in with", "who likes good coffee", "who has the most experience", "who am I meeting this week",
     // Nobody is asked for.
     "how does this work", "what should I do today",
+    // Whose act it is may be either's.
+    "who should I invite to speak", "who can I ask to write this", "someone good to call", "who's the right person to ask about this",
   ];
   for (const query of someone) assert.equal(parseSearchRequest(query).forAnyone, undefined, query);
   // The words themselves are read as they always were, for whoever searches without goals.
   assert.deepEqual(texts("who's worth a coffee"), ["coffee"]);
+});
+
+/** Requests in which `X` is what is asked for: somebody's name, their company, what they do, have or are. */
+const NAMING = [
+  "any connections to X", "do I have any connections to X?", "an intro to X", "I need an introduction to X", "any intros to X?",
+  "who has a connection to X", "any suggestions for X", "who is with X", "someone from X", "any X people here", "who left X last year",
+  "anyone I know at X", "who can X for me", "do you know anyone called X", "who is this X person", "who are the X people",
+  "I need someone to X", "someone I know who can X", "who could I ask to X", "who should I invite to X", "who would be good to X",
+  "the right person to X", "who works for X", "who works on X", "people who do X", "who does the X", "who knows about X",
+  "who is good at X", "who has a X", "who can help me X", "who can help me with X", "who can help with a X", "who should I talk to about X",
+  "who can I ask about X", "who can introduce me to X", "who do I know through X", "who is X these days", "who wants to X", "who is into X",
+  "who should I meet from X", "who used to be at X", "who should I have lunch with at X", "someone with X", "who should we see at X",
+];
+
+test("whatever else is asked for is somebody or something, and no way of asking", () => {
+  const listed = [...SAYS_NOT_WHO, ...(ASKS_FOR_ANYONE.source.match(/[a-z]{2,}/g) ?? [])].filter((word) => !FTS_STOPWORDS.has(word));
+  assert.ok(NAMING.length >= 25 && new Set(listed).size > 100);
+  const wrong = [...new Set(listed)].flatMap((word) =>
+    NAMING.map((shape) => shape.replace("X", word)).filter((query) => parseSearchRequest(query).forAnyone));
+  assert.deepEqual(wrong, []);
 });
 
 test("letters joined by an ampersand are one word", () => {
