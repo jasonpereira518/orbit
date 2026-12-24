@@ -732,6 +732,18 @@ async function ranking(db: Db) {
   hits = await search("welder", { onInstant: () => { throw new Error("stream closed"); } }).catch(() => []);
   check("a callback that throws does not cost the results", hits.length === 2, names(hits).join(", "));
 
+  // Deleted after the arms have found them, and before anything is read about them.
+  const leaving = "smoke-hybrid-leaving-user";
+  await addPeople(db, leaving, crowd(30, { title: "Welder" }));
+  let deleted: Promise<unknown> = Promise.resolve();
+  let gone = "";
+  hits = await hybridSearchContacts(leaving, { query: "senior welder", limit: 5, onInstant: ([first]) => {
+    gone = first;
+    deleted = db.delete(contacts).where(and(eq(contacts.userId, leaving), eq(contacts.id, first))).then(() => {});
+  } });
+  await deleted;
+  check("somebody deleted during a search leaves no gap on the page", hits.length === 5 && hits.every(({ id }) => id !== gone), names(hits).join(", "));
+
   // An over-narrow filter searches twice, and asks for everything else once.
   instant.length = 0;
   startQueryCount();

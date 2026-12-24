@@ -136,6 +136,8 @@ const OVERSCAN_FOR_DEDUPE = 4;
 const IN_MEMORY_EMBEDDING_SCAN_LIMIT = 2000;
 /** A filtered result set smaller than limit/4 triggers the unfiltered recall guard. */
 const RECALL_GUARD_DIVISOR = 4;
+/** Read besides those who can make the page, for whoever is deleted before that. */
+const SPARES = 3;
 /** How long a search whose arms are all in still waits for the user's goals. */
 const CONTEXT_WAIT_MS = 50;
 
@@ -829,7 +831,7 @@ async function search(
       unchecked(person) || (isOneWord(options.query) && (person.byMeaningOnly || person.nameTier < NO_NAME_MATCH)));
     const atBest = (person: FoundPerson) =>
       person.fit > 0 ? { ...person, closeness: person.byMeaningOnly ? 100 : person.closeness, goalMatch: goals.most } : person;
-    const toRead = isOpen ? best : contenders(best, limit, atBest, weights, useContext, least);
+    const toRead = isOpen ? best : contenders(best, limit + SPARES, atBest, weights, useContext, least);
     const { profiles, inNotes } = await hydrate(
       userId, toRead.map(({ id }) => id), fused, filter, options.withProse ?? true, goals.words
     );
