@@ -693,9 +693,10 @@ export const SOMEBODY_ELSES_JOB: readonly string[] = [
   "physical therapist", "radiation therapist", "respiratory therapist", "speech therapist", "energy trader",
   "credit underwriter", "loan underwriter", "mortgage underwriter",
 ];
+const THEIR_WORDS = SOMEBODY_ELSES_JOB.map((job) => ` ${job} `);
 /** Those that `one` who sees to a need is only a part of. */
 export const partOfOtherJobs = (one: string): string[] =>
-  SOMEBODY_ELSES_JOB.filter((job) => job !== one && ` ${job} `.includes(` ${one} `));
+  SOMEBODY_ELSES_JOB.filter((job, i) => job !== one && THEIR_WORDS[i].includes(` ${one} `));
 
 /** Other names of one place. */
 export const SAME_PLACE: ReadonlyArray<readonly string[]> = [

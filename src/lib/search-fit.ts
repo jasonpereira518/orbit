@@ -331,6 +331,8 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
         .map(prepare)
         .filter((word) => !isAsked(word)))
     .filter((words) => words.length);
+  const sought = prepared.flat().filter(({ who }) => who.length);
+  const [byWork, byHome] = [sought.some(({ word }) => !word.whoLives), sought.some(({ word }) => word.whoLives)];
   // "Got a new dog. Good job on the slides" has nothing to do with finding a new job.
   const forNotes = prepared.flat().filter(({ word }) => !word.light && !DESCRIBES_GRADUATES.has(word.text));
   const placeInNotes = new Map(forNotes.map((word, i) => [word, i]));
@@ -339,10 +341,10 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
     match: (person, inNotes = "") => {
       const { title, company, school, industry, location, howMet, aiSummary, tags = [] } = person;
       const text = textOf([title, company, school, industry, location, howMet, aiSummary, ...tags]);
-      // Where the search looks for whoever sees to it: what they do in one text, and each tag.
+      // Where the search looks for whoever sees to it: what they do in one text, and each tag. Few goals ask for it.
       const textsOf = (...fields: typeof title[]) =>
         textOf([fields.join(" "), ...tags].map((field) => field.replaceAll("|", " "))).split("|");
-      const [work, home] = [textsOf(title, industry), textsOf(location)];
+      const [work, home] = [byWork ? textsOf(title, industry) : [], byHome ? textsOf(location) : []];
       const seesTo = ({ word, who }: (typeof forNotes)[number]) =>
         (word.whoLives ? home : work).some((some) => who.some(([one, ...others]) => some.includes(one) && !mentions(some, others)));
       const worth = (word: (typeof forNotes)[number]) => {
