@@ -207,7 +207,7 @@ export function ImportProgress({
 
   return (
     <section
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-5"
+      className="space-y-4 panel p-5"
       role="status"
       aria-live="polite"
     >
@@ -334,7 +334,7 @@ export function ConnectedImportSkeleton({ id, title }: { id: string; title: stri
     <section
       id={id}
       aria-busy="true"
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-6"
+      className="space-y-4 panel p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

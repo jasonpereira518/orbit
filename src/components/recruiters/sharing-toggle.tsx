@@ -65,7 +65,7 @@ export function RecruiterSharingToggle({
   }
 
   return (
-    <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+    <section className="space-y-4 panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex gap-3">
           <div

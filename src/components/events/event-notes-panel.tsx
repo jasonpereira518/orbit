@@ -58,7 +58,7 @@ export function EventNotesPanel({
   }, []);
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-sm transition-all">
+    <div className="panel p-5 shadow-sm transition-all">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
         <div className="flex items-center gap-2.5">
           <div className="flex size-8 items-center justify-center rounded-lg bg-[var(--event-tint,theme(colors.primary.DEFAULT/10))] text-[var(--event-accent,theme(colors.primary.DEFAULT))]">
