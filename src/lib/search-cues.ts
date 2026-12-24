@@ -14,9 +14,10 @@
 import { LEGAL_SUFFIXES } from "@/lib/company-name";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ALUMNI, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE, GENERAL_WORDS, GOING, JOINING,
+  ALUMNI, ASKER_DOES, ASKER_JUST, DESCRIBES_GRADUATES, EMPLOYEES, EMPLOYERS, FILLER_AFTER, FILLER_BEFORE,
+  GENERAL_WORDS, GOING, JOINING,
   KIND_OF_DEGREE, KIND_OF_PLACE, KINDS_OF_SCHOOL, KNOWN_FROM, LIVING, MOVING, NEVER_A_NAME, NO_LONGER, NO_LONGER_LAST,
-  NOT_A_VERB_AFTER, OF_THE, PART_OF_PLACE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY,
+  NOT_A_VERB_AFTER, OF_THE, OWN, OWN_KIND, PART_OF_PLACE, REQUEST_FILLER, SHORT_FILLER, STARTS_NO_NAME, STUDYING, TODAY,
   VERBS_OF_ASKING, WHERE, WORKING,
 } from "@/lib/search-vocabulary";
 
@@ -38,6 +39,8 @@ export type TypedWord = {
   isName: boolean;
   /** Part of a longer word, as "in" is of "in-house" and "ex" of "ex-Harper". */
   hyphened: boolean;
+  /** Not typed, but what was typed says of how the user knows them: "colleague" for "I used to work with". */
+  isHowKnown?: boolean;
   /** Right after a comma, as the state is in "Cambridge, MA", and the degree in "Sarah Chen, MA". */
   afterComma: boolean;
 };
@@ -80,17 +83,35 @@ const isNounOfAsking = (text: string) => REQUEST_FILLER.has(text) && !NEVER_A_NA
 
 type Worth = "dropped" | "light" | "full";
 
+/** "My daughter", "our small business": the user's own, unless it describes the next word as "my business partner" does. */
+function isOwn(typed: TypedWord[], i: number): boolean {
+  const { text } = typed[i];
+  const isMine = (at: number) => ["my", "our"].includes(typed[at]?.text);
+  if (OWN_KIND.has(text) && isMine(i - 1)) return i + 1 < typed.length && OWN.has(typed[i + 1].text);
+  return OWN.has(text) && (isMine(i - 1) || (OWN_KIND.has(typed[i - 1]?.text) && isMine(i - 2))) && !describesNext(typed, i);
+}
+
+/** "I just moved": what the user is up to. */
+function isAskersDoing(typed: TypedWord[], i: number): boolean {
+  let before = i - 1;
+  while (before > 0 && ASKER_JUST.has(typed[before].text)) before--;
+  return ASKER_DOES.has(typed[i].text) && ["i", "we"].includes(typed[before]?.text);
+}
+
 /** What the word at `i` is worth looking for, whatever is said of it. */
 function worthOf(typed: TypedWord[], i: number): Worth {
-  const { text, negated, isName } = typed[i];
+  const { text, negated, isName, isHowKnown } = typed[i];
   if (negated) return "dropped";
+  if (isHowKnown) return "light";
   if (isName) return "full";
   if (isLoneLetter(text) || FTS_STOPWORDS.has(text) || REQUEST_FILLER.has(text) || SHORT_FILLER.has(text)) return "dropped";
   const isGeneral =
     // "The Met" is a museum.
     (GENERAL_WORDS.has(text) && !(text === "met" && typed[i - 1]?.text === "the")) ||
     FILLER_AFTER.get(text)?.has(typed[i - 1]?.text) ||
-    FILLER_BEFORE.get(text)?.has(typed[i + 1]?.text);
+    FILLER_BEFORE.get(text)?.has(typed[i + 1]?.text) ||
+    isOwn(typed, i) ||
+    isAskersDoing(typed, i);
   return isGeneral ? "light" : "full";
 }
 

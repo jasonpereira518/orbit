@@ -11,7 +11,7 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
+  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
   REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, STARTS_ASKING,
   VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
@@ -85,6 +85,13 @@ const DOTTED = /(?<![\p{L}\p{M}\p{N}])(?:\p{L}{1,2}\.)+\p{L}{1,2}(?![\p{L}\p{M}\
 /** What a word is followed by in the name of a site. */
 const SITE = /^\.(?:com|org|net|io|co|ai|app|dev)(?![\p{L}\p{M}\p{N}])/iu;
 
+/** Before a word that was not typed. Nothing is typed with it, as it is in no word. */
+const NOTED = "\u0001";
+const HOW_KNOWN = KNOWN_AS.map(([asked, noted]) => ({
+  asked: new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${asked.source})(?![\\p{L}\\p{M}\\p{N}])`, "giu"),
+  noted: NOTED + noted,
+}));
+
 /** Marks are left out, so an accent never turns one letter into two. */
 function letterCount(word: string): number {
   return [...word.replace(/\p{M}/gu, "")].length;
@@ -110,7 +117,9 @@ function withoutDots(typed: string): string {
 
 function typedWords(query: string): TypedWord[] {
   // Composed first, so an accent typed as a separate mark reads the same as one that is not.
-  const composed = withoutDots(query.normalize("NFC"));
+  const composed = HOW_KNOWN.reduce(
+    (text, { asked, noted }) => text.replace(asked, noted), withoutDots(query.normalize("NFC").replaceAll(NOTED, " "))
+  );
   const mixedCase = /\p{Ll}/u.test(composed);
   const found = [...composed.matchAll(WORD)]
     // A mark on its own, such as the one trailing an emoji, is not a word.
@@ -125,6 +134,7 @@ function typedWords(query: string): TypedWord[] {
         SITE.test(composed.slice(index + length)) ||
         (text === "it" && (i === 0 || inCapitals)) ||
         (text === "us" && (inCapitals || found.length === 1 || found[i - 1]?.[1].toLowerCase() === "the")),
+      isHowKnown: composed[index - 1] === NOTED,
       hyphened: composed[index - 1] === "-" || composed[index + length] === "-",
       afterComma: composed.slice(0, index).trimEnd().endsWith(","),
     };

@@ -165,6 +165,78 @@ test("what is said of anyone, or of any job, does not count in full", () => {
   for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
 });
 
+test("what is said of whoever asks says nothing of whoever is asked for", () => {
+  const rows: [string, string[]][] = [
+    // What is to be done, before what it is done to.
+    ["someone to build me a pergola", ["pergola"]],
+    ["who can fix my bicycle", ["bicycle"]],
+    ["anyone who could make us a mosaic", ["mosaic"]],
+    ["I want to open a bakery", ["bakery"]],
+    ["who can help me run a marathon", ["marathon"]],
+    // When.
+    ["who's in Oslo this week", ["oslo"]],
+    ["florists I met last month", ["florists"]],
+    ["what is happening in textiles these days", ["happening", "textiles"]],
+    // Whose, and for whom.
+    ["a piano teacher for my daughter", ["piano", "teacher"]],
+    ["who could advise my little brother about plumbing", ["advise", "plumbing"]],
+    ["bakers for my small business", ["bakers"]],
+    ["dentists my kids would like", ["dentists"]],
+    // What they are up to.
+    ["I just moved to Oslo, who is here", ["oslo"]],
+    ["we're moving to Oslo", ["oslo"]],
+    ["I'm applying to Tufts", ["tufts"]],
+    ["dentists to see before she applies", ["dentists"]],
+    ["who do I call about a leak", ["leak"]],
+    // Someone to play it with, and no partner of a firm.
+    ["tennis partner", ["tennis"]],
+    ["a climbing buddy in Oslo", ["climbing", "oslo"]],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(texts(query), expected, query);
+  // The same words, said of whoever is asked for.
+  const kept: [string, string[]][] = [
+    ["who builds boats", ["builds", "boats"]],
+    ["build engineers", ["build", "engineers"]],
+    ["who made furniture", ["made", "furniture"]],
+    ["fashion week", ["fashion", "week"]],
+    ["day traders", ["day", "traders"]],
+    ["who has a daughter", ["daughter"]],
+    ["my business partner", ["business", "partner"]],
+    ["small business owners", ["small", "business", "owners"]],
+    ["who just moved to Oslo", ["moved", "oslo"]],
+    ["who is moving to Oslo", ["moving", "oslo"]],
+    ["applied scientists", ["applied", "scientists"]],
+    ["call center managers", ["call", "center", "managers"]],
+    ["partner at a law firm", ["partner", "law"]],
+    ["tennis club", ["tennis", "club"]],
+    ["my old boss", ["old", "boss"]],
+  ];
+  for (const [query, expected] of kept) assert.deepEqual(texts(query), expected, query);
+  // Alone they are all there is to go on.
+  assert.deepEqual(texts("my cousin"), ["cousin"]);
+});
+
+test("how the user knows somebody is looked for in the words of a note", () => {
+  const rows: [query: string, full: string[], light: string[]][] = [
+    ["people I used to work with in Oslo", ["oslo"], ["colleague"]],
+    ["who have I worked with at Quill", ["quill"], ["colleague"]],
+    ["bakers we've worked with", ["bakers"], ["colleague"]],
+    ["who did I go to school with in Oslo", ["oslo"], ["classmate"]],
+    ["lawyers I went to college with", ["lawyers"], ["classmate"]],
+    ["who did I use to live with", ["roommate"], ["roommate"]],
+    ["anyone I used to work with?", ["colleague"], ["colleague"]],
+    ["florists from my old job", ["florists"], ["colleague"]],
+  ];
+  for (const [query, full, light] of rows) {
+    assert.deepEqual(texts(query), full, query);
+    assert.deepEqual(lightOnes(query).filter((text) => ["colleague", "classmate", "roommate"].includes(text)), light, query);
+  }
+  // Nobody worked with yet, and none of the user's own.
+  for (const query of ["who can I work with in Oslo", "people I'd love to work with", "who works with wood", "she worked with Ana"]) {
+    assert.ok(!full(query).concat(words(query)).some(({ text }) => text === "colleague"), query);
+  }
+});
+
 test("the same words are kept where they do say something", () => {
   const rows: [string, string[]][] = [
     ["used car dealer", ["used", "car", "dealer"]],
@@ -1001,7 +1073,7 @@ test("whoever sees to what somebody needs is looked for as well", () => {
   const rows: [query: string, expected: [string, string | undefined][]][] = [
     ["someone for a wardrobe", [["wardrobe", "carpenter"]]],
     ["a leaking tap", [["leaking", undefined], ["tap", "plumber"]]],
-    ["who can help with taxes for my small business", [["taxes", "accountant"], ["small", undefined], ["business", undefined]]],
+    ["who can help with taxes for my small business", [["taxes", "accountant"]]],
     // What says something only together is one word.
     ["who could help me raise money?", [["raise money", "investor"]]],
     ["my cat in Leeds", [["my cat", "veterinarian"], ["leeds", undefined]]],

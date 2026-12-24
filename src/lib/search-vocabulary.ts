@@ -905,7 +905,8 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "needs", "recommendation", "recommendations", "recommended", "suggestion", "suggestions",
   "talking", "wanted", "wants", "worked", "working",
   // Getting hold of someone, and what for.
-  "answer", "answers", "ask", "asking", "chat", "chatting", "discuss", "feedback", "get", "got",
+  "answer", "answers", "apply", "applies", "applying", "ask", "asking", "chat", "chatting", "discuss", "feedback", "get",
+  "got",
   "learn", "look", "looks", "name", "question", "questions", "reach", "remember", "see", "seeking",
   "speak", "speaks", "tell", "think", "trying", "understand", "understands",
   // Someone good at it, or fond of it.
@@ -954,7 +955,8 @@ export const SAYS_NOT_WHO: ReadonlySet<string> = new Set([
   "afternoon", "currently", "day", "days", "evening", "first", "later", "moment", "month", "morning", "next", "now",
   "soon", "time", "today", "tomorrow", "tonight", "week", "weekend", "year",
   "actually", "also", "another", "any", "anything", "else", "ever", "just", "maybe", "might", "more", "most", "much",
-  "must", "new", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing", "things",
+  "must", "new", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing",
+  "things",
   "goal", "goals", "networking", "plans", "priorities", "project", "projects",
 ]);
 /** Small words that do say who after all: a place or an employer follows, or it is over: "who did I have coffee with". */
@@ -971,8 +973,21 @@ export const DETERMINERS: ReadonlySet<string> = new Set(["a", "an", "any", "ever
 export const PRONOUNS: ReadonlySet<string> = new Set(["he", "i", "it", "she", "that", "they", "this", "we", "which", "who", "you"]);
 export const WHERE: ReadonlySet<string> = new Set(["around", "at", "by", "here", "in", "near", "nearby", "there"]);
 
+const TIMES: ReadonlySet<string> = new Set([
+  "afternoon", "day", "days", "evening", "month", "months", "morning", "quarter", "time", "week", "weekend", "weeks",
+]);
+/** What people look for company in. Their partner in it is no partner of a firm. */
+const PASTIMES: ReadonlySet<string> = new Set([
+  "badminton", "basketball", "bouldering", "chess", "climbing", "cycling", "dance", "dancing", "drinking", "fishing",
+  "football", "golf", "gym", "hiking", "jogging", "padel", "pickleball", "poker", "running", "sailing", "skiing", "soccer",
+  "sparring", "squash", "study", "surfing", "swimming", "tennis", "training", "travel", "volleyball", "workout", "yoga",
+]);
+
 /** General words only right after one of these: "the guy who", "who will be", "in charge". */
-export const FILLER_AFTER: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+export const FILLER_AFTER: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
+  ...[...TIMES].map((time): [string, ReadonlySet<string>] => [time, new Set(["coming", "last", "next", "these", "this"])]),
+  ...["buddies", "buddy", "mate", "partner", "partners"].map((one): [string, ReadonlySet<string>] => [one, PASTIMES]),
+  ["call", new Set(["i", "should", "to", "we"])],
   ["charge", new Set(["in"])],
   ["gal", DETERMINERS],
   ["girl", DETERMINERS],
@@ -987,8 +1002,17 @@ export const FILLER_AFTER: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["woman", DETERMINERS],
 ]);
 
-/** The same, right before one of these: "lives in", and not "live music". */
-export const FILLER_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+/** What a thing starts with: whatever is done to it, the thing says who does that. */
+const BEFORE_THING: ReadonlySet<string> = new Set([...DETERMINERS, "me", "my", "our", "us"]);
+
+/** The same, right before one of these: "lives in", and not "live music". "Build me a pergola" asks for a pergola. */
+export const FILLER_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>([
+  ...[
+    "bring", "build", "building", "buy", "buying", "do", "fix", "fixing", "give", "keep", "launch", "launching", "make",
+    "making",
+    "move", "open", "opening", "put", "run", "sell", "selling", "set", "start", "starting", "take",
+  ].map((verb): [string, ReadonlySet<string>] => [verb, BEFORE_THING]),
+  ...["coming", "last", "next"].map((which): [string, ReadonlySet<string>] => [which, TIMES]),
   ["call", new Set(["about", "for", "if", "when"])],
   ["catch", new Set(["up"])],
   ["focus", new Set(["on"])],
@@ -1001,6 +1025,41 @@ export const FILLER_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["out", new Set(["to"])],
   ["turn", new Set(["to"])],
 ]);
+
+/**
+ * What is the user's own says nothing of whoever is asked for: "a piano teacher for my daughter".
+ * Not who they know somebody as, which a note may say: "my old boss".
+ */
+export const OWN: ReadonlySet<string> = new Set([
+  "aunt", "boyfriend", "brother", "business", "child", "children", "cousin", "dad", "daughter", "daughters", "family",
+  "father", "fiance", "fiancee", "friend", "friends", "girlfriend", "grandfather", "grandmother", "husband", "kid", "kids",
+  "mom", "mother", "mum", "nephew", "niece", "parents", "sister", "son", "sons", "spouse", "startup", "uncle", "wife",
+]);
+/** What may stand between: "my little brother", "our small business". */
+export const OWN_KIND: ReadonlySet<string> = new Set([
+  "best", "big", "elder", "eldest", "first", "little", "new", "old", "older", "own", "small", "young", "younger", "youngest",
+]);
+/** What users say they are doing themselves: "I just moved to Raleigh". */
+export const ASKER_DOES: ReadonlySet<string> = new Set([
+  "applied", "building", "launching", "learning", "moved", "moving", "opening", "relocated", "relocating", "started",
+  "starting", "travelling", "traveling", "visiting",
+]);
+/** What may stand between "I" and that. */
+export const ASKER_JUST: ReadonlySet<string> = new Set([
+  "also", "am", "are", "currently", "finally", "have", "just", "now", "recently",
+]);
+/** How the user knows somebody, as a note has it: "people I used to work with" are colleagues. */
+export const KNOWN_AS: ReadonlyArray<readonly [asked: RegExp, noted: string]> = [
+
+    [/(?<!(?:can|could|may|might|should|would|will) )(?:i|we)(?:['’‘]ve| have)?(?: (?:once|previously|recently|used to|use to))? work(?:ed|ing)? with/,
+    "colleague"],
+  [/from (?:my|our) (?:first|last|old|previous) (?:company|job|team|work|workplace)/, "colleague"],
+
+    [/(?:i|we)(?: used to| use to)? (?:go|went) to (?:college|school|uni|university|high school|grad school|law school|med school) with/,
+    "classmate"],
+  [/(?:i|we)(?:['’‘]ve| have)? studied with/, "classmate"],
+  [/(?:i|we)(?: used to| use to)? lived? with/, "roommate"],
+];
 
 /** "The wine space", "the Boston area": after a field or a place these add little to it. */
 export const KIND_OF_PLACE: ReadonlySet<string> = new Set(["area", "arena", "field", "scene", "space", "world"]);

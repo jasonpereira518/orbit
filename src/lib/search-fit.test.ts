@@ -392,7 +392,7 @@ test("the notes are not asked for the small words of a goal, which are in anybod
   const asked = (goal: string) => goalMatcher(goals(goal), nothing).words.map((word) => word.text);
   assert.deepEqual(asked("Find a new job"), []);
   assert.deepEqual(asked("Get more clients"), ["clients"]);
-  assert.deepEqual(asked("Start a new bakery"), ["start", "bakery"]);
+  assert.deepEqual(asked("Start a new bakery"), ["bakery"]);
   // Titles and the other fields still are.
   assert.equal(goalMatch({ title: "New Job Coach" }, goals("Find a new job"), nothing), 1);
 });
