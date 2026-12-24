@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -661,8 +661,11 @@ async function retrieveRankedContacts(
   const [filterRoster, person, facts] = await lanesP;
   // Keep all notes (including counter-evidence) about each matching person.
   const matched = new Set(audienceMatches.map(c => c.id));
+  const requested = evidenceFirst(userId) ? new Set(expertiseTerms(q)) : null;
   for (const p of facts.passages) {
     if (p.contactId && audienceRole(p.snippet, audience)) matched.add(p.contactId);
+    if (requested && p.contactId && (p.location?.disposition === "withdrawal" ||
+        expertiseTerms(p.snippet).filter(t => requested.has(t)).length >= 2)) matched.add(p.contactId);
   }
   const scoped = audienceMatches.length > 0 && !person;
   return {

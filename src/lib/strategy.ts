@@ -12,6 +12,19 @@ const roles = {
 export type Role = keyof typeof roles;
 export const roleNames = Object.keys(roles) as Role[];
 export const strategyEnabled = (userId: string) => strategySettings(userId).chat;
+export const evidenceFirst = (userId: string) => strategyEnabled(userId) &&
+  process.env.ORBIT_STRATEGY_DECISIONS === "on" && process.env.ORBIT_STRATEGY_EVIDENCE === "on";
+
+export function evidenceInstructions(question: string) {
+  const experiment = /\b(test\w*|experiment\w*|measur\w*|metric\w*|threshold|how many|validat\w*|activation\w*|pilot plan)\b/i.test(question);
+  return [
+    "Answer only the decision asked. For a fact or a condition give the precise recorded fact, date if relevant, and source. Do not add tasks. Distinguish volunteered help from a possible ask. Never turn a suggestion into a prerequisite.",
+    "For advice name the person, cite the decisive phrase and say what to ask them for. Prefer a documented offer matching this exact problem over title or industry similarity. Preserve every limit, owner, required artifact and dependency. Do not imply a commitment just because an offer's condition was met.",
+    "For a sequence, give the shortest feasible path. Make the output of each step the input to the next and identify the first blocker. If a role lacks evidence, say what is missing instead of suggesting a weak extra name.",
+    experiment && "Design the smallest test for this audience. Give a concrete task, an observable success measure, a time window and a decision if it fails. Label proposed thresholds and conversion assumptions. Distinguish people reached from users activated.",
+    "Do not draft outreach unless explicitly asked. Avoid repeating the plan in a recap. Cite each distinct record immediately. Keep the answer short enough to act on.",
+  ].filter(Boolean).join("\n");
+}
 export const quickPlanEnabled = (userId: string) =>
   strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK === "on" &&
   process.env.ORBIT_STRATEGY_QUICK_PLAN === "on";

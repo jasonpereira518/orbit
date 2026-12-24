@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { chatMessages, chatThreads, memoryChunks, strategySignals, strategyDecisions, userProjects } from "@/db/schema";
 import { indexSignal, memorySourceHashSql, SIGNAL_VERSION } from "./memory-chunks";
-import { discoveryEnabled, strategyPlan, topics, type StrategyPlan } from "./strategy";
+import { discoveryEnabled, strategyPlan, topics, evidenceFirst, type StrategyPlan } from "./strategy";
 import type { NotePassage } from "./chat-lanes";
 import { strategyPilot } from "./env";
 import { backfillHistory } from "./knowledge-history";
@@ -393,6 +393,16 @@ export async function strategicEvidence(
   }
   for (const r of ranked) if (!selected.has(r.person) && selected.size < 8) selected.set(r.person, r);
   const bySource = new Map(paths.map(p => [p.sourceId, p]));
+  if (evidenceFirst(userId) && !target) {
+    // A single contact can have separate notes for an offer and a prerequisite.
+    // Reserve at most three evidence slots without expanding the prompt budget.
+    const wanted = new Set(terms.filter(t => t.length >= 4));
+    for (const row of ranked) {
+      if (bySource.size >= 3) break;
+      const hits = topics(row.content).filter(t => wanted.has(t));
+      if (hits.length >= 2 && !bySource.has(row.id)) bySource.set(row.id, passage(row, hits[0]));
+    }
+  }
   for (const row of selected.values()) {
     if (!bySource.has(row.id)) bySource.set(row.id, passage(row, target));
   }
