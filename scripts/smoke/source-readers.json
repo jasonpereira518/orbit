@@ -227,6 +227,7 @@
     "src/lib/events/connectors/luma.ts"
   ],
   "smoke-events-page.ts": [
+    "src/actions/events.ts",
     "src/components/events/attendee-roster.tsx",
     "src/components/events/cover-palette-probe.tsx",
     "src/components/events/event-connections-card.tsx",
@@ -476,6 +477,7 @@
     "src/app/api/cloud-notes/run/route.ts",
     "src/app/api/connectors/outbox/drain/route.ts",
     "src/app/api/credits/notices/route.ts",
+    "src/app/api/cron/tick/route.ts",
     "src/app/api/email/drain/route.ts",
     "src/app/api/imports/process-stalled/route.ts",
     "src/app/api/webhooks/outbound/drain/route.ts",
