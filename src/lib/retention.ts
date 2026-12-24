@@ -32,9 +32,10 @@ import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
  *   gateEventsDays, extensionUsageDays, speechUsageDays
  *                                  whole rows. `extension_usage` is one rolling-window row per
  *                                  person, judged by when it was last used.
- *   draftFingerprintsDays          `draft_fingerprints` rows, by `created_at`. A month longer
- *                                  than a message can be old and still be a style example, so
- *                                  no message outlives the fingerprint that says it was Orbit's.
+ *   draftFingerprintsDays          `draft_fingerprints` rows, by `created_at`, which is when the
+ *                                  text last left. A month longer than a message can be old and
+ *                                  still be a style example, so no message outlives the
+ *                                  fingerprint that says it was Orbit's.
  */
 export const RETENTION = {
   cronRunsDays: 90,

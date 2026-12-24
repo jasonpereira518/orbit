@@ -1216,15 +1216,15 @@ export const draftEdits = pgTable(
 /**
  * Messages that left and were not in the person's own words, as one-way hashes of their word
  * runs, never the text (`@/lib/own-words`). The same text coming back in a LinkedIn import or
- * their sent mail is then not taken for theirs. Kept `RETENTION.draftFingerprintsDays`; a
- * preferences purge deletes them.
+ * their sent mail is then not taken for theirs. `created_at` is when the text last left, and
+ * each is kept `RETENTION.draftFingerprintsDays` from then; a preferences purge deletes them.
  */
 export const draftFingerprints = pgTable(
   "draft_fingerprints",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
-    /** The whole text hashed, so sending one draft twice keeps one row. */
+    /** The whole text hashed, so sending one draft twice keeps one row, dated by the latest. */
     textHash: text("text_hash").notNull(),
     runs: text("runs").array().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

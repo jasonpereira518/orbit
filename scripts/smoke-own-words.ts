@@ -11,6 +11,7 @@ import { getDb } from "../src/db";
 import { appSurfaceFlags, draftFingerprints, userSettings } from "../src/db/schema";
 import { fingerprint, isOwnWords, matchesRuns, ownText, textRuns } from "../src/lib/own-words";
 import { keepFingerprint, knownRuns, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
+import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 
@@ -104,6 +105,16 @@ async function main() {
     check("the off switch is off", !(await voiceOn(USER)));
     await noteMessageLeft(USER, DRAFT + " One more line to make it new here.", { aiBody: DRAFT });
     check("switched off later: still recording, same start", (await rows()) === 4 && +(await ownWordsSince(USER))! === +since!);
+
+    console.log("\nthe same text leaving again");
+    const db = await getDb();
+    await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+    await keepFingerprint(USER, DRAFT);
+    const past = new Date(Date.now() - (RETENTION.draftFingerprintsDays + 1) * 86_400_000);
+    await db.update(draftFingerprints).set({ createdAt: past }).where(eq(draftFingerprints.userId, USER));
+    await noteMessageLeft(USER, DRAFT, { aiBody: DRAFT });
+    await runRetentionSweeps();
+    check("its fingerprint lasts as long as the newest copy, still in one row", (await rows()) === 1 && (await rowsFor(DRAFT)) === 1, `${await rows()} rows`);
 
     console.log("\non a send path");
     // Postgres refuses a NUL in text, so this is a real driver error on the first read.

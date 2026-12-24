@@ -69,7 +69,11 @@ async function store(userId: string, text: string): Promise<void> {
   await db
     .insert(draftFingerprints)
     .values({ userId, textHash: hashRun(userId, plainWords(ownText(text)).join(" ")), runs })
-    .onConflictDoNothing();
+    // The same text leaving again: its fingerprint has to outlast the newest copy, not the first.
+    .onConflictDoUpdate({
+      target: [draftFingerprints.userId, draftFingerprints.textHash],
+      set: { createdAt: sql`now()` },
+    });
 }
 
 /**
