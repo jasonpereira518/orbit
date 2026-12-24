@@ -337,8 +337,7 @@ export async function draftWithFormat<T extends { body: string; subject?: string
     attachmentClaimed?: boolean;
   } = {}
 ): Promise<T> {
-  const finish = (draft: T, body: string) =>
-    cleaned(draft, kind.startsWith("email") ? fullNameSignOff(body, opts.senderFullName) : body);
+  const finish = (draft: T, body: string) => finishDraft(draft, body, kind, opts.senderFullName);
   const first = await run(null);
   const scrubbed = scrubDraft(first.body, kind);
   if (opts.attachmentClaimed) scrubbed.attachment = false;
@@ -369,7 +368,14 @@ export function fullNameSignOff(body: string, fullName: string | null | undefine
   return lines.join("\n");
 }
 
-function cleaned<T extends { body: string; subject?: string | null }>(draft: T, body: string): T {
+/** A scrubbed body put back on its draft: an email's sign-off made whole, the subject tidied. */
+export function finishDraft<T extends { body: string; subject?: string | null }>(
+  draft: T,
+  scrubbed: string,
+  kind: MessageKind,
+  senderFullName: string | null | undefined
+): T {
+  const body = kind.startsWith("email") ? fullNameSignOff(scrubbed, senderFullName) : scrubbed;
   return typeof draft.subject === "string"
     ? { ...draft, body, subject: scrubPunctuation(draft.subject).replace(/\.+$/, "").trim() }
     : { ...draft, body };

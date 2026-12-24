@@ -69,6 +69,8 @@ export type RadarDraftBatchItem = {
   customId: string;
   channel: "email" | "linkedin" | "sms" | null;
   email: boolean;
+  /** For the email sign-off. Optional: jobs queued before it still apply. */
+  senderFullName?: string | null;
 };
 
 export type RadarDraftBatchPayload = {
@@ -406,6 +408,7 @@ export async function submitRadarDraftBatch(
         customId,
         channel: built.channel,
         email: built.email,
+        senderFullName: built.senderFullName,
       });
     } catch {
       // Skip contacts missing data or prompt build errors
@@ -443,6 +446,7 @@ export async function applyRadarDraftBatch(
         channel: item.channel,
         email: item.email,
         operation: "radar.draft",
+        senderFullName: item.senderFullName,
       });
       const guarded = guardModelOutput((finalized.body ?? "").trim());
       if (guarded.findings.length) {

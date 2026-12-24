@@ -6,6 +6,7 @@
  *   - Imminent `prep` cards (<= 48h) are protected from negative AI delta demotions.
  *   - Batch writeback enforces `inputsHash` and `dossierHash` match so stale replies drop safely.
  *   - Batch draft writeback runs output guard scrubbing and respects `inputsHash`.
+ *   - A batch draft is asked for with the same prompt as a clicked one, and cleaned up the same way.
  *
  * Run: npx tsx scripts/smoke-radar-analyst-batch.ts
  */
@@ -22,7 +23,10 @@ import {
   type AnalystCandidateInput,
   type RadarAnalystBatchPayload,
 } from "../src/lib/radar/analyst";
+import { buildContactFollowUpDraftPrompt, finalizeFollowUpDraft, generateContactFollowUpDraft } from "../src/lib/follow-up-drafts";
+import { JSON_SYSTEM_SUFFIX } from "../src/lib/ai-security";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { CASE_USER, NOW_LINE, installPromptCapture, only, seedCaseUser } from "./lib/draft-prompt-cases";
 import { checker } from "./smoke/check";
 import { fakeUserId, insertContact, purgeUsers } from "./smoke/factories";
 
@@ -233,6 +237,36 @@ run(async () => {
     );
     const [onLinkedIn] = await db.select().from(recommendations).where(eq(recommendations.id, rec2.id));
     t.check("a LinkedIn draft stores no subject", onLinkedIn?.draft?.body === "Hi there." && !("subject" in onLinkedIn.draft), JSON.stringify(onLinkedIn?.draft));
+
+    // A batch draft gets the clicked one's cleanup: no model retry, the same scrub and sign-off.
+    const meta = { contactName: c2.fullName, channel: "email" as const, email: true, operation: "radar.draft" as const, senderFullName: "Jason Pereira" };
+    const reply = JSON.stringify({ purpose: "p", subject: "Lunch — Friday.", body: "Hi Sam,\n\nGreat news — see you soon!\n\nBest,\nJason" });
+    const done = await finalizeFollowUpDraft(USER, c2.id, reply, meta);
+    t.check("a batch draft gets the house cleanup", !/[—–!]/.test(done.body) && done.body.endsWith("Jason Pereira"), JSON.stringify(done.body));
+    t.check("and so does its subject", done.subject === "Lunch, Friday", done.subject);
+
+    await applyRadarDraftBatch(
+      USER,
+      {
+        version: 1,
+        items: [{ ...meta, customId: "d_0", recommendationId: rec2.id, contactId: c2.id, kind: "reach_out", inputsHash: "hash-reach-2" }],
+      },
+      [{ customId: "d_0", text: reply, error: null, usage: { inputTokens: 1, outputTokens: 1 } }],
+      NOW
+    );
+    const [signed] = await db.select().from(recommendations).where(eq(recommendations.id, rec2.id));
+    t.check("the job's sender name reaches the stored draft", Boolean(signed?.draft?.body.endsWith("Jason Pereira")), JSON.stringify(signed?.draft));
+
+    // The stubbed wire records what a click sends for the same person, tab and intent.
+    installPromptCapture();
+    const { contactId } = await seedCaseUser();
+    const goals = ["Raise a pre-seed round"];
+    const options = { channel: "email" as const, intent: "Congratulate her on the seed round" };
+    const clicked = await only(() => generateContactFollowUpDraft(CASE_USER, contactId, goals, options));
+    const built = await buildContactFollowUpDraftPrompt(CASE_USER, contactId, goals, options);
+    // The batch sender appends the JSON rules (`ai-batch.ts`) that the clicked call gets on its way out.
+    const batchSystem = `${built.system}${JSON_SYSTEM_SUFFIX}`.replace(NOW_LINE, "");
+    t.check("batch and click send the same prompt", batchSystem === clicked.system && built.user === clicked.user);
   } finally {
     await purgeUsers(db, [USER]);
   }

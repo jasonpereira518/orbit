@@ -11,7 +11,7 @@ import { isAiAccessError, type AiAccess } from "@/lib/ai-access";
 import type { AiOperationId } from "@/lib/ai-operations";
 import { senderProfileBlock } from "@/lib/sender-profile";
 import { loadSenderBio, loadSenderName } from "@/lib/sender-profile-server";
-import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, formatRules, type MessageKind } from "@/lib/message-format";
+import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, scrubDraft, type MessageKind } from "@/lib/message-format";
 import { gainedReach } from "@/lib/chat-draft";
 import { REFINE_KINDS } from "@/lib/chat-refine";
 import { UserFacingError } from "@/lib/errors";
@@ -223,7 +223,23 @@ export function buildProfileBlock(contact: ContactRow, relationshipBlock?: strin
     .join("\n");
 }
 
-async function draftFromContext(input: {
+type PreparedDraft = {
+  kind: MessageKind;
+  email: boolean;
+  channel: "email" | "linkedin" | "sms" | null;
+  contactName: string;
+  senderFullName: string | null;
+  system: string;
+  user: string;
+  purpose: string;
+  operation: AiOperationId;
+};
+
+/**
+ * The prompt for a follow-up, and what it was built from. The one builder for a click and for
+ * Radar's overnight batch, so what goes into one goes into the other.
+ */
+async function prepareDraft(input: {
   userId: string;
   contact: ContactRow;
   recent: Array<{
@@ -236,39 +252,10 @@ async function draftFromContext(input: {
   reminderBlock?: string | null;
   channel?: "email" | "linkedin" | "sms";
   intent?: string | null;
-  /** A verbatim override: when given, the draft serves it and returns it unchanged. */
   purpose?: string | null;
-  /**
-   * Return the draft already written for this exact context instead of a new one. The
-   * composer asks for this for the first draft on an empty tab, because opening it again
-   * used to buy a fresh one every time, and so does Radar overnight. "Draft again" stays
-   * fresh — and is stored, so the next open shows the latest draft.
-   */
-  reuse?: boolean;
-  /** The sender's style notes, passed in by the action that owns the request. */
   writingInstructions?: string | null;
   operation?: AiOperationId;
-  access?: AiAccess;
-  signal?: AbortSignal;
-  /**
-   * Which bucket a click-driven draft spends (audit M-07): `draft` by default, `compose` for
-   * the compose window. Background drafting (an `operation` such as Radar's overnight run)
-   * is bounded by its own run and is not metered here.
-   */
-  meter?: "draft" | "compose";
-  /** Change this text instead of writing a new draft. Always a fresh call, whatever `reuse` says. */
-  revise?: Revise | null;
-}): Promise<FollowUpDraft> {
-  const { revise } = input;
-  const change = !revise ? "" : revise.how === "custom" ? (revise.instruction ?? "").trim() : REFINE_KINDS[revise.how];
-  if (revise && !change) throw new UserFacingError(REVISE_FAILED);
-  // Everything the person has said here: what a change may keep, and the links it may hold.
-  const said = revise ? `${revise.subject}\n${revise.body}\n${change}` : "";
-  const attachmentClaimed = claimsAttachment(said);
-  if (!input.operation) {
-    const scope = input.meter ?? "draft";
-    await consumeBucket(scope, input.userId, RATE_LIMITS[scope]);
-  }
+}): Promise<PreparedDraft> {
   const contactName = input.contact.preferredName || input.contact.fullName;
   // LinkedIn deep read: how you met, kind, overlap, topics, open threads. Nothing when it is off.
   const deep = await loadRelationshipContexts(input.userId, [input.contact.id]).catch(() => new Map());
@@ -363,8 +350,8 @@ Rules:
 - If conversation history is thin, lean on the reminder title/notes and known profile details.
 - Pick ONE purpose: something to learn from them or one thing to ask them for, grounded in the user's goals and who this person is. State it in under 15 words.
 ${givenPurpose ? `- The purpose of this message is: ${givenPurpose}. Use it as given.\n` : ""}- Prefer a soft, specific CTA (one ask) over a laundry list.
-${senderBlock ? "- Write from the sender's own background where it makes the ask land. Never restate their bio back to the recipient.\n" : ""}${intentBlock ? "- Treat the user's stated intent as a hint about what they want, not as the purpose." : ""}${revise ? `\n${REVISE_RULE}${attachmentClaimed ? ATTACHMENT_ALLOWED : ""}` : ""}`;
-  const context = composeDraftContext({
+${senderBlock ? "- Write from the sender's own background where it makes the ask land. Never restate their bio back to the recipient.\n" : ""}${intentBlock ? "- Treat the user's stated intent as a hint about what they want, not as the purpose." : ""}`;
+  const user = composeDraftContext({
     goalsBlock: withWritingPreferences(goalsBlock, input.writingInstructions),
     senderBlock,
     profileBlock,
@@ -372,11 +359,63 @@ ${senderBlock ? "- Write from the sender's own background where it makes the ask
     intentBlock,
     transcript,
   });
+  return { kind, email, channel: channel ?? null, contactName, senderFullName, system, user, purpose: givenPurpose, operation };
+}
+
+async function draftFromContext(input: {
+  userId: string;
+  contact: ContactRow;
+  recent: Array<{
+    interactionType: string;
+    interactionDate: Date | null;
+    aiSummary: string | null;
+    rawNotes: string | null;
+  }>;
+  userGoals: string[];
+  reminderBlock?: string | null;
+  channel?: "email" | "linkedin" | "sms";
+  intent?: string | null;
+  /** A verbatim override: when given, the draft serves it and returns it unchanged. */
+  purpose?: string | null;
+  /**
+   * Return the draft already written for this exact context instead of a new one. The
+   * composer asks for this for the first draft on an empty tab, because opening it again
+   * used to buy a fresh one every time, and so does Radar overnight. "Draft again" stays
+   * fresh — and is stored, so the next open shows the latest draft.
+   */
+  reuse?: boolean;
+  /** The sender's style notes, passed in by the action that owns the request. */
+  writingInstructions?: string | null;
+  operation?: AiOperationId;
+  access?: AiAccess;
+  signal?: AbortSignal;
+  /**
+   * Which bucket a click-driven draft spends (audit M-07): `draft` by default, `compose` for
+   * the compose window. Background drafting (an `operation` such as Radar's overnight run)
+   * is bounded by its own run and is not metered here.
+   */
+  meter?: "draft" | "compose";
+  /** Change this text instead of writing a new draft. Always a fresh call, whatever `reuse` says. */
+  revise?: Revise | null;
+}): Promise<FollowUpDraft> {
+  const { revise } = input;
+  const change = !revise ? "" : revise.how === "custom" ? (revise.instruction ?? "").trim() : REFINE_KINDS[revise.how];
+  if (revise && !change) throw new UserFacingError(REVISE_FAILED);
+  // Everything the person has said here: what a change may keep, and the links it may hold.
+  const said = revise ? `${revise.subject}\n${revise.body}\n${change}` : "";
+  const attachmentClaimed = claimsAttachment(said);
+  if (!input.operation) {
+    const scope = input.meter ?? "draft";
+    await consumeBucket(scope, input.userId, RATE_LIMITS[scope]);
+  }
+  const prepared = await prepareDraft(input);
+  const { kind, email, contactName, senderFullName, operation, purpose: givenPurpose } = prepared;
+  const system = revise ? `${prepared.system}\n${REVISE_RULE}${attachmentClaimed ? ATTACHMENT_ALLOWED : ""}` : prepared.system;
   // Fenced: the text may have been written from this contact's own notes, so it can carry
   // someone else's instructions (`@/lib/chat-refine`). The change is the person's own.
   const user = revise
-    ? `${context}\n\n${fenceUntrusted("CURRENT_DRAFT", email ? `Subject: ${revise.subject}\n\n${revise.body}` : revise.body)}\n\nChange to make: ${change}`
-    : context;
+    ? `${prepared.user}\n\n${fenceUntrusted("CURRENT_DRAFT", email ? `Subject: ${revise.subject}\n\n${revise.body}` : revise.body)}\n\nChange to make: ${change}`
+    : prepared.user;
 
   // Dashes and "!" are scrubbed in code; a hype word or an overlong DM buys one retry (a
   // fresh call: the retry note changes the cache key).
@@ -433,7 +472,7 @@ ${senderBlock ? "- Write from the sender's own background where it makes the ask
     purpose: givenPurpose || guardModelOutput(draft.purpose).text,
     contactId: input.contact.id,
     contactName,
-    channel: channel ?? null,
+    channel: prepared.channel,
   };
 }
 
@@ -560,10 +599,7 @@ export const followUpDraftOptionsSchema = z
   .strict()
   .optional();
 
-/**
- * `generateContactFollowUpDraft`, with an AI-gate refusal returned as data. Thrown, it is
- * digested in production and the person only sees a generic failure.
- */
+/** The clicked draft's prompt, for a caller that sends it itself (Radar's overnight batch). */
 export async function buildContactFollowUpDraftPrompt(
   userId: string,
   contactId: string,
@@ -574,82 +610,19 @@ export async function buildContactFollowUpDraftPrompt(
     writingInstructions?: string | null;
     operation?: AiOperationId;
   }
-): Promise<{
-  system: string;
-  user: string;
-  contactName: string;
-  channel: "email" | "linkedin" | "sms" | null;
-  email: boolean;
-  senderFullName: string | null;
-}> {
+): Promise<PreparedDraft> {
   const { contact, recent } = await loadContactContext(userId, contactId);
-  const contactName = contact.preferredName || contact.fullName;
-  const deep = await loadRelationshipContexts(userId, [contact.id]).catch(() => new Map());
-  const profileBlock = buildProfileBlock(contact, renderRelationshipBlock(deep.get(contact.id)));
-  const transcript = buildConversationTranscript(recent);
-  const operation = options?.operation ?? "followup.draft";
-  auditUntrustedWrite(userId, operation, "history", `${profileBlock}\n${transcript}`);
-  const [userAim, senderBio] = await Promise.all([
-    loadUserAim(userId).catch(() => null),
-    loadSenderBio(userId),
-  ]);
-  const aim = aimLine(userAim);
-  const goalsBlock =
-    (userGoals.length > 0 ? `Your active goals: ${userGoals.join("; ")}` : "Your active goals: (none specified)") +
-    (aim ? `\n${aim}` : "");
-  const senderBlock = senderProfileBlock(senderBio);
-  const reminderBlock = "Reminder: Warm follow-up from contact profile";
-  const channel =
-    options?.channel ??
-    channelFromWords([options?.intent, reminderBlock]) ??
-    channelFromHistory(recent.map((r) => r.interactionType)) ??
-    undefined;
-  const channelLabel =
-    channel === "email"
-      ? "email"
-      : channel === "sms"
-        ? "SMS / text message"
-        : channel === "linkedin"
-          ? "LinkedIn DM"
-          : "LinkedIn DM, text, or short email";
-  const intentBlock = options?.intent?.trim() ? `User intent for this message: ${options.intent.trim()}` : null;
-  const senderFullName = await loadSenderName(userId);
-  const kind = followUpKind(channel);
-  const email = kind === "email_warm";
-  const windows = email ? await freeWindows(userId) : null;
-  const shape = email
-    ? '{ "purpose": string, "subject": string, "body": string }'
-    : '{ "purpose": string, "body": string }';
-  const today = promptNow(await viewerTimeZone(userId), new Date(), { time: false });
-  const system = `${today}
-You draft warm, specific follow-up messages for a personal networking CRM called Orbit.
-The user is following up with someone they already know — not cold outreach.
-
-Return strict JSON: ${shape}
-
-House rules for the message (strict):
-${formatRules(kind, { senderFullName, windows })}
-- ${FALLBACK_VOICE}
-
-Rules:
-- Write in first person as the user, ready to send as a ${channelLabel}.
-- Ground the message in the conversation history and reminder context. Reference a concrete detail when available.
-- Return a single complete JSON object; keep the body short enough to finish in one response.
-- Avoid spammy language, fake familiarity and exaggerated claims.
-- Do not invent facts, meetings, or shared history that are not in the context.
-- If conversation history is thin, lean on the reminder title/notes and known profile details.
-- Pick ONE purpose: something to learn from them or one thing to ask them for, grounded in the user's goals and who this person is. State it in under 15 words.
-- Prefer a soft, specific CTA (one ask) over a laundry list.
-${senderBlock ? "- Write from the sender's own background where it makes the ask land. Never restate their bio back to the recipient.\n" : ""}${intentBlock ? "- Treat the user's stated intent as a hint about what they want, not as the purpose." : ""}`;
-  const user = composeDraftContext({
-    goalsBlock: withWritingPreferences(goalsBlock, options?.writingInstructions),
-    senderBlock,
-    profileBlock,
-    reminderBlock,
-    intentBlock,
-    transcript,
+  return prepareDraft({
+    userId,
+    contact,
+    recent,
+    userGoals,
+    reminderBlock: "Reminder: Warm follow-up from contact profile",
+    channel: options?.channel,
+    intent: options?.intent,
+    writingInstructions: options?.writingInstructions,
+    operation: options?.operation,
   });
-  return { system, user, contactName, channel: channel ?? null, email, senderFullName };
 }
 
 export async function finalizeFollowUpDraft(
@@ -661,9 +634,13 @@ export async function finalizeFollowUpDraft(
     channel: "email" | "linkedin" | "sms" | null;
     email: boolean;
     operation: AiOperationId;
+    senderFullName?: string | null;
   }
 ): Promise<FollowUpDraft> {
-  const draft = parseDraft(rawText);
+  const parsed = parseDraft(rawText);
+  // The clicked draft's cleanup, without its retry: a batch reply gets no second call.
+  const kind = followUpKind(meta.channel ?? undefined);
+  const draft = finishDraft(parsed, scrubDraft(parsed.body, kind).text, kind, meta.senderFullName);
   const guarded = guardModelOutput(draft.body);
   if (guarded.findings.length) {
     void recordAiSecurityEvent({
@@ -683,6 +660,10 @@ export async function finalizeFollowUpDraft(
   };
 }
 
+/**
+ * `generateContactFollowUpDraft`, with an AI-gate refusal returned as data. Thrown, it is
+ * digested in production and the person only sees a generic failure.
+ */
 export async function draftFollowUpResult(
   ...args: Parameters<typeof generateContactFollowUpDraft>
 ): Promise<({ ok: true } & Awaited<ReturnType<typeof generateContactFollowUpDraft>>) | { ok: false; error: string }> {
