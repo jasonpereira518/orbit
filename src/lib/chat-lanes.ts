@@ -7,7 +7,7 @@ import { filterWords, plural, toRefs, type StepEmitter } from "@/lib/chat-steps"
 import { hybridSearchContacts, listContactsMatching } from "@/lib/hybrid-search";
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
 import { searchMemories } from "@/lib/memory-search";
-import { strategyEnabled, strategyPlan, scopeEnabled } from "./strategy";
+import { strategyEnabled, strategyPlan } from "./strategy";
 import { anecdoteEvidence, strategicEvidence, type strategyContext } from "./strategy-store";
 
 /**
@@ -197,8 +197,6 @@ export async function factLane(
   const person = parsed.shape === "person" ? options.person : null;
   const plan = person ? null : strategyPlan(question, userId);
   const original = options.original ?? question;
-  const secondary = plan && (plan.target || plan.internalEmployer) && scopeEnabled(userId) &&
-    /\b(both|each|either|versus|compare|and|also)\b/i.test(original);
   const anecdote = !person && !plan && strategyEnabled(userId) &&
     /^\s*(?:who\b|which (?:of my |of our )?(?:contacts?|friends?|people)\b)/i.test(original);
   if (!plan && !anecdote && parsed.shape !== "fact" && !person) return { passages: [], people: [] };
@@ -227,18 +225,12 @@ export async function factLane(
     parsed.shape === "fact" || plan
       ? searchMeetingPassagesFor(userId, { query, after, before, limit: MEETING_PASSAGES }).catch(() => [])
       : Promise.resolve([]),
-    anecdote || secondary ? anecdoteEvidence(userId, original, after, before).catch(() => []) : Promise.resolve([]),
+    anecdote ? anecdoteEvidence(userId, original, after, before).catch(() => []) : Promise.resolve([]),
   ]);
 
   const strategic = plan ? await strategicEvidence(userId, plan, memories.map(m=>m.chunkId), after, before, options.projects) : [];
   const passages: NotePassage[] = [
-    // A company-specific introduction can coexist with a reviewer outside
-    // that company. Preserve authoritative status for the original route.
-    ...direct.filter(d => !secondary || (
-      !/\b(?:intro\w*|referr\w*)\b/i.test(d.snippet) &&
-      !strategic.some(s=>s.sourceId===d.sourceId ||
-        s.contactId===d.contactId && s.location?.disposition==="withdrawal")
-    )),
+    ...direct,
     ...strategic,
     ...(plan ? memories.filter(m => m.sourceKind === "email_event") : memories)
       .filter((m) => (m.sourceKind === "interaction" || m.sourceKind === "email_event") && !direct.some(d=>d.sourceId===m.sourceId))

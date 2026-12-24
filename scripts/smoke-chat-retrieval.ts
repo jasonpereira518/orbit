@@ -61,9 +61,6 @@ async function main() {
     })) as never;
   const parsed = await understandQuery("u1", "which of my contacts invest?", [], okStub);
   check("stub parse flows through", parsed.filters.tags?.[0] === "investor");
-  const sparse = await understandQuery("u1", "which of my contacts invest?", [], okStub, { compact: true });
-  check("compact plan reuses original embedding text while preserving filters",
-    sparse.semanticQuery === "which of my contacts invest?" && sparse.filters.tags?.[0] === "investor" && sparse.expansionTerms[0] === "vc");
 
   // understandQuery with a stub that throws -> fallback, never an exception
   const failStub = (async () => {
@@ -92,20 +89,6 @@ async function main() {
   check("a short follow-up is parsed when there is history, not skipped", seenPrompt.includes("Amelia Brooks, a data journalist."));
   check("the parse sees who the user is", seenPrompt.includes("Founder at Ledgerly"));
   check("the standalone rewrite comes back", followUp.standaloneQuery === "Where is Amelia Brooks moving?");
-  const resolved = await understandQuery("u1", "and her?", [], historyStub, {
-    compact: true, priorTurns: [{ role: "user", content: "Tell me about Amelia Brooks" }],
-  });
-  check("compact plan embeds a resolved follow-up", resolved.semanticQuery === "Where is Amelia Brooks moving?");
-  const originalDecisions = process.env.ORBIT_STRATEGY_DECISIONS;
-  process.env.ORBIT_STRATEGY_DECISIONS = "on";
-  const sparseIntent = await understandQuery("u1", "Who recruits in London?", [],
-    (async () => JSON.stringify({s:"list", i:["recruiters"], filters:{locations:["London"]}})) as never,
-    {compact:true});
-  check("compact intent flags retain shape and filters", sparseIntent.shape === "list" &&
-    sparseIntent.intent?.recruiters === true && !sparseIntent.intent.needsResearch &&
-    sparseIntent.filters.locations?.[0] === "London");
-  if (originalDecisions === undefined) delete process.env.ORBIT_STRATEGY_DECISIONS;
-  else process.env.ORBIT_STRATEGY_DECISIONS = originalDecisions;
   check(
     "no rewrite when the parse echoes the question",
     sanitizeParsedQuery({ standaloneQuery: "who knows rust?", semanticQuery: "x" }, "who knows rust?").standaloneQuery === undefined

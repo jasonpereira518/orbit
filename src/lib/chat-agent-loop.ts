@@ -30,7 +30,7 @@ import { createProposalSink, proposerTools } from "@/lib/tools/chat-proposals";
 import { createAutoApplyGate, EXPLICIT_ASK_RE, rollBackApplied, type AutoApplyGate } from "@/lib/chat-auto-apply";
 import { randomUUID } from "node:crypto";
 import { createToolDriver, type ModelTool, type ToolCall, type ToolDriver } from "@/lib/ai-tools";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance, quickPlanEnabled, evidenceFirst, evidenceInstructions, focusEnabled, focusedInstructions, synthesisInstructions, scopeEnabled, scopeInstructions } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance } from "./strategy";
 import type { AiAccess } from "@/lib/ai-access";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import { cleanMemoryText } from "./chat-memory-text";
@@ -175,38 +175,22 @@ When the user asks you to add, change, remove, log, remind, schedule or tick som
  * Joins the prose of separate rounds. A round that wrote "Here's what's coming up." and then
  * called a tool would otherwise run straight into the next round's first word.
  */
-export function createRoundJoiner(onText: (delta: string) => void, suppressReplay=false) {
+export function createRoundJoiner(onText: (delta: string) => void) {
   let written = "";
   let boundary = false;
-  let prefix = "";
-  function emit(delta:string) {
-    if (boundary && written && !written.endsWith("\n")) {
-      written += "\n\n";
-      onText("\n\n");
-    }
-    boundary = false;
-    written += delta;
-    onText(delta);
-  }
-  function finish() {
-    if (prefix && prefix !== written) emit(prefix);
-    prefix = "";
-  }
   return {
-    finish,
-    push(delta:string) {
+    push(delta: string) {
       if (!delta) return;
-      // Stream immediately unless a subsequent round starts replaying the answer.
-      if (suppressReplay && boundary && written) {
-        prefix += delta;
-        if (written.startsWith(prefix)) return;
-        delta = prefix;
-        prefix = "";
+      if (boundary && written && !written.endsWith("\n")) {
+        written += "\n\n";
+        onText("\n\n");
       }
-      emit(delta);
+      boundary = false;
+      written += delta;
+      onText(delta);
     },
+    /** A new round is starting: its first text, if any, starts a new paragraph. */
     newRound() {
-      finish();
       boundary = true;
     },
   };
@@ -377,11 +361,6 @@ export async function answerWithLookups(
     // Current headcounts cannot answer a historical roster question.
     args.orgRosters = [];
   }
-  const scopedAdvice = !!plan && scopeEnabled(userId);
-  // The general attention queue can inject an unrelated follow-up into a
-  // specific decision. Keep commitments, explicit requests and all sources.
-  if (scopedAdvice && !/\b(follow.up|remind\w*|overdue|owe|due|attention|commitment\w*|outstanding)\b/i.test(ctx.q))
-    args.attentionLite = null;
   const prompt = buildChatPrompt(args);
   // Only mint citations for records that survived the prompt budget.
   const history = ctx.historicalRecords?.split("\n").map((line,i) => {
@@ -433,26 +412,11 @@ export async function answerWithLookups(
     seekingPilot ? "A design partner means an early customer who experiences the specific problem. Rank explicit pilot interest above job titles, designers, community owners and follow-up dates. Verify fit and name the matching evidence." : "",
     history ? "Cite each historical fact with the matching [eN] above. Use effective dates for past state, observed dates for what was known. A profile update date is when the record changed, never proof of a job start or departure date. Snapshots are partial. Do not project today's profile into the past or treat inferred facts as confirmed." : "",
   ].join("\n") : prompt.user;
-  const focused = !!plan && focusEnabled(userId);
-  const synthesize = focused && process.env.ORBIT_STRATEGY_SYNTHESIS === "on";
-  const precise = evidenceFirst(userId) && !!plan;
-  const decisions = !precise && quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_DECISIONS === "on";
-  const advice = !plan ? "" : scopedAdvice ? scopeInstructions(ctx.q)
-    : synthesize ? synthesisInstructions(ctx.q)
-    : focused ? focusedInstructions(ctx.q)
-    : precise ? evidenceInstructions(ctx.q) : strategyGuidance(ctx.q, plan);
   const userPrompt = [
     contextPrompt,
-    advice,
-    !focused && quickPlanEnabled(userId) && "If supplied records answer the question, answer directly without redundant lookups. For a fact, give the answer and its dated source in one or two sentences. For advice, use one compact line per role: evidence with citation, then an actionable ask. Add only the requested sequence, decision or experiment. Avoid restating the question or repeating a name in a closing summary. Preserve all conditions, uncertainties and requested detail.",
+    plan && strategyGuidance(ctx.q, plan),
     plan && /\bintro(?:duction)?s?\b/i.test(ctx.q) && "Verify who explicitly offered to introduce the user, to whom, and under what conditions. Being introduced to someone is not an offer by them. An employee or previous collaborator alone is not an introduction path.",
     history && "Lead with the historical result. Do not describe current search results or headcounts as historical evidence. Distinguish the record date from a real-world employment date. If prior knowledge is missing, say only what the dated observations support.",
-    decisions && "Check each claim against its own record before answering. Prefer first-hand notes about concrete work or commitments over industry labels and incidental mentions. Quote only the decisive phrase with its citation directly beside it. Never merge two people's facts. Never draft a message unless requested.",
-    decisions && history && "Use 'recorded as' for every employer. Never use started, joined, moved or left with a snapshot date. Distinguish unknown from false. Skip dates altogether unless needed to answer.",
-    decisions && plan && "Read the dated interaction excerpts before choosing names. A specific offer or project in an interaction may be more relevant than a generic profile. Preserve the exact prerequisite, scope and direction. When the user asks who can help, do not substitute someone who only shares a job title. Cite each person's evidence independently.",
-    decisions && plan && "Check whether different roles require different people. Prefer the person who actually performed that work. A job title gives a reason to ask, not proof of experience with a particular incident. Never assume a pilot user controls distribution. Use an explicit offer over a similar profile. If a commitment exists, specify who owes what and do not infer a deadline.",
-    decisions && plan && "For a recommendation, make the ask usable as written: quote one specific question about a relevant example, and say which decision the response unlocks. For a proposed experiment, include a comparison, a time window and the threshold that changes the next step. Distinguish proposed numbers from results. No boilerplate or unsolicited drafts.",
-    decisions && plan && "Answer as a decision. Name the strongest supported option first, pinpoint the evidence that makes this person a better fit and give one narrowly scoped question they can answer. For two roles, show how the first answer changes what to ask next. For a test, include an observable outcome and a decision for success AND failure. Omit weak backups and generic logistics. Aim for 2–4 short sentences unless the task requires more.",
     ctx.notePassages?.some(p => p.location?.disposition === "withdrawal") && "A cited cancellation supersedes the original offer even if its prerequisite was met. Lead with the cancellation and its date. Do not recommend contacting that person for the withdrawn introduction.",
   ].filter(Boolean).join("\n");
   const mode = options.mode ?? "quick";
@@ -481,7 +445,7 @@ export async function answerWithLookups(
   const joiner = createRoundJoiner((delta) => {
     const out = splitter.push(delta);
     if (out) options.onDelta(out);
-  }, synthesize && !!adviceOnly && !options.steer);
+  });
 
   // What a proposal may name: every id in the prompt, widened as lookups return.
   const sink = createProposalSink({
@@ -625,7 +589,6 @@ export async function answerWithLookups(
       now,
     });
     signal.throwIfAborted();
-    joiner.finish();
     split = splitter.finish();
     if (!split.answer.trim()) throw new Error("Empty AI response");
   } catch (err) {

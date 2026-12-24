@@ -12,74 +12,6 @@ const roles = {
 export type Role = keyof typeof roles;
 export const roleNames = Object.keys(roles) as Role[];
 export const strategyEnabled = (userId: string) => strategySettings(userId).chat;
-export const evidenceFirst = (userId: string) => strategyEnabled(userId) &&
-  process.env.ORBIT_STRATEGY_DECISIONS === "on" && process.env.ORBIT_STRATEGY_EVIDENCE === "on";
-
-export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.env.ORBIT_STRATEGY_FOCUS === "on";
-
-export const scopeEnabled = (userId:string) => focusEnabled(userId) &&
-  process.env.ORBIT_STRATEGY_SYNTHESIS === "on" && process.env.ORBIT_STRATEGY_SCOPE === "on";
-
-export const balancedEnabled = (userId:string) =>
-  scopeEnabled(userId) && process.env.ORBIT_STRATEGY_BALANCED==="on";
-
-// Split the query budget between the two ends. Keep the middle available
-// as expansion terms instead of repeating the first search terms.
-export function balancedExpertise(terms:string[]) {
-  const concrete = terms.filter(t=>!/^(provide|identify|include|specifically|trying|prefer|available|options?|possible|right|tell|relevant|talking|based|also|decision|consider|share|asks?|action|names?|really|give|finding|looking|request|needs?|people|seeking|prioritize|practical|recent|speak|reach|recommendations?|across|directly)$/.test(t));
-  const words = concrete.length>=2 ? concrete : terms;
-  if (words.length<=8) return {query:words.join(" "),expansionTerms:[]};
-  return {query:[...words.slice(0,4),...words.slice(-4)].join(" "),expansionTerms:words.slice(4,-4).slice(0,4)};
-}
-
-export function scopeInstructions(question:string) {
-  const condition = /\b(must|require\w*|condition\w*|need\w*|before|after|only|already|enough|without|promise\w*|offer\w*|constraint\w*|can I|guarantee\w*)\b/i.test(question);
-  const growth = /\b(pilot|experiment|growth|users?|activat\w*|adoption|test|metric\w*|scale)\b/i.test(question);
-  return [
-    "Use the supplied records directly. Only look up missing decisive facts, silently before answering. Give one final answer. Omit unrelated goals and follow-ups.",
-    "Lead with the choice or correction. Ground each role separately: full name, exact supporting detail and inline citation [eN]. A title, language, audience or affiliation alone cannot prove a skill, eligibility rule or offer. If no match, say so.",
-    process.env.ORBIT_STRATEGY_BALANCED==="on" && "Cover each requested capability exactly once. Prefer first-hand work to a matching title. Name the best supported person for each in order, with the narrowest useful question or handoff. State an unresolved gap plainly. Keep each role to one sentence where possible.",
-    condition && "Check each premise. Distinguish stated requirements from preferences and your suggestions. Do not transfer one person's conditions to someone else. Note what remains unconfirmed.",
-    "For a fact give only the requested evidence. For advice give an immediately usable ask per role and the decision it informs. Show dependencies only where supported. Do not add an outreach draft or recap.",
-    growth && "For experiments propose a specific comparison, timebox, pass threshold and fallback. Measure the requested outcome rather than exposure.",
-  ].filter(Boolean).join("\n");
-}
-
-export function synthesisInstructions(question:string) {
-  return [
-    "Resolve each requested role separately against the dated records. Match work and audience before title. Check contrary evidence. Skip unrelated goals.",
-    "Answer once. When records suffice, use no tools. Complete essential lookups before writing any prose. Never fetch a contact again just to restate a profile.",
-    "For facts state the recorded detail with its source and stop. For advice lead with the best action. One compact line per role: name, decisive evidence [eN], next move. Give a specific ask and what the result unlocks when a decision is needed.",
-    "Preserve who offered what, to whom and on what condition. Correct false premises. Separate a suggestion from a promise. No filler names, invented prerequisites, unsolicited drafts or recap.",
-    /growth|users|experiment|test |pilot|activation|distribution/i.test(question) &&
-      "If designing a test, propose a time window, observable pass rule and action on failure. Separate actual use from reach.",
-  ].filter(Boolean).join("\n");
-}
-
-export function focusedInstructions(question:string) {
-  return [
-    process.env.ORBIT_STRATEGY_DIRECT === "on" && "When the supplied records answer the question, answer directly now. Do not look up a contact again to restate known facts. Use tools for genuine gaps. Give a concise answer without a recap.",
-    process.env.ORBIT_STRATEGY_ROUTING === "on" && "Use one concrete recorded detail per recommendation with an inline source. Cross-check each role against the dated interactions before using profiles. When advice is requested, give the exact question to ask and how its answer changes the decision. Fit simple answers in 1–2 sentences.",
-    "Resolve each requested role independently from dated notes. Match the work AND audience. Before answering, check for a better direct offer and any withdrawal. Never fill a gap with an unrelated match.",
-    "Lead with the decision. For each role give one short line: name, decisive detail [eN], exact ask or next move. Preserve conditions, limits and ownership. Mark suggestions as such. Make dependencies explicit. No recap, unsolicited drafts or generic advice.",
-    /test|experiment|pilot|users|measur|growth|validat/i.test(question) &&
-      "If planning a test, propose a timebox, measurable pass/fail threshold and next decision. Separate reach from actual use.",
-  ].filter(Boolean).join("\n");
-}
-
-export function evidenceInstructions(question: string) {
-  const experiment = /\b(test\w*|experiment\w*|measur\w*|metric\w*|threshold|how many|validat\w*|activation\w*|pilot plan)\b/i.test(question);
-  return [
-    "Answer only the decision asked. For a fact or a condition give the precise recorded fact, date if relevant, and source. Do not add tasks. Distinguish volunteered help from a possible ask. Never turn a suggestion into a prerequisite.",
-    "For advice name the person, cite the decisive phrase and say what to ask them for. Prefer a documented offer matching this exact problem over title or industry similarity. Preserve every limit, owner, required artifact and dependency. Do not imply a commitment just because an offer's condition was met.",
-    "For a sequence, give the shortest feasible path. Make the output of each step the input to the next and identify the first blocker. If a role lacks evidence, say what is missing instead of suggesting a weak extra name.",
-    experiment && "Design the smallest test for this audience. Give a concrete task, an observable success measure, a time window and a decision if it fails. Label proposed thresholds and conversion assumptions. Distinguish people reached from users activated.",
-    "Do not draft outreach unless explicitly asked. Avoid repeating the plan in a recap. Cite each distinct record immediately. Keep the answer short enough to act on.",
-  ].filter(Boolean).join("\n");
-}
-export const quickPlanEnabled = (userId: string) =>
-  strategyEnabled(userId) && process.env.ORBIT_STRATEGY_FAST_RANK === "on" &&
-  process.env.ORBIT_STRATEGY_QUICK_PLAN === "on";
 // Promote a short list of strong matches, keeping hybrid search order for
 // remaining slots. Dedicated rankers retain their own fallback.
 export function useHybridOrder(userId: string, hasDecider: boolean) {
@@ -120,21 +52,6 @@ export function expertiseTerms(text: string) {
   return [...new Set(words.filter(w => (w.length >= 4 || /^[a-z]{3}$/.test(w) && /\b(sre|rag|api|smb|mts|b2b|b2c|llm)\b/.test(w)) && !generic.test(w)))].slice(0, 24);
 }
 
-// Search hints only. Never use a neighboring skill as evidence of an offer.
-const disciplines: [RegExp, string][] = [
-  [/\b(reliability|availability|uptime|outage|incident|latency|on.call|sre|infrastructure|alerting)\b/i, "sre"],
-  [/\b(personali[sz]ation|ranking|recommender|recommendation systems?)\b/i, "recommender"],
-  [/\b(rag|semantic search|document search)\b/i, "retrieval"],
-  [/\b(hiring|recruiting|recruitment|talent acquisition)\b/i, "recruiter"],
-  [/\b(financing|fundraising|fundraise|seed round)\b/i, "investments"],
-  [/\b(authorization|declines?|approval rates?)\b/i, "auth"],
-  [/\b(regulation|regulators?|regulatory|legislation)\b/i, "policy"],
-  [/\b(evaluations?|benchmarking)\b/i, "evals"],
-];
-export function disciplineHints(q: string) {
-  return disciplines.filter(([re]) => re.test(q)).map(([,word]) => word).slice(0,4);
-}
-
 function root(word: string) {
   return word.replace(/ies$/, "y").replace(/(ing|ers?|ed|s)$/, "");
 }
@@ -167,17 +84,6 @@ export function complementaryExperts<T extends { id: string; title: string | nul
   }
   return chosen;
 }
-// Advice may be phrased as an assignment, a constraint or a decision.
-export function networkDecision(q:string) {
-  if (/\b(?:search the web|look up online|send (?:a|an|the)|delete|remove my|update my|add to|schedule a|remind me)\b/i.test(q)) return false;
-  if (/^\s*(?:list|count|show|find|when|what did|how many|search|look up|where does|who (?:is|works at|lives in))\b/i.test(q)) return false;
-  const people = /\b(?:who|whom|whose|people|contacts?|partners?|experts?|mentors?|advisors?|investors?|introduc\w*|intro|referral|reviewers?|collaborators?|conversations?|network|hosts?|organizers?)\b/i.test(q);
-  const assignment = /\b(?:match|assign|split|divide|prioriti[sz]e|pair|map|sequence|recommend|choose|separate|approach|involve|connect|identify|ask|name|suggest|compare|advise|plan|reach out)\b/i.test(q);
-  const choice = /\b(?:can|could|should|would|which|how|who|whose|whom|what|where|best|need|ready|enough|first|before|after|versus|next|both|each|two)\b/i.test(q);
-  const opportunity = /\b(?:pilots?|demos?|funding|pitch|trials?|critique|offers?|feedback|review|portfolios?|recruit\w*|hiring|distribution|assess|access|startup|launch|promis\w*|requirements?|gates?|committed|conversations?|advice|test|outreach|unlock\w*)\b/i.test(q);
-  return (people && (assignment || choice || opportunity)) || (opportunity && (assignment || choice));
-}
-
 export function strategyPlan(q: string, userId: string) {
   if (!strategyEnabled(userId) || /\b(rewrite|compose|translate|summarize)\b/i.test(q) ||
     (/\bdraft\b/i.test(q) && !/\b(who|which contacts?)\b.*\b(review|critique|read|check)\b.*\bdraft\b/i.test(q))) return null;
@@ -186,11 +92,7 @@ export function strategyPlan(q: string, userId: string) {
   const advice = /\b(who (can|could|should|might|would)|how (can|could|should|do|would)|what (can|could|should|would)|help (me|us)|strateg\w*|overlook\w*|next steps?|recommend\w*|suggest\w*|introduce|collaborat\w*|opportunities|warm (path|intro)|best (way|route)|looking for|i (need|want|plan)|we (need|want|plan))\b/i;
   const alternate = /\b(who else|compare (?:my|our|the|two)|can i still|what (?:type|kind) of help|strongest routes?|design partners?|intro(?:duction)? (?:to|for)|who (?:to ask|would be|is best)|which (?:two |of my )?(?:people|contacts?|experts?) (?:can|could|should|would)|how (?:might|do) we|connect me|who offered)\b/i;
   const route = /\b(intro(?:duction)?s?|referrals?|introduce)\b/i.test(q) && /\b(ask|offered|apply|applied|application|follow up|path|closed|changed|possible)\b/i.test(q);
-  const decision = process.env.ORBIT_STRATEGY_DECISIONS === "on" &&
-    /\b(which (?:person|contact|two|pair|route|people|investor|expert|connection)|who (?:has|knows|runs|works|fits|offered|is|would)|whom|anyone (?:who|in)|prioriti[sz]e|put me in touch|pick (?:one|two)|worth asking|first move|complementary|right person|best fit|best contact|where should|what order)\b/i.test(q) &&
-    /\b(ask|advi\w+|connect\w*|help|review|reach|pilot|test|start|approach|interview|intro\w*|feedback|learn|choose|first|order|decision|contact|recommend\w*|consult)\b/i.test(q);
-  const inferred = focusEnabled(userId) && process.env.ORBIT_STRATEGY_ROUTING === "on" && networkDecision(q);
-  if (!(inferred || advice.test(q) || alternate.test(q) || route || decision) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
+  if (!(advice.test(q) || alternate.test(q) || route) || /^\s*(how many|list|count|what did|when did|research|look up|search the web|find people outside)\b/i.test(q)) return null;
   const growth = /\b(users?|activation|activated|onboarding|adoption|customers?|grow\w*|traction|launch\w*|distribution|go.to.market|cohorts?|design partners?|product trials?)\b/i.test(
     q.replace(/\bgrowth (marketer|lead|manager|specialist|engineer)s?\b/gi, ""));
   const career = /\b(mts|roles?|intern\w*|jobs?|careers?|openings?|hiring|recruiters?|referrals?|interviews?|opportunities at)\b/i.test(q)
@@ -207,12 +109,7 @@ export function strategyPlan(q: string, userId: string) {
   const internalEmployer = career ? q.match(/\b(?:to|with) (?:an? )?([A-Z][\w&-]{1,47}) (?:engineer|recruiter|manager|employee)s?\b/)?.[1] : undefined;
   const implied = q.match(/\b([A-Z][\w&-]{1,47})\s+(?:MTS|intro(?:duction)?|referral|application|interview|billing contact|engineer|recruiter)\b/)?.[1];
   const privateTarget = implied && !/^(the|my|an|our|your|this|that|for|no|mts|job|warm|senior|software|new|first|an?)$/i.test(implied) ? implied : undefined;
-  const terms = topics(q);
-  if (process.env.ORBIT_STRATEGY_DECISIONS === "on" && growth) {
-    // Local assistance often appears in an offer, not the person's title.
-    wanted.push("adviser");
-  }
-  return { wanted, target, internalEmployer: internalEmployer ?? privateTarget, growth, career, funding, terms };
+  return { wanted, target, internalEmployer: internalEmployer ?? privateTarget, growth, career, funding, terms: topics(q) };
 }
 export type StrategyPlan = NonNullable<ReturnType<typeof strategyPlan>>;
 

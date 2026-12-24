@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { chatMessages, chatThreads, memoryChunks, strategySignals, strategyDecisions, userProjects } from "@/db/schema";
 import { indexSignal, memorySourceHashSql, SIGNAL_VERSION } from "./memory-chunks";
-import { discoveryEnabled, strategyPlan, topics, evidenceFirst, focusEnabled, type StrategyPlan } from "./strategy";
+import { discoveryEnabled, strategyPlan, topics, type StrategyPlan } from "./strategy";
 import type { NotePassage } from "./chat-lanes";
 import { strategyPilot } from "./env";
 import { backfillHistory } from "./knowledge-history";
@@ -353,37 +353,6 @@ export async function strategicEvidence(
     order by relevance desc,i.interaction_date desc,m.id limit 240`),
   ]);
   const candidates = rowsOf<Candidate>(result);
-  // Relevance in SQL is mostly binary. Prefer notes that explain several
-  // specific parts of the question over a recent match on one common word.
-  if (process.env.ORBIT_STRATEGY_DECISIONS === "on") {
-    const stem = (t:string) => t.replace(/s$/, "");
-    const wanted = new Set(terms.filter(t => t.length >= 4).map(stem));
-    const frequency = new Map<string,number>();
-    const hits = candidates.map(row => {
-      const match = [...new Set(topics(row.content).map(stem))].filter(t=>wanted.has(t));
-      for (const t of match) frequency.set(t,(frequency.get(t) ?? 0)+1);
-      return match;
-    });
-    for (const [i,row] of candidates.entries()) {
-      row.relevance = Number(row.relevance) + hits[i].reduce((s,t)=>s+4/Math.sqrt(frequency.get(t)!),0);
-    }
-    // Give complementary evidence a slot before redundant hits on one topic.
-    if (!target && focusEnabled(userId)) {
-      const covered = new Set<string>();
-      for (let slot=0; slot<4; slot++) {
-        let best = -1, gain = 0;
-        hits.forEach((words,i) => {
-          const extra = words.reduce((sum,t) => sum+(covered.has(t) ? 0 : 1/Math.sqrt(frequency.get(t)!)),0);
-          const value = extra * (1+Math.min(20,candidates[i].relevance)/20);
-          if (value>gain) { gain=value; best=i; }
-        });
-        if (best<0) break;
-        hits[best].forEach(t=>covered.add(t));
-        candidates[best].relevance += 6-slot;
-      }
-    }
-    candidates.sort((a,b)=>b.relevance-a.relevance);
-  }
   const selected = new Map<string, Candidate>();
   const ranked = candidates.filter(r => !plan.career || !target ||
     r.roles.includes("connector") || r.roles.includes("hiring") || r.roles.includes("adviser") || r.status);
@@ -408,16 +377,6 @@ export async function strategicEvidence(
   }
   for (const r of ranked) if (!selected.has(r.person) && selected.size < 8) selected.set(r.person, r);
   const bySource = new Map(paths.map(p => [p.sourceId, p]));
-  if (evidenceFirst(userId) && !target) {
-    // A single contact can have separate notes for an offer and a prerequisite.
-    // Reserve at most three evidence slots without expanding the prompt budget.
-    const wanted = new Set(terms.filter(t => t.length >= 4));
-    for (const row of ranked) {
-      if (bySource.size >= 3) break;
-      const hits = topics(row.content).filter(t => wanted.has(t));
-      if (hits.length >= 2 && !bySource.has(row.id)) bySource.set(row.id, passage(row, hits[0]));
-    }
-  }
   for (const row of selected.values()) {
     if (!bySource.has(row.id)) bySource.set(row.id, passage(row, target));
   }

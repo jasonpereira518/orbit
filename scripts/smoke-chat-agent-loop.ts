@@ -75,18 +75,6 @@ async function main() {
     j2.newRound();
     j2.push("First words.");
     check("nothing is inserted before the first words", out2 === "First words.");
-    let replay = "";
-    const once = createRoundJoiner(d => { replay += d; }, true);
-    once.push("Ask Jo.");
-    check("first answer streams immediately", replay==="Ask Jo.");
-    once.newRound();
-    once.push("Ask ");
-    once.push("Jo.");
-    once.newRound();
-    once.push("Ask ");
-    once.push("Jordan instead.");
-    once.finish();
-    check("suppress exact replay and keep corrections", replay === "Ask Jo.\n\nAsk Jordan instead.");
     let out3 = "";
     const j3 = createRoundJoiner((d) => (out3 += d));
     j3.push("A list:\n");

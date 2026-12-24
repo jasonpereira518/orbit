@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst, focusEnabled, balancedEnabled, balancedExpertise } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -487,7 +487,7 @@ async function retrieveRankedContacts(
       (routing?.timeZone ?? Promise.resolve(undefined)).catch(() => undefined),
     ])
       .then(([priorTurns, timeZone]) =>
-        understandQuery(userId, q, activeGoals, complete, { priorTurns, userSchools, aboutUser, timeZone, signal: routing?.signal, compact: quickPlanEnabled(userId) })
+        understandQuery(userId, q, activeGoals, complete, { priorTurns, userSchools, aboutUser, timeZone, signal: routing?.signal })
       )
       .then((parsed) => {
         routing?.onParsed(parsed);
@@ -514,13 +514,10 @@ async function retrieveRankedContacts(
     ? recentProject(await routing.priorTurns.catch(() => []))
     : null;
   const audience = audienceTerms(projectTurn?.content ?? "");
-  const focused = strategy && process.env.ORBIT_STRATEGY_DECISIONS === "on";
-  const hints = focused ? disciplineHints(q) : [];
-  const expertise = strategy ? [...new Set([...hints, ...expertiseTerms([q, ...audience].join(" "))])] : [];
+  const expertise = strategy ? expertiseTerms([q, ...audience].join(" ")) : [];
   const expertiseP = expertise.length >= 2
     ? hybridSearchContacts(userId, {
-        ...(balancedEnabled(userId) ? balancedExpertise(expertise) :
-          {query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4)}),
+        query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4),
         filters: parsedQuery.filters, limit: 24,
       }).catch(() => [] as RankedContact[])
     : Promise.resolve([] as RankedContact[]);
@@ -561,7 +558,7 @@ async function retrieveRankedContacts(
   steps.start("search", `Searching for ${asked.subject}`);
   const candidates = await hybridSearchContacts(userId, {
     query: searchQuery,
-    embedding: await semanticEmbedding(userId, quickPlanEnabled(userId) ? q : searchQuery, parsedQuery.semanticQuery, queryEmbedding, access),
+    embedding: await semanticEmbedding(userId, searchQuery, parsedQuery.semanticQuery, queryEmbedding, access),
     filters: parsedQuery.filters,
     expansionTerms: parsedQuery.expansionTerms,
     limit: CANDIDATE_POOL,
@@ -588,11 +585,7 @@ async function retrieveRankedContacts(
   // and search order is good enough for background. This is the fast path's biggest saving.
   // At or under the final count there is nothing to choose between either. In both cases no
   // step claims a ranking that never happened.
-  // In the routing experiment the role-aware selector below already
-  // promotes complementary matches. Preserve dedicated rankers.
-  const localRanking = strategy && expertise.length >= 2 && !decider &&
-    focusEnabled(userId) && quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_ROUTING === "on";
-  const ranks = !localRanking && parsedQuery.shape === "open" && candidates.length > FINAL_CONTACT_COUNT;
+  const ranks = parsedQuery.shape === "open" && candidates.length > FINAL_CONTACT_COUNT;
   if (ranks) {
     steps.start(
       "rank",
@@ -604,10 +597,6 @@ async function retrieveRankedContacts(
     : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: null };
   if (expertise.length >= 2) {
     const experts = complementaryExperts(expertise, [...candidates, ...await expertiseP].filter(c => c.filterMatched));
-    if (focused && experts.length) {
-      const rest = ranked.filter(r => !experts.some(e => e.id === r.id));
-      ranked.splice(0, ranked.length, ...[...experts,...rest].slice(0, FINAL_CONTACT_COUNT));
-    }
     const missing = experts.filter(c => !ranked.some(r => r.id === c.id));
     if (missing.length) ranked.splice(Math.min(ranked.length, FINAL_CONTACT_COUNT - missing.length), missing.length, ...missing);
   }
@@ -666,11 +655,8 @@ async function retrieveRankedContacts(
   const [filterRoster, person, facts] = await lanesP;
   // Keep all notes (including counter-evidence) about each matching person.
   const matched = new Set(audienceMatches.map(c => c.id));
-  const requested = evidenceFirst(userId) ? new Set(expertiseTerms(q)) : null;
   for (const p of facts.passages) {
     if (p.contactId && audienceRole(p.snippet, audience)) matched.add(p.contactId);
-    if (requested && p.contactId && (p.location?.disposition === "withdrawal" ||
-        expertiseTerms(p.snippet).filter(t => requested.has(t)).length >= 2)) matched.add(p.contactId);
   }
   const scoped = audienceMatches.length > 0 && !person;
   return {
