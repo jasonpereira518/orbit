@@ -36,7 +36,6 @@ import { mergeSearchEnrichment } from "@/lib/contacts-search-merge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClearContactFiltersContext } from "@/components/contacts/contacts-filters";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
-import { FollowUpDraftSheetLazy } from "@/components/follow-up/follow-up-draft-sheet-lazy";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Popover,
@@ -273,7 +272,6 @@ export function ContactsList({
   const [loadError, setLoadError] = useState(false);
   const [exitingId, setExitingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [draftContact, setDraftContact] = useState<{ id: string; name: string } | null>(null);
   const [activeLetter, setActiveLetter] = useState<string | null>(seekLetter);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -661,7 +659,6 @@ export function ContactsList({
                     marked={Boolean(c.fromImport && !importSeen.has(c.id))}
                     importKey={importKey}
                     deleteDisabled={pending || exitingId === c.id}
-                    onOpenDraft={setDraftContact}
                     onRequestDelete={setConfirmId}
                   />
                 ))}
@@ -690,16 +687,6 @@ export function ContactsList({
             </div>
           )
         )}
-
-        {/* One draft sheet for the whole list — see FollowUpRowButton. */}
-        <FollowUpDraftSheetLazy
-          open={draftContact !== null}
-          onOpenChange={(open) => {
-            if (!open) setDraftContact(null);
-          }}
-          contactId={draftContact?.id ?? ""}
-          contactName={draftContact?.name ?? ""}
-        />
 
         {/* Hidden under a non-name sort: jumping to "M" is meaningless in a list ordered
             by closeness or recency, and the rail would scroll to a letter that is not
@@ -793,7 +780,6 @@ const ContactRow = memo(function ContactRow({
   marked,
   importKey,
   deleteDisabled,
-  onOpenDraft,
   onRequestDelete,
 }: {
   c: ContactListItem;
@@ -803,7 +789,6 @@ const ContactRow = memo(function ContactRow({
   marked: boolean;
   importKey: string;
   deleteDisabled: boolean;
-  onOpenDraft: (contact: { id: string; name: string }) => void;
   onRequestDelete: (id: string) => void;
 }) {
   // The guided tour's "open a person" stop is about its example lead (Priya), and only her row is
@@ -1022,11 +1007,9 @@ const ContactRow = memo(function ContactRow({
 
               <FollowUpRowButton
                 contactId={c.id}
-                contactName={c.preferredName || c.fullName}
                 nextFollowUpAt={c.nextFollowUpAt}
                 overdue={overdue}
                 scheduledLabel={scheduledLabel}
-                onOpenDraft={onOpenDraft}
               />
 
               <DeleteRowButton
@@ -1331,28 +1314,19 @@ function ClosenessChip({
 }
 
 /**
- * The follow-up control on a row.
- *
- * The popover stays per-row because it anchors to this button. The draft sheet does not —
- * it is a full-screen dialog, identical for every contact, and only ever open for one at a
- * time. Instantiating one per row meant a network of 3,000 contacts mounted 3,000 dialog
- * roots that would never open, so it is raised to a single instance the list owns and this
- * button merely requests.
+ * The follow-up control on a row. The popover is per-row because it anchors to this button;
+ * "Follow up" inside it closes it and asks for the app's one composer.
  */
 function FollowUpRowButton({
   contactId,
-  contactName,
   nextFollowUpAt,
   overdue,
   scheduledLabel,
-  onOpenDraft,
 }: {
   contactId: string;
-  contactName: string;
   nextFollowUpAt?: string | Date | null;
   overdue: boolean;
   scheduledLabel: string | null;
-  onOpenDraft: (contact: { id: string; name: string }) => void;
 }) {
   const [popoverOpen, setPopoverOpen] = useState(false);
 
@@ -1406,14 +1380,9 @@ function FollowUpRowButton({
           </div>
           <EasyFollowUp
             contactId={contactId}
-            contactName={contactName}
             nextFollowUpAt={nextFollowUpAt}
             compact
-            embedDraftSheet={false}
-            onFollowUpClick={() => {
-              setPopoverOpen(false);
-              onOpenDraft({ id: contactId, name: contactName });
-            }}
+            onFollowUpClick={() => setPopoverOpen(false)}
           />
         </PopoverContent>
       </Popover>

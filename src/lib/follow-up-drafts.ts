@@ -239,10 +239,10 @@ async function draftFromContext(input: {
   /** A verbatim override: when given, the draft serves it and returns it unchanged. */
   purpose?: string | null;
   /**
-   * Return the draft already written for this exact context instead of a new one. Only the
-   * sheet that drafts on OPEN asks for this: reopening it used to buy a fresh draft every
-   * time. Every explicit Draft/Regenerate click stays fresh — and is stored, so the next
-   * open shows the latest draft.
+   * Return the draft already written for this exact context instead of a new one. The
+   * composer asks for this for the first draft on an empty tab, because opening it again
+   * used to buy a fresh one every time, and so does Radar overnight. "Draft again" stays
+   * fresh — and is stored, so the next open shows the latest draft.
    */
   reuse?: boolean;
   /** The sender's style notes, passed in by the action that owns the request. */
@@ -545,7 +545,7 @@ export async function generateContactFollowUpDraft(
 
 /**
  * The action boundary for `draftContactFollowUp` (`parseInput` in `@/lib/action`). Only the
- * four choices a person makes in the draft sheet. The other options this module takes —
+ * four choices a person makes when drafting. The other options this module takes —
  * `access`, `operation`, `meter`, `signal`, `writingInstructions` — are server-side contracts
  * (who pays, which gate, which voice), and the action used to spread whatever was posted
  * straight into them.

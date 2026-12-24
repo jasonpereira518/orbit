@@ -143,7 +143,6 @@
   ],
   "smoke-contact-brief.ts": [
     "src/app/(clerk)/(app)/(main)/contacts/[id]/page.tsx",
-    "src/components/follow-up/follow-up-draft-sheet.tsx",
     "src/components/knowledge/dossier-pane.tsx",
     "src/components/knowledge/dossier-refresh.tsx",
     "src/lib/contact-brief.ts"

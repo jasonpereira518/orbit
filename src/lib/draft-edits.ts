@@ -1,13 +1,13 @@
 /**
  * Learning the changes a user keeps making to Orbit's drafts.
  *
- * Every time a drafted message is sent or copied (Chat, Compose, the follow-up box and sheet,
- * a campaign), the draft as Orbit wrote it and the text the user actually used are kept as a
- * pair, if they differ. Once 3 unread pairs have piled up, one model call reads the newest pairs
- * and writes down only the changes made in at least 3 of them, as up to 5 short rules ("cuts the
- * closing pleasantry", "says Hey, not Hi"). Every later draft is told them, below the user's own
- * notes and learned style (`withStyleProfile`). Silent by Jason's call: the rules are visible and
- * removable under "How I like things written".
+ * Every time a drafted message is sent or copied (Chat, the composer, a campaign), the draft
+ * as Orbit wrote it and the text the user actually used are kept as a pair, if they differ.
+ * Once 3 unread pairs have piled up, one model call reads the newest pairs and writes down only
+ * the changes made in at least 3 of them, as up to 5 short rules ("cuts the closing pleasantry",
+ * "says Hey, not Hi"). Every later draft is told them, below the user's own notes and learned
+ * style (`withStyleProfile`). Silent by Jason's call: the rules are visible and removable under
+ * "How I like things written".
  *
  * Only the newest 30 pairs per user are kept, and a preferences purge deletes them: they are
  * messages to other people. `user_settings.writing_edit_lessons`: NULL = nothing learned yet,

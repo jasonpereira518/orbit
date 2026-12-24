@@ -271,10 +271,9 @@ async function main() {
     `got ${clearedEmpty.remindersClosed}`
   );
 
-  // LinkedIn has no send API: "Mark sent on LinkedIn" (`completeFollowUpWithTouch`) is how
-  // that message is recorded, and it must close the Radar card and the congratulations nudge
-  // just as a sent email does. The action itself logs through `logInteraction`, whose
-  // revalidatePath needs a request, so the shared step it ends with is what runs here.
+  // LinkedIn has no send API: "Mark as sent" (`completeFollowUpWithTouch`) is how that
+  // message is recorded, and it must close the Radar card and the congratulations nudge just
+  // as a sent email does. Both go through this shared step, so the step is what runs here.
   const onLinkedIn = await seedContact("Priya LinkedIn", 1);
   const [card] = await db
     .insert(recommendations)

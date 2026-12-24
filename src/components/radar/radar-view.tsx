@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { SegmentedTabs } from "@/components/ui/segmented-control";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 import { OrbitArt } from "@/components/brand/orbit-art";
+import { useComposeLive } from "@/components/email/use-compose-live";
 
 export type RadarAutopilotItem = {
   id: string;
@@ -380,6 +381,7 @@ function FocusDeck({
   setIndex: (i: number) => void;
   aiAvailable: boolean;
 }) {
+  const composeLive = useComposeLive();
   const count = items.length;
   // A resolved card leaves the list, so the same index is already the next one.
   const at = Math.min(index, count - 1);
@@ -422,7 +424,7 @@ function FocusDeck({
       )}
       {current.kind === "rec" && (
         <p className="hidden text-xs text-muted-foreground pointer-fine:block">
-          {RADAR_SHORTCUTS.map((s, i) => (
+          {RADAR_SHORTCUTS.filter((s) => composeLive || !s.keys.includes("d")).map((s, i) => (
             <span key={s.label}>
               {i > 0 ? " · " : ""}
               {s.keys.map((k, j) => (

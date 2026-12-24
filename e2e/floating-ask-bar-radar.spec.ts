@@ -1,29 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
-import { ensureOnboarded, untilHydrated } from "./helpers";
-
-/**
- * Turn Radar off for the shared e2e account if it is on, so the test starts from the
- * Turn on screen whatever an earlier run (or a timed-out attempt of this one) left behind.
- */
-async function radarOff(page: Page) {
-  await page.goto("/radar", { waitUntil: "domcontentloaded" });
-  const turnOn = page.getByRole("button", { name: "Turn on Radar" });
-  const settings = page.getByRole("button", { name: "Settings" });
-  // Whichever screen renders first says which state Radar is in.
-  await expect(turnOn.or(settings).first()).toBeVisible({ timeout: 90_000 });
-  if (await turnOn.isVisible()) return;
-  // A click before React attaches does nothing (CI saw Settings focused, sheet never open).
-  const radarOn = page.getByRole("switch", { name: "Radar on" });
-  await untilHydrated(
-    async () => {
-      if (!(await radarOn.isVisible())) await settings.click({ timeout: 5_000 });
-    },
-    () => expect(radarOn).toBeVisible({ timeout: 5_000 })
-  );
-  await radarOn.click();
-  // Switching off re-renders the page back to the Turn on screen.
-  await expect(turnOn).toBeVisible({ timeout: 90_000 });
-}
+import { test, expect } from "@playwright/test";
+import { ensureOnboarded, radarOff } from "./helpers";
 
 // The floating Ask bar hides on /radar until Radar is turned on (the Turn on button sits where it floats).
 test("Ask bar is absent on /radar until Radar is on, present elsewhere", async ({ page }) => {

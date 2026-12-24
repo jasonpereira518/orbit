@@ -1,6 +1,6 @@
 /**
- * A follow-up draft that AI cannot run for returns the refusal as data, so the sheet can show
- * the shared notice; thrown, production digests it into a generic failure.
+ * A follow-up draft that AI cannot run for returns the refusal as data, so chat can say why;
+ * thrown, production digests it into a generic failure.
  *
  * Run: npx tsx scripts/smoke-draft-follow-up-result.ts
  */

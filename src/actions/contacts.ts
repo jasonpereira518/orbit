@@ -34,7 +34,7 @@ import {
   noteBatches,
   reminders,
 } from "@/db/schema";
-import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
+import { requireUserId } from "@/lib/auth";
 import { countsAsTouch } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
@@ -129,11 +129,7 @@ import {
   type RelatedContact,
   type RelatedContactCandidate,
 } from "@/lib/related-contacts";
-import { UNDO_DELAY_MS } from "@/lib/email/config";
 import { isLinkedInProfileUrl } from "@/lib/identity/linkedin";
-import { enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
-import { scheduleDispatch } from "@/lib/email/schedule";
-import { getSendCapability, type MailboxId, type SendBlockReason } from "@/lib/email/sender";
 import { trackSearchPerformed } from "@/lib/search-events";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
@@ -1826,100 +1822,6 @@ export async function draftContactFollowUp(
   // Learn how they write from their sent mail, once, after the draft is on its way.
   deferStyleProfileBuild(userId);
   return draftFollowUpResult(userId, contactId, goals, { ...parsed.value, writingInstructions });
-}
-
-export type ContactFollowUpSendOptions = {
-  canSendEmail: boolean;
-  /** Why email can't be sent from Orbit right now, or null when it can. */
-  sendBlock: SendBlockReason | "cap_reached" | null;
-  /** The mailbox to fix when `sendBlock` names one (null: nothing connected yet). */
-  sendBlockProvider: MailboxId | null;
-  /** Whether "Connect Outlook" may be offered alongside Gmail. */
-  outlookAvailable: boolean;
-  hasEmail: boolean;
-  hasLinkedIn: boolean;
-  email: string | null;
-  linkedinUrl: string | null;
-};
-
-/** Whether this contact can be emailed from the user's own mailbox right now. */
-export async function getContactFollowUpSendOptions(
-  contactId: string
-): Promise<ContactFollowUpSendOptions> {
-  const userId = await requireUserId();
-  const db = await getDb();
-  // The capability needs nothing from the contact, so both reads start together. The
-  // not-found check still comes first; a capability failure only surfaces after it.
-  const capabilityRead = settle(getSendCapability(userId));
-  const contact = await db.query.contacts.findFirst({
-    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
-    columns: {
-      email: true,
-      linkedinUrl: true,
-    },
-  });
-  if (!contact) throw new Error("Contact not found");
-
-  const capability = unwrap(await capabilityRead);
-  const email = contact.email?.trim() || null;
-  const linkedinUrl = contact.linkedinUrl?.trim() || null;
-
-  return {
-    hasEmail: Boolean(email),
-    hasLinkedIn: Boolean(linkedinUrl),
-    email,
-    linkedinUrl,
-    canSendEmail: Boolean(email && capability.ok),
-    sendBlock: capability.ok ? null : capability.reason,
-    sendBlockProvider: capability.ok ? null : capability.provider,
-    outlookAvailable: capability.outlookAvailable,
-  };
-}
-
-export type FollowUpSendResult =
-  | { ok: true; sendId: string; sendAt: string; to: string }
-  | { ok: false; reason: EnqueueRefusal | "no_email"; message: string };
-
-/**
- * Queue a follow-up email from the user's own mailbox. It goes out after the undo window,
- * and the follow-up clears only once it has (see `origin-hooks/follow-up.ts`).
- */
-export async function sendContactFollowUpEmail(
-  contactId: string,
-  body: string,
-  subject?: string
-): Promise<FollowUpSendResult> {
-  const userId = await requirePageUser("page.contacts");
-  const db = await getDb();
-  const contact = await db.query.contacts.findFirst({
-    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
-    columns: {
-      id: true,
-      email: true,
-      fullName: true,
-      preferredName: true,
-    },
-  });
-  if (!contact) throw new Error("Contact not found");
-  if (!contact.email?.trim()) {
-    return { ok: false, reason: "no_email", message: "Add an email address for this contact first." };
-  }
-
-  const name = contact.preferredName || contact.fullName;
-  const profile = await getCurrentUserProfile().catch(() => null);
-  const queued = await enqueueEmail(userId, {
-    to: [contact.email.trim()],
-    subject: subject?.trim() || `Following up · ${name}`,
-    bodyText: body,
-    fromName: profile?.name?.trim() || null,
-    origin: "follow_up",
-    originRef: contactId,
-    contactIds: [contactId],
-    delayMs: UNDO_DELAY_MS,
-  });
-  if (!queued.ok) return queued;
-  scheduleDispatch(queued.id, queued.sendAt);
-  return { ok: true, sendId: queued.id, sendAt: queued.sendAt.toISOString(), to: queued.to[0] };
 }
 
 // The related-contacts SQL lives in two IMMUTABLE functions defined with the schema
