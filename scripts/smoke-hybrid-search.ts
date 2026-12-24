@@ -378,6 +378,16 @@ async function goalsAlone(db: Db) {
   check("a caller without context gets nobody by a goal", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
   found = await find(asked, { context: () => new Promise(() => {}) });
   check("nor does anyone while the goals never come", found.length === 0, names(found).join(", "));
+
+  // Each topic is a thing of its own: a wardrobe and a garden, not a garden of wardrobes.
+  const mover = "smoke-hybrid-topics-alone";
+  await db.insert(userProjects).values({ userId: mover, title: "House move", topics: ["wardrobe", "garden"], detectedFrom: "manual" });
+  await addPeople(db, mover, [
+    { fullName: "Gil Wood", title: "Carpenter", closeness: 5 },
+    { fullName: "Hal Desk", title: "Clerk", closeness: 95 },
+  ]);
+  found = await hybridSearchContacts(mover, { query: asked });
+  check("a project's topics are read one by one", same(names(found), ["Gil Wood"]), names(found).join(", "));
   found = await find("who did I have coffee with");
   check("a coffee that was had is looked for in the notes", names(found)[0] === "Di Week", names(found).join(", "));
 }

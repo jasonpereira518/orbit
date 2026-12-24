@@ -22,6 +22,6 @@ export async function loadSearchContext(userId: string): Promise<SearchRequest[]
       order by last_activity_at desc, id limit ${MAX_PROJECTS})
   `);
   return rowsOf<{ title: string; topics: string[] }>(result).map(({ title, topics }) =>
-    parseSearchRequest([title, ...topics].join(" "))
+    parseSearchRequest([title, ...topics].join(", "))
   );
 }
