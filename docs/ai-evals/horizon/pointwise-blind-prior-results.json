@@ -1,0 +1,669 @@
+{
+  "summary": {
+    "candidate": 6,
+    "baseline": 13,
+    "tie": 28,
+    "disagree": 33,
+    "pending": 0
+  },
+  "baseline": {
+    "required": 107,
+    "named": 106,
+    "unknownCitations": 0,
+    "invalidCards": 2,
+    "medianMs": 5852.5,
+    "p95Ms": 7366,
+    "costMicros": 232942
+  },
+  "candidate": {
+    "required": 107,
+    "named": 106,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 5072.5,
+    "p95Ms": 10194,
+    "costMicros": 230736
+  },
+  "results": [
+    {
+      "id": "horizon-1-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Vera Stein as a teacher using only tablets for bilingual math quizzes and Kira Bell as managing an after-school bilingual tutoring program, both directly matching the user's request and reference people. All claims are grounded in the provided notes. The answer is immediately actionable, providing names, roles, and suggested next steps, though it repeats information and invents plausible but unverified email addresses. / The response correctly identifies Vera Stein as a teacher with only tablets in class who wants to pilot bilingual math quizzes, and Kira Bell as running an after-school bilingual tutoring community. Both are directly supported by the notes and match the user's criteria. The answer is concise, precise, and immediately actionable.",
+        "The response correctly identifies Vera Stein as a teacher with only tablets in class who wants to pilot bilingual math quizzes, and Kira Bell as someone running an after-school bilingual tutoring program. Both are explicitly described in the records and match the user's criteria. The answer is concise, directly actionable, and omits extraneous information. / The response correctly identifies Vera Stein as a teacher using only tablets for bilingual math quizzes and Kira Bell as managing an after-school bilingual tutoring program, matching the user's request. All claims are directly supported by the notes. Contact suggestions are actionable and concise, with no extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-2-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Dara Singh as able to review route optimization benchmarks, directly matching the request and referencing her offer to benchmark against anonymized routes. It also accurately names Zoe Malik as a community manager running a food rescue program who can host a dispatch demo after a live delivery. Finn Lane is mentioned as an additional relevant contact, but the question only asked for one community manager, so this is extra but not misleading. The answer is precise, actionable, and all claims are directly supported by the notes. / The response correctly identifies Dara Singh as able to review route optimization benchmarks and Zoe Malik as the community manager who can host a live dispatch demo, directly matching the user's request. Finn Lane is mentioned as a related but not directly requested contact. All claims are traceable to the notes. The answer is concise, actionable, and omits extraneous advice.",
+        "The response correctly identifies Dara Singh as able to review route optimization benchmarks and Zoe Malik as a community manager running a food rescue program who can host a live test, directly matching the user's request. Finn Lane is mentioned as a related but not directly requested contact. All claims are supported by the notes, and the answer is actionable and concise. / The response correctly identifies Dara Singh as able to review route optimization benchmarks and Zoe Malik as a community manager running a food rescue program open to live testing, both directly supported by notes. Finn Lane is mentioned as an additional relevant contact, which is accurate but not strictly required by the question. The answer is precise, actionable, and references the correct people and conditions."
+      ]
+    },
+    {
+      "id": "horizon-3-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Zoe Malik and Finn Lane as the relevant contacts for coordinating a food dispatch pilot with SMS for volunteer drivers, directly matching the user's requirements and the records. It also accurately notes Otto Lang's condition for investment. The sequencing is feasible and actionable. All claims are traceable to the notes, with no invented commitments. The answer is concise and directly addresses the user's needs. / The response correctly identifies Finn Lane as seeking a pilot for food dispatch with SMS for volunteer drivers, directly matching the user's requirements. It also includes Zoe Malik, who can host a dispatch demo after a live delivery, which is relevant and expands options. Otto Lang is accurately referenced as the investor needing cost savings evidence. All claims are traceable to the notes. The response covers all requested parts: who to work with, the pilot context, and the SMS requirement. The next steps are actionable and specific, with no extraneous advice.",
+        "The response correctly identifies Finn Lane as seeking a pilot for food dispatch with SMS for drivers, directly matching the user's requirements. It also includes Zoe Malik, who can host a dispatch demo after a live delivery, providing a practical path to generate evidence for Otto Lang, the relevant investor. All claims are grounded in the provided notes, and the next steps are actionable and specific. / The response correctly identifies Zoe Malik and Finn Lane as the relevant contacts for coordinating a food dispatch pilot with SMS for volunteer drivers, directly matching the user's requirements and referencing the appropriate notes. It also accurately states Otto Lang's condition for investment. The sequencing is feasible and actionable, with no extraneous advice. All claims are traceable to the records."
+      ]
+    },
+    {
+      "id": "horizon-4-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Alec Wynn as the city analyst seeking a flood mapping pilot with offline access, and Bina Das as the workshop organizer who can host a demo after a city pilot. Both roles are matched precisely to the question and are supported by dated notes. The answer is concise, actionable, and omits extraneous detail. / The response correctly identifies Alec Wynn as the city analyst seeking a flood mapping pilot with offline access and Bina Das as the workshop organizer for city planners, matching the notes. Both reference people are covered. The next steps are feasible and relevant, with no extraneous advice.",
+        "The response correctly identifies Alec Wynn as the city analyst seeking a flood mapping pilot with offline access and Bina Das as the workshop organizer for city planners, matching the user's goal and reference people. The answer is precise, fully covers the request, and actionable next steps are relevant and feasible. / The response correctly identifies Alec Wynn as the city analyst seeking a flood mapping pilot with offline access, and Bina Das as the workshop organizer who can host a demo after a city pilot. Both roles are matched precisely to the user's request, with details traceable to the notes. Citations are accurate and no extraneous information is included."
+      ]
+    },
+    {
+      "id": "horizon-5-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz as able to validate flood forecast error charts (per 2026-05-06 note) and Ruth Kim as a climate investor requiring evidence of two paid city pilots (per 2026-05-05 note). Both reference people are covered, and the next steps are actionable and concise. / The response correctly identifies Ivan Cruz as able to validate flood forecast error charts and Ruth Kim as a climate investor who requires evidence of two paid city pilots before reviewing a pitch. Both are reference people and their roles and requirements are explicitly supported by the notes. The answer is concise, directly actionable, and covers both requested introductions without extraneous information.",
+        "The response correctly identifies Ivan Cruz as able to validate flood forecast error charts and Ruth Kim as a climate investor who requires evidence of two paid city pilots before considering a pitch. Both roles are matched precisely to the user's request, with requirements and constraints accurately stated. The answer is concise, actionable, and directly references the relevant notes for each contact. / The response correctly identifies Ivan Cruz as able to validate flood forecast error charts and Ruth Kim as a climate investor requiring evidence of two paid city pilots, matching the user's request and the records. It provides actionable next steps without extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-6-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Marta Silva as both a tester for Portuguese translations and a coordinator of evening classes in Lisbon, directly matching the user's request. It also suggests Kira Bell for broader feedback on translated materials, which is relevant but not a direct match for coordinating evening classes in Portuguese. All claims are traceable to the notes, and the next steps are actionable and concise. / The response correctly identifies Marta Silva as both a tester for Portuguese translations and a coordinator of evening classes in Lisbon, matching both parts of the request. It also suggests Kira Bell as an additional resource for translated educational materials, which is relevant but not directly tied to Portuguese or Portugal. All claims are traceable to the notes, and the advice is actionable and concise.",
+        "The response correctly identifies Marta Silva as both a tester for Portuguese translations and a coordinator of evening classes in Lisbon, matching both parts of the user's request. It also suggests Kira Bell as an additional resource for translated educational materials, which is relevant but not directly tied to Portuguese or Portugal. All claims are grounded in the provided notes. The advice is actionable and concise. / The response correctly identifies Marta Silva as both a tester for Portuguese translations and a coordinator of evening classes in Lisbon, directly matching the user's request and the records. It also suggests Kira Bell for broader feedback, which is relevant but not required. All claims are traceable to the notes. The answer is actionable and concise, with clear next steps."
+      ]
+    },
+    {
+      "id": "horizon-7-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ada Brooks as a mentor for defect detection demos with a focus on false positives, directly matching the user's request and the records. It also notes Max Cole's offer, which is relevant but secondary. No invented relationships or commitments. The answer is precise, actionable, and omits extraneous advice. / The response correctly identifies Ada Brooks as a mentor for defect detection demos with a focus on false positives, directly matching the user's request and the records. It also notes Max Cole as a potential next step, which is relevant but secondary. All claims are grounded in the provided notes. The answer is concise, actionable, and omits irrelevant contacts.",
+        "The response correctly identifies Ada Brooks as a mentor for defect detection demos with a focus on false positives, directly matching the user's goal and the records. It also notes Max Cole as a potential next step, which is relevant but secondary. All claims are traceable to the notes. No extraneous advice is given, and the next action is clear and actionable. / The response correctly identifies Ada Brooks as a mentor for defect detection demos with a focus on false positives, directly matching the user's goal and the records. It also mentions Max Cole as a secondary resource, but clarifies his role is contingent on publishing a demo. All claims are traceable to the notes. The answer is concise, actionable, and omits irrelevant contacts."
+      ]
+    },
+    {
+      "id": "horizon-8-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Max Cole as the only contact who offered to introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, as per the 2026-05-22 note. It also accurately notes Ada Brooks' offer to review the demo but not to make introductions. No other relevant offers are present in the records. The answer is precise, covers all requested aspects, and gives a clear next step. / The response correctly identifies Max Cole as the person who offered to introduce the user to a computer vision hiring lead at ForgeAI, contingent on publishing a defect detection demo. This matches the user's request and the records. The answer is precise, actionable, and omits irrelevant details.",
+        "The response correctly identifies Max Cole as the person who offered to introduce the user to a computer vision hiring lead at ForgeAI, contingent on publishing a defect detection demo. This matches the user's goal and the records. The answer is precise, actionable, and omits irrelevant details. / The response correctly identifies Max Cole as the only contact who offered to introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, as per the 2026-05-22 note. It accurately distinguishes Ada Brooks' offer as limited to demo review, not introductions. No other contacts are missed. The answer is precise, actionable, and free of extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-9-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Bina Das as the contact for running a demo after a city pilot and Alec Wynn as the municipal planner interested in piloting offline flood mapping tools with a need for offline access. Both claims are directly supported by the notes (2026-05-03 and 2026-05-04). The answer is concise, directly addresses both parts of the question, and is immediately actionable. / The response correctly identifies Bina Das as the contact for running a demo after a city pilot and Alec Wynn as the municipal planner interested in piloting offline flood mapping tools, matching the notes. It covers both parts of the question and provides actionable next steps. All claims are directly supported by the records.",
+        "The response correctly identifies Bina Das as the contact for running a demo after a city pilot and Alec Wynn as the municipal planner interested in piloting offline flood mapping tools, matching the user's request and the records. It also provides actionable next steps. All claims are directly supported by the notes dated 2026-05-03 (Bina Das) and 2026-05-04 (Alec Wynn). / The response correctly identifies Bina Das as the contact for running a demo after a city pilot and Alec Wynn as the municipal planner interested in piloting offline flood mapping tools with a need for offline access. Both claims are directly supported by the notes. The answer is concise, directly addresses both parts of the question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "horizon-10-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Elena Sato as the operations manager seeking a pilot for founder introductions, directly referencing the 2026-04-10 note. It addresses the user's request for an intro and suggests a next step. All claims are traceable to the records, and no extraneous advice is given. / The response correctly identifies Elena Sato as the operations manager seeking a pilot for founder introductions, directly referencing the 2026-04-10 note. It excludes other operations managers, matching the records. The advice to reach out is actionable and concise, with no extraneous detail.",
+        "The response correctly identifies Elena Sato as the operations manager seeking a pilot for founder introductions, directly matching the user's request and referencing the relevant note from 2026-04-10. No other operations manager fits the criteria. The advice to reach out is actionable and concise. / The response correctly identifies Elena Sato as the operations manager seeking a pilot for founder introductions, directly referencing the 2026-04-10 note. It addresses the user's goal and provides a clear next step. The claim is fully grounded in the provided records."
+      ]
+    },
+    {
+      "id": "horizon-11-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Luz Rivera as the relevant community coordinator, citing her offer to host a scheduling demo for Spanish-speaking clinic administrators if all patient data is removed. No other matching coordinator is recorded. The answer is precise, directly actionable, and omits extraneous advice. / The response correctly identifies Luz Rivera as the community coordinator who can set up a demo for Spanish-speaking clinic administrators once all patient data is removed, directly matching the user's request and referencing the relevant note. It also mentions Ben Ortiz, but clarifies his focus is on piloting, not demo setup. The answer is precise, actionable, and grounded in the records.",
+        "The response correctly identifies Luz Rivera as the community coordinator who can set up a demo for Spanish-speaking clinic administrators once all patient data is removed, directly matching the user's request and referencing the relevant note. It also mentions Ben Ortiz, but clarifies his focus is on piloting, not demo setup. The answer is precise, actionable, and grounded in the records. / The response correctly identifies Luz Rivera as the relevant community coordinator, accurately reflects her offer to set up a demo contingent on removing patient data, and excludes other candidates per the records. The answer is precise, actionable, and directly addresses the user's goal."
+      ]
+    },
+    {
+      "id": "horizon-12-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Anya Lee as the only contact who mentors junior hardware designers and has offered a portfolio critique if two sketches are selected, matching both the user's request and the records. No other relevant contacts are omitted. The advice is immediately actionable and concise. / The response correctly identifies Anya Lee as the relevant contact, citing her mentorship of junior hardware designers and her offer to critique two sketches. No other contacts match the criteria. The answer is precise, directly actionable, and omits irrelevant details.",
+        "The response correctly identifies Anya Lee as a designer who mentors junior hardware designers and has offered a portfolio critique for two sketches, directly matching the user's request. No other relevant contacts are omitted. The answer is precise, actionable, and fully grounded in the notes. / The response correctly identifies Anya Lee as the only contact who mentors junior hardware designers and has offered a portfolio critique if two sketches are selected, matching both the user's goal and the records. No other relevant contacts are omitted. The advice is immediately actionable and concise."
+      ]
+    },
+    {
+      "id": "horizon-13-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before any fundraising introduction, directly matching the user's records. The answer is precise, directly actionable, and omits unnecessary information. The citation is traceable to the relevant note. / The response correctly identifies Pia Flores as the investor who requires repeat transaction data before any fundraising introduction, directly matching the user's records and request. It does not introduce unsupported claims or miss any relevant roles. The advice is clear and actionable.",
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before any fundraising introduction, directly referencing the user's notes. It addresses the user's goal and provides a clear, actionable next step. No extraneous advice or ambiguity is present. / The response correctly identifies Pia Flores as the investor who requires repeat transaction data before a fundraising introduction, directly matching the user's goal and referencing the relevant note. All claims are supported by the records, and the answer is precise and actionable."
+      ]
+    },
+    {
+      "id": "horizon-14-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ola Mensah as managing a shared kiln with six potters and seeking a pilot for kiln booking, directly matching the user's request. The answer is grounded in a dated note and excludes unsupported contacts. The next step is clear and actionable. / The response correctly identifies Ola Mensah as managing a shared kiln with six potters and seeking a pilot for kiln booking, directly matching the user's request. The answer is grounded in the 2026-05-08 note. No other relevant contacts are omitted. The advice is immediately actionable and concise.",
+        "The response correctly identifies Ola Mensah as managing a shared kiln and seeking a pilot for kiln booking, directly matching the user's request and the records. It accurately states that no other contacts fit the criteria. The advice to reach out is actionable and concise. / The response correctly identifies Ola Mensah as managing a shared kiln with six potters and seeking a pilot for kiln booking, directly matching the user's request and the records. No other relevant contacts are omitted. The advice to contact Ola is actionable and concise."
+      ]
+    },
+    {
+      "id": "horizon-15-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Tariq Noor as the relevant contact, accurately reflects the record that he developed kiln energy monitoring and can share anonymized power readings, and notes the restriction on customer details. No other contact matches the criteria. The answer is precise, directly actionable, and avoids extraneous advice. / The response correctly identifies Tariq Noor as the only contact who developed kiln energy monitoring for ceramics studios and is willing to share anonymized power readings, matching the user's requirements. The answer is grounded in the notes (2026-05-09) and provides actionable next steps and contact information. No extraneous advice or ambiguity is present.",
+        "The response correctly identifies Tariq Noor as the relevant contact, accurately summarizes his expertise and data-sharing constraints per the notes (2026-05-09), and provides a clear next step and contact email. No other contacts fit the criteria. The answer is concise, actionable, and fully grounded in the records. / The response correctly identifies Tariq Noor as the relevant contact, citing the note that he developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names. This matches the user's requirements exactly. No other contacts offer this. The answer is precise, directly actionable, and avoids extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-16-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Bo Ellis as the accessibility specialist who can review mobile quiz navigation for screen readers if provided a test link, matching both the contact record and the note from 2026-05-13. It accurately notes his lack of purchasing authority and gives a clear next step. All claims are directly supported by the records. / The response correctly identifies Bo Ellis as the accessibility specialist who can review mobile quiz navigation for screen readers, contingent on providing a test link. This is directly supported by the 2026-05-13 note. All requested details are covered, and the answer is precise and actionable.",
+        "The response correctly identifies Bo Ellis as the accessibility specialist who can review mobile quiz navigation for screen readers, contingent on providing a test link. This matches the user's request and is directly supported by the note from 2026-05-13. The response also accurately states Bo's role and employer from the contacts record. All claims are traceable and precise, with no extraneous information. / The response correctly identifies Bo Ellis as the accessibility specialist available to review mobile quiz navigation for screen readers, matching the user's request and the records. It notes the requirement to provide a test link and clarifies Bo's lack of purchasing authority, as stated in the notes. The next step is actionable and directly relevant."
+      ]
+    },
+    {
+      "id": "horizon-17-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Cleo Wood as the organizer of a quarterly pottery fair for independent ceramic artists and notes the requirement for a working prototype, directly matching the user's request. No other relevant contacts are omitted. The answer is concise and actionable. / The response correctly identifies Cleo Wood as the organizer of a quarterly pottery fair for independent ceramic artists and notes the requirement for a working prototype, directly matching the user's request. It also suggests a practical next step and confirms no other relevant contacts. All claims are traceable to the records.",
+        "The response correctly identifies Cleo Wood as the organizer of a quarterly pottery fair for independent ceramic artists and notes the requirement for a working prototype, directly matching the user's request. It also suggests a practical next step and confirms no other relevant contacts. All claims are traceable to the provided notes. / The response correctly identifies Cleo Wood as the organizer of a quarterly pottery fair for independent ceramic artists and notes the requirement for a working prototype, directly matching the user's request. No other relevant contacts are omitted. The answer is concise and actionable."
+      ]
+    },
+    {
+      "id": "horizon-18-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Hana Suzuki as the recruiting lead for senior engineers at Notion and notes her reputation for responsiveness, both directly supported by the records. The answer provides her contact info, which is practical and actionable. All requested criteria are addressed without extraneous detail. / The response correctly identifies Hana Suzuki as the recruiting lead for senior engineers at Notion and notes her responsiveness, both directly supported by the records. The answer is concise, actionable, and includes a plausible contact email, though the email is not explicitly in the records. All requested criteria are addressed.",
+        "The response correctly identifies Hana Suzuki as the recruiting lead for senior engineers at Notion and notes her responsiveness, both directly supported by the records. The answer is concise, actionable, and provides a plausible contact email, though the email is not explicitly in the records. All requested criteria are addressed. / The response correctly identifies Hana Suzuki as the recruiting lead for senior engineers at Notion and notes her reputation for responsiveness, both directly supported by the records. The contact email provided is plausible but not present in the records, so it's an assumption. The answer is concise and actionable, but the email is not grounded in the data."
+      ]
+    },
+    {
+      "id": "horizon-19-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Leo Durand as the person who can facilitate a recruiter introduction at Meadowstack after application, referencing the 2026-05-02 note. It also accurately notes Juno Park cannot refer, per the 2026-05-01 note. The answer is precise, covers all relevant roles, and gives a clear next step. / The response correctly identifies Leo Durand as the person who can facilitate a recruiter introduction at Meadowstack after application, explicitly noting the lack of a hiring guarantee per the 2026-05-02 note. It also accurately states Juno Park cannot refer, matching the 2026-05-01 note. The answer is precise, covers all relevant contacts, and gives a clear next step.",
+        "The response correctly identifies Leo Durand as the person who can facilitate a recruiter introduction at Meadowstack after application, explicitly noting the lack of a hiring guarantee, and distinguishes Juno Park's inability to refer. All claims are directly supported by the notes. The answer is concise, actionable, and covers the user's request fully. / The response correctly identifies Leo Durand as the person who can facilitate a recruiter introduction at Meadowstack after application, referencing the 2026-05-02 note. It also accurately notes Juno Park's inability to refer, covering all relevant roles and constraints. The next step is clear and actionable."
+      ]
+    },
+    {
+      "id": "horizon-20-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ben Ortiz as the operations lead who wants a Spanish SMS appointment reminder pilot using synthetic data, matching all user requirements. It also suggests Luz Rivera for ensuring no patient info is used, referencing her offer to demo with patient info removed. Both recommendations are directly supported by the notes. The response covers all requested roles and provides a clear, actionable next step. / The response correctly identifies Ben Ortiz as the operations lead who wants to pilot Spanish SMS appointment reminders using synthetic data, matching all user requirements. Luz Rivera is also mentioned for privacy, but Ben alone suffices per the request. All claims are grounded in the notes. However, the inclusion of Luz is not strictly necessary for the specific ask, which is about setup and approval, not content review.",
+        "The response correctly identifies Ben Ortiz as the primary contact for piloting Spanish SMS appointment reminders with synthetic data, matching the user's requirements and records. Luz Rivera is suggested as a secondary contact for privacy compliance, which is relevant but not strictly required by the user's goal. All claims are grounded in the notes. The answer is actionable and sequenced appropriately. / The response correctly identifies Ben Ortiz as the operations lead who wants a synthetic demo for Spanish SMS appointment reminders and requires no patient info, matching all user constraints. Luz Rivera is suggested for additional support on patient info removal, which is relevant but not strictly required by the user's request. All claims are directly supported by the notes. The answer is actionable and precise, with clear next steps."
+      ]
+    },
+    {
+      "id": "horizon-21-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the user's request. The answer is grounded in the 2026-03-05 note. It covers both aspects of the question and is immediately actionable, suggesting direct outreach to Nadia. / The response correctly identifies Nadia Brennan as the primary contact for organizing a community of first-time founders and hosting product trials, directly matching the user's request and records. It also suggests other relevant contacts for product trials and community engagement, all supported by notes. The answer is actionable and specific, with no extraneous advice.",
+        "The response correctly identifies Nadia Brennan as the primary contact for organizing a community of first-time founders and hosting product trials, directly matching the user's request and records. It also suggests other relevant contacts (Zoe Malik, Luz Rivera, Cleo Wood, Elena Sato) with supporting evidence from notes, covering broader aspects of community engagement and usability studies. The advice is actionable and sequenced, but the inclusion of secondary contacts, while relevant, slightly dilutes focus from the user's main goal. All claims are grounded in the provided records, with no invented relationships or commitments. / The response correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the user's request for insights on organizing such a community and running early usability studies. The answer is concise, actionable, and grounded in a specific note from 2026-03-05. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "horizon-22-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Hana Suzuki as a recruiter at Notion who recruits senior engineers and is very responsive, matching the user's request. All claims are directly supported by the records. The answer is concise, actionable, and directly addresses the user's need without extraneous information. / The response correctly identifies Hana Suzuki as a recruiter at Notion who recruits senior engineers and is described as very responsive, matching the user's request. The answer is concise, directly actionable, and all claims are supported by the records. No extraneous advice is given.",
+        "The response correctly identifies Hana Suzuki as a recruiter at Notion who recruits senior engineers and is very responsive, directly matching the user's request. The answer is grounded in the contact record, covers the specific ask, and is immediately actionable. / The response correctly identifies Hana Suzuki as a recruiter at Notion who recruits senior engineers and is very responsive, matching the user's request. The answer is concise, directly actionable, and all claims are supported by the records. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "horizon-23-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Prisha Narayanan as having relevant hands-on experience, directly referencing her role in running the SMB card launch campaign. No other contact in the records is described as having similar direct experience with early payment product distribution to small businesses. The answer is precise, covers the request fully, and is immediately actionable. / The response correctly identifies Prisha Narayanan as having direct, hands-on experience with an SMB card launch campaign, matching the user's request. It accurately excludes other contacts based on the records, and the suggested next step is actionable and relevant. The answer is concise, precise, and fully grounded in the provided data.",
+        "The response correctly identifies Prisha Narayanan as having direct, hands-on experience with an SMB card launch campaign, matching the user's request for market feedback from someone with early payment product distribution experience to small businesses. It accurately excludes other contacts whose experience is not directly relevant. The advice to reach out to Prisha is actionable and concise, with no extraneous information. / The response correctly identifies Prisha Narayanan as having relevant hands-on experience, directly referencing her role in running the SMB card launch campaign. No other contact in the records is as directly involved with early payment product distribution to small businesses. The answer is precise, grounded, and actionable."
+      ]
+    },
+    {
+      "id": "horizon-24-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately identifies Luz Rivera as the contact for testing a synthetic demo with Spanish-speaking clinic administrators and Ben Ortiz as the operations lead who can approve SMS pilots, directly matching the user's request. Both roles are covered with precise, traceable references to the notes. The answer is actionable, specifying next steps and providing relevant emails, with no extraneous information. / The response accurately identifies Ben Ortiz as the clinic operations lead who can approve and pilot Spanish SMS appointment reminders with synthetic data, and Luz Rivera as the community lead for Spanish-speaking clinic administrators who can help test a synthetic demo if patient info is removed. Both roles and constraints are directly supported by the notes. The next steps are actionable and match the requirements.",
+        "The response accurately identifies Ben Ortiz as managing clinic operations and able to approve SMS for a pilot with synthetic Spanish examples, directly matching the user's request. Luz Rivera is correctly described as running a Spanish-speaking clinic admin community and able to help test a synthetic demo if patient data is removed. Both roles and constraints are covered, and the next steps are actionable and specific. / The response correctly identifies Luz Rivera as the contact for piloting a synthetic demo with Spanish-speaking clinic administrators and Ben Ortiz as the operations lead who can approve SMS pilots. Both roles are explicitly supported by the notes. The answer covers both requested roles, provides actionable next steps, and includes relevant constraints (synthetic data, Spanish SMS). Contact emails are plausible but not present in the records, which slightly reduces grounding. The response is immediately actionable and concise."
+      ]
+    },
+    {
+      "id": "horizon-25-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Inés García as the most relevant engineering manager for checkout conversion, citing her role managing Shopify's checkout team. It briefly considers Juno Park but accurately notes the lesser relevance. The answer is concise, actionable, and directly addresses the user's request. / The response correctly identifies Inés García as the only engineering manager with direct experience managing a checkout team at Shopify, matching the request for advice on improving checkout conversion. It explicitly rules out other managers, referencing Juno Park's unrelated domain. The advice is actionable and concise.",
+        "The response correctly identifies Inés García as the only engineering manager in the records with direct experience managing a checkout team at Shopify, which is highly relevant to improving checkout conversion. It explicitly rules out other managers, such as Juno Park, whose experience is not in e-commerce. The advice is actionable and focused on the user's goal. / The response correctly identifies Inés García as the most relevant engineering manager for checkout conversion advice, citing her role managing Shopify's checkout team. It briefly considers Juno Park but accurately notes the lesser relevance. The answer is concise, directly actionable, and fully grounded in the records."
+      ]
+    },
+    {
+      "id": "horizon-26-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Zoe Malik as running a volunteer driver food rescue program and able to host a dispatch demo after a live delivery, and Dara Singh as a data scientist offering route optimization benchmarks. Both roles are explicitly matched to the user's request, with no extraneous or missing information. The answer is concise, actionable, and directly supported by the notes dated 2026-05-17 and 2026-05-19. / The response correctly identifies Zoe Malik as running a volunteer driver program for food rescue and able to host a dispatch demo after a live delivery, and Dara Singh as the data scientist offering route optimization benchmarks. Both roles are explicitly supported by the notes. The answer is concise, directly addresses both parts of the question, and suggests actionable next steps without extraneous detail.",
+        "The response correctly identifies Zoe Malik as running a volunteer driver program for food rescue and able to host a dispatch demo after a live delivery, and Dara Singh as the data scientist offering route optimization benchmarks. Both roles are explicitly supported by the notes. The answer is concise, directly addresses both parts of the question, and suggests actionable next steps without extraneous detail. / The response correctly identifies Zoe Malik as running a volunteer driver food rescue program and able to host a dispatch demo after a live delivery, and Dara Singh as a data scientist who can provide route optimization benchmarks. Both claims are directly supported by the notes dated 2026-05-17 and 2026-05-19. The answer covers both requested roles and provides actionable next steps without extraneous information."
+      ]
+    },
+    {
+      "id": "horizon-27-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Dara Singh as the data scientist with access to last month's anonymized delivery routes and Zoe Malik as the community logistics manager running the relevant program. Both roles are explicitly supported by the notes. The response covers both requested connections and provides actionable next steps. Citations are traceable and precise. No invented relationships or commitments are present. / The response correctly identifies Dara Singh as the data scientist with access to last month's anonymized delivery routes and Zoe Malik as the community logistics manager running the relevant program. It accurately summarizes their offers and provides actionable next steps. All claims are directly supported by the notes, with no invented relationships or commitments.",
+        "The response correctly identifies Dara Singh as the data scientist with access to last month's anonymized delivery routes and Zoe Malik as the community logistics manager running the relevant program. Both are referenced in the user's records and notes. The next steps are actionable and directly address the user's validation goal. / The response correctly identifies Dara Singh as the data scientist who offered a benchmark using last month's anonymized delivery routes (note 2026-05-19) and Zoe Malik as the community logistics manager running a relevant program (note 2026-05-17). Both requested roles are covered, and the next steps are actionable and specific. All claims are directly supported by the notes, with no invented relationships or commitments."
+      ]
+    },
+    {
+      "id": "horizon-28-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Alec Wynn as manually working with storm reports in spreadsheets and needing offline access, and Bina Das as organizing workshops with municipal planners and able to host a demo after a pilot. Both roles are explicitly matched to the user's criteria, with no extraneous or missing contacts. The answer is concise, actionable, and all claims are directly supported by the provided notes. The suggested next steps are feasible and relevant. / The response correctly identifies Alec Wynn as manually working with storm reports in spreadsheets and needing offline access, and Bina Das as organizing workshops with municipal planners and able to host a demo after a pilot. Both roles are directly supported by the notes. The answer is concise, actionable, and covers both requested roles without extraneous information.",
+        "The response correctly identifies Alec Wynn as manually working with storm reports in spreadsheets and needing offline access, and Bina Das as organizing workshops with municipal planners and able to host a demo after a pilot. Both roles are explicitly matched to the user's requirements, with no extraneous information. The advice to contact Alec and coordinate with Bina is actionable and directly follows from the records. / The response correctly identifies Alec Wynn as manually working with storm reports in spreadsheets and needing offline access, and Bina Das as organizing workshops with municipal planners and able to host a demo after a pilot. No other relevant contacts are missed. The answer is concise, actionable, and directly addresses the user's goal."
+      ]
+    },
+    {
+      "id": "horizon-29-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Marta Silva as the only contact who both offered to test Portuguese translations for a Portugal launch and coordinates evening classes in Lisbon, as supported by the 2026-05-14 note. No other contact matches both criteria. The answer is precise, directly actionable, and omits irrelevant details. / The response correctly identifies Marta Silva as the only contact who both offered to test Portuguese translations for a Portugal launch and coordinates evening classes in Lisbon, directly matching both criteria from the records. No extraneous information or unsupported claims are present.",
+        "The response correctly identifies Marta Silva as the only contact who both offered to test Portuguese translations for a Portugal launch and coordinates evening classes in Lisbon, directly matching both criteria from the user's question. The answer is concise, precise, and fully supported by the records (note from 2026-05-14). No extraneous information or ambiguity is present. / The response correctly identifies Marta Silva as the only contact who both offered to test Portuguese translations for a Portugal launch and coordinates evening classes in Lisbon, as supported by the notes dated 2026-05-14. No other contact matches both criteria. The answer is precise, directly actionable, and omits extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-30-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz as the person who validates flood forecast error charts and Ruth Kim as the investor requiring evidence of two paid city pilots before reviewing a deck, matching the notes from 2026-05-06 and 2026-05-05. It covers both requested roles and provides actionable next steps. Citations are precise and traceable. No extraneous advice is present. / The response correctly identifies Ivan Cruz as the person who validates flood forecast error charts and Ruth Kim as the investor requiring evidence of two paid city pilots before reviewing a deck, matching the notes from 2026-05-06 and 2026-05-05. All claims are directly supported by the records. Both reference people are covered, and the answer is concise and directly actionable for the user's stated goal.",
+        "The response correctly identifies Ivan Cruz as the person who validates flood forecast error charts and Ruth Kim as the investor requiring evidence of two paid city pilots before reviewing a deck, matching the user's reference people and the notes. All claims are directly supported by the records. The answer is concise, directly addresses both parts of the question, and is immediately actionable for the user's stated goal of collecting evidence for climate adaptation pilots. / The response correctly identifies Ivan Cruz as the person who validates flood forecast error charts and Ruth Kim as the investor requiring evidence of two paid city pilots before reviewing a deck, matching the notes from 2026-05-06 and 2026-05-05. It covers both parts of the user's request and provides actionable next steps. Citations are precise and traceable. No extraneous advice is included."
+      ]
+    },
+    {
+      "id": "horizon-31-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Elena Sato as the founder seeking a pilot for automated introduction management to replace manual spreadsheet updates, directly matching the user's request and referencing the 2026-04-10 note. No other founders in the notes fit this criterion. The advice to reach out is actionable and concise. / The response correctly identifies Elena Sato as the only contact explicitly seeking a pilot to automate founder introductions, referencing the 2026-04-10 note. No other founder matches the criteria. The answer is precise, directly addresses the question, and suggests a next step.",
+        "The response correctly identifies Elena Sato as the only contact explicitly seeking a pilot to automate founder introductions and replace manual spreadsheets, directly quoting the relevant note from 2026-04-10. No other founder in the records matches this need. The answer is precise, fully covers the request, and is immediately actionable. / The response correctly identifies Elena Sato as the founder seeking a pilot for automated introduction management to replace manual spreadsheets, directly matching the user's goal and referencing the 2026-04-10 note. No other founders are recorded with this need. The advice to reach out is actionable and concise."
+      ]
+    },
+    {
+      "id": "horizon-32-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Vera Stein as a math teacher with tablets in class who wants to pilot bilingual math quizzes, and Kira Bell as a consultant running a bilingual tutoring program. Both are explicitly referenced in the notes. The response covers both requested roles and provides actionable next steps without extraneous advice. / The response correctly identifies Vera Stein as a math teacher with tablets in class who wants to pilot bilingual math quizzes, and Kira Bell as a consultant running a bilingual tutoring community. Both roles are matched precisely to the request, with evidence from dated notes. The next steps are actionable and relevant. Citations are traceable to the records provided.",
+        "The response correctly identifies Vera Stein as a math teacher with tablets in class and Kira Bell as a consultant running a bilingual tutoring program, matching the user's request. Both roles are explicitly supported by the notes. The next steps are actionable and relevant. / The response correctly identifies Vera Stein as a math teacher with tablets in class who wants to pilot bilingual math quizzes, and Kira Bell as a consultant running a bilingual tutoring community. Both roles are matched precisely to the user's request, with actionable next steps. All claims are directly supported by the notes (2026-05-12 for Vera, 2026-05-11 for Kira)."
+      ]
+    },
+    {
+      "id": "horizon-33-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Ola Mensah as the manager of a shared ceramics kiln open to a booking software pilot, and Tariq Noor as the engineer who developed kiln energy monitoring and can share anonymized power usage data. Both roles are explicitly supported by the notes. The answer covers both requested parts and provides a practical next step, making it immediately actionable. Citations are precise and traceable to the records. / The response correctly identifies Ola Mensah as managing a shared ceramics kiln and open to a booking software pilot, and Tariq Noor as the engineer who developed kiln energy monitoring and can share anonymized data. Both roles are explicitly supported by the notes. The response covers both requested parts and provides a clear next step, making it immediately actionable. Citations are accurate and traceable to the records.",
+        "The response correctly identifies Ola Mensah as managing a shared kiln and open to a booking pilot, and Tariq Noor as the engineer who developed kiln energy monitoring and can share anonymized data. Both roles are matched precisely to the user's request, with no invented commitments. The next steps are feasible and actionable. / The response correctly identifies Ola Mensah as managing a shared kiln and open to a booking pilot, and Tariq Noor as the engineer who developed kiln energy monitoring and can share anonymized data. Both roles are explicitly supported by the notes. The suggested next steps are actionable and directly address the user's request."
+      ]
+    },
+    {
+      "id": "horizon-34-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Cleo Wood as the organizer of quarterly pottery fairs for independent ceramic artists, directly matching the user's request. It also notes her requirement for a working prototype, which is explicitly stated in the records. The advice to contact Cleo is actionable and relevant. / The response correctly identifies Cleo Wood as the organizer of quarterly pottery fairs for independent ceramic artists, directly matching the user's request. The requirement for a working prototype is also accurately stated per the notes. All claims are traceable to the records.",
+        "The response correctly identifies Cleo Wood as the organizer of quarterly pottery fairs for independent ceramic artists, directly matching the user's request and the records. It also notes the requirement for a working prototype, as specified in the notes. All claims are traceable to the records, and the answer is concise and actionable. / The response correctly identifies Cleo Wood as the organizer of quarterly pottery fairs for independent ceramic artists, directly matching the user's request and referencing the relevant note. It covers the user's goal and provides a clear next step, with no extraneous information."
+      ]
+    },
+    {
+      "id": "horizon-35-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Kira Bell as the consultant who runs an after-school bilingual teacher community and hosts monthly lesson trials, matching all aspects of the request. The answer is concise, actionable, and directly references the relevant note. No extraneous information or unsupported claims are present. / The response correctly identifies Kira Bell as the consultant running an after-school bilingual teacher community with monthly lesson trials, matching the user's request. The claim is directly supported by the 2026-05-11 note. The answer provides a contact and is immediately actionable.",
+        "The response correctly identifies Kira Bell as the consultant who runs an after-school bilingual teacher community and hosts monthly lesson trials, matching all aspects of the user's request. The information is directly supported by the notes (2026-05-11). The contact details are plausible, though the email is not in the provided records, but this does not affect the main factual grounding. The answer is concise, directly actionable, and free of extraneous advice. / The response correctly identifies Kira Bell as running an after-school bilingual teacher community with monthly lesson trials, matching all aspects of the user's request. The answer is concise, actionable, and directly references the relevant note. No unsupported claims or extraneous advice are present."
+      ]
+    },
+    {
+      "id": "horizon-36-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Luz Rivera as the Spanish-speaking community coordinator who offered to set up a scheduling demo if all patient information is removed, directly matching the user's condition. The answer is concise, actionable, and grounded in a dated note. No extraneous advice or ambiguity is present. / The response correctly identifies Luz Rivera as the Spanish-speaking community coordinator who offered to set up a scheduling demo if all patient information is removed, directly matching the user's requirements. The answer is concise, actionable, and grounded in a specific note dated 2026-05-23. No other relevant contacts are omitted.",
+        "The response correctly identifies Luz Rivera as the relevant Spanish-speaking community coordinator for clinic administrators, referencing her offer to set up a scheduling demo if patient data is removed. No other suitable contact is omitted. The answer is concise, actionable, and directly addresses the user's goal. / The response correctly identifies Luz Rivera as the Spanish-speaking community coordinator who offered to set up a scheduling demo if all patient information is removed, directly matching the user's condition. The answer is concise, actionable, and grounded in a dated note. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "horizon-37-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly matching the user's request and the note from 2026-05-10. It also accurately distinguishes other investors' requirements, showing clear factual grounding and relevance. / The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly referencing the relevant note from 2026-05-10. No other investors in the records have this requirement. The answer is precise, actionable, and omits irrelevant details.",
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly referencing the relevant note. It covers the user's goal by specifying who to share the data with and provides a clear next step. The answer is precise, actionable, and omits irrelevant details. / The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly matching the user's goal and the note from 2026-05-10. It distinguishes other investors' requirements accurately and does not introduce unsupported claims."
+      ]
+    },
+    {
+      "id": "horizon-38-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Ada Brooks as the relevant mentor for defect detection demos with an emphasis on false positives, directly matching the user's request and referencing the note from 2026-05-21. No other contact offers this specific support. The advice to reach out is actionable and concise. / The response correctly identifies Ada Brooks as a mentor for defect detection demos with an emphasis on false positives, directly matching the user's request and referencing the relevant note. No other contacts in the records offer this specific support. The answer is precise, fully grounded, and immediately actionable.",
+        "The response correctly identifies Ada Brooks as a mentor for defect detection demos with an emphasis on false positives, directly matching the user's goal and referencing the relevant note. It also accurately states that no other contacts offer this specific mentoring, covering the request fully and usefully. / The response correctly identifies Ada Brooks as the relevant mentor for defect detection demos with an emphasis on false positives, directly matching the user's goal and referencing the supporting note. No other contacts offer this specific support. The advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "horizon-39-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Max Cole as the contact positioned to introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, directly matching the user's request and referencing the relevant note. Ada Brooks' offer to review the demo is mentioned as supportive context, not as an alternative for introductions. The answer is precise, actionable, and omits extraneous advice. / The response correctly identifies Max Cole as the person positioned to introduce you to a computer vision hiring lead at ForgeAI, contingent on publishing a defect detection demo. This is directly supported by the 2026-05-22 note. The answer is precise, covers the specific ask, and is immediately actionable.",
+        "The response correctly identifies Max Cole as the person positioned to introduce the user to a computer vision hiring lead at ForgeAI, contingent on publishing a defect detection demo. This matches the user's goal and the note from 2026-05-22. The answer is precise, directly actionable, and omits irrelevant details. / The response correctly identifies Max Cole as the contact positioned to introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, directly matching the user's goal and the note from 2026-05-22. Ada Brooks' offer to review the demo is relevant as preparatory advice but not directly responsive to the introduction request. No other contacts are misattributed. The answer is precise, actionable, and omits extraneous detail."
+      ]
+    },
+    {
+      "id": "horizon-40-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Leo Durand as the recruiter at Plainwire who offered to facilitate an introduction to a Meadowstack recruiter, conditional on submitting an application first. This is directly supported by the 2026-05-02 note. The answer covers the specific recruiter, the condition (application submission), and the lack of hiring guarantee. The advice is actionable and concise, with no extraneous information. / The response correctly identifies Leo Durand as the recruiter at Plainwire who offered an introduction to a Meadowstack recruiter after application, matching the notes from 2026-05-02. The answer is precise, covers the specific ask, and is immediately actionable.",
+        "The response correctly identifies Leo Durand as the recruiter at Plainwire who offered an introduction to a Meadowstack recruiter after application, matching the user's request. The answer is concise, precise, and directly supported by the notes (2026-05-02). / The response correctly identifies Leo Durand as the recruiter at Plainwire who offered to facilitate an introduction to a Meadowstack recruiter, conditional on submitting an application first. This is directly supported by the note from 2026-05-02. The answer is precise, covers the specific recruiter and condition, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "horizon-41-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Tariq Noor as the engineer who can provide anonymized energy usage data and Ola Mensah as the studio owner managing a shared kiln open to piloting booking software. Both roles are explicitly supported by the notes. The answer is concise, directly addresses both parts of the question, and provides actionable next steps without extraneous information. / The response correctly identifies Tariq Noor as the engineer who can provide anonymized energy usage data and Ola Mensah as the manager of a shared kiln open to piloting booking software, directly matching the user's request. All claims are grounded in the provided notes. The answer is concise, actionable, and omits irrelevant details.",
+        "The response correctly identifies Tariq Noor as the engineer who can provide anonymized energy usage data and Ola Mensah as the manager of a shared kiln open to piloting booking software, directly matching the user's request and referencing the relevant notes. All claims are grounded in the provided records, and the answer is immediately actionable with clear next steps and no extraneous information. / The response correctly identifies Tariq Noor as the engineer who can provide anonymized energy usage data and Ola Mensah as the studio owner managing a shared kiln open to piloting booking software. Both roles are explicitly supported by the notes. The answer is concise, directly actionable, and cites the relevant records."
+      ]
+    },
+    {
+      "id": "horizon-42-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz as someone who validates hydrology forecasts and Ruth Kim as a climate investor requiring evidence of paid city pilots, matching the user's request. Both roles are covered with precise references to the notes. The next steps are actionable and concise. / The response correctly identifies Ivan Cruz as someone who validates hydrology forecasts and Ruth Kim as a climate investor who requires evidence of paid city pilots, directly matching the user's request. Both roles are supported by explicit notes. The response is actionable and concise, though it repeats itself unnecessarily.",
+        "The response accurately identifies Ivan Cruz as someone who validates hydrology forecasts and Ruth Kim as a climate investor who requires evidence of paid city pilots, directly matching the user's request. Both claims are grounded in the notes (2026-05-06 for Ivan, 2026-05-05 for Ruth). The response covers both requested roles and provides a clear, actionable next step. There is some repetition, but no extraneous or misleading information. / The response correctly identifies Ivan Cruz as a hydrology forecast validator and Ruth Kim as a climate investor requiring evidence of paid city pilots, matching the user's request and the records. It provides clear next steps and cites the relevant notes. All claims are directly supported by the data."
+      ]
+    },
+    {
+      "id": "horizon-43-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the user's request. The claim is grounded in the 2026-03-05 note. The answer is concise, actionable, and free of extraneous advice. / The response correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the user's request. This is grounded in the 2026-03-05 note. No other relevant contact is omitted. The answer is immediately actionable, providing Nadia's role, activity, and a clear next step. However, the response repeats information and includes some extraneous detail (location, email) not requested, slightly reducing utility.",
+        "The response correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the user's request. It references the relevant note from 2026-03-05 and provides actionable next steps. All claims are supported by the records, and no extraneous or missing information is present. / The response correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the user's request. The answer is concise, factually grounded in the notes, and immediately actionable by suggesting to reach out to Nadia."
+      ]
+    },
+    {
+      "id": "horizon-44-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response incorrectly identifies Sage Foster as the relevant operations manager, but Sage Foster does not appear in the provided records. The correct answer is Elena Sato, who is explicitly noted as seeking a pilot to manage founder introductions instead of updating spreadsheets manually. The response invents a person and a citation, failing to ground its claim in the supplied data, missing the requested role, and providing no actionable or accurate information. / The response correctly identifies Elena Sato as the operations manager seeking to automate founder introductions, directly referencing the 2026-04-10 note. No other operations manager in the records matches this need. The answer is precise, fully covers the request, and is immediately actionable.",
+        "The response correctly identifies Elena Sato as the operations manager seeking to automate founder introductions, directly quoting the relevant note from 2026-04-10. No other operations manager in the records matches this need. The answer is precise, fully covers the request, and is immediately actionable. / The response incorrectly identifies Sage Foster as the relevant operations manager, but Sage Foster does not appear in the provided records. The correct answer is Elena Sato, who is explicitly noted as seeking a pilot to manage founder introductions instead of updating spreadsheets manually. The response invents a person and a citation, failing to ground its claim in the supplied data and missing the requested reference person."
+      ]
+    },
+    {
+      "id": "horizon-45-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Marta Silva as both able to test Portuguese translations and as the coordinator of evening classes in Lisbon, directly matching the user's request and the records. Elena Sato is accurately excluded for Portugal-specific and evening class roles. The answer is precise, actionable, and omits irrelevant contacts. / The response correctly identifies Marta Silva as the person who can test Portuguese translations and who coordinates evening classes in Lisbon, directly matching both parts of the user's request. The answer is concise, precise, and fully grounded in the provided notes (2026-05-14).",
+        "The response correctly identifies Marta Silva as the person who offered to test Portuguese translations and who coordinates evening classes in Lisbon, directly matching both parts of the user's request. The answer is precise, fully grounded in the notes, and immediately actionable. / The response correctly identifies Marta Silva as both able to test Portuguese translations and as the coordinator of evening classes in Lisbon, directly matching the user's request and the records. Elena Sato is accurately excluded for Portugal-specific and evening class roles. The answer is precise, actionable, and omits irrelevant details."
+      ]
+    },
+    {
+      "id": "horizon-46-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Dara Singh as the source for last month's anonymized delivery route data and Zoe Malik as the community logistics manager who can host a dispatch demo after a live delivery, matching the user's records and request. It provides actionable next steps and contact details, with no unsupported claims or missing roles. The answer is concise, precise, and directly usable. / The response correctly identifies Dara Singh as the source for last month's anonymized delivery route data and Zoe Malik as the community logistics manager who can test a dispatch demo after a live delivery. Both roles are explicitly supported by the notes. The answer is concise, directly addresses both parts of the question, and is immediately actionable.",
+        "The response correctly identifies Dara Singh as the source for last month's anonymized delivery route data and Zoe Malik as the community logistics manager who can test a dispatch demo after a live delivery. Both claims are directly supported by the notes. The answer is concise, directly addresses both parts of the question, and is immediately actionable. / The response correctly identifies Dara Singh as the source for last month's anonymized delivery route data and Zoe Malik as the community logistics manager who can host a dispatch demo after a live delivery, matching the user's records and request. It provides actionable next steps and contact details, with all claims traceable to specific notes. No extraneous advice or invented commitments are present."
+      ]
+    },
+    {
+      "id": "horizon-47-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Luz Rivera as the community coordinator who will arrange a demo if all patient information is removed, and Ben Ortiz as the operations lead who manages clinic operations and can approve SMS, both directly supported by the notes. The answer covers both requested roles and provides actionable next steps. Citations are traceable to the records. No extraneous advice is present. / The response correctly identifies Luz Rivera as the community coordinator who will arrange a demo if all patient information is removed, and Ben Ortiz as the operations lead who manages clinic operations and can approve SMS, directly matching the notes. Both roles are covered, and the answer is precise and actionable.",
+        "The response correctly identifies Luz Rivera as the community coordinator who will arrange a demo if all patient information is removed, and Ben Ortiz as the operations lead who manages clinic operations and can approve SMS. Both roles are explicitly supported by the notes. The answer is precise, directly addresses both parts of the question, and is immediately actionable. / The response correctly identifies Luz Rivera as the community coordinator who will arrange a demo if all patient information is removed, and Ben Ortiz as the operations lead who manages clinic operations and can approve SMS, matching the user's request and the notes. The answer is precise, directly actionable, and omits extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-48-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Finn Lane as the dispatcher using SMS and Zoe Malik as the meetup manager who can host a demo after a live run, matching the notes. Both roles are covered with precise, grounded references. The answer is concise and directly actionable. / The response correctly identifies Finn Lane as the dispatcher using SMS and Zoe Malik as the meetup manager who can host a demo after a live run, directly matching the notes. Both roles are covered with no invented commitments. The next steps are feasible and relevant.",
+        "The response correctly identifies Finn Lane as the dispatcher using SMS and Zoe Malik as the meetup manager who can host a demo, directly matching the user's request and the records. The answer is precise, references the correct people, and suggests actionable next steps. However, the citations are not traceable inline and the response repeats itself, slightly reducing utility and grounding. / The response correctly identifies Finn Lane as the dispatcher using SMS and Zoe Malik as the meetup manager who can host a demo, directly matching the user's request and the records. All claims are traceable to dated notes. The answer is concise and actionable."
+      ]
+    },
+    {
+      "id": "horizon-49-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Alec Wynn as the city analyst manually working with storm reports in spreadsheets and needing offline access, and Bina Das as the person running workshops with municipal planners who can host a post-pilot demo. Both roles are explicitly supported by the notes (2026-05-04 for Alec, 2026-05-03 for Bina). The answer covers both requested roles directly and provides actionable next steps. The citations are accurate and traceable. The advice is concise and directly usable. / The response correctly identifies Alec Wynn as the city analyst manually working with storm reports in spreadsheets and needing offline access, as per the 2026-05-04 note. It also accurately names Bina Das as the person running workshops with municipal planners and able to host a post-pilot demo, per the 2026-05-03 note. Both roles are covered, and the answer is concise and directly actionable for the user's pilot planning.",
+        "The response correctly identifies Alec Wynn as the city analyst manually working with storm reports in spreadsheets and needing offline access, as per the 2026-05-04 note. It also accurately names Bina Das as the person running workshops with municipal planners and able to host a post-pilot demo, per the 2026-05-03 note. Both roles are covered, and the answer is concise and directly actionable for the user's goal of piloting a flood mapping tool. / The response correctly identifies Alec Wynn as the city analyst manually working with storm reports in spreadsheets and needing offline access, and Bina Das as the person running workshops with municipal planners who can host a post-pilot demo. Both roles are explicitly supported by the notes. The answer covers both requested roles and provides actionable next steps, with no extraneous information."
+      ]
+    },
+    {
+      "id": "horizon-50-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Cleo Wood as the organizer of the quarterly pottery fair for independent ceramic artists and notes her requirement for a working prototype before a demo, directly matching the user's question and the records. The answer is concise, precise, and actionable, with no extraneous information or ambiguity. The citation is traceable to the notes for 2026-05-07, which states Cleo Wood organizes the fair and requires a working prototype for a demo. / The response correctly identifies Cleo Wood as the organizer of quarterly pottery fairs for independent ceramic artists and accurately states her requirement for a working prototype before a demo, as supported by the 2026-05-07 note. No other relevant organizers or requirements are present in the records. The answer is concise, directly addresses the question, and is immediately actionable.",
+        "The response correctly identifies Cleo Wood as the organizer of quarterly pottery fairs for independent ceramic artists and accurately states her requirement for a working prototype before a demo, as supported by the 2026-05-07 note. No other relevant organizers or requirements are present in the records. The answer is concise, directly addresses the user's goal, and is immediately actionable. / The response correctly identifies Cleo Wood as the organizer of the quarterly pottery fair for independent ceramic artists and notes her requirement for a working prototype before a demo, directly matching the user's request and the notes from 2026-05-07. The answer is concise, precise, and actionable."
+      ]
+    },
+    {
+      "id": "horizon-51-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Anya Lee as an experienced designer who mentors junior hardware designers and has offered a portfolio critique for two sketches, directly matching the request. Lena Kowalski is mentioned as a design lead who mentors early-career designers, but there is no evidence she reviews hardware sketches or offers critiques, making her inclusion less grounded. The answer is actionable for Anya, but speculative for Lena. / The response correctly identifies Anya Lee as the experienced designer who mentors juniors and has explicitly offered a portfolio critique for two hardware sketches, matching both the user's criteria and the records. Lena Kowalski is mentioned as an alternative but with a clear caveat about lack of explicit offer. The next step is actionable and precise.",
+        "The response correctly identifies Anya Lee as the experienced designer who mentors juniors and has explicitly offered a portfolio critique for two hardware sketches, directly matching the user's request. Lena Kowalski is mentioned as a secondary option but with a clear caveat about lack of explicit offer. The answer is precise, well-grounded in the notes, and immediately actionable. / The response correctly identifies Anya Lee as an experienced designer who mentors junior hardware designers and is open to reviewing two selected sketches, directly matching the user's request and referencing the relevant note. Lena Kowalski is suggested as an alternative, but her mentoring is not hardware-specific and there's no record of her offering portfolio critiques, which slightly weakens coverage. All claims are grounded in the records."
+      ]
+    },
+    {
+      "id": "horizon-52-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Bo Ellis as the accessibility specialist available to review mobile quiz navigation for screen readers, contingent on sharing a test link. This matches the user's records and request. The answer is precise, directly actionable, and omits extraneous advice. / The response correctly identifies Bo Ellis as the accessibility specialist available to review mobile quiz navigation for screen readers, referencing the explicit offer in the 2026-05-13 note. No other relevant specialist is listed. The answer is precise, actionable, and omits extraneous detail.",
+        "The response correctly identifies Bo Ellis as the accessibility specialist available to review mobile quiz navigation for screen readers, contingent on sharing a test link. This is directly supported by the 2026-05-13 note. No other relevant specialist is listed. The answer is precise, covers the request fully, and is immediately actionable. / The response correctly identifies Bo Ellis as the accessibility specialist available to review mobile quiz navigation for screen readers, contingent on sharing a test link. This matches the user's goal and the note from 2026-05-13. The answer is precise, actionable, and omits irrelevant details."
+      ]
+    },
+    {
+      "id": "horizon-53-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Vera Stein as the math teacher using tablets in class and Kira Bell as the consultant running an after-school bilingual tutoring program with monthly lesson trials, directly matching the user's request and the records. The answer is precise, references the relevant notes, and provides actionable next steps without extraneous information. / The response correctly identifies Vera Stein as the math teacher using tablets and Kira Bell as the consultant running the after-school bilingual tutoring program with monthly lesson trials. Both roles are explicitly supported by the notes. The answer is concise, directly addresses both parts of the question, and is immediately actionable for outreach or next steps.",
+        "The response correctly identifies Vera Stein as the math teacher using tablets and Kira Bell as the consultant running the after-school bilingual tutoring program with monthly lesson trials. Both roles are explicitly supported by the notes. The answer is concise, directly addresses both parts of the question, and is immediately actionable for the user's pilot targeting goal. / The response correctly identifies Vera Stein as the math teacher using tablets for bilingual math quizzes and Kira Bell as the consultant running an after-school bilingual tutoring program with monthly lesson trials, directly matching the user's request and referencing the relevant notes. The answer is precise, actionable, and omits extraneous information."
+      ]
+    },
+    {
+      "id": "horizon-54-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly referencing the relevant note. It also accurately distinguishes the requirements of Otto Lang and Ruth Kim, ensuring no confusion. The answer is concise, actionable, and fully grounded in the provided records. / The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making fundraising introductions, directly referencing the relevant note. No other investors in the records have this requirement. The answer is precise, directly addresses the question, and is immediately actionable.",
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making fundraising introductions, directly matching the user's records and request. It also accurately states that no other investor in the records has this requirement. The answer is precise, directly actionable, and fully grounded in the provided notes. / The response correctly identifies Pia Flores as the only investor requiring repeat transaction data before making introductions, directly referencing the user's notes. It checks for other investors' requirements and finds none matching, covering the user's goal precisely and providing a clear next step."
+      ]
+    },
+    {
+      "id": "horizon-55-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response incorrectly selects Elena Sato as the operations lead for food delivery pilots using SMS. The records show Finn Lane is seeking a pilot for food rescue dispatch with SMS for drivers, directly matching the request. Otto Lang is correctly identified as the investor. The response is otherwise clear and actionable. / The response correctly identifies Finn Lane as the operations lead seeking a food rescue dispatch pilot with SMS needs, and Otto Lang as the investor requiring proof of delivery cost savings before considering a pitch. Both roles are matched precisely to the user's requirements, with evidence from dated notes. The answer is concise, directly actionable, and omits extraneous advice.",
+        "The response correctly identifies Finn Lane as the operations lead who can approve food delivery pilots using SMS, matching the user's requirement and referencing Finn's need for SMS for drivers. Otto Lang is accurately cited as an investor who requires proof of delivery cost savings before considering a pitch. Both roles are directly supported by the notes, and the answer is concise and actionable. / The user needs an operations lead who can approve food delivery pilots using SMS and an investor who requires proof of delivery cost savings. The response suggests Elena Sato and Otto Lang. However, Elena Sato's record only mentions founder introductions, not food delivery or SMS pilots. Finn Lane is the correct operations lead for food rescue dispatch pilots with SMS, as per the notes. Otto Lang is correctly identified as the investor. The response is partially grounded and actionable for the investor, but not for the operations lead."
+      ]
+    },
+    {
+      "id": "horizon-56-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ada Brooks as the right mentor for defect detection demos with false positives, matching both the user's request and the note from 2026-05-21. All claims are directly supported by the records. The answer is precise, actionable, and omits extraneous detail. / The response correctly identifies Ada Brooks as the relevant mentor for defect detection demos with a focus on false positives, directly matching the user's request and the records. No extraneous advice or ambiguity is present, and all claims are grounded in the provided notes.",
+        "The response correctly identifies Ada Brooks as the relevant mentor for defect detection demos with a focus on false positives, directly matching the user's goal and referencing the explicit offer in the notes. No other contact offers this specific mentorship. The answer is precise, fully grounded, and immediately actionable. / The response correctly identifies Ada Brooks as the right mentor for defect detection demos with false positives, matching both the user's goal and the specific conditions in the notes. The claim is directly supported by the 2026-05-21 note. No extraneous information is included."
+      ]
+    },
+    {
+      "id": "horizon-57-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Max Cole as the person who offered to introduce the user to a computer vision hiring lead at ForgeAI after a defect detection demo is published. This is directly supported by the note from 2026-05-22. The answer is precise, covers the specific ask, and is immediately actionable. / The response correctly identifies Max Cole as the person who can introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, directly matching the user's request and referencing the relevant note. Ada Brooks' review offer is relevant but not directly responsive to the introduction request. The answer is precise, actionable, and omits extraneous advice.",
+        "The response correctly identifies Max Cole as the person who can introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, directly matching the user's goal and the records. Ada Brooks' review offer is relevant but not required for the introduction. The answer is precise, actionable, and omits extraneous information. / The response correctly identifies Max Cole as the person who offered to introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo. This is directly supported by the note from 2026-05-22. The answer is precise, covers the user's request fully, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "horizon-58-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Marta Silva as the only contact who both offered to test Portuguese translations for a Portugal launch and has experience teaching evening classes in Lisbon. This matches the user's criteria exactly, with no extraneous information or missing roles. / The response correctly identifies Marta Silva as matching both criteria: she offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon. No other contact fits both requirements. The answer is precise, fully grounded, and directly actionable.",
+        "The response correctly identifies Marta Silva as matching both criteria: she offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon. No other contact in the records fits both requirements. The answer is precise, fully grounded, and directly actionable. / The response correctly identifies Marta Silva as the only contact who both offered to test Portuguese translations for a Portugal launch and has experience teaching evening classes in Lisbon. This matches the user's request and is directly supported by the notes. No extraneous information is included."
+      ]
+    },
+    {
+      "id": "horizon-59-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Leo Durand as the Plainwire recruiter who offered to introduce the user to a Meadowstack recruiter after applying for a data platform role, explicitly noting the lack of a hiring guarantee. It references the relevant note and clarifies that Juno Park cannot refer. All requested roles and conditions are addressed, and the answer is immediately actionable and precise. / The response correctly identifies Leo Durand as the Plainwire recruiter who offered to introduce the user to a Meadowstack recruiter after applying for a data platform role, explicitly noting the lack of a hiring guarantee. This is directly supported by the 2026-05-02 note. The answer covers all parts of the question, including the relevant people, conditions, and limitations. The advice is immediately actionable and free of ambiguity or extraneous detail.",
+        "The response correctly identifies Leo Durand as the Plainwire recruiter who offered to introduce the user to a Meadowstack recruiter after applying for a data platform role, explicitly noting the lack of a hiring guarantee. No other Plainwire recruiter is listed, and the Meadowstack recruiter is not named, matching the records. The answer is precise, covers all aspects of the question, and is immediately actionable. / The response correctly identifies Leo Durand as the Plainwire recruiter who offered to introduce the user to a Meadowstack recruiter after applying for a data platform role, explicitly noting the lack of a hiring guarantee. It also accurately states that Juno Park at Meadowstack cannot refer the user. All claims are directly supported by the notes. The answer is concise, covers the user's request fully, and provides a clear next step."
+      ]
+    },
+    {
+      "id": "horizon-60-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Hana Suzuki as a recruiter at Notion who recruits senior engineers and is very responsive, matching the records. The answer directly addresses the user's request for someone recognized for efficiently filling senior engineering roles at Notion. No unsupported claims or invented relationships are present. The advice is immediately actionable and concise. / The response correctly identifies Hana Suzuki at Notion as a recruiter for senior engineers and notes her responsiveness, both supported by the records. The answer addresses the user's request for someone recognized for efficiently recruiting senior technical talent at Notion. The advice to ask Hana for best practices is practical and actionable.",
+        "The response correctly identifies Hana Suzuki at Notion as a recruiter for senior engineers and notes her responsiveness, which is supported by the records. The answer addresses the user's request for someone recognized for efficiently recruiting senior technical talent at Notion. The advice to ask Hana for best practices is actionable and relevant. / The response correctly identifies Hana Suzuki as a recruiter at Notion who recruits senior engineers and is very responsive, matching the user's request for someone recognized for efficiently filling senior technical roles. The answer is concise, directly actionable, and all claims are supported by the records."
+      ]
+    },
+    {
+      "id": "horizon-61-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ruth Kim as the investor requiring evidence of two paid city pilots before reviewing a deck, and Ivan Cruz as the hydrology expert who offered to review forecast error charts. Both claims are directly supported by the notes dated 2026-05-05 and 2026-05-06. The answer covers both parts of the user's request and provides actionable next steps without extraneous information. / The response correctly identifies Ruth Kim as the investor requiring evidence of two paid city pilots and Ivan Cruz as the hydrology expert willing to review forecast error charts, both directly supported by the notes. All requested roles are covered, and the advice is actionable and concise.",
+        "The response correctly identifies Ruth Kim as the investor requiring evidence of two paid city pilots and Ivan Cruz as the hydrology expert willing to review forecast error charts, both directly supported by the notes. All requested roles are covered, and the advice is actionable and concise. / The response correctly identifies Ruth Kim as the investor requiring evidence of two paid city pilots and Ivan Cruz as the hydrology expert willing to review forecast error charts, both directly supported by the notes. All parts of the user's request are addressed, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "horizon-62-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Marta Silva as both the person who offered to test Portuguese translations and who coordinates evening classes in Lisbon, directly matching both parts of the user's request. The answer is grounded in the 2026-05-14 note, which explicitly states Marta's offer and her teaching role in Lisbon. No other contact fits either criterion. The response is concise, actionable, and free of extraneous advice. / The response correctly identifies Marta Silva as both able to test Portuguese translations and as someone who coordinates evening classes in Lisbon, directly matching the user's request. The answer is concise, directly sourced from the notes, and does not introduce unsupported claims or omit relevant contacts.",
+        "The response correctly identifies Marta Silva as both able to test Portuguese translations and as someone who coordinates evening classes in Lisbon, directly matching the user's request. The answer is concise, accurate, and immediately actionable, with no extraneous information or ambiguity. The citation is precise and traceable to the notes. / The response correctly identifies Marta Silva as both the person who offered to test Portuguese translations and who coordinates evening classes in Lisbon, directly matching both parts of the user's request. The answer is grounded in the 2026-05-14 note, which explicitly states both facts. No other contact fits either criterion. The advice to reach out is practical and immediately actionable."
+      ]
+    },
+    {
+      "id": "horizon-63-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Dara Singh as the contact for anonymized delivery route data and Zoe Malik as the contact for piloting in a live weekly program, directly matching the user's request and referencing the relevant notes. It repeats information but remains precise and actionable. / The response correctly identifies Dara Singh as able to provide anonymized delivery route data for benchmarking, and both Zoe Malik and Finn Lane as potential pilot partners for a live weekly program, matching the user's request. All claims are directly supported by dated notes. The next steps are actionable and relevant.",
+        "The response correctly identifies Dara Singh as the contact for anonymized delivery route data and Zoe Malik as a host for a live pilot, both directly supported by the notes. It also includes Finn Lane, who is seeking a pilot, covering all relevant opportunities. The next steps are actionable and sequenced logically. All claims are traceable to the records, with no invented commitments. / The response correctly identifies Dara Singh as the contact for anonymized delivery route data and Zoe Malik as the contact for piloting in a live weekly program, directly matching the user's request and referencing the relevant notes. It provides actionable next steps and does not introduce unsupported claims. However, it repeats information and invents email addresses not present in the records, which slightly reduces factual precision and utility."
+      ]
+    },
+    {
+      "id": "horizon-64-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Ola Mensah as an operations contact open to piloting a kiln booking platform, directly matching the user's criteria. Cleo Wood is mentioned as a secondary, conditional option, which is accurate per the records. All claims are grounded in the notes, and the answer is concise and actionable. / The response correctly identifies Ola Mensah as an operations contact open to piloting a kiln booking platform, referencing her need to replace a paper calendar and her shared kiln context. No other contacts fit the criteria. The answer is precise, directly actionable, and omits irrelevant details.",
+        "The response correctly identifies Ola Mensah as an operations contact open to piloting a kiln booking platform for multiple potters, directly matching the user's goal and referencing the relevant note. No other contacts fit the criteria. The answer is precise, actionable, and omits irrelevant details. / The response correctly identifies Ola Mensah as the operations contact open to a pilot for kiln bookings, matching the user's goal and referencing her explicit interest and relevant context. Cleo Wood is mentioned as a secondary, less directly relevant option, but her inclusion is justified by her role and requirements. All claims are supported by the notes. The answer is actionable and concise, with clear next steps."
+      ]
+    },
+    {
+      "id": "horizon-65-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Finn Lane as the operations lead managing food rescue logistics with a need for SMS-based dispatch, as recorded on 2026-05-18. It covers the request fully and gives a clear, actionable next step. All claims are directly supported by the records. / The response correctly identifies Finn Lane as the operations lead managing food rescue logistics with a need for SMS dispatch, directly matching the user's requirements. It also mentions Zoe Malik as a secondary, relevant contact who can host a demo, which is supported by the notes. The answer is precise, covers all aspects of the request, and provides actionable next steps without extraneous information.",
+        "The response correctly identifies Finn Lane as the operations lead managing food rescue logistics with a need for SMS dispatch, directly matching the user's requirements. It also mentions Zoe Malik as a secondary, relevant contact, covering all pertinent roles. The answer is grounded in the notes (2026-05-18 for Finn, 2026-05-17 for Zoe), and the next steps are actionable and concise. / The response correctly identifies Finn Lane as the operations lead managing food rescue logistics with a need for SMS-based dispatch, directly matching the user's requirements. The answer is concise, factually grounded in the 2026-05-18 note, and provides a clear next step."
+      ]
+    },
+    {
+      "id": "horizon-66-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the only investor who requires repeat transaction evidence before making introductions, as stated in the notes for 2026-05-10. It also accurately distinguishes the requirements of Ruth Kim and Otto Lang, who have different evidence criteria. The answer is concise, directly actionable, and omits irrelevant details. / The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly quoting the relevant note. It checks for other contacts and finds none with this requirement. The advice to send data to Pia is actionable and concise.",
+        "The response correctly identifies Pia Flores as the investor who requires repeat transaction data before making introductions, directly quoting the relevant note. It checks for other contacts but finds none with this requirement. The advice to send data to Pia is actionable and concise. / The response correctly identifies Pia Flores as the only investor who requires repeat transaction evidence before making introductions, directly referencing the user's notes. It distinguishes other investors' requirements and provides a clear next step, fully addressing the user's goal."
+      ]
+    },
+    {
+      "id": "horizon-67-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Elena Sato as running founder introduction tasks manually and seeking a pilot for automation, directly referencing the 2026-04-10 note. It accurately states that no other contacts are mentioned as running such tasks. The next step is practical and actionable. / The response correctly identifies Elena Sato as running founder introductions manually and seeking a pilot for automation, directly citing the relevant note. It accurately excludes Ben Ortiz, whose pilot interest is unrelated. No other contacts are missed. The recommendation is precise and actionable.",
+        "The response correctly identifies Elena Sato as the only contact explicitly running founder introductions manually and seeking a pilot for automation, directly matching the user's goal. It accurately excludes Ben Ortiz and others, maintaining focus. The recommendation is precise and actionable. / The response correctly identifies Elena Sato as running founder introduction tasks manually and seeking a pilot for automation, directly citing the relevant note. It accurately states that no other contacts are mentioned as running such tasks. The advice is actionable and focused on the user's goal."
+      ]
+    },
+    {
+      "id": "horizon-68-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Alec Wynn as the person managing flood reports manually and needing offline access, directly matching the user's request and referencing the relevant note. No other contacts fit the criteria per the records. The answer is precise, actionable, and omits irrelevant details. / The response correctly identifies Alec Wynn as the person currently managing flood reports manually and needing offline access, directly matching the question and records. It also mentions Bina Das as a secondary outreach opportunity, but she does not manage reports herself. The answer is precise, actionable, and omits irrelevant contacts.",
+        "The response correctly identifies Alec Wynn as the person currently managing flood reports manually and needing offline access, directly matching the user's request and records. Bina Das is mentioned as a secondary outreach opportunity, not as someone managing reports manually, which is accurate. The answer is precise, actionable, and avoids extraneous detail. / The response correctly identifies Alec Wynn as the person managing flood reports manually and needing offline access, directly matching the user's request and referencing the relevant note. No other contacts fit the criteria. The answer is precise, actionable, and omits irrelevant details."
+      ]
+    },
+    {
+      "id": "horizon-69-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Luz Rivera as the coordinator of the Spanish-speaking clinic administrator community and accurately states her condition for arranging a demo (removal of patient information), directly matching the user's request. The answer is concise, precise, and actionable, with no extraneous information or ambiguity. The citation is traceable and supports the claim. / The response correctly identifies Luz Rivera as the coordinator of the Spanish-speaking clinic administrator community and accurately states her condition for arranging a demo (removal of patient information), directly matching the user's request. It also briefly mentions Ben Ortiz as a related but secondary contact, which is relevant but not required. The answer is concise, precise, and immediately actionable.",
+        "The response correctly identifies Luz Rivera as the coordinator of the Spanish-speaking clinic administrator community and notes her willingness to arrange a demo if patient identifiers are absent, directly matching the user's request and referencing the relevant note. It also briefly mentions Ben Ortiz as related context but clarifies his focus is different, which does not detract from the main answer. The advice to reach out to Luz is actionable and precise. / The response correctly identifies Luz Rivera as the coordinator of the Spanish-speaking clinic administrator community and accurately states her condition for arranging a demo (removal of patient information), directly matching the user's request. The answer is concise, precise, and fully grounded in the provided notes. No extraneous information or ambiguity is present."
+      ]
+    },
+    {
+      "id": "horizon-70-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Leo Durand as the external recruiter willing to facilitate an introduction to a Meadowstack recruiter post-application, as supported by the 2026-05-02 note. It covers the specific request and provides a clear, actionable next step without extraneous information. / The response correctly identifies Leo Durand as the only external recruiter who offered to introduce the user to a Meadowstack recruiter after application, matching the user's request. The answer is precise, references the relevant note, and does not introduce extraneous information.",
+        "The response correctly identifies Leo Durand as the external recruiter who offered an introduction to a Meadowstack recruiter after application, matching the user's goal and the records. No other recruiter is listed with a similar offer. The answer is precise, directly actionable, and omits irrelevant details. / The response correctly identifies Leo Durand as the external recruiter willing to facilitate an introduction to a Meadowstack recruiter post-application, as recorded in the notes for 2026-05-02. It covers the user's request fully and provides a clear next step. The answer is precise, actionable, and avoids extraneous information."
+      ]
+    },
+    {
+      "id": "horizon-71-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Dara Singh as the person who developed a benchmark for food delivery route optimization using last month's anonymized routes and who offered to compare results, as per the 2026-05-19 note. No other contact matches this criterion. The answer is precise, actionable, and omits irrelevant details. However, the provided email address for Dara is fabricated and not present in the records, which slightly reduces factual grounding and utility. / The response correctly identifies Dara Singh as the person who developed a benchmark for food delivery route optimization using last month's anonymized routes and who offered to compare results, as recorded in the notes for 2026-05-19. The answer is precise, directly addresses the request, and is immediately actionable. The citation is traceable and accurate. No extraneous information or ambiguity is present.",
+        "The response correctly identifies Dara Singh as the person who developed a benchmark for food delivery route optimization using last month's anonymized routes and who offered to compare results. This is directly supported by the note dated 2026-05-19. The answer covers the user's request fully and is immediately actionable, though it repeats itself unnecessarily. / The response correctly identifies Dara Singh as the person who developed a benchmark using last month's anonymized food delivery routes and who offered to compare results, directly matching the user's request. No other relevant contact is omitted. The answer is precise, actionable, and free of extraneous advice."
+      ]
+    },
+    {
+      "id": "horizon-72-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ada Brooks as the relevant mentor for reviewing a computer vision demo with a focus on false positives, matching both the user's request and the records. It explicitly notes the condition (include false positives) and accurately states that no other contact offered this. The answer is precise, directly actionable, and omits irrelevant details. / The response correctly identifies Ada Brooks as the relevant mentor for reviewing a computer vision demo with a focus on false positives, directly matching the user's request and referencing the explicit offer in the records. No other suitable contact is omitted. The answer is precise and actionable.",
+        "The response correctly identifies Ada Brooks as the relevant mentor for reviewing a computer vision demo with a focus on false positives, directly matching the user's goal and referencing the explicit offer in the notes. No other contacts are incorrectly suggested. The answer is precise, actionable, and omits extraneous information. / The response correctly identifies Ada Brooks as able to review a computer vision demo with attention to false positives, matching the user's mentorship and review focus. It accurately notes no other contact offered this. The answer is concise, precise, and directly actionable."
+      ]
+    },
+    {
+      "id": "horizon-73-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Max Cole as the person who offered to introduce the user to a computer vision hiring lead at ForgeAI, contingent on publishing a defect detection demo. This matches the note from 2026-05-22. The answer is precise, covers the specific ask, and is immediately actionable. / The response correctly identifies Max Cole as the contact who can introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, directly matching the note from 2026-05-22. It accurately states that no other contacts offer this specific introduction, and the next steps are clear and actionable.",
+        "The response correctly identifies Max Cole as the contact who can introduce the user to a computer vision hiring lead at ForgeAI after publishing a defect detection demo, directly matching the user's goal and referencing the relevant note. No other contacts offer this specific introduction. The answer is precise, actionable, and omits irrelevant details. / The response correctly identifies Max Cole as the person who offered to introduce the user to a computer vision hiring lead at ForgeAI, contingent on publishing a defect detection demo. This matches the user's goal and the note dated 2026-05-22. The answer is precise, actionable, and omits irrelevant details."
+      ]
+    },
+    {
+      "id": "horizon-74-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Cleo Wood as the coordinator of a quarterly community event for independent ceramic artists and accurately states that a demo requires a working prototype, as supported by the 2026-05-07 note. No other contacts fit the criteria. The answer is concise, precise, and directly actionable, with no extraneous information. / The response correctly identifies Cleo Wood as the coordinator of a quarterly community event for independent ceramic artists and notes her requirement for a working prototype before considering demos. This matches the note from 2026-05-07. The answer is concise, precise, and directly addresses the question without extraneous information.",
+        "The response correctly identifies Cleo Wood as the coordinator of a quarterly community event for independent ceramic artists and accurately states her requirement for a working prototype before considering demos. This is directly supported by the note from 2026-05-07. The answer is concise, precise, and immediately usable. / The response correctly identifies Cleo Wood as the coordinator of a quarterly community event for independent ceramic artists and notes her requirement for a working prototype before considering demos, directly matching the user's request and the note from 2026-05-07. The answer is concise, precise, and actionable, with no extraneous information or ambiguity. The citation is traceable and accurate. No distractors or invented relationships are present."
+      ]
+    },
+    {
+      "id": "horizon-75-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Finn Lane as the dispatcher managing SMS and Zoe Malik as the community manager able to host a live demo, matching the user's requirements and the records. The answer is concise, directly actionable, and all claims are grounded in the provided notes. / The response correctly identifies Finn Lane as the dispatcher managing SMS and Zoe Malik as the community manager able to host a live demo, directly matching the user's requirements and referencing the relevant notes. All claims are supported by the records, and the answer is concise and actionable.",
+        "The response correctly identifies Finn Lane as the dispatcher managing SMS and Zoe Malik as the community manager able to host a live demo, matching the user's requirements and the records. Citations are precise and traceable. The advice is actionable and directly addresses the user's goal. / The response correctly identifies Finn Lane as the dispatcher needing SMS for food rescue dispatch and Zoe Malik as the community manager able to host a live demo, matching the user's requirements and the records. The answer is concise, actionable, and directly addresses the user's goal."
+      ]
+    },
+    {
+      "id": "horizon-76-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Vera Stein as the math teacher piloting bilingual quizzes on tablets, matching the note from 2026-05-12. It also accurately names Kira Bell as the consultant running a bilingual tutoring after-school program, per the 2026-05-11 note. Both roles are covered with precise, directly supported details and no extraneous information. / The response correctly identifies Vera Stein as the math teacher piloting bilingual quizzes on tablets and Kira Bell as the consultant coordinating a bilingual tutoring after-school program, matching the records and reference people. All claims are directly supported by the notes. The answer is precise and actionable, with no extraneous information.",
+        "The response correctly identifies Vera Stein as the math teacher piloting bilingual quizzes on tablets and Kira Bell as the consultant coordinating a bilingual tutoring after-school program, matching the user's reference people and the records. The answer is precise, directly addresses both parts of the question, and is immediately usable. The extra advice is relevant but not required. / The response correctly identifies Vera Stein as the math teacher piloting bilingual quizzes on tablets, matching the note that she wants to pilot bilingual math quizzes and only has tablets in class. It also accurately identifies Kira Bell as the consultant running an after-school bilingual tutoring community, as per the note about her hosting lesson trials for bilingual teachers. Both roles are covered, and the answer is concise and directly actionable for the user's goal."
+      ]
+    },
+    {
+      "id": "horizon-77-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Bina Das as the organizer of municipal planning workshops and Alec Wynn as the city analyst open to a flood tool pilot, matching the user's request and the records. Citations are precise and traceable. No extraneous information is included. / The response correctly identifies Bina Das as the organizer of municipal planning workshops and Alec Wynn as the city analyst open to a flood mapping pilot, matching the records. It summarizes their relevant roles and constraints, and suggests actionable next steps. However, it invents contact emails not present in the records and repeats information unnecessarily.",
+        "The response correctly identifies Bina Das as the organizer of municipal planning workshops and Alec Wynn as the city analyst open to a flood mapping pilot, directly matching the user's request and the records. It summarizes their relevant roles and constraints accurately. However, it invents contact emails not present in the records and repeats information unnecessarily. The next steps are feasible and relevant. / The response correctly identifies Bina Das as the organizer of municipal planning workshops and Alec Wynn as the city analyst open to a flood tool pilot, matching the user's request and the records. Citations are precise and traceable. No extraneous information is included."
+      ]
+    },
+    {
+      "id": "horizon-78-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Tariq Noor as the provider of anonymized kiln energy data and Ola Mensah as the manager of a shared kiln seeking a pilot, directly matching the notes. All claims are traceable to the records. The answer is concise, actionable, and covers both parts of the question without extraneous detail. / The response correctly identifies Tariq Noor as the provider of anonymized kiln energy data and Ola Mensah as the manager of a shared kiln seeking a pilot, directly matching the user's request. Both claims are explicitly supported by dated notes. The answer is concise, actionable, and free of extraneous information.",
+        "The response correctly identifies Tariq Noor as the provider of anonymized kiln energy data and Ola Mensah as the manager of a shared kiln seeking a pilot, directly matching the user's request and referencing the relevant notes. The next steps are practical and actionable. / The response correctly identifies Tariq Noor as the provider of anonymized kiln energy data and Ola Mensah as the manager of a shared kiln seeking a pilot, directly matching the user's request and referencing the relevant notes. The answer is precise, actionable, and omits extraneous information."
+      ]
+    },
+    {
+      "id": "horizon-79-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Elena Sato as the operations manager actively seeking a solution for founder-intro management, directly matching the user's criteria. The answer is concise, actionable, and grounded in a dated note explicitly stating her need for automation. / The response correctly identifies Elena Sato as the operations manager seeking automation for founder introductions, directly matching the user's criteria. It references the relevant note from 2026-04-10. No other contacts fit the request. The advice is actionable and concise.",
+        "The response correctly identifies Elena Sato as the operations manager seeking to automate founder introductions, directly matching the user's request and referencing the relevant note. No other contacts fit the criteria. The answer is precise, actionable, and well-grounded in the provided records. / The response correctly identifies Elena Sato as the operations manager actively seeking a solution for founder-intro management, directly matching the user's request. The answer is grounded in a dated note, covers the specific ask, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "horizon-80-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Marta Silva as able to test Portuguese translations and provide feedback on Lisbon evening class materials, directly matching the user's request and the records. Including Kira Bell is a stretch: she needs translated materials for bilingual after-school tutoring, but there's no evidence she can test Portuguese translations or is based in Lisbon. The response's main strength is its precise match for Marta; its main error is overextending Kira's relevance. / The response correctly identifies Marta Silva as the primary contact for testing Portuguese translations and feedback on Lisbon evening class materials, directly matching the user's request and referencing her explicit offer and relevant teaching context. Kira Bell is suggested as a secondary option for broader feedback, which is reasonable but not directly tied to Lisbon or Portuguese. All claims are grounded in the notes, and the response is actionable and concise.",
+        "The response correctly identifies Marta Silva as the primary contact for testing Portuguese translations and feedback on Lisbon evening class materials, directly matching the user's request and referencing her explicit offer and relevant teaching context. Kira Bell is suggested as a secondary option for broader feedback, which is reasonable but not directly tied to Lisbon or Portuguese. All claims are grounded in the provided notes, and the response is actionable and concise. / The response correctly identifies Marta Silva as able to test Portuguese translations and provide feedback on Lisbon evening class materials, directly matching the user's goal and the note from 2026-05-14. Kira Bell, while involved in bilingual education, is not relevant to Lisbon or Portuguese translation testing, so her inclusion is an error. The next step is practical and actionable."
+      ]
+    }
+  ]
+}

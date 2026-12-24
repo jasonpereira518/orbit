@@ -57,15 +57,21 @@ const instructions = isolated ? rubric+JSON.stringify(passes) : [
   "A tie means no meaningful quality difference, including when both fail. Give the single decisive reason in under 45 words. Return JSON {winner:'A'|'B'|'tie',reason:string}.",
 ].join(" ");
 const live = process.argv.includes("--live");
+const direct = process.argv.includes("--direct-recheck");
+if (direct && (!isolated || suiteName!=="horizon" || control || process.argv.includes("--revised")))
+  throw Error("Direct recheck requires --horizon --isolated and the frozen comparison");
 const keyIndex = process.argv.indexOf("--keys-from");
 const key = live ? parse(readFileSync(keyIndex < 0 ? ".env.local" : process.argv[keyIndex+1])).OPENAI_API_KEY : undefined;
 if (live && !key) throw Error("Missing evaluation key");
 function load(variant: string) {
   const runs = Array.from({length: Math.ceil(suite.cases.length/20)}, (_,part) => {
     const i = part + 1;
-    const label = "blind-"+variant+"-"+i;
-    const folder = regression && variant === "baseline" ? "docs/ai-evals/coverage/" : dir;
+    const replay = direct && variant==="candidate";
+    const label = replay ? "direct-"+i : "blind-"+variant+"-"+i;
+    const folder = replay ? "docs/ai-evals/direct/" : regression && variant === "baseline" ? "docs/ai-evals/coverage/" : dir;
     const run: Run = JSON.parse(readFileSync(folder+label+".json","utf8"));
+    if (direct && run.commit !== (replay ? "ed82c9207" : "8ded1219a"))
+      throw Error("Unexpected recheck revision");
     if (regression && variant === "baseline" && run.commit !== "5cae7fa36")
       throw Error("Expected frozen coverage baseline");
     if (run.label !== label || run.runs !== 1 || run.network !== "large") throw Error("Unexpected run");
@@ -100,11 +106,18 @@ function load(variant: string) {
   return {runs,answers};
 }
 const revised = process.argv.includes("--revised");
-const prefix = (isolated ? "pointwise-" : "") + ( control ? "blind-control-" : prior ? "blind-prior-" : revised ? "blind-revised-" : "blind-");
+const prefix = (direct ? "recheck-" : "") + (isolated ? "pointwise-" : "") + ( control ? "blind-control-" : prior ? "blind-prior-" : revised ? "blind-revised-" : "blind-");
 const sides = [load(prior ? "prior" : "baseline"),load(control ? "prior" : revised ? "revised" : "candidate")];
-if (holdout && new Set((regression ? [sides[1]] : sides).flatMap(s => s.runs.map(r => r.commit))).size !== 1)
+if (holdout && !direct && new Set((regression ? [sides[1]] : sides).flatMap(s => s.runs.map(r => r.commit))).size !== 1)
   throw Error("Holdout runs must share a commit");
-if (new Set(sides.flatMap(s=>s.runs.map(r => r.model+r.fixtures))).size !== 1) throw Error("Mismatched runs");
+// Only the archived recheck crossed Windows worktrees. Four fixture files
+// differed solely by CRLF. Pin both byte digests as well as both commits.
+const runKeys = sides.flatMap((side,i)=>side.runs.map(r=>{
+  if (direct && r.fixtures !== (i===1 ? "c0c461e75422" : "63d22f00fa92"))
+    throw Error("Unexpected recheck fixtures");
+  return direct ? r.model : r.model+r.fixtures;
+}));
+if (new Set(runKeys).size !== 1) throw Error("Mismatched runs");
 
 function answer(v: Answer) {
   return { text: v.answer.replace(/^::(?:people|list)\[.*?\]\s*$/gm,"").trim(), citations: v.sources };
