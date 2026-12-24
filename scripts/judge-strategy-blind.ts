@@ -10,12 +10,12 @@ import type { TaskResult } from "./lib/eval-ai-tasks";
 import { strategySuite, type ChatEvalFixture } from "./lib/eval-ai-fixtures";
 
 type Answer = NonNullable<TaskResult["strategyAnswers"]>[number];
-type Run = { label: string; model: string; fixtures: string; runs: number; network: string; commit:string;
+type Run = { sourceTree?:string; label: string; model: string; fixtures: string; runs: number; network: string; commit:string;
   tasks: {chat: {strategyAnswers: Answer[]; costMicros: number; metrics: Record<string, number>; cases:number; misses:string[]}} };
 type Vote = { winner: "A" | "B" | "tie"; reason: string; ms: number; input: number; output: number };
 type Pair = { id: string; digest: string; first: number; votes: Vote[] };
 const suiteName = strategySuite();
-const largeSuite = ["extended","transfer","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(suiteName);
+const largeSuite = ["restore","extended","transfer","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(suiteName);
 const holdout = suiteName !== "blind";
 const prior = process.argv.includes("--vs-prior");
 const regression = process.argv.includes("--coverage-regression");
@@ -97,6 +97,9 @@ function load(variant: string) {
       throw Error("Unexpected recheck revision");
     if (regression && variant === "baseline" && run.commit !== "5cae7fa36")
       throw Error("Expected frozen coverage baseline");
+    if (suiteName==="restore" && run.sourceTree !== (variant==="prior"
+      ? "8837ff8aa5b5ff4328445a0eb96c79ad266ce54d" : "77b68fb58a934cfc23da2ff76c1719f5225cb2f9"))
+      throw Error("Wrong source tree for "+variant);
     if (run.label !== label || run.runs !== 1 || run.network !== "large") throw Error("Unexpected run");
     return run;
   });
@@ -108,7 +111,7 @@ function load(variant: string) {
     // Never send empty answers to the judge or silently shrink the denominator.
     // A shared infrastructure failure must also be present in a separate retry.
     if (!row && (largeSuite || regression) && run.tasks.chat.cases === 20 && run.tasks.chat.misses.includes(c.id)) {
-      const retryLabel = (["field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(suiteName) ? "recovery-"+(i+1)+"-" : "recovery-")+run.label;
+      const retryLabel = (["restore","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(suiteName) ? "recovery-"+(i+1)+"-" : "recovery-")+run.label;
       const retry: Run = JSON.parse(readFileSync(dir+retryLabel+".json","utf8"));
       if (retry.label !== retryLabel || retry.model !== run.model || retry.fixtures !== run.fixtures ||
           retry.commit !== run.commit || retry.tasks.chat.cases !== 1 || retry.runs !== 1 || retry.network !== run.network)
@@ -131,7 +134,9 @@ function load(variant: string) {
 const revised = process.argv.includes("--revised");
 const prefix = (complete ? "full-" : "") + (direct ? "recheck-" : "") + (isolated ? "pointwise-" : "") + ( control ? "blind-control-" : prior ? "blind-prior-" : revised ? "blind-revised-" : "blind-");
 const sides = [load(prior ? "prior" : "baseline"),load(control ? "prior" : revised ? "revised" : "candidate")];
-if (holdout && !direct && new Set((regression ? [sides[1]] : sides).flatMap(s => s.runs.map(r => r.commit))).size !== 1)
+if (suiteName==="restore" && sides.some(s=>new Set(s.runs.map(r=>r.commit)).size!==1))
+  throw Error("Mixed revisions within variant");
+if (holdout && !direct && suiteName!=="restore" && new Set((regression ? [sides[1]] : sides).flatMap(s => s.runs.map(r => r.commit))).size !== 1)
   throw Error("Holdout runs must share a commit");
 // Only the archived recheck crossed Windows worktrees. Four fixture files
 // differed solely by CRLF. Pin both byte digests as well as both commits.
@@ -148,7 +153,7 @@ function answer(v: Answer) {
 function payload(i: number, swap: number) {
   const a = sides[swap].answers[i], b = sides[1-swap].answers[i];
   // No credit for an unpaired answer. Keep the full suite denominator.
-  if ((!a && !b) || (["transfer","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(suiteName) && (!a || !b))) return "unavailable";
+  if ((!a && !b) || (["restore","transfer","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(suiteName) && (!a || !b))) return "unavailable";
   if (!a || !b) throw Error("Asymmetric missing answer");
   const c = suite.cases[i];
   return JSON.stringify({records:complete ? fullRecords : records, update: c.id.endsWith("-withdrawn")

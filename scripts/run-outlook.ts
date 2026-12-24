@@ -6,8 +6,11 @@ import {existsSync, readFileSync} from "node:fs";
 const [variant, live, keys] = process.argv.slice(2);
 if (!["candidate","prior","baseline"].includes(variant) || live !== "--live" || !keys)
   throw Error("Expected candidate|prior|baseline --live <key file>");
-const suite = process.argv.includes("--atlas") ? "atlas" : process.argv.includes("--harbor") ? "harbor" : process.argv.includes("--compass") ? "compass" : process.argv.includes("--horizon") ? "horizon" : "outlook";
+const suite = process.argv.includes("--restore") ? "restore" : process.argv.includes("--atlas") ? "atlas" : process.argv.includes("--harbor") ? "harbor" : process.argv.includes("--compass") ? "compass" : process.argv.includes("--horizon") ? "horizon" : "outlook";
 const test = ["atlas","harbor","compass"].includes(suite) && variant!=="baseline";
+const restoreFlags = suite!=="restore" ? {} : Object.fromEntries(
+  ["FAST_RANK","QUICK_PLAN","DECISIONS","EVIDENCE","FOCUS","DIRECT","ROUTING","SYNTHESIS","SCOPE","BALANCED"].map(
+    flag=>["ORBIT_STRATEGY_"+flag,variant==="prior" || (variant==="candidate" && flag==="FAST_RANK") ? "on":"off"]));
 const dir = "docs/ai-evals/"+suite+"/";
 function batch(part:number, retry?:number) {
   const label = (retry ? "recovery-"+retry+"-" : "")+"blind-"+variant+"-"+part;
@@ -24,7 +27,7 @@ function batch(part:number, retry?:number) {
         ORBIT_STRATEGY_SCOPE:["atlas","harbor"].includes(suite) && variant==="candidate"?"on":"off",
         ORBIT_STRATEGY_SYNTHESIS:test && variant==="candidate"?"on":"off",
         ORBIT_STRATEGY_DIRECT:test?"on":"off",ORBIT_STRATEGY_FOCUS:test || variant==="candidate"?"on":"off",
-        ORBIT_STRATEGY_ROUTING:test || suite==="horizon" && variant==="candidate"?"on":"off"}});
+        ORBIT_STRATEGY_ROUTING:test || suite==="horizon" && variant==="candidate"?"on":"off", ...restoreFlags}});
     if (result.status!==0) throw result.error ?? Error("Failed "+label);
   }
   if (!retry) {

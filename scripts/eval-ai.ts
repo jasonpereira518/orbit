@@ -323,7 +323,8 @@ function fixtureDigest(): string {
     "ai-calendar-eval.json", "ai-capture-checks-eval.json", "ai-skip-gates-eval.json",
   ]) {
     try {
-      hash.update(readFileSync(join(FIXTURE_DIR, file)));
+      const bytes = readFileSync(join(FIXTURE_DIR, file));
+      hash.update(strategySuite()==="restore" ? bytes.toString("utf8").replace(/\r\n/g,"\n") : bytes);
     } catch {
       hash.update(`missing:${file}`);
     }
@@ -347,6 +348,7 @@ export type EvalReport = {
   model: string;
   date: string;
   commit: string | null;
+  sourceTree?: string;
   fixtures: string;
   runs: number;
   /** The candidate applied to the registry for this run, if any. */
@@ -414,6 +416,7 @@ async function main() {
     model: args.model,
     date: new Date().toISOString(),
     commit: gitCommit(),
+    ...(strategySuite()==="restore" ? {sourceTree:execFileSync("git",["rev-parse","HEAD:src"],{encoding:"utf8"}).trim()} : {}),
     fixtures: fixtureDigest(),
     runs: args.runs,
     ...(applied.length ? { candidate } : {}),

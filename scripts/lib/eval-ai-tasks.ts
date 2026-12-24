@@ -1604,7 +1604,7 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
           return await runQuestion();
         } catch (error) {
           // Synthetic-only retry. Include the failed attempt in elapsed time.
-          if (!strategyOnly || !["extended","transfer","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(strategySuite()) ||
+          if (!strategyOnly || !["restore","extended","transfer","field","network2","decisions","outlook","horizon","compass","harbor","atlas"].includes(strategySuite()) ||
               !(error instanceof Error) || !error.message.includes("Configure Clerk API keys")) throw error;
           log("  RETRY " + c.id + " after local Clerk failure");
           retried = true;
