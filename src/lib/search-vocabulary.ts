@@ -629,6 +629,32 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
   "very", "via", "while", "within", "without",
 ]);
 
+/** Who a request asks for when it asks for nobody in particular: "who should I talk to", "any good introductions?" */
+export const ANYONE: ReadonlySet<string> = new Set([
+  "anybody", "anyone", "connection", "connections", "intro", "introduction", "introductions", "intros", "people",
+  "person", "recommendation", "recommendations", "somebody", "someone", "suggestion", "suggestions", "who", "whom",
+]);
+/**
+ * What such a request is made of besides the words of asking and the smallest ones: ways of being
+ * in touch, how good and how soon. They say nothing of who is meant only where nothing else in the
+ * request does, since a coffee roaster is somebody in particular.
+ */
+export const SAYS_NOT_WHO: ReadonlySet<string> = new Set([
+  "approach", "ask", "asking", "back", "call", "catch", "chat", "chatting", "discuss", "email", "focus", "follow", "get",
+  "grab", "helpful", "helping", "invite", "message", "phone", "ping", "prioritize", "question", "questions", "reach",
+  "reaching", "reconnect", "see", "speak", "speaking", "talking", "text", "touch", "up", "write",
+  "breakfast", "coffee", "dinner", "drink", "drinks", "lunch",
+  "able", "available", "free", "good", "great", "interesting", "relevant", "right", "top", "useful", "valuable",
+  "worth", "worthwhile",
+  "afternoon", "currently", "day", "days", "evening", "first", "later", "moment", "month", "morning", "next", "now",
+  "soon", "time", "today", "tomorrow", "tonight", "week", "weekend", "year",
+  "actually", "also", "another", "any", "anything", "else", "ever", "just", "maybe", "might", "more", "most", "much",
+  "must", "new", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing", "things",
+  "goal", "goals", "networking", "plans", "priorities", "project", "projects",
+]);
+/** Small words that do say who after all: a place or an employer follows, or it is over: "who did I have coffee with". */
+export const SAYS_WHO: ReadonlySet<string> = new Set(["at", "did", "from", "had", "in", "near", "was", "were", "where"]);
+
 /** General words that start no name even right after "at" or "left": "at another firm", "left recently". */
 export const STARTS_NO_NAME: ReadonlySet<string> = new Set([
   "a", "after", "all", "already", "an", "another", "any", "before", "both", "each", "either", "elsewhere", "every", "few",

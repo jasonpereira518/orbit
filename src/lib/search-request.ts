@@ -11,8 +11,9 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN, REQUEST_FILLER,
-  SAME_PLACE, SAME_ROOT, SAME_WORK, SHORT_STATES, STARTS_ASKING, WHOLE_WORDS, WIDER_WORK,
+  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, NAMES_ALONE, NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PLACES_IN,
+  REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, STARTS_ASKING,
+  WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 export type RequestWord = {
@@ -57,9 +58,14 @@ export type SearchRequest = {
   looksLikeName: boolean;
   /** Every word was dropped, so `words` holds only the whole phrase, which few would match. */
   onlyAsking?: true;
+  /** A whole sentence that says nothing of who is meant: "who should I talk to this week". */
+  forAnyone?: true;
 };
 
-const MAX_WORDS = 8;
+/** The most words that are looked for. */
+export const MAX_WORDS = 8;
+/** Fewer may be the start of a sentence that goes on to say who: "who can help". */
+const MIN_SENTENCE = 4;
 /** Far more than anyone types. A pasted page is read no further, or it would take seconds. */
 const MAX_LENGTH = 1000;
 const MAX_NAME_WORDS = 4;
@@ -132,6 +138,14 @@ function mayBeName(typed: TypedWord[]): boolean {
     if (REQUEST_FILLER.has(text)) return !NEVER_A_NAME.has(text) && !(i === 0 && STARTS_ASKING.has(text));
     return !FTS_STOPWORDS.has(text);
   });
+}
+
+/** Whether a request asks for people, and nothing in it says which. */
+function asksForAnyone(typed: TypedWord[]): boolean {
+  const saysNothing = ({ text, negated, isName }: TypedWord, i: number) =>
+    !negated && !isName && (!SAYS_WHO.has(text) || typed[i + 1]?.text === "touch") &&
+    [FTS_STOPWORDS, REQUEST_FILLER, SHORT_FILLER, ANYONE, SAYS_NOT_WHO].some((words) => words.has(text));
+  return typed.length >= MIN_SENTENCE && typed.some(({ text }) => ANYONE.has(text)) && typed.every(saysNothing);
 }
 
 function stemOf(word: string): string {
@@ -317,6 +331,7 @@ export function parseSearchRequest(text: string): SearchRequest {
   const stems = typed.map((word) => stemOf(word.text));
   const known = lookUp(typed, stems);
   const inContext = readInContext(typed, known, looksLikeName);
+  const forAnyone = asksForAnyone(typed) && { forAnyone: true as const };
 
   const byStem = new Map<string, RequestWord>();
   const formsOf = new Map<RequestWord, string[][]>();
@@ -385,7 +400,7 @@ export function parseSearchRequest(text: string): SearchRequest {
   const full = all.filter((word) => !word.light).slice(0, MAX_WORDS);
   const light = all.filter((word) => word.light).slice(0, MAX_WORDS - full.length);
   const words = all.filter((word) => full.includes(word) || light.includes(word));
-  if (words.length) return { words, looksLikeName };
+  if (words.length) return { words, looksLikeName, ...forAnyone };
 
   // Every word was dropped ("Contact"), so the phrase itself is all there is to go on.
   const phrase = normalizeCompanyKey(query.normalize("NFC"));
@@ -394,5 +409,6 @@ export function parseSearchRequest(text: string): SearchRequest {
     words: [{ text: phrase, stem: phrase, prefix: false, alts: [], orgStem: orgStemOf(phrase, phrase) }],
     looksLikeName,
     onlyAsking: true,
+    ...forAnyone,
   };
 }

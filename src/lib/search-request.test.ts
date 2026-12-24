@@ -207,10 +207,35 @@ test("a query with nothing left is one word, the whole phrase, and says so", () 
     words: [{ text: phrase, stem: phrase, prefix: false, alts: [], orgStem: phrase }],
     looksLikeName: false,
     onlyAsking: true,
+    forAnyone: true,
   });
   // One of these is all there is of a company's name.
   assert.deepEqual(texts("Contact"), ["contact"]);
   assert.equal(parseSearchRequest("who knows Stripe?").onlyAsking, undefined);
+});
+
+test("a sentence that says nothing of who is meant asks for anyone", () => {
+  const anyone = [
+    "who can help me", "who should I talk to this week", "Who can help me with this?", "any good introductions for me?",
+    "who's worth a coffee", "Who would be good to reach out to?", "who should I grab lunch with next week",
+    "is there anyone I should reconnect with?", "someone to help with my project", "who else should I know",
+    "who should I get in touch with?", "anybody I should get back in touch with?", "who should I catch up with this week",
+    "who should I follow up with next",
+  ];
+  for (const query of anyone) assert.equal(parseSearchRequest(query).forAnyone, true, query);
+  const someone = [
+    // Too short to be more than the start of a sentence, or a name.
+    "who", "who can", "who can help", "coffee", "coffee this week",
+    // Something is said of them after all.
+    "who did I have coffee with", "who had lunch with me", "coffee roasters I should meet", "who should I meet in Oslo",
+    "who's looking for a job", "who lives near me", "who can help me at work", "who needs help this week",
+    "who should I get in with", "who likes good coffee", "who has the most experience", "who am I meeting this week", "who knows about coffee roasting",
+    // Nobody is asked for.
+    "how does this work", "what should I do today",
+  ];
+  for (const query of someone) assert.equal(parseSearchRequest(query).forAnyone, undefined, query);
+  // The words themselves are read as they always were, for whoever searches without goals.
+  assert.deepEqual(texts("who's worth a coffee"), ["coffee"]);
 });
 
 test("letters joined by an ampersand are one word", () => {

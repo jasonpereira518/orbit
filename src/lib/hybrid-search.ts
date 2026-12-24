@@ -18,7 +18,8 @@ import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
-import { parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
 import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
 
 export type SearchFilters = {
@@ -51,7 +52,8 @@ export type HybridSearchOptions = {
   /**
    * The user's goals and projects, which decide between people who fit about equally, as
    * closeness does. `false` leaves both out, for a caller that means one particular person.
-   * Late or failed counts as none. Defaults to `loadSearchContext`.
+   * Late or failed counts as none. Defaults to `loadSearchContext`. A request for nobody in
+   * particular ("who should I talk to this week") is answered from them alone.
    */
   context?: false | (() => Promise<SearchRequest[]>);
   /**
@@ -698,6 +700,19 @@ function withRelevance(rows: RankedContact[], valueOf: (row: RankedContact) => n
   });
 }
 
+/**
+ * What to look for when nobody in particular was asked for ("who should I talk to this week"): the
+ * goals' own words, those of the newest goal first, as many as a request has. Without what only
+ * starts like them, so that whoever is found has a word of a goal.
+ */
+function requestOf(goals: SearchRequest[]): SearchRequest {
+  const byStem = new Map<string, RequestWord>();
+  for (const word of goalMatcher(goals, { words: [], looksLikeName: false }).words) {
+    if (!byStem.has(word.stem) && !SAYS_NOT_WHO.has(word.text)) byStem.set(word.stem, { ...word, alike: undefined });
+  }
+  return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false };
+}
+
 /** What the second run of an over-narrow search takes from the first. */
 type Shared = { embedding: Promise<number[] | null>; goals: () => Promise<SearchRequest[]> };
 
@@ -719,14 +734,34 @@ export async function hybridSearchContacts(
   });
 }
 
-async function search(userId: string, options: HybridSearchOptions, shared: Shared): Promise<RankedContact[]> {
+/** Gives the first answer. Whoever wanted it early may be gone, which is no reason to lose the results. */
+function tellFirst(onInstant: HybridSearchOptions["onInstant"], ids: string[]): void {
+  try {
+    onInstant?.(ids);
+  } catch {}
+}
+
+/** `given` is what to look for in place of what was typed. */
+async function search(
+  userId: string,
+  options: HybridSearchOptions,
+  shared: Shared,
+  given?: SearchRequest
+): Promise<RankedContact[]> {
   const limit = Math.min(Math.max(options.limit ?? 12, 1), 80);
   /** For each arm but the words, and for how many of the people found are read in full. */
   const armLimit = Math.max(limit * 2, 40);
   const filter = filterCondition(userId, options.filters);
-  const { request, credited } = readRequest(options.query, options.filters);
+  const { request, credited } = given ? { request: given, credited: [] } : readRequest(options.query, options.filters);
   const guaranteed = request.words.map((_, i) => (credited.includes(i) ? 1 : 0));
   const useContext = options.context !== false;
+
+  if (request.forAnyone && useContext && !filter) {
+    // Everybody fits what was typed equally, so only the goals are asked, and no name or meaning.
+    tellFirst(options.onInstant, []);
+    const noMeaning = { ...shared, embedding: Promise.resolve(null) };
+    return search(userId, { ...options, query: "", onInstant: undefined }, noMeaning, requestOf(await shared.goals()));
+  }
 
   const lexical = Promise.all([
     wordsArm(userId, request, { filter, credited, expansionTerms: options.expansionTerms ?? [] }),
@@ -739,11 +774,7 @@ async function search(userId: string, options: HybridSearchOptions, shared: Shar
         .map(({ id }) => id)
         .sort((a, b) => tierOf.get(a)! - tierOf.get(b)!)
         .slice(0, limit);
-      try {
-        options.onInstant(ids);
-      } catch {
-        // Whoever wanted it early may be gone, which is no reason to lose the results.
-      }
+      tellFirst(options.onInstant, ids);
     }
     return { ...words, named };
   });

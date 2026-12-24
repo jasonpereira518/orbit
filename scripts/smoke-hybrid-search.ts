@@ -298,6 +298,7 @@ async function main() {
   await placesAsTyped(db);
   await searchContext(db);
   await goalsInNotes(db);
+  await goalsAlone(db);
   done("smoke-hybrid-search");
 }
 
@@ -338,6 +339,45 @@ async function goalsInNotes(db: Db) {
   ]);
   found = await hybridSearchContacts(small, { query: "designers" });
   check("a goal's small words in the notes bring nobody forward", same(names(found), ["Ann Close", "Bo Dog"]), names(found).join(", "));
+}
+
+/** "Who should I talk to this week" asks for nobody in particular, so the goals say who. */
+async function goalsAlone(db: Db) {
+  const account = "smoke-hybrid-goals-alone";
+  await addPeople(db, account, [
+    { fullName: "Ann Vine", title: "Winemaker", location: "Porto", closeness: 10, similarity: 0.3 },
+    { fullName: "Bo Vine", title: "Winemaker", location: "Leeds", closeness: 20 },
+    { fullName: "Cy Vine", title: "Winemaker", location: "Leeds", closeness: 80 },
+    { fullName: "Di Week", title: "Clerk", closeness: 90, notes: "Coffee every week. Got a new job.", similarity: 0.95 },
+    { fullName: "Ed Port", title: "Clerk", location: "Porto", closeness: 5 },
+    { fullName: "Flo Direct", title: "Clerk", company: "Direct Line", closeness: 95 },
+  ]);
+  const asked = "who should I talk to this week";
+  const find = (query: string, options: Partial<Parameters<typeof hybridSearchContacts>[1]> = {}) => hybridSearchContacts(account, { query, ...options });
+  check(`"${asked}" finds nobody without a goal, whoever is meant by it`, (await find(asked, { embedding: axisVector(0) })).length === 0);
+
+  await db.insert(userGoals).values({ userId: account, text: "Find a new winemaker or a director in Porto" });
+  // Fewer are in Porto than make wine, so that says more, as in any other search.
+  const inOrder = ["Ann Vine", "Ed Port", "Cy Vine", "Bo Vine"];
+  const instant: string[][] = [];
+  startQueryCount();
+  let found = await find(asked, { embedding: axisVector(0), onInstant: (ids) => void instant.push(ids) });
+  stopQueryCount();
+  const statements = capturedQueries().length;
+  check("with one, whoever has most of its words, then the closer, and nobody without a word of it", same(names(found), inOrder), names(found).join(", "));
+  check("with a relevance that falls", found[0]?.relevance === 1 && neverRises(found), JSON.stringify(found.map((h) => h.relevance)));
+  check("in no more statements than another search takes", statements <= 4, String(statements));
+  check("and a first answer of nobody, given once", same(instant, [[]]), JSON.stringify(instant));
+  for (const query of ["Who can help me with this?", "any good introductions for me?", "who's worth a coffee", "Who would be good to reach out to?"]) {
+    found = await find(query);
+    check(`"${query}" finds the same people`, same(names(found), inOrder), names(found).join(", "));
+  }
+  found = await find(asked, { context: false });
+  check("a caller without context gets nobody by a goal", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
+  found = await find(asked, { context: () => new Promise(() => {}) });
+  check("nor does anyone while the goals never come", found.length === 0, names(found).join(", "));
+  found = await find("who did I have coffee with");
+  check("a coffee that was had is looked for in the notes", names(found)[0] === "Di Week", names(found).join(", "));
 }
 
 async function ranking(db: Db) {
@@ -430,8 +470,10 @@ async function ranking(db: Db) {
   check("they come after anyone who really matches", same(names(hits), ["Nils Berg", "Kathryn", "Kathryne"]), names(hits).join(", "));
 
   // Nothing worth matching was typed, so nobody is made up.
-  hits = await search("who can help me?");
+  hits = await search("who can help me?", { context: async () => [] });
   check("a request with nothing to look for finds nobody", hits.length === 0, names(hits).join(", "));
+  hits = await search("who can help me?");
+  check("unless there are goals, which then say who", same(names(hits).sort(), [...byGoal].sort()), names(hits).join(", "));
 
   // What the filter guarantees counts as matched, for everyone who passes it.
   const canada = ["Canada", "Toronto", "Vancouver"];
