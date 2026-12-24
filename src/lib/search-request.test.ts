@@ -622,6 +622,7 @@ const FAMILIES: string[][] = [
   ["supply", "supplies"],
   ["surf", "surfs", "surfing", "surfer", "surfers"],
   ["swim", "swims", "swimming", "swimmer", "swimmers"],
+  ["travel", "travels", "traveling", "travelling", "traveler", "traveller"],
   ["tailor", "tailors", "tailoring", "tailored"],
   ["trade", "trades"],
   ["trader", "traders", "trading", "traded", "trades"],
@@ -1123,6 +1124,11 @@ test("whoever sees to what somebody needs is looked for as well", () => {
     ["someone who keeps the books", [["keeps the books", "bookkeeper"]]],
     ["our site is down again", [["site is down", "site reliability"]]],
     ["head of design", [["head", "director"], ["design", undefined]]],
+    // One or more of it, and whoever does it.
+    ["someone who takes pictures", [["takes pictures", "photographer"]]],
+    ["who raises money for charities", [["raises money for charities", "fundraiser"]]],
+    ["who works in factories", [["factories", "manufacturing"]]],
+    ["who builds bridges", [["builds bridges", "civil engineer"]]],
     // Before another word it only says of what kind that one is.
     ["tax lawyers", [["tax", undefined], ["lawyers", undefined]]],
     ["dog walkers", [["dog", undefined], ["walkers", undefined]]],

@@ -342,12 +342,18 @@ function maybeState(typed: TypedWord[], i: number, found: Array<Known | undefine
 /** For each typed word, what is known of it, or of the longest phrase it is part of. */
 function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
   const found: Array<Known | undefined> = typed.map(() => undefined);
+  // Stemming takes "pictures" and "raises" past "picture" and "raise".
+  const without = typed.map(({ text }) => text.replace(/ies$/, "y").replace(/(?<=x|ch|sh|ss)es$|(?<=[^s])s$/, ""));
+  const stemsWithout = without.map(stemOf);
+  const phraseAt = (start: number, length: number) =>
+    KNOWN_PHRASES.get(stems.slice(start, start + length).join(" ")) ??
+    KNOWN_PHRASES.get(stemsWithout.slice(start, start + length).join(" "));
   for (let start = 0; start < typed.length; ) {
     let length = Math.min(longestPhrase, typed.length - start);
     // Of one word only "at t" and the like can be a phrase.
-    while (length > 0 && !KNOWN_PHRASES.has(stems.slice(start, start + length).join(" "))) length--;
+    while (length > 0 && !phraseAt(start, length)) length--;
     if (length > 0) {
-      found.fill(KNOWN_PHRASES.get(stems.slice(start, start + length).join(" ")), start, start + length);
+      found.fill(phraseAt(start, length), start, start + length);
       start += length;
       continue;
     }
@@ -360,8 +366,7 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
       start = object + 1;
       continue;
     }
-    // The singular is tried as well because stemming takes "investors" past "investor".
-    const key = [word, stems[start], word.replace(/s$/, "")].find((k) => KNOWN_WORDS.has(k));
+    const key = [word, stems[start], without[start]].find((k) => KNOWN_WORDS.has(k));
     found[start++] = key === undefined ? undefined : KNOWN_WORDS.get(key);
   }
   return found;
