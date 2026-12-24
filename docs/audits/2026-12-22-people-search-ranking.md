@@ -10,11 +10,21 @@ what it still gets wrong. For whoever changes this search next.
 ## What changed for somebody who searches
 
 - A sentence works. Small words are read: "used to work at Google" asks for who left.
-- Other ways to say it are found: "VC" finds investors, "people in Texas" finds Austin, and "who could build me a
-  bookcase?" finds a carpenter.
+- Other ways to say it are found, as far as somebody listed them: "VCs" finds investors, "people in Texas" finds
+  Austin, and "who could build me a bookcase?" finds a carpenter.
 - Whoever matches part of the request is listed too, after those who match more of it.
 - Among people who fit about equally, the closer contact and who fits the user's goals come first.
-- "Who should I talk to this week?" is answered from the user's goals.
+- "Who should I talk to this week?" is answered from the user's goals, **but not in chat**.
+
+All five hold for the ask bar, the v1 API and the MCP tool. Elsewhere, and for meaning:
+
+| Where | What is different |
+| --- | --- |
+| Contacts | One or two letters find literal matches only, as before: "VC" finds no investor there. Literal matches are shown first, and the new order replaces them a moment later, unless another sort is chosen. A filter picks from the literal matches and the best 80 |
+| Chat, before it answers | For "who should I talk to this week?" this search finds nobody. Chat has its overdue follow-ups for that, and may look people up with the tool, which does use the goals. A model turns the question into filters: once it filters on Google, who left counts no more than who is there. For an open question a model then picks 12 of up to 60 people, so the order here is not the last word |
+| The constellation | It lights up who is found. The order plays no part |
+| Somebody named in chat; the ranking of mail | The search leaves closeness and goals out |
+| API, MCP tool, and the look-ups chat makes with it | Nobody is found by meaning. Contacts, the ask bar and the constellation ask for it from three words on, and chat always, where there is an AI key |
 
 | Part | What it does | Files in `src/lib` |
 | --- | --- | --- |
@@ -22,7 +32,8 @@ what it still gets wrong. For whoever changes this search next.
 | 2. Finding and shortlisting | one statement over texts, tags and work history; a rare word weighs more | `search-words-arm.ts`, `sql-text.ts`, `contact-count-memo.ts` |
 | 3. The final order | fit from 0 to 1, then a small nudge for closeness and goals | `search-fit.ts`, `contact-search-rank.ts` (names first) |
 
-`hybrid-search.ts` runs the three. Beside the statement it asks for names (`trigram-check.ts`) and meaning.
+`hybrid-search.ts` runs the three. Beside the statement it asks for names (`trigram-check.ts`) and, where it is given
+one to look for, meaning.
 
 ## Scores
 
@@ -59,7 +70,7 @@ and the first two missed.
 | --- | --- | --- |
 | First version, before any tuning, run twice | `b9e40f4a4`, `3772d3641` | .650 / .773 / .858 both times |
 | First look | `bc0b937f2` | .775 / .843 / .912: both targets missed, by one question and by .007 |
-| Second look, after the one more round that the plan allowed | `f58bc08d5` | the same |
+| Second look, after one more round of tuning, as agreed before the start | `f58bc08d5` | the same |
 | Third look, after the owner asked for one more round of tuning | `c2a68f41c` | .825 / .901 / .960 |
 | To write the floors | `26a4c2443` | the same |
 
@@ -77,12 +88,16 @@ and the first two missed.
 - One question is 2.5 points of the held-back set and 6.7 of a kind. Read small moves with that in mind.
 - The 340 people are made up and everything is in English. No score has a meaning match in it: there was no AI key,
   and no pgvector here. The pgvector query has not run since it was changed.
+- **The scores are of the search alone, not of an answer in chat.** On the tuning questions Contacts and the ask bar
+  score the same, and so does chat's call while no model has added filters or words. None of those questions asks for
+  nobody in particular, so what is answered from goals alone has no score there.
 
 ## Speed
 
-Milliseconds, today → new, on PGlite, on a shared computer whose speed swings up to threefold. **Compare only the two
-numbers of one run.** "Command" is `npm run eval:search -- --set tuning --size N`, with 6 rounds at 340 and 4 above.
-"Production handle" adds `NODE_ENV=production`, where the server keeps its database handle. Bold: slower than today.
+Milliseconds, today → new, of the search alone, on PGlite, on a shared computer whose speed swings up to threefold.
+**Compare only the two numbers of one run.** "Command" is `npm run eval:search -- --set tuning --size N`, with 6
+rounds at 340 and 4 above. "Production handle" adds `NODE_ENV=production`, where the server keeps its database handle.
+Bold: slower than today.
 
 | People | How | Median | p95 | Most statements |
 | ---: | --- | --- | --- | --- |
@@ -108,25 +123,28 @@ runs. In three others, where versions took turns, its median was a little better
 All but the first row are from `93fe4b7fc` or shortly before it. An account that has grown to 50,000 since it was last
 counted has one search of 423 ms instead of 46.
 
-**Not measured on Neon.** The local database runs one statement at a time, and Neon runs several side by side. Words
-and names in one statement, a large part of the gain at 340, saves one request there and not the sum of two. Less work
-in the database and the server should carry over. An early probe of the first word statement, against the slower of
-the two it replaced as on Neon, had it 7–25 ms **slower** at 5,000 people, and from 137 ms faster to 116 ms slower at
-50,000. Measuring takes a throwaway Neon branch with made-up people, and the owner's yes first.
+**Not measured on Neon.** The local database runs one statement at a time. Neon runs several side by side, so a search
+there waits for its slowest statement, not for the sum of them. A large part of the gain at 340 comes from asking for
+words and names in one statement. On Neon the two already ran side by side, so little of that gain is to be expected.
+Less work in the database and the server should carry over. An early probe compared the first version of the word
+statement with the slower of the two that it replaced, which is closer to Neon. It was 7–25 ms **slower** at 5,000
+people, and from 137 ms faster to 116 ms slower at 50,000. Measuring takes a throwaway Neon branch with made-up
+people, and the owner's yes first.
 
 ## What decides the order
 
 **Where a word matches** (`PLACE` and `SAID` in `search-words-arm.ts`), by what the small words say of it. A form is
 another ending of the word; a short form is another way of saying it.
 
-| Match | Nothing said | "at" | "in" | "near" | alumni | "ex-", left |
+| Match | Nothing said | "at" | "in" biotech | "near", or "in" Austin | alumni | "ex-", left |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Name | 1 | .6 | .6 | .6 | .6 | .6 |
 | Company, school or title | .97 | 1 | .97 | .7 | .97 | .7 |
 | Tag | .97 | .97 | .97 | .97 | .97 | .9 |
 | Job they have now | .97 | 1 | .97 | .7 | .97 | .7 |
-| Location, industry, how met, email, opportunities | .9 | .9 | 1 | 1 | .7 | .7 |
-| Form in a name, company, school or title | .9 | .9 | .9 | .7 | .9 | .7 |
+| Location, industry, how met, opportunities | .9 | .9 | 1 | 1 | .7 | .7 |
+| Form in a name | .9 | .6 | .6 | .6 | .6 | .6 |
+| Form in a company, school or title | .9 | .9 | .9 | .7 | .9 | .7 |
 | Short form in a company, school or title | .85 | .85 | .85 | .7 | .85 | .7 |
 | Short form in a tag | .85 | .85 | .85 | .85 | .85 | .85 |
 | Short form in a location, industry and so on | .85 | .85 | .85 | .85 | .7 | .7 |
@@ -135,28 +153,33 @@ another ending of the word; a short form is another way of saying it.
 | Summary or notes | .7 | .7 | .7 | .7 | .7 | .7 |
 | Anything else | .6 | .6 | .6 | .6 | .6 | .6 |
 
-The first column is as first written, but for the short form in a location, once .6. The others came with the small
-words. Tuned since: "at" from .97 to 1, or "people from Bank of America" put who lives in America first; a location
-after "ex-" from .9 to .7, since where people live is not what they left.
+- "In" or "from" before a place on the lists is read as "near", which is why "in Austin" stands there.
+- In a tag or in work history a form counts like the word itself. A short form is not found in work history, nor in a
+  name. An email address is found when all of it is typed, not by the company in it.
+- Where the small words only suggest a meaning, a word gets the better of its column and the first one. A company typed
+  as its whole name, and nothing else, gets .98 as a name does (`NAME_FIT` below).
+- The first column is as first written, but for the short form in a location, once .6. The others came with the small
+  words. Tuned since: "at" from .97 to 1, or "people from Bank of America" put who lives in America first; a location
+  after "ex-" from .9 to .7, since where people live is not what they left.
 
 | Constant | Value | What it does | Tuned |
 | --- | ---: | --- | --- |
-| **`search-words-arm.ts`**: `GUESSED_NAME` | .825 | a name that is only guessed at, "Sarah" in "ex-Google Sarah" | from .8, where "Married to Sarah" could pass her; .85 put who lives in France level with Air France |
+| **`search-words-arm.ts`**: `GUESSED_NAME` | .825 | a name that is only guessed at, "Sarah" in "ex-Google Sarah" | from .8, where "Married to Sarah" could pass her; at .85 a close Barbara from elsewhere passed who lives there for "people from Santa Barbara" |
 | `MIN_WEIGHT` | .5 | the least a word weighs; else ln(1 + (all − n + .5) / (n + .5)), n people having it | no; other curves tried and dropped |
 | `LIGHT_SHARE`, `LIGHT_TOTAL` | .2, .5 | a general word ("experience") against the lightest full one, and all of them | dropped entirely before |
 | `SHORTLIST`, `MAX_HITS`, `MAX_EXTRA_TERMS` | 400, 200, 4 | who gets the closer look; who comes back; terms chat may add | no |
-| **`search-fit.ts`**: `NAME_THRESHOLD`, `NAME_FIT` | .6, .98 | how alike a name must be to count; what the full name is worth | no |
-| `LONGER_NAME`, `STARTED_NAME` | .99, .95 | a longer name than was typed; its beginning, or an initial | new: "yusuf k" found every Yusuf |
+| **`search-fit.ts`**: `NAME_THRESHOLD`, `NAME_FIT` | .6, .98 | how alike the name of a person or a company must be to count; what all of it is worth | no |
+| `LONGER_NAME`, `STARTED_NAME` | .99, .95 | a longer name than was typed; its beginning, or an initial | new: "Priya R" found every Priya |
 | `LOOKS_ALIKE` | .2 | only starts like the word ("direction" for "directors"), beside a full word | from .003, where closeness passed it, to .3, then .2 |
 | `ONLY_LOOKS_ALIKE` | .003 | the same without a full word: found, and last | at .3, "sales" put a Salesforce admin first |
 | `MEANING_FLOOR`, `MEANING_RANGE`, `MEANING_SHARE` | .25, .45, .5 | meaning makes up at most half of what is missing | no, and never scored |
-| `CONTEXT_CAP`, `BELOW` | .12, .99 | the most that closeness and goals add, and less than .6 of the lightest full word; goals count double | value no; it was the lightest of all words |
+| `CONTEXT_CAP`, `BELOW` | .12, .99 | the most that closeness and goals add, and less than .6 of the lightest full word; goals count double | value no; general words were later left out of "lightest" |
 | `NOTED`, `WORDS_TO_MATCH` | .5, 3 | a goal's word found only in the notes; words that show a goal fits | notes did not count before |
 | `WEAKEST_PLACE` | .6 | the last row above; also what seeing to a need is worth, against the least telling word beside it | no |
 | **`search-request.ts`**: `MAX_WORDS`, `MAX_LENGTH`, `MAX_NAME_WORDS`, `MAX_FORMS`, `MIN_MISSPELLED` | 8, 1000, 4, 6, 6 | words and characters read; words in a name; forms per word; letters a word needs to be checked for a slip | no |
-| **`hybrid-search.ts`**: `SEMANTIC_SIMILARITY_FLOOR`, `RECALL_GUARD_DIVISOR`, `RRF_K`, `SPARES`, `CONTEXT_WAIT_MS` | .25, 4, 60, 3, 50 | meaning kept; a filter that fills under a quarter page searches wider; the last tie; spare people read; longest wait for goals | no |
+| **`hybrid-search.ts`**: `SEMANTIC_SIMILARITY_FLOOR`, `RECALL_GUARD_DIVISOR`, `RRF_K`, `SPARES`, `CONTEXT_WAIT_MS` | .25, 4, 60, 3, 50 | meaning kept; a filter (only chat has them) that fills under a quarter page searches wider; the last tie; spare people read; longest wait for goals | no |
 | **`trigram-check.ts`**: `TENTHS_ALIKE`; and three numbers inside `hybrid-search.ts` | 3; 2, 40, .9 | tenths alike from which a name is found at all; names and meaning each bring twice a page, 40 at least; who only the wider search finds gets .9 of the lowest | no |
-| **`search-context.ts`**: `MAX_GOALS`, `MAX_PROJECTS`; **`contact-count-memo.ts`**: `TTL_MS` | 5, 10, 60000 | the newest goals and projects read; how long the size of an account is remembered, in ms | only the last, for speed |
+| **`search-context.ts`**: `MAX_GOALS`, `MAX_PROJECTS`; **`contact-count-memo.ts`**: `TTL_MS` | 5, 10, 60000 | the newest goals and projects read; how long the size of an account is remembered, in ms | no; the last is new, for speed |
 
 ## Word lists
 
@@ -177,15 +200,15 @@ All are in `search-vocabulary.ts`, with some thirty short ones that `search-cues
   so that goes one way. Try ten requests with it, and ten where it must do nothing: in a name, in a title, in a place.
   Keep one of each in `search-request.test.ts` or `smoke-hybrid-search`.
 - **The lesson of the last round:** a change that stops something must also be tried on what it should leave alone.
-  The rule that kept the vet out of "who has a dog" also took the accountant from "who has tax experience". It was
-  found with requests that a reviewer made up.
+  The rule that kept the vet out of "who has a dog" also took the accountant from "who has tax experience". The
+  benchmark did not show it. Somebody who had not written the rule found it, by trying requests of their own.
 
 ## Expectations changed in smokes and tests
 
 | Where | Change | Why |
 | --- | --- | --- |
 | `smoke-behavior-golden`, "Sarah" | Marcus Webb now before David Kim | Sarah introduced both, and Marcus is closer |
-| the same, relevance after the first | "OpenAI" .995 → .956; "Sarah" .492, .477 → .877, .865 | now a share of the first one's score. An API or MCP client that compares it with a fixed number will notice |
+| the same, relevance after the first | "OpenAI" .995 → .956; "Sarah" .492, .477 → .877, .865 | now a share of the first one's score. MCP clients get this number, and the ranking of mail multiplies by it (12 of 100 points at most). The v1 API does not return it |
 | `chat-context-company.json` | relevance 1, .984, .968 → 1 for all three; `fit` 1 is new | all three are at Acme, and differed only by position |
 | `chat-context-person.json` | `fit` .833 is new | "last" and "about" are general words |
 | `smoke-security-lint` | four more reviewed places with raw SQL | the new statement; they hold only our own names and numbers |
@@ -196,14 +219,21 @@ a dog" finds the owners and no vet, and "someone for a dog" the vets.
 
 ## Known limits
 
-Tried on the finished code, but for those marked ¹, which are from reports. **Worse** means that today's search has it
-right, or shows nobody where the new one shows somebody wrong.
+These are the limits known, not all there are: everybody who looked found more. They were tried on the finished code,
+but for those marked ¹, which are from reports. **Worse** means that today's search has it right, or finds nobody where
+the new one shows somebody wrong, or puts them first.
 
-**Usual, and each worth a task of its own**
+**Usual, and the first three worth a task of their own**
+- **Needs and other names reach only what somebody listed.** Of 526 everyday requests, written with the titles that
+  would answer them, 421 find one (today 198). Even that flatters: whoever wrote them then added words for what was
+  missed. Before that, 136 of the last 169 did. "My tooth hurts" finds no dentist. The .933 for `synonym` is no measure
+  of this either: ten of its fifteen questions were tuned on, the bookcase among them.
 - **A title with a slash.** "CEO" does not find a "Founder/CEO", nor "accountant" a "CPA/Accountant"; today neither.
   Postgres reads it as a path. It takes a change to the index or a second look at titles.
 - **A smaller town with a short state.** For "designers in California", one in "Fresno, CA" is level with one in Oslo.
-  Towns in `PLACES_IN` are found, and "designers in CA" is right.
+  Towns in `PLACES_IN` are found, and "designers in CA" is right. **Worse.**
+- **By place of use** (first section): chat's search answers nothing from goals alone, and a filter on a company hides
+  who left it. On Contacts "VC", "PM" and "SF" find literal matches only.
 
 **Names and employers**
 - "garcia" misses Ana García, though "Ana Garcia" is found. It takes a stored name without accents.
@@ -211,7 +241,7 @@ right, or shows nobody where the new one shows somebody wrong.
 - "Founders from Santa Barbara" puts a much closer founder called Barbara first. No value tried mends it.
 - "don" beside 45 people at Don Foods misses Maya Donovan, and "dean" beside 205 deans Ann Deanfield.
 - "Sales" puts somebody at Salesforce before "was in sales" in the notes. **Worse.**
-- "Who worked at MIT" misses "Massachusetts Institute of Technology": work history goes by name.
+- "Who worked at MIT" misses "Massachusetts Institute of Technology" in work history.
 - "ex-Google or Uber" can put who is at Uber now first; "used to work at Google or Uber" does not.
 - "ex-Poetry Press" puts who works there now first, since poetry is a craft; "ex-Quill Press" does not.
 
@@ -219,19 +249,21 @@ right, or shows nobody where the new one shows somebody wrong.
 - English only: "abogado" finds nobody. "Not" is ignored: "designers not in sales" puts sales first.
 - "Bookkeepers" misses "keeps the books". "Who will be in Oslo" puts who lives there before who will be.
 - "Columbus, OH": a closer contact in Columbus, Georgia comes before one in "Columbus, Ohio".
-- "People in northern Italy" puts Northern Trust in Oslo before Milan, and "housing lawyers" Houston before Boston.
+- "People in northern Italy" puts Northern Trust in Oslo before Milan.
+- "Housing lawyers" puts a lawyer in Houston before one in Boston, though neither has to do with housing. **Worse.**
 - "Someone from Texas Children's Hospital" puts a much closer Texan at another children's hospital first. **Worse.**
 
 **Jobs, needs and goals**
 - "Anyone doing law around Boston" and "law and public policy" do not count an attorney as law. "Someone for my car
   and my sink" finds the plumber only.
 - A bare Baker, Pilot, Architect, Coach or Vet is not found for a need, since each means more than that.
-- "Who has a big dog" lists the vet after the owner. "Who survived cancer" shows an oncologist, and "the CEO of Cake"
-  a pastry chef, where nobody fits. **Worse.**
-- "Who could invest in my startup" has an investor relations manager level with an angel investor.
-- Goals: "meet founders who raised a seed round" puts an investor before a founder with no word on it, "raise money for a
-  museum" an investor before the museum, and "land a job" finds a land surveyor. Only requests worded as in
-  `ASKS_FOR_ANYONE` are answered from goals: "who have I not talked to" is not.
+- "Who has a big dog" lists the vet after the owner, "who survived cancer" an oncologist, and "the CEO of Cake" shows
+  a pastry chef where nobody fits. **Worse.** "Who has a dog to walk" puts the dog walker first, today too.
+- "Who could invest in my startup" has an investor relations manager level with an angel investor. **Worse.**
+- Goals: with "meet founders who raised a seed round" an investor comes before a founder whose profile does not mention
+  a round. "Raise money for a museum" puts an investor before the museum's director, and "land a job" finds a land
+  surveyor. **Worse,** all three. Only requests worded as in `ASKS_FOR_ANYONE` are answered from goals alone: "who
+  have I not talked to" is not.
 
 **Spelling, crowds and other processes**
 - Right words are taken for slips: "Boeing" shows a boxing coach where nobody is there. **Worse.** One check in the
@@ -262,4 +294,5 @@ Both leave out that conditions fell. On the tuning set:
   as a whole, and must always give `--set tuning` at 340.** Without it both sets are scored.
 - The ranking smoke scores the held-back set too, and a failure there prints its totals: one more look. After this
   many, new held-back questions would be worth more than another run.
-- To raise the floors, somebody who does not tune adds `--json <the floors file>`. "Today" must stay the same.
+- To raise the floors, somebody who does not tune runs `npm run eval:search -- --json <the floors file>`, without
+  `--set` or `--size`, with which it stops. That scores the held-back set. "Today" must come out the same.

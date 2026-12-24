@@ -149,9 +149,10 @@ Naming trap: `lib/background-jobs.ts` is the *browser* job widget, and `lib/jobs
   (`lib/chat-tool-loop.ts`) and people search.
 - **People search** (`lib/hybrid-search.ts`; Contacts, chat, the API and MCP): the request is read by word
   lists, without AI (`lib/search-request.ts`, `lib/search-cues.ts`, `lib/search-vocabulary.ts`). One statement
-  finds and shortlists by text, tags and work history (`lib/search-words-arm.ts`), beside a name query and a
-  meaning query (pgvector). `lib/search-fit.ts` orders them by fit, then a little by closeness and goals. How
-  well it does, every constant and the known limits: [audit note](audits/2026-12-22-people-search-ranking.md).
+  finds and shortlists by text, tags and work history (`lib/search-words-arm.ts`), beside a name query and, in the
+  app but not for the API or MCP, a meaning query (pgvector). `lib/search-fit.ts` orders them by fit, then a
+  little by closeness and goals. How well it does, what differs from place to place, every constant and the known
+  limits: [audit note](audits/2026-12-22-people-search-ranking.md).
 - **Tools** (`lib/tools/`): one registry shared by in-app chat and the MCP server.
 - **Decisions** (`lib/decisions/`): a chain of Jev (TypeSafe classifier) → the account's LLM → a
   deterministic rule, used by capture, duplicates, calendar, notes, recruiters and chat routing.
