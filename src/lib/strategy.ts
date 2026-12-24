@@ -17,6 +17,21 @@ export const evidenceFirst = (userId: string) => strategyEnabled(userId) &&
 
 export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.env.ORBIT_STRATEGY_FOCUS === "on";
 
+export const scopeEnabled = (userId:string) => focusEnabled(userId) &&
+  process.env.ORBIT_STRATEGY_SYNTHESIS === "on" && process.env.ORBIT_STRATEGY_SCOPE === "on";
+
+export function scopeInstructions(question:string) {
+  const condition = /\b(must|require\w*|condition\w*|need\w*|before|after|only|already|enough|without|promise\w*|offer\w*|constraint\w*|can I|guarantee\w*)\b/i.test(question);
+  const growth = /\b(pilot|experiment|growth|users?|activat\w*|adoption|test|metric\w*|scale)\b/i.test(question);
+  return [
+    "Use the supplied records directly. Only look up missing decisive facts, silently before answering. Give one final answer. Omit unrelated goals and follow-ups.",
+    "Lead with the choice or correction. Ground each role separately: full name, exact supporting detail and inline citation [eN]. A title, language, audience or affiliation alone cannot prove a skill, eligibility rule or offer. If no match, say so.",
+    condition && "Check each premise. Distinguish stated requirements from preferences and your suggestions. Do not transfer one person's conditions to someone else. Note what remains unconfirmed.",
+    "For a fact give only the requested evidence. For advice give an immediately usable ask per role and the decision it informs. Show dependencies only where supported. Do not add an outreach draft or recap.",
+    growth && "For experiments propose a specific comparison, timebox, pass threshold and fallback. Measure the requested outcome rather than exposure.",
+  ].filter(Boolean).join("\n");
+}
+
 export function synthesisInstructions(question:string) {
   return [
     "Resolve each requested role separately against the dated records. Match work and audience before title. Check contrary evidence. Skip unrelated goals.",

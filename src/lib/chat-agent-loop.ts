@@ -30,7 +30,7 @@ import { createProposalSink, proposerTools } from "@/lib/tools/chat-proposals";
 import { createAutoApplyGate, EXPLICIT_ASK_RE, rollBackApplied, type AutoApplyGate } from "@/lib/chat-auto-apply";
 import { randomUUID } from "node:crypto";
 import { createToolDriver, type ModelTool, type ToolCall, type ToolDriver } from "@/lib/ai-tools";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance, quickPlanEnabled, evidenceFirst, evidenceInstructions, focusEnabled, focusedInstructions, synthesisInstructions } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, publicStrategyLookup, STRATEGY_RULES, strategyGuidance, quickPlanEnabled, evidenceFirst, evidenceInstructions, focusEnabled, focusedInstructions, synthesisInstructions, scopeEnabled, scopeInstructions } from "./strategy";
 import type { AiAccess } from "@/lib/ai-access";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import { cleanMemoryText } from "./chat-memory-text";
@@ -377,6 +377,11 @@ export async function answerWithLookups(
     // Current headcounts cannot answer a historical roster question.
     args.orgRosters = [];
   }
+  const scopedAdvice = !!plan && scopeEnabled(userId);
+  // The general attention queue can inject an unrelated follow-up into a
+  // specific decision. Keep commitments, explicit requests and all sources.
+  if (scopedAdvice && !/\b(follow.up|remind\w*|overdue|owe|due|attention|commitment\w*|outstanding)\b/i.test(ctx.q))
+    args.attentionLite = null;
   const prompt = buildChatPrompt(args);
   // Only mint citations for records that survived the prompt budget.
   const history = ctx.historicalRecords?.split("\n").map((line,i) => {
@@ -432,9 +437,13 @@ export async function answerWithLookups(
   const synthesize = focused && process.env.ORBIT_STRATEGY_SYNTHESIS === "on";
   const precise = evidenceFirst(userId) && !!plan;
   const decisions = !precise && quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_DECISIONS === "on";
+  const advice = !plan ? "" : scopedAdvice ? scopeInstructions(ctx.q)
+    : synthesize ? synthesisInstructions(ctx.q)
+    : focused ? focusedInstructions(ctx.q)
+    : precise ? evidenceInstructions(ctx.q) : strategyGuidance(ctx.q, plan);
   const userPrompt = [
     contextPrompt,
-    plan && (synthesize ? synthesisInstructions(ctx.q) : focused ? focusedInstructions(ctx.q) : precise ? evidenceInstructions(ctx.q) : strategyGuidance(ctx.q, plan)),
+    advice,
     !focused && quickPlanEnabled(userId) && "If supplied records answer the question, answer directly without redundant lookups. For a fact, give the answer and its dated source in one or two sentences. For advice, use one compact line per role: evidence with citation, then an actionable ask. Add only the requested sequence, decision or experiment. Avoid restating the question or repeating a name in a closing summary. Preserve all conditions, uncertainties and requested detail.",
     plan && /\bintro(?:duction)?s?\b/i.test(ctx.q) && "Verify who explicitly offered to introduce the user, to whom, and under what conditions. Being introduced to someone is not an offer by them. An employee or previous collaborator alone is not an introduction path.",
     history && "Lead with the historical result. Do not describe current search results or headcounts as historical evidence. Distinguish the record date from a real-world employment date. If prior knowledge is missing, say only what the dated observations support.",

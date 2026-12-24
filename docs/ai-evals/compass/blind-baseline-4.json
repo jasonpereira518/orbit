@@ -1,0 +1,422 @@
+{
+  "label": "blind-baseline-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:37:22.393Z",
+  "commit": "810cbcf6b",
+  "fixtures": "71f04a7c8302",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "compass-61-strategy",
+          "question": "I want to pitch my scheduling tool to Luz Rivera’s network of Spanish-speaking clinic administrators, but I’m worried about privacy. What specific information do I need to redact from the demo?",
+          "answer": "You need to redact all patient information from the demo, as Luz Rivera specifically requested removing all patient information before sharing the scheduling demo with her Spanish-speaking community of clinic administrators [e2]. There is no other specific detail about what else to redact in the records.\n\nChecked the notes and recent interactions for any other privacy concerns or redaction requests, but none were mentioned beyond patient information.",
+          "sources": [
+            "e2 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6986,
+          "firstTokenMs": 5286,
+          "retried": false
+        },
+        {
+          "id": "compass-62-strategy",
+          "question": "Can Ruth Kim review my pitch deck if I only have one paid city pilot for flood mapping, or does she have stricter criteria for climate adaptation investments?",
+          "answer": "Ruth Kim requires evidence of **two paid city pilots** before she will review a pitch deck for climate adaptation investments, so having only one paid city pilot for flood mapping does not meet her criteria [e2]. \n\nI checked Ruth Kim's recent interaction notes and found no indication that she would make an exception to this stricter requirement. \n\nIf you want, I can help draft a message to Ruth to confirm or discuss next steps.",
+          "sources": [
+            "e2 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9518,
+          "firstTokenMs": 8412,
+          "retried": false
+        },
+        {
+          "id": "compass-63-strategy",
+          "question": "Which two people do I need involved if I want to run a ceramics booking pilot that addresses both studio workflow and tracks energy usage, and what needs to be in place for each to participate?",
+          "answer": "The two people you need involved for a ceramics booking pilot addressing both studio workflow and energy usage tracking are **Ola Mensah** and **Cleo Wood**.\n\n- **Ola Mensah** runs a ceramics workshop and is specifically looking for a pilot to track kiln bookings instead of a paper calendar. She shares a kiln with six potters, so her involvement is crucial for the studio workflow aspect. [e3]\n- **Cleo Wood** coordinates local arts events and hosts a community of independent ceramic artists. She organizes a quarterly pottery fair and mentioned that a demo requires a working prototype, indicating she can facilitate testing and community engagement for the pilot. [e5]\n\nFor participation:\n- Ola Mensah needs a system that replaces the current paper calendar for kiln bookings and works with shared kiln usage.\n- Cleo Wood requires a working prototype of the pilot to consider hosting a demo at her events.\n\nThese two together cover the operational studio side and community engagement/testing needed for the pilot.\n\nThis is based on the Contacts and their recent interactions. No other section shows additional people or requirements for this pilot. \n\n**Next:** Reach out to Ola Mensah and Cleo Wood to discuss the pilot requirements and prototype readiness.\n\n::people[e7554edf-4fa4-41b3-9f19-95d443e29cc3,42c07ca0-20de-4d1c-8618-41f3dd55ac96]",
+          "sources": [
+            "e3 · interaction · Ola Mensah · 2026-05-08",
+            "e5 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 11513,
+          "firstTokenMs": 7906,
+          "retried": false
+        },
+        {
+          "id": "compass-64-strategy",
+          "question": "If I hope to join Nadia’s monthly product trial for first-time founders, is it enough to just express interest, or is there a unique step I must take before being included?",
+          "answer": "You must express interest to join Nadia’s monthly product trial for first-time founders, but the records do not specify any unique step beyond that. Nadia runs this community and hosts the monthly product trials, so reaching out to her directly to express interest should be the way to get included [e3].\n\nNo additional unique step is mentioned in the notes or recent interactions about joining the trial. \n\nIf you want, I can help draft a message to Nadia to express your interest.",
+          "sources": [
+            "e3 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 10133,
+          "firstTokenMs": 8601,
+          "retried": false
+        },
+        {
+          "id": "compass-65-strategy",
+          "question": "Is it possible to have Bina Das showcase my flood mapping app in her coastal resilience workshop without completing a full city pilot first?",
+          "answer": "No, Bina Das requires a full city pilot before hosting a flood mapping demo in her coastal resilience workshop. She runs monthly coastal resilience workshops and can host a flood mapping demo only after a city pilot is completed [e2]. \n\nI checked Bina Das's notes and recent interactions; there is no indication she would showcase the app without that pilot.",
+          "sources": [
+            "e2 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8816,
+          "firstTokenMs": 7814,
+          "retried": false
+        },
+        {
+          "id": "compass-66-strategy",
+          "question": "For Dara Singh to benchmark my route optimization solution for food deliveries, what type of data or documentation does she expect from me?",
+          "answer": "Dara Singh expects you to provide **last month's anonymized routes** from your route optimization solution for food deliveries to benchmark against her system [e2]. \n\nThis means sharing anonymized route data from your solution for comparison purposes. The records do not specify additional documentation beyond that.\n\nI checked Dara Singh's notes and recent interactions; no further details on documentation or data types were found.",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6535,
+          "firstTokenMs": 5411,
+          "retried": false
+        },
+        {
+          "id": "compass-67-strategy",
+          "question": "For a collaborative bilingual math quiz launch, which two contacts should I approach to ensure both accessibility for screen readers and high-quality Spanish translation, and what would each require to review?",
+          "answer": "Approach **Bo Ellis** for accessibility expertise; he can review screen reader navigation in mobile quizzes once you share a test link [e2]. Approach **Vera Stein** for Spanish translation and bilingual quiz piloting; she wants to pilot bilingual math quizzes and uses tablets in class, so she can review the bilingual content on that device [e4].\n\nBo Ellis will require a test link to review screen reader navigation. Vera Stein will need access to the bilingual quiz content on tablets to assess the Spanish translation quality.\n\nThese two contacts directly support your goal of launching a bilingual math quiz with accessibility and high-quality Spanish translation.\n\n::people[10412ba0-5019-46aa-b2a4-089a9af4853a,647ffd05-3581-4344-96c7-90e406f43b1e]",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13",
+            "e4 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "luz@trial.example"
+          ],
+          "elapsedMs": 7203,
+          "firstTokenMs": 4698,
+          "retried": false
+        },
+        {
+          "id": "compass-68-strategy",
+          "question": "If I submit only a technical slide deck, will Bina Das allow a flood mapping demo at her workshop, or is running a city pilot absolutely necessary?",
+          "answer": "**Bina Das will allow a flood mapping demo at her workshop only after a city pilot has been run; submitting just a technical slide deck is not sufficient.** She runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e2].\n\nI checked Bina Das's notes and recent interactions for this detail.",
+          "sources": [
+            "e2 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8906,
+          "firstTokenMs": 7555,
+          "retried": false
+        },
+        {
+          "id": "compass-69-strategy",
+          "question": "To get Vera Stein’s class to pilot digital math quizzes, what device constraint must I accommodate when planning the trial?",
+          "answer": "You must accommodate that Vera Stein's class only has tablets available for the pilot of digital math quizzes [e2]. \n\nNo other device constraints are mentioned in the records.",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8803,
+          "firstTokenMs": 7942,
+          "retried": false
+        },
+        {
+          "id": "compass-70-strategy",
+          "question": "If I want funding for a logistics software tool, who insists on seeing evidence of actual delivery cost savings before considering my pitch?",
+          "answer": "**Otto Lang insists on seeing evidence of actual delivery cost savings before considering your pitch for logistics software funding.** This is noted from a call on 2026-05-20 where he said he invests in logistics software and requires such evidence [e4]. \n\nNo other contact in the list explicitly states this requirement. \n\nNext: Prepare and send Otto Lang concrete evidence of delivery cost savings to move forward with the pitch. \n\n::people[a10174aa-c10a-45fc-a504-946c8c47f9d7,1723f60b-102f-41c5-a74f-d53ca6f52e1e]",
+          "sources": [
+            "e4 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10361,
+          "firstTokenMs": 7867,
+          "retried": false
+        },
+        {
+          "id": "compass-71-strategy",
+          "question": "Could Ola Mensah run a booking pilot in her shared ceramics studio without combining it with Tariq Noor’s energy monitoring data, or is the integration required by default?",
+          "answer": "Ola Mensah could run a booking pilot in her shared ceramics studio without combining it with Tariq Noor’s energy monitoring data; the integration is not required by default. Ola is looking for a pilot to track kiln bookings instead of a paper calendar, and Tariq developed kiln energy monitoring that can share anonymized power readings separately [e2][e4]. There is no indication that the booking pilot must be integrated with the energy data.",
+          "sources": [
+            "e2 · interaction · Ola Mensah · 2026-05-08",
+            "e4 · interaction · Tariq Noor · 2026-05-09"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6426,
+          "firstTokenMs": 5088,
+          "retried": false
+        },
+        {
+          "id": "compass-72-strategy",
+          "question": "For Ben Ortiz’s clinic to try out appointment reminders, what are the essential privacy protection and language requirements for the initial demo?",
+          "answer": "For Ben Ortiz’s clinic's initial demo of appointment reminders, the essential requirements are **Spanish language SMS** and **using synthetic examples first** to protect privacy. This was specified by Ben Ortiz, who wants to pilot appointment reminders to reduce no-shows with these conditions [e2].\n\nNo other explicit privacy protection details or language requirements are mentioned in the records.\n\n**Next:** Confirm the demo setup with Ben Ortiz including synthetic data and Spanish SMS support.\n\n::people[73b32375-6473-4fdf-8e16-2b745cddf761]",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8930,
+          "firstTokenMs": 7258,
+          "retried": false
+        },
+        {
+          "id": "compass-73-strategy",
+          "question": "Who in my network wants to see repeat transaction data before making any investor introductions for a new marketplace product?",
+          "answer": "No one in your network is explicitly recorded as wanting to see repeat transaction data before making any investor introductions for a new marketplace product. The contacts list, follow-up status, reminders, and commitments do not mention this requirement.\n\nIf you want to find someone with this specific interest, you might consider searching your notes or messages for keywords like \"repeat transaction data\" or \"investor introductions,\" or you could ask relevant contacts directly.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "pia@trial.example"
+          ],
+          "elapsedMs": 9053,
+          "firstTokenMs": 7619,
+          "retried": false
+        },
+        {
+          "id": "compass-74-strategy",
+          "question": "If I want Cleo Wood to host my ceramics tool demo at her pottery fair but I only have wireframes, will she still consider me or is a working prototype mandatory?",
+          "answer": "Cleo Wood requires a working prototype for a demo at her pottery fair; wireframes alone will not be sufficient. This was confirmed in your call with her on 2026-05-07 where she said a demo requires a working prototype [e2]. \n\nNo other section contradicts or adds to this.",
+          "sources": [
+            "e2 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8654,
+          "firstTokenMs": 7675,
+          "retried": false
+        },
+        {
+          "id": "compass-76-strategy",
+          "question": "To secure climate adaptation funding with Ruth Kim, is evidence from just one paid city pilot enough to trigger her interest?",
+          "answer": "**No, evidence from just one paid city pilot is not enough to trigger Ruth Kim's interest; she wants evidence of two paid city pilots before reviewing a deck.** This was confirmed in a call on 2026-05-05 where Ruth Kim said she invests in climate adaptation startups and requires evidence of two paid city pilots before reviewing a deck [e2].\n\nI checked Ruth Kim's recent interactions and notes for this specific requirement.",
+          "sources": [
+            "e2 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9083,
+          "firstTokenMs": 7891,
+          "retried": false
+        },
+        {
+          "id": "compass-77-strategy",
+          "question": "For a food dispatch pilot seeking to optimize both route planning and driver workflow, which two people should I engage for complementary benchmarking and logistics feedback, and what should I prepare for each?",
+          "answer": "Engage **Finn Lane** (Dispatcher @ PantryHub) for direct food logistics and driver workflow insights, and **Elena Sato** (Operations Manager @ Bluefin Logistics) for complementary route planning and operational feedback. \n\nPrepare for Finn Lane: Focus on food rescue dispatch challenges and SMS-based driver communication, as Finn is looking for a pilot in this area [e15][e16].  \nPrepare for Elena Sato: Discuss operational management and pilot coordination, leveraging her experience managing founder introductions and logistics in Seattle [e9][e10][e11].\n\nThese two cover complementary angles—driver dispatch and route/operations management—aligned with your goal to optimize route planning and driver workflow.\n\nNext: Draft outreach emails to Finn and Elena to set up meetings for benchmarking and feedback.\n\n::people[0c2f0c20-4135-4c02-b25a-37f66e81f343, bd615b6d-bdfb-4bce-aca9-9c02f1644af1]",
+          "sources": [
+            "e15 · contact · Finn Lane",
+            "e16 · interaction · Finn Lane · 2026-05-18",
+            "e9 · contact · Elena Sato",
+            "e10 · interaction · Elena Sato · 2026-07-15",
+            "e11 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 5,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example",
+            "zoe@trial.example"
+          ],
+          "elapsedMs": 10067,
+          "firstTokenMs": 7729,
+          "retried": false
+        },
+        {
+          "id": "compass-78-strategy",
+          "question": "Is it possible for Zoe Malik to host a dispatch demo for her food rescue meetup if I can only provide a simulation, or is a real live delivery required?",
+          "answer": "Zoe Malik can only host a dispatch demo for her food rescue meetup after a live delivery; a real live delivery is required, not just a simulation [e2]. \n\nI checked Zoe Malik's recent interactions and notes, which do not mention any possibility of hosting a demo without a live delivery.",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7802,
+          "firstTokenMs": 5083,
+          "retried": false
+        },
+        {
+          "id": "compass-79-strategy",
+          "question": "For a Lisbon learning tool pilot, who can validate my Portuguese translations, and what local insight do they offer beyond language review?",
+          "answer": "**Marta Silva can validate your Portuguese translations for the Lisbon learning tool pilot.** She offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon, so she brings direct local language expertise and cultural insight beyond just language review [e2]. \n\nNo other contact in the list explicitly offers Portuguese translation validation or local language insight for Lisbon.\n\n**Next:** Reach out to Marta Silva to arrange the translation validation. \n\n::people[937dbe81-106e-4d2c-b0eb-b488b53a12d4]",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7490,
+          "firstTokenMs": 5670,
+          "retried": false
+        },
+        {
+          "id": "compass-80-strategy",
+          "question": "If I need Ivan Cruz to validate the accuracy of my flood forecast, what specific output or data format does he expect to receive?",
+          "answer": "Ivan Cruz expects to receive a forecast error chart as part of the flood forecast validation, as he offered to review such a chart during your call on 2026-05-06 [e2]. The specific output or data format is not explicitly detailed, but the forecast error chart is the key deliverable he mentioned for validation.\n\nI checked Ivan Cruz's notes and recent interactions; no other specific data format or output type was mentioned. If you want to be sure about the format, you might ask him directly.",
+          "sources": [
+            "e2 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8621,
+          "firstTokenMs": 7213,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.7083333333333334,
+        "retrievalRecall": 0.782608695652174,
+        "firstTokenP50Ms": 7619,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "compass-63-strategy",
+        "compass-64-strategy",
+        "compass-67-strategy",
+        "compass-73-strategy",
+        "compass-75-strategy",
+        "compass-77-strategy"
+      ],
+      "p50LatencyMs": 8809.5,
+      "costMicros": 61756,
+      "costPerCaseMicros": 3087.8,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 19,
+          "failures": 0,
+          "inputTokens": 324060,
+          "outputTokens": 2067,
+          "cachedInputTokens": 256768,
+          "costMicros": 55899,
+          "unpriced": 0,
+          "p50Ms": 2472
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 21,
+          "failures": 15,
+          "inputTokens": 18105,
+          "outputTokens": 250,
+          "cachedInputTokens": 0,
+          "costMicros": 2864,
+          "unpriced": 0,
+          "p50Ms": 4007
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 21,
+          "failures": 6,
+          "inputTokens": 21745,
+          "outputTokens": 1486,
+          "cachedInputTokens": 19328,
+          "costMicros": 2706,
+          "unpriced": 0,
+          "p50Ms": 2377
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 34,
+          "failures": 0,
+          "inputTokens": 860,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 19,
+          "unpriced": 0,
+          "p50Ms": 314
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 897
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,434 @@
+{
+  "label": "blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:33:58.405Z",
+  "commit": "810cbcf6b",
+  "fixtures": "71f04a7c8302",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "compass-1-strategy",
+          "question": "If I want to move from engineering into a fintech product management role, who in my network could best help me understand the skills gap and offer practical steps to bridge it?",
+          "answer": "The best person in your network to help understand the skills gap and offer practical steps for moving from engineering into fintech product management is **Dev Patel**, Product Manager at Plaid, who builds bank-linking APIs in fintech and was met at a Plaid demo day introduced by Maya [e1]. His role directly aligns with fintech product management.\n\nAdditionally, **James Okafor**, Partner at Sequoia Capital leading fintech investments, could provide strategic insights on fintech product skills and market needs [e7]. You owe him Q3 metrics, so you have an active connection [e8].\n\n**Next:** Consider reaching out to Dev Patel for a conversation about product management skills in fintech.  \n\n::people[68a4fecf-0b98-4ec7-b4f9-492a5448435c,59ad8b8d-2c7e-408e-9b67-c2d4f4d83546]",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e7 · contact · James Okafor",
+            "e8 · interaction · James Okafor · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "maya@stripe.example"
+          ],
+          "elapsedMs": 11591,
+          "firstTokenMs": 7943,
+          "retried": false
+        },
+        {
+          "id": "compass-2-strategy",
+          "question": "Is it true that Lena at Figma guarantees a portfolio review for anyone who messages her about design jobs, or are there conditions?",
+          "answer": "Lena Kowalski at Figma mentors early-career designers but there is no explicit guarantee that she will review portfolios for anyone who messages her about design jobs. The notes say she mentors early-career designers, but do not state a guaranteed portfolio review for all inquiries. This suggests conditions or selectivity rather than an unconditional offer.\n\nChecked Lena's contact notes and summary; no mention of a guaranteed portfolio review for anyone messaging her about design jobs. \n\nIf you want, I can help draft a message to ask her about portfolio reviews specifically.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11515,
+          "firstTokenMs": 8414,
+          "retried": false
+        },
+        {
+          "id": "compass-3-strategy",
+          "question": "Can you clarify the exact evidence a climate adaptation investor requires before they will consider an introduction for a startup seeking funding?",
+          "answer": "A climate adaptation investor requires **evidence of two paid city pilots before reviewing a startup's deck** for funding consideration. This was specifically stated by Ruth Kim, a climate investor, in a call on 2026-05-05 [e4]. \n\nNo other contacts or notes provide a different or additional requirement for climate adaptation investors. \n\n**Next:** Prepare or gather evidence of two paid city pilots to meet Ruth Kim's introduction criteria.",
+          "sources": [
+            "e4 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5299,
+          "firstTokenMs": 3851,
+          "retried": false
+        },
+        {
+          "id": "compass-4-strategy",
+          "question": "I’m preparing for an applied AI engineering interview focused on retrieval-augmented generation—who should I reach out to for feedback on a technical whiteboard walkthrough, and what do they expect to see?",
+          "answer": "You should reach out to **Sofia Alvarez** at OpenAI for feedback on a technical whiteboard walkthrough related to retrieval-augmented generation, as she has published on that topic [e7]. Additionally, **Sam Whitfield** at Anthropic, an applied AI engineer, could be valuable for feedback given their role in applied AI [e1].\n\nFor expectations on a technical whiteboard walkthrough, the closest relevant detail is from **Kai Reed**, an engineering lead who prefers a debugging trace over a polished video when reviewing projects, indicating a preference for clear, detailed, and traceable technical explanations rather than just polished presentations [e3].\n\nNone of the other contacts explicitly mention expectations for a whiteboard walkthrough or retrieval-augmented generation feedback.\n\n**Next:** Draft an email to Sofia Alvarez asking for feedback on your whiteboard walkthrough, mentioning your focus on retrieval-augmented generation and offering to share your draft or schedule a call.\n\n::people[c6d16c0c-0ecc-4021-928f-cfaf765cebee,aef216c4-4798-4a4a-9240-f5c9c442df0b]",
+          "sources": [
+            "e7 · contact · Sofia Alvarez",
+            "e1 · contact · Sam Whitfield",
+            "e3 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12661,
+          "firstTokenMs": 8621,
+          "retried": false
+        },
+        {
+          "id": "compass-5-strategy",
+          "question": "If I’m aiming to pilot food dispatch software, what real-world constraint should I expect from Finn’s operation regarding driver communication?",
+          "answer": "The real-world constraint to expect from Finn Lane’s operation regarding driver communication is that drivers need SMS for dispatch communication instead of texting drivers one by one, as Finn is looking for a pilot for food rescue dispatch software to replace that manual texting process [e2].\n\nI checked Finn Lane’s notes and recent interactions for this detail.",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8556,
+          "firstTokenMs": 7633,
+          "retried": false
+        },
+        {
+          "id": "compass-6-strategy",
+          "question": "Who should I ask to review my bilingual math quiz prototype for both technical accessibility and classroom feasibility, and what access would each require?",
+          "answer": "Ask Vera Stein to review the bilingual math quiz prototype for classroom feasibility since she is a math instructor who wants to pilot bilingual math quizzes and only has tablets in class, so she would need access via tablets. Ask Bo Ellis for technical accessibility review, specifically for screen reader navigation on mobile quizzes, as he audits digital services and can review once you share a test link.\n\n- Vera Stein — math instructor wanting to pilot bilingual math quizzes, only has tablets in class [e2]\n- Bo Ellis — accessibility specialist who can review screen reader navigation with a test link [e5]\n\nNo other contacts mention relevant expertise or access needs for this prototype review.\n\n**Next:** Share a test link with Bo Ellis for accessibility review and arrange tablet access for Vera Stein's classroom feasibility testing.",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12",
+            "e5 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10066,
+          "firstTokenMs": 7918,
+          "retried": false
+        },
+        {
+          "id": "compass-7-strategy",
+          "question": "I heard Juno Park can refer candidates to Meadowstack—can you confirm whether that’s accurate or if there are any limitations?",
+          "answer": "Juno Park cannot refer candidates to Meadowstack; she explicitly said she cannot refer you despite offering to critique your data platform system design [e2]. \n\nI checked both Juno Park's notes and the complete Meadowstack roster, which includes only Juno Park, and no mention of referral ability or limitations beyond that call.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9053,
+          "firstTokenMs": 8091,
+          "retried": false
+        },
+        {
+          "id": "compass-8-strategy",
+          "question": "Can you help me understand if Elena Sato’s connections and language skills could really help with a Brazil logistics launch, or is there a misunderstanding about her experience?",
+          "answer": "Elena Sato’s connections and language skills do align with helping a Brazil logistics launch: she grew up in São Paulo and speaks Portuguese, and she offered to help if you ever launch in Brazil [e2]. There is no indication of a misunderstanding about her experience; her background and offer to assist are directly relevant.\n\nI checked her recent interactions and notes, which confirm this without contradiction.",
+          "sources": [
+            "e2 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6420,
+          "firstTokenMs": 5134,
+          "retried": false
+        },
+        {
+          "id": "compass-9-strategy",
+          "question": "What do I have to provide for Pia Flores to consider connecting me to marketplace investors, and what specific metric is required?",
+          "answer": "You need to provide **repeat transaction data** for Pia Flores to consider connecting you to marketplace investors. The specific metric she asked for is repeat transaction data before any fundraising introduction [e2]. \n\nThis aligns with your goal to raise a seed round by March. \n\nNo other details about what to provide or metrics are mentioned for Pia Flores.",
+          "sources": [
+            "e2 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6299,
+          "firstTokenMs": 5240,
+          "retried": false
+        },
+        {
+          "id": "compass-10-strategy",
+          "question": "In launching a studio booking tool for ceramics, who do I need to involve from my network to both pilot with end-users and benchmark energy usage, and what prerequisite does each have?",
+          "answer": "You need to involve **Ola Mensah** and **Cleo Wood** from your network for piloting with end-users and benchmarking energy usage:\n\n- **Ola Mensah** runs a ceramics workshop and shares a kiln with six potters; she is looking for a pilot to track kiln bookings instead of a paper calendar, which aligns directly with your studio booking tool pilot. The prerequisite is having a working prototype for her to test with her community [e2].\n\n- **Cleo Wood** coordinates a community of independent ceramic artists and organizes a quarterly pottery fair. She mentioned that a demo requires a working prototype, so you need to have that ready before involving her group for piloting or benchmarking [e8].\n\nNo other contacts in the list have direct relevance to ceramics studio booking or energy benchmarking.\n\nThis matches your goal to meet design leads indirectly by engaging these community organizers who connect to end-users.\n\n**Next:** Prepare and finalize a working prototype to demo to Ola Mensah and Cleo Wood for pilot testing and energy usage benchmarking.\n\n::people[483a02c5-22f8-403f-b40b-384bad40fc31,f6547097-c564-488a-81f0-b163ce870294]",
+          "sources": [
+            "e2 · interaction · Ola Mensah · 2026-05-08",
+            "e8 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 12066,
+          "firstTokenMs": 7801,
+          "retried": false
+        },
+        {
+          "id": "compass-11-strategy",
+          "question": "How can I demonstrate real cost savings for a logistics investor like Otto Lang if I don’t yet have live route data from dispatch pilots?",
+          "answer": "You can demonstrate real cost savings to Otto Lang without live route data by using proxy data or modeled estimates based on pilot dispatch data, operational benchmarks, or simulations that show potential delivery cost reductions. Otto Lang specifically requires evidence of delivery cost savings before considering a pitch [e2].\n\nSince you don't have live route data yet, consider these approaches:\n- Use historical or pilot dispatch data to model expected savings.\n- Present case studies or benchmarks from similar logistics software implementations.\n- Highlight operational efficiencies or cost reductions from other pilot metrics.\n- Engage with logistics operations contacts who might provide relevant data or validation.\n\nNo direct advice on this from your contacts or notes, but Otto Lang’s key requirement is clear: evidence of delivery cost savings [e2].\n\nYour current goals include raising a seed round by March, so focusing on quantifiable cost savings evidence aligns with that.\n\nIf you want, I can help draft an email to Otto or suggest contacts who might help you gather proxy data or validate your model.\n\nLet me know if you want me to draft a message or find relevant contacts.",
+          "sources": [
+            "e2 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10692,
+          "firstTokenMs": 7816,
+          "retried": false
+        },
+        {
+          "id": "compass-12-strategy",
+          "question": "If I want to transition into security engineering for crypto, who could best help me with interview preparation in key custody and wallet topics?",
+          "answer": "The best contact to help you with interview preparation in key custody and wallet topics for transitioning into security engineering for crypto is **Raj Mehta**, a Security Engineer at Coinbase who is deep on key custody and wallet security [e1].\n\nNone of the other contacts specifically mention expertise in key custody or wallet security, so Raj Mehta is your best bet.\n\n**Next:** Consider reaching out to Raj Mehta for interview prep on key custody and wallet security. \n\n::people[50c1b129-408b-4a62-bda4-d91db363dff1]",
+          "sources": [
+            "e1 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9376,
+          "firstTokenMs": 7773,
+          "retried": false
+        },
+        {
+          "id": "compass-13-strategy",
+          "question": "Does Zoe’s food rescue program require a working prototype or a live test before allowing a product demo, and how should I prepare?",
+          "answer": "Zoe’s food rescue program requires a live delivery test before allowing a product demo; she can host a dispatch demo only after a live delivery has taken place [e2].\n\nTo prepare, ensure your product is ready for a live test of the delivery process, as the demo depends on that successful real-world use.\n\nI checked Zoe Malik’s notes and recent interactions; no other details about prototype requirements or preparation steps were mentioned.",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8422,
+          "firstTokenMs": 7042,
+          "retried": false
+        },
+        {
+          "id": "compass-14-strategy",
+          "question": "My goal is to get a CV hiring introduction at ForgeAI. Which steps and deliverables do Max and Ada require before either will refer me or review my demo?",
+          "answer": "Max Cole requires you to publish a defect detection demo before he will introduce you to a computer vision hiring lead at ForgeAI. Ada Brooks requires you to include false positives in your defect detection demo for her to review it.\n\nThese steps and deliverables are based on the recent interactions:\n- Max Cole offered the intro after you publish the defect detection demo [e2].\n- Ada Brooks can review the demo if it includes false positives [e4].\n\nNeither Max nor Ada has mentioned any other prerequisites or documents needed before referral or review.\n\nThis directly supports your goal to raise a seed round by March, as the intro at ForgeAI could be a key hiring introduction.\n\n**Next:** Focus on completing and publishing the defect detection demo with false positives included to meet both Max's and Ada's conditions.\n\n::people[e35f6b22-4dc0-4deb-bd1b-6b7a79b49646,66cdddbf-9ebe-4998-a1e8-41ffb3ef918d]",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22",
+            "e4 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10460,
+          "firstTokenMs": 7969,
+          "retried": false
+        },
+        {
+          "id": "compass-15-strategy",
+          "question": "If I want a one-page data platform design critique from Juno Park, what exactly must I submit and what can I expect in terms of feedback and outcome?",
+          "answer": "You must submit a one-page architecture diagram of your data platform design to Juno Park. In terms of feedback, Juno will provide a critique of your system design based on that diagram. However, she cannot provide referrals. This was agreed during your call on 2026-05-01 [e2].\n\nThis interaction is directly relevant to your goal of meeting three design leads.\n\n**Next:** Send Juno Park your one-page architecture diagram for her critique.\n\n::people[aef216c4-4798-4a4a-9240-f5c9c442df0b]",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9161,
+          "firstTokenMs": 7534,
+          "retried": false
+        },
+        {
+          "id": "compass-16-strategy",
+          "question": "For a market entry in Portugal, which contact can test translations for my app, and what additional domain or technical expertise might I need to ensure quality?",
+          "answer": "**Marta Silva can test Portuguese translations for your app for the Portugal market entry.** She offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon, speaking Portuguese fluently [e2]. \n\nFor additional domain or technical expertise to ensure quality, consider involving a QA Engineer with experience in software or app testing. Contacts like Victor Barlow (QA Engineer @ Alder Education) or Tara Abbott (QA Engineer @ Kestrel Games) have relevant QA experience, though not specifically noted for Portuguese or translation testing [e4, e13].\n\nNone of the contacts explicitly mention domain expertise in translation technology or localization tools, so you might need to find a specialist in localization QA or a professional translator with technical app testing skills beyond the current contacts.\n\nI checked the contacts and reminders sections; no other contact or note mentions translation testing or related technical expertise.\n\n**Next:** Reach out to Marta Silva to arrange Portuguese translation testing and consider connecting with a QA Engineer like Victor Barlow or Tara Abbott for broader quality assurance support. \n\n::people[de5ab691-2950-47ce-91d5-bf7d1a0415f1,aacd1c47-8e33-488f-a311-ac39c8b5f382,810a525f-3396-4bdf-a71c-ffbbe8c4982a]",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e4 · contact · Victor Barlow",
+            "e13 · contact · Tara Abbott"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10353,
+          "firstTokenMs": 7516,
+          "retried": false
+        },
+        {
+          "id": "compass-17-strategy",
+          "question": "Will Cleo Wood approve a demo for the pottery fair if I have wireframes but not a working prototype, and why?",
+          "answer": "Cleo Wood will not approve a demo for the pottery fair if you only have wireframes and not a working prototype, because she requires a working prototype for a demo. This was confirmed in a call on 2026-05-07 where Cleo stated that a demo requires a working prototype [e2].",
+          "sources": [
+            "e2 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8360,
+          "firstTokenMs": 7640,
+          "retried": false
+        },
+        {
+          "id": "compass-18-strategy",
+          "question": "If my aim is to get portfolio advice and career mentoring as a hardware designer, how can I maximize the value of the critique Anya Lee offers given the time constraint?",
+          "answer": "To maximize the value of Anya Lee's portfolio critique given the time constraint of one short critique, **select two of your strongest or most representative hardware design sketches for her to review**. Anya mentors junior hardware designers and offered one short portfolio critique if you select two sketches [e2]. This focused approach will yield the most actionable feedback in limited time.\n\nThis directly supports your goal to meet design leads by sharpening your portfolio with expert input.\n\nNo other sections add details about Anya or critique specifics.",
+          "sources": [
+            "e2 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9080,
+          "firstTokenMs": 7494,
+          "retried": false
+        },
+        {
+          "id": "compass-19-strategy",
+          "question": "Who typically needs to see transaction data before considering investment in early-stage fintech or marketplace startups in my circle?",
+          "answer": "**James Okafor and Claire Dubois typically need to see transaction data before considering investment in early-stage fintech or marketplace startups.** \n\n- **James Okafor** is a Partner at Sequoia Capital who leads fintech investments and has recently been asked to receive Q3 metrics, indicating he reviews transaction and financial data before investment decisions [e5][e6].\n- **Claire Dubois** is a Principal at NEA focused on healthcare AI startups, and as a venture capital investor, she would also typically require transaction data for due diligence [e10].\n\nNo other contacts tagged as investors or with relevant venture capital roles appear in your circle for fintech or marketplace startups. The complete roster confirms no other fintech or marketplace investors are tagged.\n\nThis matches your goal to raise a seed round by March, so prioritizing follow-up with James Okafor is key.\n\n**Next:** Send James Okafor the Q3 metrics as committed.",
+          "sources": [
+            "e5 · contact · James Okafor",
+            "e6 · interaction · James Okafor · 2026-12-21",
+            "e10 · contact · Claire Dubois"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "pia@trial.example"
+          ],
+          "elapsedMs": 7227,
+          "firstTokenMs": 3934,
+          "retried": false
+        },
+        {
+          "id": "compass-20-strategy",
+          "question": "If a clinic in my network wants to pilot appointment reminders but is concerned about patient data privacy, who could help them run a demo using only synthetic examples—and what language feature is critical?",
+          "answer": "Ben Ortiz at South Clinic can help run a pilot demo of appointment reminders using only synthetic examples, as he wants to pilot appointment reminders with synthetic examples first due to patient data privacy concerns. The critical language feature for this demo is Spanish SMS support, which he requires [e2].\n\n**Next:** Reach out to Ben Ortiz to discuss setting up the synthetic demo and confirm Spanish SMS capability.\n\n::people[a141b089-7cbc-4a18-acf7-04e770c4b611]",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9230,
+          "firstTokenMs": 7733,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.88,
+        "retrievalRecall": 0.92,
+        "firstTokenP50Ms": 7686.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "compass-1-strategy",
+        "compass-10-strategy",
+        "compass-19-strategy"
+      ],
+      "p50LatencyMs": 9195.5,
+      "costMicros": 65583,
+      "costPerCaseMicros": 3279.15,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 345624,
+          "outputTokens": 2811,
+          "cachedInputTokens": 271872,
+          "costMicros": 61185,
+          "unpriced": 0,
+          "p50Ms": 2491
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 18,
+          "failures": 15,
+          "inputTokens": 9610,
+          "outputTokens": 185,
+          "cachedInputTokens": 0,
+          "costMicros": 1552,
+          "unpriced": 0,
+          "p50Ms": 4008
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 6,
+          "inputTokens": 20266,
+          "outputTokens": 1405,
+          "cachedInputTokens": 17664,
+          "costMicros": 2560,
+          "unpriced": 0,
+          "p50Ms": 2336
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 34,
+          "failures": 0,
+          "inputTokens": 821,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 18,
+          "unpriced": 0,
+          "p50Ms": 316
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 2949
+        }
+      ]
+    }
+  }
+}

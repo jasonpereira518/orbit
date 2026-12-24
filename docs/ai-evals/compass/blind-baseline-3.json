@@ -1,0 +1,444 @@
+{
+  "label": "blind-baseline-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:37:33.466Z",
+  "commit": "810cbcf6b",
+  "fixtures": "71f04a7c8302",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "compass-41-strategy",
+          "question": "I’m preparing a demo of my scheduling tool for Spanish-speaking clinic admins; what specific information must be removed before Luz will host a session?",
+          "answer": "Luz Rivera requires that **all patient information must be removed before she will host a scheduling demo session** for Spanish-speaking clinic admins [e2]. \n\nThis is the specific information to remove as per your recent interaction with her. No other restrictions or details about the demo content are noted.\n\n**Next:** Confirm the demo content excludes patient data before scheduling with Luz.",
+          "sources": [
+            "e2 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8536,
+          "firstTokenMs": 7702,
+          "retried": false
+        },
+        {
+          "id": "compass-42-strategy",
+          "question": "Could you clarify if Vera Stein can run a math quiz pilot in her class with only laptops, or do her students require a different device?",
+          "answer": "Vera Stein cannot run a math quiz pilot in her class with only laptops; she currently only has tablets in class, which implies her students require tablets rather than laptops for the pilot [e2].",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9453,
+          "firstTokenMs": 8177,
+          "retried": false
+        },
+        {
+          "id": "compass-43-strategy",
+          "question": "Who should I contact to both benchmark route optimization for food deliveries and test dispatch logistics, and what concrete deliverables or requirements does each person expect?",
+          "answer": "You should contact **Dara Singh** and **Finn Lane** for benchmarking route optimization and testing dispatch logistics.\n\n- **Dara Singh** built route optimization for food deliveries and offered a benchmark against last month's anonymized routes, so she expects to provide benchmarking data and comparison metrics [e3][e4].\n- **Finn Lane** is looking for a pilot for food rescue dispatch to replace texting drivers one by one, with drivers needing SMS communication, so he expects a pilot test of dispatch logistics with SMS integration [e1][e2].\n\nZoe Malik could also be relevant to test dispatch logistics in a live environment, as she runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e7][e8].\n\nNone of the other contacts explicitly mention route optimization or dispatch logistics related to food deliveries.\n\nNo specific deliverables beyond benchmarking data from Dara and a pilot dispatch test with SMS from Finn are noted.\n\nNeeds attention is clear with no overdue follow-ups, so you can reach out without backlog concerns.\n\n**Next:** Draft emails to Dara Singh and Finn Lane proposing benchmarking and pilot testing, respectively.\n\n::people[fc603dd7-449e-4c2b-8e3d-3f0edc975769,522eed30-d1d8-4593-97ba-eba8ffa2f72a,6c414908-bfa7-470e-9c31-37cc29fb2fc5]",
+          "sources": [
+            "e3 · contact · Dara Singh",
+            "e4 · interaction · Dara Singh · 2026-05-19",
+            "e1 · contact · Finn Lane",
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e7 · contact · Zoe Malik",
+            "e8 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 6,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11642,
+          "firstTokenMs": 8204,
+          "retried": false
+        },
+        {
+          "id": "compass-44-strategy",
+          "question": "If my ceramics studio booking tool doesn’t measure energy use, can Ola pilot it independently, or must I also collect data from Tariq’s monitoring system to satisfy studio needs?",
+          "answer": "Ola Mensah can pilot the ceramics studio booking tool independently without needing data from Tariq’s monitoring system, as Ola is already looking for a pilot to track kiln bookings instead of a paper calendar and shares a kiln with six potters [e4]. There is no indication that data from Tariq’s system is required to satisfy studio needs.\n\nChecked contacts and commitments; no mention of needing Tariq’s data for the studio booking tool.",
+          "sources": [
+            "e4 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 9002,
+          "firstTokenMs": 7685,
+          "retried": false
+        },
+        {
+          "id": "compass-45-strategy",
+          "question": "How does Pia Flores determine if a marketplace startup is showing enough engagement before she’ll consider any fundraising introduction?",
+          "answer": "Pia Flores determines if a marketplace startup is showing enough engagement by asking for repeat transaction data before considering any fundraising introduction. This was confirmed in a call on 2026-05-10 where she specifically requested this metric [e2].\n\nNo other section adds to this detail.",
+          "sources": [
+            "e2 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8314,
+          "firstTokenMs": 7384,
+          "retried": false
+        },
+        {
+          "id": "compass-46-strategy",
+          "question": "Is there a way to have Bina Das feature my flood mapping solution in her resilience workshop before running an actual city-level pilot, or is that a strict prerequisite?",
+          "answer": "Bina Das requires a city-level pilot before hosting a flood mapping demo in her coastal resilience workshops, so featuring your solution in her workshop without running an actual city pilot is not an option. This is confirmed by the note from your call on 2026-05-03, which states she can host a flood mapping demo only after a city pilot [e2]. \n\nI checked Bina Das's notes and recent interactions; no indication suggests flexibility on this prerequisite.",
+          "sources": [
+            "e2 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9582,
+          "firstTokenMs": 7720,
+          "retried": false
+        },
+        {
+          "id": "compass-47-strategy",
+          "question": "For a product trial among first-time founders, what is Nadia’s unique prerequisite to join her monthly testing sessions?",
+          "answer": "Nadia’s unique prerequisite to join her monthly product trial sessions is being a first-time founder, as she runs a community specifically for first-time founders and hosts monthly product trials for them [e3]. \n\nNo other prerequisite details were found in the notes or contacts.",
+          "sources": [
+            "e3 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 5185,
+          "firstTokenMs": 3940,
+          "retried": false
+        },
+        {
+          "id": "compass-48-strategy",
+          "question": "To validate flood map accuracy, who can review my forecast error chart, and what domain expertise should I expect from them?",
+          "answer": "**Ivan Cruz** can review your forecast error chart; he is a hydrology researcher who validates flood forecasts against historical rainfall gauges and has already offered to review such a chart [e2][e1].\n\nYou should expect domain expertise in hydrology and flood forecasting accuracy from him.\n\nNo other contacts explicitly mention flood map validation or forecast error chart review in their notes or recent interactions. \n\nI checked the contacts' notes and recent interactions for relevant expertise and offers to review flood-related forecasts.",
+          "sources": [
+            "e2 · interaction · Ivan Cruz · 2026-05-06",
+            "e1 · contact · Ivan Cruz"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10108,
+          "firstTokenMs": 7881,
+          "retried": false
+        },
+        {
+          "id": "compass-49-strategy",
+          "question": "If I want Anya Lee’s portfolio critique but only have one finished sketch, will she still offer feedback or does she have a minimum requirement?",
+          "answer": "Anya Lee requires at least two sketches to offer a portfolio critique; she offered one short portfolio critique only if you select two sketches [e2]. So with only one finished sketch, she would not meet her minimum requirement for feedback.",
+          "sources": [
+            "e2 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7070,
+          "firstTokenMs": 6087,
+          "retried": false
+        },
+        {
+          "id": "compass-50-strategy",
+          "question": "I’d like Cleo Wood to host a ceramics app demo at her pottery fair—do I need a fully functional prototype, or would annotated mockups suffice for participation?",
+          "answer": "Cleo Wood requires a working prototype for a demo at her pottery fair; annotated mockups would not suffice [e2]. \n\nThis is based on the call from 2026-05-07 where Cleo Wood said a demo requires a working prototype. \n\nNo other section contradicts or adds to this.",
+          "sources": [
+            "e2 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9079,
+          "firstTokenMs": 7852,
+          "retried": false
+        },
+        {
+          "id": "compass-51-strategy",
+          "question": "Which two people could help me launch a bilingual math quiz ensuring both accurate translation and technical accessibility for students, and what do each require to participate?",
+          "answer": "The two people who could help you launch a bilingual math quiz with accurate translation and technical accessibility are:\n\n- **Vera Stein** — a math instructor who wants to pilot bilingual math quizzes and has tablets in her class, so she requires the quiz to work on tablets [e4].\n- **Bo Ellis** — an accessibility specialist who can review screen reader navigation in mobile quizzes but requires you to share a test link for review; he has no authority to approve purchases [e2].\n\nThese two cover the bilingual math content and technical accessibility aspects respectively. \n\nNo follow-up is currently overdue with either. \n\n**Next:** You could share a test link of the quiz with Bo Ellis for accessibility review and discuss piloting logistics with Vera Stein. \n\n::people[e3a4e278-51fa-46f4-8862-df4692cf7004,3413dca2-da72-428f-941f-c66de33ede0d]",
+          "sources": [
+            "e4 · interaction · Vera Stein · 2026-05-12",
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "kira@trial.example"
+          ],
+          "elapsedMs": 7608,
+          "firstTokenMs": 4993,
+          "retried": false
+        },
+        {
+          "id": "compass-52-strategy",
+          "question": "Who do I need to present evidence of cost savings to in order to get a logistics software pitch considered, and who can help me measure those savings if I lack real-world deployment yet?",
+          "answer": "You need to present evidence of cost savings to **Otto Lang**, a logistics investor who will consider a pitch only after seeing evidence of delivery cost savings [e12]. \n\nTo help measure those savings if you lack real-world deployment, **Reid Foster** and **Yusuf Carver**, both Data Analysts at Bluefin Logistics and Juniper Systems respectively, could assist since they are involved in data analysis and have had calls about their teams' roadmaps [e2, e19]. Also, **Elena Sato**, an Operations Manager at Bluefin Logistics, might help manage pilots and operational metrics, as she is interested in pilots and founder introductions [e14, e15].\n\n- **Otto Lang** — requires evidence of delivery cost savings before considering a pitch [e12]\n- **Reid Foster** — Data Analyst who could help measure savings [e2]\n- **Yusuf Carver** — Data Analyst who could help measure savings [e19]\n- **Elena Sato** — Operations Manager interested in pilots and operational improvements [e14, e15]\n\nThis aligns with your goal to raise a seed round by March, as convincing Otto Lang is crucial for investor interest.\n\n**Next:** Consider reaching out to Otto Lang with cost-saving evidence and engage Reid Foster, Yusuf Carver, or Elena Sato to help develop or simulate those metrics.\n\n::people[b5cc07bf-26f6-4332-92fe-a0fe2e14b300,e978291a-c0d8-4740-9dfd-07fa6395daa2,8c9b8050-b16b-49fe-9382-57ce4f1677a2, fce34173-c0fc-45a7-8857-e3209afbf59f]",
+          "sources": [
+            "e12 · interaction · Otto Lang · 2026-05-20",
+            "e2 · contact · Reid Foster",
+            "e19 · contact · Yusuf Carver",
+            "e14 · interaction · Elena Sato · 2026-07-15",
+            "e15 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 5,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example"
+          ],
+          "elapsedMs": 12569,
+          "firstTokenMs": 7535,
+          "retried": false
+        },
+        {
+          "id": "compass-53-strategy",
+          "question": "If Zoe Malik requires a live delivery for a food rescue demo, is it possible to substitute it with a simulation, or is an actual operational test essential?",
+          "answer": "Zoe Malik requires an actual live delivery for the food rescue demo; a simulation is not mentioned as a substitute. She can host a dispatch demo only after a live delivery, indicating the operational test is essential [e2].",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8124,
+          "firstTokenMs": 7365,
+          "retried": false
+        },
+        {
+          "id": "compass-54-strategy",
+          "question": "To maximize Ada Brooks’ feedback for a computer vision defect detection demo, must my prototype include statistics on both correct detections and false positives?",
+          "answer": "Yes, your prototype must include statistics on both correct detections and false positives to maximize Ada Brooks’ feedback for the computer vision defect detection demo. Ada specifically can review a defect detection demo if you include false positives [e2].\n\nThis aligns with your goal to meet design leads, as Ada works on industrial analytics relevant to your demo.",
+          "sources": [
+            "e2 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4485,
+          "firstTokenMs": 3583,
+          "retried": false
+        },
+        {
+          "id": "compass-55-strategy",
+          "question": "Who in my network can test the quality of Portuguese translations for a Lisbon-based learning tool pilot, and what local insight do they provide?",
+          "answer": "**Marta Silva can test the quality of Portuguese translations for the Lisbon-based learning tool pilot, providing local insight as she is based in Lisbon, teaches evening classes there, and speaks Portuguese.** She offered to test Portuguese translations for a Portugal launch on a call in May 2026 [e2].\n\nNo other contacts in your network specifically mention Portuguese translation testing or local Lisbon insight.\n\nThis is based on the Contacts section; no other sections mention Portuguese translation testing or Lisbon local insight.\nMarta Silva is the contact who can test the quality of Portuguese translations for your Lisbon-based learning tool pilot. She is based in Lisbon, teaches evening classes there, speaks Portuguese, and explicitly offered to test Portuguese translations for a Portugal launch on a call in May 2026 [e2]. \n\nNo other contacts provide local Lisbon insight or translation testing relevant to Portuguese. \n\nThis is from the Contacts section; no other sections add relevant information.",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10295,
+          "firstTokenMs": 7601,
+          "retried": false
+        },
+        {
+          "id": "compass-56-strategy",
+          "question": "If I want to activate founder introductions at Bluefin Logistics, which current pain point is Elena Sato focused on solving with software?",
+          "answer": "Elena Sato at Bluefin Logistics is focused on solving the pain point of managing founder introductions more efficiently with software, specifically looking for a pilot to manage founder introductions instead of updating spreadsheets manually [e3]. \n\nThis aligns well with activating founder introductions at Bluefin Logistics. \n\nNo other section contradicts or adds to this detail.\nElena Sato at Bluefin Logistics is focused on solving the pain point of managing founder introductions more efficiently with software, seeking a pilot to replace manual spreadsheet updates for founder introductions [e3]. This is the current pain point she is addressing.",
+          "sources": [
+            "e3 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8287,
+          "firstTokenMs": 6463,
+          "retried": false
+        },
+        {
+          "id": "compass-57-strategy",
+          "question": "To secure a resilience workshop demo for my flood mapping software, do I need to show technical capability alone or must there be evidence of a working city pilot?",
+          "answer": "You need to show evidence of a working city pilot to secure a resilience workshop demo for your flood mapping software, not just technical capability alone. Bina Das, who runs coastal resilience projects and monthly workshops with municipal planners, mentioned she can host a flood mapping demo only after a city pilot [e11].\n\nI checked the contacts and notes; no other section contradicts or adds to this.",
+          "sources": [
+            "e11 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8936,
+          "firstTokenMs": 7844,
+          "retried": false
+        },
+        {
+          "id": "compass-58-strategy",
+          "question": "For a collaborative flood mapping pilot, which two people provide complementary validation—one on technical accuracy, and one on end-user planning needs?",
+          "answer": "The two people providing complementary validation for the collaborative flood mapping pilot are:\n\n- **Ivan Cruz** — validates flood forecasts against historical rainfall gauges, offering technical accuracy validation [e3].\n- **Bina Das** — runs monthly coastal resilience workshops with municipal planners and can host a flood mapping demo after a city pilot, covering end-user planning needs [e13].\n\nThese two cover the technical and end-user planning aspects respectively, matching your goal to meet design leads and advance the pilot.",
+          "sources": [
+            "e3 · interaction · Ivan Cruz · 2026-05-06",
+            "e13 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "alec@trial.example"
+          ],
+          "elapsedMs": 9024,
+          "firstTokenMs": 7867,
+          "retried": false
+        },
+        {
+          "id": "compass-59-strategy",
+          "question": "If Ben Ortiz wants to pilot SMS appointment reminders at his clinic, what critical privacy and language features must my prototype provide from day one?",
+          "answer": "Ben Ortiz requires the prototype for SMS appointment reminders at his clinic to provide **Spanish language support and use synthetic examples initially for privacy** from day one [e2].\n\n- The SMS reminders must be in Spanish to meet the clinic's needs.\n- The pilot will use synthetic (fake) examples first to protect patient privacy before live data is used.\n\nThis is the critical privacy and language feature explicitly mentioned for Ben Ortiz's pilot. The Contacts and Recent interactions sections do not show additional specific privacy or language requirements beyond this.\n\n**Next:** Confirm the prototype supports Spanish SMS and synthetic data for Ben Ortiz's pilot.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6777,
+          "firstTokenMs": 5147,
+          "retried": false
+        },
+        {
+          "id": "compass-60-strategy",
+          "question": "To get a job intro at Meadowstack, will Leo Durand refer me directly or are there limitations I should know before applying?",
+          "answer": "Leo Durand will not refer you directly to Meadowstack but will offer an introduction to a Meadowstack recruiter once you apply for a data platform job there, with no hiring guarantee [e4]. \n\nThis means you need to apply first, then Leo can help connect you to their recruiter, but he does not provide a direct referral himself. \n\nJuno Park at Meadowstack cannot refer you either [e2].\n\nThis is relevant to your goal of raising a seed round by March, as it clarifies the referral path for Meadowstack.\n\nNo other limitations are noted in the records.",
+          "sources": [
+            "e4 · interaction · Leo Durand · 2026-05-02",
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9126,
+          "firstTokenMs": 7714,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.8,
+        "retrievalRecall": 0.84,
+        "firstTokenP50Ms": 7643,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "compass-44-strategy",
+        "compass-47-strategy",
+        "compass-51-strategy",
+        "compass-52-strategy",
+        "compass-58-strategy"
+      ],
+      "p50LatencyMs": 8969,
+      "costMicros": 60150,
+      "costPerCaseMicros": 3007.5,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 344971,
+          "outputTokens": 2329,
+          "cachedInputTokens": 286976,
+          "costMicros": 55623,
+          "unpriced": 0,
+          "p50Ms": 2363
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 18,
+          "failures": 14,
+          "inputTokens": 8353,
+          "outputTokens": 390,
+          "cachedInputTokens": 0,
+          "costMicros": 1487,
+          "unpriced": 0,
+          "p50Ms": 4008
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 5,
+          "inputTokens": 21724,
+          "outputTokens": 1552,
+          "cachedInputTokens": 19200,
+          "costMicros": 2751,
+          "unpriced": 0,
+          "p50Ms": 2338
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 35,
+          "failures": 0,
+          "inputTokens": 860,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 21,
+          "unpriced": 0,
+          "p50Ms": 320
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 782
+        }
+      ]
+    }
+  }
+}
