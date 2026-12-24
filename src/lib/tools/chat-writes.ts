@@ -56,6 +56,7 @@ import { reportError } from "@/lib/report-error";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { dueDayOf, wallTimeToUtc, ymdInZone } from "@/lib/reminder-due-bucket";
 import { createReminderForUser, scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
+import { remindersViewHref } from "@/lib/reminders-page";
 import {
   completeReminder,
   dismissReminder,
@@ -87,10 +88,10 @@ function dueWithinYear(raw: unknown): string | null {
  * cookie the page reads; an MCP call has none and reads the saved zone.
  */
 async function remindersHref(userId: string, due: string | null): Promise<string> {
-  if (!due) return "/reminders?view=anytime";
+  if (!due) return remindersViewHref("anytime");
   const tz = await viewerTimeZone(userId);
   const day = dueDayOf(due, tz);
-  return day && day > ymdInZone(new Date(), tz) ? "/reminders?view=upcoming" : "/reminders";
+  return remindersViewHref(day && day > ymdInZone(new Date(), tz) ? "upcoming" : "today");
 }
 
 /** "Fri, Oct 30, 3:00 PM" for a wall-clock "YYYY-MM-DDTHH:mm", read as written (no zone). */

@@ -55,7 +55,7 @@ import { eventId } from "@/lib/product-event-ids";
 import {
   REMINDERS_PAGE_SIZE,
   isReminderSource,
-  isReminderView,
+  reminderViewOf,
   type ReminderListSummary,
   type ReminderRailCounts,
   type ReminderRow,
@@ -284,7 +284,7 @@ export async function loadRemindersPage(
   let listId: string | null = null;
   if (filters.listId) {
     const list = await findReminderListForUser(userId, filters.listId);
-    // A stale or foreign list id shows Today rather than an error page.
+    // A stale or foreign list id shows the opening view rather than an error page.
     listId = list?.id ?? null;
   }
 
@@ -295,11 +295,7 @@ export async function loadRemindersPage(
       db,
       userId,
       {
-        view: listId
-          ? null
-          : isReminderView(filters.view)
-            ? filters.view
-            : "today",
+        view: listId ? null : reminderViewOf(filters.view),
         listId,
         q: typeof filters.q === "string" ? filters.q.slice(0, 200) : undefined,
         kinds: filters.kinds?.filter(isReminderActionKind),

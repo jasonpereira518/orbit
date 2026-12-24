@@ -27,6 +27,7 @@ import { formatLastTouch } from "@/lib/relative-date";
 import { dueDayOf, isDateOnlyDue, ymdInZone } from "@/lib/reminder-due-bucket";
 import {
   REMINDERS_PAGE_SIZE,
+  reminderViewOf,
   type ReminderRailCounts,
   type ReminderRow,
   type ReminderSource,
@@ -130,7 +131,7 @@ function filterConditions(
         : eq(reminders.listId, filters.listId)
     );
   } else {
-    switch (filters.view ?? "today") {
+    switch (reminderViewOf(filters.view)) {
       case "all":
         conds.push(eq(reminders.status, "pending"));
         break;

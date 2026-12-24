@@ -28,7 +28,7 @@ export function ReminderCreateForm({
   lists: Array<{ id: string; name: string }>;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** YYYY-MM-DD to prefill — today, when created from the Today view. */
+  /** YYYY-MM-DD to prefill: today, where the view lists what is due (`listsDue`). */
   defaultDue?: string | null;
   /** Prefill for the title: a sentence typed into the palette ("remind me to call Sam friday"). */
   defaultTitle?: string | null;

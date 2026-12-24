@@ -49,11 +49,13 @@ import { dayPerson } from "@/lib/dashboard-day";
 import { DUR_MS } from "@/lib/motion";
 import { remindersHeadline } from "@/lib/page-headline";
 import { bucketForDay, resolveTimeZone, shortDayLabel, snoozePresets, TZ_COOKIE } from "@/lib/reminder-due-bucket";
-import type {
-  ReminderListSummary,
-  ReminderRailCounts,
-  ReminderRow as ReminderRowData,
-  RemindersPage,
+import {
+  DEFAULT_REMINDER_VIEW,
+  listsDue,
+  type ReminderListSummary,
+  type ReminderRailCounts,
+  type ReminderRow as ReminderRowData,
+  type RemindersPage,
 } from "@/lib/reminders-page";
 import { belowCard, groupLabel, groupReminders, isLate, lateGone, nextUp, type Dealt } from "@/lib/reminders-view";
 import { firstNameOf } from "@/lib/names/parse";
@@ -288,7 +290,7 @@ export function RemindersStage({
       const f = { ...urlFilters, ...next.filters };
       const params = new URLSearchParams();
       if (t.kind === "list") params.set("list", t.id);
-      else if (t.view !== "today") params.set("view", t.view);
+      else if (t.view !== DEFAULT_REMINDER_VIEW) params.set("view", t.view);
       if (f.q.trim()) params.set("q", f.q.trim());
       if (f.kinds.length) params.set("kind", f.kinds.join(","));
       if (f.sources.length) params.set("source", f.sources.join(","));
@@ -760,9 +762,9 @@ export function RemindersStage({
   const groups = groupReminders(rows, today, { flat: isDoneView });
   const kind = target.kind === "list" ? "list" : target.view;
   const empty = EMPTY_COPY[kind] ?? EMPTY_COPY.today;
-  // A date the palette read out of what was typed beats the Today view's own default.
-  const defaultDue =
-    createDefaults?.due ?? (target.kind === "view" && target.view === "today" ? today : null);
+  const showsDue = target.kind === "view" && listsDue(target.view);
+  // A date the palette read out of what was typed beats the view's own.
+  const defaultDue = createDefaults?.due ?? (showsDue ? today : null);
   const total = page.total ?? items.length;
   const selecting = picking || selectedIds.length > 0;
   // What a reminder about nobody says under its title. Inside a list, every row would say the same.
@@ -902,7 +904,7 @@ export function RemindersStage({
                   {total} {total === 1 ? "reminder" : "reminders"}
                   {filtered ? " match" : ""}
                 </p>
-                {isTodayView && counts.overdueFromNotes >= BACKLOG_BANNER_MIN && (
+                {showsDue && counts.overdueFromNotes >= BACKLOG_BANNER_MIN && (
                   <div
                     role="region"
                     aria-label="Overdue reminders from your notes"
