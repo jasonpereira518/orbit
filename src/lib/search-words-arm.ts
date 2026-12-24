@@ -179,13 +179,15 @@ function distinct(terms: Term[]): Term[] {
 
 /**
  * The terms that match one request word, or all the extra terms together. `who` finds whoever sees
- * to it, in a text only: that is worth the least there is. `alike` finds what only starts like the
+ * to it, in their title, field and tags (`seesTo`), or whoever lives there with `whoLives`: that is
+ * worth the least there is. `alike` finds what only starts like the
  * word, in a text, a tag or the name of an employer. `orgForm` finds a form of the word in an
  * employer's name, which says no more of them than a mention does: a receptionist at Apex Trading
  * is no trader.
  */
 type Matcher = {
   exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; who: Term[]; org: Term[]; orgForm: Term[]; alike: Term[];
+  whoLives?: boolean;
 } & Said;
 
 const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
@@ -205,7 +207,8 @@ function matcherOf(word: RequestWord): Matcher {
     stem: form(stem),
     short: others.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
     shortInTag: others.flatMap(wholeWord),
-    who: (word.who ?? []).map(clean).flatMap(asWritten).map((term) => ({ ...term, notName: true })),
+    who: (word.who ?? []).map(clean).flatMap(asWritten),
+    whoLives: word.whoLives,
     alike: startOfWord(clean(word.alike ?? "")),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
@@ -259,6 +262,15 @@ function says(vector: SQL, terms: Term[], labels = ""): SQL {
     .join(" | ");
   if (!query) return sql`false`;
   return sql`${vector} @@ to_tsquery('simple', ${query})`;
+}
+
+/**
+ * Whether they see to it. What an employer is called, a relative does or somebody met them through
+ * is not what they do themselves. The labels are looked at first, as they cost less.
+ */
+function seesTo({ who, whoLives }: Matcher): SQL {
+  const field = whoLives ? sql`contacts.location` : sql`concat_ws(' ', contacts.title, contacts.industry)`;
+  return sql`(${says(sql`contacts.search_tsv`, who, whoLives ? "C" : "BC")} and ${says(sql`to_tsvector('simple', ${field})`, who)})`;
 }
 
 /** A "1" or "0" for each word, in order: whether somebody's notes or summary have it or a form of it. */
@@ -330,9 +342,9 @@ function roughPlaces(i: number, said: Said): Array<[place: number, bits: number]
 }
 
 /** A bit for each matcher whose terms match. One without terms is left out of the statement. */
-function bitsOf(matchers: Matcher[], termsOf: (m: Matcher) => Term[], matches: (terms: Term[]) => SQL): SQL {
+function bitsOf(matchers: Matcher[], termsOf: (m: Matcher) => Term[], matches: (terms: Term[], m: Matcher) => SQL): SQL {
   const bits = matchers.flatMap((m, i) =>
-    termsOf(m).length ? [sql`case when ${matches(termsOf(m))} then ${num(bit(i))} else 0 end`] : []
+    termsOf(m).length ? [sql`case when ${matches(termsOf(m), m)} then ${num(bit(i))} else 0 end`] : []
   );
   return bits.length ? sql`(${sql.join(bits, sql` | `)})` : sql`0`;
 }
@@ -584,14 +596,14 @@ export async function wordsArm(
           // With one matcher and only one way to be found by it, the "where" has already asked.
           matchers.length === 1 && !matchers[0].alike.length && !matchers[0].who.length ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
         } as said, ${bitsOf(matchers, (m) => m.alike, (terms) => says(tsv, terms))} as alike,
-          ${bitsOf(matchers, (m) => m.who, (terms) => says(tsv, terms))} as sees
+          ${bitsOf(matchers, (m) => m.who, (_, m) => seesTo(m))} as sees
         from contacts ${amongTexts(sql`contacts.id`)}
         where contacts.user_id = ${userId} and ${says(tsv, some.flatMap((m) => [...inText(m), ...m.who, ...m.alike]))} offset 0
-      ) found
+      ) found${some.some((m) => m.who.length) ? sql` where (found.said | found.alike | found.sees) > 0` : sql``}
       union all
-      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0, tag.alike, 0, 0, 0
+      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0, tag.alike, 0, 0, tag.sees
       from tag_matches tag join contact_tags link on link.tag_id = tag.id ${among(sql`link.contact_id`)}
-      where ${has("(tag.tagged | tag.tagged_short | tag.alike)", bits)}
+      where ${has("(tag.tagged | tag.tagged_short | tag.alike | tag.sees)", bits)}
       union all
       select job.contact_id, 0, 0, 0,
         case when job.is_current then found.bits else 0 end,
@@ -621,10 +633,11 @@ export async function wordsArm(
     }tag_matches as materialized (
       select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
         ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short,
-        ${bitsOf(matchers, (m) => m.alike, (terms) => says(sql`tag.words`, terms))} as alike
+        ${bitsOf(matchers, (m) => m.alike, (terms) => says(sql`tag.words`, terms))} as alike,
+        ${bitsOf(matchers, (m) => m.who, (terms) => says(sql`tag.words`, terms))} as sees
       -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
-      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike]))}
+      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike, ...m.who]))}
     ), hits as (${rowsOfHits(finders, bitsWhere(false), inFilter)}
       ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0 from allowed` : sql``}
     )${

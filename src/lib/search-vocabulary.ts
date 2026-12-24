@@ -433,8 +433,8 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   "yoga teacher": ["yoga instructor"],
   beer: ["homebrewing", "homebrewer", "homebrew"],
   brewing: ["homebrewing", "homebrewer", "homebrew"],
-  "electricity bill": ["utilities", "energy", "power"],
-  "energy bill": ["utilities", "electricity", "power"],
+  "electricity bill": ["utilities", "energy"],
+  "energy bill": ["utilities", "electricity"],
   "gas bill": ["utilities", "energy", "oil and gas"],
   freight: ["haulage", "trucking", "shipping", "logistics"],
   trucking: ["freight"],
@@ -442,7 +442,7 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   lending: ["credit", "mortgage"],
   piano: ["pianist"],
   relative: ["cousin", "uncle", "aunt", "nephew", "niece"],
-  shrink: ["therapist", "psychologist", "psychiatrist", "psychotherapist", "counselor"],
+  shrink: ["therapist", "psychologist", "psychiatrist", "psychotherapist"],
   // Whoever has the say, whatever the title is called there.
   leadership: ["head", "director", "vp", "chief", "ceo", "founder"],
   // A kind of company, and the ones everybody knows. None that people have for other reasons: many
@@ -471,6 +471,9 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
  * What people need or have, for whoever sees to it: a wardrobe is built by a carpenter, and a dog
  * that limps is taken to a vet. Before another word these only say of what kind that one is, as the
  * name of a craft does: a tax lawyer is a lawyer. Each row is a field, with what is asked for first.
+ * Whoever sees to it is looked for in titles, fields and tags, so nothing here is only in notes,
+ * nor anything with a second meaning in a title: "owner" (of a product), "coach" (of executives),
+ * "vet" (of the army), "power" (BI).
  */
 export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: readonly string[]]> = [
   // The home
@@ -502,7 +505,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   // Cars and getting about
   [["brakes", "car", "gearbox", "oil change", "tire", "tyre"],
     ["mechanic", "auto repair", "car repair", "garage", "automotive"]],
-  [["aeroplane", "aircraft", "airplane", "fly a plane", "fly plane"], ["pilot", "aviator", "aviation"]],
+  [["aeroplane", "aircraft", "airplane", "fly a plane", "fly plane"], ["airline pilot", "commercial pilot", "helicopter pilot", "private pilot", "aviator", "aviation"]],
   [["package", "parcel"], ["courier", "delivery driver", "logistics", "shipping"]],
   [["holiday", "trip", "vacation"], ["travel agent", "travel agency", "travel advisor", "tour operator"]],
 
@@ -517,7 +520,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
     "raise money", "seed funding", "seed money", "seed round", "term sheet"],
     ["investor", "venture capital", "vc", "venture capitalist", "angel investor"]],
   [["insurance"], ["insurer", "underwriter", "actuary"]],
-  [["inflation", "interest rate", "recession"], ["economist", "economics", "macro"]],
+  [["inflation", "interest rate", "recession"], ["economist", "economics"]],
   [["fraud", "money laundering", "scam"], ["risk analyst", "anti money laundering", "aml", "compliance", "risk"]],
   [["export", "import", "tariff"], ["international trade", "customs", "logistics", "supply chain"]],
   [["stock market", "stocks and shares"], ["trader", "stockbroker", "equity research", "portfolio manager"]],
@@ -537,14 +540,14 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
     ["recruiter", "recruiting", "talent acquisition", "headhunter", "career coach"]],
   [["layoff", "parental leave", "pay rise"], ["human resources", "hr", "people operations", "compensation"]],
   [["own business", "own company", "start a business", "start a company", "their own business", "their own company"],
-    ["founder", "cofounder", "co founder", "entrepreneur", "owner"]],
+    ["founder", "cofounder", "co founder", "entrepreneur", "business owner"]],
 
   // Health
-  [["dog", "kitten", "pet", "puppy"], ["veterinarian", "vet", "veterinary", "animal hospital"]],
+  [["dog", "kitten", "pet", "puppy"], ["veterinarian", "veterinary", "animal hospital"]],
   // "Cat" alone is a name as well.
   [["cat doctor", "doctor for my cat", "doctor for my dog", "doctor for my pet", "dog doctor", "pet doctor"],
-    ["veterinarian", "vet", "veterinary", "animal hospital"]],
-  [["my cat", "our cat", "sick cat"], ["veterinarian", "vet", "veterinary", "animal hospital"]],
+    ["veterinarian", "veterinary", "animal hospital"]],
+  [["my cat", "our cat", "sick cat"], ["veterinarian", "veterinary", "animal hospital"]],
   [["brace", "teeth", "tooth", "toothache"], ["dentist", "dental", "orthodontist"]],
   [["eyesight", "glasses"], ["optometrist", "optician", "ophthalmologist"]],
   [["back pain", "bad back", "bad knee", "sore back", "sore knee", "sports injury"],
@@ -556,7 +559,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["allergies", "allergy"], ["allergist", "immunologist", "immunology"]],
   [["birth", "pregnancy", "pregnant"], ["midwife", "obstetrician", "doula"]],
   [["medication", "prescription"], ["pharmacist", "pharmacy"]],
-  [["anxiety", "depression", "stress"], ["therapist", "psychologist", "psychiatrist", "counselor", "counsellor"]],
+  [["anxiety", "depression", "stress"], ["therapist", "psychologist", "psychiatrist", "psychotherapist"]],
   [["diet", "eat better", "eating", "lose weight", "weight loss"], ["nutritionist", "dietitian", "dietician", "nutrition"]],
   [["clinical trial", "drug approval", "fda approval"],
     ["clinical research", "regulatory affairs", "pharmaceutical", "biotech"]],
@@ -572,9 +575,9 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["dissertation", "thesis"], ["professor", "phd", "academic", "lecturer"]],
 
   // Food and parties
-  [["birthday cake", "cake", "wedding cake"], ["baker", "bakery", "pastry chef", "patisserie", "cake decorator"]],
+  [["birthday cake", "cake", "wedding cake"], ["bakery", "pastry chef", "patisserie", "cake decorator", "head baker"]],
   [["buffet", "catering", "dinner party"], ["caterer", "chef"]],
-  [["recipe"], ["chef", "cook", "baker"]],
+  [["recipe"], ["chef", "head baker"]],
   [["cocktail"], ["bartender", "mixologist"]],
   [["wine"], ["winemaker", "sommelier", "vintner", "vineyard"]],
   [["birthday party", "gala", "throw a party", "wedding"],
@@ -621,11 +624,6 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["band", "gig"], ["musician", "guitarist", "drummer", "singer", "dj", "bassist"]],
   [["music"], ["musician", "singer", "guitarist", "pianist", "composer", "songwriter"]],
 
-  // At home
-  [["child", "children", "kid"], ["daughter", "daughters", "son", "sons", "twins", "toddler"]],
-  [["baby", "newborn"], ["pregnant", "parental leave", "maternity leave", "paternity leave", "midwife", "newborn"]],
-  [["married"], ["wife", "husband", "wedding", "honeymoon"]],
-
   // What people do for fun
   [["athletic", "sporty"], ["marathon", "triathlon", "tennis", "athlete", "soccer", "cycling"]],
   [["bookworm"], ["book club", "novels", "reading"]],
@@ -643,7 +641,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["jogging", "marathon"], ["runner", "marathon", "marathons", "jogging", "triathlon"]],
   [["skiing", "snowboarding"], ["snowboarder", "snowboarding", "ski instructor"]],
   [["soccer"], ["footballer", "football"]],
-  [["sport"], ["athlete", "olympian", "footballer", "coach"]],
+  [["sport"], ["athlete", "olympian", "footballer"]],
   [["stargazing"], ["astronomer", "astronomy"]],
 
   // Whoever has the say, whatever the title is called there
@@ -667,7 +665,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["weather"], ["meteorologist", "meteorology"]],
   [["map"], ["cartographer", "cartography", "gis", "mapping"]],
   [["burglary", "crime"], ["police", "detective", "criminologist"]],
-  [["electricity", "energy"], ["utilities", "power", "oil and gas", "renewables", "solar"]],
+  [["electricity", "energy"], ["utilities", "oil and gas", "renewables", "solar"]],
 ];
 
 /** Other names of one place. */

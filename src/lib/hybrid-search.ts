@@ -639,6 +639,7 @@ function gather(
         id,
         places: fitting.has(id) ? [...places, 1] : places,
         extra: hit?.extra ?? 0,
+        seesTo: hit?.seesTo.some(Boolean),
         likeness: maybeName && row ? likenessOf(row) : 0,
         similarity: similarityOf.get(id) ?? null,
         closeness: hit?.closeness ?? row?.closeness ?? null,

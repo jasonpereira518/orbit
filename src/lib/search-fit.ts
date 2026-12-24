@@ -27,6 +27,8 @@ export type Candidate = {
   goalMatch: number;
   /** Position in the order this one replaces. */
   tieRank: number;
+  /** Has nothing of some word, and only sees to what it is. */
+  seesTo?: boolean;
 };
 
 const NAME_THRESHOLD = 0.6;
@@ -114,7 +116,11 @@ export function contextCap(weights: number[], least = Math.min(...weights)): num
   return total ? Math.min(CONTEXT_CAP, (BELOW * WEAKEST_PLACE * one) / total) : CONTEXT_CAP;
 }
 
-/** Best first. `least` is as in `contextCap`. */
+/**
+ * Best first. `least` is as in `contextCap`. Whoever only sees to some word gets no context, or a
+ * close vet would come before a dog's owner who matches a little less of the rest. It settles no
+ * more than who comes first of those who are equal, after whoever has the word.
+ */
 export function orderCandidates(
   cs: Candidate[],
   weights: number[],
@@ -128,12 +134,13 @@ export function orderCandidates(
   return cs
     .map((c) => {
       const { words, named } = matchOf(c, weights);
-      const context = (2 * clamp(c.goalMatch) + clamp(c.closeness, 100) / 100) / 3;
+      const known = useContext ? (2 * clamp(c.goalMatch) + clamp(c.closeness, 100) / 100) / 3 : 0;
+      const [context, among] = c.seesTo ? [0, known] : [known, 2];
       const score = withMeaning(Math.max(words + cap * context, named + nameCap * context), c.similarity);
-      return { id: c.id, fit: fitOf(c, weights), score, likeness: clamp(c.likeness), tieRank: rank(c) };
+      return { id: c.id, fit: fitOf(c, weights), score, among, likeness: clamp(c.likeness), tieRank: rank(c) };
     })
     .sort((a, b) =>
-      b.score - a.score || b.likeness - a.likeness || a.tieRank - b.tieRank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      b.score - a.score || b.likeness - a.likeness || b.among - a.among || a.tieRank - b.tieRank || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map(({ id, fit, score }) => ({ id, fit, score }));
 }
 
@@ -262,26 +269,24 @@ const WORDS_TO_MATCH = 3;
 const NOTED = 0.5;
 
 /**
- * A person's words with a space either side of each, and a bar between fields and tags, so that
- * a phrase is only found within one of them.
+ * The words of some fields with a space either side of each, and a bar between fields, so that a
+ * phrase is only found within one of them.
  */
-function textOf(person: PersonText): string {
-  const { title, company, school, industry, location, howMet, aiSummary, tags = [] } = person;
-  const fields = [title, company, school, industry, location, howMet, aiSummary, ...tags];
+function textOf(fields: Array<string | null | undefined>): string {
   // One pass over everything, which is several times quicker than one for each field.
   const words = fold(fields.map((field) => field ?? "").join("|")).replace(/[^\p{L}\p{M}\p{N}|]+/gu, " ");
   return ` ${words.replaceAll("|", " | ")} `;
 }
 
 /** What to look for in a text to find one word, by the search's own rule. */
-function needlesOf({ text, stem, prefix, alts, who = [] }: RequestWord): string[] {
+function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
   const needle = (term: string, ending = " ") => {
     const phrase = wordsOf(term).join(" ");
     return phrase ? [` ${phrase}${ending}`] : [];
   };
   const [start] = prefix ? needle(stem, "") : [];
   const stemmed = prefix ? [] : [...needle(stem), ...needle(`${stem}s`)];
-  const all = [...new Set([...needle(text), ...stemmed, ...[...alts, ...who].flatMap((other) => needle(other))])];
+  const all = [...new Set([...needle(text), ...stemmed, ...alts.flatMap((other) => needle(other))])];
   // Whatever begins with a prefix stem is found by looking for the stem, so is not looked for again.
   return start ? [start, ...all.filter((other) => !other.startsWith(start))] : all;
 }
@@ -307,6 +312,7 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
     stem: fold(word.stem),
     text: ` ${wordsOf(word.text).join(" ")} `,
     needles: needlesOf(word),
+    who: (word.who ?? []).map((other) => ` ${wordsOf(other).join(" ")} `),
   });
   const asked = wordsInFull(request.words).map(prepare);
   const isAsked = (word: ReturnType<typeof prepare>) =>
@@ -331,9 +337,12 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
   return {
     words: forNotes.map(({ word }) => word),
     match: (person, inNotes = "") => {
-      const text = textOf(person);
+      const { title, company, school, industry, location, howMet, aiSummary, tags = [] } = person;
+      const text = textOf([title, company, school, industry, location, howMet, aiSummary, ...tags]);
+      // Where the search looks for whoever sees to it.
+      const [work, home] = [textOf([title, industry, ...tags]), textOf([location, ...tags])];
       const worth = (word: (typeof forNotes)[number]) => {
-        if (mentions(text, word.needles)) return 1;
+        if (mentions(text, word.needles) || mentions(word.word.whoLives ? home : work, word.who)) return 1;
         return inNotes[placeInNotes.get(word) ?? -1] === "1" ? NOTED : 0;
       };
       return prepared.reduce(

@@ -1174,6 +1174,14 @@ test("whoever sees to what somebody needs is looked for as well", () => {
   }
 });
 
+test("a place to work or to be near stands for nobody who sees to it", () => {
+  const whoOf = (query: string) => full(query).flatMap(({ who = [] }) => who);
+  for (const query of ["who works at Visa", "ex-Visa", "who used to work at Loft", "Flower alumni", "at Shark or Wine", "near Covent Garden", "who left Boat"]) {
+    assert.deepEqual(whoOf(query), [], query);
+  }
+  for (const query of ["who works in insurance", "who works with flowers", "someone for my garden"]) assert.ok(whoOf(query).length, query);
+});
+
 test("a word one letter off a known one may be that word", () => {
   const alikes = (query: string) => words(query).map(({ alike }) => alike);
   const rows: [query: string, expected: string | undefined][] = [

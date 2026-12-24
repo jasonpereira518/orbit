@@ -42,6 +42,23 @@ test("closeness never puts a look-alike beside other words ahead of the word its
   }
 });
 
+test("neither closeness nor a goal puts whoever only sees to a word ahead of whoever has it", () => {
+  for (const weights of [[1], ...SEVERAL]) {
+    for (const word of weights.keys()) {
+      const places = (place: number) => weights.map((_, i) => (i === word ? place : 0.7));
+      const vet = (over: Partial<Candidate>) => person({ places: places(WEAKEST_PLACE), seesTo: true, ...over });
+      const close = vet({ id: "close", closeness: 100, goalMatch: 1 });
+      const owner = person({ id: "owner", places: places(0.7), tieRank: 1 });
+      assert.equal(ids([close, owner], weights)[0], "owner", `${weights} at ${word}`);
+      // Nor where both fit equally.
+      assert.equal(ids([close, { ...owner, places: places(WEAKEST_PLACE) }], weights)[0], "owner", `${weights} at ${word}`);
+      // It settles who comes first among themselves, and only where they are equal.
+      assert.equal(ids([vet({ id: "far" }), { ...close, tieRank: 1 }], weights)[0], "close", `${weights} at ${word}`);
+      assert.equal(ids([{ ...close, tieRank: 1 }, vet({ id: "far" })], weights, false)[0], "far", `${weights} at ${word}`);
+    }
+  }
+});
+
 test("whoever has only look-alikes comes after everyone found by meaning, and before whoever has nothing", () => {
   for (const weights of [[1], ...SEVERAL]) {
     const alike = person({ id: "alike", places: weights.map(() => ONLY_LOOKS_ALIKE), closeness: 90 });
@@ -335,6 +352,17 @@ test("a short form matches as whole words next to each other", () => {
 test("goals fold accents on both sides", () => {
   assert.equal(matched("Montréal office", "montreal"), 1);
   assert.equal(matched("Montreal office", "Montréal"), 1);
+});
+
+test("whoever sees to what a goal is about is known by their title, field or tags alone", () => {
+  const met = (goal: string, someone: PersonText) => goalMatch(someone, goals(goal), nothing);
+  assert.equal(met("a wardrobe", { title: "Carpenter" }), 1);
+  assert.equal(met("a wardrobe", { industry: "Joinery" }), 1);
+  assert.equal(met("a wardrobe", { tags: ["carpenter"] }), 1);
+  assert.equal(met("a wardrobe", { company: "Carpenter & Sons", howMet: "Through my carpenter", aiSummary: "His father is a carpenter." }), 0);
+  // The people of a place are those who live there.
+  assert.equal(met("Dutch", { location: "Utrecht, Netherlands" }), 1);
+  assert.equal(met("Dutch", { howMet: "On a trip to the Netherlands", company: "Netherlands Dairy", title: "Head of Netherlands" }), 0);
 });
 
 test("a goal word found in any field counts the same", () => {

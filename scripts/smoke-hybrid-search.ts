@@ -16,7 +16,7 @@
  */
 import "./smoke/_env";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, isPgvectorAvailable } from "../src/db";
 import {
   contacts, contactEmbeddings, contactExperiences, contactTags, tags, userGoals, userProjects,
@@ -302,6 +302,7 @@ async function main() {
   await goalsInNotes(db);
   await goalsAlone(db);
   await needs(db);
+  await seenTo(db);
   await misspelled(db);
   done("smoke-hybrid-search");
 }
@@ -431,6 +432,59 @@ async function misspelled(db: Db) {
   for (const [query, expected] of rows) {
     const people = names(await hybridSearchContacts(account, { query, context: false }));
     check(`"${query}" finds ${expected.join(", ")}`, same(people, expected), people.join(", "));
+  }
+}
+
+/** Whoever sees to something is found by what they do, and never before somebody who has the word. */
+async function seenTo(db: Db) {
+  const clerk = (fullName: string, rest: object) => ({ fullName, title: "Clerk", closeness: 95, ...rest });
+  const trades = "smoke-hybrid-seen-to";
+  await addPeople(db, trades, [
+    { fullName: "Flo Rist", title: "Florist", closeness: 95 },
+    { fullName: "Mick Tyre", title: "Mechanic", closeness: 95 },
+    { fullName: "Ivy Lane", title: "Immigration lawyer", closeness: 95 },
+    clerk("Al Desk", { notes: "His father is a plumber." }),
+    clerk("Bea Desk", { howMet: "Through our dentist" }),
+    clerk("Cy Desk", { company: "Singer" }),
+    clerk("Di Desk", { industry: "Veterinary" }),
+    clerk("Eve Desk", { company: "Netherlands Dairy" }),
+    clerk("Fay Desk", { notes: "On a trip to the Netherlands." }),
+    clerk("Gus Desk", { location: "Utrecht, Netherlands" }),
+  ]);
+  const [tag] = await db.insert(tags).values({ userId: trades, name: "winemaker" }).returning();
+  const [tagged] = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, trades), eq(contacts.fullName, "Al Desk")));
+  await db.insert(contactTags).values({ contactId: tagged.id, tagId: tag.id });
+  const rows: [query: string, expected: string[]][] = [
+    // Nobody works there, and what else the name may mean was not asked for.
+    ["who works at Flower", []],
+    ["ex-Tire", []],
+    ["who used to work at Visa", []],
+    // A relative's work, how they met and an employer's name say nothing of what somebody does.
+    ["my sink is leaking", []],
+    ["who can help with a toothache", []],
+    ["who loves music", []],
+    // Their field and tags do.
+    ["my dog is ill", ["Di Desk"]],
+    ["who likes wine", ["Al Desk"]],
+    // The people of a place are those who live there.
+    ["anyone Dutch", ["Gus Desk"]],
+  ];
+  for (const [query, expected] of rows) {
+    const people = names(await hybridSearchContacts(trades, { query, context: false }));
+    check(`"${query}" finds ${expected.join(", ") || "nobody"}`, same(people, expected), people.join(", "));
+  }
+
+  // Neither closeness nor a goal carries them past somebody with more of the words themselves.
+  const several = "smoke-hybrid-seen-to-several";
+  await addPeople(db, several, [
+    { fullName: "Ann Rex", title: "Clerk", location: "Boston", notes: "Has a dog. Plays tennis and chess.", closeness: 5 },
+    { fullName: "Vic Pet", title: "Veterinarian", location: "Boston", notes: "Plays tennis and chess.", closeness: 95 },
+    { fullName: "Pia Pet", title: "Veterinarian", location: "Boston", notes: "Plays tennis and chess.", closeness: 40 },
+  ]);
+  await db.insert(userGoals).values({ userId: several, text: "Find a veterinarian" });
+  for (const query of ["who has a dog in Boston and plays tennis", "chess and tennis players in Boston with a dog", "who has a dog"]) {
+    const people = names(await hybridSearchContacts(several, { query }));
+    check(`"${query}" finds the one with a dog, then the closer vet`, same(people, ["Ann Rex", "Vic Pet", "Pia Pet"]), people.join(", "));
   }
 }
 

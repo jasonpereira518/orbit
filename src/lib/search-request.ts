@@ -27,6 +27,8 @@ export type RequestWord = {
   alts: string[];
   /** Whoever sees to what the word is, for something people need: a vet for "my dog". They come after whoever has the word. */
   who?: string[];
+  /** `who` are places, for those who live there: Germany for "any Germans". */
+  whoLives?: true;
   /** The whole need, where it takes several words to say: "raise money" for each of the two. */
   need?: string;
   /**
@@ -291,7 +293,7 @@ for (const [term, forms] of [...Object.entries(WIDER_WORK), ...Object.entries(PL
   LISTED.set(term, [...(LISTED.get(term) ?? []), ...forms]);
 }
 
-type Need = { asked: string; who: readonly string[] };
+type Need = { asked: string; who: readonly string[]; isPlace?: true };
 
 /** Who sees to each thing in `NEEDS`, and where the people of a place are. Phrases go by their stems. */
 const SEEN_TO_BY = new Map<string, Need>();
@@ -327,11 +329,13 @@ function readVocabulary(): void {
   for (const [short, state] of Object.entries(SHORT_STATES)) {
     STATE_FORMS.set(short, [state, ...otherForms(state)].slice(0, MAX_FORMS));
   }
-  for (const [asked, who] of [...NEEDS, ...PEOPLE_OF.map(([asked, place]) => [asked, [place, ...(PLACES_IN[place] ?? [])]] as const)]) {
+  const needs = NEEDS.map(([asked, who]) => ({ asked, who }));
+  const people = PEOPLE_OF.map(([asked, place]) => ({ asked, who: [place, ...(PLACES_IN[place] ?? [])], isPlace: true as const }));
+  for (const { asked, ...rest } of [...needs, ...people]) {
     for (const one of asked) {
       const parts = one.split(" ");
       longestNeed = Math.max(longestNeed, parts.length);
-      SEEN_TO_BY.set(parts.length > 1 ? parts.map(stemOf).join(" ") : one, { asked: one, who });
+      SEEN_TO_BY.set(parts.length > 1 ? parts.map(stemOf).join(" ") : one, { asked: one, ...rest });
     }
   }
   const places = new Set([...SAME_PLACE.flat(), ...Object.keys(PLACES_IN), ...Object.values(PLACES_IN).flat()]);
@@ -473,7 +477,9 @@ export function parseSearchRequest(text: string): SearchRequest {
   const placeNames = new Map<Known, RequestWord[]>();
   typed.forEach(({ text }, i) => {
     const { cue, unsure, inName, isOrg } = inContext[i];
-    const need = needs[i];
+    // Who works at Visa or lives near Covent Garden is asked for by a name.
+    const isName = cue && (cue !== "in" || inContext[i - 1]?.cue === "near");
+    const need = isName ? undefined : needs[i];
     // "India" as the start of a word would be Indiana.
     const isPlace = known[i]?.isPlace === true && !need;
     // Of "find a job" no word says much, and the need does.
@@ -521,6 +527,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       alts,
       orgStem: orgStemOf(text, stem),
       ...(who.length && { who }),
+      ...(who.length && need?.isPlace && { whoLives: true as const }),
       ...(need?.asked.includes(" ") && { need: need.asked }),
       ...(alike && { alike }),
       ...(cue && { cue }),
