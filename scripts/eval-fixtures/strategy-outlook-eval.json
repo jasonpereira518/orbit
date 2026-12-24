@@ -1,0 +1,622 @@
+{
+  "cases": [
+    {
+      "id": "outlook-1-strategy",
+      "question": "Meadowstack closes Friday. With a diagram ready but no application, which conversations can I start?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-2-strategy",
+      "question": "Our bilingual quiz needs a classroom trial and screen reader check. Who covers each, and on what device?",
+      "mustMention": [
+        "vera@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-3-strategy",
+      "question": "How could I compare food rescue dispatch mileage against historical routes? Identify a user and a benchmark.",
+      "mustMention": [
+        "finn@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-4-strategy",
+      "question": "Does my history prove Robin Vale switched companies in 2023? Give the dated evidence.",
+      "mustMention": []
+    },
+    {
+      "id": "outlook-5-strategy",
+      "question": "Divide my Stripe meetings between card authorization problems and my old integration. Who gets which?",
+      "mustMention": [
+        "maya@stripe.example",
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "outlook-6-strategy",
+      "question": "Should a kiln booking startup start with a shared studio or a pottery fair? Name both contacts and the gate.",
+      "mustMention": [
+        "ola@trial.example",
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-7-strategy",
+      "question": "Forty planners sound promising but we have no revenue. Map my flood tool from a field test to a workshop and deck review.",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-8-strategy",
+      "question": "Who could separate poor retrieval from a broken agent evaluation? One diagnostic ask per expert.",
+      "mustMention": [
+        "sam@anthropic.example",
+        "sofia@openai.example"
+      ]
+    },
+    {
+      "id": "outlook-9-strategy",
+      "question": "My wearable portfolio combines physical design and firmware. What two review packets should I send and to whom?",
+      "mustMention": [
+        "anya@trial.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-10-strategy",
+      "question": "Could one appointment reminder mockup satisfy both a pilot and a clinic showcase? Name the people and constraints.",
+      "mustMention": [
+        "ben@trial.example",
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-11-strategy",
+      "question": "Which founder referral workflow should I shadow before a product trial with a larger audience? Name both people.",
+      "mustMention": [
+        "nadia@corvid.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "outlook-12-strategy",
+      "question": "I worry about publishing an unreliable vision model. Who reviews mistakes and what unlocks a ForgeAI intro?",
+      "mustMention": [
+        "max@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-13-strategy",
+      "question": "Who at Figma might advise a new designer? Distinguish a possible ask from a promise.",
+      "mustMention": [
+        "lena@figma.example"
+      ]
+    },
+    {
+      "id": "outlook-14-strategy",
+      "question": "Can rainfall validation replace offline flood tool testing? Match each risk to a person.",
+      "mustMention": [
+        "ivan@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-15-strategy",
+      "question": "Split Portuguese onboarding feedback across two markets using my contacts. Who volunteered where?",
+      "mustMention": [
+        "marta@trial.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "outlook-16-strategy",
+      "question": "Can I claim a guaranteed Meadowstack interview? Identify the closest actual offer.",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-17-strategy",
+      "question": "I need power per reserved kiln hour. Who has energy data and who might track bookings?",
+      "mustMention": [
+        "tariq@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-18-strategy",
+      "question": "Which two people could help with an SMB card launch and a later fintech funding chat respectively?",
+      "mustMention": [
+        "prisha@ramp.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "outlook-19-strategy",
+      "question": "Does a simulation unlock the volunteer meetup? Suggest a real trial partner and identify the host.",
+      "mustMention": [
+        "zoe@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-20-withdrawn",
+      "question": "My Stripe application is in. Check the intro status and identify a former billing collaborator.",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "outlook-21-strategy",
+      "question": "For a Portuguese math quiz, sequence a translation check, classroom test and teacher distribution using my network.",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-22-strategy",
+      "question": "Can a route benchmark alone support a logistics pitch? Who supplies it and who sets the bar?",
+      "mustMention": [
+        "dara@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-23-strategy",
+      "question": "What's the minimum to send the Meadowstack manager for feedback? Is referral included?",
+      "mustMention": [
+        "juno@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-24-strategy",
+      "question": "A city trial was unpaid. Which climate contact might host a demo, and whose threshold am I short of?",
+      "mustMention": [
+        "bina@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-25-strategy",
+      "question": "We've lost users between checkout and card authorization. Divide diagnosis between two experts.",
+      "mustMention": [
+        "ines@shopify.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "outlook-26-strategy",
+      "question": "Our marketplace prototype got applause at a pottery fair. What does the funding connector need and who could host another demo?",
+      "mustMention": [
+        "cleo@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-27-strategy",
+      "question": "Who can inspect an accessible mobile quiz without authority to buy it? What do I send?",
+      "mustMention": [
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-28-strategy",
+      "question": "English email or Spanish texts for a first appointment trial? Whose requirements decide it?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-29-strategy",
+      "question": "I have an outage postmortem and a firmware trace. Match these to hiring contacts.",
+      "mustMention": [
+        "tom@datadog.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-30-strategy",
+      "question": "Test if a referral tracker replaces founder spreadsheets before community outreach. Give me people and a retention threshold.",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "outlook-31-strategy",
+      "question": "Our flood prototype needs internet and lacks validation. Plan two checks before a municipal workshop with named contacts.",
+      "mustMention": [
+        "alec@trial.example",
+        "ivan@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-32-strategy",
+      "question": "Which two people should see wallet key recovery and bank linking designs respectively?",
+      "mustMention": [
+        "raj@coinbase.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "outlook-33-strategy",
+      "question": "Design a week-long kiln scheduling test with a small existing group. Name a contact and stop rule.",
+      "mustMention": [
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-34-strategy",
+      "question": "Does a computer vision hiring intro require publishing my entire codebase? What was offered and by whom?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-35-strategy",
+      "question": "Which contacts can check Portuguese wording and host a translated teacher lesson? Include cadence.",
+      "mustMention": [
+        "marta@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-36-strategy",
+      "question": "What employer was recorded for Robin Vale in early 2022 and what was in the later update?",
+      "mustMention": []
+    },
+    {
+      "id": "outlook-37-strategy",
+      "question": "I'm ranking retrieved podcast transcripts. Who could critique retrieval and who understands podcast recommendations?",
+      "mustMention": [
+        "sofia@openai.example",
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "outlook-38-strategy",
+      "question": "Can a driver texting pilot get me a logistics pitch? Identify the pilot contact and investment criterion.",
+      "mustMention": [
+        "finn@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-39-strategy",
+      "question": "Eight drawings ready. How should I narrow my hardware portfolio request based on the actual offer?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-40-withdrawn",
+      "question": "After my MTS application is the intro still open, and who independently understands Stripe auth rates?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "outlook-41-strategy",
+      "question": "Show scheduling to Spanish-speaking clinic admins with no real appointment data. Who can pilot and host?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-42-strategy",
+      "question": "Which investors fit health AI versus payments? Has either committed?",
+      "mustMention": [
+        "james@sequoia.example",
+        "claire@nea.example"
+      ]
+    },
+    {
+      "id": "outlook-43-strategy",
+      "question": "Can an untranslated test URL satisfy both a screen reader review and a teacher demo? Name both contacts.",
+      "mustMention": [
+        "kira@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-44-strategy",
+      "question": "Hundreds of marketplace signups but no returning buyers. Whose fundraising intro should wait and why?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-45-strategy",
+      "question": "I've applied for a platform job but lack a diagram. Which Meadowstack conversation comes first?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-46-strategy",
+      "question": "Can anonymized historical food routes unlock a volunteer dispatch presentation? Who supplies data and who hosts?",
+      "mustMention": [
+        "zoe@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-47-strategy",
+      "question": "My defect detector misses scratches and flags clean parts. Who can review it and which errors must I include?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-48-strategy",
+      "question": "Can I back an energy monitor demo at a ceramics fair with studio records? Name the organizer and data source.",
+      "mustMention": [
+        "tariq@trial.example",
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-49-strategy",
+      "question": "Turn past Stripe billing work into an MTS lead. Separate my collaborator from the person who offered access.",
+      "mustMention": [
+        "omar@stripe.example",
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "outlook-50-strategy",
+      "question": "One person teaches in Lisbon and one grew up in Brazil. Who offered help in which market?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-51-strategy",
+      "question": "Forecast accuracy improved. Who checks the flood chart and would this result get an investor to read a deck?",
+      "mustMention": [
+        "ivan@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-52-strategy",
+      "question": "Who has a grading problem and what hardware might rule out my desktop-only quiz?",
+      "mustMention": [
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-53-strategy",
+      "question": "Taking a bank integration into West Africa. Who understands the APIs and who knows the operators?",
+      "mustMention": [
+        "dev@plaid.example",
+        "kofi@flutterwave.example"
+      ]
+    },
+    {
+      "id": "outlook-54-strategy",
+      "question": "Plan an SMS dispatch trial that can produce both a meetup demo and a route comparison. Name each partner.",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-55-strategy",
+      "question": "I want a hardware critique and broader design career guidance. Who fits each and what preparation is confirmed?",
+      "mustMention": [
+        "lena@figma.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-56-strategy",
+      "question": "Does the first-time founder organizer run weekly or monthly product sessions? Give her name.",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "outlook-57-strategy",
+      "question": "My vision demo is public but my cloud application is a draft. Which recruiting routes have I unlocked?",
+      "mustMention": [
+        "leo@trial.example",
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-58-strategy",
+      "question": "I want 1,000 clinics sending a first reminder. Suggest a pilot and distribution path without counting attendance as activation.",
+      "mustMention": [
+        "ben@trial.example",
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-59-strategy",
+      "question": "Can I use Robin Vale's profile update as their Riverglass anniversary? Explain the evidence gap.",
+      "mustMention": []
+    },
+    {
+      "id": "outlook-60-withdrawn",
+      "question": "Should I thank someone for a forthcoming Stripe engineering intro now that I applied? Check the latest change.",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "outlook-61-strategy",
+      "question": "One feature left before showing flood maps to planners. Whose pilot constraint should decide it and who hosts?",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-62-strategy",
+      "question": "How do I get ten bilingual teachers grading a real tablet quiz? Identify a user and distribution channel.",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-63-strategy",
+      "question": "Polished firmware video or messy debugging log? Who has an actual preference?",
+      "mustMention": [
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-64-strategy",
+      "question": "Our fintech marketplace has repeat orders. Who specifically requested this evidence and who merely fits the sector?",
+      "mustMention": [
+        "james@sequoia.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-65-strategy",
+      "question": "Who can benchmark food delivery software without raw identifying data? Include the comparison period.",
+      "mustMention": [
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-66-strategy",
+      "question": "A Portuguese quiz fails on screen readers. Who tests wording and navigation separately?",
+      "mustMention": [
+        "marta@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-67-strategy",
+      "question": "My public defect detector demo omits false alarms. Am I ready for the mentor review and hiring intro? Name both.",
+      "mustMention": [
+        "ada@trial.example",
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-68-strategy",
+      "question": "Can I build a ceramics prospect list from the energy monitoring contact's offer? What is available?",
+      "mustMention": [
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-69-strategy",
+      "question": "I want 1,000 founders logging a first introduction. Build a two-stage experiment with my contacts and a scaling assumption.",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "outlook-70-strategy",
+      "question": "One paying municipality so far. Map a second offline pilot, planner distribution and climate funding review to people.",
+      "mustMention": [
+        "ruth@trial.example",
+        "bina@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-71-strategy",
+      "question": "Building an on-call AI assistant. Who challenges the SRE workflow and who reviews agent evaluation?",
+      "mustMention": [
+        "tom@datadog.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "outlook-72-strategy",
+      "question": "How do I go from a shared pottery calendar to repeat marketplace bookings? Identify tester, distributor and funding contact.",
+      "mustMention": [
+        "ola@trial.example",
+        "cleo@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-73-strategy",
+      "question": "Who published on retrieval-augmented generation and what should I ask about evidence selection?",
+      "mustMention": [
+        "sofia@openai.example"
+      ]
+    },
+    {
+      "id": "outlook-74-strategy",
+      "question": "I need a billing reference and auth rate expertise. Which Stripe contacts fit and has either promised a reference?",
+      "mustMention": [
+        "omar@stripe.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "outlook-75-strategy",
+      "question": "Is one live dispatch enough for a volunteer demo and logistics funding conversation? Whose thresholds differ?",
+      "mustMention": [
+        "zoe@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-76-strategy",
+      "question": "Match a data architecture and visual inspection demo to reviewers and minimum artifacts.",
+      "mustMention": [
+        "juno@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-77-strategy",
+      "question": "Who offered a clinic showcase and do partially redacted patient screenshots meet their terms?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-78-strategy",
+      "question": "Before changing the flood model who could check forecast errors against past measurements? What should I share?",
+      "mustMention": [
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-79-strategy",
+      "question": "Separate the hardware mentor's offer from the embedded hiring contact's preference. One action for each.",
+      "mustMention": [
+        "anya@trial.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "outlook-80-withdrawn",
+      "question": "Check my Stripe history before advising outreach. Is the original introducer available and who knows my billing work?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "omar@stripe.example"
+      ]
+    }
+  ]
+}
