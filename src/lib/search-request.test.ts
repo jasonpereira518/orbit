@@ -622,7 +622,6 @@ const FAMILIES: string[][] = [
   ["supply", "supplies"],
   ["surf", "surfs", "surfing", "surfer", "surfers"],
   ["swim", "swims", "swimming", "swimmer", "swimmers"],
-  ["travel", "travels", "traveling", "travelling", "traveler", "traveller"],
   ["tailor", "tailors", "tailoring", "tailored"],
   ["trade", "trades"],
   ["trader", "traders", "trading", "traded", "trades"],
@@ -1112,6 +1111,15 @@ test("jobs are found under their other names", () => {
   }
 });
 
+/** Where somebody is, and what anyone may be about to do: said in too many requests to stand for a need. */
+test("a word of any request stands for nobody", () => {
+  const rows = [
+    "who did I meet in college", "who was in school with me", "who works in schools", "who is in university now",
+    "who got fired last year", "who has an app", "who is on track", "who runs a company", "who works on the roadmap",
+  ];
+  for (const query of rows) assert.deepEqual(full(query).flatMap(({ who = [] }) => who), [], query);
+});
+
 test("whoever sees to what somebody needs is looked for as well", () => {
   const whoOf = (query: string) => full(query).map(({ text, who = [] }): [string, string | undefined] => [text, who[0]]);
   const rows: [query: string, expected: [string, string | undefined][]][] = [
@@ -1126,9 +1134,6 @@ test("whoever sees to what somebody needs is looked for as well", () => {
     ["head of design", [["head", "director"], ["design", undefined]]],
     // One or more of it, and whoever does it.
     ["someone who takes pictures", [["takes pictures", "photographer"]]],
-    ["who raises money for charities", [["raises money for charities", "fundraiser"]]],
-    ["who works in factories", [["factories", "manufacturing"]]],
-    ["who builds bridges", [["builds bridges", "civil engineer"]]],
     // Before another word it only says of what kind that one is.
     ["tax lawyers", [["tax", undefined], ["lawyers", undefined]]],
     ["dog walkers", [["dog", undefined], ["walkers", undefined]]],

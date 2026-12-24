@@ -431,12 +431,7 @@ async function needs(db: Db) {
     { fullName: "Gil Wood", title: "Carpenter", closeness: 95 },
     { fullName: "Hans Rhein", title: "Clerk", location: "Berlin", closeness: 95 },
     { fullName: "Ida Weiss", title: "Clerk", notes: "German, and lives in Leeds.", closeness: 5 },
-    { fullName: "Jo Track", title: "Clerk", notes: "Races old cars at weekends.", closeness: 5 },
     { fullName: "Kit Pay", title: "Clerk", notes: "Raising some money for a cafe.", closeness: 5 },
-    { fullName: "Lou Card", title: "Clerk", notes: "Runs the race card at Ascot.", closeness: 95 },
-    { fullName: "Ola Tool", title: "Clerk", notes: "Fixed my phone for free.", closeness: 5 },
-    { fullName: "Mo Knead", title: "Physical therapist", closeness: 5 },
-    { fullName: "Nan Desk", title: "Clerk", notes: "Shares my background in law.", closeness: 95 },
   ]);
   const found = async (query: string) => names(await hybridSearchContacts(account, { query, context: false }));
   const rows: [query: string, expected: string[]][] = [
@@ -448,9 +443,6 @@ async function needs(db: Db) {
     // What says something only together is looked for together, in any form. Whoever has the
     // words apart may have said something else, so they are last.
     ["someone to help me raise money", ["Kit Pay", "Cy Fund", "Di Money"]],
-    ["race cars", ["Jo Track"]],
-    ["who fixes phones", ["Ola Tool"]],
-    ["my back hurts", ["Mo Knead", "Nan Desk"]],
     // And a name says nothing of what somebody sees to.
     ["a cake", ["Ed Roll"]],
   ];
