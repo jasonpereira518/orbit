@@ -445,41 +445,17 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   lending: ["credit", "mortgage"],
   piano: ["pianist"],
   relative: ["cousin", "uncle", "aunt", "nephew", "niece"],
-  // What people who do such work are called behind their backs.
-  "bean counter": ["accountant", "accounting", "bookkeeper", "cpa", "finance"],
-  "number cruncher": ["accountant", "analyst", "statistician", "finance", "actuary"],
-  "number person": ["accountant", "analyst", "statistician", "finance", "actuary"],
   shrink: ["therapist", "psychologist", "psychiatrist", "psychotherapist", "counselor"],
-  "it guy": ["it support", "technical support", "system administrator", "help desk"],
-  "it person": ["it support", "technical support", "system administrator", "help desk"],
-  "money person": ["finance", "accountant", "cfo", "bookkeeper"],
-  "computer person": ["it support", "technical support", "system administrator", "software engineer"],
   // Whoever has the say, whatever the title is called there.
   leadership: ["head", "director", "vp", "chief", "ceo", "founder"],
-  "decision maker": ["ceo", "founder", "head", "director", "vp", "chief"],
-  // What a recommender is mostly called: the word itself is one of asking.
-  "recommendation algorithm": ["recommender", "recommendation systems", "personalization"],
-  "recommendation engine": ["recommender", "recommendation systems", "personalization"],
-  "recommendation system": ["recommender", "recommendation systems", "personalization"],
-  // A kind of company, and the ones everybody knows. Only names that are nothing else.
-  "ai lab": ["openai", "anthropic", "deepmind"],
+  // A kind of company, and the ones everybody knows.
   airline: ["aviation", "airlines", "airways", "lufthansa"],
-  "big four": ["deloitte", "pwc", "kpmg", "ernst young", "ey"],
-  "big tech": ["google", "amazon", "microsoft", "meta", "apple", "netflix"],
-  "car company": ["automotive", "tesla", "toyota", "ford", "general motors", "volkswagen"],
-  "car maker": ["automotive", "tesla", "toyota", "ford", "general motors", "volkswagen"],
-  "crypto exchange": ["coinbase", "kraken", "binance"],
   faang: ["facebook", "meta", "apple", "amazon", "netflix", "google"],
-  "fast food": ["mcdonalds", "burger king", "taco bell", "kfc", "chipotle"],
-  "food delivery": ["doordash", "uber eats", "grubhub", "deliveroo", "instacart"],
-  "grocery store": ["supermarket", "grocery", "whole foods", "walmart", "kroger", "tesco"],
-  "hotel chain": ["hospitality", "hotels", "marriott", "hilton", "hyatt", "accor"],
-  "investment bank": ["goldman sachs", "morgan stanley", "jpmorgan", "merrill lynch", "barclays", "investment banking"],
-  "management consulting": ["mckinsey", "bain", "bcg", "boston consulting", "deloitte", "accenture"],
   payments: ["payment processing", "stripe", "paypal", "adyen"],
-  "ride sharing": ["uber", "lyft"],
-  "social network": ["facebook", "instagram", "linkedin", "tiktok", "snapchat"],
   streaming: ["netflix", "hulu", "spotify", "twitch", "roku"],
+  "grocery store": ["supermarket", "grocery", "whole foods", "walmart", "kroger", "tesco"],
+  "hotel chain": ["hotels", "hospitality", "marriott", "hilton", "hyatt", "accor"],
+  "hotel group": ["hotels", "hospitality", "marriott", "hilton", "hyatt", "accor"],
   supermarket: ["grocery", "whole foods", "walmart", "kroger", "tesco"],
   vegetarian: ["vegan", "plant based"],
   // A kind of school, and the ones everybody knows.
@@ -489,7 +465,8 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   hbcu: ["howard university", "spelman", "morehouse", "hampton university", "tuskegee"],
   "music school": ["juilliard", "berklee", "conservatory", "curtis institute", "royal academy of music"],
   // By their full names where a place has the short one: British Columbia, and Cambridge in Massachusetts.
-  "ivy league": ["harvard", "yale", "princeton university", "columbia university", "cornell university", "dartmouth college"],
+  "ivy league": ["harvard", "yale", "princeton university", "columbia university", "cornell university",
+    "dartmouth college"],
   oxbridge: ["oxford university", "university of oxford", "cambridge university", "university of cambridge"],
 };
 
@@ -500,7 +477,8 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
  */
 export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: readonly string[]]> = [
   // The home
-  [["bookcase", "bookshelf", "bookshelves", "cabinet", "cupboard", "furniture", "shelves", "shelving", "staircase", "wardrobe", "woodwork"],
+  [["bookcase", "bookshelf", "bookshelves", "cabinet", "cupboard", "furniture", "shelves", "shelving", "staircase",
+    "wardrobe", "woodwork"],
     ["carpenter", "joiner", "joinery", "cabinetmaker", "woodworker"]],
   [["bathroom", "drain", "faucet", "leak", "pipe", "sink", "tap", "toilet"], ["plumber", "plumbing"]],
   [["boiler", "radiator"], ["plumber", "plumbing", "heating engineer", "hvac"]],
@@ -519,12 +497,14 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["bed bug", "mice", "rats", "termites", "wasps"], ["pest control", "exterminator"]],
   [["dishwasher", "dryer", "fridge", "oven", "washing machine"], ["appliance repair", "handyman"]],
   [["move house", "moving company", "removals"], ["mover", "moving company", "removals", "relocation"]],
-  [["apartment", "buy a home", "buy a house", "first home", "flat", "house hunting", "landlord", "rent a place", "sell my home", "sell my house"],
+  [["apartment", "buy a home", "buy a house", "first home", "flat", "house hunting", "landlord", "rent a place",
+    "sell my home", "sell my house"],
     ["realtor", "real estate", "estate agent", "letting agent", "property manager"]],
   [["house price", "housing"], ["real estate", "realtor", "estate agent"]],
 
   // Cars and getting about
-  [["brakes", "car", "gearbox", "oil change", "tire", "tyre"], ["mechanic", "auto repair", "car repair", "garage", "automotive"]],
+  [["brakes", "car", "gearbox", "oil change", "tire", "tyre"],
+    ["mechanic", "auto repair", "car repair", "garage", "automotive"]],
   [["aeroplane", "aircraft", "airplane", "fly a plane", "fly plane"], ["pilot", "aviator", "aviation"]],
   [["package", "parcel"], ["courier", "delivery driver", "logistics", "shipping"]],
   [["holiday", "trip", "vacation"], ["travel agent", "travel agency", "travel advisor", "tour operator"]],
@@ -533,9 +513,11 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["tax", "taxes", "tax return"], ["accountant", "tax advisor", "tax adviser", "cpa", "bookkeeper", "accounting"]],
   [["keep my book", "keep our book", "keep the book", "do my book", "do our book", "do the book", "invoice", "payroll"],
     ["bookkeeper", "accountant", "accounting"]],
-  [["pension", "retirement", "savings"], ["financial advisor", "financial adviser", "financial planner", "wealth manager", "wealth management"]],
+  [["pension", "retirement", "savings"],
+    ["financial advisor", "financial adviser", "financial planner", "wealth manager", "wealth management"]],
   [["mortgage"], ["mortgage broker", "loan officer", "lending"]],
-  [["funding", "fundraise", "fund my startup", "pitch deck", "raise a round", "raise capital", "raise funding", "raise money", "seed funding", "seed money", "seed round", "term sheet"],
+  [["funding", "fundraise", "fund my startup", "pitch deck", "raise a round", "raise capital", "raise funding",
+    "raise money", "seed funding", "seed money", "seed round", "term sheet"],
     ["investor", "venture capital", "vc", "venture capitalist", "angel investor"]],
   [["insurance"], ["insurer", "underwriter", "actuary"]],
   [["inflation", "interest rate", "recession"], ["economist", "economics", "macro"]],
@@ -544,14 +526,17 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["stock market", "stocks and shares"], ["trader", "stockbroker", "equity research", "portfolio manager"]],
 
   // The law
-  [["contract", "evicted", "eviction", "lawsuit", "sue", "sued", "suing"], ["lawyer", "attorney", "solicitor", "litigation", "litigator"]],
-  [["custody battle", "divorce", "prenup"], ["family lawyer", "family law", "divorce lawyer", "lawyer", "attorney", "solicitor"]],
+  [["contract", "evicted", "eviction", "lawsuit", "sue", "sued", "suing"],
+    ["lawyer", "attorney", "solicitor", "litigation", "litigator"]],
+  [["custody battle", "divorce", "prenup"],
+    ["family lawyer", "family law", "divorce lawyer", "lawyer", "attorney", "solicitor"]],
   [["my will", "probate"], ["estate planning", "lawyer", "attorney", "solicitor"]],
   [["copyright", "patent", "trademark"], ["intellectual property", "ip", "lawyer", "attorney"]],
   [["green card", "immigration", "visa", "work permit"], ["immigration lawyer", "immigration attorney", "immigration"]],
 
   // Work
-  [["cover letter", "find a job", "find me a job", "get a job", "job hunt", "job hunting", "job search", "my cv", "my resume"],
+  [["cover letter", "find a job", "find me a job", "get a job", "job hunt", "job hunting", "job search", "my cv",
+    "my resume"],
     ["recruiter", "recruiting", "talent acquisition", "headhunter", "career coach"]],
   [["layoff", "parental leave", "pay rise"], ["human resources", "hr", "people operations", "compensation"]],
   [["own business", "own company", "start a business", "start a company", "their own business", "their own company"],
@@ -576,7 +561,8 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["medication", "prescription"], ["pharmacist", "pharmacy"]],
   [["anxiety", "depression", "stress"], ["therapist", "psychologist", "psychiatrist", "counselor", "counsellor"]],
   [["diet", "eat better", "eating", "lose weight", "weight loss"], ["nutritionist", "dietitian", "dietician", "nutrition"]],
-  [["clinical trial", "drug approval", "fda approval"], ["clinical research", "regulatory affairs", "pharmaceutical", "biotech"]],
+  [["clinical trial", "drug approval", "fda approval"],
+    ["clinical research", "regulatory affairs", "pharmaceutical", "biotech"]],
   [["vaccine", "virus"], ["immunologist", "epidemiologist", "virologist", "immunology", "epidemiology"]],
   [["elder care", "elderly parent"], ["caregiver", "carer", "home care", "nursing home"]],
   [["get fit", "get in shape", "workout"], ["personal trainer", "fitness trainer", "fitness coach", "gym", "fitness"]],
@@ -584,7 +570,8 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   // Children and studying
   [["exam prep", "homework", "math help", "sat prep"], ["tutor", "teacher", "tutoring"]],
   [["look after my kid", "mind my kid", "watch my kid"], ["nanny", "babysitter", "childcare", "daycare"]],
-  [["college admission", "college application", "university application"], ["admissions", "admissions officer", "college counselor"]],
+  [["college admission", "college application", "university application"],
+    ["admissions", "admissions officer", "college counselor"]],
   [["dissertation", "thesis"], ["professor", "phd", "academic", "lecturer"]],
 
   // Food and parties
@@ -593,7 +580,8 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["recipe"], ["chef", "cook", "baker"]],
   [["cocktail"], ["bartender", "mixologist"]],
   [["wine"], ["winemaker", "sommelier", "vintner", "vineyard"]],
-  [["birthday party", "gala", "throw a party", "wedding"], ["wedding planner", "event planner", "event manager", "event coordinator", "caterer"]],
+  [["birthday party", "gala", "throw a party", "wedding"],
+    ["wedding planner", "event planner", "event manager", "event coordinator", "caterer"]],
   [["conference", "event"], ["event planner", "event manager", "event coordinator", "event producer"]],
   [["bouquet", "flower"], ["florist", "flower shop", "floristry"]],
   [["engagement ring", "wedding ring"], ["jeweler", "jeweller", "jewelry", "jewellery", "goldsmith"]],
@@ -603,10 +591,13 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["haircut", "my hair"], ["hairdresser", "hairstylist", "hair stylist", "barber", "hair salon"]],
 
   // Computers
-  [["homepage", "make a website", "web design", "website", "web site"], ["web developer", "web designer", "web development", "webmaster", "frontend"]],
-  [["build an app", "make an app", "mobile app", "my app", "our app"], ["app developer", "mobile developer", "ios", "android", "software engineer"]],
+  [["homepage", "make a website", "web design", "website", "web site"],
+    ["web developer", "web designer", "web development", "webmaster", "frontend"]],
+  [["build an app", "make an app", "mobile app", "my app", "our app"],
+    ["app developer", "mobile developer", "ios", "android", "software engineer"]],
   [["laptop", "my computer", "printer", "wifi"], ["it support", "technical support", "help desk", "computer repair"]],
-  [["data breach", "hacked", "hacker", "hacking", "phishing"], ["cybersecurity", "information security", "security engineer", "penetration tester"]],
+  [["data breach", "hacked", "hacker", "hacking", "phishing"],
+    ["cybersecurity", "information security", "security engineer", "penetration tester"]],
   [["downtime", "keep crashing", "keep going down", "outage", "site down", "site is down", "uptime"],
     ["site reliability", "sre", "devops", "system administrator"]],
   [["spreadsheet"], ["analyst", "accountant"]],
@@ -615,10 +606,12 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
 
   // Words, pictures and being heard of
   [["ad copy", "catchphrase", "slogan", "tagline"], ["copywriter", "copywriting"]],
-  [["brochure", "business card", "flyer", "logo"], ["graphic designer", "graphic design", "brand designer", "visual designer", "illustrator"]],
+  [["brochure", "business card", "flyer", "logo"],
+    ["graphic designer", "graphic design", "brand designer", "visual designer", "illustrator"]],
   [["family photo", "headshot", "photo shoot", "photoshoot", "portrait", "take photo", "take picture", "wedding photo"],
     ["photographer", "photography"]],
-  [["make a video", "promo video", "shoot a video", "video shoot"], ["videographer", "video producer", "video editor", "filmmaker"]],
+  [["make a video", "promo video", "shoot a video", "video shoot"],
+    ["videographer", "video producer", "video editor", "filmmaker"]],
   [["edit my book", "edit my essay", "proofread", "proofreading"], ["editor", "proofreader", "copyeditor", "copy editor"]],
   [["narrate", "voiceover"], ["voice actor", "narrator", "voice artist"]],
   [["brand awareness", "promote my", "word out"], ["marketing", "marketer", "advertising", "branding"]],
@@ -658,6 +651,31 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   // Whoever has the say, whatever the title is called there
   [["head of"], ["director", "lead", "vp", "vice president", "chief"]],
   [["director of", "vp of"], ["head", "lead", "vp", "vice president", "chief"]],
+
+  // What people who do such work are called behind their backs
+  [["bean counter"], ["accountant", "accounting", "bookkeeper", "cpa", "finance"]],
+  [["number cruncher", "number person"], ["analyst", "statistician", "accountant", "finance", "actuary"]],
+  [["money guy", "money person"], ["finance", "accountant", "cfo", "bookkeeper"]],
+  [["computer person", "computer whiz", "it guy", "it person"],
+    ["it support", "technical support", "system administrator", "help desk", "software engineer"]],
+
+  // A kind of company, and the ones everybody knows
+  [["ai company", "ai lab"], ["openai", "anthropic", "deepmind", "artificial intelligence"]],
+  [["big 4", "big four"], ["deloitte", "pwc", "kpmg", "ernst young", "ey"]],
+  [["big tech", "tech giant"], ["google", "amazon", "microsoft", "meta", "apple", "netflix"]],
+  [["car company", "car maker"], ["automotive", "tesla", "toyota", "ford", "general motors", "volkswagen"]],
+  [["crypto exchange"], ["coinbase", "kraken", "binance"]],
+  [["fast food"], ["mcdonalds", "burger king", "taco bell", "kfc", "chipotle"]],
+  [["food delivery"], ["doordash", "uber eats", "grubhub", "deliveroo", "instacart"]],
+  [["investment bank"],
+    ["investment banking", "investment banker", "goldman sachs", "morgan stanley", "jpmorgan", "barclays"]],
+  [["management consulting", "strategy consulting"],
+    ["mckinsey", "bain", "bcg", "boston consulting", "deloitte", "accenture"]],
+  [["ride hailing", "ride sharing"], ["uber", "lyft"]],
+  [["social media company", "social network"], ["facebook", "instagram", "linkedin", "tiktok", "snapchat"]],
+  // The word itself is one of asking.
+  [["recommendation algorithm", "recommendation engine", "recommendation system"],
+    ["recommender", "recommendation systems", "personalization"]],
 
   // The world
   [["carbon footprint", "green energy"], ["sustainability", "climate", "renewable energy", "cleantech", "environmental"]],
