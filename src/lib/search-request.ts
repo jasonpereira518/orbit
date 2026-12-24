@@ -11,9 +11,9 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ANYONE, CRAFTS, FOUND_BY_START, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL,
+  ANYONE, CRAFTS, FOUND_BY_START, GENERAL_WORDS, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME, NOT_PLURAL,
   PART_OF_PLACE, PEOPLE_OF, PLACES_IN,
-  REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, STARTS_ASKING,
+  REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SAYS_NOT_WHO, SAYS_WHO, SHORT_FILLER, SHORT_STATES, SPELLED_RIGHT, STARTS_ASKING,
   VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
@@ -209,6 +209,35 @@ function whatItStartsLike(word: string, stem: string, prefix: boolean): string |
   return prefix && start.startsWith(stem) ? undefined : start;
 }
 
+/** Each run of one letter as one letter: which of them is doubled is what people get wrong most. */
+const undoubled = (word: string) => word.replace(/(.)\1+/gu, "$1");
+/** Every word of the vocabulary, and for each first letter the longer ones that start with it, undoubled. */
+const SPELLED = new Set<string>();
+const SPELLED_LIKE = new Map<string, Map<string, string>>();
+/** A shorter word is one letter off too many others. */
+const MIN_MISSPELLED = 6;
+
+/** Whether one letter is missing, too many or wrong, or two are changed about. */
+function isOneOff(typed: string, word: string): boolean {
+  let same = 0;
+  while (same < typed.length && typed[same] === word[same]) same++;
+  const [a, b] = [typed.slice(same), word.slice(same)];
+  return a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1) || `${a[1]}${a[0]}${a.slice(2)}` === b;
+}
+
+/** The word we know that somebody may have meant by one that we do not. */
+function misspelled(word: string, stem: string): string | undefined {
+  const one = word.replace(/s$/, "");
+  const isRight = [SPELLED, GENERAL_WORDS, SPELLED_RIGHT].some((words) => words.has(word) || words.has(one));
+  if (one.length < MIN_MISSPELLED || isRight) return undefined;
+  const typed = [undoubled(word), undoubled(one)];
+  const known = [...(SPELLED_LIKE.get(word[0]) ?? [])];
+  const [, meant] = known.find(([other]) => typed.includes(other)) ??
+    known.find(([other]) => typed.some((letters) => isOneOff(letters, other))) ?? [];
+  // Its stem finds that one already, or it is the word itself.
+  return meant?.startsWith(stem) ? undefined : meant;
+}
+
 /** As many forms as a word may have, one from each list in turn, so that a long list leaves none out. */
 function inTurn(lists: string[][]): string[] {
   const longest = Math.max(...lists.map((list) => list.length));
@@ -251,6 +280,13 @@ let longestPhrase = 1;
 const STATE_FORMS = new Map<string, string[]>();
 
 function readVocabulary(): void {
+  const lists = [SAME_WORK, Object.entries(WIDER_WORK), SAME_PLACE, Object.entries(PLACES_IN), NEEDS, PEOPLE_OF, SAME_ROOT];
+  for (const word of lists.flat(3).flatMap((term) => term.split(" "))) {
+    SPELLED.add(word);
+    if (word.length < MIN_MISSPELLED) continue;
+    if (!SPELLED_LIKE.has(word[0])) SPELLED_LIKE.set(word[0], new Map());
+    SPELLED_LIKE.get(word[0])!.set(undoubled(word), word);
+  }
   for (const [short, state] of Object.entries(SHORT_STATES)) {
     STATE_FORMS.set(short, [state, ...otherForms(state)].slice(0, MAX_FORMS));
   }
@@ -403,7 +439,7 @@ export function parseSearchRequest(text: string): SearchRequest {
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
     // A tax lawyer is a lawyer, and a dog walker is no vet.
     const who = describesNext(typed, i) ? [] : (known[i]?.who ?? []).slice(0, MAX_FORMS - alts.length);
-    const alike = whatItStartsLike(text, stem, prefix);
+    const alike = whatItStartsLike(text, stem, prefix) ?? (known[i] ? undefined : misspelled(text, stem));
     const same = byStem.get(stem);
     if (same && !same.light) {
       if (worth === "light") return;

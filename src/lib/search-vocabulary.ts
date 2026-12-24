@@ -1292,6 +1292,26 @@ export const VERBS_IN_E: ReadonlySet<string> = new Set([
   "compose", "curate", "dance", "donate", "drive", "manage", "massage", "restore", "skate", "write",
 ]);
 /**
+ * Words one letter off one of ours that are words themselves, and no slip: "printing" is not
+ * painting. So are the names after them.
+ */
+export const SPELLED_RIGHT: ReadonlySet<string> = new Set([
+  "banner", "battery", "bitter", "booking", "border", "bottle", "breath", "broken", "bullet", "butter", "calling",
+  "cancel", "castle", "chance", "change", "channel", "charge", "charity", "clarity", "clearer", "clearing", "coming",
+  "consent", "contact", "content", "contest", "context", "contrast", "cooking", "corner", "counter", "country",
+  "custom", "defense", "deliver", "denial", "differ", "directory", "diverse", "drilling", "driven", "finish",
+  "former", "garbage", "genetic", "heading", "hiding", "hitting", "horse", "hungry", "instead", "inventor", "latter",
+  "leading", "letter", "literally", "looked", "making", "marine", "marker", "matter", "message", "missing", "mixing",
+  "normal", "office", "offline", "operation", "outdoor", "placed", "placing", "planet", "played", "player", "playing",
+  "pointer", "polite", "poster", "printing", "processor", "produce", "properly", "protect", "removal", "resource",
+  "retain", "rolling", "rotate", "rubber", "scroll", "seeing", "sensor", "setting", "settle", "shopping", "signing",
+  "smiling", "sooner", "source", "stated", "street", "strike", "suffer", "supplier", "tracing", "tracking", "trailer",
+  "trapped", "visually", "winner", "worried", "written",
+  "alexandra", "antonia", "austen", "barker", "barrett", "bauman", "brooke", "burgess", "caroline", "carson",
+  "carter", "carver", "dalton", "francis", "freeman", "gardner", "goodman", "landon", "marion", "pearson", "porter",
+  "sidney", "taylor", "tucker", "wright",
+]);
+/**
  * Those of both lists that are looked for without their ending all the same, as they always were:
  * "directors" finds "Art Direction", and DirecTV with it. What is found only like that starts like
  * the word and is no form of it, so it comes after everyone who has one.

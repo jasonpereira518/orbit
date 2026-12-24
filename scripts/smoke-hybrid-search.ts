@@ -300,6 +300,7 @@ async function main() {
   await goalsInNotes(db);
   await goalsAlone(db);
   await needs(db);
+  await misspelled(db);
   done("smoke-hybrid-search");
 }
 
@@ -379,6 +380,30 @@ async function goalsAlone(db: Db) {
   check("nor does anyone while the goals never come", found.length === 0, names(found).join(", "));
   found = await find("who did I have coffee with");
   check("a coffee that was had is looked for in the notes", names(found)[0] === "Di Week", names(found).join(", "));
+}
+
+/** A slip of the finger finds who was meant, but nobody before those who have the word as typed. */
+async function misspelled(db: Db) {
+  const account = "smoke-hybrid-misspelled";
+  await addPeople(db, account, [
+    { fullName: "Ann Count", title: "Accountant", location: "Philadelphia", closeness: 5 },
+    { fullName: "Bo Count", title: "Accountant", location: "Oslo", closeness: 95 },
+    { fullName: "Cy Gardner", title: "Clerk", closeness: 5 },
+    { fullName: "Di Green", title: "Gardener", closeness: 95 },
+    { fullName: "Ed Marle", title: "Clerk", notes: "Knows a good desinger.", closeness: 5 },
+    { fullName: "Flo Reed", title: "Designer", closeness: 95 },
+  ]);
+  const rows: [query: string, expected: string[]][] = [
+    ["acountant in philidelphia", ["Ann Count", "Bo Count"]],
+    ["accountant in philidelphia", ["Ann Count", "Bo Count"]],
+    ["desinger", ["Ed Marle", "Flo Reed"]],
+    // A surname is no slip.
+    ["Gardner", ["Cy Gardner"]],
+  ];
+  for (const [query, expected] of rows) {
+    const people = names(await hybridSearchContacts(account, { query, context: false }));
+    check(`"${query}" finds ${expected.join(", ")}`, same(people, expected), people.join(", "));
+  }
 }
 
 /** Who has a dog comes before the vet, who is asked for by "my dog" all the same. */

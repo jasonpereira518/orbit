@@ -1140,6 +1140,31 @@ test("whoever sees to what somebody needs is looked for as well", () => {
   }
 });
 
+test("a word one letter off a known one may be that word", () => {
+  const alikes = (query: string) => words(query).map(({ alike }) => alike);
+  const rows: [query: string, expected: string | undefined][] = [
+    ["acountant", "accountant"], // missing
+    ["enginneer", "engineer"], // too many
+    ["accountent", "accountant"], // wrong
+    ["desinger", "designer"], // changed about
+    ["proffesor", "professor"], // Doubled letters are often the wrong ones.
+    ["cincinatti", "cincinnati"],
+    ["juliard", "juilliard"],
+    ["portugese", "portuguese"],
+    ["minniapolis", "minneapolis"],
+    // What we know is no slip, nor is a short word, which is one letter off many others.
+    ["accountants", undefined],
+    ["lawer", undefined],
+    // What is found by its start already.
+    ["investers", undefined],
+    ["printing", undefined],
+    ["Taylor", undefined],
+    ["zymurgist", undefined],
+  ];
+  for (const [query, expected] of rows) assert.deepEqual(alikes(query), [expected], query);
+  assert.deepEqual(alikes("an acountant in philidelphia"), ["accountant", "philadelphia"]);
+});
+
 test("the people of a place are looked for by the place", () => {
   const whoOf = (query: string) => full(query).map(({ text, who = [] }): [string, string | undefined] => [text, who[0]]);
   const rows: [query: string, expected: [string, string | undefined][]][] = [
