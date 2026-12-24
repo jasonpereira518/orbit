@@ -16,10 +16,8 @@ import { formatDistanceToNow } from "date-fns";
 import {
   Bell,
   Check,
-  CheckCircle2,
   Clock,
   FileText,
-  Loader2,
   Gift,
   MessageSquareText,
   NotebookPen,
@@ -47,6 +45,8 @@ import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen } from "@/lib/feedback-ev
 import { ExtensionPromo } from "@/components/notifications/extension-promo";
 import { AccountAlerts } from "@/components/notifications/account-alerts";
 import { RowBubble } from "@/components/notifications/row-bubble";
+import { JobCard, JobStatusIcon, bellJobs } from "@/components/jobs/job-card";
+import { fromBackgroundJob } from "@/lib/jobs/job-view";
 import { panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
 import {
   dismissBackgroundJob,
@@ -78,7 +78,11 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   const data = pulse?.panel ?? null;
   const [pending, start] = useTransition();
   const [showAllDue, setShowAllDue] = useState(false);
-  const jobs = useBackgroundJobs();
+  const allJobs = useBackgroundJobs();
+  // Only what `inBell` allows: a capture waiting on you is already a "Waiting on you" row.
+  const { listed: bellViews, title: jobsTitle } = bellJobs(allJobs.map(fromBackgroundJob));
+  const bellIds = new Set(bellViews.map((v) => v.id));
+  const jobs = allJobs.filter((j) => bellIds.has(j.id));
   const kept = useKeptNotifications();
   // A handled row folds shut (`Fold`, `.notice-leave`) and is dismissed when the fold ends.
   // `leaving` maps a row's key to its stagger delay. `hidden` holds due rows that have
@@ -355,9 +359,10 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
           </Section>
 
           {/* Background work, below the things the user is actually being asked to
-              do. Named for what it is — these are imports and backfills, not tasks. */}
+              do. Named for what it is: "In progress" while something runs, "Recent" once
+              all of it has finished. */}
           <Section
-            title="In progress"
+            title={jobsTitle}
             count={jobs.length}
             foldDelayMs={sectionFold(jobs.map((j) => jobKey(j.id)))}
           >
@@ -365,7 +370,7 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
               foldRow(
                 jobKey(job.id),
                 () => dismissBackgroundJob(job.id),
-                <JobRow job={job} onDismiss={() => fold([jobKey(job.id)])} />
+                <JobRow job={job} onDismiss={() => fold([jobKey(job.id)])} onNavigate={onClose} />
               )
             )}
           </Section>
@@ -596,77 +601,23 @@ function KeptRow({
   );
 }
 
-function JobRow({ job, onDismiss }: { job: BackgroundJob; onDismiss: () => void }) {
-  const determinate = job.total > 0;
-  const pct = determinate ? Math.min(100, Math.round((job.done / job.total) * 100)) : null;
-  const running = job.status === "running";
-  const headline = running
-    ? job.cancelling
-      ? "Stopping…"
-      : job.label
-    : job.status === "completed"
-      ? job.resultMessage || `${job.label} — done`
-      : job.status === "failed"
-        ? job.error || `${job.label} failed`
-        : job.resultMessage || `${job.label} stopped`;
-
+function JobRow({
+  job,
+  onDismiss,
+  onNavigate,
+}: {
+  job: BackgroundJob;
+  onDismiss: () => void;
+  /** The headline links to the job's page; following it closes the panel. */
+  onNavigate: () => void;
+}) {
+  const view = fromBackgroundJob(job);
   return (
     <div className={ROW}>
       <IconDisc>
-      {running ? (
-        <Loader2 className="h-4 w-4 animate-spin text-primary" />
-      ) : job.status === "completed" ? (
-        <CheckCircle2 className="h-4 w-4 text-primary" />
-      ) : job.status === "failed" ? (
-        <XCircle className="h-4 w-4 text-destructive" />
-      ) : (
-        <XCircle className="h-4 w-4 text-muted-foreground" />
-      )}
+        <JobStatusIcon phase={view.phase} density="bell" />
       </IconDisc>
-      <RowBubble lines={[headline]} render={<div className="min-w-0 flex-1" />}>
-        <p className="truncate text-sm font-medium text-ink">{headline}</p>
-        {running && (
-          <div className="mt-1 flex items-center gap-2">
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-border/80">
-              <div
-                className={cn(
-                  "h-full rounded-full bg-primary transition-[width] duration-300 ease-out",
-                  !determinate && "w-1/3 animate-pulse"
-                )}
-                style={determinate ? { width: `${pct}%` } : undefined}
-              />
-            </div>
-            {determinate && (
-              <span className="text-xs tabular-nums text-muted-foreground">
-                {pct}%
-              </span>
-            )}
-          </div>
-        )}
-      </RowBubble>
-      {running && job.onCancel && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-6 shrink-0 px-2 text-xs"
-          disabled={job.cancelling}
-          onClick={job.onCancel}
-        >
-          Stop
-        </Button>
-      )}
-      {!running && (
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className={ICON_BTN}
-          aria-label={`Dismiss: ${job.label}`}
-          onClick={onDismiss}
-        >
-          <X className="h-3.5 w-3.5" />
-        </Button>
-      )}
+      <JobCard job={view} density="bell" onStop={job.onCancel} onDismiss={onDismiss} onOpen={onNavigate} />
     </div>
   );
 }

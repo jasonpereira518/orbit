@@ -335,7 +335,7 @@ export function ChatMessagesImport() {
         onFiles={loadFiles}
       />
 
-      {pending ? <BusyHint>Reading chats…</BusyHint> : null}
+      {pending ? <BusyHint>Checking your file…</BusyHint> : null}
 
       {loaded.length > 0 ? (
         <ul className="space-y-1 text-xs text-muted-foreground">

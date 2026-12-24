@@ -21,7 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { discardCaptureJob } from "@/actions/capture-jobs";
 import { getSettings } from "@/actions/settings";
 import type { CaptureParseHints } from "@/lib/ai";
-import { finishBackgroundJob, startBackgroundJob } from "@/lib/background-jobs";
+import { dismissBackgroundJob, finishBackgroundJob, startBackgroundJob } from "@/lib/background-jobs";
 import { CAPTURE_MAX_UPLOAD_BYTES, formatUploadSize } from "@/lib/capture-limits";
 import {
   base64ToBlob,
@@ -35,6 +35,7 @@ import { MISSING_AI_API_KEY_MESSAGE, friendlyError, isMissingAiApiKeyError } fro
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import { toast } from "@/lib/toast";
+import { STOPPED } from "@/lib/jobs/job-copy";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import type { VoiceRecording } from "@/lib/use-voice-recorder";
 import { formatElapsed } from "@/lib/voice-recording";
@@ -232,6 +233,9 @@ export function useCaptureIngest({
         }
         if (bgId) finishBackgroundJob(bgId, { status: "completed", resultMessage: opts.successMessage });
         landTranscript(res.text, { hints: res.hints, sources: res.sources, label, jobId: res.job.id }, mode);
+        // The transcript in the box is the result, and the toast says so: the card has
+        // nothing left to tell.
+        if (bgId) dismissBackgroundJob(bgId);
         if (opts.successMessage) toast.success(opts.successMessage);
       } catch (err) {
         if (flight.controller.signal.aborted) return;
@@ -264,7 +268,7 @@ export function useCaptureIngest({
     inFlightRef.current = null;
     flight.controller.abort();
     setBusy(false);
-    if (flight.bgId) finishBackgroundJob(flight.bgId, { status: "failed", error: "Stopped" });
+    if (flight.bgId) finishBackgroundJob(flight.bgId, { status: "cancelled", resultMessage: STOPPED });
     if (flight.jobId) void discardCaptureJob(flight.jobId, { stopping: true }).catch(() => {});
   }, []);
 
@@ -308,8 +312,8 @@ export function useCaptureIngest({
         blob: base64ToBlob(page.base64, page.mimeType),
       }));
       void upload(files, pages.length === 1 ? pages[0].filename : `${pages.length} pages`, "replace", {
-        backgroundLabel: pages.length === 1 ? "Reading your page" : `Reading ${pages.length} pages`,
-        successMessage: pages.length === 1 ? "Read 1 page" : `Read ${pages.length} pages`,
+        backgroundLabel: pages.length === 1 ? "Transcribing your page" : `Transcribing ${pages.length} pages`,
+        successMessage: pages.length === 1 ? "Transcribed 1 page" : `Transcribed ${pages.length} pages`,
         failureFallback: "Couldn’t read those pages — try again?",
         fileHashes: extras.fileHashes,
       }).finally(() => {

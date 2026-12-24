@@ -106,7 +106,7 @@ const STATUS_LABEL: Record<string, string> = {
   processing: "In progress",
   pending: "Waiting",
   completed: "Done",
-  failed: "Didn’t finish",
+  failed: "Couldn’t import",
   cancelled: "Stopped",
 };
 

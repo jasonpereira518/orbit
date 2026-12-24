@@ -1,7 +1,7 @@
 {
   "@next/next/no-img-element": 5,
   "@typescript-eslint/no-restricted-imports": 12,
-  "no-restricted-syntax": 191,
+  "no-restricted-syntax": 189,
   "react-hooks/refs": 11,
   "react-hooks/set-state-in-effect": 34
 }

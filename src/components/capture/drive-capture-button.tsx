@@ -164,7 +164,7 @@ export function DriveCaptureButton({
       onClick={() => void run()}
     >
       {busy ? <Loader2 className="size-4 animate-spin" /> : <HardDrive className="size-4" />}
-      {progress ? `Reading ${progress.done}/${progress.total}…` : "From Google Drive"}
+      {progress ? `Adding ${progress.done} of ${progress.total}…` : "From Google Drive"}
     </Button>
   );
 }

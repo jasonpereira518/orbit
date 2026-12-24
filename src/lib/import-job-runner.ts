@@ -30,11 +30,13 @@ import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import type { PickedDriveFile } from "@/lib/imports/drive-triage";
 import { type ImportProgressState } from "@/components/imports/import-utils";
 import {
+  dismissBackgroundJob,
   finishBackgroundJob,
   getBackgroundJob,
   startBackgroundJob,
   updateBackgroundJob,
 } from "@/lib/background-jobs";
+import { couldnt } from "@/lib/jobs/job-copy";
 import { sleep } from "@/lib/async";
 
 const POLL_INTERVAL_MS = 1500;
@@ -201,6 +203,7 @@ function mirrorToBackgroundJobs(next: ImportJobSnapshot | null) {
     const imported = next.progress?.imported;
     const importedLabel = next.progress?.importedLabel;
     if (!getBackgroundJob(backgroundJobId)) {
+      if (next.step) handOverQueuedStep(next.id, next.step);
       startBackgroundJob({
         id: backgroundJobId,
         kind: `${next.kind}-import`,
@@ -265,6 +268,22 @@ export function markQueuedImportJob(jobId: string) {
 
 export function isQueuedImportJob(jobId: string) {
   return queuedJobIds.has(jobId);
+}
+
+/** The queued step that started last, so the step after it can take over its card. */
+let lastQueuedStep: string | null = null;
+
+/**
+ * A queued step is starting: the step before it in the same queue hands over its card. A
+ * success leaves, so one card stands for the queue; a failure stays until it is dismissed.
+ * The first step of a new queue takes nothing over. Exported for its test.
+ */
+export function handOverQueuedStep(jobId: string, step: { index: number; total: number }) {
+  const previous = lastQueuedStep;
+  lastQueuedStep = jobId;
+  if (!previous || previous === jobId || step.index <= 1 || !isQueuedImportJob(previous)) return;
+  const cardId = `import:${previous}`;
+  if (getBackgroundJob(cardId)?.status === "completed") dismissBackgroundJob(cardId);
 }
 
 /**
@@ -577,7 +596,7 @@ async function runServerOwnedImportJob(
       step,
       status: "failed",
       progress: null,
-      error: status.errorMessage || "Import failed",
+      error: status.errorMessage || couldnt("finish the import"),
     });
     return;
   }
@@ -815,7 +834,7 @@ export function startImportJob(
         step,
         status: "failed",
         progress: null,
-        error: err instanceof Error ? err.message : "Import failed",
+        error: err instanceof Error ? err.message : couldnt("finish the import"),
         userFacingError: isUserFacingError(err),
       });
     }

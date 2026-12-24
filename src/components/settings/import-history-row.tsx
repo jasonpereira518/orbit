@@ -73,7 +73,7 @@ export function ImportHistoryRow({
                         ? "Undone"
                         : item.status !== "completed"
                           ? item.status === "failed"
-                            ? "Didn’t finish"
+                            ? "Couldn’t import"
                             : "In progress"
                           : chips.map((c) => c.label).join(" · ") || "Nothing new"}
                     </p>

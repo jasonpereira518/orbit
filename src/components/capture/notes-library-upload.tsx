@@ -42,10 +42,10 @@ function sizeLabel(bytes: number) {
 
 const STATUS_COPY: Record<FanoutEntry["status"], string> = {
   pending: "Waiting to upload",
-  uploading: "Reading…",
+  uploading: "Uploading…",
   waiting: "Rate limited — retrying",
-  queued: "Reading in the background",
-  failed: "Failed",
+  queued: "Waiting to be read",
+  failed: "Couldn’t read it",
   skipped: "Skipped",
 };
 
@@ -199,7 +199,7 @@ export function NotesLibraryUpload({
         {reading && (
           <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" />
-            Reading that folder…
+            Opening that folder…
           </p>
         )}
         {!hasApiKey && (

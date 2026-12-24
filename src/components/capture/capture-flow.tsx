@@ -63,6 +63,7 @@ import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import type { NoteTool } from "@/components/capture/meeting-capture-panel";
 import { DUR, DUR_MS, EASE_HOUSE } from "@/lib/motion";
 import { runToastAction, toast } from "@/lib/toast";
+import { couldnt } from "@/lib/jobs/job-copy";
 
 const SOURCE_LABEL: Record<CaptureJobSource, string> = {
   messy: "your notes",
@@ -662,7 +663,7 @@ export function CaptureFlow({
 
       {job?.status === "failed" && phase === "input" && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-sm">
-          <span>{job.error ?? "Couldn’t finish that capture"}</span>
+          <span>{job.error ?? couldnt(job.result ? "save your capture" : "read your notes")}</span>
           <div className="flex gap-2">
             {job.result ? (
               <button type="button" className="font-medium text-primary hover:underline" onClick={() => void save(job.id)}>
