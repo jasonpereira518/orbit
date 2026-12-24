@@ -1350,7 +1350,6 @@ const AssistantBubble = memo(function AssistantBubble({
             evidence={msg.evidence}
             messageId={msg.messageId ?? undefined}
             renderPeople={renderPeople}
-            density="compact"
           >
             {msg.answer}
           </ChatMarkdown>
@@ -1366,6 +1365,7 @@ const AssistantBubble = memo(function AssistantBubble({
           actions={msg.proposedActions!}
           nameById={nameById}
           photoById={photos}
+          roleById={roles}
           pending={!msg.messageId}
           onSettled={(actionId, next) => onActionSettled(msg.id, actionId, next)}
         />

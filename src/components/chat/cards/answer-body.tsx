@@ -58,7 +58,7 @@ export function PeopleFold({ people, limit = PEOPLE_SHOWN }: { people: readonly 
   const several = openable.length > 1;
 
   return (
-    <ChatPanel ref={panel} className="@container">
+    <ChatPanel ref={panel}>
       {shown.map((p) => {
         const key = personKey(p);
         return (
