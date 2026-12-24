@@ -276,14 +276,31 @@ check(
   const mine = typeText(drafted, "email", { subject: "Mine" });
   check("one typed over it is theirs", whose(mine) === theirs);
   check("…and after a revision hands it back, or a draft leaves it alone", whose(replaceText(mine, "email", { subject: "Mine", body: "Shorter" })) === theirs && whose(replaceText(mine, "email", { body: "Draft two" })) === theirs);
-  check("…and once Undo steps back to it", whose(undoText(reopen(replaceText(typeText(mine, "email", { body: "Draft, by hand" }), "email", { subject: "Two", body: "Two" })), "email").tabs) === theirs);
+  check("…and once Undo steps back to it", whose(undoText(reopen(replaceText(mine, "email", { subject: "Two", body: "Two" })), "email").tabs) === theirs);
   check("one typed before any draft is theirs", whose(typeText(blank, "email", { subject: "Mine" })) === theirs);
   const recap = openTabs({ channel: "email", unsent: toStored(drafted, ada, "email"), own: { subject: "Recap", body: "Notes" }, draft: false }).tabs;
   check("so is one an opener brings, and the email set aside keeps its own", whose(recap) === theirs && whose(undoText(reopen(recap), "email", bo).tabs) === orbits);
 
+  // Their subject is their text too, when it is the only part of Orbit's draft they changed.
+  const lost = replaceText(reopen(mine), "email", { subject: "Two", body: "Draft two" });
+  const found = undoText(reopen(lost), "email").tabs.email.now;
+  check("a subject typed over a draft outlives the next draft and closing", found.subject === "Mine" && found.body === "Draft", JSON.stringify(found));
+  const steps = (tabs: typeof blank) => reopen(tabs).email.undo.map((t) => `${t.subject}/${t.body}`).join();
+  const words = replaceText(typeText(blank, "email", { subject: "Mine", body: "My words" }), "email", { body: "Draft" });
+  check("…but never takes the place of words they typed", steps(replaceText(words, "email", { subject: "Two", body: "Draft two" })) === "Mine/My words");
+  check("…and isn’t kept while it is still on screen", steps(replaceText(mine, "email", { body: "Draft two" })) === "");
+  check("a draft nobody touched still isn’t kept, subject and all", steps(replaceText(drafted, "email", { subject: "Two", body: "Draft two" })) === "");
+  const bare = typeText(blank, "email", { subject: "Mine" });
+  check("one typed over an empty message comes back from a new draft", steps(replaceText(bare, "email", { subject: "Two", body: "Draft" })) === "Mine/");
+  check("…and a draft that kept it adds no step that would only empty the message", steps(replaceText(bare, "email", { body: "Draft" })) === "");
+
   local.setItem(key, JSON.stringify({ ...draft, savedAt: Date.now() }));
   const old = readComposeDraft(local, key);
   check("a record from before this loads, its subject theirs", isDeepStrictEqual(old, draft) && hasOwnSubject(old!.tabs.email!));
+  // Orbit wrote all of this one, but nothing says so of its subject.
+  const before = openTabs({ channel: "email", unsent: { ...draft, tabs: { email: text("Draft", "New role", "Draft") } }, draft: false }).tabs;
+  check("…so a new draft over it costs one extra Undo, to text that isn’t on screen", steps(replaceText(before, "email", { subject: "Two", body: "Draft two" })) === "New role/Draft");
+  check("…and “Draft again” none", steps(replaceText(before, "email", { body: "Draft two" })) === "");
   const odd = { ...text("Coffee?", "Hi"), aiSubject: 5 };
   const plain = text("Coffee?", "Hi");
   local.setItem(key, JSON.stringify({ ...draft, tabs: { email: { ...odd, typed: odd } }, earlier: [{ ...odd, ...bo }], savedAt: Date.now() }));

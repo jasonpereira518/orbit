@@ -115,7 +115,7 @@ A draft Orbit already has (Radar's overnight one, or a stored one for the same c
 
 **Length.** LinkedIn and Text show a count ("235 of 600", "104 of 160"). Over the limit, the count turns red and the button asks before continuing, as chat's note editor does today. A LinkedIn connection note uses 200 instead of 600 when the opener says it is a note.
 
-**Phones.** Same order, as a sheet from the bottom, with 44px targets. The heading already names the person, so To appears only when there is more than one recipient or nobody yet. Cc/Bcc sits behind the heading.
+**Phones.** Same order, as a sheet from the bottom, with 44px targets. The heading already names the person, so To appears only when there is more than one recipient, nobody yet, or an address that isn't theirs. Cc/Bcc sits behind the heading.
 
 **Look.** `docs/brand.md` rules: tokens only, `DialogFooter` band, sentence case. Light and dark. The mockups show light only.
 

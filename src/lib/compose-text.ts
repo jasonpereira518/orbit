@@ -40,8 +40,18 @@ export const lenderOf = ({ picks, people }: Pick<Held, "picks" | "people">): Pic
 export const ownerOf = (contactId: string | null, held: Pick<Held, "picks" | "people">, channel: ComposeChannel) =>
   contactId ?? (channel === "email" ? null : lenderOf(held)?.contactId);
 
-/** The newest step of this text the person had a hand in: not one Orbit wrote and nobody touched. */
-const typedIn = (undo: ComposeStep[]) => undo.findLast((s) => !s.people && s.body.trim() && s.body !== s.aiBody);
+/**
+ * The newest step of this text the person had a hand in: not one Orbit wrote and nobody touched.
+ * One where only the subject is theirs comes second, as one step is kept and a subject must not
+ * cost them their words, and only once that subject is off the screen.
+ */
+function typedIn({ now, undo }: ComposeTabs[ComposeChannel]) {
+  const steps = undo.filter((s) => !s.people);
+  return (
+    steps.findLast((s) => s.body.trim() && s.body !== s.aiBody) ??
+    steps.findLast((s) => hasOwnSubject(s) && s.subject !== now.subject)
+  );
+}
 
 /** One email as a single step for its own people, or none when there is nothing in it. */
 function asStep(now: ComposeText | undefined, typed: ComposeText | undefined, people: ComposePeople): ComposeStep[] {
@@ -52,7 +62,7 @@ function asStep(now: ComposeText | undefined, typed: ComposeText | undefined, pe
 /** The undo line once the email on screen joins those set aside. */
 const setAside = ({ now, undo }: ComposeTabs["email"], people: ComposePeople) => [
   ...undo.filter((s) => s.people),
-  ...asStep(now, typedIn(undo), people),
+  ...asStep(now, typedIn({ now, undo }), people),
 ];
 
 export function openTabs({
@@ -163,8 +173,8 @@ export function clearTab(tabs: ComposeTabs, channel: ComposeChannel): ComposeTab
 export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: ComposeChannel, lender?: Picked): ComposeDraft {
   const kept: ComposeDraft["tabs"] = {};
   for (const c of COMPOSE_CHANNELS) {
-    const { now, undo } = tabs[c];
-    const typed = typedIn(undo);
+    const { now } = tabs[c];
+    const typed = typedIn(tabs[c]);
     if (typed || !isBlankText(now)) kept[c] = { ...now, ...(typed ? { typed } : {}) };
   }
   const back = kept.linkedin || kept.sms ? lender : undefined;

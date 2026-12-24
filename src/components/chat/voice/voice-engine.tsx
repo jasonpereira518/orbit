@@ -637,7 +637,7 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
               if ("error" in titled) return titled;
             }
             const written = await performSteps(bodyPlan.steps, body.text, begun);
-            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses Send." };
+            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses the send button." };
           });
           if ("error" in done) return JSON.stringify({ error: done.error });
           return JSON.stringify({
