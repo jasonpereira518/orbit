@@ -239,10 +239,10 @@ async function draftFromContext(input: {
   /** A verbatim override: when given, the draft serves it and returns it unchanged. */
   purpose?: string | null;
   /**
-   * Return the draft already written for this exact context instead of a new one. Only the
-   * sheet that drafts on OPEN asks for this: reopening it used to buy a fresh draft every
-   * time. Every explicit Draft/Regenerate click stays fresh — and is stored, so the next
-   * open shows the latest draft.
+   * Return the draft already written for this exact context instead of a new one. The
+   * composer asks for this for the first draft on an empty tab, because opening it again
+   * used to buy a fresh one every time, and so does Radar overnight. "Draft again" stays
+   * fresh — and is stored, so the next open shows the latest draft.
    */
   reuse?: boolean;
   /** The sender's style notes, passed in by the action that owns the request. */

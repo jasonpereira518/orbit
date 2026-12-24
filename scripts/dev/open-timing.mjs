@@ -85,7 +85,7 @@ const SCENARIOS = [
     ready: `(() => { const d = document.querySelector('[role="dialog"]'); return d && d.innerText.split(String.fromCharCode(10)).filter((l) => l.trim()).length > 4; })()`,
   },
   {
-    name: "sheet: follow-up draft",
+    name: "composer: follow up",
     from: "/dashboard",
     target: `main button`,
     targetText: "Follow up",

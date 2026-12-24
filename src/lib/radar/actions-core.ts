@@ -135,7 +135,7 @@ export async function restoreRecommendationForUser(userId: string, id: string) {
 }
 
 /**
- * The person wrote to this contact (an email from a card's sheet, or any follow-up send):
+ * The person wrote to this contact (a follow-up email that went out, or "Mark as sent"):
  * every pending card about them is answered. `at` is the send time, so the send's own
  * interaction counts as the outcome (`detectRadarOutcomes` wants interaction_date >= acted_at).
  * Returns the cards it answered.
