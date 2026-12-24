@@ -235,8 +235,8 @@ function isOneOff(typed: string, word: string): boolean {
   return a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1) || `${a[1]}${a[0]}${a.slice(2)}` === b;
 }
 
-/** The word we know that somebody may have meant by one that we do not. */
-function misspelled(word: string, stem: string): string | undefined {
+/** The word we know that is one letter off one that we do not. */
+function nearest(word: string): string | undefined {
   const one = word.replace(/s$/, "");
   const isRight = [SPELLED, GENERAL_WORDS, SPELLED_RIGHT].some((words) => words.has(word) || words.has(one));
   if (one.length < MIN_MISSPELLED || isRight) return undefined;
@@ -244,6 +244,23 @@ function misspelled(word: string, stem: string): string | undefined {
   const known = [...(SPELLED_LIKE.get(word[0]) ?? [])];
   const [, meant] = known.find(([other]) => typed.includes(other)) ??
     known.find(([other]) => typed.some((letters) => isOneOff(letters, other))) ?? [];
+  return meant;
+}
+
+/**
+ * What `nearest` said of the words last looked up, since somebody's goals bring the same ones to
+ * every search. It goes by the word and our own lists alone, so it is the same whoever asks.
+ */
+const NEAREST = new Map<string, string | undefined>();
+const MAX_NEAREST = 2_000;
+
+/** The word we know that somebody may have meant by one that we do not. */
+function misspelled(word: string, stem: string): string | undefined {
+  if (!NEAREST.has(word)) {
+    if (NEAREST.size >= MAX_NEAREST) NEAREST.delete(NEAREST.keys().next().value!);
+    NEAREST.set(word, nearest(word));
+  }
+  const meant = NEAREST.get(word);
   // Its stem finds that one already, or it is the word itself.
   return meant?.startsWith(stem) ? undefined : meant;
 }

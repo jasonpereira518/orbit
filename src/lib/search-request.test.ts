@@ -1338,8 +1338,15 @@ test("a word one letter off a known one may be that word", () => {
     ["Taylor", undefined],
     ["zymurgist", undefined],
   ];
-  for (const [query, expected] of rows) assert.deepEqual(alikes(query), [expected], query);
-  assert.deepEqual(alikes("an acountant in philidelphia"), ["accountant", "philadelphia"]);
+  const askAll = () => {
+    for (const [query, expected] of rows) assert.deepEqual(alikes(query), [expected], query);
+    assert.deepEqual(alikes("an acountant in philidelphia"), ["accountant", "philadelphia"]);
+  };
+  askAll();
+  askAll();
+  // More than are remembered.
+  for (let i = 0; i < 2_100; i++) alikes(`someword${i}`);
+  askAll();
 });
 
 test("the people of a place are looked for by the place", () => {
