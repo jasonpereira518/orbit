@@ -390,6 +390,17 @@ async function goalsAlone(db: Db) {
     found = await hybridSearchContacts(named, { query });
     check(`"${query}" finds ${person}, and nobody by a goal`, same(names(found), [person]), names(found).join(", "));
   }
+  // One goal is one request: whoever is at the company comes before who could find somebody a job elsewhere.
+  const one = "smoke-hybrid-goals-one";
+  await db.insert(userGoals).values({ userId: one, text: "Get a job at Stripe" });
+  const atStripe = ["Ann", "Bo", "Cy", "Di"].map((first) => `${first} Till`);
+  await addPeople(db, one, [
+    { fullName: "Rex Hunt", title: "Recruiter", closeness: 80 },
+    ...atStripe.map((fullName) => ({ fullName, title: "Clerk", company: "Stripe", closeness: 40 })),
+    ...crowd(6, { title: "Clerk", closeness: 50 }),
+  ]);
+  found = await hybridSearchContacts(one, { query: asked });
+  check("whoever is at the company of a goal comes before whoever sees to the rest of it", same(names(found).slice(0, 4).sort(), atStripe) && names(found)[4] === "Rex Hunt", names(found).join(", "));
   // Two goals are no request for both at once, so what one needs is not weighed by the other.
   const two = "smoke-hybrid-goals-two";
   await db.insert(userGoals).values(["Fix the sink", "Meet people in Porto"].map((text) => ({ userId: two, text })));

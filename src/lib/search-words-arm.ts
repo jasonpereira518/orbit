@@ -510,7 +510,7 @@ export async function wordsArm(
    */
   const rarityOf = (i: number) => sql`((${sql.join(inNeed(i).map((j) => col("r", j)), sql` + `)}) / ${num(inNeed(i).length)})`;
   /** What was asked for beside a word and the need it is part of, but for the light words. */
-  const beside = (i: number) => (request.apart ? [] : words.flatMap((_, j) => (isLight[j] || inNeed(i).includes(j) ? [] : [j])));
+  const beside = (i: number) => words.flatMap(({ goal }, j) => (isLight[j] || inNeed(i).includes(j) || goal !== words[i].goal ? [] : [j]));
   const leastRare = (some: number[]) => sql`least(${sql.join(some.map((j) => col("r", j)), sql`, `)})`;
   const weightOf = (i: number) =>
     isLight[i]

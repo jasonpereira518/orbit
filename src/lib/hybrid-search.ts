@@ -711,9 +711,9 @@ function requestOf(goals: SearchRequest[]): SearchRequest {
   const byStem = new Map<string, RequestWord>();
   for (const word of goalMatcher(goals, { words: [], looksLikeName: false }).words) {
     if (byStem.has(word.stem) || SAYS_NOT_WHO.has(word.text)) continue;
-    byStem.set(word.stem, { ...word, alike: undefined });
+    byStem.set(word.stem, { ...word, alike: undefined, goal: goals.findIndex(({ words }) => words.includes(word)) });
   }
-  return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false, apart: true };
+  return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false };
 }
 
 /** What the second run of an over-narrow search takes from the first. */

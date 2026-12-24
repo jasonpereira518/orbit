@@ -59,6 +59,8 @@ export type RequestWord = {
    * other words those count for little, however many states there are.
    */
   guessed?: true;
+  /** Which of somebody's goals it is from, where those are looked for as one request: only the words of one belong together. */
+  goal?: number;
 };
 
 export type SearchRequest = {
@@ -66,8 +68,6 @@ export type SearchRequest = {
   looksLikeName: boolean;
   /** Every word was dropped, so `words` holds only the whole phrase, which few would match. */
   onlyAsking?: true;
-  /** The words are of several requests in one, as somebody's goals are, and were not asked for together. */
-  apart?: true;
   /** A whole sentence that says nothing of who is meant: "who should I talk to this week". */
   forAnyone?: true;
 };
