@@ -791,7 +791,7 @@ export async function completeFollowUpWithTouch(
   // Stamped before the touch is logged, so the card's acted_at never postdates it.
   const at = new Date();
   const { logInteraction } = await import("@/actions/contacts");
-  await logInteraction({
+  const touch = await logInteraction({
     contactId,
     interactionType: channel,
     source: "follow_up",
@@ -825,7 +825,9 @@ export async function completeFollowUpWithTouch(
   // sent from it: the card closes and a congratulations nudge retires.
   const { markContactReachedOutForUser } = await import("@/lib/radar/actions-core");
   await markContactReachedOutForUser(userId, contactId, at);
-  return clearFollowUpAs(userId, contactId, "touch");
+  // The touch's id is what lets chat's Log touch take it back (`deleteInteraction`, then
+  // `undoClearContactFollowUpAction` with the snapshot).
+  return { ...(await clearFollowUpAs(userId, contactId, "touch")), interactionId: touch.id };
 }
 
 export async function markReminderDone(id: string) {
