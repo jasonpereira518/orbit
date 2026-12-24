@@ -60,6 +60,7 @@ import {
   clearContactFollowUp,
   undoClearContactFollowUpAction,
 } from "../src/actions/reminders";
+import { deleteInteractionForUser, logInteractionForUser } from "../src/lib/contact-writes";
 import {
   discardSuggestedReminder,
   restoreSuggestedReminder,
@@ -67,7 +68,6 @@ import {
 import { deleteGoal, restoreGoal } from "../src/actions/goals";
 import { recalibrateCloseness } from "../src/lib/closeness-cohort";
 import { rescoreContact } from "../src/lib/closeness-materialize";
-import { logInteractionForUser } from "../src/lib/contact-writes";
 import { completeTouchForUser, undoTouchForUser, type TouchSnapshot } from "../src/lib/follow-up-touch";
 
 const USER = "demo-user";
@@ -741,6 +741,33 @@ async function main() {
     check("…while its own rows come back", (await touchState(mine.contact.id)).reminders.every((r) => r.endsWith(":pending")));
     const foreignCard = await db.query.recommendations.findFirst({ where: eq(recommendations.id, theirCard.id) });
     check("…and another account's card", foreignCard?.status === "accepted", foreignCard?.status);
+  }
+
+  /* ------------------- chat card: Log touch and Note → Undo leaves no trace behind */
+
+  {
+    const { contact, reminder, originalDue } = await seedReminder("Rowan Ellis");
+    // What the card's action and its Undo call, without the request they need to revalidate.
+    const { snapshot } = await completeTouchForUser(USER, contact.id, { channel: "note" });
+    const afterTouch = await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) });
+    check("the touch moved the contact's last touch", afterTouch?.lastInteractionAt != null);
+
+    await undoTouchForUser(USER, snapshot);
+    const gone = await db.query.interactions.findFirst({ where: eq(interactions.id, snapshot.interactionId) });
+    check("Undo deletes the touch", gone === undefined);
+    const r = await db.query.reminders.findFirst({ where: eq(reminders.id, reminder.id) });
+    check("the reminder the touch closed is pending again", r?.status === "pending");
+    const c = await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) });
+    check("the follow-up clock is back and the contact has no last touch",
+      ms(c?.nextFollowUpAt) === ms(originalDue) && c?.followUpStatus === "pending" && c?.lastInteractionAt == null,
+      JSON.stringify({ next: c?.nextFollowUpAt, status: c?.followUpStatus, last: c?.lastInteractionAt }));
+
+    const quiet = { skipRevalidate: true, skipEmbedding: true, skipSummary: true };
+    const note = await logInteractionForUser(USER, { contactId: contact.id, rawNotes: "Moving to Lisbon in March", interactionType: "note" }, quiet);
+    await deleteInteractionForUser(USER, note.id, quiet);
+    const noteGone = await db.query.interactions.findFirst({ where: eq(interactions.id, note.id) });
+    const c2 = await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) });
+    check("a chat note's Undo deletes it and leaves no last touch", noteGone === undefined && c2?.lastInteractionAt == null);
   }
 
   /* ------------------------------------------------ forged snapshots are refused */

@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ChatThingBlock } from "@/components/chat/cards/thing-cards";
 import { SourceChip } from "@/components/chat/source-chip";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import { listToMarkdown, splitDirectives, type AnswerSegment, type ChatBlocks } from "@/lib/chat-directives";
@@ -317,6 +318,9 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         }
         if (segment.kind === "draft") {
           return renderDraft ? <div key={i}>{renderDraft(segment)}</div> : markdown(segment.raw, i);
+        }
+        if (segment.kind === "meeting" || segment.kind === "reminder" || segment.kind === "company") {
+          return <ChatThingBlock key={i} segment={segment} blocks={blocks} />;
         }
         return renderPeople ? <div key={i}>{renderPeople(segment.ids)}</div> : null;
       })}

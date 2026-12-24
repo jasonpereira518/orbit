@@ -387,6 +387,15 @@ export async function POST(request: Request) {
           {
             people: new Set(Object.keys(blocks.people)),
             lists: new Set(Object.keys(blocks.lists)),
+            // The cards below read their rows by id when drawn; these are the ids the prompt
+            // showed, so an invented one is dropped like any other.
+            meetings: new Set(ctx.calendar?.eventIds ?? []),
+            reminders: new Set(ctx.reminderTitles?.keys() ?? []),
+            companies: new Map(
+              Object.entries(blocks.lists)
+                .filter(([, l]) => l.kind === "company")
+                .map(([key, l]) => [key, l.label])
+            ),
           }
         );
         const cited = citedIds(cleanAnswer);

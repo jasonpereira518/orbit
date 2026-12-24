@@ -20,6 +20,7 @@ import {
   type ChatSuggestion,
 } from "@/lib/chat-suggestions";
 import { loadSuggestionSignals } from "@/lib/chat-suggestions-data";
+import { loadCardPeople } from "@/lib/chat-card-people";
 import { addTurnSteer, markTurnStopped } from "@/lib/chat-persist";
 import { isUuid } from "@/lib/input/ids";
 import { parseInput } from "@/lib/action";
@@ -47,6 +48,7 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure } from "@/lib/action-failure";
+import { createPhotoCache, loadPhotoUrls } from "@/lib/chat-photos";
 
 
 
@@ -221,7 +223,7 @@ export async function getChatThread(threadId: string) {
   // Which drafts in this thread have already been emailed. Derived, not stored: the send
   // claims an interaction row keyed `chat-send:<messageId>:<contactId>`, so that row IS the
   // record, and a reloaded card cannot offer to send again what the timeline says was sent.
-  // Read alongside the versions — both depend only on the messages above.
+  // Read alongside the versions and the cards' people — all depend only on the messages above.
   //
   // Only THIS thread's claims: the message id is the key's second `:` field, so the read is
   // bounded by the thread's own answers rather than by an arbitrary cut. It used to take the
@@ -230,8 +232,9 @@ export async function getChatThread(threadId: string) {
   // `interactions_user_chat_send_idx` (partial, `source = 'chat_send'`) narrows to the
   // account's claims; the key predicate filters those. The regex below still decides.
   const messageIds = new Set(messages.filter((m) => m.role === "assistant").map((m) => m.id));
-  const [versions, claims] = await Promise.all([
+  const [versions, people, claims] = await Promise.all([
     lastAssistant?.slot ? loadVersions(db, userId, threadId, lastAssistant.slot) : [],
+    loadCardPeople(userId, messages),
     messageIds.size > 0
       ? db
           .select({ externalId: interactions.externalId, at: interactions.interactionDate })
@@ -252,7 +255,7 @@ export async function getChatThread(threadId: string) {
     (sent[match[1]] ??= {})[match[2]] = claim.at.toISOString();
   }
 
-  return { thread, messages, sent, versions, versionSlot: lastAssistant?.slot ?? null };
+  return { thread, messages, sent, people, versions, versionSlot: lastAssistant?.slot ?? null };
 }
 
 /** `temporary`: a chat that is never listed, searched or remembered from (see `TEMPORARY_CHAT_MS`). */
@@ -326,6 +329,15 @@ export async function setChatMessageFeedback(
  * "removed" or shows what it says today rather than a stale echo of what it said when the
  * answer was written.
  */
+/** A cited person's photo, the same browser-safe URL the activity scene uses. Decoration: never fails the snippet. */
+async function snippetPhoto(userId: string, contactId: string): Promise<string | null> {
+  try {
+    return (await loadPhotoUrls(userId, [contactId], createPhotoCache())).get(contactId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getEvidenceSnippet(messageId: string, id: string) {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
@@ -349,6 +361,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       kind: "contact" as const,
       contactId: contact.id,
       contactName: contact.preferredName || contact.fullName,
+      photoUrl: await snippetPhoto(userId, contact.id),
       snippet: (contact.aiSummary || contact.notes || "").trim().slice(0, 600),
     };
   }
@@ -402,6 +415,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     interactionId: source.sourceId,
     contactId: contact?.id ?? row.contactId,
     contactName: contact ? contact.preferredName || contact.fullName : null,
+    photoUrl: contact ? await snippetPhoto(userId, contact.id) : null,
     interactionType: row.interactionType,
     date: row.interactionDate.toISOString().slice(0, 10),
     snippet: (row.aiSummary || row.rawNotes || "").trim().slice(0, 600),

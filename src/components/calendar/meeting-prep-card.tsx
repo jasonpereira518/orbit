@@ -9,42 +9,15 @@
  * no model call — and "Ask chat" hands the meeting to chat for a written briefing.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Lightbulb, Loader2, Search, UserPlus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { addGuestFromBrief, getMeetingPrep, getTalkingPoints, lookUpGuest, type MeetingPrep } from "@/actions/calendar-prep";
 import type { TalkingPointsResult } from "@/lib/meeting-talking-points";
-import { useAppPulse } from "@/lib/app-pulse-store";
-import { NUDGE_LEAD_MS } from "@/lib/meeting-nudge";
-import { useNow } from "@/lib/use-now";
-import { createDismissStore } from "@/lib/dismissed-ids";
-import { syncTimeZoneCookie } from "@/lib/tz-cookie";
+import { dismissMeetingPrep, type PrepOffer } from "@/lib/use-meeting-prep-card";
 import { cn } from "@/lib/utils";
-
-const PREP_LEAD_MS = 15 * 60_000;
-
-const prepDismissals = createDismissStore("orbit:meeting-prep-dismissed:v1");
-
-export type PrepOffer = NonNullable<NonNullable<ReturnType<typeof useAppPulse>["pulse"]>["nextMeeting"]> & {
-  minutes: number;
-};
-
-/** The meeting to offer prep for right now, or null. */
-export function useMeetingPrepCard(): PrepOffer | null {
-  // Mounted on every page, so this is where the browser's zone reaches the server: the Today
-  // card reads the cookie and saves it, and the calendar tools read what was saved.
-  useEffect(() => syncTimeZoneCookie(), []);
-  const { pulse } = useAppPulse();
-  const meeting = pulse?.nextMeeting ?? null;
-  const now = useNow(30_000, meeting !== null);
-  prepDismissals.useVersion();
-  if (!meeting || now === null || prepDismissals.isDismissed(meeting.eventId)) return null;
-  const until = Date.parse(meeting.startIso) - now;
-  if (until > PREP_LEAD_MS || until <= NUDGE_LEAD_MS) return null;
-  return { ...meeting, minutes: Math.ceil(until / 60_000) };
-}
 
 export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
   const [state, setState] = useState<
@@ -96,7 +69,7 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
         <Link href={ask} className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
           Ask chat
         </Link>
-        <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => prepDismissals.dismiss(offer.eventId)}>
+        <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => dismissMeetingPrep(offer.eventId)}>
           Not now
         </Button>
       </div>
@@ -104,9 +77,10 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
   );
 }
 
-function PrepBrief({ prep, eventId }: { prep: MeetingPrep; eventId: string }) {
+/** The brief itself; chat's meeting card shows it under its Prep chip too. */
+export function PrepBrief({ prep, eventId, className }: { prep: MeetingPrep; eventId: string; className?: string }) {
   return (
-    <div className="max-h-[50dvh] space-y-3 overflow-y-auto border-t border-border/60 pt-2 text-xs">
+    <div className={cn("max-h-[50dvh] space-y-3 overflow-y-auto border-t border-border/60 pt-2 text-xs", className)}>
       {prep.lastTime && (prep.lastTime.actionItems.length > 0 || prep.lastTime.decisions.length > 0) && (
         <div className="space-y-0.5">
           <p className="text-muted-foreground">Last time ({prep.lastTime.day})</p>
