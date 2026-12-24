@@ -360,6 +360,16 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
   assert.deepEqual(texts("who's worth a coffee"), ["coffee"]);
 });
 
+test("of a need whose words are all small, the one that says something counts", () => {
+  for (const query of ["get a job at Stripe", "who can help me get a job at Stripe", "find me a job at Stripe"]) {
+    assert.deepEqual(texts(query), ["job", "stripe"], query);
+    assert.deepEqual(words(query).filter((w) => w.raised).map((w) => w.text), ["job"], query);
+  }
+  assert.deepEqual(texts("their own company in Oslo"), ["company", "oslo"]);
+  // Where one of them counts anyway, none is raised.
+  assert.ok(words("web design at Stripe").every((w) => !w.raised));
+});
+
 /** Requests in which `X` is what is asked for: somebody's name, their company, what they do, have or are. */
 const NAMING = [
   "any connections to X", "do I have any connections to X?", "an intro to X", "I need an introduction to X", "any intros to X?",

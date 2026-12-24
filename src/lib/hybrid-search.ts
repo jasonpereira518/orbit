@@ -713,7 +713,7 @@ function requestOf(goals: SearchRequest[]): SearchRequest {
     if (byStem.has(word.stem) || SAYS_NOT_WHO.has(word.text)) continue;
     byStem.set(word.stem, { ...word, alike: undefined });
   }
-  return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false };
+  return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false, apart: true };
 }
 
 /** What the second run of an over-narrow search takes from the first. */

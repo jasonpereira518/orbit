@@ -596,6 +596,19 @@ async function crowds() {
   t.check("two crowds that weigh the same do not shut each other out", split.hits.length === 200, String(split.hits.length));
 }
 
+/** More people see to a need than are looked at closely, and those who have what was asked for with it come first. */
+async function crowdsWhoSeeToIt() {
+  const U = fakeUserId("crowd_need");
+  await addCrowd(U, { title: "Veterinarian" });
+  await addCrowd(U, { notes: "Asked about shoes." }, 300);
+  await addCrowd(U, { company: "Stripe" }, 40);
+  const both = await add(U, "Both", { id: lastId(), title: "Veterinarian", company: "Stripe" });
+  const found = await search(U, "someone at Stripe for my dog");
+  const [stripe, dog] = [0, 1].map((i) => found.hits.map((hit) => hit.places[i]));
+  t.check("450 vets shut out nobody at the company", stripe.filter((place) => place > 0).length === 41, show(stripe));
+  t.check("and come after all of them", ids(found)[0] === both && stripe.slice(0, 41).every((place) => place > 0) && dog[41] > 0, show(stripe));
+}
+
 /** The same with several words: a good match on one must not hide a poor match on another. */
 async function crowdsOnSeveralWords() {
   const leads = (result: { hits: WordHit[] }, best: string[]) =>
@@ -922,6 +935,7 @@ async function main() {
   await placesOfSeveralWords();
   await weights();
   await crowds();
+  await crowdsWhoSeeToIt();
   await crowdsOnSeveralWords();
   await crowdsInAnotherForm();
   await eightWords();

@@ -502,10 +502,28 @@ export async function wordsArm(
    * of one need weigh the same, or a rare "raise" in a title would come before an investor.
    */
   const rarityOf = (i: number) => sql`((${sql.join(inNeed(i).map((j) => col("r", j)), sql` + `)}) / ${num(inNeed(i).length)})`;
+  /** What was asked for beside a word and the need it is part of, but for the light words. */
+  const beside = (i: number) => (request.apart ? [] : words.flatMap((_, j) => (isLight[j] || inNeed(i).includes(j) ? [] : [j])));
+  const leastRare = (some: number[]) => sql`least(${sql.join(some.map((j) => col("r", j)), sql`, `)})`;
   const weightOf = (i: number) =>
     isLight[i]
-      ? sql`${num(lightShare)} * least(${sql.join([i, ...words.flatMap((_, j) => (isLight[j] ? [] : [j]))].map((j) => col("r", j)), sql`, `)})`
-      : sql`${num(words[i].share ?? 1)} * ${rarityOf(i)}`;
+      ? sql`${num(lightShare)} * ${leastRare([i, ...words.flatMap((_, j) => (isLight[j] ? [] : [j]))])}`
+      // However rare a "job" is, it says less than the company it is at.
+      : words[i].raised
+        ? leastRare([i, ...beside(i)])
+        : sql`${num(words[i].share ?? 1)} * ${rarityOf(i)}`;
+  /**
+   * What only seeing to a word is worth. A need is one word however many it takes to say, and never
+   * the one that says most, so that whoever is at the company comes before whoever could find
+   * somebody a job there.
+   */
+  const seen = words.flatMap(({ who }, i) => (who && !(creditedBits & bit(i)) ? [i] : []));
+  const needPlace = (i: number) => {
+    const own = sql.join(inNeed(i).map((j) => col("w", j)), sql` + `);
+    return sql`${num(PLACE.other)} * least(${sql.join([sql`1`, ...beside(i).map((j) => sql`${col("w", j)} / ${num(words[j].share ?? 1)} / (${own})`)], sql`, `)})`;
+  };
+  const orNeed = (row: string, i: number, place: SQL) =>
+    seen.includes(i) ? sql`case when ${has(`${row}.only_sees`, bit(i))} then ${col("weights.s", i)} else ${place} end` : place;
   const roughPlace = (i: number) =>
     creditedBits & bit(i)
       ? sql`1`
@@ -666,12 +684,15 @@ export async function wordsArm(
         -- The words they have nothing of but one that starts alike.
         bit_or(alike | alike_at) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at | sees) | ${num(creditedBits)}) as faint,
         bit_or(sees) as sees,
+        -- The words they have nothing of, and only see to.
+        bit_or(sees) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at) | ${num(creditedBits)}) as only_sees,
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
       from ${lightOnes.length ? sql`(select * from hits union all select * from light_hits) hits` : sql`hits`} group by id
     ), combinations as materialized (
-      select hit, rough, faint, count(*) as people from matched group by hit, rough, faint
+      select hit, rough, faint, only_sees, count(*) as people from matched group by hit, rough, faint, only_sees
     ), weights as materialized (
-      select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
+      select *${seen.length ? sql`, ${sql.join(seen.map((i) => sql`${needPlace(i)} as ${col("s", i)}`), sql`, `)}` : sql``}
+      from (select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
       from (
         select ${forEachWord(
           (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("r", i)}`,
@@ -684,7 +705,7 @@ export async function wordsArm(
           )}
           from combinations
         ) counted
-      ) rarity
+      ) rarity) weighed
     ), scored as materialized (
       -- "ahead" is how many people come before everyone with these places, and "upto" counts
       -- them and their equals too.
@@ -692,27 +713,27 @@ export async function wordsArm(
         order by typed desc, score desc groups between unbounded preceding and 1 preceding
       ), 0) as ahead, sum(people) over (order by typed desc, score desc) as upto
       from (
-        select hit, rough, faint, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
+        select hit, rough, faint, only_sees, people, ${typedIn("roughly")} as typed, ${scoreIn("roughly")} as score
         from (
-          select *, ${roughExtra} as extra, ${forEachWord((i) => sql`${roughPlace(i)} as ${col("p", i)}`, sql`, `)}
-          from combinations
+          select combinations.*, ${roughExtra} as extra, ${forEachWord((i) => sql`${orNeed("combinations", i, roughPlace(i))} as ${col("p", i)}`, sql`, `)}
+          from combinations${seen.length ? sql` cross join weights` : sql``}
         ) roughly, weights
       ) ranked
     ), top as materialized (
       -- Contacts are joined only here, for those who can still make the shortlist.
       select matched.*, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name,
         contacts.school, contacts.title
-      from scored join matched using (hit, rough, faint)
+      from scored join matched using (hit, rough, faint, only_sees)
       join contacts on contacts.id = matched.id and contacts.user_id = ${userId}${asked.length ? sql` cross join weights` : sql``}
       where scored.ahead < ${num(SHORTLIST)}
       order by scored.typed desc, scored.score desc, ${closerScore}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
-        top.sees, (top.said | top.tagged | top.tagged_short | top.alike | top.sees) > 0 as via_text,
+        top.sees, top.only_sees, (top.said | top.tagged | top.tagged_short | top.alike | top.sees) > 0 as via_text,
         (top.now_at | top.was_at | top.other_at) > 0 as via_history, top.now_at > 0 as current,
         ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length, fullBits)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
-        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : finalPlace(i)} as ${col("p", i)}`, sql`, `)}
+        ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : orNeed("top", i, finalPlace(i))} as ${col("p", i)}`, sql`, `)}
       from top cross join weights
     )
     -- Counting without a group gives one row even over nobody, so "weights" always has its row,
@@ -731,29 +752,28 @@ export async function wordsArm(
   type Row = Pick<WordHit, "id" | "closeness" | "extra" | "current"> &
     Record<`p${number}`, number> & {
       sees: number;
+      only_sees: number;
       full_name: string;
       preferred_name: string | null;
       via_text: boolean;
       via_history: boolean;
       left_in: number | null;
     };
-  const [row] = rowsOf<Record<`w${number}`, number> & { hits: Row[] | null }>(result);
+  const [row] = rowsOf<Record<`${"w" | "s"}${number}`, number> & { hits: Row[] | null }>(result);
+  const needs = [...new Map(seen.map((i) => [inNeed(i)[0], { whole: inNeed(i), place: Number(row[`s${i}`]) }])).values()];
   /**
    * Of a need of several words a person has either the words or the need, whichever is worth more.
    * With one of the words in a title and the need for the other, "Investor, money markets" would
    * come before whoever's notes say that they raised money.
    */
-  const needs = words.flatMap(({ need }, i) => (need && inNeed(i)[0] === i ? [inNeed(i)] : []));
   const read = (hit: Row): Pick<WordHit, "places" | "seesTo"> => {
     const places = words.map((_, i) => hit[`p${i}`]);
-    const sees = (i: number) => (hit.sees & bit(i)) > 0;
-    // Having the word in any form is worth more.
-    const seesTo = words.map((_, i) => sees(i) && places[i] <= PLACE.other);
-    for (const whole of needs.filter((one) => one.some(sees))) {
+    const seesTo = words.map((_, i) => (hit.only_sees & bit(i)) > 0);
+    for (const { whole, place } of needs.filter((need) => need.whole.some((i) => hit.sees & bit(i)))) {
       const said = whole.map((i) => (seesTo[i] ? 0 : places[i]));
-      const isNeed = said.reduce((sum, place) => sum + place, 0) <= PLACE.other * whole.length;
+      const isNeed = said.reduce((sum, one) => sum + one, 0) < place * whole.length;
       whole.forEach((i, at) => {
-        places[i] = isNeed ? PLACE.other : said[at];
+        places[i] = isNeed ? place : said[at];
         seesTo[i] = isNeed;
       });
     }

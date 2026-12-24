@@ -30,6 +30,8 @@ export type RequestWord = {
   whoLives?: true;
   /** The whole need, where it takes several words to say: "raise money" for each of the two. */
   need?: string;
+  /** A small word that counts only because the need it is part of says nothing else: the "job" of "get a job". */
+  raised?: true;
   /**
    * What other words start with that it is found by as well: "direct" for "directors". Whoever
    * has only such a word has no form of this one, and comes after everyone who does.
@@ -64,6 +66,8 @@ export type SearchRequest = {
   looksLikeName: boolean;
   /** Every word was dropped, so `words` holds only the whole phrase, which few would match. */
   onlyAsking?: true;
+  /** The words are of several requests in one, as somebody's goals are, and were not asked for together. */
+  apart?: true;
   /** A whole sentence that says nothing of who is meant: "who should I talk to this week". */
   forAnyone?: true;
 };
@@ -448,9 +452,10 @@ export function parseSearchRequest(text: string): SearchRequest {
     const need = isName ? undefined : needs[i];
     // "India" as the start of a word would be Indiana.
     const isPlace = known[i]?.isPlace === true && !need;
-    // Of "find a job" no word says much, and the need does.
-    const isAllLight = need?.asked.includes(" ") && !typed.some((_, j) => needs[j] === need && inContext[j].worth === "full");
-    const worth = isAllLight && inContext[i].worth === "light" ? "full" : inContext[i].worth;
+    // Of "get a job" no word says much, and the need does: its last word counts for it.
+    const raised = !!need?.asked.includes(" ") && inContext[i].worth === "light" &&
+      !typed.some((_, j) => needs[j] === need && (inContext[j].worth === "full" || (j > i && inContext[j].worth === "light")));
+    const worth = raised ? "full" : inContext[i].worth;
     if (worth === "dropped") return;
     // "Law students" asks for no lawyer, nor "photography studios" for a photographer.
     const isKind = (known[i]?.isCraft || text.endsWith("graphy")) && describesNext(typed, i);
@@ -495,6 +500,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       ...(who.length && { who }),
       ...(who.length && need?.isPlace && { whoLives: true as const }),
       ...(need?.asked.includes(" ") && { need: need.asked }),
+      ...(raised && { raised: true as const }),
       ...(alike && { alike }),
       ...(cue && { cue }),
       ...(worth === "light" && { light: true }),

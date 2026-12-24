@@ -26,7 +26,7 @@ import { hybridSearchContacts, type RankedContact } from "../src/lib/hybrid-sear
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { loadSearchContext } from "../src/lib/search-context";
 import { parseSearchRequest } from "../src/lib/search-request";
-import { NEEDS } from "../src/lib/search-vocabulary";
+import { NEEDS, PEOPLE_OF } from "../src/lib/search-vocabulary";
 import { checker } from "./smoke/check";
 
 const U = "smoke-hybrid-user";
@@ -294,6 +294,7 @@ async function main() {
   await graduates(db);
   await everyWordFirst(db);
   await needsTakeNothing(db);
+  await needsAreOneWord(db);
   await guessesOnlyAdd(db);
   await whatStartsAlike(db);
   await filterInACrowd(db);
@@ -389,6 +390,16 @@ async function goalsAlone(db: Db) {
     found = await hybridSearchContacts(named, { query });
     check(`"${query}" finds ${person}, and nobody by a goal`, same(names(found), [person]), names(found).join(", "));
   }
+  // Two goals are no request for both at once, so what one needs is not weighed by the other.
+  const two = "smoke-hybrid-goals-two";
+  await db.insert(userGoals).values(["Fix the sink", "Meet people in Porto"].map((text) => ({ userId: two, text })));
+  await addPeople(db, two, [
+    { fullName: "Pat Pipe", title: "Plumber", closeness: 5 },
+    ...["Ann", "Bo", "Cy", "Di", "Ed", "Flo"].map((first) => ({ fullName: `${first} Port`, title: "Clerk", location: "Porto", closeness: 50 })),
+    ...["Gus", "Hal", "Ida", "Jo", "Kit", "Lou"].map((first) => ({ fullName: `${first} Desk`, title: "Clerk", closeness: 50 })),
+  ]);
+  found = await hybridSearchContacts(two, { query: asked });
+  check("whoever sees to one goal comes before the crowd that has a word of another", names(found)[0] === "Pat Pipe" && found.length === 7, names(found).join(", "));
   found = await find(asked, { context: false });
   check("a caller without context gets nobody by a goal", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
   found = await find(asked, { context: () => new Promise(() => {}) });
@@ -1153,11 +1164,7 @@ async function everyWordFirst(db: Db) {
  */
 async function needsTakeNothing(db: Db) {
   const telling = (query: string) => parseSearchRequest(query).words.filter((word) => !word.light).flatMap(({ text }) => text.split(" "));
-  // Whoever is called by one of the words ("web developer" for "web design") has more than the need.
-  const needs = NEEDS.flatMap(([asked, who]) => asked.map((query) => {
-    const words = telling(query);
-    return { query, words, who: who.find((one) => !words.some((word) => one.includes(word.slice(0, 4)))) ?? "" };
-  })).filter(({ words, who }) => words.length > 1 && who);
+  const needs = NEEDS.flatMap(([asked, who]) => asked.map((query) => ({ query, words: telling(query), who: onlySees(query, who) }))).filter(({ words, who }) => words.length > 1 && who);
   type Person = { fullName: string; tier: number; closeness: number; title: string; notes?: string; industry?: string; howMet?: string };
   const accounts = needs.map(({ query, who, words: [one, ...others] }, n) => {
     const rest = others.join(" and ");
@@ -1189,6 +1196,51 @@ async function needsTakeNothing(db: Db) {
     if (early > 0) wrong.push(`"${query}" has ${hits[early - 1].fullName} before ${hits[early].fullName}`);
   }
   check(`of ${needs.length} needs of several words, none takes the words away`, needs.length > 40 && !wrong.length, `${needs.length}, ${wrong.length} wrong: ${wrong.slice(0, 6).join("; ")}`);
+}
+
+/** Whoever is called by one of the words has more than the need: a "web developer" for "web design", and "Germany" for "Germans". */
+function onlySees(query: string, who: readonly string[]): string {
+  const words = parseSearchRequest(query).words.filter((word) => !word.light).flatMap(({ text }) => text.split(" "));
+  return who.find((one) => !words.some((word) => one.includes(word.slice(0, 4)))) ?? "";
+}
+
+/** What may be asked for beside a need, and whoever has it. */
+const BESIDE: [asked: string, has: { company?: string; location?: string; industry?: string }][] = [
+  ["at Stripe", { company: "Stripe" }], ["in Oslo", { location: "Oslo, Norway" }], ["for a museum", { industry: "Museums" }],
+];
+
+/**
+ * A need is one word of a request, and never the one that says most: whoever has the company, the
+ * place or the field beside it comes before whoever only sees to the need, however many have it and
+ * however close the other is. Whoever has both comes first. Every need is asked for with one of the
+ * three and one size of crowd in turn, or with all of them.
+ */
+async function needsAreOneWord(db: Db, everyWay = process.env.EVERY_WAY === "1") {
+  const needs = [
+    ...NEEDS.flatMap(([asked, who]) => asked.map((query) => ({ query, sees: { title: onlySees(query, who) } as { title: string; location?: string } }))),
+    ...PEOPLE_OF.flatMap(([asked, place]) => asked.map((query) => ({ query, sees: { title: "Clerk", location: onlySees(query, [place]) } }))),
+  ].filter(({ sees }) => sees.title && sees.location !== "");
+  const ways = BESIDE.flatMap(([asked, has]) => [1, 4, 12].map((size) => ({ asked, has, size })));
+  const accounts = needs.flatMap(({ query, sees }, n) =>
+    ways.filter((_, i) => everyWay || i === n % ways.length).filter(({ has }) => !(has.location && sees.location)).map(({ asked, has, size }, i) => ({
+      query: `${query} ${asked}`, userId: `smoke-hybrid-one-${n}-${i}`, size,
+      people: [
+        { fullName: "Ann Both", closeness: 5, ...sees, ...has },
+        ...Array.from({ length: size }, (_, at) => ({ fullName: `Bea Beside${at}`, closeness: 50, title: "Clerk", ...has })),
+        { fullName: "Cy Need", closeness: 95, ...sees },
+        ...Array.from({ length: 10 }, (_, at) => ({ fullName: `Ida ${at}`, closeness: 60, title: "Clerk", notes: "Get her the photos." })),
+      ],
+    })));
+  for (let at = 0; at < accounts.length; at += 200) {
+    await db.insert(contacts).values(accounts.slice(at, at + 200).flatMap(({ userId, people }) => people.map((person) => ({ userId, ...person }))));
+  }
+  const wrong: string[] = [];
+  for (const { query, userId, size } of accounts) {
+    const found = names(await hybridSearchContacts(userId, { query, limit: 40 })).filter((name) => !name.startsWith("Ida"));
+    const isRight = found[0] === "Ann Both" && found.length === size + 2 && found[size + 1] === "Cy Need";
+    if (!isRight) wrong.push(`"${query}" of ${size}: ${found.slice(0, 3).join(", ")}${found.includes("Cy Need") ? "" : " (Cy is not found)"}`);
+  }
+  check(`of ${accounts.length} needs beside a company, a place or a field, none outweighs it`, !wrong.length, `${wrong.length} wrong: ${wrong.slice(0, everyWay ? 400 : 6).join("; ")}`);
 }
 
 /**
