@@ -85,6 +85,11 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - A page opened from a list goes back to it with `BackLink` (PageHeader's `back`), labelled with the list's name; the list page renders `RememberBackHref` so the way back keeps its search and filters.
 - A detail page whose record isn't there stays in the app: its route has a `not-found.tsx` that renders `InAppNotFound` with its own words and one way back.
 
+## Panels
+
+- A box on a page is `panel` (`src/app/theme.css`) or `Card`: the 2xl corner, the soft border, the card colour. Beside `panel`, add only what differs, such as padding. The guard caps how many are spelled out by hand.
+- A box inside a panel uses `rounded-xl`.
+
 ## Lists
 
 - A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.

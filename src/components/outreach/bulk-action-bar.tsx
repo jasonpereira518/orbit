@@ -226,7 +226,7 @@ export function BulkActionBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-card p-2.5 shadow-xs">
+      <div className="flex flex-wrap items-center gap-2 panel p-2.5 shadow-xs">
         <span className="text-xs text-muted-foreground mr-1 font-medium">
           {selectedProspectIds.length} selected
         </span>

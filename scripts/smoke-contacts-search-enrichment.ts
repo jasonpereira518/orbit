@@ -218,14 +218,24 @@ run(async () => {
   // ---- searches typed past are still recorded, each once, like the one-shot search ----------------
   const sf: ContactsPageFilters = { q: "priya", sort: "relevance", limit: 50 };
   await clearEvents();
-  for (const q of ["pri", "priy", "priya"]) {
-    const f = { q, sort: "relevance" as const, limit: 50 };
-    const lex = await listContactsPage(U, f, { search: "lexical", rank: injected });
-    if (lex.searchPending) await enrichContactsSearch(U, f, { lexicalPage: refOf(lex), rank: injected });
-  }
   // Sampled one per user per surface per 10 s (`trackSearchPerformed`): a typing burst is one
   // event, exactly as before — the point is that the first search of the burst is not lost.
-  check("a typing burst still records its search", (await trackedEvents()).length === 1);
+  // Those 10 s are fixed clock buckets, so a burst that crosses an edge is rightly two events.
+  // Hold the clock still, or this fails whenever the run happens to land on one.
+  const realNow = Date.now;
+  const burstAt = realNow();
+  Date.now = () => burstAt;
+  try {
+    for (const q of ["pri", "priy", "priya"]) {
+      const f = { q, sort: "relevance" as const, limit: 50 };
+      const lex = await listContactsPage(U, f, { search: "lexical", rank: injected });
+      if (lex.searchPending) await enrichContactsSearch(U, f, { lexicalPage: refOf(lex), rank: injected });
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  const burst = await trackedEvents();
+  check("a typing burst still records its search", burst.length === 1, `${burst.length} events`);
   console.log("  ok  searches typed past are recorded as before");
 
   // ---- analytics: one event, with the exact total ---------------------------------------------------

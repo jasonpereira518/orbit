@@ -24,7 +24,7 @@ export default async function NewRecruiterPage() {
         title="Log recruiter"
         description="Adds them to the shared directory. Your notes and rating stay private."
       />
-      <div className="rounded-2xl border border-border/70 bg-card p-5">
+      <div className="panel p-5">
         <RecruiterLogForm />
       </div>
     </div>

@@ -260,7 +260,10 @@ const CORE_WRITES: readonly ChatWrite[] = [
       const added = (Array.isArray(i.tags) ? i.tags : []).map((t) => text(t, 40)).filter(Boolean);
       const next = [...new Set([...current, ...added])];
       await updateContactForUser(userId, contactId, { tagNames: next }, { skipRevalidate: true });
-      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, tags: current } } };
+      // Only the tags this change put on: one the contact already had stays through an undo.
+      const had = new Set(current.map((t) => t.toLowerCase()));
+      const fresh = added.filter((t) => !had.has(t.toLowerCase()));
+      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, added: fresh } } };
     },
   },
   {
@@ -280,7 +283,8 @@ const CORE_WRITES: readonly ChatWrite[] = [
       const current = before.contactTags.map((ct) => ct.tag.name);
       const drop = new Set((Array.isArray(i.tags) ? i.tags : []).map((t) => text(t, 40).toLowerCase()));
       await updateContactForUser(userId, contactId, { tagNames: current.filter((t) => !drop.has(t.toLowerCase())) }, { skipRevalidate: true });
-      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, tags: current } } };
+      const removed = current.filter((t) => drop.has(t.toLowerCase()));
+      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, removed } } };
     },
   },
   {
@@ -615,9 +619,23 @@ const CORE_UNDO = {
     const patch = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v ?? ""]));
     await updateContactForUser(userId, s(input.contactId), patch, { skipRevalidate: true });
   },
+  /**
+   * Reverses only the tags one change `added` or `removed`, against the tags as they stand now.
+   * It used to put back the whole list from before the change, which dropped a tag added since
+   * and revived one undone since. Cards saved before that was fixed still carry that list
+   * (`tags`), the only record they have, so it is honoured for them.
+   */
   async restore_tags(userId: string, input: Record<string, unknown>) {
-    const tags = Array.isArray(input.tags) ? input.tags.map(s) : [];
-    await updateContactForUser(userId, s(input.contactId), { tagNames: tags }, { skipRevalidate: true });
+    const contactId = s(input.contactId);
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(s) : []);
+    let tagNames = list(input.tags);
+    if (!Array.isArray(input.tags)) {
+      const now = await ownedContact(userId, contactId);
+      if (!now) throw new UserFacingError("That contact is gone — it may have been deleted");
+      const added = new Set(list(input.added).map((t) => t.toLowerCase()));
+      tagNames = [...now.contactTags.map((ct) => ct.tag.name).filter((t) => !added.has(t.toLowerCase())), ...list(input.removed)];
+    }
+    await updateContactForUser(userId, contactId, { tagNames }, { skipRevalidate: true });
   },
   async delete_created_contact(userId: string, input: Record<string, unknown>) {
     await deleteContactForUser(userId, s(input.contactId));

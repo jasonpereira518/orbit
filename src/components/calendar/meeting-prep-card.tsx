@@ -16,7 +16,7 @@ import { CalendarClock, Lightbulb, Loader2, Search, UserPlus } from "lucide-reac
 import { Button, buttonVariants } from "@/components/ui/button";
 import { addGuestFromBrief, getMeetingPrep, getTalkingPoints, lookUpGuest, type MeetingPrep } from "@/actions/calendar-prep";
 import type { TalkingPointsResult } from "@/lib/meeting-talking-points";
-import { prepDismissals, type PrepOffer } from "@/components/jobs/job-stack-hooks";
+import { dismissMeetingPrep, type PrepOffer } from "@/lib/use-meeting-prep-card";
 import { cn } from "@/lib/utils";
 
 export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
@@ -69,7 +69,7 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
         <Link href={ask} className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
           Ask chat
         </Link>
-        <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => prepDismissals.dismiss(offer.eventId)}>
+        <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => dismissMeetingPrep(offer.eventId)}>
           Not now
         </Button>
       </div>
@@ -77,9 +77,10 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
   );
 }
 
-function PrepBrief({ prep, eventId }: { prep: MeetingPrep; eventId: string }) {
+/** The brief itself; chat's meeting card shows it under its Prep chip too. */
+export function PrepBrief({ prep, eventId, className }: { prep: MeetingPrep; eventId: string; className?: string }) {
   return (
-    <div className="max-h-[50dvh] space-y-3 overflow-y-auto border-t border-border/60 pt-2 text-xs">
+    <div className={cn("max-h-[50dvh] space-y-3 overflow-y-auto border-t border-border/60 pt-2 text-xs", className)}>
       {prep.lastTime && (prep.lastTime.actionItems.length > 0 || prep.lastTime.decisions.length > 0) && (
         <div className="space-y-0.5">
           <p className="text-muted-foreground">Last time ({prep.lastTime.day})</p>

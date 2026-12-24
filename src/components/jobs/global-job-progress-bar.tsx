@@ -10,11 +10,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useEtaCountdown } from "@/lib/use-eta-countdown";
 import { toast } from "@/lib/toast";
+import { useMeetingPrepCard } from "@/lib/use-meeting-prep-card";
 import {
   useEventNoteCard,
   useMeetingNoteCard,
   useMeetingNudgeCard,
-  useMeetingPrepCard,
 } from "@/components/jobs/job-stack-hooks";
 import { useMeetingFlow } from "@/components/capture/meeting-session";
 
