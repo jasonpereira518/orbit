@@ -1072,6 +1072,21 @@ export const ASKS_FOR_ANYONE = new RegExp(`^(?:${[
   `(?:${SOMEBODY} )?who (?:can|could) help (?:me|us)(?: with (?:this|(?:my|our) goals?)${WHEN})?`,
 ].join("|")})$`);
 
+const IS_OR_HAS = "(?:is|are|was|were|be|been|being|has|have|had|got|gets?|getting|owns?)";
+const LATELY = "(?:already|also|currently|ever|just|may|might|never|now|recently|still)";
+const SOME = "(?:an?|the|any|some|one|two|three|several|many|new|old|their own)";
+/** Before what somebody is or has themselves: "who's", "does anybody have two", "who has kids and a". */
+export const THEIR_OWN = new RegExp(
+  ` (?:(?:is|are|was|were) ${SOMEBODY}|${SOMEBODY}(?: (?:else|here|in my network|that|${LATELY}))* ${IS_OR_HAS})` +
+  `(?: (?:${IS_OR_HAS}|${LATELY}|${SOME}))*(?: \\S+ (?:and|or)(?: ${SOME})?)? $`
+);
+/** After what they only know about or do for others: "who has *tax* experience", "who has *funding* for startups". */
+export const KNOWN_ABOUT = new RegExp(`^ (?:for|to) |^(?: (?:and|or)(?: \\S+){1,2})? (?:${[
+  "advice", "background", "company", "companies", "degree", "department", "experience", "expert", "experts", "expertise",
+  "firms?", "industry", "jobs?", "knowledge", "people", "person", "position", "professionals?", "recommendations",
+  "related", "roles?", "sector", "skills?", "suggestions", "team",
+].join("|")}) `);
+
 /** Words that say nothing in a goal of who could help with it: what the user is going to do, and when. */
 export const SAYS_NOT_WHO: ReadonlySet<string> = new Set([
   "approach", "ask", "asking", "back", "call", "catch", "chat", "chatting", "discuss", "email", "focus", "follow", "get",

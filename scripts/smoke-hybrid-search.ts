@@ -528,7 +528,7 @@ async function seenTo(db: Db) {
   }
 }
 
-/** Whoever has a dog comes before the vet, and "who has a dog" asks for no vet at all. */
+/** Whoever has a dog comes before the vet, and "who has a dog" asks for no vet at all, but "who has dog experience" does. */
 async function needs(db: Db) {
   const account = "smoke-hybrid-needs";
   await addPeople(db, account, [
@@ -550,6 +550,8 @@ async function needs(db: Db) {
   const rows: [query: string, expected: string[]][] = [
     ["someone for a dog", ["Bo Walk", "Ann Rex", "Vic Vet"]],
     ["who has a dog", ["Bo Walk", "Ann Rex"]],
+    ["who's got two dogs", ["Bo Walk", "Ann Rex"]],
+    ["who has dog experience", ["Bo Walk", "Ann Rex", "Vic Vet"]],
     ["dog walkers", ["Bo Walk", "Ann Rex"]],
     // In any form, like "a wardrobe" for wardrobes.
     ["wardrobes", ["Flo Robe", "Gil Wood"]],

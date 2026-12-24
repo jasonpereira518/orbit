@@ -11,9 +11,9 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { carriesMeaning, describesNext, JOB_ENDING, readInContext, type Cue, type Known, type TypedWord } from "@/lib/search-cues";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
-  ASKS_FOR_ANYONE, CRAFTS, FOUND_BY_START, GENERAL_WORDS, KEEPS_ENDING, KNOWN_AS, NAMES_ALONE, NEEDS, NEVER_A_NAME,
-  NOT_PLURAL, PART_OF_PLACE, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK, SHORT_STATES,
-  SPELLED_RIGHT, STARTS_ASKING, VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
+  ASKS_FOR_ANYONE, CRAFTS, FOUND_BY_START, GENERAL_WORDS, KEEPS_ENDING, KNOWN_ABOUT, KNOWN_AS, NAMES_ALONE, NEEDS,
+  NEVER_A_NAME, NOT_PLURAL, PART_OF_PLACE, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK,
+  SHORT_STATES, SPELLED_RIGHT, STARTS_ASKING, THEIR_OWN, VERBS_IN_E, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 export type RequestWord = {
@@ -143,6 +143,7 @@ function typedWords(query: string): TypedWord[] {
     return {
       text,
       negated: /['’‘]t/i.test(ending),
+      shortened: /['’‘]s/i.test(ending),
       isName:
         SITE.test(composed.slice(index + length)) ||
         (text === "it" && (i === 0 || inCapitals)) ||
@@ -382,9 +383,6 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
   return found;
 }
 
-/** What says of somebody that they are or have something themselves, after a word for them. */
-const IS_OR_HAS = new Set(["is", "was", "are", "were", "has", "have", "had", "got", "gets"]);
-
 /**
  * For each typed word, the need it says by itself or together with its neighbours. It only adds to
  * what the word is found by. Before another word it is no need, but says of what kind that one is:
@@ -395,6 +393,7 @@ function needsIn(typed: TypedWord[], stems: string[]): Array<Need | undefined> {
   // Stemming takes "pictures" and "raises" past "picture" and "raise".
   const without = typed.map(({ text }) => text.replace(/ies$/, "y").replace(/(?<=x|ch|sh|ss)es$|(?<=[^s])s$/, ""));
   const stemsWithout = without.map(stemOf);
+  const said = typed.map(({ text, shortened }) => (shortened ? `${text} is` : text));
   const needAt = (start: number, end: number) => {
     const keys = end - start > 1
       ? [stems, stemsWithout].map((words) => words.slice(start, end).join(" "))
@@ -409,10 +408,10 @@ function needsIn(typed: TypedWord[], stems: string[]): Array<Need | undefined> {
     // "Head of design" has the word that is described after an "of".
     const last = typed.findLastIndex(({ text }, i) => i < end && (i === start || !FTS_STOPWORDS.has(text)));
     const need = needAt(start, end)!;
-    // "Who is pregnant" and "who has a dog" ask for no midwife and no vet.
-    const verb = ARTICLES.includes(typed[start - 1]?.text) ? start - 2 : start - 1;
-    const isTheirs = !need.describes && IS_OR_HAS.has(typed[verb]?.text) && ["who", "someone", "anyone", "people"].includes(typed[verb - 1]?.text);
-    if (!describesNext(typed, last)) found.fill(isTheirs ? { ...need, who: [] } : need, start, end);
+    // "Who is pregnant" and "who has a dog" ask for no midwife and no vet, but "who has tax experience" for an accountant.
+    const isKnownAbout = !need.isPlace && KNOWN_ABOUT.test(` ${said.slice(end).join(" ")} `);
+    const isTheirs = !need.describes && !isKnownAbout && THEIR_OWN.test(` ${said.slice(0, start).join(" ")} `);
+    if (isKnownAbout || !describesNext(typed, last)) found.fill(isTheirs ? { ...need, who: [] } : need, start, end);
     start = end - 1;
   }
   return found;

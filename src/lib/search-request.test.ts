@@ -1225,13 +1225,40 @@ test("what is said of somebody is asked of them, and not of whoever sees to it",
   for (const query of [
     "who is pregnant", "who had cancer", "who has allergies", "who got hacked", "who was evicted", "who has a mortgage", "someone who has a dog",
     "people who have a boat", "anyone who had an eviction", "who has a green card", "who had brain surgery",
+    "who's pregnant", "who has kids and a dog", "who in my network has a boat", "is anyone pregnant", "who got a new mortgage",
   ]) assert.deepEqual(whoOf(query), [], query);
   for (const query of [
     // Something else is said of them, or nothing is.
     "who has experience with taxes", "who is good with cars", "who can help with my mortgage", "my dog is ill", "someone for my dog", "who knows insurance",
     // These say who somebody is.
     "who is a bookworm", "who is sporty", "who is Dutch", "who is the head of design", "who has their own business", "who is a bean counter", "who is our IT guy",
+    // It is there for others, or comes from them.
+    "who has funding for startups", "who got me a mortgage", "who has tax and payroll experience", "who has web design skills",
   ]) assert.ok(whoOf(query).length > 0, query);
+  // The people of a place are no more than that.
+  assert.deepEqual(whoOf("who has German skills"), []);
+});
+
+test("who has a need asks for no one who sees to it, and who knows about it does", () => {
+  const needs = NEEDS.flatMap(([asked, , describes]) => (describes ? [] : asked.filter((one) => !one.includes(" "))));
+  const wordings: [asksForThem: boolean, queries: string[]][] = [
+    [true, [
+      "who has X experience", "who has X expertise", "who has X knowledge", "who has X skills", "who has an X background", "who is an X expert", "who's an X expert",
+      "who has clients in X", "who has experience with X", "who is good with X", "who is into X", "who's in X", "does anyone have X experience", "who is an X professional",
+      "who has an X company", "who is our X person", "my son has X, who could help", "who has been working in X", "who has X advice", "someone for X",
+    ]],
+    [false, [
+      "who is X", "who's X", "who was X", "who has a X", "who's got a X", "who got a X", "who has been X", "who else has a X", "who has two Xs", "does anyone have a X",
+      "does anybody have a X", "does somebody have a X", "someone who has a X", "someone that has a X", "people who had X", "who has had X", "who here has a X", "who owns a X",
+    ]],
+  ];
+  for (const [asksForThem, queries] of wordings) {
+    for (const query of queries) {
+      const wrong = needs.filter((need) => words(query.replace("X", need)).some(({ text, who }) => (text === need || text === `${need}s`) && who?.length) !== asksForThem);
+      // "In bouldering" is in Boulder to us.
+      assert.ok(wrong.length <= 1, `${query}: ${wrong.join(", ")}`);
+    }
+  }
 });
 
 test("a word meant in another sense stands for nobody who sees to it", () => {

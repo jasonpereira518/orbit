@@ -35,6 +35,8 @@ export type TypedWord = {
   text: string;
   /** What is left of "don't" or "isn't": not a word anyone meant. */
   negated: boolean;
+  /** Typed for two words: the "who's" of "who is" or "who has". */
+  shortened?: boolean;
   /** Typed as the name of something: IT the field, the US, Name.com. */
   isName: boolean;
   /** Part of a longer word, as "in" is of "in-house" and "ex" of "ex-Harper". */
