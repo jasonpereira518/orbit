@@ -342,6 +342,7 @@ async function main() {
         attachments: [],
         scheduledFor: undefined,
         replyTo: undefined,
+        written: { aiBody: null, handed: false },
       }),
     (o) => value(o)?.ok === false && value(o)?.reason !== "invalid_input"
   );
@@ -359,6 +360,8 @@ async function main() {
   await malformed("sendComposedEmail(body: 1 MB)", "compose", () => sendComposedEmail({ ...compose, body: huge(1_000_000) }));
   await malformed("sendComposedEmail(attachment extra key)", "compose", () =>
     sendComposedEmail({ ...compose, attachments: [{ pathname: "a", filename: "a.pdf", url: "https://example.com" }] } as never));
+  await malformed("sendComposedEmail(written without aiBody)", "compose", () =>
+    sendComposedEmail({ ...compose, written: { handed: false } } as never));
   await malformed("sendComposedEmail(null)", "compose", () => sendComposedEmail(null as never));
 
   // ── draftComposeWithAi ──

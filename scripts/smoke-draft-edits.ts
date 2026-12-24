@@ -86,6 +86,7 @@ async function main() {
   await db.insert(userSettings).values({ userId: USER, aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") });
   const pair = { surface: "chat" as const, kind: "email" as const, aiText: AI, finalText: EDITED };
   check("an unedited draft is not kept", (await recordDraftEdit(USER, { ...pair, finalText: AI })) === false && (await db.select().from(draftEdits).where(eq(draftEdits.userId, USER))).length === 0);
+  check("text nobody can compare with a draft is not kept", (await recordDraftEdit(USER, { ...pair, aiText: null })) === false && (await db.select().from(draftEdits).where(eq(draftEdits.userId, USER))).length === 0);
   check("1st edit: kept, not due yet", (await recordDraftEdit(USER, pair)) === false);
   check("2nd edit: not due yet", (await recordDraftEdit(USER, pair)) === false);
   check("3rd edit: a learning pass is due", (await recordDraftEdit(USER, pair)) === true);

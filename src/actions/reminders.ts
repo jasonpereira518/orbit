@@ -101,6 +101,7 @@ import {
   type FollowUpTouchChannel,
 } from "@/lib/reminder-input";
 import { boundaryId } from "@/lib/contact-input";
+import type { Written } from "@/lib/compose-text";
 import type { TouchSnapshot } from "@/lib/follow-up-touch";
 
 /*
@@ -776,6 +777,8 @@ export async function completeFollowUpWithTouch(
   rawOptions?: {
     channel?: FollowUpTouchChannel;
     notes?: string;
+    /** How the message in `notes` was written. */
+    written?: Written;
   }
 ): Promise<{ ok: true; remindersClosed: number; snapshot: TouchSnapshot }> {
   const parsedId = parseInput(boundaryId, contactId, "reminders.completeFollowUpWithTouch");
@@ -789,6 +792,7 @@ export async function completeFollowUpWithTouch(
   const { remindersClosed, snapshot } = await completeTouchForUser(userId, parsedId.value, {
     channel: parsed.value?.channel ?? "note",
     notes: parsed.value?.notes,
+    written: parsed.value?.written,
   });
   revalidateReminderPaths(parsedId.value);
   revalidatePathIfRequestScoped("/contacts");

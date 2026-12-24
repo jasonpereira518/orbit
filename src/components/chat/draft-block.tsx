@@ -19,6 +19,7 @@ import {
   noteStatusText,
   type DraftParts,
 } from "@/lib/chat-draft-block";
+import { copiedFrom, type ComposeText } from "@/lib/compose-text";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { recordDraftOutcome } from "@/actions/settings";
@@ -141,6 +142,7 @@ function DraftEditorBlock({
   const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(null);
   // The block as the answer wrote it, compared with what is copied or sent (`recordDraftOutcome`).
   const aiBody = useRef(draft.body);
+  const recorded = useRef(new Set<string>());
 
   // What was last written and what is waiting to be, read by the timer and the blur handler.
   const latest = useRef({ subject, body });
@@ -207,6 +209,20 @@ function DraftEditorBlock({
     setAnnounce(band === "ok" ? "Back under the LinkedIn limit" : noteStatusText(noteStatus(latest.current.body)));
   }, [band, email]);
 
+  const current = (): ComposeText => ({ subject, body, aiBody: aiBody.current });
+
+  /** The answer's draft next to what was used, to learn edits made again and again. Once per text. */
+  function recordUse(used: ComposeText) {
+    if (recorded.current.has(used.body)) return;
+    recorded.current.add(used.body);
+    void recordDraftOutcome({
+      surface: "chat",
+      kind: email ? "email" : "linkedin",
+      aiText: used.handed ? null : used.aiBody,
+      finalText: used.body,
+    }).catch(() => {});
+  }
+
   async function copy(acknowledged = false) {
     if (!email) {
       const gate = mayUseNote(body, acknowledged);
@@ -219,7 +235,7 @@ function DraftEditorBlock({
       await navigator.clipboard.writeText(email && subject.trim() ? `Subject: ${subject.trim()}\n\n${body.trim()}` : body.trim());
       setConfirmCopy(false);
       flashCopied();
-      void recordDraftOutcome({ surface: "chat", kind: email ? "email" : "linkedin", aiText: aiBody.current, finalText: body }).catch(() => {});
+      recordUse(current());
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }
@@ -279,6 +295,10 @@ function DraftEditorBlock({
             edited(subject, e.target.value);
           }}
           onBlur={() => void flush()}
+          onCopy={(e) => {
+            const used = copiedFrom(current(), e.currentTarget);
+            if (used) recordUse(used);
+          }}
           className={cn(PLAIN_FIELD, "max-h-none min-h-0 leading-relaxed")}
         />
         {!email && (
@@ -338,7 +358,7 @@ function DraftEditorBlock({
           subject={subject}
           onSent={(at, maybe) => {
             setSent({ at, maybe });
-            void recordDraftOutcome({ surface: "chat", kind: "email", aiText: aiBody.current, finalText: body }).catch(() => {});
+            recordUse(current());
           }}
           onUndone={() => setSent(null)}
         />

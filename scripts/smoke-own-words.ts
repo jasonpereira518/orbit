@@ -2,19 +2,29 @@
  * Telling a person's own words from Orbit's drafts (`src/lib/own-words.ts`,
  * `src/lib/own-words-store.ts`): what counts as theirs, also in a script without spaces, that a
  * draft is recognised when it comes back lightly edited, that only hashes are kept, when
- * recording starts and carries on, and that a failure on a send path is reported, never thrown.
+ * recording starts and carries on, that a failure on a send path is reported, never thrown, and
+ * what each way out (sent, copied, marked as sent) records on the message it logs.
  *
- * Local PGlite, no provider. Run: npx tsx scripts/smoke-own-words.ts
+ * Local PGlite, a fake Gmail. Run: npx tsx scripts/smoke-own-words.ts
  */
 import "./smoke/_env";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { appSurfaceFlags, draftFingerprints, userSettings } from "../src/db/schema";
+import { appSurfaceFlags, contacts, draftEdits, draftFingerprints, emailSends, gmailConnections, interactions, userSettings } from "../src/db/schema";
+import type { Written } from "../src/lib/compose-text";
+import { encrypt } from "../src/lib/crypto";
+import { recordDraftEdit } from "../src/lib/draft-edits";
+import { retryFailedSend, sendComposed } from "../src/lib/email/compose";
+import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
+import { setProviderOverride } from "../src/lib/email/providers";
+import { completeTouchForUser } from "../src/lib/follow-up-touch";
+import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { fingerprint, isOwnWords, matchesRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
 import { keepFingerprint, knownRuns, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
 import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
+import { purgeUserData } from "../src/lib/user-data";
 
 const USER = "smoke-own-words-user";
 const FLAGS = [VOICE_EXAMPLES_SURFACE_KEY, `live:${VOICE_EXAMPLES_SURFACE_KEY}`];
@@ -65,13 +75,13 @@ async function reporting<T>(call: () => Promise<T>): Promise<{ answer: T; warned
   }
 }
 
-/** Runs `call` with the fingerprint lookup, and nothing else, refused by the database. */
-async function withLookupDown<T>(call: () => Promise<T>): Promise<T> {
+/** Runs `call` with the queries that match, and nothing else, refused by the database. */
+async function refusing<T>(refused: RegExp, call: () => Promise<T>): Promise<T> {
   const pg = (globalThis as { orbitPglite?: { query: (...a: unknown[]) => Promise<unknown> } }).orbitPglite;
   if (!pg) throw new Error("no local PGlite client; this smoke runs against PGlite only");
   const query = pg.query;
   pg.query = async (...args: unknown[]) => {
-    if (/from "draft_fingerprints".*&&/.test(String(args[0]))) throw new Error("smoke: lookup refused");
+    if (refused.test(String(args[0]))) throw new Error("smoke: query refused");
     return query.apply(pg, args);
   };
   try {
@@ -81,9 +91,81 @@ async function withLookupDown<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+const LOOKUP = /from "draft_fingerprints".*&&/;
+
+let maya = "";
+/** Someone to write to, and a mailbox that sends nothing. */
+async function connect() {
+  const db = await getDb();
+  setProviderOverride("gmail", {
+    id: "gmail",
+    identity: async () => ({ email: "me@acme-corp.io" }),
+    send: async () => ({ providerMessageId: "pm", providerThreadId: "pt" }),
+    findSent: async () => null,
+  });
+  await db.insert(gmailConnections).values({
+    userId: USER,
+    emailAddress: "me@acme-corp.io",
+    accessTokenEncrypted: encrypt("t"),
+    refreshTokenEncrypted: encrypt("r"),
+    tokenExpiresAt: new Date(Date.now() + 86_400_000),
+    scopes: GOOGLE_SCOPES.gmailSend,
+    status: "active",
+  });
+  const [contact] = await db.insert(contacts).values({ userId: USER, fullName: "Maya Lin", email: "maya@work.io" }).returning();
+  maya = contact!.id;
+}
+
+type Leaving = { body: string; written?: Written };
+/** Every case starts with nothing sent and no fingerprints. */
+async function queue({ body, written }: Leaving): Promise<string> {
+  const db = await getDb();
+  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  await db.delete(interactions).where(eq(interactions.userId, USER));
+  await db.execute(sql`DELETE FROM rate_limit_buckets WHERE bucket = ${`emailSend:${USER}`}`);
+  const res = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "Hi", body, contactId: maya, fromName: null, written });
+  if (!res.ok) throw new Error(`send refused: ${JSON.stringify(res)}`);
+  return res.sendId;
+}
+/** Lets a queued email go: how it ended, its row, and the message logged for it. */
+async function settle(id: string) {
+  const db = await getDb();
+  await db.update(emailSends).set({ sendAt: new Date(Date.now() - 60_000) }).where(eq(emailSends.id, id));
+  const outcome = await dispatchEmailSend(id);
+  const row = (await db.query.emailSends.findFirst({ where: eq(emailSends.id, id) }))!;
+  const logged = await db.query.interactions.findFirst({ where: eq(interactions.userId, USER) });
+  return { outcome, status: row.status, onRow: row.ownWords, ownWords: logged && logged.ownWords };
+}
+const sendAndSettle = async (m: Leaving) => settle(await queue(m));
+async function failThenRetry(m: Leaving) {
+  const id = await queue(m);
+  await (await getDb()).update(emailSends).set({ status: "failed", failureKind: "permanent" }).where(eq(emailSends.id, id));
+  const again = await retryFailedSend(USER, id, null);
+  if (!again.ok) throw new Error(`retry refused: ${JSON.stringify(again)}`);
+  return settle(again.sendId);
+}
+async function sendAndUndo(m: Leaving) {
+  const id = await queue(m);
+  await cancelEmailSend(USER, id);
+  return (await settle(id)).ownWords ?? null;
+}
+async function markSent({ notes, written }: { notes?: string; written?: Written }) {
+  const db = await getDb();
+  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  const { snapshot } = await completeTouchForUser(USER, maya, { channel: "linkedin_message", notes, written });
+  return (await db.query.interactions.findFirst({ where: eq(interactions.id, snapshot.interactionId) }))!;
+}
+/** A draft was used, as the composer and chat report it. */
+async function outcome(used: { aiText: string | null; finalText: string }) {
+  await (await getDb()).delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  return recordDraftEdit(USER, { surface: "compose", kind: "linkedin", ...used });
+}
+
 /** The smoke runner shares one PGlite across scripts, so this leaves nothing behind. */
 async function cleanup() {
   const db = await getDb();
+  setProviderOverride("gmail", null);
+  await purgeUserData(USER, { keepSettings: false }).catch(() => {});
   await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
   await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, FLAGS));
@@ -132,6 +214,15 @@ async function main() {
     check("off: not theirs, nothing stored", !(await noteMessageLeft(USER, MINE, { aiBody: null })) && (await rows()) === 0 && (await ownWordsSince(USER)) === null);
     await keepFingerprint(USER, DRAFT);
     check("off: a fingerprint is not kept either", (await rows()) === 0 && !(await wroteThis(USER, MINE, { aiBody: null })));
+    await connect();
+    const offSent = await sendAndSettle({ body: MINE, written: { aiBody: null } });
+    const offMarked = await markSent({ notes: DRAFT, written: { aiBody: DRAFT } });
+    await outcome({ aiText: DRAFT, finalText: DRAFT });
+    check(
+      "off: a send, a mark and a copy go as before and record nothing",
+      offSent.status === "sent" && offSent.ownWords === null && offSent.onRow === null && offMarked.rawNotes === DRAFT && offMarked.ownWords === null && (await rows()) === 0 && (await ownWordsSince(USER)) === null,
+      JSON.stringify(offSent)
+    );
 
     console.log("\nswitched on");
     await release();
@@ -169,9 +260,47 @@ async function main() {
     const down = await reporting(() => noteMessageLeft("smoke-own-words\0", MINE, { aiBody: null }).catch(() => "threw"));
     check("a database error never throws, is reported, and is not theirs", down.answer === false && down.warned.length === 1, JSON.stringify(down));
     check("before the lookup fails, the text is theirs", await wroteThis(USER, MINE, { aiBody: null }));
-    const lookup = await reporting(() => withLookupDown(() => noteMessageLeft(USER, MINE, { aiBody: null }).catch(() => "threw")));
+    const lookup = await reporting(() => refusing(LOOKUP, () => noteMessageLeft(USER, MINE, { aiBody: null }).catch(() => "threw")));
     check("only the lookup failing: not theirs, and its fingerprint is kept", lookup.answer === false && (await rowsFor(MINE)) === 1, JSON.stringify(lookup));
     check("...and the failure is reported", lookup.warned.length === 1 && lookup.warned[0]!.includes("own-words.note"), JSON.stringify(lookup));
+
+    console.log("\ncopied, or opened somewhere else");
+    await db.update(userSettings).set({ writingEditLessons: "" }).where(eq(userSettings.userId, USER));
+    check("unedited draft: fingerprint kept even with edit learning off", !(await outcome({ aiText: DRAFT, finalText: DRAFT })) && (await rowsFor(DRAFT)) === 1);
+    await db.update(userSettings).set({ writingEditLessons: null }).where(eq(userSettings.userId, USER));
+    const pairs = async () => (await db.select().from(draftEdits).where(eq(draftEdits.userId, USER))).length;
+    check("handed text: fingerprint kept, nothing to learn", !(await outcome({ aiText: null, finalText: MINE })) && (await rowsFor(MINE)) === 1 && (await pairs()) === 0);
+    await outcome({ aiText: DRAFT, finalText: MINE });
+    check("a draft they rewrote is theirs, and is still learned from", (await rows()) === 0 && (await pairs()) === 1);
+    const long = `${"word ".repeat(1_000)}${DRAFT}`;
+    await outcome({ aiText: long, finalText: long });
+    check("the whole text is remembered, past what learning keeps of it", (await rowsFor(long)) === 1);
+
+    console.log("\nsent from Orbit");
+    const mine = await sendAndSettle({ body: MINE, written: { aiBody: null } });
+    check("a sent email in their words is marked on the message", mine.ownWords === true && mine.onRow === true && (await rows()) === 0, JSON.stringify(mine));
+    const undrafted = await queue({ body: DRAFT, written: { aiBody: DRAFT } });
+    check("a draft that is only queued has not left yet", (await rows()) === 0);
+    check("a sent draft is not, and is fingerprinted once it goes out", (await settle(undrafted)).ownWords === null && (await rowsFor(DRAFT)) === 1);
+    check("a caller that says nothing (chat, MCP, recruiter) never counts", (await sendAndSettle({ body: MINE })).ownWords === null && (await rowsFor(MINE)) === 1);
+    check("text an opener brought never counts", (await sendAndSettle({ body: MINE, written: { aiBody: null, handed: true } })).ownWords === null);
+    check("sending a failed email again keeps its mark", (await failThenRetry({ body: MINE, written: { aiBody: null } })).ownWords === true);
+    check("...and a draft sent again gets none", (await failThenRetry({ body: DRAFT, written: { aiBody: DRAFT } })).ownWords === null);
+    check("an undone send is never logged or marked", (await sendAndUndo({ body: MINE, written: { aiBody: null } })) === null && !(await db.query.interactions.findFirst({ where: eq(interactions.userId, USER) })));
+
+    console.log("\nmarked as sent");
+    check("marked as sent, their words", (await markSent({ notes: MINE, written: { aiBody: null } })).ownWords === true);
+    check("marked as sent, Orbit's draft", (await markSent({ notes: DRAFT, written: { aiBody: DRAFT } })).ownWords === null && (await rowsFor(DRAFT)) === 1);
+    check("marked with no message: nothing to note", (await markSent({})).ownWords === null && (await rows()) === 0);
+
+    console.log("\nrecording fails, the message still goes");
+    const asked = await reporting(() => refusing(LOOKUP, () => queue({ body: MINE, written: { aiBody: null } })));
+    const [waiting] = await db.select().from(emailSends).where(eq(emailSends.id, asked.answer));
+    check("before the send: it is queued, not marked, and the failure reported", waiting?.status === "queued" && waiting.ownWords === null && asked.warned.length === 1 && asked.warned[0]!.includes("email.own-words"), JSON.stringify(asked));
+    const gone = await reporting(() => refusing(/insert into "draft_fingerprints"/, () => settle(asked.answer)));
+    check("after it: it stays sent and logged, and the failure reported", gone.answer.outcome === "sent" && gone.answer.status === "sent" && gone.answer.ownWords === null && gone.warned.length === 1 && gone.warned[0]!.includes("email.keep-fingerprint"), JSON.stringify(gone));
+    const marked = await reporting(() => refusing(/"?draft_fingerprints"?/, () => completeTouchForUser(USER, maya, { channel: "linkedin_message", notes: MINE, written: { aiBody: null } })));
+    check("on \"Mark as sent\": it is logged all the same", Boolean(marked.answer.snapshot.interactionId) && marked.warned.some((w) => w.includes("own-words.note")), JSON.stringify(marked.warned));
   } finally {
     await cleanup();
   }

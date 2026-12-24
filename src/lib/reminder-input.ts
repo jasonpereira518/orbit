@@ -22,6 +22,7 @@
 import { z } from "zod";
 import type { ReminderActionKind } from "@/db/schema";
 import { boundaryId } from "@/lib/contact-input";
+import { writtenInputSchema } from "@/lib/email/action-input";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { REMINDER_ACTION_KINDS } from "@/lib/reminder-action-kind";
 import { REMINDER_SOURCES, REMINDER_VIEWS } from "@/lib/reminders-page";
@@ -105,6 +106,7 @@ export const followUpTouchOptionsSchema = z
   .strictObject({
     channel: z.enum(FOLLOW_UP_TOUCH_CHANNELS).optional(),
     notes: z.string().max(ceiling(TEXT_LIMITS.rawNotes)).optional(),
+    written: writtenInputSchema,
   })
   .optional();
 

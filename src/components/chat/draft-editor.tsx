@@ -6,9 +6,11 @@ import { toast } from "@/lib/toast";
 
 import { refineChatDraft } from "@/actions/chat";
 import { CardAction, ChatButton, useCopied } from "@/components/chat/cards/chat-card";
+import { noteDraftLeft } from "@/components/chat/note-draft-left";
 import { Textarea } from "@/components/ui/textarea";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 import type { RefineKind } from "@/lib/chat-refine";
+import { copiedFrom } from "@/lib/compose-text";
 import { cn } from "@/lib/utils";
 
 const REWRITES: ReadonlyArray<{ kind: RefineKind; label: string; done: string; icon: typeof Sun }> = [
@@ -108,6 +110,7 @@ export function DraftEditor({
     try {
       await navigator.clipboard.writeText(text);
       flashCopied();
+      noteDraftLeft(text);
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }
@@ -129,6 +132,10 @@ export function DraftEditor({
           editStartRef.current = text;
         }}
         onBlur={finishEditing}
+        onCopy={(e) => {
+          const used = copiedFrom({ subject: "", body: text, aiBody: initial }, e.currentTarget);
+          if (used) noteDraftLeft(used.body);
+        }}
         onKeyDown={(e) => {
           // Escape leaves the field with the edit kept; it must not also close what is around it.
           if (e.key === "Escape") {

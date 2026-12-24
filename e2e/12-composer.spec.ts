@@ -296,6 +296,53 @@ test("LinkedIn copies the text and opens the profile", async ({ page }) => {
   expect(opened).toEqual(["https://www.linkedin.com/in/lior-linked-orbit"]);
 });
 
+test("a draft that leaves by hand is reported once, by ⌘C or by the button", async ({ page }) => {
+  const reported: { aiText: string | null; finalText: string }[] = [];
+  page.on("request", (request) => {
+    const data = request.postData();
+    if (data?.includes('"aiText"')) reported.push(...JSON.parse(data));
+  });
+  await addPerson(page, everyDetail("Cleo Copied"));
+  const box = await openComposer(page, "Cleo Copied");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  const message = messageIn(box);
+
+  // Typed from scratch: nothing Orbit wrote is leaving.
+  await message.fill("Hi Cleo, are you still up for lunch with us on Friday?");
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+c");
+  await press(box, "Copy and open LinkedIn");
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(reported).toEqual([]);
+
+  await message.fill("");
+  await box.getByRole("button", { name: /^Draft (it|again)$/ }).click();
+  await expect(message).toHaveValue(/stub draft/);
+  const draft = await message.inputValue();
+  const part = draft.slice(draft.indexOf("stub"));
+  await message.focus();
+  await message.evaluate((el: HTMLTextAreaElement, from) => el.setSelectionRange(from, el.value.length), draft.indexOf(part));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: part }]);
+
+  // All of it is the message: Orbit's draft goes with it, and the button has nothing to add.
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+c");
+  await expect.poll(() => reported.length).toBe(2);
+  expect(reported[1]).toMatchObject({ aiText: draft, finalText: draft });
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(async () => (await recorded(page)).copied.length).toBe(2);
+  await page.waitForTimeout(500);
+  expect(reported).toHaveLength(2);
+
+  await message.fill(`${draft} Coffee soon?`);
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(async () => (await recorded(page)).copied.length).toBe(3);
+  await page.waitForTimeout(500);
+  expect(reported.slice(2)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
+});
+
 test("mark as sent logs the message, and Undo takes all of it back", async ({ page }) => {
   await addPerson(page, everyDetail("Mara Marked"));
   await untilHydrated(

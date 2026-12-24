@@ -42,15 +42,19 @@ import type { ComposeRequest } from "@/lib/compose-events";
 import {
   clearTab,
   COMPOSE_CHANNELS,
+  copiedFrom,
   hasOwnSubject,
   isBlankText,
   lenderOf,
+  onlyTyped,
   openTabs,
   ownerOf,
   putBack,
   replaceText,
   typeText,
   undoText,
+  USED_TEXT_MAX,
+  writtenOf,
   type ComposeChannel,
   type ComposePeople,
   type ComposeText,
@@ -426,16 +430,19 @@ export function ComposeDialog({
     settle(channel);
   }
 
-  /** Orbit's draft next to what was used, to learn edits made again and again. Once per text. */
+  /**
+   * Orbit's draft next to what was used, to learn edits made again and again. Handed-in text has
+   * no draft to compare it with, and is only remembered as not theirs. Once per text.
+   */
   function recordUse(tab: ComposeChannel, used: ComposeText) {
     const id = `${tab}\n${used.body}`;
-    if (!used.aiBody || recorded.current.has(id)) return;
+    if (onlyTyped(used) || recorded.current.has(id)) return;
     recorded.current.add(id);
     void recordDraftOutcome({
       surface: request.origin === "follow_up" ? "follow_up" : "compose",
       kind: TAB[tab].learn,
-      aiText: used.aiBody,
-      finalText: used.body,
+      aiText: used.handed ? null : used.aiBody,
+      finalText: used.body.slice(0, USED_TEXT_MAX),
     }).catch(() => {});
   }
 
@@ -478,6 +485,7 @@ export function ComposeDialog({
           scheduledFor: scheduledFor?.toISOString(),
           replyTo: replyTo ?? undefined,
           origin: request.origin,
+          written: writtenOf(sent),
         });
         if (!res.ok) {
           // The conversation went away: fall back to a new email, keeping what was written.
@@ -558,6 +566,7 @@ export function ComposeDialog({
           // Copied with no address to send it to, so there is no knowing how it went out.
           channel: copies ? "note" : TAB[channel].touch,
           notes: sent.body.trim() || undefined,
+          written: writtenOf(sent),
         });
         const restore = finish(channel, sent);
         offerUndo(n ? `Marked as sent — ${n} ${n === 1 ? "reminder" : "reminders"} closed` : "Marked as sent", snapshot, restore);
@@ -782,6 +791,10 @@ export function ComposeDialog({
                   value={text.body}
                   readOnly={locked}
                   onChange={(e) => edit({ body: e.target.value })}
+                  onCopy={(e) => {
+                    const used = copiedFrom(current(), e.currentTarget);
+                    if (used) recordUse(channel, used);
+                  }}
                   placeholder="Write your message…"
                   className={cn("min-h-40 resize-y border-0 px-0 shadow-none focus-visible:ring-0 dark:bg-transparent", busy[channel] && "opacity-60")}
                 />

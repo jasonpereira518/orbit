@@ -19,6 +19,7 @@ import { getDb } from "@/db";
 import { draftEdits, userSettings } from "@/db/schema";
 import { completeJson } from "@/lib/ai";
 import { fenceUntrusted, guardModelOutput } from "@/lib/ai-security";
+import { noteMessageLeft } from "@/lib/own-words-store";
 import { EDIT_LESSONS_MAX } from "@/lib/writing-instructions";
 
 export type DraftSurface = "chat" | "compose" | "follow_up" | "outreach";
@@ -51,14 +52,18 @@ export function isMeaningfulEdit(aiText: string, finalText: string): boolean {
 }
 
 /**
- * Keep one pair. Returns true when enough unread pairs have piled up for a learning pass (the
- * caller defers it, `deferEditLearning`). A no-op when the texts do not really differ or the user
- * turned learning off.
+ * A drafted message was used. Whether it is still Orbit's is noted first, whatever is learned
+ * from it. Then the pair is kept. Returns true when enough unread pairs have piled up for a
+ * learning pass (the caller defers it, `deferEditLearning`). No pair is kept when the texts do
+ * not really differ or the user turned learning off, nor when `aiText` is null: Orbit's or
+ * handed-in text with no draft to compare it with.
  */
 export async function recordDraftEdit(
   userId: string,
-  input: { surface: DraftSurface; kind: DraftEditKind; aiText: string; finalText: string }
+  input: { surface: DraftSurface; kind: DraftEditKind; aiText: string | null; finalText: string }
 ): Promise<boolean> {
+  await noteMessageLeft(userId, input.finalText, { aiBody: input.aiText, handed: input.aiText === null });
+  if (input.aiText === null) return false;
   const aiText = input.aiText.slice(0, TEXT_MAX);
   const finalText = input.finalText.slice(0, TEXT_MAX);
   if (!isMeaningfulEdit(aiText, finalText)) return false;
