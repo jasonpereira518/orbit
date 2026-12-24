@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it, mock } from "node:test";
-import { forgetContactCount, rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
+import { forgetContactCount, lastContactCount, rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
 
 describe("contact count memo", () => {
   beforeEach(() => forgetContactCount());
@@ -14,6 +14,8 @@ describe("contact count memo", () => {
       assert.equal(rememberedContactCount("ann"), 340);
       mock.timers.tick(1);
       assert.equal(rememberedContactCount("ann"), undefined);
+      mock.timers.tick(3_600_000);
+      assert.equal(lastContactCount("ann"), 340, "what it last was can still be asked");
     } finally {
       mock.timers.reset();
     }
@@ -22,6 +24,7 @@ describe("contact count memo", () => {
   it("never gives one account's count for another", () => {
     rememberContactCount("ann", 340);
     assert.equal(rememberedContactCount("bo"), undefined);
+    assert.equal(lastContactCount("bo"), undefined);
     rememberContactCount("bo", 0);
     assert.equal(rememberedContactCount("ann"), 340);
     assert.equal(rememberedContactCount("bo"), 0);
@@ -36,6 +39,7 @@ describe("contact count memo", () => {
     rememberContactCount("one more", 2);
     assert.equal(rememberedContactCount("user-0"), 1);
     assert.equal(rememberedContactCount("user-1"), undefined);
+    assert.equal(lastContactCount("user-1"), undefined);
     assert.equal(rememberedContactCount("user-2"), 2);
     assert.equal(rememberedContactCount("one more"), 2);
   });

@@ -1057,6 +1057,8 @@ async function countedOnce() {
       !(await counts(U, "welder lisbon", { filter: sql`contacts.title is not null` })).counted && (await counts(U)).counted);
     mock.timers.tick(61_000);
     t.check("one word counts them too, for the searches after it", (await counts(U, "welder")).counted && !(await counts(U)).counted);
+    mock.timers.tick(3_600_000);
+    t.check("so few people are searched in one pass however long ago they were counted", fitsCloserLook(U) && fitsCloserLook(other));
   } finally {
     mock.timers.reset();
   }
@@ -1071,6 +1073,9 @@ async function countedOnce() {
     fitsCloserLook(U) && ids(await once(U, "welder lisbon", { everyone: { names: null } })).length === 200 &&
     ids(await once(U, "lisbon welder", { everyone: { names: null } }))[0] === last);
   t.check("and has counted them, so that the next takes two", !fitsCloserLook(U));
+  rememberContactCount(U, 3);
+  await once(U, "welder lisbon", { filter: sql`contacts.title is not null`, everyone: { names: null } });
+  t.check("as it does after a filter that as many pass", !fitsCloserLook(U));
 }
 
 async function main() {

@@ -16,7 +16,7 @@
 import type { SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
-import { rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
+import { forgetContactCount, lastContactCount, rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
@@ -432,10 +432,11 @@ function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Sourc
  * Whether an account is known to have so few people that everyone can have the closer look.
  *
  * One pass over them is quicker than two, and finds the same people in the same order. A count
- * that is out of date costs time and never a person: however many there are by now, all are read.
+ * that is out of date costs time and never a person: however many there are by now, all are read,
+ * and counted for the next search.
  */
 export function fitsCloserLook(userId: string): boolean {
-  const people = rememberedContactCount(userId);
+  const people = lastContactCount(userId);
   return people !== undefined && people <= SHORTLIST;
 }
 
@@ -848,7 +849,7 @@ export async function wordsArm(
         limit ${num(MAX_HITS)}
       ) best
     ) as hits${everyone?.names ? sql`, (select json_agg(named) from (${everyone.names}) named) as named` : sql``}${
-      count && !filter ? sql`, ${count} as people` : sql``
+      count && (everyone || !filter) ? sql`, ${count} as people` : sql``
     }
     from weights
   `;
@@ -866,7 +867,11 @@ export async function wordsArm(
     };
   type Answer = Record<`${"w" | "s"}${number}`, number> & { hits: Row[] | null; named?: unknown[] | null; people?: number };
   const [row] = rowsOf<Answer>(result);
-  if (row.people !== undefined) rememberContactCount(userId, Number(row.people));
+  if (row.people !== undefined) {
+    // Those who pass a filter are not all there are, but may be too many to go on in one pass.
+    if (!filter) rememberContactCount(userId, Number(row.people));
+    else if (Number(row.people) > SHORTLIST) forgetContactCount(userId);
+  }
   const needs = [...new Map(seen.map((i) => [inNeed(i)[0], { whole: inNeed(i), place: Number(row[`s${i}`]) }])).values()];
   /**
    * Of a need of several words a person has either the words or the need, whichever is worth more.
