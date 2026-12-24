@@ -13,7 +13,7 @@
  * Where there are no more than a few hundred people at all, everyone gets the closer look, and
  * the statement has no first pass (`fitsCloserLook`).
  */
-import { sql, type SQL } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { rememberContactCount, rememberedContactCount } from "@/lib/contact-count-memo";
@@ -22,6 +22,7 @@ import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
 import { relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { partOfOtherJobs } from "@/lib/search-vocabulary";
+import { sql, toSql, type SqlText } from "@/lib/sql-text";
 
 export type WordHit = {
   id: string;
@@ -256,7 +257,7 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
 }
 
 /** `vector` holds one of the terms, under one of `labels` when given. */
-function says(vector: SQL, terms: Term[], labels = ""): SQL {
+function says(vector: SqlText, terms: Term[], labels = ""): SqlText {
   const query = distinct(terms)
     .flatMap(({ phrase, prefix, notName }) => {
       const allowed = notName ? (labels || "ABCD").replace("A", "") : labels;
@@ -270,7 +271,7 @@ function says(vector: SQL, terms: Term[], labels = ""): SQL {
 }
 
 /** As `says`, but where a term is only part of somebody else's job, as "investor" is of "investor relations". */
-function saysOfJob(vector: SQL, who: Term[]): SQL {
+function saysOfJob(vector: SqlText, who: Term[]): SqlText {
   const meant = who.map(({ phrase }) => [`'${phrase}'`, ...partOfOtherJobs(phrase).map((job) => `!'${job}'`)].join(" & "));
   return sql`${vector} @@ to_tsquery('simple', ${meant.map((one) => `(${one})`).join(" | ")})`;
 }
@@ -279,7 +280,7 @@ function saysOfJob(vector: SQL, who: Term[]): SQL {
  * Whether they see to it. What an employer is called, a relative does or somebody met them through
  * is not what they do themselves. The labels are looked at first, as they cost less.
  */
-function seesTo({ who, whoLives }: Matcher): SQL {
+function seesTo({ who, whoLives }: Matcher): SqlText {
   const field = whoLives ? sql`contacts.location` : sql`concat_ws(' ', contacts.title, contacts.industry)`;
   return sql`(${says(sql`contacts.search_tsv`, who, whoLives ? "C" : "BC")} and ${saysOfJob(sql`to_tsvector('simple', ${field})`, who)})`;
 }
@@ -287,7 +288,7 @@ function seesTo({ who, whoLives }: Matcher): SQL {
 /** A "1" or "0" for each word, in order: whether somebody's notes or summary have it or a form of it. */
 export function saidInNotes(words: RequestWord[]): SQL<string> {
   const found = words.map((word) => sql`case when ${says(sql`contacts.search_tsv`, inText(matcherOf(word)), "D")} then '1' else '0' end`);
-  return sql`(${sql.join([sql`''`, ...found], sql` || `)})`;
+  return toSql(sql`(${sql.join([sql`''`, ...found], sql` || `)})`);
 }
 
 /**
@@ -295,7 +296,7 @@ export function saidInNotes(words: RequestWord[]): SQL<string> {
  * "art house" and not in "startup ventures". `job.org` has a space at each end, so the first
  * and last words need no patterns of their own.
  */
-function worksAt(terms: Term[]): SQL {
+function worksAt(terms: Term[]): SqlText {
   if (!terms.length) return sql`false`;
   const patterns = distinct(terms).map(({ phrase, prefix }) => `% ${escapeLike(phrase)}${prefix ? "" : " "}%`);
   return sql`(${sql.join(patterns.map((pattern) => sql`job.org like ${pattern}`), sql` or `)})`;
@@ -305,7 +306,7 @@ function worksAt(terms: Term[]): SQL {
  * A quick look that lets through everyone `worksAt` does, and a few more. Nearly every row
  * fails it, which spares them the padding and the closer checks.
  */
-function mayWorkAt(terms: Term[]): SQL {
+function mayWorkAt(terms: Term[]): SqlText {
   if (!terms.length) return sql`false`;
   const phrases = distinct(terms.map(({ phrase }) => ({ phrase, prefix: true }))).map(({ phrase }) => phrase);
   return sql`(${sql.join(phrases.map((phrase) => sql`organization_normalized like ${`%${escapeLike(phrase)}%`}`), sql` or `)})`;
@@ -353,26 +354,26 @@ function roughPlaces(i: number, said: Said): Array<[place: number, bits: number]
 }
 
 /** A bit for each matcher whose terms match. One without terms is left out of the statement. */
-function bitsOf(matchers: Matcher[], termsOf: (m: Matcher) => Term[], matches: (terms: Term[], m: Matcher) => SQL): SQL {
+function bitsOf(matchers: Matcher[], termsOf: (m: Matcher) => Term[], matches: (terms: Term[], m: Matcher) => SqlText): SqlText {
   const bits = matchers.flatMap((m, i) =>
     termsOf(m).length ? [sql`case when ${matches(termsOf(m), m)} then ${num(bit(i))} else 0 end`] : []
   );
   return bits.length ? sql`(${sql.join(bits, sql` | `)})` : sql`0`;
 }
 
-type Step = [place: number, applies: SQL];
+type Step = [place: number, applies: SqlText];
 
 /**
  * The best place whose condition holds, or `otherwise`. The first that holds decides, so the
  * order has to follow the values. Among equals the first given is checked first.
  */
-function bestOf(steps: Step[], otherwise: number): SQL {
+function bestOf(steps: Step[], otherwise: number): SqlText {
   const inOrder = steps.filter(([place]) => place > otherwise).sort(([a], [b]) => b - a);
   return sql`${sql.join(inOrder.map(([place, applies]) => sql`when ${applies} then ${num(place)}`), sql` `)} else ${num(otherwise)}`;
 }
 
 /** Where to read about somebody: the masks, all of their text, and what is in "B" but for the company. */
-type Source = { row: string; text: SQL; role: SQL };
+type Source = { row: string; text: SqlText; role: SqlText };
 const TOP: Source = { row: "top", text: sql`top.search_tsv`, role: sql`concat_ws(' ', top.school, top.title)` };
 const MATCHED: Source = { row: "matched", text: sql`contacts.search_tsv`, role: sql`concat_ws(' ', contacts.school, contacts.title)` };
 
@@ -381,7 +382,7 @@ const alikeIn = (row: string, full: number) =>
   sql`case when ${has(`(${row}.hit & ~${row}.faint)`, full)} then ${num(LOOKS_ALIKE)} else ${num(ONLY_LOOKS_ALIKE)} end`;
 
 /** The highest place that applies to one matcher, or 0 for someone it does not match. `full` is as in `alikeIn`. */
-function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Source = TOP): SQL {
+function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Source = TOP): SqlText {
   const place = placesFor(m);
   const inLabels = (worth: number, terms: Term[], labels: string): Step[] =>
     terms.length ? [[worth, says(text, terms, labels)]] : [];
@@ -486,13 +487,13 @@ export async function wordsArm(
   const lightOnes = matchers.filter((_, i) => isLight[i]);
   const bitsWhere = (light: boolean) => matchers.reduce((bits, _, i) => (!!isLight[i] === light ? bits | bit(i) : bits), 0);
   const finderBits = bitsWhere(false);
-  const forEachWord = (part: (i: number) => SQL, separator: SQL) =>
+  const forEachWord = (part: (i: number) => SqlText, separator: SqlText) =>
     sql.join(words.map((_, i) => part(i)), separator);
 
   // Without a filter a tag or job counts whoever's contact it is on, since checking costs a lookup
   // for each. "top" leaves out anyone from another account, so the most a stray link can do is
   // move a weight or, in "ahead", take up a place on the shortlist.
-  const inFilter = (contactId: SQL) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
+  const inFilter = (contactId: SqlText) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
   const known = rememberedContactCount(userId);
   /** Counts the people of the account: where nobody did in the last minute, or where they are all read anyway. */
   const count = everyone ? sql`(select count(*) from everyone)` : known === undefined ? sql`(select people from network)` : null;
@@ -561,7 +562,7 @@ export async function wordsArm(
     if (!seen.includes(i)) return all;
     return sql`greatest(coalesce(sum(people) filter (where ${has("(hit & ~only_sees)", bit(i))}), 0), least(1, ${all}))`;
   };
-  const orNeed = (row: string, i: number, place: SQL) =>
+  const orNeed = (row: string, i: number, place: SqlText) =>
     seen.includes(i) ? sql`case when ${has(`${row}.only_sees`, bit(i))} then ${col("weights.s", i)} else ${place} end` : place;
   const roughPlace = (i: number) =>
     creditedBits & bit(i)
@@ -640,7 +641,7 @@ export async function wordsArm(
    * A row for each tag and job that has one of these words, whose bits are `bits`, as in
    * `rowsOfHits`. `among` joins the people to look at.
    */
-  const rowsOfLinks = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL) => sql`
+  const rowsOfLinks = (some: Matcher[], bits: number, among: (contactId: SqlText) => SqlText) => sql`
       select link.contact_id as id, 0 as said, tag.tagged, tag.tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
         0 as rough, tag.alike, 0 as alike_at, 0 as form_at, tag.sees
       from tag_matches tag join contact_tags link on link.tag_id = tag.id ${among(sql`link.contact_id`)}
@@ -680,7 +681,7 @@ export async function wordsArm(
    * whoever sees to it.
    * `among` joins the people to look at, and `amongTexts` those whose text to read.
    */
-  const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL, amongTexts = among) => sql`
+  const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SqlText) => SqlText, amongTexts = among) => sql`
       select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
         ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough, found.alike, 0 as alike_at, 0 as form_at, found.sees
       from (
@@ -695,7 +696,7 @@ export async function wordsArm(
       union all${rowsOfLinks(some, bits, among)}`;
 
   /** What the masks of a person come to, where `all` puts those of their rows together. */
-  const outcome = (all: (masks: SQL) => SQL) => {
+  const outcome = (all: (masks: SqlText) => SqlText) => {
     const others = sql`said | tagged | tagged_short | now_at | was_at | form_at`;
     return sql`${all(sql`alike_at | form_at`)} as other_at,
         ${all(sql`${others} | alike | alike_at | sees`)} | ${num(creditedBits)} as hit,
@@ -785,8 +786,7 @@ export async function wordsArm(
       ) found${creditedBits ? sql`` : sql` where finders > 0 or (said | alike | sees) > 0`}
     )`;
 
-  const db = await getDb();
-  const result = await db.execute(sql`
+  const statement = sql`
     with ${
       filter && !everyone
         ? sql`allowed as materialized (
@@ -839,7 +839,8 @@ export async function wordsArm(
       count && !filter ? sql`, ${count} as people` : sql``
     }
     from weights
-  `);
+  `;
+  const result = await (await getDb()).execute(toSql(statement));
 
   type Row = Pick<WordHit, "id" | "closeness" | "extra" | "current"> &
     Record<`p${number}`, number> & {
