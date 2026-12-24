@@ -9,6 +9,9 @@
  * enough to find out for everyone. Only the best few hundred get the second, which looks closely.
  * Both rank the same way, adding up weight times place word by word, so a crowd that mentions a
  * word in its notes cannot push out the few who have it as their employer.
+ *
+ * Where there are no more than a few hundred people at all, everyone gets the closer look, and
+ * the statement has no first pass (`fitsCloserLook`).
  */
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
@@ -419,20 +422,34 @@ function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Sourc
 }
 
 /**
+ * Whether an account is known to have so few people that everyone can have the closer look.
+ *
+ * One pass over them is quicker than two, and finds the same people in the same order. A count
+ * that is out of date costs time and never a person: however many there are by now, all are read.
+ */
+export function fitsCloserLook(userId: string): boolean {
+  const people = rememberedContactCount(userId);
+  return people !== undefined && people <= SHORTLIST;
+}
+
+/**
  * Up to 200 people, best first, and one weight per request word in the same order.
  *
  * `filter` is a condition on `contacts`. `credited` are the indexes of the words it already
  * guarantees: everyone passing it matches those in full, even with nothing else to show for
  * it. `expansionTerms` never change a place or a weight. They are reported in `extra`, and count
  * towards the order by raising one word the person lacks or has only weakly.
+ *
+ * `everyone` is for an account that `fitsCloserLook`. Its `names`, a select from the contacts in
+ * `everyone`, is then answered beside the words, in `named`, for the price of one statement.
  */
 export async function wordsArm(
   userId: string,
   request: SearchRequest,
-  options: { filter: SQL | null; credited: number[]; expansionTerms: string[] }
-): Promise<{ hits: WordHit[]; weights: number[] }> {
-  if (!request.words.length) return { hits: [], weights: [] };
-  const { filter } = options;
+  options: { filter: SQL | null; credited: number[]; expansionTerms: string[]; everyone?: { names: SQL | null } }
+): Promise<{ hits: WordHit[]; weights: number[]; named: unknown[] }> {
+  if (!request.words.length) return { hits: [], weights: [], named: [] };
+  const { filter, everyone } = options;
 
   const full = new Set(wordsInFull(request.words));
   // A light word is looked for as typed, and in the forms of it: an "alum" is one of the "alumni".
@@ -468,6 +485,7 @@ export async function wordsArm(
   const finders = matchers.filter((_, i) => !isLight[i]);
   const lightOnes = matchers.filter((_, i) => isLight[i]);
   const bitsWhere = (light: boolean) => matchers.reduce((bits, _, i) => (!!isLight[i] === light ? bits | bit(i) : bits), 0);
+  const finderBits = bitsWhere(false);
   const forEachWord = (part: (i: number) => SQL, separator: SQL) =>
     sql.join(words.map((_, i) => part(i)), separator);
 
@@ -475,11 +493,12 @@ export async function wordsArm(
   // for each. "top" leaves out anyone from another account, so the most a stray link can do is
   // move a weight or, in "ahead", take up a place on the shortlist.
   const inFilter = (contactId: SQL) => (filter ? sql`join allowed on allowed.id = ${contactId}` : sql``);
-  /** How many people there are, where a search in the last minute counted them. With a filter only those that pass count. */
-  const size = filter ? undefined : rememberedContactCount(userId);
-  const counts = !filter && size === undefined;
-  // One word is the whole request whatever it weighs.
-  const total = words.length === 1 ? sql`0` : filter ? sql`(select count(*) from allowed)` : counts ? sql`(select people from network)` : sql`${size}`;
+  const known = rememberedContactCount(userId);
+  /** Counts the people of the account: where nobody did in the last minute, or where they are all read anyway. */
+  const count = everyone ? sql`(select count(*) from everyone)` : known === undefined ? sql`(select people from network)` : null;
+  const total =
+    // One word is the whole request whatever it weighs.
+    words.length === 1 ? sql`0` : filter && !everyone ? sql`(select count(*) from allowed)` : count ?? sql`${known}`;
   const tsv = sql`contacts.search_tsv`;
   const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, inText(m), labels);
   /** The highest rough place of each word in someone's text. A credited one counts in full anyway. */
@@ -618,28 +637,12 @@ export async function wordsArm(
     : sql``;
 
   /**
-   * A row for each text, tag and job that has one of these words, whose bits are `bits`. In
-   * order: id, said, tagged, tagged_short, now_at, was_at, left_in, rough, alike, alike_at,
-   * form_at, sees. `alike` and `alike_at` are for what only starts like a word, in a text or tag and
-   * in an employer's name, `form_at` for a form of a word in an employer's name, and `sees` for
-   * whoever sees to it.
-   * `among` joins the people to look at, and `amongTexts` those whose text to read.
+   * A row for each tag and job that has one of these words, whose bits are `bits`, as in
+   * `rowsOfHits`. `among` joins the people to look at.
    */
-  const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL, amongTexts = among) => sql`
-      select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough, found.alike, 0 as alike_at, 0 as form_at, found.sees
-      from (
-        -- "offset 0" has "said" worked out once a row rather than wherever it is used.
-        select contacts.id, contacts.search_tsv, ${
-          // With one matcher and only one way to be found by it, the "where" has already asked.
-          matchers.length === 1 && !matchers[0].alike.length && !matchers[0].who.length ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
-        } as said, ${bitsOf(matchers, (m) => m.alike, (terms) => says(tsv, terms))} as alike,
-          ${bitsOf(matchers, (m) => m.who, (_, m) => seesTo(m))} as sees
-        from contacts ${amongTexts(sql`contacts.id`)}
-        where contacts.user_id = ${userId} and ${says(tsv, some.flatMap((m) => [...inText(m), ...m.who, ...m.alike]))} offset 0
-      ) found${some.some((m) => m.who.length) ? sql` where (found.said | found.alike | found.sees) > 0` : sql``}
-      union all
-      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0, tag.alike, 0, 0, tag.sees
+  const rowsOfLinks = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL) => sql`
+      select link.contact_id as id, 0 as said, tag.tagged, tag.tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
+        0 as rough, tag.alike, 0 as alike_at, 0 as form_at, tag.sees
       from tag_matches tag join contact_tags link on link.tag_id = tag.id ${among(sql`link.contact_id`)}
       where ${has("(tag.tagged | tag.tagged_short | tag.alike | tag.sees)", bits)}
       union all
@@ -660,25 +663,50 @@ export async function wordsArm(
       ${among(sql`job.contact_id`)}
       where ${has("(found.bits | found.alike | found.form)", bits)}`;
 
-  const db = await getDb();
-  const result = await db.execute(sql`
-    with ${
-      filter
-        ? sql`allowed as materialized (
-      select contacts.id from contacts where contacts.user_id = ${userId} and (${filter})
-    ), `
-        : sql``
-    }${
-      counts ? sql`network as materialized (select count(*) as people from contacts where contacts.user_id = ${userId}), ` : sql``
-    }tag_matches as materialized (
-      select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
-        ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short,
-        ${bitsOf(matchers, (m) => m.alike, (terms) => says(sql`tag.words`, terms))} as alike,
-        ${bitsOf(matchers, (m) => m.who, (terms) => saysOfJob(sql`tag.words`, terms))} as sees
-      -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
-      from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
-      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike, ...m.who]))}
-    ), hits as (${rowsOfHits(finders, bitsWhere(false), inFilter)}
+  /** What a text has of all the words: three masks, `said`, `alike` and `sees`. */
+  const inOwnText = {
+    said: bitsOf(matchers, inText, (terms) => says(tsv, terms)),
+    alike: bitsOf(matchers, (m) => m.alike, (terms) => says(tsv, terms)),
+    sees: bitsOf(matchers, (m) => m.who, (_, m) => seesTo(m)),
+  };
+  /** A text has one of these words, or may see to one: `seesTo` looks closer. */
+  const mayHave = (some: Matcher[]) => says(tsv, some.flatMap((m) => [...inText(m), ...m.who, ...m.alike]));
+
+  /**
+   * A row for each text, tag and job that has one of these words, whose bits are `bits`. In
+   * order: id, said, tagged, tagged_short, now_at, was_at, left_in, rough, alike, alike_at,
+   * form_at, sees. `alike` and `alike_at` are for what only starts like a word, in a text or tag and
+   * in an employer's name, `form_at` for a form of a word in an employer's name, and `sees` for
+   * whoever sees to it.
+   * `among` joins the people to look at, and `amongTexts` those whose text to read.
+   */
+  const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL, amongTexts = among) => sql`
+      select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
+        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough, found.alike, 0 as alike_at, 0 as form_at, found.sees
+      from (
+        -- "offset 0" has "said" worked out once a row rather than wherever it is used.
+        select contacts.id, contacts.search_tsv, ${
+          // With one matcher and only one way to be found by it, the "where" has already asked.
+          matchers.length === 1 && !matchers[0].alike.length && !matchers[0].who.length ? sql`1` : inOwnText.said
+        } as said, ${inOwnText.alike} as alike, ${inOwnText.sees} as sees
+        from contacts ${amongTexts(sql`contacts.id`)}
+        where contacts.user_id = ${userId} and ${mayHave(some)} offset 0
+      ) found${some.some((m) => m.who.length) ? sql` where (found.said | found.alike | found.sees) > 0` : sql``}
+      union all${rowsOfLinks(some, bits, among)}`;
+
+  /** What the masks of a person come to, where `all` puts those of their rows together. */
+  const outcome = (all: (masks: SQL) => SQL) => {
+    const others = sql`said | tagged | tagged_short | now_at | was_at | form_at`;
+    return sql`${all(sql`alike_at | form_at`)} as other_at,
+        ${all(sql`${others} | alike | alike_at | sees`)} | ${num(creditedBits)} as hit,
+        -- The words they have nothing of but one that starts alike.
+        ${all(sql`alike | alike_at`)} & ~(${all(sql`${others} | sees`)} | ${num(creditedBits)}) as faint${
+          seen.length ? sql`, ${all(sql`sees`)} & ~(${all(others)} | ${num(creditedBits)}) as only_sees` : sql``
+        }`;
+  };
+
+  /** "matched" is who has what, and "combinations" how many people have the same. */
+  const firstPass = () => sql`, hits as (${rowsOfHits(finders, finderBits, inFilter)}
       ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0 from allowed` : sql``}
     )${
       lightOnes.length
@@ -701,33 +729,14 @@ export async function wordsArm(
           leftBits ? sql` | ((was_at & ${num(leftBits)}) << ${num(2 * MASK_WIDTH)})` : sql``
         }) as rough,
         bit_or(said) as said, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short,
-        bit_or(now_at) as now_at, bit_or(was_at) as was_at, bit_or(alike) as alike, bit_or(alike_at | form_at) as other_at,
-        bit_or(said | tagged | tagged_short | now_at | was_at | alike | alike_at | form_at | sees) | ${num(creditedBits)} as hit,
-        -- The words they have nothing of but one that starts alike.
-        bit_or(alike | alike_at) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at | sees) | ${num(creditedBits)}) as faint,
-        bit_or(sees) as sees${
-          seen.length ? sql`, bit_or(sees) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at) | ${num(creditedBits)}) as only_sees` : sql``
-        },
-        case when bit_or(now_at) = 0 then max(left_in) end as left_in
+        bit_or(now_at) as now_at, bit_or(was_at) as was_at, bit_or(alike) as alike, bit_or(sees) as sees,
+        case when bit_or(now_at) = 0 then max(left_in) end as left_in, ${outcome((masks) => sql`bit_or(${masks})`)}
       from ${lightOnes.length ? sql`(select * from hits union all select * from light_hits) hits` : sql`hits`} group by id
     ), combinations as materialized (
       select hit, rough, faint${onlySees}, count(*) as people from matched group by hit, rough, faint${onlySees}
-    ), weights as materialized (
-      ${seen.length ? sql`select *, ${sql.join(seen.map((i) => sql`${needPlace(i)} as ${col("s", i)}`), sql`, `)} from (` : sql``}select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
-      from (
-        select ${forEachWord(
-          (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("r", i)}`,
-          sql`, `
-        )}
-        from (
-          select ${total}::float8 as total, ${forEachWord(
-            (i) => sql`${peopleWith(i)}::float8 as ${col("n", i)}`,
-            sql`, `
-          )}
-          from combinations
-        ) counted
-      ) rarity${seen.length ? sql`) weighed` : sql``}
-    ), scored as materialized (
+    )`;
+  /** "top" is who gets the closer look. */
+  const shortlist = () => sql`, scored as materialized (
       -- "ahead" is how many people come before everyone with these places, and "upto" counts
       -- them and their equals too.
       select *, coalesce(sum(people) over (
@@ -749,7 +758,67 @@ export async function wordsArm(
       where scored.ahead < ${num(SHORTLIST)}
       order by scored.typed desc, scored.score desc, ${closerScore}contacts.closeness desc nulls last, matched.id
       limit ${num(SHORTLIST)}
-    ), placed as materialized (
+    )`;
+  /** Everyone at once, in place of both: "top" is whoever is found. */
+  const inOnePass = () => sql`, everyone as materialized (
+      select contacts.id, contacts.closeness, contacts.search_tsv, contacts.full_name, contacts.preferred_name,
+        contacts.company, contacts.school, contacts.title, contacts.industry, contacts.location
+      from contacts where contacts.user_id = ${userId}${filter ? sql` and (${filter})` : sql``}
+    ), links as materialized (
+      select id, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short, bit_or(now_at) as now_at, bit_or(was_at) as was_at,
+        bit_or(alike) as alike, bit_or(alike_at) as alike_at, bit_or(form_at) as form_at, bit_or(sees) as sees, max(left_in) as left_in,
+        bit_or(tagged | tagged_short | now_at | was_at | alike | alike_at | form_at | sees) & ${num(finderBits)} as finders
+      from (${rowsOfLinks(matchers, allBits, () => sql``)}
+      ) link group by id
+    ), top as materialized (
+      select id, closeness, search_tsv, full_name, preferred_name, school, title, said, tagged, tagged_short, now_at, was_at, alike, sees,
+        case when now_at = 0 then left_in end as left_in, ${outcome((masks) => sql`(${masks})`)}
+      from (
+        select contacts.*, ${inOwnText.said} as said, coalesce(tagged, 0) as tagged, coalesce(tagged_short, 0) as tagged_short,
+          coalesce(now_at, 0) as now_at, coalesce(was_at, 0) as was_at, coalesce(alike, 0) | ${inOwnText.alike} as alike,
+          coalesce(alike_at, 0) as alike_at, coalesce(form_at, 0) as form_at, coalesce(sees, 0) | ${inOwnText.sees} as sees,
+          left_in, finders
+        from everyone contacts left join links on links.id = contacts.id${
+          creditedBits ? sql`` : sql`
+        where finders > 0 or ${mayHave(finders)}`
+        } offset 0
+      ) found${creditedBits ? sql`` : sql` where finders > 0 or (said | alike | sees) > 0`}
+    )`;
+
+  const db = await getDb();
+  const result = await db.execute(sql`
+    with ${
+      filter && !everyone
+        ? sql`allowed as materialized (
+      select contacts.id from contacts where contacts.user_id = ${userId} and (${filter})
+    ), `
+        : sql``
+    }${
+      count && !filter && !everyone ? sql`network as materialized (select count(*) as people from contacts where contacts.user_id = ${userId}), ` : sql``
+    }tag_matches as materialized (
+      select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
+        ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short,
+        ${bitsOf(matchers, (m) => m.alike, (terms) => says(sql`tag.words`, terms))} as alike,
+        ${bitsOf(matchers, (m) => m.who, (terms) => saysOfJob(sql`tag.words`, terms))} as sees
+      -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
+      from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
+      where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike, ...m.who]))}
+    )${everyone ? inOnePass() : firstPass()}, weights as materialized (
+      ${seen.length ? sql`select *, ${sql.join(seen.map((i) => sql`${needPlace(i)} as ${col("s", i)}`), sql`, `)} from (` : sql``}select ${forEachWord((i) => sql`${weightOf(i)} as ${col("w", i)}`, sql`, `)}
+      from (
+        select ${forEachWord(
+          (i) => sql`greatest(${num(MIN_WEIGHT)}, ln(1 + (total - ${col("n", i)} + 0.5) / (${col("n", i)} + 0.5)))::float8 as ${col("r", i)}`,
+          sql`, `
+        )}
+        from (
+          select ${total}::float8 as total, ${forEachWord(
+            (i) => sql`${peopleWith(i)}::float8 as ${col("n", i)}`,
+            sql`, `
+          )}
+          from ${everyone ? sql`(select *, 1 as people from top) one` : sql`combinations`}
+        ) counted
+      ) rarity${seen.length ? sql`) weighed` : sql``}
+    )${everyone ? sql`` : shortlist()}, placed as materialized (
       select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
         top.sees${onlySees}, (top.said | top.tagged | top.tagged_short | top.alike | top.sees) > 0 as via_text,
         (top.now_at | top.was_at | top.other_at) > 0 as via_history, top.now_at > 0 as current,
@@ -766,7 +835,9 @@ export async function wordsArm(
           placed.closeness desc nulls last, placed.left_in desc nulls first, placed.id
         limit ${num(MAX_HITS)}
       ) best
-    ) as hits${counts ? sql`, (select people from network) as people` : sql``}
+    ) as hits${everyone?.names ? sql`, (select json_agg(named) from (${everyone.names}) named) as named` : sql``}${
+      count && !filter ? sql`, ${count} as people` : sql``
+    }
     from weights
   `);
 
@@ -780,8 +851,9 @@ export async function wordsArm(
       via_history: boolean;
       left_in: number | null;
     };
-  const [row] = rowsOf<Record<`${"w" | "s"}${number}`, number> & { hits: Row[] | null; people?: number }>(result);
-  if (counts) rememberContactCount(userId, Number(row.people));
+  type Answer = Record<`${"w" | "s"}${number}`, number> & { hits: Row[] | null; named?: unknown[] | null; people?: number };
+  const [row] = rowsOf<Answer>(result);
+  if (row.people !== undefined) rememberContactCount(userId, Number(row.people));
   const needs = [...new Map(seen.map((i) => [inNeed(i)[0], { whole: inNeed(i), place: Number(row[`s${i}`]) }])).values()];
   /**
    * Of a need of several words a person has either the words or the need, whichever is worth more.
@@ -815,5 +887,6 @@ export async function wordsArm(
       leftIn: hit.left_in,
     })),
     weights: words.map((_, i) => Number(row[`w${i}`])),
+    named: row.named ?? [],
   };
 }

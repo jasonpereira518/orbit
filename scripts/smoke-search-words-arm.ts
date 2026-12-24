@@ -9,15 +9,15 @@ import "./smoke/_env";
 
 import { mock } from "node:test";
 import { sql } from "drizzle-orm";
-import { getDb } from "../src/db";
+import { getDb, rowsOf } from "../src/db";
 import { contactExperiences, contactTags, contacts, tags } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
-import { forgetContactCount } from "../src/lib/contact-count-memo";
+import { forgetContactCount, rememberContactCount } from "../src/lib/contact-count-memo";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { goalMatcher, LOOKS_ALIKE, ONLY_LOOKS_ALIKE, type PersonText } from "../src/lib/search-fit";
 import { parseSearchRequest, type RequestWord } from "../src/lib/search-request";
 import { NEEDS, partOfOtherJobs, SOMEBODY_ELSES_JOB } from "../src/lib/search-vocabulary";
-import { wordsArm, type WordHit } from "../src/lib/search-words-arm";
+import { fitsCloserLook, wordsArm, type WordHit } from "../src/lib/search-words-arm";
 import { run } from "./smoke/_env";
 import { checker } from "./smoke/check";
 import { fakeUserId } from "./smoke/factories";
@@ -75,11 +75,27 @@ type Options = Partial<Parameters<typeof wordsArm>[2]>;
 const once = (userId: string, query: string, options: Options = {}) =>
   wordsArm(userId, parseSearchRequest(query), { filter: null, credited: [], expansionTerms: [], ...options });
 
-/** Whoever was added since the last search counts, so nothing is remembered from it. */
-const search: typeof once = (userId, ...asked) => {
+/** How many searches were asked both ways, and those whose answers differed. */
+const bothWays = { asked: 0, differing: [] as string[] };
+
+/**
+ * In two passes, and where few enough people are there also in one, which has to say the same.
+ * Whoever was added since the last search counts, so nothing is remembered from it.
+ */
+async function search(userId: string, query: string, options: Options = {}) {
   forgetContactCount(userId);
-  return once(userId, ...asked);
-};
+  const result = await once(userId, query, options);
+  const [{ people }] = rowsOf<{ people: number }>(
+    await (await getDb()).execute(sql`select count(*)::int as people from contacts where user_id = ${userId}`)
+  );
+  rememberContactCount(userId, people);
+  if (fitsCloserLook(userId)) {
+    bothWays.asked++;
+    const inOne = await once(userId, query, { ...options, everyone: { names: null } });
+    if (!same(inOne, result)) bothWays.differing.push(`"${query.slice(0, 40)}": ${show(inOne)} for ${show(result)}`);
+  }
+  return result;
+}
 
 const ids = (result: { hits: WordHit[] }) => result.hits.map((hit) => hit.id);
 const hitOf = (result: { hits: WordHit[] }, id: string) => result.hits.find((hit) => hit.id === id);
@@ -1013,7 +1029,7 @@ async function statements() {
   startQueryCount();
   const nothing = await once(U, "???", { filter: sql`contacts.title is not null`, credited: [0], expansionTerms: ["metal"] });
   const sent = stopQueryCount();
-  t.check("no words, no statement", sent === 0 && same(nothing, { hits: [], weights: [] }), `${sent} sent`);
+  t.check("no words, no statement", sent === 0 && same(nothing, { hits: [], weights: [], named: [] }), `${sent} sent`);
 }
 
 /** The count of an account's people is kept for a minute, and never says whom to look at. */
@@ -1047,6 +1063,14 @@ async function countedOnce() {
 
   const newcomer = await add(U, "Cy Newcomer", { title: "Welder", location: "Lisbon" });
   t.check("somebody added since is found all the same", ids(await once(U, "welder lisbon"))[0] === newcomer);
+  t.check("and in one pass", ids(await once(U, "welder lisbon", { everyone: { names: null } }))[0] === newcomer);
+  await addCrowd(U, { title: "Welder", location: "Lisbon" });
+  const last = await add(U, "Di Last", { title: "Welder", company: "Lisbon Welder", closeness: 90 });
+  rememberContactCount(U, 3);
+  t.check("one pass over more people than were counted still looks at all of them",
+    fitsCloserLook(U) && ids(await once(U, "welder lisbon", { everyone: { names: null } })).length === 200 &&
+    ids(await once(U, "lisbon welder", { everyone: { names: null } }))[0] === last);
+  t.check("and has counted them, so that the next takes two", !fitsCloserLook(U));
 }
 
 async function main() {
@@ -1072,6 +1096,8 @@ async function main() {
   await otherAccounts();
   await statements();
   await countedOnce();
+  t.check(`${bothWays.asked} searches answer the same in one pass as in two`, bothWays.asked > 100 && !bothWays.differing.length,
+    `${bothWays.differing.length} differ, ${bothWays.differing.slice(0, 3).join("; ")}`);
   t.done("smoke-search-words-arm");
 }
 

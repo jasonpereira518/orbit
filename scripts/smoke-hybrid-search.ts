@@ -22,6 +22,7 @@ import {
   contacts, contactEmbeddings, contactExperiences, contactTags, tags, userGoals, userProjects,
 } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
+import { forgetContactCount } from "../src/lib/contact-count-memo";
 import { hybridSearchContacts, type RankedContact } from "../src/lib/hybrid-search";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { loadSearchContext } from "../src/lib/search-context";
@@ -330,6 +331,10 @@ async function goalsInNotes(db: Db) {
   const statements = capturedQueries().length;
   check("a goal met in the notes counts, for less than one met in a field and never past another word", same(names(found), inOrder), names(found).join(", "));
   check("without another statement", statements === 4, String(statements));
+  startQueryCount();
+  const again = await hybridSearchContacts(account, { query });
+  const inOne = stopQueryCount();
+  check("once so few people have been counted, words and names are asked in one, with the same answer", inOne === 3 && same(again, found), `${inOne} ${names(again).join(", ")}`);
   found = await hybridSearchContacts(account, { query, withProse: false });
   check("and as much when the notes are left out", same(names(found), inOrder) && found.every((h) => h.notes === null), names(found).join(", "));
   found = await hybridSearchContacts(account, { query, context: false });
@@ -704,6 +709,7 @@ async function ranking(db: Db) {
   const instant: string[][] = [];
   const onInstant = (ids: string[]) => void instant.push(ids);
   let atEmbedding = { calls: -1, statements: -1 };
+  forgetContactCount(RANKED);
   startQueryCount();
   hits = await search("welder", {
     onInstant,

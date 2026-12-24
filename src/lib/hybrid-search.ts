@@ -20,7 +20,7 @@ import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
-import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
+import { fitsCloserLook, saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
 import { trigramCheck } from "@/lib/trigram-check";
 
 export type SearchFilters = {
@@ -442,17 +442,11 @@ type NameRow = {
  * For one word, names come before companies, or forty people at "Law Group" would leave no
  * room for a Lawrence.
  */
-async function trigramArm(
-  userId: string,
-  query: string,
-  filter: SQL | null,
-  armLimit: number
-): Promise<NameRow[]> {
+function namesLike(query: string, people: SQL, armLimit: number): SQL | null {
   const q = query.trim().toLowerCase();
-  if (!q) return [];
+  if (!q) return null;
   const trigramActive = q.length >= 3 && isTrigramAvailable();
   const prefixPattern = `${escapeLikeValue(q)}%`;
-  const db = await getDb();
   const check = trigramActive ? trigramCheck(q) : null;
   // The groups hold only letters, digits and spaces, so they need no escaping.
   const oneOf = check && `{${check.oneOf.map((letters) => `"%${letters}%"`).join(",")}}`;
@@ -475,16 +469,17 @@ async function trigramArm(
         similarity(lower(coalesce(contacts.company, '')), ${q})
       ) desc, lower(contacts.full_name) asc`
     : sql`lower(contacts.full_name) asc`;
-  const result = await db.execute(sql`
+  return sql`
     select contacts.id, contacts.closeness, contacts.full_name, contacts.preferred_name, contacts.company
-    from contacts
-    where contacts.user_id = ${userId}
-      and ${predicate}
-      ${filter ? sql`and ${filter}` : sql``}
+    from ${people} and ${predicate}
     order by ${namesFirst}${orderBy}
-    limit ${armLimit}
-  `);
-  return rowsOf<NameRow>(result);
+    limit ${armLimit}`;
+}
+
+async function trigramArm(userId: string, query: string, filter: SQL | null, armLimit: number): Promise<NameRow[]> {
+  const people = sql`contacts where contacts.user_id = ${userId}${filter ? sql` and ${filter}` : sql``}`;
+  const names = namesLike(query, people, armLimit);
+  return names ? rowsOf<NameRow>(await (await getDb()).execute(names)) : [];
 }
 
 type MeaningHit = { id: string; similarity: number };
@@ -753,6 +748,23 @@ function tellFirst(onInstant: HybridSearchOptions["onInstant"], ids: string[]): 
   } catch {}
 }
 
+/** The word and name arms: one statement where there are few people, and two side by side where there are many. */
+async function wordsAndNames(
+  userId: string,
+  request: SearchRequest,
+  { query, expansionTerms = [] }: HybridSearchOptions,
+  { filter, credited, armLimit }: { filter: SQL | null; credited: number[]; armLimit: number }
+): Promise<Omit<Found, "meant">> {
+  const options = { filter, credited, expansionTerms };
+  if (request.words.length && fitsCloserLook(userId)) {
+    const names = namesLike(query, sql`everyone contacts where true`, armLimit);
+    const { named, ...words } = await wordsArm(userId, request, { ...options, everyone: { names } });
+    return { ...words, named: named as NameRow[] };
+  }
+  const [words, named] = await Promise.all([wordsArm(userId, request, options), trigramArm(userId, query, filter, armLimit)]);
+  return { ...words, named };
+}
+
 /** `given` is what to look for in place of what was typed. */
 async function search(
   userId: string,
@@ -779,10 +791,7 @@ async function search(
     }
   }
 
-  const lexical = Promise.all([
-    wordsArm(userId, request, { filter, credited, expansionTerms: options.expansionTerms ?? [] }),
-    trigramArm(userId, options.query, filter, armLimit),
-  ]).then(([words, named]) => {
+  const lexical = wordsAndNames(userId, request, options, { filter, credited, armLimit }).then(({ named, ...words }) => {
     if (options.onInstant) {
       const { people, weights, least } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
       const tierOf = new Map(people.map(({ id, nameTier }) => [id, nameTier]));
