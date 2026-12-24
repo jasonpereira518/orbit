@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, ONLY_LOOKS_ALIKE, orderCandidates, WEAKEST_PLACE, wholeNameMatcher,
+  contenders, contextCap, fitOf, goalMatcher, LOOKS_ALIKE, nameLikeness, nameRestMatcher, ONLY_LOOKS_ALIKE, orderCandidates, WEAKEST_PLACE, wholeNameMatcher,
   type Candidate, type PersonText,
 } from "@/lib/search-fit";
 import { parseSearchRequest, type SearchRequest } from "@/lib/search-request";
@@ -444,4 +444,28 @@ test("the notes are not asked for the small words of a goal, which are in anybod
 test("goalMatch ignores a goal's stopwords", () => {
   assert.equal(matched("We had a chat and it went well", "IT"), 0);
   assert.equal(matched("robotics", "IT robotics"), 1);
+});
+
+test("whoever is left out before their goals are read would not have made the page", () => {
+  // A generator of its own, so that a failure comes back.
+  let seed = 11;
+  const next = (below: number) => (seed = (seed * 16807) % 2147483647) % below;
+  let left = 0;
+  for (let round = 0; round < 400; round++) {
+    const goalOf = new Map<string, number>();
+    const most = next(3) ? 1 : 0;
+    const people = Array.from({ length: 30 }, (_, i) => {
+      const id = `p${i}`;
+      goalOf.set(id, most * [0, 0.33, 0.5, 1][next(4)]);
+      const places = w.map(() => [0, 0, 0.6, 0.85, 1][next(5)]);
+      return person({ id, places, closeness: next(4) ? next(5) * 20 : null, likeness: next(5) ? 0 : 0.7, seesTo: next(6) === 0, tieRank: i });
+    });
+    const known = (c: Candidate) => ({ ...c, goalMatch: goalOf.get(c.id)! });
+    const pageOf = (some: Candidate[]) => orderCandidates(some.map(known), w, true, 1).slice(0, 10);
+    const read = contenders(people, 10, (c) => ({ ...c, goalMatch: most }), w, true, 1);
+    left += people.length - read.length;
+    if (!most) assert.equal(read.length, 10, "with nothing to find out, only the page is read");
+    assert.deepEqual(pageOf(read), pageOf(people));
+  }
+  assert.ok(left > 400 * 10, `only ${left} left out`);
 });

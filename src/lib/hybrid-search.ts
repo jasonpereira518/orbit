@@ -17,7 +17,7 @@ import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
-import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
+import { contenders, fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
 import { fitsCloserLook, saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
@@ -823,11 +823,18 @@ async function search(
     ];
     // Asked for before the arms began, so they are nearly always in by now.
     const goals = goalMatcher(await shared.goals(), request);
+    // Who makes the page is settled for most before anything is read about them. Not so where some
+    // may not pass the filter, or where one word may be a name, which decides more than the order.
+    const isOpen = best.some((person) =>
+      unchecked(person) || (isOneWord(options.query) && (person.byMeaningOnly || person.nameTier < NO_NAME_MATCH)));
+    const atBest = (person: FoundPerson) =>
+      person.fit > 0 ? { ...person, closeness: person.byMeaningOnly ? 100 : person.closeness, goalMatch: goals.most } : person;
+    const toRead = isOpen ? best : contenders(best, limit, atBest, weights, useContext, least);
     const { profiles, inNotes } = await hydrate(
-      userId, best.map(({ id }) => id), fused, filter, options.withProse ?? true, goals.words
+      userId, toRead.map(({ id }) => id), fused, filter, options.withProse ?? true, goals.words
     );
     const profileOf = new Map(profiles.map((row) => [row.id, row]));
-    const read = best.flatMap((person) => {
+    const read = toRead.flatMap((person) => {
       const row = profileOf.get(person.id);
       if (!row) return []; // filtered out, or deleted between arm and hydrate
       // Being here means they pass the filter, so its words are theirs whoever found them.

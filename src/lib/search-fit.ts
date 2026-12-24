@@ -145,6 +145,24 @@ export function orderCandidates(
 }
 
 /**
+ * Whoever may be among the first `limit` once all is known of them, where `atBest` is the most
+ * that can turn out. More only ever raises somebody, so who comes after `limit` others even at
+ * their best is after them in any case, and need not be read about.
+ */
+export function contenders<C extends Candidate>(
+  cs: C[],
+  limit: number,
+  atBest: (c: C) => Candidate,
+  ...[weights, useContext, least]: [weights: number[], useContext: boolean, least?: number]
+): C[] {
+  if (cs.length <= limit) return cs;
+  const last = orderCandidates(cs, weights, useContext, least)[limit - 1].id;
+  const order = orderCandidates(cs.map((c) => (c.id === last ? c : atBest(c))), weights, useContext, least).map(({ id }) => id);
+  const kept = new Set(order.slice(0, order.indexOf(last) + 1));
+  return cs.filter(({ id }) => kept.has(id));
+}
+
+/**
  * Lower case without accents. Only the marks Latin, Greek and Cyrillic letters carry are
  * dropped: in Japanese, Thai or Hindi a mark is part of the letter or word.
  */
@@ -293,8 +311,11 @@ function needlesOf({ text, stem, prefix, alts }: RequestWord): string[] {
 
 const mentions = (text: string, needles: string[]) => needles.some((needle) => text.includes(needle));
 
-/** `match` gets who it is about and, for each of `words`, "1" if the notes have it (`saidInNotes`). */
-export type GoalMatcher = { words: RequestWord[]; match: (person: PersonText, inNotes?: string) => number };
+/**
+ * `match` gets who it is about and, for each of `words`, "1" if the notes have it (`saidInNotes`).
+ * `most` is the most it gives anybody: 0 where there is no goal to meet.
+ */
+export type GoalMatcher = { words: RequestWord[]; most: 0 | 1; match: (person: PersonText, inNotes?: string) => number };
 
 /**
  * How well a person answers one of the user's goals or projects, 0 to 1. Words the request
@@ -338,7 +359,9 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
   const placeInNotes = new Map(forNotes.map((word, i) => [word, i]));
   return {
     words: forNotes.map(({ word }) => word),
+    most: prepared.length ? 1 : 0,
     match: (person, inNotes = "") => {
+      if (!prepared.length) return 0;
       const { title, company, school, industry, location, howMet, aiSummary, tags = [] } = person;
       const text = textOf([title, company, school, industry, location, howMet, aiSummary, ...tags]);
       // Where the search looks for whoever sees to it: what they do in one text, and each tag. Few goals ask for it.
