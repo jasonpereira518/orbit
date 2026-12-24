@@ -686,6 +686,8 @@ test("opened to draft, it writes one, and never over unsent text", async ({ page
   expect(await calls(page)).toBe(before + 1);
   await press(box, "Write a new draft");
   await expect(messageIn(box)).toHaveValue(/stub draft/);
+  // The button has gone with the draft, and a keyboard must not be left on the page behind.
+  await expect(messageIn(box)).toBeFocused();
   await press(box, "Undo");
   await expect(messageIn(box)).toHaveValue("My own words");
   await close();

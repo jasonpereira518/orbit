@@ -718,7 +718,12 @@ export function ComposeDialog({
                       variant="ghost"
                       size="sm"
                       disabled={locked}
-                      onClick={() => (request.stored?.channel === channel ? land(channel, request.stored, true) : void draft(channel, person.id, { instead: true }))}
+                      onClick={() => {
+                        // This button goes once the draft is in, so a keyboard moves to the message first.
+                        document.getElementById("compose-body")?.focus();
+                        if (request.stored?.channel === channel) land(channel, request.stored, true);
+                        else void draft(channel, person.id, { instead: true });
+                      }}
                     >
                       {request.stored?.channel === channel ? "Use the new draft" : "Write a new draft"}
                     </Button>
