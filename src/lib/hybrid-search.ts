@@ -19,7 +19,7 @@ import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
 import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
-import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
+import { ONLY_IN_GOALS, SAYS_NOT_WHO } from "@/lib/search-vocabulary";
 import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
 
 export type SearchFilters = {
@@ -53,7 +53,8 @@ export type HybridSearchOptions = {
    * The user's goals and projects, which decide between people who fit about equally, as
    * closeness does. `false` leaves both out, for a caller that means one particular person.
    * Late or failed counts as none. Defaults to `loadSearchContext`. A request for nobody in
-   * particular ("who should I talk to this week") is answered from them alone.
+   * particular ("who should I talk to this week") is answered from them alone, where they have a
+   * word to look for and the caller gave no `expansionTerms`.
    */
   context?: false | (() => Promise<SearchRequest[]>);
   /**
@@ -708,7 +709,8 @@ function withRelevance(rows: RankedContact[], valueOf: (row: RankedContact) => n
 function requestOf(goals: SearchRequest[]): SearchRequest {
   const byStem = new Map<string, RequestWord>();
   for (const word of goalMatcher(goals, { words: [], looksLikeName: false }).words) {
-    if (!byStem.has(word.stem) && !SAYS_NOT_WHO.has(word.text)) byStem.set(word.stem, { ...word, alike: undefined });
+    if (byStem.has(word.stem) || SAYS_NOT_WHO.has(word.text) || ONLY_IN_GOALS.has(word.text)) continue;
+    byStem.set(word.stem, { ...word, alike: undefined });
   }
   return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false };
 }
@@ -756,11 +758,15 @@ async function search(
   const guaranteed = request.words.map((_, i) => (credited.includes(i) ? 1 : 0));
   const useContext = options.context !== false;
 
-  if (request.forAnyone && useContext && !filter) {
+  // A caller with terms of its own, even none, has had the request read by more than its words.
+  if (request.forAnyone && useContext && !filter && !options.expansionTerms) {
     // Everybody fits what was typed equally, so only the goals are asked, and no name or meaning.
-    tellFirst(options.onInstant, []);
-    const noMeaning = { ...shared, embedding: Promise.resolve(null) };
-    return search(userId, { ...options, query: "", onInstant: undefined }, noMeaning, requestOf(await shared.goals()));
+    const byGoals = requestOf(await shared.goals());
+    if (byGoals.words.length) {
+      tellFirst(options.onInstant, []);
+      const noMeaning = { ...shared, embedding: Promise.resolve(null) };
+      return search(userId, { ...options, query: "", onInstant: undefined }, noMeaning, byGoals);
+    }
   }
 
   const lexical = Promise.all([

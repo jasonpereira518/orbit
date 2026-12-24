@@ -358,7 +358,7 @@ async function goalsAlone(db: Db) {
   ]);
   const asked = "who should I talk to this week";
   const find = (query: string, options: Partial<Parameters<typeof hybridSearchContacts>[1]> = {}) => hybridSearchContacts(account, { query, ...options });
-  check(`"${asked}" finds nobody without a goal, whoever is meant by it`, (await find(asked, { embedding: axisVector(0) })).length === 0);
+  check('"who can help me with this" finds nobody without a goal, where nobody is meant by it either', (await find("who can help me with this")).length === 0);
 
   await db.insert(userGoals).values({ userId: account, text: "Find a new winemaker or a director in Porto" });
   // Fewer are in Porto than make wine, so that says more, as in any other search.
@@ -379,7 +379,23 @@ async function goalsAlone(db: Db) {
   found = await find(asked, { context: false });
   check("a caller without context gets nobody by a goal", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
   found = await find(asked, { context: () => new Promise(() => {}) });
-  check("nor does anyone while the goals never come", found.length === 0, names(found).join(", "));
+  check("nor does anyone while the goals never come", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
+
+  // What says more than the request has the request answered: terms from a caller who read it
+  // further, or, without a word of a goal, whatever is meant by it.
+  const ordinary = await find(asked, { context: false, embedding: axisVector(0), expansionTerms: ["clerk"] });
+  found = await find(asked, { embedding: axisVector(0), expansionTerms: ["clerk"] });
+  check("a caller's own terms are answered, and no goal instead", names(ordinary).includes("Di Week") && same(names(found).sort(), names(ordinary).sort()), names(found).join(", "));
+  for (const [what, text] of [["no goal", ""], ["a goal of no words to look for", "Meet more people"]]) {
+    const without = async () => (text ? [parseSearchRequest(text)] : []);
+    instant.length = 0;
+    startQueryCount();
+    found = await find(asked, { context: without, embedding: axisVector(0), onInstant: (ids) => void instant.push(ids) });
+    stopQueryCount();
+    const plain = await find(asked, { context: false, embedding: axisVector(0) });
+    check(`with ${what}, whoever is meant is found as before`, plain.length > 0 && same(names(found), names(plain)), names(found).join(", "));
+    check(`with ${what}, there is one first answer, in no more statements`, instant.length === 1 && capturedQueries().length <= 4, `${JSON.stringify(instant)} ${capturedQueries().length}`);
+  }
 
   // Each topic is a thing of its own: a wardrobe and a garden, not a garden of wardrobes.
   const mover = "smoke-hybrid-topics-alone";

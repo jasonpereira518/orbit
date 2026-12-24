@@ -333,9 +333,13 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
   const anyone = [
     "who can help me", "who should I talk to this week", "Who can help me with this?", "any good introductions for me?",
     "who's worth a coffee", "Who would be good to reach out to?", "who should I grab lunch with next week",
-    "is there anyone I should reconnect with?", "someone to help with my project", "who else should I know",
+    "is there anyone I should reconnect with?", "who else should I know",
     "who should I get in touch with?", "anybody I should get back in touch with?", "who should I catch up with this week",
-    "who should I follow up with next",
+    "who should I follow up with next", "who should I talk to next", "who can help me with this today",
+    "who can help me with my goals", "the right person to talk to", "someone interesting to have lunch with",
+    "who is available to chat this week", "who would be good for me to meet", "who can I call right now",
+    "is there anybody worth reaching out to", "who should I ask for help",
+    "who's the right person to ask about this", "someone I could have coffee with", "who should we see next month",
   ];
   for (const query of anyone) assert.equal(parseSearchRequest(query).forAnyone, true, query);
   const someone = [
@@ -345,6 +349,13 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
     "who did I have coffee with", "who had lunch with me", "coffee roasters I should meet", "who should I meet in Oslo",
     "who's looking for a job", "who lives near me", "who can help me at work", "who needs help this week",
     "who should I get in with", "who likes good coffee", "who has the most experience", "who am I meeting this week", "who knows about coffee roasting",
+    // A word of asking, or of a time, is what they do, have or are, or where they work.
+    "who works for Grab", "who works for Next", "do I know anyone who works for Focus", "who can introduce me to Day",
+    "who does the lunch", "who can help me write", "someone who can write", "who works on email", "who can help with email",
+    "someone who knows networking", "who can help with a project", "who is free right now", "who works for Meet", "who works for Contact",
+    "who can tell me about Time", "who should I talk to about breakfast", "somebody who does coffee", "who has the drinks",
+    "do people know somebody as Early or Day", "someone who can call", "who can I talk to about Next",
+    "who is good at coffee", "who has a free day", "who is the top person at Reach", "who can answer questions", "who runs Catch",
     // Nobody is asked for.
     "how does this work", "what should I do today",
   ];

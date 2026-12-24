@@ -1048,23 +1048,41 @@ export const ANYONE: ReadonlySet<string> = new Set([
   "person", "recommendation", "recommendations", "somebody", "someone", "suggestion", "suggestions", "who", "whom",
 ]);
 /**
- * What such a request is made of besides the words of asking and the smallest ones: ways of being
- * in touch, how good and how soon. They say nothing of who is meant only where nothing else in the
- * request does, since a coffee roaster is somebody in particular.
+ * What such a request is made of besides the words of asking and the smallest ones. They say
+ * nothing of who is meant only where nothing else in the request does, since a coffee roaster is
+ * somebody in particular, and most of them only where they are said as below. Without the ways of
+ * being in touch that are a trade or a thing as often: writing, email, text, phones.
  */
-export const SAYS_NOT_WHO: ReadonlySet<string> = new Set([
-  "approach", "ask", "asking", "back", "call", "catch", "chat", "chatting", "discuss", "email", "focus", "follow", "get",
-  "grab", "helpful", "helping", "invite", "message", "phone", "ping", "prioritize", "question", "questions", "reach",
-  "reaching", "reconnect", "see", "speak", "speaking", "talking", "text", "touch", "up", "write",
+const IN_TOUCH = [
+  "approach", "ask", "asking", "call", "catch", "chat", "chatting", "discuss", "focus", "follow", "get", "grab", "helping",
+  "invite", "message", "ping", "prioritize", "question", "questions", "reach", "reaching", "reconnect", "see", "speak",
+  "talking", "touch",
   "breakfast", "coffee", "dinner", "drink", "drinks", "lunch",
-  "able", "available", "free", "good", "great", "interesting", "relevant", "right", "top", "useful", "valuable",
-  "worth", "worthwhile",
-  "afternoon", "currently", "day", "days", "evening", "first", "later", "moment", "month", "morning", "next", "now",
-  "soon", "time", "today", "tomorrow", "tonight", "week", "weekend", "year",
-  "actually", "also", "another", "any", "anything", "else", "ever", "just", "maybe", "might", "more", "most", "much",
-  "must", "new", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing",
-  "things",
-  "goal", "goals", "networking", "plans", "priorities", "project", "projects",
+];
+/** Of whoever is good to do that with: "someone interesting to have lunch with". */
+export const SAYS_HOW_GOOD: ReadonlySet<string> = new Set([
+  "able", "available", "free", "good", "great", "helpful", "interesting", "new", "relevant", "right", "top", "useful",
+  "valuable", "worth", "worthwhile",
+]);
+/** After "this", "next" and the like: "this week". */
+export const SPANS_OF_TIME: ReadonlySet<string> = new Set([
+  "afternoon", "day", "days", "evening", "moment", "month", "morning", "time", "week", "weekend", "year",
+]);
+/** After "my": "who can help me with my goals". */
+export const GOAL_WORDS: ReadonlySet<string> = new Set(["goal", "goals", "plans", "priorities"]);
+/** Whatever stands before them. */
+const SAYS_NOTHING = [
+  "currently", "first", "later", "next", "now", "soon", "today", "tomorrow", "tonight",
+  "about", "actually", "also", "another", "any", "anything", "back", "else", "ever", "just", "maybe", "might", "more", "most", "much",
+  "must", "other", "others", "out", "really", "some", "something", "still", "such", "then", "there", "thing", "things", "up",
+];
+/** In a request a trade or a thing as often as not, and in a goal mostly what the user is going to do. */
+export const ONLY_IN_GOALS: ReadonlySet<string> = new Set([
+  "email", "networking", "phone", "project", "projects", "speaking", "text", "write",
+]);
+export const ASKERS_WORDS: ReadonlySet<string> = new Set(IN_TOUCH);
+export const SAYS_NOT_WHO: ReadonlySet<string> = new Set([
+  ...IN_TOUCH, ...SAYS_HOW_GOOD, ...SPANS_OF_TIME, ...GOAL_WORDS, ...SAYS_NOTHING,
 ]);
 /** Small words that do say who after all: a place or an employer follows, or it is over: "who did I have coffee with". */
 export const SAYS_WHO: ReadonlySet<string> = new Set(["at", "did", "from", "had", "in", "near", "was", "were", "where"]);
