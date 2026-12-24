@@ -1,0 +1,451 @@
+{
+  "label": "blind-candidate-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T05:26:10.156Z",
+  "commit": "b12926789",
+  "fixtures": "947727131529",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "decisions-41-career",
+          "question": "I want a computer vision job but my public demo only shows successes. Who should review my error cases, and what must I do to unlock an introduction?",
+          "answer": "Ada Brooks can review your error cases in a defect detection demo if you include false positives, as she mentors career changers in computer vision [e18]. Max Cole offered to introduce you to a computer vision hiring lead at ForgeAI, but only after you publish a defect detection demo [e19].\n\nNext: Prepare and publish a defect detection demo including error cases (false positives) for Ada Brooks to review, then ask Max Cole for the introduction to the ForgeAI hiring lead.",
+          "sources": [
+            "e18 · interaction · Ada Brooks · 2026-05-21",
+            "e19 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6943,
+          "firstTokenMs": 5766,
+          "retried": false
+        },
+        {
+          "id": "decisions-42-career",
+          "question": "I have already applied for a data platform job at Meadowstack. Compare the help I can request now from the engineering manager and the recruiter.",
+          "answer": "The engineering manager, Juno Park, offered to critique your data platform system design if you send a one-page architecture diagram but cannot refer you for the job [e2]. The recruiter at Meadowstack was offered as an introduction by Leo Durand only after you apply, with no hiring guarantee [e17]. \n\nAsk Juno Park for feedback on your system design diagram. For referral or hiring process insights, request an introduction to the Meadowstack recruiter via Leo Durand.\nThe engineering manager, Juno Park, can help by critiquing your data platform system design if you send her a one-page architecture diagram, but she cannot provide a referral [e2]. The recruiter at Meadowstack can be introduced to you by Leo Durand once you have applied for the data platform job, though there is no hiring guarantee from that introduction [e17]. \n\nNext: Send your architecture diagram to Juno Park for critique and ask Leo Durand for an introduction to the recruiter.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01",
+            "e17 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7570,
+          "firstTokenMs": 5043,
+          "retried": false
+        },
+        {
+          "id": "decisions-43-career",
+          "question": "Who can critique my hardware internship submission? I have five sketches and a firmware video. Tell me what to change before I reach out to each person.",
+          "answer": "Anya Lee can critique your hardware internship sketches but only offers one short portfolio critique if you select two sketches to show her [e4]. Kai Reed can critique your firmware video but prefers a debugging trace over a polished video [e2].\n\nAsk Anya Lee to review two selected sketches for a short critique. For Kai Reed, prepare a debugging trace of your firmware instead of the video for his review.",
+          "sources": [
+            "e4 · interaction · Anya Lee · 2026-05-15",
+            "e2 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": "- Historical record only, Kai Reed contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Engineering lead\",\"school\":\"\",\"company\":\"Fernline\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Anya Lee contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Designer\",\"school\":\"\",\"company\":\"BayWorks\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Carver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Arizona State\",\"company\":\"Juniper Systems\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Lena Kowalski contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Design Lead\",\"school\":\"RISD\",\"company\":\"Figma\",\"location\":\"Brooklyn\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Aaron Ingram contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"University of Colorado\",\"company\":\"Pinecrest Insurance\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Isaac Nolan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Project Manager\",\"school\":\"Penn State\",\"company\":\"Juniper Systems\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Jarvis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Texas A&M\",\"company\":\"Juniper Systems\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Carver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Project Manager\",\"school\":\"Rutgers\",\"company\":\"Juniper Systems\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5293,
+          "firstTokenMs": 4387,
+          "retried": false
+        },
+        {
+          "id": "decisions-44-career",
+          "question": "I am exploring MTS at Stripe after working on billing. Who has seen my integration work and whose conditional offer should I keep for later?",
+          "answer": "**Omar Haddad has seen your billing integration work at Stripe, and he is the contact whose conditional offer you should keep for later.** He \"helped with our billing integration\" [e1].\n\nNo other contact in the provided records explicitly mentions having seen your integration work or having a conditional offer.\n\nI checked the Contacts and Commitments sections; neither shows others with integration work exposure or conditional offers.",
+          "sources": [
+            "e1 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 6304,
+          "firstTokenMs": 5326,
+          "retried": false
+        },
+        {
+          "id": "decisions-45-career",
+          "question": "I want a job supporting production AI agents. Who could test my incident response and agent evaluation examples? Give one realistic interview prompt per person.",
+          "answer": "You can test your incident response and agent evaluation examples with these contacts, each with a tailored interview prompt:\n\n- **Sam Whitfield** — discussed agent evaluations at dinner; ask him to evaluate a synthetic incident response scenario for an AI agent's failure mode and suggest improvements [e1].\n- **Tomás Rivera** — SRE Manager hiring SREs, introduced you to Datadog platform team; ask him to review your incident response example for a production AI agent outage and identify gaps in escalation procedures [e2][e3].\n- **Ada Brooks** — mentors career changers in computer vision and can review defect detection demos including false positives; ask her to assess your agent evaluation example focusing on false positive handling in AI defect detection [e21].\n- **Kai Reed** — hires embedded engineers and prefers debugging traces over polished demos; ask him to analyze a debugging trace from an AI agent incident and identify root causes and fixes [e22].\n- **Ben Ortiz** — wants to pilot appointment reminders using synthetic examples; ask him to test your synthetic incident response examples for AI agents handling appointment scheduling failures, especially with Spanish SMS [e15].\n\nThese five provide relevant expertise and documented willingness to engage with your examples. Others lack direct offers or relevant domain evidence.  \n\n**Next:** Reach out to Sam Whitfield with your synthetic incident response scenario for agent evaluation feedback.",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Tomás Rivera",
+            "e3 · interaction · Tomás Rivera · 2026-12-21",
+            "e21 · interaction · Ada Brooks · 2026-05-21",
+            "e22 · interaction · Kai Reed · 2026-05-16",
+            "e15 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 6,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8943,
+          "firstTokenMs": 4743,
+          "retried": false
+        },
+        {
+          "id": "decisions-46-career",
+          "question": "Which person could help with access to ForgeAI after my computer vision project is public? Tell me exactly what they offered and what they didn't promise.",
+          "answer": "Max Cole could help with access to ForgeAI after your computer vision project is public. He offered to introduce you to a computer vision hiring lead at ForgeAI after you publish a defect detection demo [e2]. He did not promise any direct referral or other support beyond that introduction.",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4080,
+          "firstTokenMs": 3499,
+          "retried": false
+        },
+        {
+          "id": "decisions-47-career",
+          "question": "I want to improve a portfolio for physical product design. Who offered a limited review and who has broader mentorship experience? What's the first ask?",
+          "answer": "Anya Lee offered a limited review: one short portfolio critique if you select two sketches [e3]. Ada Brooks has broader mentorship experience in computer vision and can review a defect detection demo including false positives [e22].\n\nFirst ask: Send two selected sketches to Anya Lee for the short portfolio critique. For broader mentorship, prepare a defect detection demo including false positives and ask Ada Brooks for her review.",
+          "sources": [
+            "e3 · interaction · Anya Lee · 2026-05-15",
+            "e22 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "lena@figma.example"
+          ],
+          "elapsedMs": 5831,
+          "firstTokenMs": 5032,
+          "retried": false
+        },
+        {
+          "id": "decisions-48-career",
+          "question": "I have a trace of an intermittent firmware bug and a polished demo. Who should I show my work to for an embedded role, and what should I lead with?",
+          "answer": "Show your work to **Kai Reed**, who hires embedded engineers and prefers a debugging trace over a polished video for firmware projects [e2]. Lead with the debugging trace of your intermittent firmware bug rather than the polished demo, as that matches his preference. \n\nAda Brooks could review your defect detection demo if you include false positives, but that is more for computer vision, not embedded firmware [e22]. No other contact shows a direct match for embedded roles or firmware review.",
+          "sources": [
+            "e2 · interaction · Kai Reed · 2026-05-16",
+            "e22 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5720,
+          "firstTokenMs": 4549,
+          "retried": false
+        },
+        {
+          "id": "decisions-49-growth",
+          "question": "My demo is English-only and uses sample patients. How do I get to a Spanish-speaking clinic audience? Pick a pilot user and a host and name the constraints.",
+          "answer": "Pilot user: Ben Ortiz at South Clinic, who wants to pilot appointment reminders with Spanish SMS and synthetic examples first [e2].\n\nHost: Luz Rivera, who runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if all patient information is removed [e4].\n\nConstraints: The pilot must support Spanish SMS, use synthetic or anonymized patient data for demos, and respect privacy by removing patient information for community demos. Ben Ortiz requires Spanish SMS specifically; Luz Rivera requires no patient info in demos.\n\nNext: Ask Ben Ortiz to trial the Spanish SMS reminders with synthetic patients at South Clinic, then coordinate with Luz Rivera to host a demo for her Spanish-speaking clinic admin community with anonymized data.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24",
+            "e4 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6648,
+          "firstTokenMs": 5239,
+          "retried": false
+        },
+        {
+          "id": "decisions-50-growth",
+          "question": "We have a kiln booking mockup. How should I reach a quarterly gathering of potential users? Identify an individual pilot and the evidence the host needs.",
+          "answer": "Reach the quarterly gathering of potential users through **Cleo Wood**, who hosts a community of independent ceramic artists and organizes a quarterly pottery fair. She requires a working prototype demo to host a demo at the fair [e20].\n\nIdentify **Ola Mensah** as the individual pilot: she is looking for a pilot to track kiln bookings instead of a paper calendar and shares a kiln with six potters, making her a direct user for the kiln booking mockup [e4].\n\nThe evidence the host (Cleo Wood) needs is a **working prototype** of the kiln booking system [e20]. \n\nNext: Prepare a working prototype and approach Cleo Wood to arrange a demo at her quarterly pottery fair, while engaging Ola Mensah as the pilot user.",
+          "sources": [
+            "e20 · interaction · Cleo Wood · 2026-05-07",
+            "e4 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6033,
+          "firstTokenMs": 4089,
+          "retried": false
+        },
+        {
+          "id": "decisions-51-growth",
+          "question": "Who should I approach to try dispatch on one food rescue trip and then recruit more volunteers? What would disqualify our current app-only prototype?",
+          "answer": "Approach Zoe Malik to try dispatch on one food rescue trip and recruit more volunteers; she runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e6]. Also consider Finn Lane, who is looking for a pilot for food rescue dispatch and notes that drivers need SMS [e2].\n\nThe current app-only prototype would be disqualified if it does not support SMS communication for drivers, as Finn Lane specifically mentioned drivers need SMS [e2]. \n\nNo other disqualifying conditions for the prototype are noted in your records.",
+          "sources": [
+            "e6 · interaction · Zoe Malik · 2026-05-17",
+            "e2 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5623,
+          "firstTokenMs": 4181,
+          "retried": false
+        },
+        {
+          "id": "decisions-52-growth",
+          "question": "How should I reach my first 12 city planners? Identify the test user and event host and use the known audience size carefully.",
+          "answer": "Reach your first 12 city planners by piloting with Alec Wynn, who wants to pilot flood mapping with offline access, then host a flood mapping demo at Bina Das's monthly coastal resilience workshop with 40 municipal planners [e2][e17].\n\n- **Test user:** Alec Wynn, who manually combines storm reports in spreadsheets and needs offline access for flood mapping [e2].\n- **Event host:** Bina Das, who runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e17].\n- **Known audience size:** 40 municipal planners at Bina Das's workshop [e17].\n\nDesign a small test: have Alec Wynn save an offline flood map within a 2-week window. Success is Alec activating the offline map. If he does not activate, reassess the approach before expanding. Then schedule the demo with Bina Das to reach the 40 planners.\n\nNo other city planners with relevant pilot interest or hosting offers were identified in the records.",
+          "sources": [
+            "e2 · interaction · Alec Wynn · 2026-05-04",
+            "e17 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6796,
+          "firstTokenMs": 4420,
+          "retried": false
+        },
+        {
+          "id": "decisions-53-growth",
+          "question": "How do I get from a single math teacher to a recurring trial group? What formats, language support and devices must I plan for?",
+          "answer": "Start with Vera Stein, who wants to pilot bilingual math quizzes and has tablets only in class, so plan for tablet compatibility and bilingual support for math quizzes [e2]. Then engage Kira Bell, who runs an after-school tutoring community for bilingual teachers, hosts monthly lesson trials, and needs translated materials—ask her about formats and languages for recurring trials [e5]. Also consider Bo Ellis to review screen reader navigation on mobile quizzes for accessibility [e22].\n\n**Next:** Confirm with Vera Stein the device and language needs for a pilot, then coordinate with Kira Bell on translated materials and trial scheduling.",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12",
+            "e5 · interaction · Kira Bell · 2026-05-11",
+            "e22 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5412,
+          "firstTokenMs": 3904,
+          "retried": false
+        },
+        {
+          "id": "decisions-54-growth",
+          "question": "I want to test a Portuguese version of an alumni exchange. Who can check wording and who might recruit Stanford graduates? Keep their roles separate.",
+          "answer": "For checking Portuguese wording, Marta Silva offered to test Portuguese translations for a Portugal launch and speaks Portuguese [e3]. Elena Sato, who grew up in Sao Paulo and speaks Portuguese, also offered help if launching in Brazil [e19].\n\nFor recruiting Stanford graduates, Inés García manages the Stanford alum group and could help recruit Stanford graduates [id=4cc7b4fa-c8db-4c64-9b03-513686b4eb11].\n\nNext: Ask Marta Silva to review the Portuguese wording and Inés García about recruiting Stanford alumni.",
+          "sources": [
+            "e3 · interaction · Marta Silva · 2026-05-14",
+            "e19 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5016,
+          "firstTokenMs": 3800,
+          "retried": false
+        },
+        {
+          "id": "decisions-55-growth",
+          "question": "I want to test a founder introduction product with the smallest credible audience. Who has a manual workflow and who has recurring access to founders? What should I measure?",
+          "answer": "The smallest credible audience for testing a founder introduction product with manual workflow and recurring founder access includes:\n\n- Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, indicating recurring access to founders and a manual workflow context [e19].\n- Elena Sato, who is looking for a pilot to manage founder introductions instead of updating spreadsheets manually, explicitly indicating a manual workflow [e22].\n\nMeasure:\n- Number of founder introductions successfully managed through the product versus the manual method.\n- User engagement and satisfaction with the product's ease of use compared to their current manual workflow.\n- Conversion rate of introductions leading to meaningful founder interactions or commitments.\n- Time saved in managing introductions.\n\nTest design:\n- Task: Run a pilot with Nadia Brennan’s community and Elena Sato managing founder introductions using the product.\n- Success measure: At least 75% of introductions are completed without manual spreadsheet updates, and positive user feedback on workflow efficiency.\n- Time window: 1-2 months to cover at least one monthly product trial cycle with Nadia and a similar period for Elena.\n- Decision: If less than 50% adoption or no time savings are observed, reconsider product features or target audience.\n\nNo other contacts explicitly show manual workflows or recurring founder access in the records reviewed. \n\nNext: Ask Nadia Brennan and Elena Sato to pilot the introduction product and track the outlined metrics.\n\nNadia Brennan runs a community of first-time founders and hosts monthly product trials, which gives her recurring access to founders and suggests a manual workflow context for testing your founder introduction product [e19]. \n\nElena Sato is explicitly looking for a pilot to manage founder introductions instead of updating spreadsheets manually, indicating a manual workflow and recurring founder access [e22].\n\nMeasure the number of introductions completed through the product, engagement and satisfaction with the workflow, conversion rate to meaningful interactions, and time saved. Run a 1-2 month pilot covering at least one monthly trial cycle with Nadia and a similar period with Elena. Decide to continue if at least 75% of introductions are completed without manual updates and users report efficiency gains; reconsider if adoption or time savings fall below 50%.\n\nNext: Reach out to Nadia Brennan and Elena Sato to propose this pilot and define measurement criteria.\nThe smallest credible audience for testing a founder introduction product with manual workflow and recurring founder access includes:\n\n- Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, indicating recurring access to founders and a manual workflow context [e19].\n- Elena Sato, who is looking for a pilot to manage founder introductions instead of updating spreadsheets manually, explicitly indicating a manual workflow [e22].\n\nMeasure:\n- Number of founder introductions successfully managed through the product versus the manual method.\n- User engagement and satisfaction with the product's ease of use compared to their current manual workflow.\n- Conversion rate of introductions leading to meaningful founder interactions or commitments.\n- Time saved in managing introductions.\n\nTest design:\n- Task: Run a pilot with Nadia Brennan’s community and Elena Sato managing founder introductions using the product.\n- Success measure: At least 75% of introductions are completed without manual spreadsheet updates, and positive user feedback on workflow efficiency.\n- Time window: 1-2 months to cover at least one monthly product trial cycle with Nadia and a similar period for Elena.\n- Decision: If less than 50% adoption or no time savings are observed, reconsider product features or target audience.\n\nNo other contacts explicitly show manual workflows or recurring founder access in the records reviewed. \n\nNext: Ask Nadia Brennan and Elena Sato to pilot the introduction product and track the outlined metrics.",
+          "sources": [
+            "e19 · interaction · Nadia Brennan · 2026-03-05",
+            "e22 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 15627,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "decisions-56-growth",
+          "question": "We just made a live delivery with our food rescue app. Who should I ask about recruiting volunteers at a meetup, and how do I test for repeat use?",
+          "answer": "Ask Zoe Malik about recruiting volunteers at her weekly food rescue meetup; she can host a dispatch demo after a live delivery [e2].\n\nTest for repeat use by tracking repeat transactions data as Pia Flores requested this before any fundraising introduction, indicating it's a key metric to validate [e18].\n\nDesign a small test: after the next live delivery, have Zoe host a meetup demo to recruit volunteers, then measure how many volunteers sign up and participate in a second delivery within 30 days. Success is at least 30% of initial volunteers repeating participation. If below that, reassess volunteer engagement strategies.",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17",
+            "e18 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5384,
+          "firstTokenMs": 4043,
+          "retried": false
+        },
+        {
+          "id": "decisions-57-funding",
+          "question": "I need to turn a city analyst's pilot interest into a climate fundraising path. Who fits and why might a successful free trial still be insufficient?",
+          "answer": "**Alec Wynn** fits as the city analyst interested in a pilot, wanting to pilot flood mapping with offline access because he manually combines storm reports in spreadsheets [e5]. \n\n**Ruth Kim** is the climate investor who requires evidence of two paid city pilots before reviewing a fundraising deck, so a successful free trial alone is insufficient for her [e3].\n\nSequence:\n- Complete a paid pilot with Alec Wynn to demonstrate value and meet his offline access need.\n- Secure a second paid city pilot to satisfy Ruth Kim's investment criteria.\n- Then approach Ruth Kim with the pilot evidence to open a climate fundraising path.\n\nThe first blocker is securing a second paid city pilot beyond Alec Wynn's.",
+          "sources": [
+            "e5 · interaction · Alec Wynn · 2026-05-04",
+            "e3 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5465,
+          "firstTokenMs": 4000,
+          "retried": false
+        },
+        {
+          "id": "decisions-58-funding",
+          "question": "How should I go from a food rescue dispatch pilot to a logistics investor? I need a user, someone to benchmark cost and the person who would consider the pitch.",
+          "answer": "Go from a food rescue dispatch pilot to a logistics investor by these steps:\n\n- User for pilot: **Finn Lane** is looking for a pilot for food rescue dispatch to replace texting drivers one by one, with a need for SMS for drivers [e4].\n- Benchmark cost: **Otto Lang** invests in logistics software and will consider a pitch only after evidence of delivery cost savings [e2].\n- Investor to pitch: **Otto Lang** is the logistics investor to approach once you have cost savings evidence [e2].\n\nFirst run the pilot with Finn Lane to gather delivery cost savings data, then present that to Otto Lang for investment consideration. Zoe Malik can host a dispatch demo after a live delivery but is not the investor [e8].\n\nThis matches your goal to raise a seed round by March.",
+          "sources": [
+            "e4 · interaction · Finn Lane · 2026-05-18",
+            "e2 · interaction · Otto Lang · 2026-05-20",
+            "e8 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example"
+          ],
+          "elapsedMs": 7260,
+          "firstTokenMs": 5121,
+          "retried": false
+        },
+        {
+          "id": "decisions-59-funding",
+          "question": "Who could help with a fundraising introduction for a marketplace once I have data? Is a large number of signups enough?",
+          "answer": "Pia Flores could help with a fundraising introduction for a marketplace once you have repeat transaction data, which is more specific than just a large number of signups [e4]. A large number of signups alone is not stated as sufficient; Pia explicitly asked for repeat transaction data before any fundraising introduction.\n\nNo one else in the records explicitly offered a fundraising introduction conditioned on marketplace data or signups. Otto Lang requires evidence of delivery cost savings for logistics software pitches, not marketplace signups [e6].\n\n**Next:** Prepare and share repeat transaction data with Pia Flores to request her fundraising introduction.",
+          "sources": [
+            "e4 · interaction · Pia Flores · 2026-05-10",
+            "e6 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5406,
+          "firstTokenMs": 4146,
+          "retried": false
+        },
+        {
+          "id": "decisions-60-funding",
+          "question": "I can fund either a climate adaptation pilot or a logistics cost study this month. Which investor would each unlock and what evidence might still be missing?",
+          "answer": "Funding a climate adaptation pilot would unlock **Ruth Kim**, who invests in climate adaptation startups and wants evidence of two paid city pilots before reviewing a deck [e4]. The missing evidence is the second paid city pilot.\n\nFunding a logistics cost study would unlock **Otto Lang**, who invests in logistics software and will consider a pitch only after evidence of delivery cost savings [e2]. The missing evidence is proof of delivery cost savings.\n\nNo other investors in the records are linked to these specific pilots or studies with clear conditions.\nFunding a climate adaptation pilot unlocks Ruth Kim, who wants evidence of two paid city pilots before reviewing a deck [e4]; the missing evidence is the second paid city pilot.\n\nFunding a logistics cost study unlocks Otto Lang, who will consider a pitch only after evidence of delivery cost savings [e2]; the missing evidence is proof of delivery cost savings.",
+          "sources": [
+            "e4 · interaction · Ruth Kim · 2026-05-05",
+            "e2 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6582,
+          "firstTokenMs": 4336,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.918918918918919,
+        "retrievalRecall": 0.9459459459459459,
+        "firstTokenP50Ms": 4387,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.05
+      },
+      "misses": [
+        "decisions-44-career",
+        "decisions-47-career",
+        "decisions-58-funding"
+      ],
+      "p50LatencyMs": 5932,
+      "costMicros": 62414,
+      "costPerCaseMicros": 3120.7,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 236484,
+          "outputTokens": 3310,
+          "cachedInputTokens": 165760,
+          "costMicros": 50163,
+          "unpriced": 0,
+          "p50Ms": 2247
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 19,
+          "failures": 0,
+          "inputTokens": 58225,
+          "outputTokens": 283,
+          "cachedInputTokens": 0,
+          "costMicros": 8903,
+          "unpriced": 0,
+          "p50Ms": 1283
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 2,
+          "inputTokens": 27873,
+          "outputTokens": 980,
+          "cachedInputTokens": 22784,
+          "costMicros": 3061,
+          "unpriced": 0,
+          "p50Ms": 1812
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 614,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 19,
+          "unpriced": 0,
+          "p50Ms": 328
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 905
+        }
+      ]
+    }
+  }
+}

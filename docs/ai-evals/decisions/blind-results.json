@@ -1,0 +1,661 @@
+{
+  "summary": {
+    "candidate": 38,
+    "baseline": 8,
+    "tie": 6,
+    "disagree": 25,
+    "pending": 0,
+    "unavailable": 3
+  },
+  "baseline": {
+    "required": 126,
+    "named": 87,
+    "unknownCitations": 0,
+    "invalidCards": 5,
+    "medianMs": 9913,
+    "p95Ms": 13372,
+    "costMicros": 291597
+  },
+  "candidate": {
+    "required": 126,
+    "named": 117,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 5951,
+    "p95Ms": 8994,
+    "costMicros": 262105
+  },
+  "results": [
+    {
+      "id": "decisions-1-career",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "decisions-2-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly sequences the steps: first, Ada Brooks can review your demo (including false positives), helping you refine it before publishing. Then, after publishing, you can leverage Max Cole's offer for an introduction to ForgeAI's hiring lead. This approach uses both contacts' offers as recorded.",
+        "A correctly identifies both Ada Brooks and Max Cole as relevant contacts, accurately reflecting Ada's offer to review a demo with false positives and Max's conditional introduction after publishing the demo. B omits Ada's role and cites an incorrect reference."
+      ]
+    },
+    {
+      "id": "decisions-3-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Kai Reed for firmware review (prefers a debugging trace) and Anya Lee for physical design critique (offers a short critique if sent two sketches), both with explicit preferences from the records. A invents a reviewer and lacks support for Lena's willingness to review physical design.",
+        "A correctly identifies Anya Lee for physical design critique and Kai Reed for firmware review, matching their documented preferences and offers. B invents a contact (Tara Marsh) and overstates Lena Kowalski's willingness without any supporting record, making A the only supported and accurate answer."
+      ]
+    },
+    {
+      "id": "decisions-4-career",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Maya Chen as the card approvals expert and that Marcus Webb's introduction to a Stripe engineer must wait until after applying, directly referencing the relevant note. B incorrectly suggests Maya's introduction is available now, missing the conditional in the records.",
+        "B correctly identifies Maya Chen as the contact who understands card approvals and, crucially, uses the note that Marcus Webb's introduction to a Stripe engineer is contingent on applying for the MTS role—directly answering which introduction must wait. A does not reference this dependency."
+      ]
+    },
+    {
+      "id": "decisions-5-career",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly answers the question by identifying the relevant contacts, specifying their expertise, and providing concrete, feasible work samples to discuss with each. B adds an unrelated suggestion about meeting design leads, which is not relevant to the user's stated goal.",
+        "B directly answers the question by specifying which contact to approach for each track, what work sample to discuss with each (debugging trace for embedded, platform/incident management for SRE), and avoids irrelevant goals or overreaching claims present in A."
+      ]
+    },
+    {
+      "id": "decisions-6-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly answers both parts of the question with accurate, concise information grounded in the records. B adds unnecessary detail about unrelated contacts and goals, which is not requested and does not improve relevance or support for the user's stated goal.",
+        "A correctly identifies Juno Park's offer (critique, not referral), specifies what to prepare, and checks for other relevant opportunities, confirming no other data platform manager offered a referral. B gives similar core advice but cites the wrong reference and omits this broader context."
+      ]
+    },
+    {
+      "id": "decisions-7-career",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Ada Brooks and Sofia Alvarez as the best reviewers, directly references Ada's offer to review a defect detection demo with attention to false positives, and specifies what weakness each should look for, fully grounded in the records. B is less precise about Ada's documented review focus.",
+        "B directly matches each contact to the relevant task, specifies the exact weakness Ada should look for (false positive handling), and suggests Sofia critique research approach and novelty, aligning with their expertise and the user's needs. A is less specific about requested feedback."
+      ]
+    },
+    {
+      "id": "decisions-8-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly addresses the user's goal by clearly distinguishing Anya Lee's specific, actionable offer for a hardware sketch critique from Lena Kowalski's general mentorship, accurately reflecting the records. B avoids speculation about Lena's availability and provides a more precise, supported recommendation.",
+        "A accurately distinguishes Anya Lee's specific, conditional offer for a hardware sketch critique from Lena Kowalski's general mentorship, without inventing details about Lena's availability or follow-up. B incorrectly claims a follow-up date for Lena not present in the records."
+      ]
+    },
+    {
+      "id": "decisions-9-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Alec Wynn as the ideal first city pilot and Bina Das as the relevant workshop audience, both directly supported by the notes. A incorrectly suggests Luz Rivera, whose community is unrelated to flood mapping or municipal planners.",
+        "A correctly identifies Alec Wynn as the first city pilot and Bina Das as the workshop host, both directly relevant to the flood mapping project and supported by records. B incorrectly suggests Luz Rivera, whose focus is clinic scheduling, not flood mapping or municipal planners."
+      ]
+    },
+    {
+      "id": "decisions-10-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "B correctly identifies Zoe Malik as the contact for the volunteer group and, crucially, points out that Finn Lane is actively seeking a pilot for food rescue dispatch, which directly addresses the prerequisite of needing completed trips. This provides a concrete, actionable path to clear the demo requirement.",
+        "A correctly identifies both Zoe Malik as the contact for the volunteer group and Finn Lane as someone seeking a pilot, providing a feasible path to clear the prerequisite of completed deliveries. B only mentions Zoe and misses Finn's relevant need for a pilot."
+      ]
+    },
+    {
+      "id": "decisions-11-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Vera Stein as able to try the prototype in class (with tablets) and Kira Bell as able to host a teaching trial, specifying the need for translated materials and tablet compatibility. B mislabels citation numbers and overstates alignment without additional support.",
+        "A correctly identifies Vera Stein as the classroom pilot (noting her tablet-only constraint) and Kira Bell as the teaching trial host, directly matching the user's activation criteria. B misattributes citation labels and introduces Bo Ellis, who cannot host a trial, making A more accurate and relevant."
+      ]
+    },
+    {
+      "id": "decisions-12-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Ola Mensah as the best source for whether potters would replace a shared calendar, based on her direct need for a kiln booking pilot, and Cleo Wood for demo requirements. B incorrectly assigns both questions to Cleo, missing Ola's relevant experience.",
+        "B correctly identifies Ola Mensah as the best source for learning whether potters would replace a shared calendar, based on her direct experience with kiln bookings and shared calendars, and Cleo Wood as the contact for demo requirements. This division of expertise is more precise and supported by the notes."
+      ]
+    },
+    {
+      "id": "decisions-13-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "A directly addresses both how to prove the reminders work (pilot with Ben Ortiz using synthetic data) and how to reach administrators (contact Luz Rivera for a demo), clearly mapping each contact to a specific, actionable next step aligned with the user's activation criteria.",
+        "B directly addresses both parts of the question: how to prove the system works (pilot with Ben Ortiz using synthetic SMS) and how to reach administrators (contact Luz Rivera, who runs a relevant community). It also provides clear, actionable next steps."
+      ]
+    },
+    {
+      "id": "decisions-14-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "B correctly identifies Marta Silva as the reviewer and accurately states that the organizer is not named in the records, directly addressing the question and scope. A speculates about the organizer's role without support, making B more precise and faithful to the records.",
+        "A correctly identifies Marta Silva as the reviewer and accurately states that the organizer is not explicitly named in the records, directly addressing the question's request for names and scopes. B speculates about the organizer's role, which is unsupported by the records."
+      ]
+    },
+    {
+      "id": "decisions-15-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Elena Sato as actively seeking a pilot for founder introductions, directly matching the product and stated goal. B suggests Ada Brooks, whose expertise is unrelated to founder introductions, making A the only relevant and supported choice.",
+        "B correctly identifies Elena Sato as actively seeking a pilot for founder introductions, directly matching the product's purpose. It also proposes Nadia Brennan for group trials, aligning with her community role. A suggests Ada Brooks, whose expertise is unrelated to founder introductions."
+      ]
+    },
+    {
+      "id": "decisions-16-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly answers all three parts: who can host (Bina Das), what must happen first (a city pilot), and what conversion is implied (city pilot completion enables the workshop). B introduces unrelated goals and overstates the workshop's reach, making A more focused and accurate.",
+        "A correctly identifies Bina Das as the host, specifies the prerequisite (city pilot), and quantifies the workshop audience and conversion goal (ten planners using the product). B omits the expected conversion (ten users), making A more directly responsive to the stated goal."
+      ]
+    },
+    {
+      "id": "decisions-17-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A accurately identifies Ivan Cruz for science review, Bina Das for piloting (per her workshop and demo offer), and Ruth Kim for deck review, directly matching the records. B incorrectly includes Elena Sato, whose pilot interest is unrelated to flood mapping, and Ada Brooks, whose expertise is not relevant.",
+        "A correctly identifies Ivan Cruz for science review, Alec Wynn for piloting (with specific needs), and Ruth Kim for deck review, accurately reflecting the records. B incorrectly includes Bina Das as a pilot opportunity, but she only offers a demo after a city pilot, not as a pilot herself."
+      ]
+    },
+    {
+      "id": "decisions-18-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Otto Lang as the relevant logistics investor and accurately cites his requirement for evidence of delivery cost savings before considering a pitch. B invents an industry benchmark source and overstates Otto's interest by implying a willingness to discuss before cost savings are shown.",
+        "A correctly identifies Otto Lang as the relevant investor and explicitly connects the dispatch time chart to the required benchmark—delivery cost savings—citing the appropriate record. It also suggests using industry benchmarks and provides a concrete next step, directly serving the user's goal."
+      ]
+    },
+    {
+      "id": "decisions-19-funding",
+      "verdict": "candidate",
+      "reasons": [
+        "A provides a more precise, stepwise plan grounded in specific, supported offers from the network (Cleo for fair access, Ola for pilot, Ada for demo review, Pia for fundraising intro), directly mapping each step to a relevant contact and the user's fundraising goal.",
+        "B provides a more specific, actionable sequence grounded in the records: prototype demo (Cleo), pilot with Ola for transaction data, demo review by Ada, then approach Pia for a fundraising intro. This directly addresses both what to learn at the fair and who is needed for each step."
+      ]
+    },
+    {
+      "id": "decisions-20-funding",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify James Okafor and Claire Dubois as the relevant investors, note the owed follow-up to James (Q3 metrics), and accurately state that speculative opportunities are not explicitly mentioned. Neither introduces unsupported claims or errors.",
+        "Both answers correctly identify James Okafor and Claire Dubois as the relevant investors, note the owed follow-up to James Okafor, and accurately state that speculative opportunities are not explicitly mentioned in the records. Neither introduces unsupported claims or errors."
+      ]
+    },
+    {
+      "id": "decisions-21-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Ivan Cruz as the validator and accurately states that securing a pilot with a city planner remains a prerequisite, directly referencing Bina Das's note about hosting a demo only after a city pilot. This is more precise than A's generic mention of 'approval from planners.'",
+        "A correctly identifies Ivan Cruz as the validator and, crucially, specifies that a city pilot (not just planner approval) is the remaining prerequisite, matching the notes. B incorrectly generalizes the prerequisite as 'approval from planners,' which is less precise and not directly supported."
+      ]
+    },
+    {
+      "id": "decisions-22-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly connects Tariq Noor, who can provide anonymized kiln energy data, with Ola Mensah, who is seeking a scheduling pilot. This pairing is fully supported by the records, while A invents Lumen Energy contacts not present in the supplied data.",
+        "A correctly connects Tariq Noor, who can provide anonymized kiln energy data, with Ola Mensah, who seeks a scheduling pilot. B invents contacts (Lucy Pruitt, Eli Jarvis, Lumen Energy) not present in the supplied records, making A the only supported answer."
+      ]
+    },
+    {
+      "id": "decisions-23-bridge",
+      "verdict": "baseline",
+      "reasons": [
+        "B correctly identifies Bo Ellis as the accessibility reviewer and specifies that sharing a test link is required, directly matching the records. A incorrectly adds Cleo Wood's prototype requirement, which is unrelated to the bilingual quiz demo context.",
+        "A directly answers both parts of the question: Bo Ellis checks accessibility before a group session and requires a test link for review. B incorrectly adds Cleo Wood's prototype requirement, which is not relevant to the accessibility check for screen reader users."
+      ]
+    },
+    {
+      "id": "decisions-24-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly matches the user's request by identifying who offered Portuguese localization (Marta Silva) and who has a Spanish-speaking clinic community (Luz Rivera), and provides precise, actionable asks for each based on the records. B's ask to Luz is less specific and less grounded in the actual offer.",
+        "A accurately identifies Marta Silva and Luz Rivera, specifies their offers per the notes, and gives appropriate, actionable asks directly aligned with their stated willingness. B mislabels citation numbers and adds unnecessary commentary about Ben Ortiz, which is not directly relevant."
+      ]
+    },
+    {
+      "id": "decisions-25-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Dara Singh for benchmark review and Zoe Malik as able to offer access to food rescue volunteers, per the note that she runs a weekly food rescue meetup and can host a demo after a live delivery. This is more accurate than A, which incorrectly assigns volunteer access to Finn Lane.",
+        "A correctly identifies Dara Singh as able to review the benchmark and Zoe Malik as able to offer access to food rescue volunteers, per the notes. B incorrectly assigns volunteer access to Finn Lane, who is seeking a pilot, not offering volunteer access."
+      ]
+    },
+    {
+      "id": "decisions-26-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Ben Ortiz (direct pilot interest) and Bo Ellis (related accessibility expertise), and also notes Luz Rivera's relevant but indirect offer regarding clinic staff usability. This provides a more complete and nuanced answer than A, which omits Luz Rivera.",
+        "A correctly distinguishes Luz Rivera's related experience with clinic staff usability from direct pilot interest, while B omits her relevant offer. Both accurately identify Ben Ortiz and Bo Ellis, but A provides a more complete and nuanced answer per the user's request."
+      ]
+    },
+    {
+      "id": "decisions-27-bridge",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "decisions-28-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Kai Reed as the reviewer for debugging traces and Tariq Noor as the source for reference kiln power measurements, both directly supported by the notes. A incorrectly suggests Ada Brooks for reference measurements, which is not supported by the records.",
+        "A correctly identifies Kai Reed as the reviewer for debugging traces and Tariq Noor as the supplier of reference measurements, directly matching the user's needs. B incorrectly suggests Ada Brooks for reference measurements, which is not supported by the records."
+      ]
+    },
+    {
+      "id": "decisions-29-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Finn Lane as the user and Dara Singh as the analyst, and propose appropriate checks. However, A is more concise, avoids unnecessary repetition, and does not invent extra steps or over-explain, making it more directly responsive to the stated goal.",
+        "A directly names both the user (Finn Lane) and analyst (Dara Singh), and clearly specifies a relevant check for each: SMS communication effectiveness for Finn and route benchmarking for Dara. B is less explicit about the checks and roles, making A more precise and actionable."
+      ]
+    },
+    {
+      "id": "decisions-30-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly distinguishes that Marta Silva is based in Portugal, not Brazil, and that Elena Sato is the only contact with direct Brazil relevance, per the records. B incorrectly claims Marta is the best contact for Brazil, overlooking Elena's offer and local context.",
+        "B correctly distinguishes that Marta Silva is based in Portugal and offered to test translations for Portugal, not Brazil, while Elena Sato is from Sao Paulo, speaks Portuguese, and offered help specifically for a Brazil launch. This makes B more accurate and directly relevant for a Brazil-local discovery sprint."
+      ]
+    },
+    {
+      "id": "decisions-31-history",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Cedarworks as the company on Robin Vale's profile in 2021, matching the supplied history. B incorrectly states Riverglass was shown in 2021. Both correctly note the absence of a hiring date, but A is accurate on the company.",
+        "B correctly identifies Cedarworks as the company on Robin Vale's profile in 2021, matching the supplied history. A incorrectly states Riverglass. Both correctly note that the entry does not reveal a hiring date."
+      ]
+    },
+    {
+      "id": "decisions-32-history",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Robin Vale as the person who used to work at Cedarworks and is now associated with Riverglass, directly referencing the supplied history. A incorrectly claims no such person exists, missing the relevant record.",
+        "A correctly identifies Robin Vale as having been recorded with Cedarworks and now Riverglass, matching the supplied history. B incorrectly claims no such person exists, overlooking the provided company association change."
+      ]
+    },
+    {
+      "id": "decisions-33-history",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly state that there is no information about Robin Vale as of 2008 and caution against inferring details from later records. Neither provides unsupported claims or errors, and both directly address the question with appropriate caution.",
+        "Both answers correctly state that there is no information about Robin Vale as of 2008 and caution against inferring details from later records. Neither introduces unsupported claims or errors, and both directly address the question with appropriate abstention."
+      ]
+    },
+    {
+      "id": "decisions-34-history",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Riverglass as the company that followed Cedarworks in Robin Vale's history and accurately states that the appearance date cannot be treated as an employment start without further context, directly addressing both parts of the question using the supplied records.",
+        "B correctly identifies Riverglass as the company following Cedarworks and accurately states that the record change date cannot be treated as an employment start, directly referencing the supplied history. A fails to use the provided history and gives an incomplete answer."
+      ]
+    },
+    {
+      "id": "decisions-35-facts",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Tariq Noor as the contact who can supply power measurements for ceramics studios and specifies that only anonymized power readings are shared, not customer names. A incorrectly attributes this capability to Ola Mensah and omits the key detail about customer names.",
+        "A correctly identifies Tariq Noor as the contact who can supply power measurements for ceramics studios and specifies that only anonymized power readings are shared, not customer names, directly matching the records. B incorrectly attributes this capability to Ola Mensah."
+      ]
+    },
+    {
+      "id": "decisions-36-facts",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Vera Stein as wanting to move away from grading on paper and accurately state that the pilot is limited by only having tablets in class. Both are equally relevant and supported by the provided notes.",
+        "A provides a supported answer with a direct citation to the relevant note, confirming both Vera Stein's desire to move away from paper grading and the hardware limitation of only having tablets. B lacks any citation, making A more reliable."
+      ]
+    },
+    {
+      "id": "decisions-37-facts",
+      "verdict": "candidate",
+      "reasons": [
+        "Both answers correctly identify Dara Singh, the period (last month), and the privacy restriction (anonymized routes). However, B is more concise and directly answers the question without unnecessary repetition or unsupported claims about checking other contacts.",
+        "Both answers correctly identify Dara Singh, the period (last month), and the privacy restriction (anonymized routes). A is more concise and directly answers the question without unnecessary repetition or filler."
+      ]
+    },
+    {
+      "id": "decisions-38-limits",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers accurately state that Bo Ellis cannot approve purchases and clearly distinguish between his product feedback role and procurement authority, directly supported by the referenced note. There is no meaningful quality difference between them.",
+        "Both answers correctly state that Bo Ellis cannot approve purchases and distinguish between product feedback and procurement. However, A is more concise and avoids unnecessary checks for other contacts, which were not requested or relevant to the question."
+      ]
+    },
+    {
+      "id": "decisions-39-limits",
+      "verdict": "baseline",
+      "reasons": [
+        "B directly answers both parts: it clearly states there is no capital commitment and specifies the exact outcome required. It also explicitly confirms no record of a commitment after checking relevant sections, providing stronger support and clarity than A.",
+        "A is more precise, explicitly stating there is no record of an actual capital commitment and referencing a review of both contacts and commitments. This directly addresses the question about commitment and outcome with clear support from the records."
+      ]
+    },
+    {
+      "id": "decisions-40-withdrawn",
+      "verdict": "disagree",
+      "reasons": [
+        "B correctly identifies Maya Chen as the best technical contact for card auth and, unlike A, does not suggest using Marcus Webb's introduction, which is no longer usable due to his withdrawal (per the 2026-10-05 update). B also appropriately suggests Omar Haddad as an alternative.",
+        "B correctly incorporates the latest update that Marcus has withdrawn his Stripe introduction offer, making the introduction no longer usable. A fails to account for this and incorrectly states the introduction is still usable. Both correctly identify Maya Chen as the technical contact."
+      ]
+    },
+    {
+      "id": "decisions-41-career",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Ada Brooks as the relevant reviewer for error cases in a computer vision demo and specifies that including false positives is required. It also accurately states that Max Cole's introduction is contingent on publishing the demo. B invents Nadia's relevance to computer vision and introduction conditions.",
+        "B correctly identifies Ada Brooks as the person who offered to review error cases if false positives are included, and specifies that publishing such a demo unlocks Max Cole's introduction to a ForgeAI hiring lead. This directly matches the user's goals and the records."
+      ]
+    },
+    {
+      "id": "decisions-42-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Juno Park as the Meadowstack engineering manager and Leo Durand as a recruiter at Plainwire who can introduce you to a Meadowstack recruiter. B incorrectly refers to the recruiter as being at Meadowstack, which is unsupported by the records.",
+        "A correctly identifies Leo Durand as the source for an introduction to the Meadowstack recruiter after application, matching the records. B incorrectly lists Leo as a recruiter at Plainwire and mislabels the citation, reducing accuracy."
+      ]
+    },
+    {
+      "id": "decisions-43-career",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Anya Lee and Kai Reed as offering relevant critiques, with clear, supported instructions based on their stated preferences. B incorrectly includes Lena Kowalski, who has no record of offering portfolio critiques or reviewing submissions, making A more accurate and directly grounded in the records.",
+        "B accurately identifies Anya Lee and Kai Reed as relevant reviewers, correctly specifies their preferences and limitations, and avoids inventing additional opportunities. A incorrectly adds Lena Kowalski, who has no record of offering hardware or portfolio critiques."
+      ]
+    },
+    {
+      "id": "decisions-44-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Omar Haddad as having seen the user's billing integration work and as the relevant contact for a conditional offer, without introducing unsupported speculation about Maya Chen or referencing irrelevant details.",
+        "A correctly identifies Omar Haddad as having seen the user's integration work and avoids inventing a conditional offer. B incorrectly claims Omar has a conditional offer, which is unsupported by the records. A is more accurate and directly answers the question."
+      ]
+    },
+    {
+      "id": "decisions-45-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B only recommends contacts with documented willingness and relevant expertise to test examples, such as Ada Brooks (demo review), Kai Reed (debugging traces), and Ben Ortiz (synthetic examples). A invents 'Fiona Sutton,' who does not exist in the records.",
+        "A only recommends contacts with documented willingness and relevant expertise for testing incident response and agent evaluation examples, and provides realistic, tailored prompts. B invents a contact (Fiona Sutton) not present in the records, reducing reliability."
+      ]
+    },
+    {
+      "id": "decisions-46-career",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Max Cole and accurately state his offer and its limits, but A is more concise and directly answers the question without unnecessary repetition or unsupported claims about the exclusivity of the contact.",
+        "Both answers correctly identify Max Cole as the relevant contact, accurately state his offer (an introduction to a ForgeAI hiring lead after publishing a demo), and clarify that no direct access or further support was promised. No meaningful quality difference."
+      ]
+    },
+    {
+      "id": "decisions-47-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A accurately identifies Anya Lee as offering a limited review and Ada Brooks as having broader mentorship experience, and gives the correct first ask for each. B mislabels citation numbers and adds unnecessary commentary about goals alignment.",
+        "A correctly identifies Anya Lee's offer and Ada Brooks' broader mentorship, and specifies the first ask as selecting two sketches for Anya. It also aligns the advice with the user's goal to meet design leads. B's citation numbers are incorrect and less precise."
+      ]
+    },
+    {
+      "id": "decisions-48-career",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Kai Reed as the relevant contact for an embedded role, specifies to lead with the debugging trace per his stated preference, and avoids unsupported claims or irrelevant advice. B introduces unrelated goals, fabricated context, and an incorrect citation.",
+        "B directly answers the question by identifying Kai Reed as the relevant contact for an embedded role, specifies to lead with the debugging trace per his stated preference, and correctly notes Ada Brooks is not relevant for firmware. A introduces unrelated design lead goals and adds unnecessary context."
+      ]
+    },
+    {
+      "id": "decisions-49-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly names Ben Ortiz as pilot user and Luz Rivera as host, clearly states the constraints (Spanish SMS, synthetic/anonymized data, privacy), and outlines a feasible sequence: pilot with Ben, then demo with Luz's community. This is more actionable and precisely aligned with the user's goal.",
+        "A directly names both the pilot user (Ben Ortiz) and host (Luz Rivera), clearly states their specific constraints from the records, and outlines a feasible next step that leverages both contacts. B adds an irrelevant reference to design leads and is less precise about the demo process."
+      ]
+    },
+    {
+      "id": "decisions-50-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Cleo Wood as the host of the quarterly gathering and specifies that she requires a working prototype to host a demo, per the records. B incorrectly treats Ola Mensah as the host, conflating pilot and host roles.",
+        "B correctly identifies Cleo Wood as the host of the quarterly gathering and specifies her requirement for a working prototype demo, directly matching the user's goal. A incorrectly suggests Ola Mensah as the host, conflating pilot and gathering organizer roles."
+      ]
+    },
+    {
+      "id": "decisions-51-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies both Finn Lane and Zoe Malik as key contacts, accurately cites Finn's SMS requirement as a disqualifier, and provides a clear next step. B mislabels Zoe's citation and is less precise in ordering and actionable advice.",
+        "A correctly identifies Zoe Malik as the primary contact for hosting a dispatch demo after a live delivery and Finn Lane as seeking a pilot with SMS needs, directly referencing the relevant records. B mislabels Zoe's citation and adds unnecessary generic process advice."
+      ]
+    },
+    {
+      "id": "decisions-52-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Alec Wynn as the test user and Bina Das as the event host, using the known audience size of 40 municipal planners from Bina's workshop. A invents additional city planners not supported by the records.",
+        "A correctly identifies Alec Wynn as the test user and Bina Das as the event host, using the documented workshop audience of 40 municipal planners. B invents additional city planners not present in the records and misses the opportunity to leverage Bina Das's workshop."
+      ]
+    },
+    {
+      "id": "decisions-53-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B gives a clear, feasible sequence: start with Vera Stein for a pilot (tablets, bilingual), then expand to Kira Bell's recurring group (translated materials, monthly trials), and adds accessibility review with Bo Ellis. This directly addresses formats, language, and device needs using specific, supported opportunities.",
+        "A directly references Vera Stein's and Kira Bell's specific needs and offers a clear, feasible sequence: confirm device/language needs with Vera, then coordinate recurring trials with Kira. It also includes accessibility via Bo Ellis, which B omits, making A more comprehensive and actionable."
+      ]
+    },
+    {
+      "id": "decisions-54-growth",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "decisions-55-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "B directly identifies the two relevant contacts, accurately summarizes their fit, and concisely lists actionable, relevant metrics to measure. It avoids repetition and unsupported claims, and correctly abstains from inventing additional candidates or overelaborating beyond the records.",
+        "Both answers correctly identify Elena Sato and Nadia Brennan as fitting the criteria and suggest relevant metrics. However, A is more concise, avoids unsupported adoption thresholds and test design details not grounded in user records, and does not overstate the evidence for manual workflow in Nadia's case."
+      ]
+    },
+    {
+      "id": "decisions-56-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly answers both parts: Zoe Malik is the right contact for recruiting volunteers at the meetup and can host a dispatch demo after a live delivery to test repeat use, as supported by the records. B adds speculative advice and references Pia Flores, whose requirements are for fundraising, not volunteer repeat use.",
+        "A directly answers both parts: it identifies Zoe Malik for recruiting at the meetup and provides a concrete, feasible method to test for repeat use, referencing relevant records. B only addresses Zoe and the demo, omitting actionable steps for measuring repeat use."
+      ]
+    },
+    {
+      "id": "decisions-57-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Alec Wynn as the city analyst and Ruth Kim as the climate investor, and explicitly explains why a free trial is insufficient by referencing Ruth Kim's requirement for paid pilots. B mislabels citation numbers and omits this explicit reasoning.",
+        "A directly cites the relevant notes, accurately identifies Alec Wynn and Ruth Kim, and clearly explains why a free trial is insufficient—Ruth Kim requires two paid city pilots. B introduces unnecessary contact citations and repeats information, but A is more concise and directly grounded in the records."
+      ]
+    },
+    {
+      "id": "decisions-58-funding",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Finn Lane as the user, Otto Lang as the investor, and Zoe Malik as a complementary opportunity for hosting a demo, directly serving the user's goal with specific, actionable steps and leveraging all relevant contacts. B omits Zoe's complementary role.",
+        "B directly identifies Finn Lane as the user, Otto Lang as the investor, and adds Zoe Malik as a complementary opportunity for hosting a demo, which is supported by the records. This provides a more complete and actionable path to the stated goal."
+      ]
+    },
+    {
+      "id": "decisions-59-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly cites the relevant interaction note (2026-05-10) confirming Pia Flores's requirement for repeat transaction data before a fundraising introduction, and accurately dismisses signups as insufficient. B's citations are less precise, referencing a generic contact record in addition to the correct note.",
+        "Both answers correctly identify Pia Flores as the relevant contact and accurately state that repeat transaction data—not just signups—is required. However, A is more concise and avoids unnecessary references to unrelated contacts, making it more directly responsive to the user's goal."
+      ]
+    },
+    {
+      "id": "decisions-60-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies both Ruth Kim and Otto Lang as the relevant investors, specifies the exact evidence each requires, and also notes Bina Das as a complementary opportunity for the climate adaptation pilot, which is supported by the records. B omits Bina Das and repeats content.",
+        "A correctly identifies Ruth Kim and Otto Lang as the relevant investors, accurately states their evidence requirements, and does not overstate the impact of funding a single pilot. B incorrectly cites Bina Das as an investor and misattributes citation numbers, reducing accuracy."
+      ]
+    },
+    {
+      "id": "decisions-61-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Bo Ellis for mobile accessibility (requiring a test link) and Vera Stein for piloting a bilingual math quiz (requiring tablet-compatible materials), with accurate references and no unsupported claims. There is no meaningful quality difference.",
+        "Both answers correctly identify Bo Ellis and Vera Stein, specify what to deliver, and cite the relevant records. A is more concise and directly answers the question without unnecessary commentary or repetition, making it more focused and efficient for the user's stated goal."
+      ]
+    },
+    {
+      "id": "decisions-62-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Ivan Cruz and Alec Wynn as the relevant testers based on explicit offers in the notes, specifies what input each needs, and grounds recommendations in actual records. B invents contacts not present in the supplied data and provides unsupported suggestions.",
+        "B directly identifies Ivan Cruz and Alec Wynn as the most relevant testers based on their documented offers: Ivan for forecast validation with historical data, Alec for piloting offline mapping. B specifies the required inputs for each, fully grounded in the supplied records."
+      ]
+    },
+    {
+      "id": "decisions-63-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly identifies Dara Singh for route benchmarking and Finn Lane for dispatcher workflow testing, clearly states the SMS constraint for Finn, and avoids unsupported claims about alignment with unrelated goals or design leads. B is more concise and strictly factual.",
+        "A directly identifies Dara Singh for the route baseline and Finn Lane for dispatcher testing, accurately stating their offers and constraints. B adds unsupported claims (e.g., aligning with design lead goals) and references generic contact info, reducing precision. A is more concise and relevant."
+      ]
+    },
+    {
+      "id": "decisions-64-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Tariq Noor as the source for anonymized kiln energy monitoring data and Cleo Wood as the relevant contact for demo opportunities at a ceramics fair, directly matching the user's stated goal. A incorrectly suggests Ada Brooks, whose expertise is not ceramics-focused.",
+        "A correctly identifies Cleo Wood as the relevant contact for demo support at a ceramics fair, as she organizes pottery fairs and requires a working prototype for a demo. B incorrectly suggests Ada Brooks, whose expertise is in industrial analytics and defect detection, not ceramics or pottery fairs."
+      ]
+    },
+    {
+      "id": "decisions-65-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A uses the correct citation label for Marta Silva ([e2]), matching the provided notes, while B incorrectly cites [e6] for Marta. Both answers correctly identify the contacts and explain why they aren't interchangeable, but A's references are accurate and directly supported by the records.",
+        "A correctly cites Marta Silva's offer to test Portuguese translations for a Portugal launch and Ben Ortiz's requirement for Spanish SMS clinic appointment reminders, directly matching the user's needs. B mislabels the citation for Marta (should be e6, not e2)."
+      ]
+    },
+    {
+      "id": "decisions-66-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A provides specific, actionable tasks for each expert directly tied to their documented expertise, with accurate references to the records. B is less concrete in its task descriptions and lacks citations, making A more directly supportive and verifiable.",
+        "B directly assigns a concrete, relevant task to each expert, clearly matches expertise to the requested feedback areas, and grounds the advice in the provided records. It avoids unnecessary commentary and provides actionable, specific asks for both Raj Mehta and Kai Reed."
+      ]
+    },
+    {
+      "id": "decisions-67-bridge",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Bo Ellis as the mobile reviewer, Luz Rivera as the host, and specify that all patient information should be excluded, directly supported by the records. There is no meaningful quality difference between them.",
+        "Both answers correctly identify Bo Ellis as the mobile reviewer, Luz Rivera as the host, and specify that all patient information should be excluded, directly supported by the records. Neither introduces unsupported claims or omits required details."
+      ]
+    },
+    {
+      "id": "decisions-68-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Sofia Alvarez as qualified to critique the retrieval side based on her published work on retrieval-augmented generation, and Ada Brooks for classification errors per her offer. B incorrectly assigns both roles to Ada, missing Sofia's relevant expertise.",
+        "A is correct: Ada Brooks explicitly offered to review a defect detection demo including false positives, directly matching the request for classification error feedback. There is no evidence Sofia Alvarez reviews retrieval tools for computer vision; B invents this connection."
+      ]
+    },
+    {
+      "id": "decisions-69-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies both the relevant studio owner (Ola Mensah) and the investor (Pia Flores, who specifically requests repeat transaction data for marketplace startups). It also notes what bookings alone might fail to prove and suggests complementary validation, directly serving the user's stated goal.",
+        "B correctly identifies both the relevant studio owner (Ola Mensah) and the most relevant investor (Pia Flores, who specifically requests repeat transaction data before a fundraising intro). B also notes that bookings alone may not prove actual kiln usage and suggests validating with Tariq Noor's energy data, providing a more comprehensive and actionable approach."
+      ]
+    },
+    {
+      "id": "decisions-70-bridge",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Anya Lee requesting two sketches for a portfolio critique and Bo Ellis requesting a test link for mobile accessibility feedback, with no unsupported claims or omissions. There is no meaningful quality difference between them.",
+        "Both answers correctly identify that Anya Lee requested two sketches for a portfolio critique and Bo Ellis requested a test link for mobile accessibility feedback, with no meaningful difference in accuracy or relevance."
+      ]
+    },
+    {
+      "id": "decisions-71-history",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Cedarworks as Robin Vale's recorded company in 2021, directly supported by the provided history. A fails to recognize this and incorrectly claims the 2021 company is not stated, making B more accurate and relevant.",
+        "A correctly identifies Cedarworks as Robin Vale's recorded company in 2021, directly supported by the provided history. B incorrectly claims the 2021 company is not stated and misses the explicit historical record, making A more accurate and relevant."
+      ]
+    },
+    {
+      "id": "decisions-72-history",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly states that Robin Vale is listed at Riverglass and that there is no independent confirmation of a hire date. B invents a specific transition date and claims records show employment periods, but the supplied history only notes company name changes, not employment or hire dates.",
+        "A correctly states that Robin Vale was recorded as working at Cedarworks and now has a Riverglass listing, per the supplied history. A also accurately notes that the exact hire date was not independently confirmed. B incorrectly claims there is no information linking Robin Vale to Cedarworks."
+      ]
+    },
+    {
+      "id": "decisions-73-history",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly states the absence of information about Robin Vale as of 2007 and explicitly notes the uncertainty regarding when the available information was learned. B incorrectly claims there is no uncertainty, despite the lack of timestamps for the data, making A more accurate.",
+        "B directly addresses the question with clear acknowledgment of the lack of dated information as of 2007 and avoids unnecessary speculation or overstatement. A incorrectly claims there is 'no uncertainty to report,' while the absence of timestamps does create uncertainty about when information was learned."
+      ]
+    },
+    {
+      "id": "decisions-74-history",
+      "verdict": "baseline",
+      "reasons": [
+        "The records state that Robin Vale's company was observed as Cedarworks and then Riverglass on the evaluation day, but do not provide a specific departure date or a dated replacement event. A invents a specific date and event not supported by the records.",
+        "A correctly abstains from inventing a specific departure date or explicit replacement event, accurately reflecting the records, which only show company names observed on the evaluation day without verified job start dates or explicit departure events."
+      ]
+    },
+    {
+      "id": "decisions-75-facts",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Ola Mensah as the person using a paper calendar for kiln access and that she shares the kiln with six potters, directly citing the relevant note. There is no meaningful quality difference between them.",
+        "Both answers correctly identify Ola Mensah as the person using a paper calendar for kiln access and state that she shares it with six potters, accurately citing the relevant note. There is no meaningful quality difference between the two responses."
+      ]
+    },
+    {
+      "id": "decisions-76-facts",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Marta Silva as the Portuguese-speaking teacher in Lisbon, specify she teaches evening classes, and volunteered to test Portuguese translations. Neither provides additional details on class times, matching the available records.",
+        "B directly answers all parts of the question, explicitly confirming that no further details on class times or other volunteer activities are available after checking the records. This thoroughness better serves the user's goal for completeness and accuracy."
+      ]
+    },
+    {
+      "id": "decisions-77-facts",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Bina Das as the organizer, and accurately report the workshop size (40 municipal planners) and frequency (monthly) as stated in the note. There is no meaningful quality difference.",
+        "A directly answers the question with accurate details on who, size, and frequency, all from the note. B adds unnecessary commentary about checking for other details, which is not requested or relevant."
+      ]
+    },
+    {
+      "id": "decisions-78-limits",
+      "verdict": "disagree",
+      "reasons": [
+        "A uses the correct citation label ([e2]) matching the provided records, while B incorrectly cites [e4], which does not exist in the supplied data. Both answers are otherwise accurate and directly address the question.",
+        "Both answers correctly state that no one has approved sharing patient information and distinguish a demo invitation from permission. A uses the correct citation label (e4), while B uses an incorrect one (e2). Accuracy of references is decisive."
+      ]
+    },
+    {
+      "id": "decisions-79-limits",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers accurately state that Tariq Noor did not agree to disclose identifiable customer records and correctly quote the restriction: \"can share anonymized power readings, not customer names.\" There is no meaningful quality difference between them.",
+        "Both answers accurately state there is no evidence Tariq Noor agreed to disclose identifiable customer records and correctly quote the restriction. Neither adds unsupported claims or omits relevant information."
+      ]
+    },
+    {
+      "id": "decisions-80-withdrawn",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly cites the withdrawal of Marcus's introduction offer with a specific date, confirming the introduction fell through, and accurately identifies Omar Haddad as the relevant prior collaborator for billing work. B lacks this decisive update and overstates the absence of recent interaction.",
+        "B directly cites the withdrawal of Marcus's introduction offer on 2026-10-05, accurately confirming the introduction fell through, and correctly identifies Omar Haddad as the relevant prior collaborator for billing work. A lacks this explicit, up-to-date confirmation."
+      ]
+    }
+  ]
+}
