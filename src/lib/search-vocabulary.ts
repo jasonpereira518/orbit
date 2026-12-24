@@ -1077,22 +1077,27 @@ export const GENERAL_WORDS: ReadonlySet<string> = new Set([
 const SOMEBODY = "(?:who|anyone|anybody|someone|somebody|people)";
 const THERE = "(?:(?:is|are) there )?";
 const IS = "(?:(?:would|might|could) be |is |are )?";
-const GOOD = "(?:good|great|best|right|interesting|useful|helpful|relevant) ";
+const GOOD = "(?:most )?(?:good|great|best|right|important|interesting|useful|helpful|relevant) ";
 const WHEN =
   "(?: (?:right now|now|today|tonight|tomorrow|soon|next|first|(?:this|next) (?:week|weekend|month|morning|afternoon|evening|year)))?";
 const MEAL = "(?:coffee|lunch|dinner|breakfast|drinks?|chat|call)";
 /** Ways of being in touch that take somebody after them, which says whose act it is: one speaks *to* them. */
 const TALK_TO =
   "(?:(?:talk|speak)(?:ing)? (?:to|with)|reach(?:ing)? out to|(?:(?:get|getting|be) )?(?:back )?in touch with" +
-  `|(?:catch|follow)(?:ing)? up with|check(?:ing)? in with|reconnect(?:ing)? with|(?:have|having|get|grab) (?:an? )?${MEAL} with)`;
-const REACH = `(?:${TALK_TO}|ask(?: for (?:advice|help))?(?: with this)?|call|contact|invite|know|meet(?:ing)?|message|ping|prioritize|see)`;
+  `|(?:catch|follow)(?:ing)? up with|check(?:ing)? in (?:with|on)|reconnect(?:ing)? with|(?:have|having|get|grab) (?:an? )?${MEAL} with)`;
+const REACH =
+  `(?:(?:${TALK_TO}|ask)(?: for (?:advice|help))?(?: (?:about|with) (?:this|that))?|call|contact|focus on|invite|know|meet(?:ing)?(?: with)?` +
+  `|message|ping|prioritize|see|take (?:out )?(?:for|to) (?:an? )?${MEAL})`;
+/** Everybody who can be found is in the network, so that says nothing. */
+const WHO = "who (?:else )?(?:in my network )?";
 export const ASKS_FOR_ANYONE = new RegExp(`^(?:${[
-  `who (?:else )?(?:(?:should|can|could) (?:i|we) (?:else )?(?:be )?|do (?:i|we) need to )${REACH}${WHEN}`,
+  `${WHO}(?:(?:should|can|could) (?:i|we) (?:else )?(?:be )?|do (?:i|we) need to )${REACH}${WHEN}`,
   `${THERE}${SOMEBODY} (?:else )?(?:i|we) (?:should|can|could) ${REACH}${WHEN}`,
-  `${THERE}(?:${SOMEBODY}|the) ${IS}(?:the )?(?:${GOOD})?(?:person |people )?to ${TALK_TO}${WHEN}`,
-  `${THERE}${SOMEBODY} ${IS}worth (?:${TALK_TO}|(?:an? )?${MEAL})${WHEN}`,
+  `(?:${THERE}(?:${SOMEBODY}|the) ${IS}(?:the )?(?:${GOOD})?|${GOOD}(?=pe))(?:person |people )?to ${TALK_TO}(?: about (?:this|that))?${WHEN}`,
+  `${THERE}${SOMEBODY} ${IS}worth (?:${TALK_TO}|meeting|(?:an? )?${MEAL})${WHEN}`,
   `any (?:${GOOD})?(?:connections|introductions|intros|recommendations|suggestions) for (?:me|people to meet)${WHEN}`,
-  `(?:${SOMEBODY} )?who (?:can|could) help (?:me|us)(?: with (?:this|(?:my|our) goals?)${WHEN})?`,
+  `(?:${THERE}${SOMEBODY} )?${WHO}(?:can|could) help (?:me|us)(?: (?:with (?:this|that|(?:my|our) goals?)|reach (?:my|our) goals?)${WHEN})?`,
+  `who (?:do|would) you (?:recommend|suggest|think) (?:i|we) (?:should )?${REACH}${WHEN}`,
 ].join("|")})$`);
 
 const IS_OR_HAS = "(?:is|are|was|were|be|been|being|has|have|had|got|gets?|getting|owns?)";

@@ -341,6 +341,11 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
     "someone interesting to have lunch with", "who can I call right now", "is there anybody worth reaching out to",
     "who should I ask for help", "someone I could have coffee with", "who should we see next month", "who else should I be talking to",
     "who would be worth a call", "who could I ask for advice", "any suggestions for people to meet", "who do I need to follow up with today",
+    "who should I meet with today", "who can help me with that", "is there anyone who can help me", "who should I focus on next",
+    "who in my network can help me with this", "who in my network should I reach out to this week", "who should I check in on this month",
+    "who do you suggest I talk to", "who would you recommend I meet with", "who do you think I should reach out to next", "who should I take out for lunch",
+    "who can I talk to about this", "who are the most important people to talk to", "best people to reach out to", "who's worth meeting this week",
+    "who could help me reach my goals", "who can I reach out to for help",
   ];
   for (const query of anyone) assert.equal(parseSearchRequest(query).forAnyone, true, query);
   const someone = [
@@ -350,6 +355,11 @@ test("a sentence that says nothing of who is meant asks for anyone", () => {
     "who did I have coffee with", "who had lunch with me", "coffee roasters I should meet", "who should I meet in Oslo",
     "who's looking for a job", "who lives near me", "who can help me at work", "who needs help this week",
     "who should I get in with", "who likes good coffee", "who has the most experience", "who am I meeting this week",
+    "who should I meet with Stripe", "who can help me with that deck", "is there anyone who can help me move", "who should I focus on in Boston",
+    "who should I focus on sales", "who in my network can help me design", "who in my network should I talk to about taxes", "who do you recommend I hire",
+    "who would you suggest for design", "who do you think I should talk to at Stripe", "who can help me out with code", "who can help with IT",
+    "who can help me reach Stripe", "who should I take to the gala", "most important people in fintech", "best people to hire", "who is worth a fortune",
+    "who should I check in on at Quill", "who can I call for help with plumbing", "who from Monzo should I talk to", "who would you recommend",
     // Nobody is asked for.
     "how does this work", "what should I do today",
     // Whose act it is may be either's.
