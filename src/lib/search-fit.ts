@@ -11,7 +11,7 @@ import { nameTokens } from "@/lib/names/key";
 import { isLoneLetter } from "@/lib/search-cues";
 import { wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
-import { DESCRIBES_GRADUATES } from "@/lib/search-vocabulary";
+import { DESCRIBES_GRADUATES, partOfOtherJobs } from "@/lib/search-vocabulary";
 
 export type Candidate = {
   id: string;
@@ -312,7 +312,7 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
     stem: fold(word.stem),
     text: ` ${wordsOf(word.text).join(" ")} `,
     needles: needlesOf(word),
-    who: (word.who ?? []).map((other) => ` ${wordsOf(other).join(" ")} `),
+    who: (word.who ?? []).map((one) => [one, ...partOfOtherJobs(one)].map((phrase) => ` ${wordsOf(phrase).join(" ")} `)),
   });
   const asked = wordsInFull(request.words).map(prepare);
   const isAsked = (word: ReturnType<typeof prepare>) =>
@@ -339,10 +339,14 @@ export function goalMatcher(goals: SearchRequest[], request: SearchRequest): Goa
     match: (person, inNotes = "") => {
       const { title, company, school, industry, location, howMet, aiSummary, tags = [] } = person;
       const text = textOf([title, company, school, industry, location, howMet, aiSummary, ...tags]);
-      // Where the search looks for whoever sees to it.
-      const [work, home] = [textOf([title, industry, ...tags]), textOf([location, ...tags])];
+      // Where the search looks for whoever sees to it: what they do in one text, and each tag.
+      const textsOf = (...fields: typeof title[]) =>
+        textOf([fields.join(" "), ...tags].map((field) => field.replaceAll("|", " "))).split("|");
+      const [work, home] = [textsOf(title, industry), textsOf(location)];
+      const seesTo = ({ word, who }: (typeof forNotes)[number]) =>
+        (word.whoLives ? home : work).some((some) => who.some(([one, ...others]) => some.includes(one) && !mentions(some, others)));
       const worth = (word: (typeof forNotes)[number]) => {
-        if (mentions(text, word.needles) || mentions(word.word.whoLives ? home : work, word.who)) return 1;
+        if (mentions(text, word.needles) || seesTo(word)) return 1;
         return inNotes[placeInNotes.get(word) ?? -1] === "1" ? NOTED : 0;
       };
       return prepared.reduce(

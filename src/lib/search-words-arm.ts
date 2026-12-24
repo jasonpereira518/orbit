@@ -17,6 +17,7 @@ import { escapeLike } from "@/lib/contact-search-rank";
 import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
 import { relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { partOfOtherJobs } from "@/lib/search-vocabulary";
 
 export type WordHit = {
   id: string;
@@ -264,13 +265,19 @@ function says(vector: SQL, terms: Term[], labels = ""): SQL {
   return sql`${vector} @@ to_tsquery('simple', ${query})`;
 }
 
+/** As `says`, but where a term is only part of somebody else's job, as "investor" is of "investor relations". */
+function saysOfJob(vector: SQL, who: Term[]): SQL {
+  const meant = who.map(({ phrase }) => [`'${phrase}'`, ...partOfOtherJobs(phrase).map((job) => `!'${job}'`)].join(" & "));
+  return sql`${vector} @@ to_tsquery('simple', ${meant.map((one) => `(${one})`).join(" | ")})`;
+}
+
 /**
  * Whether they see to it. What an employer is called, a relative does or somebody met them through
  * is not what they do themselves. The labels are looked at first, as they cost less.
  */
 function seesTo({ who, whoLives }: Matcher): SQL {
   const field = whoLives ? sql`contacts.location` : sql`concat_ws(' ', contacts.title, contacts.industry)`;
-  return sql`(${says(sql`contacts.search_tsv`, who, whoLives ? "C" : "BC")} and ${says(sql`to_tsvector('simple', ${field})`, who)})`;
+  return sql`(${says(sql`contacts.search_tsv`, who, whoLives ? "C" : "BC")} and ${saysOfJob(sql`to_tsvector('simple', ${field})`, who)})`;
 }
 
 /** A "1" or "0" for each word, in order: whether somebody's notes or summary have it or a form of it. */
@@ -660,7 +667,7 @@ export async function wordsArm(
       select tag.id, ${bitsOf(matchers, inTag, (terms) => says(sql`tag.words`, terms))} as tagged,
         ${bitsOf(matchers, (m) => m.shortInTag, (terms) => says(sql`tag.words`, terms))} as tagged_short,
         ${bitsOf(matchers, (m) => m.alike, (terms) => says(sql`tag.words`, terms))} as alike,
-        ${bitsOf(matchers, (m) => m.who, (terms) => says(sql`tag.words`, terms))} as sees
+        ${bitsOf(matchers, (m) => m.who, (terms) => saysOfJob(sql`tag.words`, terms))} as sees
       -- Postgres reads "vc/angel" and "vc.angel" as one word each, a path and a host.
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
       where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike, ...m.who]))}

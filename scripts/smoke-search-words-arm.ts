@@ -12,8 +12,9 @@ import { getDb } from "../src/db";
 import { contactExperiences, contactTags, contacts, tags } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
-import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE } from "../src/lib/search-fit";
+import { goalMatcher, LOOKS_ALIKE, ONLY_LOOKS_ALIKE, type PersonText } from "../src/lib/search-fit";
 import { parseSearchRequest, type RequestWord } from "../src/lib/search-request";
+import { NEEDS, partOfOtherJobs, SOMEBODY_ELSES_JOB } from "../src/lib/search-vocabulary";
 import { wordsArm, type WordHit } from "../src/lib/search-words-arm";
 import { run } from "./smoke/_env";
 import { checker } from "./smoke/check";
@@ -586,6 +587,64 @@ async function weightsOfNeeds() {
   t.check("a mention of pottery comes before a job in a title", same(ids(raised), [mention, job]), show(raised));
 }
 
+/** For each word that whoever sees to a need shares with somebody else's job, titles of those who do see to it. */
+const THEIR_TITLES: Record<string, string[]> = {
+  admissions: ["Director of Admissions", "Admissions Counselor", "Head of Admissions"],
+  chief: ["Chief Operating Officer", "Chief Technology Officer", "Finance Chief"],
+  cleaner: ["Cleaner", "House Cleaner", "Domestic Cleaner"],
+  cleaning: ["House Cleaning", "Owner of a Cleaning Service", "Home Cleaning Lead"],
+  communications: ["Communications Director", "Head of Communications", "Corporate Communications"],
+  compensation: ["Compensation Analyst", "Head of Compensation", "Compensation and Benefits"],
+  compliance: ["Head of Compliance", "Compliance Analyst", "Compliance Manager"],
+  customs: ["Customs Broker", "Customs Officer", "Customs Specialist"],
+  director: ["Director of Engineering", "Sales Director", "Regional Director"],
+  growth: ["Head of Growth", "Growth Manager", "VP Growth"],
+  investor: ["Investor", "Early-Stage Investor", "Private Investor"],
+  nutrition: ["Nutrition Counselor", "Sports Nutrition", "Nutrition Consultant"],
+  runner: ["Trail Runner", "Ultra Runner", "Keen runner"],
+  teacher: ["English Teacher", "Maths Teacher", "High School Teacher"],
+  therapist: ["Therapist", "Child Therapist", "CBT Therapist"],
+  underwriter: ["Underwriter", "Senior Underwriter", "Property Underwriter"],
+};
+
+/** An investor may put money into something, and an investor relations manager does not. */
+async function jobsOfSomebodyElse() {
+  const U = fakeUserId("elses_job");
+  const everyone = new Map<string, { title?: string; tags?: string[] }>();
+  const titles = [...SOMEBODY_ELSES_JOB.map((job) => `Senior ${job}`), ...Object.values(THEIR_TITLES).flat(), "Clerk"];
+  for (const title of titles) everyone.set(await add(U, "Ann Moe", { title }), { title });
+  for (const [title, name] of [["Clerk", "investor"], ["Investor relations", "investor"], ["Clerk", "investor relations"]]) {
+    everyone.set(await add(U, "Ann Moe", { title, tags: [name] }), { title, tags: [name] });
+  }
+  for (const industry of ["Growth", "Growth equity"]) everyone.set(await add(U, "Ann Moe", { industry }), { industry } as object);
+
+  const wrong: string[] = [];
+  const differ: string[] = [];
+  const sought = new Set<string>();
+  for (const [asked, sees] of NEEDS) {
+    if (!sees.some((one) => THEIR_TITLES[one] || partOfOtherJobs(one).length)) continue;
+    const query = asked.at(-1)!;
+    const request = parseSearchRequest(query);
+    const who = [...new Set(request.words.flatMap((word) => word.who ?? []))];
+    const found = new Set(ids(await search(U, query)));
+    const matcherOf = (words: RequestWord[]) => goalMatcher([{ words, looksLikeName: false }], { words: [], looksLikeName: false }).match;
+    const [match, itself] = [matcherOf(request.words), matcherOf(request.words.map((word) => ({ ...word, who: undefined })))];
+    const word = (title: string, one: string) => ` ${title.toLowerCase().replace(/[^a-z]+/g, " ")} `.includes(` ${one} `);
+    for (const [id, { title = "", ...rest }] of everyone) {
+      if (found.has(id) !== match({ title, ...rest } as PersonText) > 0) differ.push(`${query}: ${title} ${JSON.stringify(rest)}`);
+      // What is asked for finds whoever has the word itself, whatever their job is.
+      if (Object.keys(rest).length || itself({ title } as PersonText) > 0) continue;
+      const theirs = who.filter((one) => word(title, one));
+      const isElses = SOMEBODY_ELSES_JOB.some((job) => title === `Senior ${job}`) && !theirs.some((one) => title === `Senior ${one}`);
+      if (found.has(id) !== (theirs.length > 0 && !isElses)) wrong.push(`${query}: ${title}`);
+      if (found.has(id)) theirs.forEach((one) => sought.add(one));
+    }
+  }
+  t.check("a job of somebody else's finds nobody by a word of it, and the word by itself finds them", wrong.length === 0, show(wrong));
+  t.check("each such word finds its own", same(Object.keys(THEIR_TITLES).filter((word) => !sought.has(word)), []), show([...sought]));
+  t.check("as goals are matched with, in fields and tags alike", differ.length === 0, show(differ));
+}
+
 /** More people match than are looked at closely, and the best of them hold the last ids. */
 async function crowds() {
   const work = fakeUserId("crowd_work");
@@ -960,6 +1019,7 @@ async function main() {
   await placesOfSeveralWords();
   await weights();
   await weightsOfNeeds();
+  await jobsOfSomebodyElse();
   await crowds();
   await crowdsWhoSeeToIt();
   await crowdsOnSeveralWords();

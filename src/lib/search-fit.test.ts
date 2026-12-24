@@ -365,6 +365,22 @@ test("whoever sees to what a goal is about is known by their title, field or tag
   assert.equal(met("Dutch", { howMet: "On a trip to the Netherlands", company: "Netherlands Dairy", title: "Head of Netherlands" }), 0);
 });
 
+test("whoever has somebody else's job sees to nothing for a word of it", () => {
+  const rows: [goal: string, theirs: string[], others: string[]][] = [
+    ["Raise money", ["Investor", "Early-Stage Investor"], ["Investor Relations Manager"]],
+    ["Treat my anxiety", ["Therapist", "Child Therapist"], ["Massage Therapist", "Speech-Language Therapist"]],
+    ["Fix my bad back", ["Physical Therapist"], ["Massage Therapist"]],
+    ["Learn about leadership", ["Sales Director", "Chief Operating Officer"], ["Film Director", "Fire Chief"]],
+  ];
+  for (const [goal, theirs, others] of rows) {
+    for (const title of theirs) assert.ok(goalMatch({ title }, goals(goal), nothing) > 0, `${goal}: ${title}`);
+    for (const title of others) assert.equal(goalMatch({ title }, goals(goal), nothing), 0, `${goal}: ${title}`);
+  }
+  // What one field or tag says is not taken back by another.
+  assert.ok(goalMatch({ title: "Investor Relations Manager", tags: ["investor"] }, goals("Raise money"), nothing) > 0);
+  assert.equal(goalMatch({ title: "Clerk", tags: ["investor relations"] }, goals("Raise money"), nothing), 0);
+});
+
 test("a goal word found in any field counts the same", () => {
   const fields = ["title", "company", "school", "industry", "location", "howMet", "aiSummary"] as const;
   for (const field of fields) assert.equal(goalMatch({ [field]: "robotics" }, goals("robotics"), nothing), 1, field);

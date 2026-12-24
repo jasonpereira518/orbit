@@ -7,7 +7,7 @@ import { otherForms, parseSearchRequest, wordsInFull } from "@/lib/search-reques
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
 import {
   ASKS_FOR_ANYONE, GENERAL_WORDS, KEEPS_ENDING, NEEDS, PEOPLE_OF, PLACES_IN, REQUEST_FILLER, SAME_PLACE, SAME_ROOT, SAME_WORK,
-  SAYS_NOT_WHO, WHOLE_WORDS, WIDER_WORK,
+  partOfOtherJobs, SAYS_NOT_WHO, SOMEBODY_ELSES_JOB, WHOLE_WORDS, WIDER_WORK,
 } from "@/lib/search-vocabulary";
 
 const words = (query: string) => parseSearchRequest(query).words;
@@ -1176,7 +1176,7 @@ test("whoever sees to what somebody needs is looked for as well", () => {
     ["a leaking sink", [["leaking", undefined], ["sink", "plumber"]]],
     ["who can help with taxes for my small business", [["taxes", "accountant"]]],
     // What says something only together still has each of its words.
-    ["who could help me raise money?", [["raise", "angel investor"], ["money", "angel investor"]]],
+    ["who could help me raise money?", [["raise", "investor"], ["money", "investor"]]],
     ["my cat in Leeds", [["cat", "veterinarian"], ["leeds", undefined]]],
     ["someone who keeps the books", [["keeps", "bookkeeper"], ["books", "bookkeeper"]]],
     ["head of design", [["head", "director"], ["design", undefined]]],
@@ -1201,17 +1201,10 @@ test("whoever sees to what somebody needs is looked for as well", () => {
 
 test("nobody sees to a need for sharing a word with whoever does", () => {
   const rows: [query: string, title: string][] = [
-    ["who can help with anxiety", "massage therapist"], ["who treats depression", "physical therapist"],
-    ["who could help us raise money", "investor relations manager"], ["who can reduce our churn", "growth equity associate"],
     ["who likes drawing", "house painter"], ["who can repaint my kitchen", "cake decorator"],
-    ["who could redecorate the hall", "cake decorator"], ["who goes jogging", "food runner"],
-    ["who can help with a college application", "hospital admissions clerk"], ["we need a maid", "dry cleaner"],
-    ["someone to clean my home", "data cleaning specialist"], ["who can speak about leadership", "film director"],
-    ["who is in leadership", "fire chief"], ["who is the VP of finance", "head chef"], ["someone to fix my car", "parking garage attendant"],
-    ["my brakes are squealing", "automotive designer"], ["I need insurance", "mortgage underwriter"], ["exam prep for my son", "yoga teacher"],
-    ["who can write a press release", "satellite communications engineer"], ["how do I ask for a pay rise", "workers compensation judge"],
-    ["who could fix my diet", "animal nutrition scientist"], ["who can draw a blueprint", "architectural photographer"],
-    ["who knows about money laundering", "environmental compliance engineer"], ["who knows about tariffs", "customs folklore lecturer"],
+    ["who could redecorate the hall", "cake decorator"], ["who is the VP of finance", "head chef"],
+    ["someone to fix my car", "parking garage attendant"], ["my brakes are squealing", "automotive designer"],
+    ["who can draw a blueprint", "architectural photographer"],
   ];
   for (const [query, title] of rows) {
     const who = words(query).flatMap((word) => word.who ?? []);
@@ -1654,6 +1647,17 @@ test("a place beside another is a place, unless some other word makes one name o
   // "Greater Boston" is Boston, and no part of it.
   for (const query of ["anyone in greater Boston", "someone from greater Boston", "anyone from the greater Keswick area"]) {
     assert.ok(lightOnes(query).includes("greater"), query);
+  }
+});
+
+test("the jobs of somebody else each have a word of somebody who sees to a need, and more", () => {
+  const seeTo = [...new Set(NEEDS.flatMap(([, who]) => who))];
+  assert.equal(new Set(SOMEBODY_ELSES_JOB).size, SOMEBODY_ELSES_JOB.length);
+  for (const job of SOMEBODY_ELSES_JOB) {
+    assert.match(job, /^[a-z]+(?: [a-z]+)+$/);
+    assert.ok(seeTo.some((one) => partOfOtherJobs(one).includes(job)), job);
+    // Said out whole it is their job all the same.
+    assert.ok(!partOfOtherJobs(job).includes(job), job);
   }
 });
 
