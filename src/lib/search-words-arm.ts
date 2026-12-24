@@ -508,9 +508,9 @@ export async function wordsArm(
   const weightOf = (i: number) =>
     isLight[i]
       ? sql`${num(lightShare)} * ${leastRare([i, ...words.flatMap((_, j) => (isLight[j] ? [] : [j]))])}`
-      // However rare a "job" is, it says less than the company it is at.
-      : words[i].raised
-        ? leastRare([i, ...beside(i)])
+      // However rare a "job" is, and wherever it is said, it says less than the company it is at.
+      : words[i].raised && beside(i).length
+        ? sql`least(${col("r", i)}, ${num(PLACE.other)} * ${leastRare(beside(i))})`
         : sql`${num(words[i].share ?? 1)} * ${rarityOf(i)}`;
   /**
    * What only seeing to a word is worth. A need is one word however many it takes to say, and never
@@ -521,6 +521,12 @@ export async function wordsArm(
   const needPlace = (i: number) => {
     const own = sql.join(inNeed(i).map((j) => col("w", j)), sql` + `);
     return sql`${num(PLACE.other)} * least(${sql.join([sql`1`, ...beside(i).map((j) => sql`${col("w", j)} / ${num(words[j].share ?? 1)} / (${own})`)], sql`, `)})`;
+  };
+  /** How many people have a word. Whoever only sees to it makes it no less rare, but one that is seen to is not unheard of. */
+  const peopleWith = (i: number) => {
+    const all = sql`coalesce(sum(people) filter (where ${has("hit", bit(i))}), 0)`;
+    if (!seen.includes(i)) return all;
+    return sql`greatest(coalesce(sum(people) filter (where ${has("(hit & ~only_sees)", bit(i))}), 0), least(1, ${all}))`;
   };
   const orNeed = (row: string, i: number, place: SQL) =>
     seen.includes(i) ? sql`case when ${has(`${row}.only_sees`, bit(i))} then ${col("weights.s", i)} else ${place} end` : place;
@@ -700,7 +706,7 @@ export async function wordsArm(
         )}
         from (
           select ${total}::float8 as total, ${forEachWord(
-            (i) => sql`coalesce(sum(people) filter (where ${has("hit", bit(i))}), 0)::float8 as ${col("n", i)}`,
+            (i) => sql`${peopleWith(i)}::float8 as ${col("n", i)}`,
             sql`, `
           )}
           from combinations

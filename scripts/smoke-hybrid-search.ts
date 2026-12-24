@@ -497,6 +497,17 @@ async function seenTo(db: Db) {
     check(`"${query}" finds ${expected.join(", ") || "nobody"}`, same(people, expected), people.join(", "));
   }
 
+  // However many see to what somebody sells, what is sold says more than that they sell.
+  const sold = "smoke-hybrid-seen-to-sold";
+  await addPeople(db, sold, [
+    { fullName: "Ann Sure", title: "Insurance Agent", closeness: 5 },
+    { fullName: "Bo Quill", title: "Sales Manager", closeness: 95 },
+    ...["Cy", "Di", "Ed"].map((first) => ({ fullName: `${first} Risk`, title: "Actuary", closeness: 50 })),
+    ...Array.from({ length: 20 }, (_, i) => clerk(`Ida ${i}`, {})),
+  ]);
+  const sellers = names(await hybridSearchContacts(sold, { query: "who sells insurance" }));
+  check("the insurance agent comes before the sales manager, whoever else sees to insurance", sellers[0] === "Ann Sure", sellers.join(", "));
+
   // Neither closeness nor a goal carries them past somebody with more of the words themselves.
   const several = "smoke-hybrid-seen-to-several";
   await addPeople(db, several, [

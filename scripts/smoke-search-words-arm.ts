@@ -561,6 +561,31 @@ async function weights() {
   t.check("an account with nobody in it still gets weights", stranger.hits.length === 0 && stranger.weights.length === 2);
 }
 
+/** How rare a word is goes by whoever has it, and not by whoever only sees to it. */
+async function weightsOfNeeds() {
+  /** Thirty people: designers, whoever has the word "insurance", whoever sees to it, and clerks. */
+  const weightsWith = async (having: number, seeing: number) => {
+    const U = fakeUserId("weights_need");
+    const crowds: [string, number][] = [["Designer", 5], ["Insurance agent", having], ["Actuary", seeing], ["Clerk", 25 - having - seeing]];
+    for (const [title, size] of crowds) await addCrowd(U, { title }, size);
+    return (await search(U, "designer insurance")).weights;
+  };
+  const one = await weightsWith(1, 0);
+  const more = await weightsWith(1, 8);
+  t.check("a word one person has weighs the same beside eight who only see to it", same(one, more), show([one, more]));
+  const none = await weightsWith(0, 8);
+  t.check("one that nobody has and somebody sees to weighs no more", none.every(Number.isFinite) && none[1] > 0 && none[1] <= one[1], show([one, none]));
+  t.check("and one that nobody has or sees to weighs more, as any other", (await weightsWith(0, 0))[1] > one[1]);
+
+  // A small word that is raised for a need says less than what stands beside it, wherever that is said.
+  const jobs = fakeUserId("weights_raised");
+  const mention = await add(jobs, "Ann Notes", { notes: "Asked about pottery." });
+  const job = await add(jobs, "Bo Job", { title: "Job evaluator", closeness: 95 });
+  await addCrowd(jobs, { title: "Clerk" }, 18);
+  const raised = await search(jobs, "find a job in pottery");
+  t.check("a mention of pottery comes before a job in a title", same(ids(raised), [mention, job]), show(raised));
+}
+
 /** More people match than are looked at closely, and the best of them hold the last ids. */
 async function crowds() {
   const work = fakeUserId("crowd_work");
@@ -934,6 +959,7 @@ async function main() {
   await otherWaysOfSayingIt();
   await placesOfSeveralWords();
   await weights();
+  await weightsOfNeeds();
   await crowds();
   await crowdsWhoSeeToIt();
   await crowdsOnSeveralWords();
