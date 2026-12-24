@@ -310,7 +310,7 @@ export function AttendeeRoster({
         ) : null}
       </div>
 
-      <ul className="divide-y divide-border/70 rounded-2xl border border-border/70 bg-card">
+      <ul className="divide-y divide-border/70 panel">
         {visible.map((row) => {
           const connected = row.contactId !== null;
           const match = matchById.get(row.id);
@@ -463,7 +463,7 @@ export function AttendeeRoster({
       ) : null}
 
       {actionable.length > 0 ? (
-        <div className="sticky bottom-4 flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-3 shadow-lg">
+        <div className="sticky bottom-4 flex items-center justify-between gap-3 panel p-3 shadow-lg">
           <p className="text-sm text-muted-foreground">
             {actionable.length} {actionable.length === 1 ? "person" : "people"} selected
           </p>

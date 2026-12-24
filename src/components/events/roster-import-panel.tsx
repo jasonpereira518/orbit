@@ -66,7 +66,7 @@ export function RosterImportPanel({ eventId }: { eventId: string }) {
   }
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5">
+    <div className="panel p-5">
       <h2 className="font-medium text-ink">Add the guest list</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Paste it from the event page, or upload a CSV export. One person per line — names,
