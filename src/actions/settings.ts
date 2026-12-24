@@ -485,10 +485,10 @@ export async function saveStyleProfile(text: string) {
   const db = await getDb();
   await db
     .insert(userSettings)
-    .values({ userId, writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date() })
+    .values({ userId, writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date(), writingStyleProfileAuto: false })
     .onConflictDoUpdate({
       target: userSettings.userId,
-      set: { writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date() },
+      set: { writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date(), writingStyleProfileAuto: false },
     });
   return { ok: true as const, styleProfile: stored };
 }

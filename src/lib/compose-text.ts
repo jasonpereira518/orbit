@@ -11,6 +11,12 @@ export type ComposeChannel = (typeof COMPOSE_CHANNELS)[number];
  * `aiSubject` is the subject Orbit gave it, if any: one that differs is the person's own.
  */
 export type ComposeText = { subject: string; body: string; aiBody: string | null; aiSubject?: string };
+/**
+ * How a text that is leaving was written, for telling the person's own words from Orbit's
+ * (`@/lib/own-words-store`). `aiBody` is Orbit's last draft of it, null when Orbit drafted
+ * nothing. `handed`: the text came from somewhere else, so nobody can say whose words it is.
+ */
+export type Written = { aiBody: string | null; handed?: boolean };
 export type ComposePeople = { to: string[]; cc: string[]; bcc: string[] };
 /** Text as it is put away, on the device or set aside. `typed` is the undo step under it that outlives the window. */
 export type KeptText = ComposeText & { typed?: ComposeText };

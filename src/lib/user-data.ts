@@ -16,6 +16,7 @@ import { INBOX_IGNORED_CONTEXT } from "@/lib/email-intel/types";
 import { getDb, rowsOf } from "@/db";
 import {
   draftEdits,
+  draftFingerprints,
   actionItems,
   aiSuggestions,
   apiIdempotencyKeys,
@@ -788,7 +789,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   preferences: {
-    exports: [own(userSettings), own(draftEdits)],
+    exports: [own(userSettings), own(draftEdits), own(draftFingerprints)],
     counts: [],
     run: async () => {
       // Handled by `purgeUserSettings` at the end of `purgeUserData`, not here: what survives
@@ -927,6 +928,9 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
   // Orbit's drafts next to what was sent (`@/lib/draft-edits`): learned writing preferences, and
   // messages to other people, so they always go with the preferences, kept settings or not.
   await db.delete(draftEdits).where(eq(draftEdits.userId, userId));
+  // What Orbit remembers of messages that weren't in their own words. `own_words_since` goes with
+  // the settings row below, so recording starts over instead of trusting what is gone.
+  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, userId));
   const preserved = keepSettings
     ? await db.query.userSettings.findFirst({
         where: eq(userSettings.userId, userId),
