@@ -271,7 +271,7 @@ export function EventConnectionsCard({
   const needsAttention = connections.filter((c) => c.status === "needs_reauth").length;
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card">
+    <div className="panel">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <CalendarPlus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
