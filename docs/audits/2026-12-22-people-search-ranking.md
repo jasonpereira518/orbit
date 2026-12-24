@@ -20,11 +20,11 @@ All five hold for the ask bar, the v1 API and the MCP tool. Elsewhere, and for m
 
 | Where | What is different |
 | --- | --- |
-| Contacts | One or two letters find literal matches only, as before: "VC" finds no investor there. Literal matches are shown first, and the new order replaces them a moment later, unless another sort is chosen. A filter picks from the literal matches and the best 80 |
-| Chat, before it answers | For "who should I talk to this week?" this search finds nobody. Chat has its overdue follow-ups for that, and may look people up with the tool, which does use the goals. A model turns the question into filters: once it filters on Google, who left counts no more than who is there. For an open question a model then picks 12 of up to 60 people, so the order here is not the last word |
-| The constellation | It lights up who is found. The order plays no part |
-| Somebody named in chat; the ranking of mail | The search leaves closeness and goals out |
-| API, MCP tool, and the look-ups chat makes with it | Nobody is found by meaning. Contacts, the ask bar and the constellation ask for it from three words on, and chat always, where there is an AI key |
+| Contacts | One or two letters find literal matches only, as before: "VC" does not find an "Investor". Literal matches are shown first and the new order a moment later, unless another sort is chosen. A filter picks from the literal matches and the best 80 |
+| Chat, before it answers | Its search does not answer "who should I talk to this week?" from the goals; the tool that chat can call does. Where a model has made Google a filter, who left counts no more than who is there. When an open question finds more than 12 people, a model may choose among them, so the order here is not the last word |
+| The constellation | This search lights up the best 40 at most, so the order decides who is among them |
+| Somebody named in chat; the ranking of mail | Closeness and goals add nothing to the score |
+| Meaning | Contacts, the ask bar and the constellation ask for it from three words on, and so does chat's search, for any question. The API and the MCP tool do not |
 
 | Part | What it does | Files in `src/lib` |
 | --- | --- | --- |
@@ -225,15 +225,15 @@ the new one shows somebody wrong, or puts them first.
 
 **Usual, and the first three worth a task of their own**
 - **Needs and other names reach only what somebody listed.** Of 526 everyday requests, written with the titles that
-  would answer them, 421 find one (today 198). Even that flatters: whoever wrote them then added words for what was
-  missed. Before that, 136 of the last 169 did. "My tooth hurts" finds no dentist. The .933 for `synonym` is no measure
-  of this either: ten of its fifteen questions were tuned on, the bookcase among them.
+  would answer them, 421 find one (today 198), after words were added for some of what was missed. "My tooth hurts"
+  finds no dentist. The .933 for `synonym` is no measure of this: ten of its fifteen questions were tuned on, the
+  bookcase among them.
 - **A title with a slash.** "CEO" does not find a "Founder/CEO", nor "accountant" a "CPA/Accountant"; today neither.
   Postgres reads it as a path. It takes a change to the index or a second look at titles.
 - **A smaller town with a short state.** For "designers in California", one in "Fresno, CA" is level with one in Oslo.
   Towns in `PLACES_IN` are found, and "designers in CA" is right. **Worse.**
-- **By place of use** (first section): chat's search answers nothing from goals alone, and a filter on a company hides
-  who left it. On Contacts "VC", "PM" and "SF" find literal matches only.
+- **By place of use** (table in the first section): chat's search does not answer from the goals, and on Contacts
+  "VC", "PM" and "SF" find literal matches only.
 
 **Names and employers**
 - "garcia" misses Ana García, though "Ana Garcia" is found. It takes a stored name without accents.
