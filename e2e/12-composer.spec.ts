@@ -926,6 +926,8 @@ test("Follow up in a list opens the composer without drafting", async ({ page })
     () => expect(page.locator("#follow-up").getByText(/^Due /)).toBeVisible({ timeout: 10_000 })
   );
   const before = await calls(page);
+  // `openedFree` accepts an empty To, which for someone with an address would be a fault.
+  const chip = (box: Locator) => box.getByRole("button", { name: "Remove lina.listed@example.com" });
 
   await page.goto("/contacts");
   const popover = page.getByText("Easy follow-up", { exact: true });
@@ -938,6 +940,7 @@ test("Follow up in a list opens the composer without drafting", async ({ page })
   );
   const listed = await pressUntilOpen(page, page.getByRole("button", { name: "Follow up", exact: true }), `Message ${name}`);
   await expect(popover).toHaveCount(0);
+  await expect(chip(listed)).toBeVisible();
   await openedFree(page, listed, before);
   // Back where the press came from, though the popover that held the button is gone.
   await expect(trigger).toBeFocused();
@@ -956,6 +959,7 @@ test("Follow up in a list opens the composer without drafting", async ({ page })
   }).toPass({ timeout: 60_000 });
   await schedule.click();
   const graphed = await pressUntilOpen(page, page.getByRole("button", { name: "Follow up", exact: true }), `Message ${name}`);
+  await expect(chip(graphed)).toBeVisible();
   await openedFree(page, graphed, before);
 });
 
