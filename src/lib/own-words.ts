@@ -42,9 +42,19 @@ export function ownText(body: string): string {
     .trim();
 }
 
-/** Lowercase, no punctuation. Apostrophes close up, because mail apps swap straight for curly. */
+/** One fixed locale, so every machine splits a text the same way. */
+const WORDS = new Intl.Segmenter("en", { granularity: "word" });
+
+/**
+ * Lowercase, no punctuation. Apostrophes close up, because mail apps swap straight for curly.
+ * Chinese, Japanese and Thai put no spaces between words, so a stretch of letters there is a
+ * whole clause, and one changed character would make all of it new: each stretch is split again
+ * by the segmenter. Never the whole text, where it would join "3.5" or "good.Let" into one word.
+ */
 export const plainWords = (text: string): string[] =>
-  text.normalize("NFKC").toLowerCase().replace(/['’‘]/g, "").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  (text.normalize("NFKC").toLowerCase().replace(/['’‘]/g, "").match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).flatMap((stretch) =>
+    Array.from(WORDS.segment(stretch), (word) => word.segment)
+  );
 
 /**
  * Whether at least half of a message's words, repeats included, are not in Orbit's last draft

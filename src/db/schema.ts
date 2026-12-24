@@ -1224,7 +1224,10 @@ export const draftFingerprints = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
-    /** The whole text hashed, so sending one draft twice keeps one row, dated by the latest. */
+    /**
+     * The cleaned, normalised text hashed (`ownText`, then `plainWords`), so one draft sent twice
+     * keeps one row, dated by the latest, even if only a quoted reply, a link or punctuation differs.
+     */
     textHash: text("text_hash").notNull(),
     runs: text("runs").array().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

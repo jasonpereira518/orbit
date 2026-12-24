@@ -1,7 +1,8 @@
 /**
  * Telling a person's own words from Orbit's drafts (`src/lib/own-words.ts`,
- * `src/lib/own-words-store.ts`): what counts as theirs, that a draft is recognised when it comes
- * back lightly edited, that only hashes are kept, and when recording starts and carries on.
+ * `src/lib/own-words-store.ts`): what counts as theirs, also in a script without spaces, that a
+ * draft is recognised when it comes back lightly edited, that only hashes are kept, when
+ * recording starts and carries on, and that a failure on a send path is reported, never thrown.
  *
  * Local PGlite, no provider. Run: npx tsx scripts/smoke-own-words.ts
  */
@@ -9,7 +10,7 @@ import "./smoke/_env";
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { appSurfaceFlags, draftFingerprints, userSettings } from "../src/db/schema";
-import { fingerprint, isOwnWords, matchesRuns, ownText, textRuns } from "../src/lib/own-words";
+import { fingerprint, isOwnWords, matchesRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
 import { keepFingerprint, knownRuns, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
 import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
@@ -29,6 +30,10 @@ function check(label: string, ok: boolean, detail?: string) {
 const DRAFT = "Hi Priya,\n\nIt was good to catch up last week. How is the new role going so far, and is there anything I can help with this month?\n\nBest,\nJason Pereira";
 const MINE = "hey, saw your talk got picked for the spring event. nice one. want to grab a coffee after and tell me how you pitched it";
 
+const JA_DRAFT = "山田さん、お久しぶりです。先週はお時間をいただきありがとうございました。新しいお仕事にはもう慣れましたか。来月東京に行く予定があるので、よろしければ一緒にランチをしませんか。ご都合の良い日を教えてください。";
+const JA_EDITED = JA_DRAFT.replace("ございました", "ございます").replace("慣れましたか", "慣れたでしょうか").replace("しませんか", "しましょう").replace("教えてください", "お知らせください");
+const JA_MINE = "昨日の発表、すごくよかったよ！質疑応答のときの例え話が特に分かりやすくて、うちのチームでも話題になってた。資料もし公開できるなら送ってほしい。あと今度飲みに行こう。";
+
 const stored = async () => (await getDb()).select().from(draftFingerprints).where(eq(draftFingerprints.userId, USER));
 const rows = async () => (await stored()).length;
 const rowsFor = async (text: string) => {
@@ -42,6 +47,39 @@ async function flag(surfaceKey: string) {
 const release = () => flag(`live:${VOICE_EXAMPLES_SURFACE_KEY}`);
 /** The operator's kill switch, which beats the release. */
 const hide = () => flag(VOICE_EXAMPLES_SURFACE_KEY);
+
+/** A call's answer and what it reported, two minutes after the last: a repeated warning is held back for one. */
+let clock = Date.now();
+async function reporting<T>(call: () => Promise<T>): Promise<{ answer: T; warned: string[] }> {
+  const { warn } = console;
+  const { now } = Date;
+  const warned: string[] = [];
+  clock += 120_000;
+  console.warn = (...args: unknown[]) => void warned.push(String(args[0]));
+  Date.now = () => clock;
+  try {
+    return { answer: await call(), warned };
+  } finally {
+    console.warn = warn;
+    Date.now = now;
+  }
+}
+
+/** Runs `call` with the fingerprint lookup, and nothing else, refused by the database. */
+async function withLookupDown<T>(call: () => Promise<T>): Promise<T> {
+  const pg = (globalThis as { orbitPglite?: { query: (...a: unknown[]) => Promise<unknown> } }).orbitPglite;
+  if (!pg) throw new Error("no local PGlite client; this smoke runs against PGlite only");
+  const query = pg.query;
+  pg.query = async (...args: unknown[]) => {
+    if (/from "draft_fingerprints".*&&/.test(String(args[0]))) throw new Error("smoke: lookup refused");
+    return query.apply(pg, args);
+  };
+  try {
+    return await call();
+  } finally {
+    pg.query = query;
+  }
+}
 
 /** The smoke runner shares one PGlite across scripts, so this leaves nothing behind. */
 async function cleanup() {
@@ -63,6 +101,13 @@ async function main() {
   check("case, punctuation and curly apostrophes are not new words", !isOwnWords("DON’T worry — it's fine!", "don't worry, it’s fine"));
   check("a pasted link or a quoted reply adds no words of theirs", !isOwnWords(`${DRAFT}\nhttps://example.com/a/b/c?d=e&f=g&h=i\n\nOn Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n${MINE} ${MINE}`, DRAFT));
   check("no words at all: not theirs", !isOwnWords("  \n", null));
+  check(
+    "an English text splits at every full stop, spaced or not",
+    plainWords("Rev grew 3.5x, e.g. in May. All good.Let me know").join(" ") === "rev grew 3 5x e g in may all good let me know",
+    plainWords("Rev grew 3.5x, e.g. in May. All good.Let me know").join(" ")
+  );
+  check("a lightly edited Japanese draft: not theirs", !isOwnWords(JA_EDITED, JA_DRAFT));
+  check("a Japanese message written from scratch: theirs", isOwnWords(JA_MINE, JA_DRAFT));
 
   console.log("\nfingerprints");
   check("runs are every four words in a row", JSON.stringify(textRuns("One, two three. Four five", 4)) === JSON.stringify(["one two three four", "two three four five"]));
@@ -75,6 +120,9 @@ async function main() {
   check("no words are kept", !JSON.stringify([...known]).toLowerCase().includes("priya"));
   check("a quarter of the runs is a match, less is not", matchesRuns(["a", "b", "c", "d"], new Set(["a"])) && !matchesRuns(["a", "b", "c", "d", "e"], new Set(["a"])));
   check("no runs match nothing", !matchesRuns([], known));
+  const knownJa = new Set(fingerprint(USER, JA_DRAFT));
+  check("a lightly edited Japanese draft still matches", matchesRuns(fingerprint(USER, JA_EDITED), knownJa));
+  check("a different Japanese text doesn't", !matchesRuns(fingerprint(USER, JA_MINE), knownJa));
   check("a sent copy with a quoted reply under it is the same text", ownText(`${DRAFT}\n\nOn Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n> hello`) === ownText(DRAFT));
 
   await cleanup();
@@ -118,12 +166,12 @@ async function main() {
 
     console.log("\non a send path");
     // Postgres refuses a NUL in text, so this is a real driver error on the first read.
-    const warn = console.warn;
-    let warned = 0;
-    console.warn = () => void warned++;
-    const survived = await noteMessageLeft("smoke-own-words\0", MINE, { aiBody: null }).then((theirs) => theirs === false, () => false);
-    console.warn = warn;
-    check("a database error never throws, is reported, and is not theirs", survived && warned === 1, `warned ${warned}`);
+    const down = await reporting(() => noteMessageLeft("smoke-own-words\0", MINE, { aiBody: null }).catch(() => "threw"));
+    check("a database error never throws, is reported, and is not theirs", down.answer === false && down.warned.length === 1, JSON.stringify(down));
+    check("before the lookup fails, the text is theirs", await wroteThis(USER, MINE, { aiBody: null }));
+    const lookup = await reporting(() => withLookupDown(() => noteMessageLeft(USER, MINE, { aiBody: null }).catch(() => "threw")));
+    check("only the lookup failing: not theirs, and its fingerprint is kept", lookup.answer === false && (await rowsFor(MINE)) === 1, JSON.stringify(lookup));
+    check("...and the failure is reported", lookup.warned.length === 1 && lookup.warned[0]!.includes("own-words.note"), JSON.stringify(lookup));
   } finally {
     await cleanup();
   }

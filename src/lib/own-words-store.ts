@@ -94,13 +94,17 @@ export async function keepFingerprint(userId: string, text: string): Promise<voi
  * isn't. For send paths, so it never throws: a failure is reported and answers "not theirs".
  */
 export async function noteMessageLeft(userId: string, text: string, written?: Written): Promise<boolean> {
+  const failed = (err: unknown) => {
+    reportError(err, { where: "own-words.note", userId, level: "warning" });
+    return false;
+  };
   try {
     if (!(await ownWordsSince(userId))) return false;
     // A lookup that failed can't say it is theirs, so its fingerprint is kept.
-    if (await isTheirs(userId, text, written).catch(() => false)) return true;
+    if (await isTheirs(userId, text, written).catch(failed)) return true;
     await store(userId, text);
+    return false;
   } catch (err) {
-    reportError(err, { where: "own-words.note", userId, level: "warning" });
+    return failed(err);
   }
-  return false;
 }
