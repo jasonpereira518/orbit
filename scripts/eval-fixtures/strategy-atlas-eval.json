@@ -1,0 +1,634 @@
+{
+  "cases": [
+    {
+      "id": "atlas-1-strategy",
+      "question": "Who's actually worked on card auth rates? I need to sanity-check a decline dashboard.",
+      "mustMention": [
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "atlas-2-strategy",
+      "question": "Is there someone I know who builds bank linking APIs? I'd like to ask about account reconnects.",
+      "mustMention": [
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "atlas-3-strategy",
+      "question": "I keep hearing RAG recommended for our help desk. Who has a publication I could ask them about?",
+      "mustMention": [
+        "sofia@openai.example"
+      ]
+    },
+    {
+      "id": "atlas-4-strategy",
+      "question": "I need a fintech investor I met at a conference. Where did we meet and what do I owe them?",
+      "mustMention": [
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "atlas-5-strategy",
+      "question": "Is there a design lead with an early-career mentoring angle I could invite to student critiques?",
+      "mustMention": [
+        "lena@figma.example"
+      ]
+    },
+    {
+      "id": "atlas-6-strategy",
+      "question": "Our reliability study group wants a hiring perspective. Who is actively looking for SREs?",
+      "mustMention": [
+        "tom@datadog.example"
+      ]
+    },
+    {
+      "id": "atlas-7-strategy",
+      "question": "Who has shipped a small business card campaign rather than just working at a bank?",
+      "mustMention": [
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "atlas-8-strategy",
+      "question": "Does my network have firsthand experience recommending podcasts? Suggest one question on cold starts.",
+      "mustMention": [
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "atlas-9-strategy",
+      "question": "Who could I ask how senior engineering candidates should prepare for a recruiter screen?",
+      "mustMention": [
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "atlas-10-strategy",
+      "question": "Which Stripe person can put my billing work in context from direct experience? Don't assume a reference.",
+      "mustMention": [
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "atlas-11-strategy",
+      "question": "Find me the investor who focuses on healthcare AI. Is an invitation to pitch documented?",
+      "mustMention": [
+        "claire@nea.example"
+      ]
+    },
+    {
+      "id": "atlas-12-strategy",
+      "question": "I remember a conversation about evaluating AI agents over food. Who was it with?",
+      "mustMention": [
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "atlas-13-strategy",
+      "question": "Who can speak to checkout team management and also organizes an alumni group?",
+      "mustMention": [
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "atlas-14-strategy",
+      "question": "I'm reviewing how to store wallet keys. Who would be a credible sounding board?",
+      "mustMention": [
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "atlas-15-strategy",
+      "question": "Who has previously put me in touch with sources for technology policy coverage?",
+      "mustMention": [
+        "amelia@nyt.example"
+      ]
+    },
+    {
+      "id": "atlas-16-strategy",
+      "question": "Which contact knows payment operators across West Africa well enough to suggest interviewees?",
+      "mustMention": [
+        "kofi@flutterwave.example"
+      ]
+    },
+    {
+      "id": "atlas-17-strategy",
+      "question": "What exactly can I get reviewed by the data platform manager? Can I also ask them to refer me based on the same offer?",
+      "mustMention": [
+        "juno@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-18-strategy",
+      "question": "Once my data platform application is submitted, who could connect me to a recruiter and what is still uncertain?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-19-strategy",
+      "question": "Which person can get flood maps in front of municipal planners, and what needs to happen first?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-20-strategy",
+      "question": "Who still assembles storm reports in spreadsheets? What would block an online-only pilot?",
+      "mustMention": [
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-21-strategy",
+      "question": "I have cash for either a paid municipal deployment or improving my rainfall chart. Who evaluates each and which is the investment blocker?",
+      "mustMention": [
+        "ruth@trial.example",
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-22-strategy",
+      "question": "Who might let me replace a paper kiln calendar, and who can later get the prototype seen by independent ceramic artists?",
+      "mustMention": [
+        "cleo@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-23-strategy",
+      "question": "Does anonymized studio energy data count as the proof a marketplace funding connector asked for? Identify both people and the gap.",
+      "mustMention": [
+        "tariq@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-24-strategy",
+      "question": "If I bring a translated lesson but only a laptop build, which bilingual teacher channel and which grading pilot are viable?",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-25-strategy",
+      "question": "Who could review voice navigation in a mobile quiz and who might check Portuguese phrasing in Lisbon? One request each.",
+      "mustMention": [
+        "bo@trial.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-26-strategy",
+      "question": "I've got two sketches and a crash log for a wearable. Who takes each review and is either a job commitment?",
+      "mustMention": [
+        "anya@trial.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-27-strategy",
+      "question": "My dispatch service supports SMS but hasn't moved any food yet. Which volunteer contact should go first and why?",
+      "mustMention": [
+        "zoe@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-28-strategy",
+      "question": "I have last month's food delivery routes but no dollar figures. Which people could turn that into an investment discussion?",
+      "mustMention": [
+        "dara@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-29-strategy",
+      "question": "Who can challenge false positives before I put my defect detector online and who can open a hiring conversation afterward?",
+      "mustMention": [
+        "ada@trial.example",
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-30-strategy",
+      "question": "Can I use a real patient appointment for either my SMS reminder pilot or clinic admin showcase? Name the owners and limits.",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-31-strategy",
+      "question": "I want a founder CRM to replace manual referral tracking. Which contact should I observe first and who can help me test repeat use more broadly?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "atlas-32-strategy",
+      "question": "I haven't applied yet. Who could tell me about Stripe card engineering and who offered an MTS introduction once I do?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "atlas-33-strategy",
+      "question": "Which two conversations would help separate a bad retrieval index from bad agent evaluation criteria?",
+      "mustMention": [
+        "sofia@openai.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "atlas-34-strategy",
+      "question": "Before marketing my bank connection product to SMBs, who can challenge the API and who has launched a card campaign?",
+      "mustMention": [
+        "prisha@ramp.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "atlas-35-strategy",
+      "question": "My payments wallet needs both a key custody review and operator interviews in West Africa. What's the best ask for each person?",
+      "mustMention": [
+        "raj@coinbase.example",
+        "kofi@flutterwave.example"
+      ]
+    },
+    {
+      "id": "atlas-36-strategy",
+      "question": "I need to understand how a fintech idea might look to a policy reporter versus an investor. Who fits each conversation?",
+      "mustMention": [
+        "amelia@nyt.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "atlas-37-strategy",
+      "question": "For personalized checkout suggestions, who can question the ranking algorithm and who can assess the checkout experience?",
+      "mustMention": [
+        "ines@shopify.example",
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "atlas-38-strategy",
+      "question": "Looking for senior SRE roles. Who has a concrete hiring signal and who could give a broader recruiting perspective?",
+      "mustMention": [
+        "tom@datadog.example",
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "atlas-39-strategy",
+      "question": "Before a healthcare AI fundraising conversation I want evidence from a clinic reminder pilot. Which people should I approach in what order?",
+      "mustMention": [
+        "claire@nea.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-40-strategy",
+      "question": "I'm moving from hardware to software design. Who could critique two physical product sketches and who might mentor me on a design career?",
+      "mustMention": [
+        "lena@figma.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-41-strategy",
+      "question": "I want planners using flood maps during storms. Give me a technical check, an end-user test and a group demo, including the people and prerequisites.",
+      "mustMention": [
+        "ivan@trial.example",
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-42-strategy",
+      "question": "We're one paid city short of our climate pitch threshold. Map an offline pilot and planner demo to investor readiness without assuming anyone will pay.",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-43-strategy",
+      "question": "I'm building a dashboard for shared kilns. Who can check scheduling, who has power data, and where could a working demo be shown?",
+      "mustMention": [
+        "cleo@trial.example",
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-44-strategy",
+      "question": "How would you test whether shared pottery reservations lead to repeat transactions? Give me a pilot user, distribution contact and funding gate.",
+      "mustMention": [
+        "ola@trial.example",
+        "cleo@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-45-strategy",
+      "question": "I want 100 teachers actually grading quizzes. Sequence an accessibility check, a tablet classroom trial and a teacher session. What counts as success?",
+      "mustMention": [
+        "vera@trial.example",
+        "bo@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-46-strategy",
+      "question": "For a Portuguese math product I have raw English worksheets. Which contacts could help with Lisbon translation, a classroom pilot and teacher distribution?",
+      "mustMention": [
+        "marta@trial.example",
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-47-strategy",
+      "question": "Can one volunteer dispatch trial give me a live demo and the evidence for a logistics pitch? Who should I talk to and what should I measure?",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-48-strategy",
+      "question": "Which three people could help compare SMS dispatch with manual texting and decide if the delivery savings justify a pitch? Give me the order.",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-49-strategy",
+      "question": "Who could supply a routing benchmark, recruit a dispatch pilot and host a food rescue demo? Keep actual commitments separate.",
+      "mustMention": [
+        "zoe@trial.example",
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-50-strategy",
+      "question": "I built embedded defect detection software. Who could review firmware debugging, who could assess visual errors, and what's my route to a vision hiring lead?",
+      "mustMention": [
+        "ada@trial.example",
+        "max@trial.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-51-strategy",
+      "question": "I need the first ten clinics using our AI scheduler. Plan a safe pilot and a Spanish-speaking admin demo before I approach a healthcare investor.",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example",
+        "claire@nea.example"
+      ]
+    },
+    {
+      "id": "atlas-52-strategy",
+      "question": "For Stripe MTS, distinguish who knows my billing work, who knows card auth and who could introduce me. I've just applied.",
+      "mustMention": [
+        "maya@stripe.example",
+        "omar@stripe.example",
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "atlas-53-strategy",
+      "question": "Considering Meadowstack data platform work and SRE jobs elsewhere. Who could critique my system design, unlock recruiting access and discuss an active reliability opening?",
+      "mustMention": [
+        "leo@trial.example",
+        "juno@trial.example",
+        "tom@datadog.example"
+      ]
+    },
+    {
+      "id": "atlas-54-strategy",
+      "question": "Our podcast assistant mixes document retrieval and recommendations. Who should assess those components separately and who can challenge our agent eval plan?",
+      "mustMention": [
+        "sam@anthropic.example",
+        "sofia@openai.example",
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "atlas-55-strategy",
+      "question": "I'm exploring bank-linked wallets in West Africa. Name people for local payments access, API integration and wallet security. Give each one specific question.",
+      "mustMention": [
+        "kofi@flutterwave.example",
+        "raj@coinbase.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "atlas-56-strategy",
+      "question": "Who can help me test a fintech pitch from three angles: card authorization, SMB launch execution and investor demand?",
+      "mustMention": [
+        "james@sequoia.example",
+        "maya@stripe.example",
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "atlas-57-strategy",
+      "question": "I see abandonment at checkout after bank linking and billing errors. Who should debug each layer with me?",
+      "mustMention": [
+        "ines@shopify.example",
+        "dev@plaid.example",
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "atlas-58-strategy",
+      "question": "My mentee needs design mentorship, a tightly scoped hardware critique and a reality check on senior engineering hiring. Which help has been offered?",
+      "mustMention": [
+        "lena@figma.example",
+        "hana@notion.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-59-strategy",
+      "question": "How can I test a founder introductions marketplace with a real spreadsheet user and community, then earn a fundraising introduction? Who needs repeat transactions?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "elena@bluefin.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-60-strategy",
+      "question": "I need an operator interview in West Africa, a tech policy perspective and a fintech investor check. Which people are relevant and what hasn't been promised?",
+      "mustMention": [
+        "amelia@nyt.example",
+        "kofi@flutterwave.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "atlas-61-strategy",
+      "question": "Who could assess screen reader navigation in my mobile prototype and who would be a useful design mentor for its junior designer?",
+      "mustMention": [
+        "bo@trial.example",
+        "lena@figma.example"
+      ]
+    },
+    {
+      "id": "atlas-62-strategy",
+      "question": "We're localizing in Portugal and Brazil. Match each market to a specific offer in my notes.",
+      "mustMention": [
+        "marta@trial.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "atlas-63-strategy",
+      "question": "Can I reuse the same lesson demo for bilingual tutors and a Spanish-speaking clinic community? Identify both organizers and their different requirements.",
+      "mustMention": [
+        "luz@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-64-strategy",
+      "question": "My flood assistant retrieves gauge reports. Who understands validation against historical rainfall and who can critique retrieval quality?",
+      "mustMention": [
+        "ivan@trial.example",
+        "sofia@openai.example"
+      ]
+    },
+    {
+      "id": "atlas-65-strategy",
+      "question": "Which mentors could assess physical design sketches and a computer vision prototype separately? What should I include in each package?",
+      "mustMention": [
+        "anya@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-66-strategy",
+      "question": "I want to compare firmware hiring with reliability engineering hiring. Who should I speak with and which work sample has an explicit preference?",
+      "mustMention": [
+        "kai@trial.example",
+        "tom@datadog.example"
+      ]
+    },
+    {
+      "id": "atlas-67-strategy",
+      "question": "Which investor has a strict delivery cost savings condition, and who is the relevant alternative for a fintech-only idea?",
+      "mustMention": [
+        "otto@trial.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "atlas-68-strategy",
+      "question": "Compare evidence requirements for raising money on climate adaptation versus a transaction marketplace. Who sets each threshold?",
+      "mustMention": [
+        "ruth@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-69-strategy",
+      "question": "I have a product for first-time founders who sell ceramics. Who runs each relevant community and which has an explicit prototype gate?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-70-strategy",
+      "question": "Can I get anonymized data for two student projects, one on delivery routes and one on kiln energy? Name the sources and privacy limits.",
+      "mustMention": [
+        "dara@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-71-strategy",
+      "question": "Which educator is limited to classroom tablets? Is there an offer to pilot automated grading?",
+      "mustMention": [
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-72-strategy",
+      "question": "Would publishing a generic computer vision essay satisfy the specific condition for a ForgeAI hiring introduction?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-73-strategy",
+      "question": "Who needs reminder texts in Spanish, and how would they want the first examples prepared?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-74-strategy",
+      "question": "A vendor is asking for purchase approval after a screen reader check. What authority does my accessibility reviewer actually have?",
+      "mustMention": [
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-75-strategy",
+      "question": "Who could show dispatch software to food rescue drivers weekly? Distinguish the meetup frequency from a promised demo date.",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-76-strategy",
+      "question": "What historical route comparison was actually offered, and by whom? I need to check the period before writing a test plan.",
+      "mustMention": [
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-77-strategy",
+      "question": "Does my contact who can open marketplace fundraising conversations want usage counts or repeat purchases?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-78-strategy",
+      "question": "Which tutoring organizer could host a monthly lesson trial, and are untranslated materials ready to go?",
+      "mustMention": [
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-79-strategy",
+      "question": "Who wants to replace individual texts to food rescue drivers? Would a push notification-only build meet the known requirement?",
+      "mustMention": [
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "atlas-80-withdrawn",
+      "question": "I applied for Stripe MTS this morning. Can I still rely on the introduction offer? Check for any withdrawal before advising me.",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    }
+  ]
+}
