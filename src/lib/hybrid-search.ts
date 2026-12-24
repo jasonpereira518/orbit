@@ -21,6 +21,7 @@ import { fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, who
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
 import { saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
+import { trigramCheck } from "@/lib/trigram-check";
 
 export type SearchFilters = {
   companies?: string[];
@@ -452,13 +453,21 @@ async function trigramArm(
   const trigramActive = q.length >= 3 && isTrigramAvailable();
   const prefixPattern = `${escapeLikeValue(q)}%`;
   const db = await getDb();
-  const predicate = trigramActive
-    ? sql`(lower(contacts.full_name) like ${prefixPattern}
-        or lower(coalesce(contacts.company, '')) like ${prefixPattern}
-        or lower(contacts.full_name) % ${q}
-        or lower(coalesce(contacts.company, '')) % ${q})`
-    : sql`(lower(contacts.full_name) like ${prefixPattern}
-        or lower(coalesce(contacts.company, '')) like ${prefixPattern})`;
+  const check = trigramActive ? trigramCheck(q) : null;
+  // The groups hold only letters, digits and spaces, so they need no escaping.
+  const oneOf = check && `{${check.oneOf.map((letters) => `"%${letters}%"`).join(",")}}`;
+  // Whoever starts with the text has all of its groups but the last, and so passes as well.
+  const mayBeAlike = (column: SQL) =>
+    check
+      ? sql`octet_length(${column}) >= ${check.minBytes}
+          and (lower(' ' || ${column} || ' ') like any(${oneOf}::text[]) or ${column} ~ '[^A-Za-z0-9 ]') and `
+      : sql``;
+  // As `contacts_name_trgm` has them, or it could not be used.
+  const [name, company] = [sql`lower(contacts.full_name)`, sql`lower(coalesce(contacts.company, ''))`];
+  const isAlike = (lowered: SQL) =>
+    trigramActive ? sql`(${lowered} like ${prefixPattern} or ${lowered} % ${q})` : sql`${lowered} like ${prefixPattern}`;
+  const predicate = sql`((${mayBeAlike(sql`contacts.full_name`)}${isAlike(name)})
+        or (${mayBeAlike(sql`contacts.company`)}${isAlike(company)}))`;
   const namesFirst = isOneWord(query) ? sql`${nameMatchTierSql(query)}, ` : sql``;
   const orderBy = trigramActive
     ? sql`greatest(
