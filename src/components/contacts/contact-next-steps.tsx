@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
 import { toast } from "@/lib/toast";
 import { setActionItemStatus } from "@/actions/action-items";
@@ -31,7 +30,6 @@ const without = (set: ReadonlySet<string>, id: string) => {
  * The global reduced-motion clamp makes the fold 0.01ms, so `animationend` still comes.
  */
 export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -46,7 +44,6 @@ export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
     start(async () => {
       try {
         await setActionItemStatus(id, "done");
-        router.refresh();
       } catch (err) {
         setDoneIds((prev) => without(prev, id));
         setHiddenIds((prev) => without(prev, id));
