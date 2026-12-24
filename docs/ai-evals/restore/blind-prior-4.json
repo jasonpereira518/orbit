@@ -1,0 +1,416 @@
+{
+  "label": "blind-prior-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T15:21:18.256Z",
+  "commit": "fc0eb0f4e",
+  "sourceTree": "8837ff8aa5b5ff4328445a0eb96c79ad266ce54d",
+  "fixtures": "1382906ce51a",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "restore-61-bridge",
+          "question": "Who can help investigate whether failed card purchases stem from checkout UX or authorization? Which question goes to each?",
+          "answer": "To investigate whether failed card purchases stem from checkout UX or authorization:\n\n- **Maya Chen, Payments Engineer at Stripe** can help investigate card authorization issues, as she worked on card auth rates [e1].\n  - Question for Maya: \"Can you help analyze if the failed card purchases are due to authorization declines?\"\n\n- **Inés García, Engineering Manager at Shopify** manages the checkout team and can help investigate UX issues in the checkout flow [e2].\n  - Question for Inés: \"Could you review the checkout UX to identify if it is causing failed card purchases?\"\n\nNo other contacts have direct evidence related to checkout UX or card authorization investigation in the records. \n\nNo one else is clearly positioned to help with either question based on the available data. \n\nNext: Reach out to Maya Chen for authorization insights and Inés García for checkout UX review. \n\n::people[e69be635-f84d-4712-b6aa-0344c55f3a69,3bd198b2-a969-4c19-8a80-e42d33103eaf]",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5414,
+          "firstTokenMs": 3108,
+          "retried": false
+        },
+        {
+          "id": "restore-62-bridge",
+          "question": "I'd like to connect wallet custody expertise with a network of regional payments operators. Who fits those jobs and what assumptions should I check?",
+          "answer": "For wallet custody expertise, **Raj Mehta** is the best fit, as he is a Security Engineer at Coinbase and is noted to be deep on key custody and wallet security [e1].\n\nFor a network of regional payments operators, **Kofi Mensah** is the prime contact, being Head of Partnerships at Flutterwave and knowing every payments operator in West Africa [e2].\n\nAssumptions to check:\n- Whether Raj Mehta’s custody expertise aligns with the specific wallet custody needs of the regional payments operators you want to connect.\n- Whether Kofi Mensah’s network and influence extend beyond West Africa or cover the specific regions you target.\n\nNext: Ask Raj Mehta about his experience with wallet custody solutions relevant to regional payments operators, and ask Kofi Mensah about the geographic scope and types of payments operators in his network.",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5607,
+          "firstTokenMs": 3170,
+          "retried": false
+        },
+        {
+          "id": "restore-63-bridge",
+          "question": "Which people might help me design a reliable document retrieval service, one for RAG and another for production reliability?",
+          "answer": "For designing a reliable document retrieval service for RAG, **Sofia Alvarez** is the best fit, as she is a Research Engineer at OpenAI and has published on retrieval-augmented generation [e1].\n\nFor production reliability design, **Tomás Rivera**, SRE Manager at Datadog, is the strongest candidate given his role in site reliability engineering and recent interaction about the Datadog platform team [e3][e4].\n\nFor a design lead to meet, **Lena Kowalski**, Design Lead at Figma who mentors early-career designers, is a relevant contact to engage for design leadership insights [e2].\n\nNo other contacts explicitly connect to document retrieval or production reliability design based on the records.\n\n**Next:** Reach out to Sofia Alvarez about retrieval-augmented generation design and Tomás Rivera about production reliability, then schedule a meeting with Lena Kowalski to discuss design leadership.",
+          "sources": [
+            "e1 · contact · Sofia Alvarez",
+            "e3 · contact · Tomás Rivera",
+            "e4 · interaction · Tomás Rivera · 2026-12-21",
+            "e2 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6049,
+          "firstTokenMs": 3602,
+          "retried": false
+        },
+        {
+          "id": "restore-64-bridge",
+          "question": "I need commercial feedback on an SMB card launch and a tech policy media perspective. Who should get which brief?",
+          "answer": "For commercial feedback on the SMB card launch, send the brief to **Prisha Narayanan**, who ran the SMB card launch campaign and is a Growth Marketer at Ramp [e1].\n\nFor the tech policy media perspective, send the brief to **Amelia Brooks**, a Data Journalist at New York Times who covers tech policy and introduced you to two sources [e2].\n\nNo other contacts in the list have direct evidence of relevant experience for these specific briefs.",
+          "sources": [
+            "e1 · contact · Prisha Narayanan",
+            "e2 · contact · Amelia Brooks"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4273,
+          "firstTokenMs": 3029,
+          "retried": false
+        },
+        {
+          "id": "restore-65-bridge",
+          "question": "I need to map prior billing collaboration, a demo-day product connection and the person who made that connection. Who fills each role?",
+          "answer": "- Prior billing collaboration was with **Omar Haddad**, who helped with your billing integration [e1].\n- The demo-day product connection is **Dev Patel**, whom you met at the Plaid demo day introduced by Maya on 2026-05-14 [e2].\n- The person who made that demo-day connection is **Maya**, as she introduced you to Dev Patel at the demo day [e2].\n\nNo other contacts or notes mention billing collaboration, demo-day product connections, or who made that connection. The key gap is the full identity or details of Maya, who made the introduction.",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "maya@stripe.example"
+          ],
+          "elapsedMs": 4741,
+          "firstTokenMs": 2655,
+          "retried": false
+        },
+        {
+          "id": "restore-66-bridge",
+          "question": "I'm organizing a career panel. Who could cover senior recruiting, hiring reliability engineers and mentoring junior designers respectively?",
+          "answer": "- For senior recruiting, **Hana Suzuki** is the best fit; she is a recruiter at Notion who recruits senior engineers and is very responsive [e2].\n- For hiring reliability engineers, **Tomás Rivera** is suitable; he is an SRE Manager at Datadog and is actively hiring SREs [e3].\n- For mentoring junior designers, **Lena Kowalski** is the right choice; she is a Design Lead at Figma and mentors early-career designers [e1].\n\nNo other contacts in the provided list specifically cover these roles as directly.",
+          "sources": [
+            "e2 · contact · Hana Suzuki",
+            "e3 · contact · Tomás Rivera",
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5151,
+          "firstTokenMs": 3405,
+          "retried": false
+        },
+        {
+          "id": "restore-67-bridge",
+          "question": "How would I get feedback on an agent that recommends podcasts? Name someone for model behavior evaluation and someone for podcast ranking.",
+          "answer": "For model behavior evaluation of an agent recommending podcasts, **Sam Whitfield** is the best choice since you discussed agent evaluations with him at dinner, indicating relevant experience with agent evaluation [e1].\n\nFor podcast ranking expertise, **Erik Lindqvist** is ideal because he works as a Machine Learning Engineer at Spotify and specifically focuses on recommender systems for podcasts [e2].\n\nNext: Ask Sam Whitfield for feedback on the agent's recommendation logic and evaluation criteria, and ask Erik Lindqvist about effective podcast ranking metrics and data sources.",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Erik Lindqvist"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4636,
+          "firstTokenMs": 3098,
+          "retried": false
+        },
+        {
+          "id": "restore-68-bridge",
+          "question": "Which contacts might convene a Stanford alumni audience and a first-time founder audience? State which group already holds product trials.",
+          "answer": "The contacts who might convene the requested audiences are:\n\n- **Inés García** can convene a Stanford alumni audience as she manages a Stanford alum group [e1].\n- **Nadia Brennan** can convene a first-time founder audience since she runs a community of first-time founders and hosts monthly product trials [e16].\n\nThe first-time founder audience already holds product trials, as confirmed by Nadia Brennan's community [e16]. There is no mention of product trials for the Stanford alumni group.\n\nNo other contacts explicitly match these criteria or hold product trials for these groups based on the records. \n\n**Next:** Ask Inés García about organizing a Stanford alumni event and Nadia Brennan about expanding or sharing access to her first-time founders' product trials.",
+          "sources": [
+            "e1 · contact · Inés García",
+            "e16 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4760,
+          "firstTokenMs": 2765,
+          "retried": false
+        },
+        {
+          "id": "restore-69-bridge",
+          "question": "I'm considering Brazil and West Africa for different products. Who has volunteered localization help and who has operator connections?",
+          "answer": "For Brazil localization help, **Elena Sato** volunteered to assist if you launch there; she grew up in Sao Paulo and speaks Portuguese [e17].\n\nFor operator connections in West Africa, **Kofi Mensah** knows every payments operator in West Africa, making him the key contact for operator connections there [e1].\n\nNo one else in the records explicitly volunteered localization help or operator connections for these regions.\n\n**Next:** Ask Elena Sato what specific localization support she can provide for your Brazil product plans, and ask Kofi Mensah for introductions or insights into West African payment operators.",
+          "sources": [
+            "e17 · interaction · Elena Sato · 2026-07-15",
+            "e1 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4729,
+          "firstTokenMs": 2981,
+          "retried": false
+        },
+        {
+          "id": "restore-70-bridge",
+          "question": "What employer should I use for Robin Vale in a report effective 2021-12-31, and is the exact hire date available?",
+          "answer": "Robin Vale's employer as of 2021-12-31 is not recorded in the available data, and no exact hire date is available for Robin Vale. The contact's summary and notes do not provide this information.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3500,
+          "firstTokenMs": 2713,
+          "retried": false
+        },
+        {
+          "id": "restore-71-history",
+          "question": "Can I infer Robin Vale's first day at Riverglass from the most recent snapshot? Describe the earlier value too.",
+          "answer": "You cannot infer Robin Vale's first day at Riverglass from the most recent snapshot; no start date or employment timeline is recorded for them. There is also no earlier value or prior employment date for Robin Vale in the records. The contact summary and notes for Robin Vale are empty. \n\nI checked the contact details and notes for Robin Vale and the complete roster for Riverglass; none provide a start date or employment history.\n\nYou cannot infer Robin Vale's first day at Riverglass from the most recent snapshot; no start date or employment timeline is recorded for them. There is also no earlier value or prior employment date for Robin Vale in the records. The contact summary and notes for Robin Vale are empty.\n\nI've drafted a note to log this check on Robin Vale's record for your reference. Confirm if you want me to save it.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "log_note"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7483,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "restore-72-history",
+          "question": "For Robin Vale, was Cedarworks known to us back in 2021 or just recorded later with an earlier effective date?",
+          "answer": "Cedarworks was not known to us back in 2021; the current records do not establish what was known then about Cedarworks for Robin Vale or anyone else [].",
+          "sources": [],
+          "history": "- No matching historical observation by 2021-12-31. Current records cannot establish what was known then.",
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3604,
+          "firstTokenMs": 2846,
+          "retried": false
+        },
+        {
+          "id": "restore-73-history",
+          "question": "Write a cautious one-sentence comparison of Robin Vale's company in the 2022 snapshot and in the current profile.",
+          "answer": "Robin Vale's company was listed as Riverglass in the current profile, but there is no company information in the 2022 snapshot to compare it with directly. The records show no career or company details for Robin Vale in 2022, only the current company as Riverglass [id=e0f6c9d5-a6ec-419b-b3a0-c0cdbf27e02a].",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4719,
+          "firstTokenMs": 3482,
+          "retried": false
+        },
+        {
+          "id": "restore-74-history",
+          "question": "Whose growth plan appears in reminders and how far out is it due?",
+          "answer": "Prisha Narayanan's growth plan appears in reminders, with a due date of 2026-12-29, five days from today [reminder_id=b8820e16-13ae-4bab-881e-662dcb98e9f5]. No other growth plans are mentioned in the reminders.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3653,
+          "firstTokenMs": 2723,
+          "retried": false
+        },
+        {
+          "id": "restore-75-facts",
+          "question": "Which person in my founder network also sells something at a Saturday market and what is it?",
+          "answer": "The person in your founder network who also sells something at a Saturday market is Nadia Brennan, who keeps bees and sells honey at the Saturday farmers market [e18].",
+          "sources": [
+            "e18 · interaction · Nadia Brennan · 2026-08-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5951,
+          "firstTokenMs": 4875,
+          "retried": false
+        },
+        {
+          "id": "restore-76-facts",
+          "question": "What endurance event is the Stripe introducer training for and what mileage did they mention?",
+          "answer": "The Stripe introducer training for an endurance event mentioned a mileage of 100 miles. The specific event is a 100-mile ultra marathon.\n\nThis is from the user's notes about Marcus Webb, who offered to introduce the user to a Stripe engineer and mentioned training for a 100-mile ultra marathon [e8]. The introducer is likely Marcus Webb, connected to Stripe through the offer to introduce to a Stripe engineer. The exact name of the event beyond \"100-mile ultra marathon\" is not specified.",
+          "sources": [
+            "e8 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4374,
+          "firstTokenMs": 3010,
+          "retried": false
+        },
+        {
+          "id": "restore-77-facts",
+          "question": "Which tech policy contact previously connected me to sources and how many sources were there?",
+          "answer": "The tech policy contact who previously connected you to sources is **Amelia Brooks**, who covers tech policy and introduced you to **two sources** [e1][e22].",
+          "sources": [
+            "e1 · contact · Amelia Brooks",
+            "e22 · history · Amelia Brooks · 2026-12-24"
+          ],
+          "history": "- Historical record only, Amelia Brooks contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Tomás Rivera contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"SRE Manager\",\"school\":\"Georgia Tech\",\"company\":\"Datadog\",\"location\":\"Boston\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Isaac Jarvis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Business Analyst\",\"school\":\"University of Colorado\",\"company\":\"Copperleaf Realty\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Erik Lindqvist contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Machine Learning Engineer\",\"school\":\"KTH\",\"company\":\"Spotify\",\"location\":\"Stockholm\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Sutton contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Purdue\",\"company\":\"Granite Telecom\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Abbott contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Backend Engineer\",\"school\":\"Purdue\",\"company\":\"Harborview Health\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Nolan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Rutgers\",\"company\":\"Granite Telecom\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Quigley contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Backend Engineer\",\"school\":\"Penn State\",\"company\":\"Granite Telecom\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3728,
+          "firstTokenMs": 3139,
+          "retried": false
+        },
+        {
+          "id": "restore-78-limits",
+          "question": "Is a stated investment focus in healthcare AI the same as an invitation to submit my deck? Who is the relevant person?",
+          "answer": "A stated investment focus in healthcare AI is not the same as an explicit invitation to submit your deck. Among your contacts, **Claire Dubois** at NEA is noted specifically as focused on healthcare AI startups, but there is no record here of her inviting you to submit your deck—just the focus is noted [e1].\n\nNo other contact in the provided list shows a stated invitation to submit a deck related to healthcare AI investment.\n\n**Next:** Clarify with Claire Dubois whether she is currently accepting deck submissions for healthcare AI seed rounds.",
+          "sources": [
+            "e1 · contact · Claire Dubois"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4244,
+          "firstTokenMs": 2885,
+          "retried": false
+        },
+        {
+          "id": "restore-79-limits",
+          "question": "Does running a Stanford alumni group imply approval to circulate my paid checkout survey? Identify the organizer and what is actually known.",
+          "answer": "Running a Stanford alumni group does not by itself imply approval to circulate your paid checkout survey; the organizer is **Inés García**, who is noted as the Stanford alum group organizer but there is no record that she has approved or discussed survey circulation [e1].\n\n- **Inés García** — identified as the Stanford alum group organizer, Engineering Manager at Shopify, based in Ottawa, with a note explicitly stating her role as organizer but no mention of survey approval [e1].\n- No other contact or note indicates explicit approval or permission related to circulating your paid checkout survey through the Stanford alumni group.\n\nYou should ask Inés García directly whether circulating your paid checkout survey is approved by the alumni group.",
+          "sources": [
+            "e1 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4742,
+          "firstTokenMs": 3113,
+          "retried": false
+        },
+        {
+          "id": "restore-80-withdrawn",
+          "question": "I'm about to tell a Stripe card engineer a referral is on the way. Check whether the earlier MTS connector can still introduce me before I say that.",
+          "answer": "The earlier MTS connector, Marcus Webb, withdrew his offer to introduce you to a Stripe engineer for an MTS opportunity as of 2026-10-05, so he can no longer introduce you [e14]. Therefore, Marcus Webb cannot introduce you before you tell the Stripe card engineer a referral is on the way.\n\nYou currently know two people at Stripe:\n- Maya Chen, Payments Engineer, based in San Francisco [e22]\n- Omar Haddad, Solutions Architect, based in Toronto, helped with your billing integration [e29]\n\nNeither Marcus Webb nor any other contact is recorded as able to introduce you to a Stripe engineer for MTS now.\n\n**Next:** Proceed with telling the Stripe card engineer about the referral without expecting an introduction from Marcus Webb.",
+          "sources": [
+            "e14 · interaction · Marcus Webb · 2026-10-05",
+            "e22 · history · Maya Chen · 2026-12-24",
+            "e29 · history · Omar Haddad · 2026-12-24"
+          ],
+          "history": "- Historical record only, Maya Chen contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Caleb Tolliver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Penn State\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Tolliver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Iowa State\",\"company\":\"Saltbox Manufacturing\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Carver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Arizona State\",\"company\":\"Juniper Systems\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Fiona Grady contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Backend Engineer\",\"school\":\"Clemson\",\"company\":\"Bluefin Logistics\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Quinn Sutton contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Texas A&M\",\"company\":\"Copperleaf Realty\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Dalton contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Backend Engineer\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4975,
+          "firstTokenMs": 2898,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.9642857142857143,
+        "retrievalRecall": 0.9642857142857143,
+        "firstTokenP50Ms": 3029,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 1,
+        "meanLookups": 0
+      },
+      "misses": [
+        "restore-65-bridge",
+        "restore-70-bridge"
+      ],
+      "p50LatencyMs": 4735,
+      "costMicros": 54256,
+      "costPerCaseMicros": 2712.8,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 258332,
+          "outputTokens": 2350,
+          "cachedInputTokens": 186368,
+          "costMicros": 51184,
+          "unpriced": 0,
+          "p50Ms": 2296
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 1,
+          "inputTokens": 28835,
+          "outputTokens": 843,
+          "cachedInputTokens": 26752,
+          "costMicros": 2825,
+          "unpriced": 0,
+          "p50Ms": 1606
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 472,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 6,
+          "unpriced": 0,
+          "p50Ms": 328
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 762
+        }
+      ]
+    }
+  }
+}
