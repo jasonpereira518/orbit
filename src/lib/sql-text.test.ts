@@ -25,6 +25,17 @@ test("whatever is no piece is a parameter, and never text", () => {
   assert.deepEqual(sent(sql`${{ text: [typed], values: [] }}`).text, "$1");
 });
 
+test("text gets into a piece as it is written, and in no other way", () => {
+  const piece = sql`a = ${1}`;
+  // The type checker looks at these: where one were open, the comment above it would be an error.
+  // @ts-expect-error closed
+  assert.ok(piece.text);
+  // @ts-expect-error closed
+  assert.ok(piece.values);
+  // @ts-expect-error closed
+  assert.ok(piece.add);
+});
+
 test("a condition of Drizzle's own keeps its parameters", () => {
   const filter = drizzleSql`company like ${"acme%"}`;
   assert.deepEqual(sent(sql`a = ${1} and (${filter}) and b = ${2}`), { text: "a = $1 and (company like $2) and b = $3", params: [1, "acme%", 2] });
