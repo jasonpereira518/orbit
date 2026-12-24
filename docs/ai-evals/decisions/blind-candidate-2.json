@@ -1,0 +1,439 @@
+{
+  "label": "blind-candidate-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T05:22:46.116Z",
+  "commit": "b12926789",
+  "fixtures": "947727131529",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "decisions-21-bridge",
+          "question": "Who can validate a rainfall error chart before we show flood maps to planners? What prerequisite remains even after the technical review?",
+          "answer": "Ivan Cruz can validate a rainfall error chart before showing flood maps to planners, as he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart [e2]. Even after the technical review, a prerequisite remains to secure a pilot with a city planner before proceeding [e7].",
+          "sources": [
+            "e2 · interaction · Ivan Cruz · 2026-05-06",
+            "e7 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": "- Historical record only, Ivan Cruz contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Researcher\",\"school\":\"\",\"company\":\"Seaway\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dara Singh contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data scientist\",\"school\":\"\",\"company\":\"FieldFlow\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bo Ellis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Accessibility specialist\",\"school\":\"\",\"company\":\"LightRail\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "bina@trial.example"
+          ],
+          "elapsedMs": 4323,
+          "firstTokenMs": 3455,
+          "retried": false
+        },
+        {
+          "id": "decisions-22-bridge",
+          "question": "How can I test whether a studio scheduling change reduces kiln energy without requesting private customer records? Connect the data provider and a tester.",
+          "answer": "Test kiln energy reduction without private customer records by using anonymized power readings from Tariq Noor and a pilot studio for scheduling changes.\n\n- **Data provider:** Tariq Noor developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names [e19].\n- **Tester:** Ola Mensah runs a studio sharing a kiln with six potters and is looking for a pilot to track kiln bookings instead of a paper calendar [e2].\n\nAsk Tariq Noor for anonymized kiln energy data and Ola Mensah to pilot the scheduling change with kiln booking tracking. Measure kiln energy consumption before and after the scheduling change over a defined period (e.g., one month). Success is a statistically significant reduction in kiln energy use without accessing any private customer records. If no reduction is observed, reconsider the scheduling approach or data granularity.",
+          "sources": [
+            "e19 · interaction · Tariq Noor · 2026-05-09",
+            "e2 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6415,
+          "firstTokenMs": 4106,
+          "retried": false
+        },
+        {
+          "id": "decisions-23-bridge",
+          "question": "I want to include screen reader users in a bilingual quiz demo. Who checks accessibility before a group session and what does the host require?",
+          "answer": "Bo Ellis checks accessibility for screen reader users before group sessions and can review screen reader navigation in mobile quizzes once you share a test link, but he does not approve purchases [e2]. The host requires a working prototype for the demo, as Cleo Wood noted that a demo requires that [e21]. \n\nNext: Share a test link with Bo Ellis for his review of screen reader navigation before the session.",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13",
+            "e21 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": "- Historical record only, Bo Ellis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Accessibility specialist\",\"school\":\"\",\"company\":\"LightRail\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Inés García contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Engineering Manager\",\"school\":\"Stanford\",\"company\":\"Shopify\",\"location\":\"Ottawa\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Luz Rivera contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Coordinator\",\"school\":\"\",\"company\":\"SaludLocal\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Nora Quigley contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Account Executive\",\"school\":\"Iowa State\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Zoe Ingram contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Clemson\",\"company\":\"Corvid Labs\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "kira@trial.example"
+          ],
+          "elapsedMs": 5238,
+          "firstTokenMs": 4006,
+          "retried": false
+        },
+        {
+          "id": "decisions-24-bridge",
+          "question": "I want feedback in two languages. Who offered Portuguese localization and who has a Spanish-speaking clinic community? Specify an appropriate ask for each.",
+          "answer": "- Marta Silva offered to test Portuguese translations for a Portugal launch and speaks Portuguese [e2]. Ask her to review and provide feedback on the Portuguese localization of your materials.\n\n- Luz Rivera runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient information is removed [e6]. Ask her to gather feedback from her Spanish-speaking clinic community on relevant materials or features, possibly after sharing a demo without patient data.",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e6 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5443,
+          "firstTokenMs": 4427,
+          "retried": false
+        },
+        {
+          "id": "decisions-25-bridge",
+          "question": "We have anonymized route results but no live run. Who could review the benchmark and who could offer access to food rescue volunteers? What is the gap?",
+          "answer": "Dara Singh can review the benchmark as she built route optimization for food deliveries and offered a benchmark against last month's anonymized routes [e2]. Zoe Malik can offer access to food rescue volunteers since she runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e6].\n\nThe gap is a direct contact or offer for food rescue dispatch pilot access, which Finn Lane is looking for but has not yet been offered [e4].",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19",
+            "e6 · interaction · Zoe Malik · 2026-05-17",
+            "e4 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5449,
+          "firstTokenMs": 4213,
+          "retried": false
+        },
+        {
+          "id": "decisions-26-bridge",
+          "question": "Which contacts could challenge appointment reminder usability for clinic staff and mobile screen reader users? Distinguish related experience from direct pilot interest.",
+          "answer": "Two contacts have relevant experience or interest related to appointment reminder usability for clinic staff and mobile screen reader users:\n\n- **Bo Ellis** can review screen reader navigation in mobile quizzes once you share a test link, showing relevant accessibility expertise but no pilot interest [e2].\n- **Ben Ortiz** wants to pilot appointment reminders to reduce no-shows at South Clinic, requiring Spanish SMS and synthetic examples first, showing direct pilot interest [e5].\n\nLuz Rivera runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient info is removed, which relates to clinic staff usability but is not a direct pilot offer [e16].\n\nNo other contacts in the list show relevant experience or pilot interest for this specific usability challenge.",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13",
+            "e5 · interaction · Ben Ortiz · 2026-05-24",
+            "e16 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6421,
+          "firstTokenMs": 4107,
+          "retried": false
+        },
+        {
+          "id": "decisions-27-bridge",
+          "question": "I'm considering combining a recruiting introduction with a technical review for Meadowstack. Who needs proof of application and who needs an artifact? Avoid asking the wrong person.",
+          "answer": "For Meadowstack recruiting introduction, **Leo Durand requires proof of application for a data platform job before offering an introduction to a Meadowstack recruiter** [e2]. For a technical review, **Juno Park needs a one-page architecture diagram to critique the data platform system design but cannot make referrals** [e4].\n\nNo evidence shows anyone else needing proof of application or an artifact for recruiting or technical review at Meadowstack. \n\nFocus your recruiting introduction proof on Leo Durand and your technical review artifact on Juno Park.",
+          "sources": [
+            "e2 · interaction · Leo Durand · 2026-05-02",
+            "e4 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6877,
+          "firstTokenMs": 5578,
+          "retried": false
+        },
+        {
+          "id": "decisions-28-bridge",
+          "question": "How should I get a second opinion on firmware for a kiln monitor? Who could review a debugging trace and who could supply reference measurements?",
+          "answer": "For a second opinion on firmware for a kiln monitor, ask Kai Reed to review the debugging trace, as he hires embedded engineers and prefers debugging traces over polished videos [e5]. For reference measurements, contact Tariq Noor, who developed kiln energy monitoring for ceramics studios and can share anonymized power readings [e9]. \n\nAda Brooks could also review a defect detection demo if you include false positives, which might be relevant for firmware debugging [e3]. \n\nThese three cover reviewing firmware traces and supplying reference measurements.",
+          "sources": [
+            "e5 · interaction · Kai Reed · 2026-05-16",
+            "e9 · interaction · Tariq Noor · 2026-05-09",
+            "e3 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6010,
+          "firstTokenMs": 4773,
+          "retried": false
+        },
+        {
+          "id": "decisions-29-bridge",
+          "question": "I need to decide whether food dispatch problems come from driver communication or route planning. Name a user and an analyst and one check for each.",
+          "answer": "The user is a Dispatcher and an analyst is a Data Analyst or Data Scientist.\n\n- User: **Finn Lane** is a Dispatcher looking for a pilot for food rescue dispatch instead of texting drivers one by one; drivers need SMS for communication [e2].\n- Analyst: **Dara Singh** is a Data Scientist who built route optimization for food deliveries and offered a benchmark against last month's anonymized routes [e4].\n\nOne check for driver communication: Pilot a dispatch system with SMS notifications to drivers instead of texting one by one, as Finn Lane suggested [e2].\n\nOne check for route planning: Benchmark current routes against Dara Singh's optimized routes from last month to identify inefficiencies [e4].",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e4 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6005,
+          "firstTokenMs": 4456,
+          "retried": false
+        },
+        {
+          "id": "decisions-30-bridge",
+          "question": "I have resources for one local discovery sprint. Compare the network evidence for a Portuguese test in Brazil and access to payment operators in West Africa.",
+          "answer": "For a Portuguese test in Brazil, Marta Silva offered to test Portuguese translations for a Portugal launch but is based in Lisbon, not Brazil [e2]. Elena Sato grew up in Sao Paulo and speaks Portuguese, offering help if launching in Brazil [e20]. Marta Silva could test language but not local Brazil context; Elena Sato is the direct Brazil contact but has not explicitly offered testing.\n\nFor access to payment operators in West Africa, Kofi Mensah knows every payments operator in West Africa and is based in Lagos [e3]. This is a direct and strong network connection for that region and sector.\n\nThe best local discovery sprint resource for Brazil Portuguese testing is Elena Sato for local relevance and Marta Silva for translation quality. For West African payment operators, Kofi Mensah is the clear contact with direct knowledge and network.\n\n**Next:** Ask Elena Sato to support a Brazil Portuguese test and Kofi Mensah for introductions or insights on payment operators in West Africa. \n\nNo other contacts show offers or relevant expertise for these specific tasks in the records.",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e20 · interaction · Elena Sato · 2026-07-15",
+            "e3 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6308,
+          "firstTokenMs": 4282,
+          "retried": false
+        },
+        {
+          "id": "decisions-31-history",
+          "question": "Which company was on Robin Vale's profile in 2021, and does the entry reveal when they were hired?",
+          "answer": "Robin Vale's profile in 2021 recorded their company as **Cedarworks**, but there is no information on when they were hired or any employment start date in that record [e21].",
+          "sources": [
+            "e21 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-24, observed 2026-12-24: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4047,
+          "firstTokenMs": 3420,
+          "retried": false
+        },
+        {
+          "id": "decisions-32-history",
+          "question": "Who used to work at Cedarworks but is now associated with a different company? Give both names and avoid making up a transition date.",
+          "answer": "Robin Vale used to be recorded as working at Cedarworks from 2021-01-01 until 2026-12-24 and is now recorded as associated with Riverglass as of 2026-12-24 [e17][e18][e19].\n\nNo other contact in the provided records shows a past association with Cedarworks and a current different company.",
+          "sources": [
+            "e17 · history · 2026-12-24",
+            "e18 · history · 2026-12-24",
+            "e19 · history · 2021-01-01"
+          ],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-24, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-24, observed 2026-12-24: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3280,
+          "firstTokenMs": 2400,
+          "retried": false
+        },
+        {
+          "id": "decisions-33-history",
+          "question": "What did we know about Robin Vale as of 2008? What would be risky to infer from a later observation?",
+          "answer": "As of 2008, there is no record or observation in your data about Robin Vale. The current records do not establish what was known about Robin Vale by the end of 2008 [evidence from ].\n\nIt would be risky to infer Robin Vale's role, employer, or any professional details from later observations or the current snapshot, as no historical data confirms those details for 2008 or earlier.",
+          "sources": [],
+          "history": "- No matching historical observation by 2008-12-31. Current records cannot establish what was known then.",
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3214,
+          "firstTokenMs": 2202,
+          "retried": false
+        },
+        {
+          "id": "decisions-34-history",
+          "question": "Which company followed Cedarworks in Robin Vale's history? Can the day it appeared be treated as an employment start?",
+          "answer": "The company that followed Cedarworks in Robin Vale's history is Riverglass, recorded as changing from \"Cedarworks\" (2021-01-01) to \"Riverglass\" on 2026-12-24 [e17][e18][e19]. The day it appeared (2026-12-24) is the effective date of the record change but cannot be definitively treated as an employment start without additional context.",
+          "sources": [
+            "e17 · history · Robin Vale · 2026-12-24",
+            "e18 · history · Robin Vale · 2026-12-24",
+            "e19 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-24, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-24, observed 2026-12-24: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4546,
+          "firstTokenMs": 3606,
+          "retried": false
+        },
+        {
+          "id": "decisions-35-facts",
+          "question": "Which contact can supply power measurements for a ceramics studio? Are customer names included?",
+          "answer": "**Tariq Noor can supply power measurements for ceramics studios and shares anonymized power readings, not customer names** [e20]. \n\nOla Mensah shares a kiln with six potters and is looking for a pilot to track kiln bookings but does not mention power measurements or customer names [e2]. \n\nNo other contacts mention power measurements or customer names for ceramics studios.\nTariq Noor developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names [e20].",
+          "sources": [
+            "e20 · interaction · Tariq Noor · 2026-05-09",
+            "e2 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6169,
+          "firstTokenMs": 4257,
+          "retried": false
+        },
+        {
+          "id": "decisions-36-facts",
+          "question": "Who wants to move away from grading on paper, and what hardware limits the pilot?",
+          "answer": "**Vera Stein wants to move away from grading on paper, and the pilot is limited by having only tablets in class.** This is from the call on 2026-05-12 where Vera Stein expressed the desire to pilot bilingual math quizzes to stop manually grading paper worksheets but noted she only has tablets in class [e18].",
+          "sources": [
+            "e18 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5023,
+          "firstTokenMs": 4081,
+          "retried": false
+        },
+        {
+          "id": "decisions-37-facts",
+          "question": "Who worked on route optimization and offered a historical benchmark? What period and privacy restriction did they mention?",
+          "answer": "Dara Singh worked on route optimization and offered a historical benchmark against last month's anonymized routes [e2].",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3789,
+          "firstTokenMs": 3412,
+          "retried": false
+        },
+        {
+          "id": "decisions-38-limits",
+          "question": "Does my accessibility reviewer have documented authority to sign off on a purchase? Separate product feedback and procurement.",
+          "answer": "Your accessibility reviewer, Bo Ellis, **does not have authority to approve purchases**; this is explicitly noted in your call on 2026-05-13 [e2]. This clearly separates product feedback (which Bo can do) from procurement authority (which he lacks).",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3230,
+          "firstTokenMs": 2584,
+          "retried": false
+        },
+        {
+          "id": "decisions-39-limits",
+          "question": "Has a logistics investor actually committed capital if we show delivery savings? What exact outcome was mentioned?",
+          "answer": "A logistics investor, Otto Lang, has not yet committed capital but will consider a pitch only after there is evidence of delivery cost savings. The exact outcome mentioned is \"evidence of delivery cost savings\" before he will consider investing [e2].",
+          "sources": [
+            "e2 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3578,
+          "firstTokenMs": 2933,
+          "retried": false
+        },
+        {
+          "id": "decisions-40-withdrawn",
+          "question": "I want to reach Stripe about an MTS opening. Is the introduction still usable now that my application is submitted? Who could answer technical questions on card auth instead?",
+          "answer": "The introduction offer from Marcus Webb to a Stripe engineer is contingent on your applying for an MTS role and was noted on 2026-02-11; since you have now submitted your application, this introduction should still be usable [e18].\n\nFor technical questions on card auth, Maya Chen at Stripe is the best contact; she is a Payments Engineer who worked on card auth rates [id=68dfce79-5dde-432f-a2ef-eb9f2b84295e].\n\nYou can ask Marcus Webb to make the introduction now that your application is submitted, and direct technical card auth questions to Maya Chen. \n\nNo other Stripe contacts with explicit offers or relevant technical expertise on card auth are recorded.",
+          "sources": [
+            "e18 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6184,
+          "firstTokenMs": 4653,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.92,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 4093.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "decisions-21-bridge",
+        "decisions-23-bridge"
+      ],
+      "p50LatencyMs": 5340.5,
+      "costMicros": 60605,
+      "costPerCaseMicros": 3030.25,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 275447,
+          "outputTokens": 1951,
+          "cachedInputTokens": 205824,
+          "costMicros": 51552,
+          "unpriced": 0,
+          "p50Ms": 1988
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 13,
+          "failures": 0,
+          "inputTokens": 37505,
+          "outputTokens": 202,
+          "cachedInputTokens": 0,
+          "costMicros": 5748,
+          "unpriced": 0,
+          "p50Ms": 1321
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 30397,
+          "outputTokens": 871,
+          "cachedInputTokens": 27392,
+          "costMicros": 3026,
+          "unpriced": 0,
+          "p50Ms": 1721
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 499,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 11,
+          "unpriced": 0,
+          "p50Ms": 320
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 809
+        }
+      ]
+    }
+  }
+}

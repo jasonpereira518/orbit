@@ -1,0 +1,164 @@
+{
+  "label": "strategy-candidate-v1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-21T11:14:58.953Z",
+  "commit": "7862429aa",
+  "fixtures": "b67a5b8c4b8c",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 4,
+      "strategyAnswers": [
+        {
+          "id": "strategy-stripe-mts",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Marcus Webb**, who offered to introduce you to a Stripe engineer if you apply for an MTS role [e15]. Among your contacts at Stripe, **Omar Haddad** (Solutions Architect) and **Maya Chen** (Payments Engineer) are your direct connections, but Marcus's offer to introduce you to a Stripe engineer specifically for MTS roles is the most relevant lead.\n\n- **Marcus Webb** — offered to introduce you to a Stripe engineer for MTS opportunities if you apply [e15]\n- **Omar Haddad** — Solutions Architect at Stripe, helped with billing integration [e1]\n- **Maya Chen** — Payments Engineer at Stripe, worked on card auth rates [e2]\n\n**Next:** Reach out to Marcus Webb to ask for the introduction to the Stripe engineer regarding MTS opportunities.\n\nI've drafted an email to Marcus Webb to follow up on his offer to introduce you to a Stripe engineer for MTS roles. You can review and send it when ready.",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-02-11",
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 17268
+        },
+        {
+          "id": "strategy-first-thousand",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users, leverage your existing network and opportunities around founder communities and product trials, and focus on connecting with design leads to help refine and promote your product.\n\nKey opportunities and next steps:\n\n- **Talk to Nadia Brennan**, who runs a community of first-time founders and hosts monthly product trials. This could be a direct channel to early users and feedback for your project [e18].\n- **Engage Elena Sato**, who is looking for a pilot to manage founder introductions more efficiently. She could help you with founder network introductions that may lead to early adopters [e17].\n- **Apply for the MTS role at Stripe** to get an introduction to a Stripe engineer offered by Marcus Webb, which might open technical collaboration or partnership opportunities [e19].\n- **Meet three design leads** as per your goal. None of the top contacts are explicitly design leads, so you might want to expand your search or ask your network for introductions to design leads specifically.\n- **Raise a seed round by March**: Use your network to connect with potential investors or mentors who can advise on fundraising. No direct investor contacts appear in the top list, so consider reaching out to your broader network or communities like Nadia's.\n\nYour immediate next steps:\n\n1. Reach out to Nadia Brennan to explore product trial opportunities and community engagement.\n2. Follow up with Elena Sato about piloting founder introductions.\n3. Prepare and submit your application for the MTS role at Stripe to leverage Marcus Webb's offer.\n4. Identify and connect with design leads, possibly by asking your contacts for referrals or searching beyond your current top contacts.\n5. Plan your seed round fundraising outreach, possibly drafting a pitch and identifying investor contacts or mentors.\n\nNo overdue follow-ups are blocking you, and you have a reminder to send Prisha the growth plan by December 26, which aligns with your growth efforts.\n\nThis answer is based on your notes about Nadia, Elena, Marcus, and your stated goals. The Contacts list did not show design leads or investors directly. You might want to search your broader network or add new contacts focused on design leadership and seed investors.\n\nNext: Draft outreach emails to Nadia Brennan and Elena Sato, and prepare your Stripe MTS application. Also, start a targeted search or ask for introductions to design leads.",
+          "sources": [
+            "e18 · interaction · Nadia Brennan · 2026-03-05",
+            "e17 · interaction · Elena Sato · 2026-04-10",
+            "e19 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example"
+          ],
+          "elapsedMs": 17156
+        },
+        {
+          "id": "large-stripe-strategy",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Marcus Webb**, who offered to introduce you to a Stripe engineer if you apply for an MTS role [e16]. Also, your contacts at Stripe are:\n\n- **Omar Haddad** — Solutions Architect at Stripe, helped with your billing integration [e1].\n- **Maya Chen** — Payments Engineer at Stripe [e2].\n\nMarcus Webb is the most direct lead for MTS opportunities at Stripe, with an offer to introduce you to a Stripe engineer. Omar and Maya are your existing contacts at Stripe who might also help or provide insights.\n\nNo other contacts or notes mention MTS opportunities at Stripe. Your goals include raising a seed round by March, but none of these contacts are explicitly linked to that.\n\n**Next:** Reach out to Marcus Webb to ask for the introduction to a Stripe engineer regarding MTS roles. \n\n::people[ed1092a0-be39-4f07-a749-9ac06ed969a2]",
+          "sources": [
+            "e16 · interaction · Marcus Webb · 2026-02-11",
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11192
+        },
+        {
+          "id": "large-growth-strategy",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users, leverage your open opportunity: **ask James Okafor for an introduction to the Sequoia partners** [opportunity 5eb51057-062b-4cd4-9e03-3bb76a5ffd30]. This could help with both raising your seed round by March and gaining influential users or advocates.\n\nYou are currently working towards meeting three design leads and raising a seed round by March. To move these goals forward:\n\n- Engage James Okafor to facilitate the Sequoia partners intro, which may open doors for funding and network expansion.\n- Consider reaching out to Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, potentially a good channel for early user acquisition [e18].\n- Explore a pilot with Elena Sato, who is interested in managing founder introductions more efficiently, which might help streamline your outreach [e17].\n\nYour 12 most relevant contacts are mostly project managers with quick calls about their team's roadmaps, which may not directly help with user growth or seed fundraising. Instead, focus on the above opportunities and contacts with relevant communities or investor connections.\n\nNo overdue follow-ups need immediate attention, and your reminders include sending a growth plan to Prisha Narayanan by December 26, which could be aligned with your user growth strategy.\n\n**Next:** Draft a message to James Okafor to request the introduction to the Sequoia partners and plan outreach to Nadia Brennan and Elena Sato for user acquisition pilots.\n\nI've drafted an email to James Okafor to request the introduction to the Sequoia partners. You can review and send it when ready.\n\nNext, consider reaching out to Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, and Elena Sato, who is interested in piloting a tool to manage founder introductions, as potential channels to gain your first 1,000 users.",
+          "sources": [
+            "e18 · interaction · Nadia Brennan · 2026-03-05",
+            "e17 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "calls": [
+            "list_opportunities",
+            "get_goals",
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 24175
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.8,
+        "retrievalRecall": 0.8,
+        "firstTokenP50Ms": 9166.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.5
+      },
+      "misses": [
+        "strategy-first-thousand"
+      ],
+      "p50LatencyMs": 17212,
+      "costMicros": 27538,
+      "costPerCaseMicros": 6884.5,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 7,
+          "failures": 0,
+          "inputTokens": 122548,
+          "outputTokens": 1531,
+          "cachedInputTokens": 81664,
+          "costMicros": 26971,
+          "unpriced": 0,
+          "p50Ms": 3723
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 4,
+          "failures": 4,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4015
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 4,
+          "failures": 2,
+          "inputTokens": 2866,
+          "outputTokens": 176,
+          "cachedInputTokens": 2816,
+          "costMicros": 325,
+          "unpriced": 0,
+          "p50Ms": 2346
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 4,
+          "failures": 0,
+          "inputTokens": 81,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 459
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1626
+        }
+      ]
+    }
+  }
+}

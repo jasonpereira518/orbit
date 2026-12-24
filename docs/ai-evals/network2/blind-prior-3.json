@@ -1,0 +1,433 @@
+{
+  "label": "blind-prior-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T16:23:53.592Z",
+  "commit": "849e339a9",
+  "fixtures": "d4bd7cbf19c7",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "network2-41-career",
+          "question": "My defect detector is private and misses some bad parts. How can I use my network to get a computer vision hiring introduction without skipping the preparation?",
+          "answer": "To get a computer vision hiring introduction without skipping preparation, start by refining your defect detection demo to include false positives and get it reviewed by Ada Brooks, who mentors career changers in computer vision and offered to review such a demo [e8]. After that, ask Max Cole for an introduction to a computer vision hiring lead at ForgeAI, which he offered once you publish a defect detection demo [e19].\n\n- Ada Brooks can review your defect detection demo including false positives [e8]. Ask her to critique your demo to ensure it meets hiring expectations.\n- Max Cole offered an introduction to a computer vision hiring lead at ForgeAI after you publish a defect detection demo [e19]. Once Ada's feedback is incorporated and your demo is ready, request Max to make the introduction.\n\nThis sequence ensures you prepare your demo properly before seeking the introduction. No other contacts explicitly offered computer vision hiring introductions or demo reviews.\n\nUse Ada Brooks to review your defect detection demo including false positives, as she mentors career changers in computer vision and can provide critical feedback [e8]. Then, after refining your demo, ask Max Cole for an introduction to a computer vision hiring lead at ForgeAI, which he offered once you publish the demo [e19].\n\nNext: Send your demo including false positives to Ada Brooks for review, then request Max Cole's introduction to ForgeAI's hiring lead.",
+          "sources": [
+            "e8 · interaction · Ada Brooks · 2026-05-21",
+            "e19 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13331,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-43-career",
+          "question": "Which designer could help me narrow my junior hardware portfolio? What limits did they set on the critique?",
+          "answer": "The designer who could help you narrow your junior hardware portfolio is **Anya Lee**, an industrial designer who mentors junior hardware designers. She offered one short portfolio critique if you select two sketches for her to review [e3]. The limit she set on the critique is that it will be brief and focused on just two selected sketches.  \n\n**Next:** Select two sketches from your junior hardware portfolio and ask Anya Lee for her short critique on those.",
+          "sources": [
+            "e3 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6076,
+          "firstTokenMs": 4564,
+          "retried": false
+        },
+        {
+          "id": "network2-44-career",
+          "question": "Who in my network is hiring embedded engineers? How should I show them a debugging project instead of a typical reel?",
+          "answer": "Kai Reed is hiring embedded engineers and reviews firmware projects; he prefers a debugging trace over a polished video as a demonstration [e2]. \n\nAsk Kai Reed if he can review a debugging trace from your project to understand your approach to embedded systems debugging and whether it fits Fernline's needs. Bring a concise debugging trace artifact to discuss, which will help you decide how to tailor your portfolio for embedded roles.\n\nNo other contacts explicitly mention hiring embedded engineers or preferences for project presentation in your records.",
+          "sources": [
+            "e2 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6566,
+          "firstTokenMs": 4568,
+          "retried": false
+        },
+        {
+          "id": "network2-45-career",
+          "question": "I just applied to Meadowstack for data platform work. Who offered to help and what is the precise next ask?",
+          "answer": "Leo Durand offered to help by introducing you to a Meadowstack recruiter once you apply for a data platform job. The precise next ask is to notify Leo that you have applied so he can make the introduction. This offer was recorded on 2026-05-02 [e17]. \n\nJuno Park also offered to critique your data platform system design after you send her a one-page architecture diagram, but she cannot refer you [e2]. This is a separate offer and not the introduction.\n\nNo other contacts explicitly offered help related to Meadowstack or the application.\n\n**Next:** Inform Leo Durand that you have applied to Meadowstack to prompt his introduction to the recruiter.\n\nLeo Durand offered to introduce you to a Meadowstack recruiter once you apply for a data platform job, with no hiring guarantee [e17]. The precise next ask is to let Leo know you have applied so he can make the introduction.",
+          "sources": [
+            "e17 · interaction · Leo Durand · 2026-05-02",
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9650,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-46-career",
+          "question": "I need a reviewer for my data architecture before a job interview. Who might help, and how should I scope the document?",
+          "answer": "Juno Park is the best choice to review your data architecture; she offered to critique your data platform system design after you send a one-page architecture diagram but cannot refer you [e5][e25]. Scope your document as a concise one-page architecture diagram focusing on your data platform system design.\n\nNo other contacts explicitly offered data architecture review or critique. The others are data analysts or business analysts without recorded offers to review architecture.\n\n**Next:** Send Juno Park your one-page architecture diagram and ask for her critique on the data platform design.",
+          "sources": [
+            "e5 · interaction · Juno Park · 2026-05-01",
+            "e25 · history · Juno Park · 2026-12-23"
+          ],
+          "history": "- Historical record only, Yusuf Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Purdue\",\"company\":\"Juniper Systems\",\"location\":\"Salt Lake City\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Juno Park contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Engineering manager\",\"school\":\"\",\"company\":\"Meadowstack\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Owen Marsh contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Business Analyst\",\"school\":\"Texas A&M\",\"company\":\"Corvid Labs\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Quigley contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Ohio State\",\"company\":\"Meridian Hotels\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Marsh contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Arizona State\",\"company\":\"Quarry Analytics\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Jade Grady contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Clemson\",\"company\":\"Corvid Labs\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Hollis contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Rutgers\",\"company\":\"Lumen Energy\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6942,
+          "firstTokenMs": 4694,
+          "retried": false
+        },
+        {
+          "id": "network2-47-career",
+          "question": "Who could help me explain the mistakes in a factory defect detection demo to a hiring panel? Give a specific feedback request.",
+          "answer": "Max Cole offered to introduce you to a computer vision hiring lead at ForgeAI after you publish a defect detection demo, making him a strong candidate to help explain mistakes in your demo to a hiring panel [e2].\n\nAda Brooks mentors career changers in computer vision and can review a defect detection demo if you include false positives, which fits well for specific feedback on demo errors [e7].\n\nKai Reed hires embedded engineers and reviews firmware projects, preferring debugging traces over polished videos, so he could provide technical feedback on the demo's fault detection approach [e16].\n\nAsk Max Cole: \"Can you help me prepare to explain the key mistakes in my factory defect detection demo to a hiring panel, and possibly connect me to someone at ForgeAI for deeper feedback?\" Bring your demo and a list of identified errors.\n\nAsk Ada Brooks: \"Could you review my defect detection demo focusing on false positives and advise how to present these issues clearly to a hiring panel?\" Bring your demo including false positive examples.\n\nAsk Kai Reed: \"Would you review the debugging traces from my defect detection demo and suggest how to explain the technical mistakes effectively to a hiring panel?\" Bring debugging logs or traces from the demo.\n\nThese three cover both the demo's computer vision and embedded system aspects with direct offers or preferences noted.",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22",
+            "e7 · interaction · Ada Brooks · 2026-05-21",
+            "e16 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9442,
+          "firstTokenMs": 4551,
+          "retried": false
+        },
+        {
+          "id": "network2-48-career",
+          "question": "I want an introduction to a hiring lead at ForgeAI. My demo is ready but unpublished. What should happen before I ask?",
+          "answer": "Before asking for an introduction to a hiring lead at ForgeAI, you should publish your defect detection demo, as Max Cole offered to introduce you only after that step [e2]. \n\n- Max Cole is the Founder at ForgeAI and offered the introduction contingent on your demo being published [e1][e2]. \n\nNext, publish the demo and then ask Max Cole for the introduction to the computer vision hiring lead at ForgeAI. The key decision is to confirm the demo is publicly available to meet Max's condition for the intro.\nBefore asking for an introduction to a hiring lead at ForgeAI, you should publish your defect detection demo, as Max Cole offered to introduce you only after that [e2].\n\n- Max Cole, Founder at ForgeAI, offered the introduction contingent on the demo being published [e1][e2].\n\nNext, publish your demo and then request Max Cole to make the introduction.",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22",
+            "e1 · contact · Max Cole"
+          ],
+          "history": "- Historical record only, Max Cole contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Founder\",\"school\":\"\",\"company\":\"ForgeAI\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kai Reed contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Engineering lead\",\"school\":\"\",\"company\":\"Fernline\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Lena Kowalski contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Design Lead\",\"school\":\"RISD\",\"company\":\"Figma\",\"location\":\"Brooklyn\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Customer Success Manager\",\"school\":\"University of Colorado\",\"company\":\"Quarry Analytics\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Leo Durand contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Recruiter\",\"school\":\"\",\"company\":\"Plainwire\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Ben Ortiz contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations lead\",\"school\":\"\",\"company\":\"South Clinic\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Grady contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Sales Director\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9169,
+          "firstTokenMs": 5080,
+          "retried": false
+        },
+        {
+          "id": "network2-49-growth",
+          "question": "I want to scale from a clinic pilot to a group session. Who should I approach in what order and what must I keep out of the demo?",
+          "answer": "Start with Ben Ortiz to scale from the clinic pilot to a group session, as he runs clinic operations and wants to pilot Spanish SMS appointment reminders using synthetic examples first [e2]. Ask him what synthetic data is acceptable for a group demo and bring a sanitized demo script to ensure no patient info is shown.\n\nNext approach Luz Rivera, who runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if all patient info is removed [e18]. Use Ben’s sanitized demo as a template to ask Luz how best to adapt it for her community session.\n\nKeep all patient-identifiable information out of the demo, as Luz explicitly requires removing patient data for demos [e18].\n\nSequence matters: start with Ben to finalize the demo content and synthetic data approach, then use that sanitized demo to engage Luz’s community for broader group exposure. \n\n**Next:** Confirm with Ben Ortiz what synthetic data is safe to use in demos.\nStart with Ben Ortiz, who is already piloting Spanish SMS appointment reminders using synthetic examples and wants to reduce no-shows at his clinic [e2]. Ask him what synthetic data is acceptable for a group demo and bring a sanitized demo script to avoid patient info.\n\nNext, approach Luz Rivera, who runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if all patient information is removed [e18]. Use Ben’s sanitized demo as a base and ask Luz how to tailor it for her group session.\n\nKeep all patient-identifiable information out of the demo, per Luz’s requirement [e18].\n\nSequence: finalize the demo content with Ben, then scale to Luz’s community using the sanitized version.\n\n**Next:** Ask Ben Ortiz about acceptable synthetic data for the group demo.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24",
+            "e18 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11291,
+          "firstTokenMs": 4910,
+          "retried": false
+        },
+        {
+          "id": "network2-50-growth",
+          "question": "Who can help me validate offline use before I try to reach 15 planners? Suggest a sequence and a fallback.",
+          "answer": "Start with Alec Wynn to validate offline use since he manually combines storm reports in spreadsheets and explicitly needs offline access; ask him to test producing a flood map without internet and report on usability and gaps [e20]. Next, approach Bina Das who runs monthly coastal resilience workshops with 40 municipal planners; use Alec’s feedback to prepare a demo for her workshop to gather broader planner input [e21]. \n\nIf Alec is unavailable or the offline test is inconclusive, fallback to Ben Ortiz who pilots appointment reminders and uses synthetic examples; ask him to trial offline flood map generation with synthetic data to check robustness [e23].\n\nSequence rationale: Alec’s direct offline need makes him the best initial validator; Bina offers a broader planner audience for validation after initial proof; Ben’s synthetic example approach is a fallback for controlled testing without real data.\n\nNext: Prepare a simple offline flood map demo for Alec, then a polished demo for Bina’s workshop, and a synthetic data test for Ben.\n\nStart with Alec Wynn (City analyst at East Ford) who manually combines storm reports in spreadsheets and needs offline access; ask him to pilot producing a flood map without internet and report on usability and gaps [e20]. Next, approach Bina Das who runs monthly coastal resilience workshops with 40 municipal planners; use Alec’s feedback to prepare a demo for her workshop to gather broader planner input [e21]. \n\nIf Alec is unavailable or the offline test is inconclusive, fallback to Ben Ortiz who pilots appointment reminders and uses synthetic examples; ask him to trial offline flood map generation with synthetic data to check robustness [e23].\n\nSequence rationale: Alec’s direct offline need makes him the best initial validator; Bina offers a broader planner audience for validation after initial proof; Ben’s synthetic example approach is a fallback for controlled testing without real data.\n\nNext: Prepare a simple offline flood map demo for Alec, then a polished demo for Bina’s workshop, and a synthetic data test for Ben.\nStart with Alec Wynn (City analyst at East Ford), who manually combines storm reports in spreadsheets and explicitly needs offline access; ask him to pilot producing a flood map without internet and report on usability and gaps [e20]. Next, approach Bina Das, who runs monthly coastal resilience workshops with 40 municipal planners; use Alec’s feedback to prepare a demo for her workshop to gather broader planner input [e21]. \n\nIf Alec is unavailable or the offline test is inconclusive, fallback to Ben Ortiz, who pilots appointment reminders and uses synthetic examples; ask him to trial offline flood map generation with synthetic data to check robustness [e23].\n\nSequence rationale: Alec’s direct offline need makes him the best initial validator; Bina offers a broader planner audience for validation after initial proof; Ben’s synthetic example approach is a fallback for controlled testing without real data.\n\nNext: Prepare a simple offline flood map demo for Alec, then a polished demo for Bina’s workshop, and a synthetic data test for Ben.",
+          "sources": [
+            "e20 · interaction · Alec Wynn · 2026-05-04",
+            "e21 · interaction · Bina Das · 2026-05-03",
+            "e23 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": "- Historical record only, Paige Grady contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Ohio State\",\"company\":\"Juniper Systems\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Dalton contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Finn Lane contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Dispatcher\",\"school\":\"\",\"company\":\"PantryHub\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Abbott contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Clemson\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Ohio State\",\"company\":\"Corvid Labs\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 21161,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "network2-51-growth",
+          "question": "How do I test whether a shared studio tool could spread to other potters? Who could try it and who hosts a relevant gathering?",
+          "answer": "Test the shared studio tool by running a pilot with **Ola Mensah**, who shares a kiln with six potters and is actively looking for a pilot to track kiln bookings digitally [e2]. For spreading the tool, ask Ola to compare usage metrics and user feedback between the paper calendar and your tool over a month to decide if it improves booking clarity and convenience.\n\nFor hosting a relevant gathering, **Cleo Wood** organizes a quarterly pottery fair for independent ceramic artists and could host a demo once you have a working prototype [e4]. Ask Cleo if you can present the prototype at the next fair to gauge interest and collect broader community feedback.\n\nThis covers the pilot test and a relevant event host; no other contacts show a direct connection to pottery gatherings or shared kiln tools.",
+          "sources": [
+            "e2 · interaction · Ola Mensah · 2026-05-08",
+            "e4 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7629,
+          "firstTokenMs": 4397,
+          "retried": false
+        },
+        {
+          "id": "network2-52-growth",
+          "question": "I want to onboard my first group of volunteer drivers. Who can test the actual process, and what unlocks a group demo?",
+          "answer": "The best person to test the actual process with volunteer drivers is Zoe Malik, who runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e18]. For unlocking a group demo, Zoe's meetup is the direct setting where a live delivery and dispatch demo can be done.\n\nAlso consider Finn Lane, who is looking for a pilot for food rescue dispatch with drivers needing SMS, making him a good candidate for testing the process [e19].\n\n**Next:** Arrange a live delivery session with Zoe Malik’s volunteer drivers to test the dispatch process and demo it to the group. Ask Zoe to host the demo after a delivery and check with Finn Lane if his drivers can join as a pilot group. \n\n::people[d6eb4b4d-1670-493e-b3ef-a5035a66abd2,71663f66-d61d-49eb-b5b3-0f07ec21b6d3,3d6e5ad7-4112-42a0-bf85-b88b70e58a51]",
+          "sources": [
+            "e18 · interaction · Zoe Malik · 2026-05-17",
+            "e19 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9421,
+          "firstTokenMs": 5333,
+          "retried": false
+        },
+        {
+          "id": "network2-53-growth",
+          "question": "How do I recruit my first ten active teachers? Name a pilot and a channel owner and tell me what to prepare.",
+          "answer": "Recruit your first ten active teachers by piloting with Kira Bell, who runs an after-school tutoring community for bilingual teachers and hosts monthly lesson trials, and use Kira as the channel owner to distribute translated materials for bilingual math classes [e24]. Prepare a translated lesson trial and a clear worksheet grading activation to test engagement and gather feedback.\n\n- Kira Bell — runs bilingual teacher tutoring community, hosts lesson trials monthly, needs translated materials [e24]. Ask: Can you pilot a bilingual math quiz trial with your tutoring group next month? Bring: translated quiz and worksheet grading instructions. Decision: whether the quiz format and activation work for bilingual teachers.\n\nNo other contact explicitly matches a pilot teacher or channel owner role for bilingual math classes in your records.",
+          "sources": [
+            "e24 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "vera@trial.example"
+          ],
+          "elapsedMs": 7397,
+          "firstTokenMs": 4143,
+          "retried": false
+        },
+        {
+          "id": "network2-54-growth",
+          "question": "Who should check my translation before I launch a lesson app in Portugal? How do I test it without treating feedback as adoption?",
+          "answer": "Check your Portuguese translation with Marta Silva, who offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon [e2]. Ask her to review the lesson app's translated content for accuracy and cultural fit, bringing a draft of the translated lesson text. Her feedback will inform whether the language is clear and appropriate for your target audience.\n\nFor testing without treating feedback as adoption, run a controlled lesson trial with Kira Bell, who runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly [e14]. Provide her with translated materials and ask her to conduct a trial session, measuring engagement and comprehension separately from adoption metrics.\n\nThis sequence ensures linguistic quality first, then a controlled pilot to gather unbiased user feedback on usability and content before any launch decision.",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e14 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": "- Historical record only, Marta Silva contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Coordinator\",\"school\":\"\",\"company\":\"Estrela\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Tara Abbott contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"Purdue\",\"company\":\"Kestrel Games\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Tara Sutton contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"Clemson\",\"company\":\"Alder Education\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Software Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Paige Abbott contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Clemson\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8834,
+          "firstTokenMs": 4554,
+          "retried": false
+        },
+        {
+          "id": "network2-55-growth",
+          "question": "Which community host could help me recruit food rescue volunteers? What prerequisite should I satisfy before asking for a slot?",
+          "answer": "The best community host to help recruit food rescue volunteers is **Zoe Malik**, who runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e2]. Before asking for a slot, you should arrange or attend a live delivery event to have a dispatch demo ready, as that is her condition for hosting the demo.\n\n- **Zoe Malik** — runs weekly food rescue meetups with volunteer drivers and offers to host a dispatch demo after a live delivery [e2].\n\nNo other community host is recorded as directly connected to food rescue volunteers or hosting related meetups. The prerequisite is to have a live delivery event to demonstrate dispatch.\n\n**Next:** Contact Zoe Malik to schedule a live delivery event and discuss hosting a dispatch demo for recruiting volunteers.",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": "- Historical record only, Zoe Malik contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Community manager\",\"school\":\"\",\"company\":\"FreshLoop\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Luz Rivera contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Coordinator\",\"school\":\"\",\"company\":\"SaludLocal\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Finn Lane contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Dispatcher\",\"school\":\"\",\"company\":\"PantryHub\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Ohio State\",\"company\":\"Northwind Freight\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Gabe Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Rutgers\",\"company\":\"Ridgeline Biotech\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Hana Suzuki contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Recruiter\",\"school\":\"UCLA\",\"company\":\"Notion\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Fiona Pruitt contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Harborview Health\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Aaron Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Customer Success Manager\",\"school\":\"Penn State\",\"company\":\"Kestrel Games\",\"location\":\"Salt Lake City\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10635,
+          "firstTokenMs": 7137,
+          "retried": true
+        },
+        {
+          "id": "network2-56-growth",
+          "question": "I have a flood map mockup and no customers. Who could give me distribution to planners later and what is stopping me now?",
+          "answer": "For distribution to planners later, **Bina Das** is the best contact: she runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e18]. \n\nWhat is stopping you now is having no city pilot yet. **Alec Wynn** wants to pilot flood mapping but requires offline access, which you need to address to move forward [e19].\n\nNext steps:\n- Ask Bina Das if she can help schedule a flood mapping demo contingent on securing a city pilot.\n- Ask Alec Wynn what specific offline features are essential and what a successful pilot looks like, to shape your pilot offer.\n\nBring your flood map mockup and a one-page pilot proposal to both discussions to clarify feasibility and activation criteria.\nFor distribution to planners later, Bina Das is key: she runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e18]. What is stopping you now is the lack of a city pilot; Alec Wynn wants to pilot flood mapping but needs offline access, which you must address first [e19].\n\nNext:\n- Ask Bina Das if she can host a demo after you secure a pilot.\n- Ask Alec Wynn what offline access features he requires to proceed with a pilot.\n\nBring your flood map mockup and a pilot plan draft to both conversations to clarify next steps and feasibility.",
+          "sources": [
+            "e18 · interaction · Bina Das · 2026-05-03",
+            "e19 · interaction · Alec Wynn · 2026-05-04"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10583,
+          "firstTokenMs": 4835,
+          "retried": false
+        },
+        {
+          "id": "network2-57-funding",
+          "question": "I have one paid municipal pilot. Who would consider funding my climate adaptation tool, and is the evidence sufficient to send a deck?",
+          "answer": "You have only one paid municipal pilot so far, but Ruth Kim invests in climate adaptation startups and explicitly wants evidence of two paid city pilots before reviewing a deck [e2]. Therefore, the evidence is not yet sufficient to send her the deck.\n\nFor funding consideration:\n- **Ruth Kim** is the clearest fit as a climate adaptation investor but requires two paid city pilots before pitch review [e2]. Wait for a second paid pilot before sending your deck.\n- **Bina Das** runs coastal resilience workshops and can host a flood mapping demo after a city pilot, which could help build evidence and exposure [e4].\n\nNo other investors in the list focus on climate adaptation funding or have indicated interest in your tool. Pia Flores backs marketplaces but wants repeat transaction data, not relevant here [e6].\n\n**Next:** Focus on securing a second paid municipal pilot to meet Ruth Kim’s evidence requirement, then send her the deck. Meanwhile, engage Bina Das to arrange a flood mapping demo to build credibility.",
+          "sources": [
+            "e2 · interaction · Ruth Kim · 2026-05-05",
+            "e4 · interaction · Bina Das · 2026-05-03",
+            "e6 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9226,
+          "firstTokenMs": 4877,
+          "retried": false
+        },
+        {
+          "id": "network2-58-funding",
+          "question": "I want a logistics software investor for a dispatch app. Who should I approach and what must I demonstrate beyond usage?",
+          "answer": "Approach **Otto Lang**, a logistics software investor who will consider a pitch only after you demonstrate evidence of delivery cost savings [e2]. Beyond usage, you must show concrete delivery cost savings to meet his investment criteria.\n\nOther contacts are not investors but could support pilots or demos:\n- **Finn Lane** is looking for a pilot for food rescue dispatch with SMS driver communication [e17].\n- **Zoe Malik** can host a dispatch demo after a live delivery at her food rescue meetup [e18].\n- **Pia Flores** backs marketplace startups and wants repeat transaction data before fundraising intros [e19].\n- **Ruth Kim** wants evidence of two paid city pilots before reviewing a deck for climate adaptation startups [e20].\n\nNext: Prepare delivery cost savings data and ask Otto Lang if he can review a pitch once you have that evidence.",
+          "sources": [
+            "e2 · interaction · Otto Lang · 2026-05-20",
+            "e17 · interaction · Finn Lane · 2026-05-18",
+            "e18 · interaction · Zoe Malik · 2026-05-17",
+            "e19 · interaction · Pia Flores · 2026-05-10",
+            "e20 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 5,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9049,
+          "firstTokenMs": 4908,
+          "retried": false
+        },
+        {
+          "id": "network2-59-funding",
+          "question": "Who can help me test whether ceramic artists transact repeatedly before I ask for a marketplace fundraising intro? What should I measure?",
+          "answer": "To test whether ceramic artists transact repeatedly before seeking a marketplace fundraising intro, start with **Cleo Wood**, who hosts a community of independent ceramic artists and organizes a quarterly pottery fair. She requires a working prototype demo, so use that to test artist engagement and repeat transactions in her community [e6]. Measure the frequency of repeat purchases or bookings by artists at these fairs or through her community.\n\nNext, consult **Pia Flores**, an early-stage investor who backs marketplace startups and explicitly asked for repeat transaction data before any fundraising introduction [e4]. Share your repeat transaction metrics from Cleo’s community demo with Pia to inform her decision.\n\nAlso, consider **Ola Mensah**, a studio owner who shares a kiln with six potters and is interested in a pilot to track kiln bookings digitally, which could provide data on repeat usage and transactions among ceramic artists [e2].\n\nMeasure: number of repeat transactions per artist over a defined period, transaction frequency, and retention rates. Use these metrics to validate marketplace viability before fundraising.\n\n**Next:** Build and test a working prototype with Cleo’s community to gather repeat transaction data, then share results with Pia Flores for fundraising intro consideration.\n\n::people[9c9676ba-87d2-41bb-9262-9b4772304d16,557bd296-22e8-4cba-a926-06279760024c,93affb83-56b4-4145-bd8e-0c8d57be07c0]",
+          "sources": [
+            "e6 · interaction · Cleo Wood · 2026-05-07",
+            "e4 · interaction · Pia Flores · 2026-05-10",
+            "e2 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": "- Historical record only, Ola Mensah contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Studio owner\",\"school\":\"\",\"company\":\"Clayroom\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Pia Flores contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Principal\",\"school\":\"\",\"company\":\"CivicFund\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Cleo Wood contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations manager\",\"school\":\"\",\"company\":\"Arcprint\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Customer Success Manager\",\"school\":\"University of Colorado\",\"company\":\"Quarry Analytics\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Tara Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Account Executive\",\"school\":\"Purdue\",\"company\":\"Quarry Analytics\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Texas A&M\",\"company\":\"Quarry Analytics\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Ramsey contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Sales Director\",\"school\":\"University of Colorado\",\"company\":\"Quarry Analytics\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Jade Keller contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Ohio State\",\"company\":\"Saltbox Manufacturing\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11077,
+          "firstTokenMs": 4414,
+          "retried": false
+        },
+        {
+          "id": "network2-60-funding",
+          "question": "Which potential investor wants paid city adoption and which wants marketplace repeat behavior? Compare my next steps.",
+          "answer": "The potential investor who wants paid city adoption is **Ruth Kim**, who requires evidence of two paid city pilots before reviewing a deck [e8]. The investor who wants marketplace repeat behavior is **Pia Flores**, who asked for repeat transaction data before any fundraising introduction [e4].\n\nNext steps comparison:\n- For Ruth Kim, focus on securing and documenting two paid city pilot projects as concrete proof of adoption to meet her condition.\n- For Pia Flores, gather and present detailed repeat transaction data from your marketplace to demonstrate user retention and repeat behavior.\n\nStart with Ruth Kim to validate paid city pilots, then use that success and data to support repeat transaction metrics for Pia Flores. This sequence moves your seed round goal by building credible traction first with city pilots, then marketplace engagement.\n\nNext: Prepare pilot results for Ruth Kim and repeat transaction data for Pia Flores to schedule fundraising introductions.\nThe investor wanting paid city adoption is Ruth Kim, who requires evidence of two paid city pilots before reviewing your deck [e8]. The investor wanting marketplace repeat behavior is Pia Flores, who asked for repeat transaction data before any fundraising introduction [e4].\n\nNext steps:\n- For Ruth Kim, focus on securing and documenting two paid city pilots as proof of adoption.\n- For Pia Flores, prepare and share repeat transaction data demonstrating marketplace repeat behavior.\n\nStart with Ruth Kim to validate paid city pilots, then leverage that evidence to approach Pia Flores with repeat transaction metrics. This sequence supports your seed round goal by building concrete traction first.",
+          "sources": [
+            "e8 · interaction · Ruth Kim · 2026-05-05",
+            "e4 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10682,
+          "firstTokenMs": 4726,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.896551724137931,
+        "retrievalRecall": 0.9629629629629629,
+        "firstTokenP50Ms": 4710,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.21052631578947367
+      },
+      "misses": [
+        "network2-42-career",
+        "network2-53-growth"
+      ],
+      "p50LatencyMs": 9323.5,
+      "costMicros": 72324,
+      "costPerCaseMicros": 3616.2,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 23,
+          "failures": 0,
+          "inputTokens": 266576,
+          "outputTokens": 4414,
+          "cachedInputTokens": 176128,
+          "costMicros": 60855,
+          "unpriced": 0,
+          "p50Ms": 5087
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 21,
+          "failures": 1,
+          "inputTokens": 55695,
+          "outputTokens": 317,
+          "cachedInputTokens": 6144,
+          "costMicros": 8084,
+          "unpriced": 0,
+          "p50Ms": 1194
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 22,
+          "failures": 4,
+          "inputTokens": 28287,
+          "outputTokens": 1335,
+          "cachedInputTokens": 25856,
+          "costMicros": 3105,
+          "unpriced": 0,
+          "p50Ms": 2093
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 30,
+          "failures": 0,
+          "inputTokens": 688,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 12,
+          "unpriced": 0,
+          "p50Ms": 343
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 783
+        }
+      ]
+    }
+  }
+}

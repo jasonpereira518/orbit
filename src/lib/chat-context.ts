@@ -1,4 +1,8 @@
 import { listMemories } from "@/lib/chat-memory";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts, quickPlanEnabled, disciplineHints, evidenceFirst, focusEnabled } from "./strategy";
+import { strategyContext } from "./strategy-store";
+import { historicalContext } from "./knowledge-history";
+import { memorySourceHash } from "./memory-chunks";
 import { memoriesForPrompt } from "@/lib/chat-memory-text";
 import { attachmentsForPrompt, type ChatAttachment } from "@/lib/chat-attachments";
 import { nowInZone } from "@/lib/user-clock";
@@ -204,6 +208,8 @@ export type ChatContext = {
   userContext: string | null;
   /** What the person asked Orbit to keep in mind across chats, for the prompt's fenced block. */
   memories: string | null;
+  historicalRecords?: string | null;
+  historicalLines?: Awaited<ReturnType<typeof historicalContext>>;
   /** The text of files attached to this question and earlier in the thread, for the prompt's fenced block. */
   attachedFiles: string | null;
   /** One line to show under the answer when the semantic arm was unavailable. */
@@ -336,7 +342,8 @@ const TIMELINE_FETCH_PER_CONTACT = 8;
  */
 async function loadRecentInteractions(
   userId: string,
-  contactIds: string[]
+  contactIds: string[],
+  strategic = false
 ): Promise<Map<string, { timeline: ChatTimelineEntry[] }>> {
   const result = new Map<string, { timeline: ChatTimelineEntry[] }>();
   if (!contactIds.length) return result;
@@ -357,7 +364,12 @@ async function loadRecentInteractions(
     })
     .from(interactions)
     .where(
-      and(eq(interactions.userId, userId), inArray(interactions.contactId, contactIds))
+      and(eq(interactions.userId, userId), inArray(interactions.contactId, contactIds),
+        strategic ? sql`not exists (
+          select 1 from contact_opportunities o where o.user_id=${userId}
+          and o.source_interaction_id=${interactions.id}
+          and (o.status not in ('open','in_progress') or o.due_date < now())
+        )` : undefined)
     )
     .as("ranked");
 
@@ -385,7 +397,11 @@ async function loadRecentInteractions(
     const line = `${date} · ${interactionTypeLabel(
       row.interactionType
     )}: ${sanitizeProfileLine(text)}`;
-    list.push({ id: row.id, date, line });
+    list.push({ id: row.id, date, line, location: {
+      revision: memorySourceHash({text, occurredAt: new Date(row.interactionDate),
+        interactionType: row.interactionType, contactId: row.contactId}),
+      textKind: row.aiSummary ? "summary" : "notes", start: 0, length: Math.min(text.length,600),
+    } });
     byContact.set(row.contactId, list);
   }
 
@@ -421,6 +437,7 @@ async function retrieveRankedContacts(
    */
   routing?: {
     decider: Promise<Decider | null>;
+    projects?: ReturnType<typeof strategyContext>;
     priorTurns?: Promise<PriorTurn[]>;
     onParsed: (parsed: ParsedQuery | null) => void;
     /** The account read the question shares; undefined means each call opens its own. */
@@ -470,7 +487,7 @@ async function retrieveRankedContacts(
       (routing?.timeZone ?? Promise.resolve(undefined)).catch(() => undefined),
     ])
       .then(([priorTurns, timeZone]) =>
-        understandQuery(userId, q, activeGoals, complete, { priorTurns, userSchools, aboutUser, timeZone, signal: routing?.signal })
+        understandQuery(userId, q, activeGoals, complete, { priorTurns, userSchools, aboutUser, timeZone, signal: routing?.signal, compact: quickPlanEnabled(userId) })
       )
       .then((parsed) => {
         routing?.onParsed(parsed);
@@ -492,6 +509,40 @@ async function retrieveRankedContacts(
   // Amelia Brooks moving?"); every other question as asked. Never a prep question: its rewrite
   // drags in whoever the last turns were about, and the meeting decides who it is about.
   const searchQuery = routeFromParsed(parsedQuery, q).prep ? q : (parsedQuery.standaloneQuery ?? q);
+  const strategy = strategyPlan(q, userId);
+  const projectTurn = strategy?.growth && routing?.priorTurns
+    ? recentProject(await routing.priorTurns.catch(() => []))
+    : null;
+  const audience = audienceTerms(projectTurn?.content ?? "");
+  const focused = strategy && process.env.ORBIT_STRATEGY_DECISIONS === "on";
+  const hints = focused ? disciplineHints(q) : [];
+  const expertise = strategy ? [...new Set([...hints, ...expertiseTerms([q, ...audience].join(" "))])] : [];
+  const expertiseP = expertise.length >= 2
+    ? hybridSearchContacts(userId, {
+        query: expertise.slice(-8).join(" "), expansionTerms: expertise.slice(0,4),
+        filters: parsedQuery.filters, limit: 24,
+      }).catch(() => [] as RankedContact[])
+    : Promise.resolve([] as RankedContact[]);
+  // An investor's sector focus can be recorded in notes while their
+  // employer is classified under venture capital. Preserve other constraints.
+  const capitalP = strategy?.funding && !strategy.growth && !strategy.career &&
+    !/\b(?:only|strictly|must be|industry is)\b/i.test(q)
+    ? hybridSearchContacts(userId, {
+      query: "investor venture capital " + strategy.terms.join(" "),
+      filters: {...parsedQuery.filters, industries: undefined},
+      expansionTerms: ["investments","investors","venture capital"], limit:24,
+    }).catch(() => [] as RankedContact[]) : Promise.resolve([] as RankedContact[]);
+  const secondAsk = strategy && !audience.length
+    ? q.split(/\b(?:and|versus|vs\.?)\s+(?=who\b|what\b|which\b)/i)[1]?.split(/[?.!]/)[0] : null;
+  const otherTerms = audienceTerms(secondAsk ?? "").filter(t =>
+    !/^(ask|advice|should|talk|contact|person|does|each|separate)$/.test(t));
+  const otherP = otherTerms.length ? hybridSearchContacts(userId, {
+    query: otherTerms.join(" "), filters: parsedQuery.filters, limit: 12,
+  }).catch(() => [] as RankedContact[]) : Promise.resolve([] as RankedContact[]);
+  const audienceP = audience.length ? hybridSearchContacts(userId, {
+    query: audience.join(" "), filters: parsedQuery.filters, limit: 16,
+    expansionTerms: ["organizer", "community", "pilot"],
+  }).catch(() => [] as RankedContact[]) : Promise.resolve([] as RankedContact[]);
   // The shape's own lanes run beside the search (see `@/lib/chat-lanes`). Each narrates
   // itself and settles to "nothing" on failure, so the search alone still answers.
   const personP = personLane(userId, parsedQuery, steps).catch(() => null);
@@ -499,7 +550,7 @@ async function retrieveRankedContacts(
     filterLane(userId, parsedQuery, steps).catch(() => null),
     personP,
     personP.then((person) =>
-      factLane(userId, searchQuery, parsedQuery, { embedding: queryEmbedding, person }, steps).catch(() => ({
+      factLane(userId, strategy ? [q, ...audience].join(" ") : searchQuery, parsedQuery, { embedding: queryEmbedding, person, projects: routing?.projects, original: q }, steps).catch(() => ({
         passages: [] as NotePassage[],
         people: [] as Array<{ id: string; name: string }>,
       }))
@@ -509,7 +560,7 @@ async function retrieveRankedContacts(
   steps.start("search", `Searching for ${asked.subject}`);
   const candidates = await hybridSearchContacts(userId, {
     query: searchQuery,
-    embedding: await semanticEmbedding(userId, searchQuery, parsedQuery.semanticQuery, queryEmbedding, access),
+    embedding: await semanticEmbedding(userId, quickPlanEnabled(userId) ? q : searchQuery, parsedQuery.semanticQuery, queryEmbedding, access),
     filters: parsedQuery.filters,
     expansionTerms: parsedQuery.expansionTerms,
     limit: CANDIDATE_POOL,
@@ -536,7 +587,11 @@ async function retrieveRankedContacts(
   // and search order is good enough for background. This is the fast path's biggest saving.
   // At or under the final count there is nothing to choose between either. In both cases no
   // step claims a ranking that never happened.
-  const ranks = parsedQuery.shape === "open" && candidates.length > FINAL_CONTACT_COUNT;
+  // In the routing experiment the role-aware selector below already
+  // promotes complementary matches. Preserve dedicated rankers.
+  const localRanking = strategy && expertise.length >= 2 && !decider &&
+    focusEnabled(userId) && quickPlanEnabled(userId) && process.env.ORBIT_STRATEGY_ROUTING === "on";
+  const ranks = !localRanking && parsedQuery.shape === "open" && candidates.length > FINAL_CONTACT_COUNT;
   if (ranks) {
     steps.start(
       "rank",
@@ -544,8 +599,46 @@ async function retrieveRankedContacts(
     );
   }
   const { contacts: ranked, engine: rankEngine } = ranks
-    ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal)
+    ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal, useHybridOrder(userId, !!decider))
     : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: null };
+  if (expertise.length >= 2) {
+    const experts = complementaryExperts(expertise, [...candidates, ...await expertiseP].filter(c => c.filterMatched));
+    if (focused && experts.length) {
+      const rest = ranked.filter(r => !experts.some(e => e.id === r.id));
+      ranked.splice(0, ranked.length, ...[...experts,...rest].slice(0, FINAL_CONTACT_COUNT));
+    }
+    const missing = experts.filter(c => !ranked.some(r => r.id === c.id));
+    if (missing.length) ranked.splice(Math.min(ranked.length, FINAL_CONTACT_COUNT - missing.length), missing.length, ...missing);
+  }
+  const specialists = (await capitalP).filter(c => {
+    const role = [c.title,c.industry,...c.tags].join(" ");
+    const profile = [c.notes,c.aiSummary,...c.keyFacts].join(" ").toLowerCase();
+    return /\b(venture capital|investor|vc|angel|investments?)\b/i.test(role) &&
+      strategy?.terms.some(t => t.length >= 4 && !/^(invest\w*|round|seed|rais\w*|fund\w*)$/.test(t) && profile.includes(t));
+  }).slice(0,2);
+  if (specialists.length) {
+    const rest = ranked.filter(c=>!specialists.some(s=>s.id===c.id));
+    ranked.splice(0,ranked.length,...[...specialists,...rest].slice(0,FINAL_CONTACT_COUNT));
+  }
+  // Reserve at most two slots for people who both match the audience
+  // and have evidence of a useful role. Keep the original contact budget.
+  const audienceMatches = (await audienceP).filter(c => {
+    const evidence = [c.notes, c.title, c.school, c.company].join(" ");
+    return audienceRole(evidence, audience);
+  }).slice(0, 2);
+  if (otherTerms.length) {
+    const additional = (await otherP).find(c => {
+      const words = audienceTerms([c.notes, c.title, c.company].join(" "));
+      return otherTerms.some(t => t.length > 3 && words.includes(t));
+    });
+    if (additional && !ranked.some(c => c.id === additional.id)) {
+      ranked.splice(FINAL_CONTACT_COUNT-1, 1, additional);
+    }
+  }
+  if (audienceMatches.length) {
+    const rest = ranked.filter(c => !audienceMatches.some(a => a.id === c.id));
+    ranked.splice(0, ranked.length, ...[...audienceMatches, ...rest].slice(0, FINAL_CONTACT_COUNT));
+  }
   if (ranks) {
     // Every survivor, not the default handful: the finished summary counts these refs.
     const keptRefs = toRefs(
@@ -570,6 +663,15 @@ async function retrieveRankedContacts(
   // trying to accomplish — every other AI surface in the product (outreach, starters,
   // follow-up drafts) has been given them for months.
   const [filterRoster, person, facts] = await lanesP;
+  // Keep all notes (including counter-evidence) about each matching person.
+  const matched = new Set(audienceMatches.map(c => c.id));
+  const requested = evidenceFirst(userId) ? new Set(expertiseTerms(q)) : null;
+  for (const p of facts.passages) {
+    if (p.contactId && audienceRole(p.snippet, audience)) matched.add(p.contactId);
+    if (requested && p.contactId && (p.location?.disposition === "withdrawal" ||
+        expertiseTerms(p.snippet).filter(t => requested.has(t)).length >= 2)) matched.add(p.contactId);
+  }
+  const scoped = audienceMatches.length > 0 && !person;
   return {
     ranked,
     searchNotice,
@@ -577,8 +679,8 @@ async function retrieveRankedContacts(
     userSchools,
     filterRoster,
     personId: person?.id ?? null,
-    notePassages: facts.passages,
-    notePeople: facts.people,
+    notePassages: scoped ? facts.passages.filter(p => !p.contactId || matched.has(p.contactId)) : facts.passages,
+    notePeople: scoped ? facts.people.filter(p => matched.has(p.id)) : facts.people,
     searchQuery,
     aboutUser,
   };
@@ -842,6 +944,7 @@ export async function prepareChatContext(
   // chain off it while the search runs. A failed parse routes to the one-pass default.
   // Read beside everything else; an answer never fails because memories could not be read.
   const memoriesP = listMemories(userId).catch(() => []);
+  const projectsP = strategyPlan(q, userId) ? strategyContext(userId).catch(() => []) : Promise.resolve([]);
   const priorRowsP = threadId
     ? db.query.chatMessages
         .findMany({
@@ -911,6 +1014,7 @@ export async function prepareChatContext(
       // Whatever happens to retrieval, the router is never left waiting on the parser.
       retrieveRankedContacts(userId, q, steps, photos, {
         decider: deciderP,
+        projects: projectsP,
         priorTurns: priorRowsP.then(rowsToTurns),
         onParsed: settleParsed,
         access: accessP,
@@ -970,7 +1074,7 @@ export async function prepareChatContext(
       // Never fatal, and never carries an instruction to act on it.
       renderAttentionLite(userId).catch(() => null),
       routeP.then((route) =>
-      route.recruiters
+      route.recruiters && !/\brecruit(?:ing)? (?:a |the |my |our )?(?:first |initial |pilot )?(?:cohort|users?|participants?|testers?|customers?)\b/i.test(q)
         ? (() => {
             steps.start("recruiters", "Checking your recruiter list");
             return loadRecruitersForChat(q, 8).then((list) => {
@@ -1147,11 +1251,12 @@ export async function prepareChatContext(
   // contactId and simply returns null for a contact the user does not own — so it belongs
   // in this parallel batch rather than a serial await gated on that lookup.
   const retrievedIds = retrieved.map((c) => c.id);
+  const historyP = historicalContext(userId, q, new Map(retrieved.map(c => [c.id, c.fullName]))).catch(() => []);
   if (retrievedIds.length) {
     steps.start("read", `Reading notes on ${plural(retrievedIds.length, "person", "people")}`);
   }
   const [snippets, careerLines, moveLines, focusMsgs, focusProfileData, focusReminders, focusBrief, focusDeep] = await Promise.all([
-    loadRecentInteractions(userId, retrievedIds),
+    loadRecentInteractions(userId, retrievedIds, !!strategyPlan(retrieval.searchQuery, userId)),
     getCareerLines(userId, retrievedIds).catch(() => new Map<string, string>()),
     getRecentMoveLines(userId, retrievedIds).catch(() => new Map<string, string>()),
     focusContactId
@@ -1233,7 +1338,11 @@ export async function prepareChatContext(
           const line = `${date} · ${interactionTypeLabel(
             m.interactionType
           )}: ${sanitizeProfileLine(text).slice(0, FOCUS_ENTRY_CHARS)}`;
-          return { id: m.id, date, line };
+          return { id: m.id, date, line, location: {
+            revision: memorySourceHash({text, occurredAt: new Date(m.interactionDate),
+              interactionType: m.interactionType, contactId: focusContactId}),
+            textKind: m.aiSummary ? "summary" : "notes", start: 0, length: Math.min(text.length,600),
+          } };
         })
         .filter((entry): entry is ChatTimelineEntry => entry !== null)
         .slice(0, 12),
@@ -1317,7 +1426,16 @@ export async function prepareChatContext(
     snippets,
     scopedQuestion,
     userContext,
-    memories: memoriesForPrompt(await memoriesP),
+    historicalRecords: memoriesForPrompt(await historyP),
+    historicalLines: await historyP,
+    memories: memoriesForPrompt([
+      ...await memoriesP,
+      ...(await projectsP).filter(p=>p.decision!=="forgotten").slice(0,5).map(p=>({
+        text: ["ended","rejected"].includes(p.decision)
+          ? "User marked this priority "+p.decision+": "+p.title
+          : "Possible priority ("+p.decision+", "+p.date.toISOString().slice(0,10)+"): "+(p.detail || [p.title,p.summary].filter(Boolean).join(" — "))
+      })),
+    ]),
     attachedFiles: attachmentsForPrompt(
       options.attachments ?? [],
       priorRows.flatMap((row) => (row.role === "user" ? (row.attachments ?? []) : []))

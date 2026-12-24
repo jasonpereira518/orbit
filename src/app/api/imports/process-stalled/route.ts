@@ -423,6 +423,13 @@ export async function GET(request: Request) {
       reportError(err, { where: "job.process-stalled.pgvector-copy" });
     }
 
+    if (stage("strategy-history")) try {
+      const { sweepStrategy } = await import("@/lib/strategy-store");
+      stageStats.strategyAccounts = await sweepStrategy(Math.min(routeDeadline, Date.now() + 5000), true);
+    } catch (err) {
+      reportError(err, { where: "job.process-stalled.strategy", level: "warning" });
+    }
+
     if (stage("embedding-sweep")) try {
       // Backstop only — imports kick the backfill directly on completion. This catches
       // users whose kick was lost along with the invocation that sent it.

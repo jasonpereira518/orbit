@@ -1,0 +1,111 @@
+{
+  "label": "recovery-60-blind-baseline-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T08:19:50.439Z",
+  "commit": "8ded1219a",
+  "fixtures": "63d22f00fa92",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "horizon-60-strategy",
+          "question": "I'm looking for guidance from someone who recruits senior technical talent efficiently. Who at Notion is recognized for quickly filling engineering roles?",
+          "answer": "The person at Notion recognized for recruiting senior technical talent efficiently is **Hana Suzuki**, a recruiter based in San Francisco who recruits senior engineers and is noted as very responsive [e1].\n\nNo one else from Notion appears in your contacts or the complete roster.\n\n**Next:** You could reach out to Hana Suzuki for guidance on filling engineering roles quickly. \n\n::people[2b674c94-8187-46dc-a8db-3d95867075b4]",
+          "sources": [
+            "e1 · contact · Hana Suzuki"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9745,
+          "firstTokenMs": 7752,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 7752,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 9745,
+      "costMicros": 2949,
+      "costPerCaseMicros": 2949,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 17631,
+          "outputTokens": 99,
+          "cachedInputTokens": 15104,
+          "costMicros": 2680,
+          "unpriced": 0,
+          "p50Ms": 2850
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4014
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 2519
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 26,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 318
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 825
+        }
+      ]
+    }
+  }
+}

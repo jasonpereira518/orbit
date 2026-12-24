@@ -66,6 +66,7 @@
  * PGlite at a throwaway directory, so this never contends with a dev server.
  */
 import "./smoke/_env";
+import { strategySuite } from "./lib/eval-ai-fixtures";
 import { parse as parseEnv } from "dotenv";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -315,6 +316,8 @@ function fixtureDigest(): string {
     // The research task's cases, and the notes both it and eval-retrieval seed.
     "ai-research-eval.json", "passage-search-eval.json", "ai-relationship-eval.json",
     "chat-large-network-eval.json",
+    ...(process.argv.includes("--blind-suite") ? ["strategy-" + strategySuite() + "-eval.json"] : []),
+    ...(["network2","decisions","outlook","horizon"].includes(strategySuite()) ? ["network2-records-eval.json"] : []),
     // The decision-model tasks' own fixtures.
     "ai-chat-routing-eval.json", "ai-duplicates-eval.json", "ai-mentions-eval.json",
     "ai-calendar-eval.json", "ai-capture-checks-eval.json", "ai-skip-gates-eval.json",
@@ -357,6 +360,7 @@ export type EvalReport = {
       TaskName,
       {
         cases: number;
+        strategyAnswers?: TaskResult["strategyAnswers"];
         metrics: TaskMetrics;
         misses: string[];
         p50LatencyMs: number | null;
@@ -430,7 +434,8 @@ async function main() {
         await db.execute(sql`DELETE FROM contacts WHERE user_id = ${USER}`);
         await db.execute(sql`DELETE FROM tags WHERE user_id = ${USER}`);
       }
-      perRun.push(await TASKS[task]({ userId: USER, limit: args.limit, log: (l) => console.log(l) }));
+      perRun.push(await TASKS[task]({ userId: USER, limit: args.limit, log: (l) => console.log(l),
+        strategyOnly: task === "chat" && process.argv.includes("--strategy-only") }));
     }
     const usage = await usageSince(started);
     const costMicros = usage.reduce((n, r) => n + r.costMicros, 0) / args.runs;
@@ -441,6 +446,7 @@ async function main() {
     const calibration = perRun[perRun.length - 1]?.calibration;
     report.tasks[task] = {
       cases,
+      ...(perRun.some(r => r.strategyAnswers) ? {strategyAnswers: perRun.flatMap(r=>r.strategyAnswers ?? [])} : {}),
       metrics: averageMetrics(perRun.map((r) => r.metrics)),
       misses: [...new Set(perRun.flatMap((r) => r.misses))],
       p50LatencyMs: median(perRun.flatMap((r) => r.latenciesMs)),

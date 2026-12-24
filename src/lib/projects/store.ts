@@ -1,6 +1,6 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, or, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { userProjects, type UserProject } from "@/db/schema";
+import { strategyDecisions, userProjects, type UserProject } from "@/db/schema";
 import { markRadarDirty } from "@/lib/radar/triggers";
 
 export type { UserProject };
@@ -13,10 +13,23 @@ export async function listActiveProjectsForUser(
   options: { limit?: number } = {}
 ): Promise<UserProject[]> {
   const db = await getDb();
-  return db.query.userProjects.findMany({
-    where: and(eq(userProjects.userId, userId), eq(userProjects.status, "active")),
-    orderBy: [desc(userProjects.lastActivityAt)],
-    ...(options.limit ? { limit: options.limit } : {}),
+  // Respect explicit decisions even while discovery is paused. Restrict the
+  // slate before taking the limit so hidden rows never crowd out active ones.
+  const query = db.select({ project: userProjects, decision: strategyDecisions })
+    .from(userProjects)
+    .leftJoin(strategyDecisions, and(
+      eq(strategyDecisions.userId, userProjects.userId),
+      eq(strategyDecisions.subject, sql`${userProjects.id}::text`),
+    ))
+    .where(and(eq(userProjects.userId, userId), eq(userProjects.status, "active"),
+      or(isNull(strategyDecisions.subject), inArray(strategyDecisions.decision, ["confirmed", "edited"]))))
+    .orderBy(desc(userProjects.lastActivityAt));
+  const rows = await (options.limit ? query.limit(options.limit) : query);
+  return rows.map(({ project, decision }) => {
+    if (decision?.decision !== "edited") return project;
+    // Never combine corrected text with superseded model tags or excerpts.
+    return { ...project, title: decision.detail, summary: null, topics: [], sourceRefs: [],
+      detectedFrom: "manual" as const, updatedAt: decision.updatedAt };
   });
 }
 

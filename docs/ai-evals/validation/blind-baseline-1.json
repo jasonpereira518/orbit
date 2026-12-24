@@ -1,0 +1,412 @@
+{
+  "label": "blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T06:33:03.521Z",
+  "commit": "f711f34be",
+  "fixtures": "de48cd510361",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "validation-1-career",
+          "question": "My Stripe MTS application was rejected. Who offered access to an engineer, what condition did they set and what could I reasonably ask now?",
+          "answer": "**Marcus Webb offered to introduce you to a Stripe engineer if you apply for an MTS role.** The condition he set was that you apply for the MTS role first [e15]. \n\nYou could reasonably ask Marcus to make that introduction now that you have applied, or to clarify if there are any other steps or criteria you should meet to get access to the engineer.\n\nNo other contacts explicitly offered access to a Stripe engineer related to your MTS application in the records checked. The Contacts list and notes did not show any other conditions or offers related to this.\n\n**Next:** Consider reaching out to Marcus Webb to remind him of his offer and ask for the introduction to the Stripe engineer.\n\nI've drafted an email to Marcus Webb to follow up on his offer to introduce you to a Stripe engineer after you applied for the MTS role. You can review and send it when ready.",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9433
+        },
+        {
+          "id": "validation-2-career",
+          "question": "I'm choosing between a payments engineering job and a bank connectivity role. Who could give me a realistic debugging exercise in each?",
+          "answer": "For a realistic debugging exercise in a payments engineering job, **Maya Chen at Stripe** is your best contact; she is a Payments Engineer and has worked on card authorization rates, which is directly relevant to payments debugging [e2].\n\nFor a bank connectivity role, **Dev Patel at Plaid** is ideal; he is a Product Manager building bank-linking APIs, which aligns closely with bank connectivity and could provide a relevant debugging challenge [e1].\n\nBoth are well-placed to give you practical exercises in their respective areas.\n\n**Next:** Reach out to Maya Chen and Dev Patel to request debugging exercises. \n\n::people[9d0343ac-5bcb-4e0a-a8c1-e0018087b129,94d21e15-8425-484c-b97a-998489ff4e83]",
+          "sources": [
+            "e2 · contact · Maya Chen",
+            "e1 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9725
+        },
+        {
+          "id": "validation-3-career",
+          "question": "Who might give me a manager's view of running a checkout team? What's a specific question about balancing reliability with conversion?",
+          "answer": "The best person for a manager's view of running a checkout team is **Inés García**, Engineering Manager at Shopify, who specifically manages a checkout team [e1].\n\nA specific question about balancing reliability with conversion could be:  \n\"How do you prioritize and balance system reliability against conversion rate improvements in your checkout team’s roadmap?\"\n\n**Next:** Consider reaching out to Inés García with that question.  \n::people[9ae924d2-a2bb-44de-9bf8-06cf20693ece]",
+          "sources": [
+            "e1 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9068
+        },
+        {
+          "id": "validation-4-career",
+          "question": "I want to move from design into engineering recruiting. Who could critique my mentoring skills versus explain recruiting senior technical talent?",
+          "answer": "For critiquing your mentoring skills, none of your listed contacts explicitly mention mentoring or coaching experience, so you might consider reaching out to someone with a background in engineering or senior roles who could provide feedback based on their experience. For explaining recruiting senior technical talent, **Hana Suzuki, Recruiter at Notion, who recruits senior engineers and is very responsive, is your best contact** for insights on recruiting senior technical talent [e1].\n\nNo contacts specifically mention mentoring skills critique, so you might need to add someone with mentoring or engineering leadership experience to your network.\n\n**Next:** Reach out to Hana Suzuki for insights on recruiting senior technical talent.  \n::people[792503ba-3de4-474b-adda-6a9b0fc14621]",
+          "sources": [
+            "e1 · contact · Hana Suzuki"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "lena@figma.example"
+          ],
+          "elapsedMs": 11610
+        },
+        {
+          "id": "validation-5-career",
+          "question": "I have a postmortem I wrote for a production outage. Who should I show it to for advice on an SRE interview and how should I frame the ask?",
+          "answer": "Show your postmortem to **Tomás Rivera**, the SRE Manager at Datadog, who is hiring SREs and has recent interaction with you about the Datadog platform team [e1][e2]. Frame the ask as seeking feedback on your incident analysis and how it demonstrates your SRE skills, to prepare for an upcoming SRE interview.\n\n**Next:** I can draft an email to Tomás asking for his advice on your postmortem.",
+          "sources": [
+            "e1 · contact · Tomás Rivera",
+            "e2 · interaction · Tomás Rivera · 2026-12-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8659
+        },
+        {
+          "id": "validation-6-career",
+          "question": "I am deciding whether to apply for MTS at Stripe. Compare what my billing collaborator has already done with any future introduction offer.",
+          "answer": "Your billing collaborator Omar Haddad at Stripe has helped with your billing integration but has no recorded future introduction offers or opportunities tracked in Orbit. Maya Chen, another Stripe contact who works as a Payments Engineer, also has no recorded introduction offers or opportunities.\n\nSo, neither Omar nor Maya currently has any tracked future introduction offers related to MTS at Stripe. Omar has already contributed by helping with billing integration, which is concrete past collaboration. There is no recorded future introduction offer from either of them to compare with. \n\nI checked their tracked opportunities for this.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "list_opportunities",
+            "list_opportunities"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 10765
+        },
+        {
+          "id": "validation-7-career",
+          "question": "Who can help me choose between agent evaluation and recommender engineering as a career? Suggest a small portfolio task for each conversation.",
+          "answer": "Two contacts stand out to help you choose between agent evaluation and recommender engineering as a career:\n\n- **Sam Whitfield** at Anthropic, who you talked to about agent evaluations at dinner. A good conversation with him could clarify what agent evaluation work entails. A small portfolio task could be to design and run a simple agent evaluation experiment comparing two AI agents on a clear task.\n- **Erik Lindqvist** at Spotify, who works on recommender systems for podcasts. He can provide insight into recommender engineering. A portfolio task for this conversation could be to build a basic podcast recommender using collaborative filtering or content-based methods on a small dataset.\n\nFor design perspective and to meet your goal of connecting with design leads, **Lena Kowalski** at Figma mentors early-career designers and could advise on career decisions from a design leadership angle, though less directly on the two technical paths.\n\nNext: Reach out to Sam and Erik with these portfolio task ideas to get their input and guidance.\n\n::people[d44aba2e-8307-44a9-8abb-bbd9deead545,976c1074-42ca-4be0-876f-4d3361cacd2c,4d1d316e-da26-404a-bf1e-706203c91f8d]",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 14191
+        },
+        {
+          "id": "validation-8-career",
+          "question": "I want research feedback on a retrieval-augmented generation poster. Who should I ask and what evidence supports their fit as a reviewer?",
+          "answer": "You should ask **Sofia Alvarez** for research feedback on your retrieval-augmented generation poster. She is a Research Engineer at OpenAI and has published on retrieval-augmented generation, which directly matches your topic [e1].\n\nNone of the other contacts have relevant expertise or notes indicating familiarity with retrieval-augmented generation.\n\n**Next:** I can draft an email to Sofia asking for her feedback if you want.",
+          "sources": [
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8947
+        },
+        {
+          "id": "validation-9-growth",
+          "question": "I want ten activated teams with just one demo slot. Who could help me find a relevant audience? What would tell me the test failed?",
+          "answer": "To find a relevant audience for your scheduling tool demo slot aiming for ten activated teams, **Prisha Narayanan** stands out as a good contact because she is a Growth Marketer at Ramp and has experience running campaigns like the SMB card launch, which suggests she could help with audience targeting or marketing outreach [e12].\n\nOther contacts have mostly quick calls about their team's roadmap and are in various industries, but none specifically mention marketing or audience-building roles.\n\nTo tell if the test failed, you would look for a lack of activation, meaning fewer than ten teams booked and completed a user test from that single demo slot.\n\n**Next:** Reach out to Prisha Narayanan to discuss how she might help target or engage the right audience for your demo slot.\n\n::people[b645dee1-a848-4188-ac4f-debb7643182b,04b4b46f-9b45-4090-801b-fb2035c1f784]",
+          "sources": [
+            "e12 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 9624
+        },
+        {
+          "id": "validation-10-growth",
+          "question": "Who should I invite to a one-on-one trial before writing an import feature? What behavior should I watch?",
+          "answer": "Invite **Caleb Tolliver** and **Sage Carver** for a one-on-one trial since they are software engineers and customer success manager respectively, relevant to your app's user base and have had recent calls about their team's roadmap, which suggests engagement and openness to feedback [e2][e3].\n\nWatch for these behaviors during the trial:\n- Whether they save intros rather than just browsing or testing.\n- How easily they navigate and use the intro-saving feature.\n- Any feedback on the flow or missing features that would make importing unnecessary.\n\nThese contacts are outer circle but have relevant roles and recent interactions about their team's roadmap, making them good candidates to test before building an import feature.\n\nI checked the contacts and your goals; none explicitly mention design leads for this trial, so these two are the best fit from the list. No overdue follow-ups or commitments affect this choice.",
+          "sources": [
+            "e2 · contact · Caleb Tolliver",
+            "e3 · contact · Sage Carver"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 9738
+        },
+        {
+          "id": "validation-11-growth",
+          "question": "I need my first cohort to include Stanford graduates. Who should I approach and how do I test repeat use without assuming they will promote me?",
+          "answer": "You have **2 Stanford graduates** in your network to approach for your first cohort:\n\n- **Inés García** — Engineering Manager at Shopify, organizes Stanford alum group [r1]\n- **Maya Chen** — Payments Engineer at Stripe, with fintech experience [r1]\n\nTo test repeat use without assuming they will promote you, consider a direct approach that asks for their personal feedback or participation rather than promotion. For example, invite them to try the job board themselves and share their honest experience or suggest improvements. This engages them as users first, not promoters.\n\nThis approach aligns with your goal to raise a seed round by March, as early user validation is key. Neither contact has follow-ups overdue, so you can reach out fresh.\n\n**Next:** I can draft a message to Inés or Maya to invite them to test the board and give feedback.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7443
+        },
+        {
+          "id": "validation-12-growth",
+          "question": "How can I use the next two weeks to decide whether to do a group demo? Name an individual tester and a separate distribution contact.",
+          "answer": "Use Dana Dalton as an individual tester since she is a QA Engineer and could provide detailed feedback on the product. For a distribution contact to help with group demo invitations, Reid Pruitt, Sales Director at Tallgrass Software, would be suitable given his sales role and network reach.\n\nThis approach aligns with your goal to raise a seed round by March by gathering strong product feedback and expanding reach through sales contacts.\n\nNext: Draft outreach messages to Dana for testing and to Reid for distribution. \n\n::people[93b3b62f-8c54-4444-a996-a836cec0d294,49d8c0cd-56a5-422c-b59c-485486478434]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example",
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10033
+        },
+        {
+          "id": "validation-13-growth",
+          "question": "Who can I learn from before trying a referral campaign for my SMB card launch? Suggest an experiment with a holdout group.",
+          "answer": "You can learn from **Prisha Narayanan**, who ran the SMB card launch campaign at Ramp, making her the best source for insights on referral campaigns for your SMB card launch [e1].\n\nFor an experiment with a holdout group, you could run the referral campaign with a randomly selected subset of your contacts (the test group) while withholding it from a comparable control group. Measure conversion and engagement differences between the two groups to evaluate the campaign's effectiveness.\n\n**Next:** Send Prisha Narayanan the growth plan as a step towards leveraging her experience for your campaign. \n\n::people[04b4b46f-9b45-4090-801b-fb2035c1f784]",
+          "sources": [
+            "e1 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 28032
+        },
+        {
+          "id": "validation-14-growth",
+          "question": "How should I validate a Brazilian launch before spending on localization? Which contact could I ask for help and how far does their offer go?",
+          "answer": "No contact specifically mentions Brazil or Brazilian launch experience in their details or notes. However, for validating a Brazilian launch before spending on localization, the best fit from your contacts is **Prisha Narayanan**. She is a Growth Marketer at Ramp and ran the SMB card launch campaign, which suggests relevant experience in launch validation and growth marketing [e1].\n\nPrisha's offer likely extends to growth and marketing validation strategies, which would be crucial before investing in localization.\n\n**Next:** Consider reaching out to Prisha Narayanan to discuss validation strategies for the Brazilian launch.\n\nI checked the contacts and their notes; none explicitly mention Brazil or localization expertise.",
+          "sources": [
+            "e1 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 12675
+        },
+        {
+          "id": "validation-15-growth",
+          "question": "How can I recruit my first 12 users if I can only attend one community event per month? What should I measure after it?",
+          "answer": "To recruit your first 12 users attending one community event per month, focus on selecting events with a high concentration of first-time founders or your target user profile. Engage actively by requesting beta reviews on the spot or shortly after the event, and follow up personally with interested attendees.\n\nAfter the event, measure:\n- Number of beta review requests received (direct sign-ups)\n- Quality of engagement (conversations, interest level)\n- Conversion rate from attendees contacted to users signed up\n- Feedback or insights gathered on your product from these early users\n\nThis approach aligns with your goal to raise a seed round by March, as early user traction and feedback are critical metrics to track.\n\nYour network does not show direct connections to design leads, so focus on events where you can meet founders and early users first. You can also consider reaching out to Marcus Webb, who has offered introductions to Stripe engineers and met you at a regional conference, potentially useful for tech connections or referrals [e5,e7].\n\n**Next:** Plan which community event to attend next month targeting first-time founders and prepare a clear beta review request pitch.\n\nIf you want, I can help draft a message to Marcus Webb to explore introductions or advice on recruiting early users.",
+          "sources": [
+            "e5 · contact · Marcus Webb",
+            "e7 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 12477
+        },
+        {
+          "id": "validation-16-growth",
+          "question": "I need to compare a campus alumni audience with a founder audience for a peer feedback app. Who could open each conversation and what would be a fair test?",
+          "answer": "You have no contacts explicitly tagged as \"alumni\" or \"founder\" in your current network, so no direct openers for those audiences are identified here.\n\nFor a fair test of the peer feedback app with these two audiences, consider these approaches:\n\n- For a campus alumni audience, you could recruit a small group from your university networks or alumni groups outside your current contacts, focusing on diversity in graduation years and fields to get varied feedback.\n\n- For a founder audience, target early-stage startup founders or founders in your extended network or ecosystem, ideally those who have experience with peer feedback or product design.\n\nSince your goals include meeting three design leads and raising a seed round by March, opening conversations with design leads who have startup experience or investor connections could help bridge both audiences and provide relevant feedback.\n\nNo specific contacts from your list are flagged as design leads or founders, so you might want to expand your network search or use external alumni and founder communities for recruitment.\n\n**Next:** Consider sourcing alumni and founders from external groups or events to run parallel feedback sessions, then compare engagement and insights from each group.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "query_contacts",
+            "query_contacts",
+            "get_goals"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example",
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 14090
+        },
+        {
+          "id": "validation-17-funding",
+          "question": "I want to reconnect with my fintech investor contact. What's the most important outstanding deliverable, who owes it, and how should I use it in the meeting?",
+          "answer": "The most important outstanding deliverable with your fintech investor contact, James Okafor, is that **you owe him the Q3 metrics**. This is key to your meeting as it keeps the investor updated on your progress and supports your goal to raise a seed round by March. Sending these metrics before or during the meeting will demonstrate traction and transparency.\n\nI recommend focusing the meeting discussion on these Q3 metrics to show growth and momentum, which will help build confidence for your seed round raise.\n\nNo follow-up is currently overdue with James, but this deliverable is still open and important.\n\nNext: Send James Okafor the Q3 metrics before your meeting.\n\nI've drafted an email to James Okafor to send him the Q3 metrics update before your meeting — review and send it when ready.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 16065
+        },
+        {
+          "id": "validation-18-funding",
+          "question": "Who could give feedback on an AI patient intake startup before I raise? What would I still need to confirm about their investment mandate?",
+          "answer": "Claire Dubois, Principal at NEA, could give feedback on an AI patient intake startup before you raise, as she is focused on healthcare AI startups. You would still need to confirm her investment mandate details, such as the stage and size of investments NEA is currently targeting.\n\nSam Whitfield, Applied AI Engineer at Anthropic, might provide technical feedback on the AI aspects but is not indicated as an investor, so his investment mandate is not relevant here.\n\nNo specific details about Claire's investment mandate are recorded, so you should confirm her current focus on seed rounds and healthcare AI investments before proceeding.\n\n**Next:** Reach out to Claire Dubois to confirm her investment mandate and interest in seed-stage healthcare AI startups.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11081
+        },
+        {
+          "id": "validation-19-funding",
+          "question": "How should I validate a West African payments thesis before a fintech seed raise? Who knows operators and who leads investments?",
+          "answer": "To validate a West African payments thesis before your fintech seed raise, you should connect with **Kofi Mensah**, who knows every payments operator in West Africa and can provide deep operational insights. For investment leadership and advice on the seed raise, **James Okafor** at Sequoia Capital leads fintech investments and would be the key contact.\n\nBoth align with your goal to raise a seed round by March.\n\nNext: Send James Okafor the Q3 metrics you owe him to keep that relationship active and prepare for fundraising discussions.\n\n::people[df244c8b-8460-4ec0-bd8f-a594389d3daf,fa58a6eb-cb53-4b9c-84cf-6370c595c29a]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7254
+        },
+        {
+          "id": "validation-20-funding",
+          "question": "Compare my fundraising options for two spinouts, one for clinical AI and another for payment fraud. Which investor should I approach about each?",
+          "answer": "For your clinical AI spinout, you should approach **Claire Dubois** at NEA, as she focuses on healthcare AI startups. For the payment fraud spinout, **James Okafor** at Sequoia Capital is the right contact because he leads fintech investments and you have recent interaction with him, including a commitment to send Q3 metrics [e1][e2][e3].\n\nThis matches your goal to raise a seed round by March by targeting investors relevant to each spinout's domain.",
+          "sources": [
+            "e1 · contact · Claire Dubois",
+            "e2 · contact · James Okafor",
+            "e3 · interaction · James Okafor · 2026-12-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7559
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.6428571428571429,
+        "retrievalRecall": 0.6428571428571429,
+        "firstTokenP50Ms": 7633,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.55
+      },
+      "misses": [
+        "validation-4-career",
+        "validation-6-career",
+        "validation-9-growth",
+        "validation-10-growth",
+        "validation-12-growth",
+        "validation-14-growth",
+        "validation-15-growth",
+        "validation-16-growth"
+      ],
+      "p50LatencyMs": 9885.5,
+      "costMicros": 76511,
+      "costPerCaseMicros": 3825.55,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 27,
+          "failures": 0,
+          "inputTokens": 466990,
+          "outputTokens": 3781,
+          "cachedInputTokens": 405888,
+          "costMicros": 71079,
+          "unpriced": 0,
+          "p50Ms": 2855
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 19,
+          "failures": 14,
+          "inputTokens": 12818,
+          "outputTokens": 425,
+          "cachedInputTokens": 1024,
+          "costMicros": 2101,
+          "unpriced": 0,
+          "p50Ms": 4010
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 3,
+          "inputTokens": 25031,
+          "outputTokens": 1780,
+          "cachedInputTokens": 23424,
+          "costMicros": 3067,
+          "unpriced": 0,
+          "p50Ms": 2242
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 37,
+          "failures": 0,
+          "inputTokens": 911,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 23,
+          "unpriced": 0,
+          "p50Ms": 338
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1225
+        }
+      ]
+    }
+  }
+}

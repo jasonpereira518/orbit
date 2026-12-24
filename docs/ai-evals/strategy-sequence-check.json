@@ -1,0 +1,129 @@
+{
+  "label": "strategy-sequence-check",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T05:02:46.713Z",
+  "commit": "7862429aa",
+  "fixtures": "70b7b0656ce8",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 2,
+      "strategyAnswers": [
+        {
+          "id": "blind-10-growth",
+          "question": "How should I get my first 100 active users? Give a sequence of conversations and a concrete test.",
+          "answer": "1. Define one activated user: an active user is one who logs at least one real founder introduction in the tool.\n\n2. Specific asks by role:\n- Ask Elena Sato to pilot the tool herself to manage founder introductions instead of spreadsheets, as she is actively looking for this solution [e8].\n- Ask Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, to distribute an invitation to her community for a product trial, aiming to onboard multiple active users [e9].\n\n3. Proposed 7-day test:\n- Invite Elena Sato to pilot the tool personally (1 invitation).\n- Ask Nadia Brennan to invite her community; assume she can reach 50 founders.\n- Assume a 20% activation rate (logging one intro) from invitations.\n- Expected activations: Elena (1 * 1.0) + Nadia’s community (50 * 0.2) = 1 + 10 = 11 active users.\n- To reach 100 active users, scale Nadia’s community invitations or add similar communities.\n\nPass threshold: at least 10 active users in 7 days from this outreach.\n\nFallback if below threshold: Identify and engage additional community organizers or pilot prospects with similar founder networks to increase reach and test alternative messaging or incentives.\n\n4. Math:\n- Target active users: 100\n- Conversion rate (invite to active user): 20%\n- Invitations needed = 100 / 0.2 = 500 invitations\n- With Nadia’s community (50 invitations) + Elena (1), need to find additional communities or pilots to cover remaining 449 invitations.\n\nNext: Reach out to Elena Sato to confirm her pilot participation and contact Nadia Brennan to propose community trial distribution. Then track activation rates closely over the 7-day test. \n\n::people[098d6664-23a4-4f7f-a0cd-2048a716a177,1d9f1ae3-ba72-4a3a-b0b2-06bb2d3bab0a]",
+          "sources": [
+            "e8 · interaction · Elena Sato · 2026-04-10",
+            "e9 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8755
+        },
+        {
+          "id": "blind-18-funding",
+          "question": "Who should I ask about a fintech seed round, and what do I already have pending with them?",
+          "answer": "You should ask **James Okafor** about a fintech seed round, as he is a Partner at Sequoia Capital leading fintech investments. You currently have a pending commitment to send James the Q3 metrics [e2], which is due.\n\nOther relevant fintech contacts but without pending commitments are:\n- **Kofi Mensah** at Flutterwave, who knows every payments operator in West Africa [e3].\n- **Dev Patel** at Plaid, met at Plaid demo day and introduced by Maya [e4].\n- **Prisha Narayanan** at Ramp, with a reminder to send her the growth plan due 2026-12-27 [e5].\n- **Maya Chen** and **Omar Haddad** at Stripe, engineers with fintech expertise [e6][e7].\n\nThe most concrete pending item related to fundraising is with James Okafor.\n\nNext: Send James the Q3 metrics as planned to keep the fintech seed round conversation active. \n\n::people[65086a34-f896-4805-94c2-57a9bbc84a2f,3eca03d2-887f-4b5f-ab61-26be01567cfa,03b190c4-a0cc-43ea-b503-c67758360d6d,43c9f543-d55c-44d9-a285-9158640c5932]",
+          "sources": [
+            "e2 · interaction · James Okafor · 2026-12-19",
+            "e3 · contact · Kofi Mensah",
+            "e4 · contact · Dev Patel",
+            "e5 · contact · Prisha Narayanan",
+            "e6 · contact · Maya Chen",
+            "e7 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 6,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11024
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 5978.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 9889.5,
+      "costMicros": 9382,
+      "costPerCaseMicros": 4691,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 19144,
+          "outputTokens": 710,
+          "cachedInputTokens": 0,
+          "costMicros": 8794,
+          "unpriced": 0,
+          "p50Ms": 5008
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4015
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 2966,
+          "outputTokens": 189,
+          "cachedInputTokens": 2816,
+          "costMicros": 347,
+          "unpriced": 0,
+          "p50Ms": 2152
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 4,
+          "failures": 0,
+          "inputTokens": 76,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 401
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 841
+        }
+      ]
+    }
+  }
+}

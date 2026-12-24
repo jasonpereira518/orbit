@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { kickFreeAvatarSweep, usersWithFreeAvatarCandidates } from "@/lib/avatar-free-sweep";
 import { isInternalRequest } from "@/lib/internal-auth";
 import { resumeLinkedInPhotoQueueIfDue } from "@/lib/linkedin-photo-queue";
@@ -18,6 +18,7 @@ export async function POST(request: Request) {
     return new NextResponse(null, { status: 401 });
   }
 
+  const started = Date.now();
   const body = (await request.json().catch(() => null)) as
     | { mainSha?: string; mainCommittedAt?: string }
     | null;
@@ -39,6 +40,14 @@ export async function POST(request: Request) {
 
   try {
     const result = await runOpsSweep({ trigger: "schedule", deploy });
+    after(async () => {
+      try {
+        const { sweepStrategy } = await import("@/lib/strategy-store");
+        await sweepStrategy(Math.min(started + 50_000, Date.now() + 5_000));
+      } catch (err) {
+        reportError(err, { where: "job.strategy.discovery", level: "warning" });
+      }
+    });
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     // The database is unreachable or the sweep itself broke. The uptime monitor owns

@@ -2266,6 +2266,7 @@ export type ChatPromptRecruiter = {
  * See `@/lib/chat-evidence`.
  */
 export type ChatPromptNotePassage = {
+  location?: import("./chat-evidence").PassageLocation;
   sourceId: string;
   contactId: string | null;
   date: string | null;

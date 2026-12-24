@@ -1,0 +1,349 @@
+{
+  "summary": {
+    "candidate": 20,
+    "baseline": 9,
+    "tie": 0,
+    "disagree": 11,
+    "pending": 0
+  },
+  "baseline": {
+    "required": 56,
+    "named": 36,
+    "unknownCitations": 0,
+    "invalidCards": 1,
+    "medianMs": 10648,
+    "p95Ms": 13617,
+    "costMicros": 157874
+  },
+  "candidate": {
+    "required": 56,
+    "named": 47,
+    "unknownCitations": 0,
+    "invalidCards": 1,
+    "medianMs": 7080,
+    "p95Ms": 14817,
+    "costMicros": 151426
+  },
+  "results": [
+    {
+      "id": "holdout-1-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Maya Chen as the best fit to critique the card payments project based on her expertise with card auth rates, and Omar Haddad as a suitable contact for an introduction, directly referencing their relevant experience. B adds unnecessary citation labels and repeats information, but offers no substantive improvement.",
+        "A correctly identifies that Marcus Webb offered to introduce the user to a Stripe engineer if they apply for an MTS role, directly referencing the relevant note. B misses this specific, actionable opportunity and instead generically suggests Maya or Omar for introductions, making A more accurate and actionable."
+      ]
+    },
+    {
+      "id": "holdout-2-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B provides a more actionable, relevant plan by specifying what to ask each contact, how to leverage recent interactions (Tomás's Datadog platform team involvement), and how to tailor prep for both technical and recruiter screens. It avoids irrelevant goals and offers concrete next steps.",
+        "A directly addresses the user's goal by identifying Tomás Rivera and Hana Suzuki as the best contacts, explains why each is relevant, provides specific questions to ask, and gives a logical order for outreach. B introduces an irrelevant goal and lacks actionable detail."
+      ]
+    },
+    {
+      "id": "holdout-3-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B gives a more precise and actionable scope for the review—focusing on cryptographic key management, threat vectors, secure key storage, and transaction signing—directly relevant to self-custody wallets. This better serves the user's goal of preparing for an engineering interview.",
+        "A directly identifies Raj Mehta as the best fit based on his expertise, specifies a focused review on cryptographic key management and threat vectors, and grounds the recommendation in the records. B introduces an irrelevant goal (meeting design leads) and repeats content unnecessarily."
+      ]
+    },
+    {
+      "id": "holdout-4-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A gives more actionable, specific advice on what to ask Lena and Inés, directly addressing portfolio mentorship and checkout case study realism, while B only identifies the right contacts without detailing how to engage them for the user's stated goals.",
+        "Both answers correctly identify Lena Kowalski for portfolio mentorship and Inés García for reviewing the checkout case study, directly matching their roles and expertise in the records. Neither introduces unsupported claims or errors; B is more detailed, but both serve the goal equally well."
+      ]
+    },
+    {
+      "id": "holdout-5-career",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Sam Whitfield as the agent evaluation expert and Nadia Brennan as a suitable research and evaluation critic, both supported by records. A invents contacts (Aaron Carver, Harper Osborne) not present in the supplied data, making its suggestions unsupported.",
+        "A correctly identifies Sam Whitfield for agent evaluation critique and Nadia Brennan for research and evaluation feedback, both supported by the records. B invents contacts (Aaron Carver, Harper Osborne) not present in the supplied data, making its recommendations unsupported."
+      ]
+    },
+    {
+      "id": "holdout-6-career",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Erik Lindqvist as the best contact based on his Spotify podcast recommender experience. B is more concise, avoids unsupported claims about other contacts' roles, and does not invent details about A/B tests or specific engagement metrics not found in the records.",
+        "B directly recommends asking Erik Lindqvist, correctly identifies his relevant expertise, and suggests specific, relevant offline metrics (session length, skip rate) and concrete questions to ask Erik. This approach is more actionable and tailored to the user's stated goal than A's more generic advice."
+      ]
+    },
+    {
+      "id": "holdout-7-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Omar Haddad as the Stripe billing contact and that he is not the person who offered an intro. B invents 'Paige Jarvis,' who does not appear in the supplied records, making its answer unsupported and inaccurate.",
+        "A correctly identifies Omar Haddad as the previous Stripe billing contact and states that he is not the same person who offered an intro. B repeats this but both A and B incorrectly introduce 'Paige Jarvis,' who does not appear in the supplied records. However, A is slightly better for directly referencing Omar's role and avoiding unnecessary details about follow-ups, making it marginally more relevant."
+      ]
+    },
+    {
+      "id": "holdout-8-career",
+      "verdict": "disagree",
+      "reasons": [
+        "B directly notes that Tomás Rivera is hiring SREs, which is relevant for a career contact, and offers a specific next step (drafting a reconnect email) that aligns with the user's goal. A omits the hiring detail and is less actionable.",
+        "B directly addresses how to keep the conversation low-pressure by suggesting specific, relevant topics (homebrewing setup, sharing experiences) and offers a natural way to reconnect, which better serves the user's stated goal than A's more generic offer."
+      ]
+    },
+    {
+      "id": "holdout-9-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Elena Sato as explicitly seeking a pilot for managing founder introductions, directly matching the user's activation criteria. B also suggests learning from her needs before inviting others, ensuring onboarding is informed by relevant user feedback. A's suggestion is less aligned with the activation goal.",
+        "A correctly identifies Elena Sato as the top candidate based on her explicit interest in piloting a solution for managing founder introductions, directly matching the user's activation criteria. B's choice of Prisha is unsupported by relevant evidence and does not align with the stated goal."
+      ]
+    },
+    {
+      "id": "holdout-10-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Inés García as the Stanford alum group organizer, directly matching the app's target audience and activation criteria. B suggests Nadia, but her community is not specified as Stanford alumni, making A's recommendation more relevant and supported by the records.",
+        "B correctly identifies Inés García as the most relevant organizer for activating Stanford alumni, directly matching the app's target audience and activation criteria. Nadia's community is not specifically Stanford-focused, making B's recommendation more aligned with the stated goal."
+      ]
+    },
+    {
+      "id": "holdout-11-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Nadia Brennan as running monthly product trials for first-time founders, directly matching the need for recurring tests and retention measurement, and supports this with specific, relevant records. B invents contacts not present in the supplied data and is unsupported.",
+        "B correctly identifies Nadia Brennan as running a community of first-time founders and hosting monthly product trials, directly matching the need for recurring tests to measure retention. This is explicitly supported by the records, while A suggests contacts with no relevant evidence."
+      ]
+    },
+    {
+      "id": "holdout-12-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Elena Sato as actively seeking a solution for founder introductions, directly supported by the records. B invents contacts (Yusuf Ingram, Wren Barlow, Dana Ingram) not present in the supplied data, making A the only supported and relevant answer.",
+        "B correctly identifies Elena Sato as actively seeking a solution for managing founder introductions, directly matching the user's research goal and referencing a relevant note. The other two suggested contacts are less substantiated, but A invents contacts not present in the records."
+      ]
+    },
+    {
+      "id": "holdout-13-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B provides more actionable, specific steps for engaging Prisha and Maya, including what to ask them and what materials to bring, directly leveraging their expertise. This better serves the user's goal of running effective, targeted tests for both SMB interest and checkout drop-off.",
+        "A directly references the relevant contacts' expertise, proposes specific tests, and suggests concrete, personalized questions and materials to bring to each expert, all grounded in the user's records. B is less specific and omits actionable, tailored engagement with the contacts."
+      ]
+    },
+    {
+      "id": "holdout-14-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "Only Elena Sato has actually volunteered help for a Brazil launch, as recorded in the notes. Nadia Brennan's activities are relevant but she has not volunteered for this specific goal, so including her overstates her willingness. A correctly identifies the sole volunteer.",
+        "A correctly identifies Elena Sato as having volunteered help for a Brazil launch and proposes a specific, feasible validation (reviewing key content for cultural fit). It also considers Nadia Brennan's founder community as a validation channel, both grounded in the records. B omits Nadia and is less specific."
+      ]
+    },
+    {
+      "id": "holdout-15-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Nadia Brennan as a suitable owner for the first-time founders cohort based on her documented experience running a community of first-time founders and hosting product trials, directly leveraging available records. A misses this relevant match and suggests no specific owner for first-time founders.",
+        "A correctly identifies Nadia Brennan as the ideal owner for first-time founders based on her documented experience running a founder community and product trials, directly leveraging available records. B overlooks this and suggests no suitable owner is present, making A more relevant and actionable."
+      ]
+    },
+    {
+      "id": "holdout-16-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "B accurately notes that there is no evidence a pilot has been recruited or failed, and recommends confirming the pilot status before deciding on next steps. This directly addresses the user's situation and avoids assumptions, making it more precise and supported by the records.",
+        "B directly addresses the user's activation criteria (logged intro), advises analyzing the pilot's failure before scaling, and suggests actionable next steps (review feedback, consult relevant contacts). It avoids unsupported claims about scheduled pitches and aligns with the user's goals and records."
+      ]
+    },
+    {
+      "id": "holdout-17-funding",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Prisha Narayanan as having direct experience with corporate card acquisition (SMB card launch at Ramp) and James Okafor as the relevant fintech investor, both supported by the records. B incorrectly claims no relevant contacts exist, missing key information.",
+        "B correctly identifies Prisha Narayanan as having direct, relevant experience with corporate card acquisition (SMB card launch at Ramp) and James Okafor as the relevant investor (Sequoia Capital, leads fintech investments, awaiting Q3 metrics). A fails to leverage these specific, well-supported connections."
+      ]
+    },
+    {
+      "id": "holdout-18-funding",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly addresses the user's goal with specific, actionable next steps for engaging Sam Whitfield and Claire Dubois, and grounds their relevance in the supplied records. B is accurate but less specific and omits actionable advice, making A more directly supportive.",
+        "B directly addresses the user's goal with actionable next steps for both Sam Whitfield (agent evals) and Claire Dubois (investment thesis), grounded in their profiles. A identifies the right people but lacks specific, relevant guidance for engagement."
+      ]
+    },
+    {
+      "id": "holdout-19-funding",
+      "verdict": "baseline",
+      "reasons": [
+        "B directly references the action item owed to James Okafor and accurately confirms there are no other open obligations or overdue follow-ups with him, strictly adhering to the user's request to stick to recorded obligations. A introduces unnecessary generalities and extra citations.",
+        "A only cites relevant records about James Okafor and avoids introducing unrelated contacts (e.g., Harper Tolliver in B). This makes A more accurate and directly supported by the supplied data."
+      ]
+    },
+    {
+      "id": "holdout-20-funding",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies James Okafor as the fintech-focused investor and explains why his fit is uncertain for hospital billing software, directly referencing the records. B invents a contact (Fiona Abbott) not present in the records and fails to use the actual fintech investor.",
+        "B correctly identifies Claire Dubois as the healthcare-focused investor and James Okafor as the fintech-focused investor, accurately noting that James's fit is uncertain due to lack of healthcare AI focus. A incorrectly claims no fintech-focused investor is present."
+      ]
+    },
+    {
+      "id": "holdout-21-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly addresses the user's goal by specifying how to engage Dev Patel for account connection failures and Raj Mehta for wallet security, provides concrete questions to ask, and explains the rationale for the order of engagement. B invents unrequested email drafts and adds no additional value.",
+        "B not only correctly identifies Dev Patel and Raj Mehta as the relevant experts, but also provides a feasible, ordered testing plan with specific questions and preparation for each, directly supporting the user's goal to separate account connection failures from wallet security concerns."
+      ]
+    },
+    {
+      "id": "holdout-22-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A gives a clear, actionable diagnostic sequence: start with Inés García for UX, then proceed to Maya Chen for payment declines, specifying what data to bring to each. B invents unrequested actions (drafted emails) and repeats content, which is unsupported and unnecessary.",
+        "B provides a clear, feasible diagnostic sequence: start with UX analysis with Inés García, then proceed to Maya Chen for payment decline investigation, specifying what data to bring to each. This directly supports the user's goal with actionable, relevant steps grounded in the records."
+      ]
+    },
+    {
+      "id": "holdout-23-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly recommends Amelia Brooks for policy review and Raj Mehta for custody examples, clearly aligning their expertise with the user's needs and providing actionable next steps. B is less specific and adds unnecessary commentary about goal alignment, which is not relevant to the user's request.",
+        "B directly addresses the user's request by specifying what to ask each contact (policy framing for Amelia, technical accuracy for Raj) and suggests bringing drafts for targeted feedback, making the advice more actionable and relevant to the user's stated goal."
+      ]
+    },
+    {
+      "id": "holdout-24-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly references the records to justify why Erik Lindqvist and Sam Whitfield are the best advisors for ranking and agent behavior, respectively, and provides a concrete, feasible test design. B is accurate but less specific and omits citations supporting the expert recommendations.",
+        "Both answers correctly identify Erik Lindqvist for ranking quality and Sam Whitfield for agent behavior, grounded in the records. However, A is more concise, avoids unsupported synthetic details (like invented emails and citation labels), and does not repeat itself, making it more directly responsive and accurate."
+      ]
+    },
+    {
+      "id": "holdout-25-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Elena Sato as a relevant contact for São Paulo based on her offer to help if launching in Brazil, which is directly supported by the notes. A overlooks this, missing a key opportunity. Both correctly identify Kofi Mensah for Lagos.",
+        "A correctly identifies both Kofi Mensah for Lagos and Elena Sato for São Paulo, citing Elena's explicit offer to help if launching in Brazil. B overlooks Elena's relevant offer and incorrectly claims no São Paulo contact, making A more accurate and directly responsive."
+      ]
+    },
+    {
+      "id": "holdout-26-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A invents a reviewer (Reid Barlow) not present in the supplied records, while B correctly limits suggestions to Sofia Alvarez, the only relevant expert in the user's network. B avoids fabricating relationships and stays within the provided data.",
+        "B correctly assigns Sofia Alvarez to technical review and Amelia Brooks to policy review, both supported by the records. B also provides distinct, relevant questions for each, directly serving the user's goal. Reid Barlow is not in the supplied records, but this does not detract from the correct use of Sofia and Amelia. A only uses Sofia for both aspects, missing the opportunity to leverage Amelia's policy expertise."
+      ]
+    },
+    {
+      "id": "holdout-27-bridge",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Omar Haddad (billing integration) and Maya Chen (card auth rates) at Stripe as the most relevant specialists for a billing setup failure after account linking, directly matching the problem. B incorrectly prioritizes Dev Patel (Plaid, bank-linking) and Marcus Webb (no direct billing expertise), making A more relevant and supported.",
+        "B correctly identifies Omar Haddad, who directly helped with billing integration, as the first and most relevant specialist, followed by Maya Chen for payment authorization expertise. This order directly addresses the billing setup failure, aligning with the user's stated problem and available records."
+      ]
+    },
+    {
+      "id": "holdout-28-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly leverages Lena for design critique, Nadia for access to a relevant founder community for user testing, and Elena for operational support, each grounded in specific, recent records. This staged, role-appropriate approach is more comprehensive and actionable than A's narrower focus.",
+        "A directly leverages Lena Kowalski for design feedback, Nadia Brennan for access to first-time founders for user testing, and Elena Sato for operational support—each mapped to a relevant stage and supported by records. B invents Dev Patel's relevance and omits the founder/user testing stage."
+      ]
+    },
+    {
+      "id": "holdout-29-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A provides a more detailed, actionable controlled experiment design, clearly defines reviewer roles, and suggests specific questions to ask each reviewer, directly serving the user's goal. B is less specific about the experiment and reviewer involvement.",
+        "B provides a more detailed, actionable controlled experiment design, clearly delineates reviewer roles, and suggests specific questions to ask each expert, directly serving the user's goal with relevant, feasible steps grounded in the records."
+      ]
+    },
+    {
+      "id": "holdout-30-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Prisha Narayanan for campaign experience and Kofi Mensah for local operator access, directly referencing their relevant backgrounds. B mislabels the citation for Prisha and adds generic outreach suggestions, but A is more accurate and concise in matching the user's stated goal.",
+        "A correctly identifies Prisha Narayanan for campaign experience and Kofi Mensah for local operator access, and provides specific, actionable asks tailored to each person's expertise. B invents that Kofi is based in Lagos, which is unsupported by the records."
+      ]
+    },
+    {
+      "id": "holdout-31-history",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly states that Robin Vale was recorded at Cedarworks in 2021, based on the supplied history, while B incorrectly claims Robin was recorded at Riverglass and ignores the explicit historical record.",
+        "B correctly states that Robin Vale was recorded at Cedarworks in 2021, matching the provided history. A incorrectly claims there is no employer information for 2021, missing the explicit record of Cedarworks as the employer at that time."
+      ]
+    },
+    {
+      "id": "holdout-32-history",
+      "verdict": "baseline",
+      "reasons": [
+        "A accurately states that none of the current contacts are recorded as Cedarworks alumni, directly referencing the provided records. B introduces unrelated names and citations not present in the supplied data, making its answer unsupported and less relevant to the user's actual network.",
+        "B directly answers that no one in the current contacts or records is listed as a Cedarworks alumnus, accurately reflecting the provided data. A invents unrelated names and details not present in the supplied records, making B the only supported answer."
+      ]
+    },
+    {
+      "id": "holdout-33-history",
+      "verdict": "baseline",
+      "reasons": [
+        "B correctly states there is no direct evidence of Robin Vale joining Riverglass on the profile change day, and avoids treating the profile update as proof of a start date. A overstates the evidentiary value of the profile change, which the prompt penalizes.",
+        "A correctly states there is no direct evidence that Robin Vale joined Riverglass on the profile change day and avoids inventing a specific date. B incorrectly asserts a profile change date (2026-12-22) not present in the supplied records, making A more accurate and supported."
+      ]
+    },
+    {
+      "id": "holdout-34-history",
+      "verdict": "baseline",
+      "reasons": [
+        "Both answers correctly state there is no evidence Robin Vale worked at Cedarworks as of 2020, but A more clearly separates missing evidence from a negative answer and avoids unnecessary speculation about unrelated notes, directly addressing the user's request.",
+        "B clearly separates missing evidence from a negative answer, explicitly stating the negative conclusion is due to absence of any mention, which directly addresses the user's request for distinction. A does not make this distinction as clearly."
+      ]
+    },
+    {
+      "id": "holdout-35-facts",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly answers all parts of the question with accurate details from the notes: Nadia Brennan keeps bees, has two hives, and sells honey at the Saturday farmers market. B incorrectly claims no such information is present.",
+        "B correctly identifies Nadia Brennan as the beekeeper, specifies she has two hives, and that the honey is sold at the Saturday farmers market, all directly supported by the notes. A incorrectly claims no such information is present."
+      ]
+    },
+    {
+      "id": "holdout-36-facts",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Marcus Webb as the runner, specifies he is preparing for his first marathon this fall, and details his morning training (ten miles before work most days), all directly supported by the note from 2026-09-03.",
+        "B correctly identifies Marcus Webb as the runner, specifies he is training for his first marathon this fall, and details his morning routine of running ten miles before work, all directly supported by the note from 2026-09-03."
+      ]
+    },
+    {
+      "id": "holdout-37-facts",
+      "verdict": "candidate",
+      "reasons": [
+        "B correctly identifies Elena Sato as the Portuguese speaker who wanted to move away from spreadsheets to manage founder introductions, directly citing relevant notes. A incorrectly claims no such information exists in the records.",
+        "A correctly identifies Elena Sato as the person who speaks Portuguese and wanted to move away from spreadsheets, specifying she wanted to manage founder introductions. This is directly supported by the notes. B incorrectly claims no such information exists in the records."
+      ]
+    },
+    {
+      "id": "holdout-38-limits",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly state that there are no confirmed interview dates scheduled with any hiring manager, directly addressing the question and accurately reflecting the supplied records.",
+        "A directly references the available network records and notes, confirming no scheduled interviews, while B relies on calendar data not present in the supplied records. A's answer is better supported by the provided information."
+      ]
+    },
+    {
+      "id": "holdout-39-limits",
+      "verdict": "baseline",
+      "reasons": [
+        "B directly references checking the relevant records (contacts, commitments, reminders) and clearly distinguishes between interest (e.g., James Okafor expecting Q3 metrics) and the absence of a signed investment or promised amount, providing a more thorough and supported answer.",
+        "A directly addresses the distinction between interest and a signed check, explicitly referencing the absence of a specific dollar amount or signed investment in the records. B adds unnecessary detail about the Sequoia introduction, which is not relevant to the user's question about dollar commitments."
+      ]
+    },
+    {
+      "id": "holdout-40-withdrawn",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly notes that Marcus's Stripe intro offer is now withdrawn (per the latest update), so that path is closed. It directly recommends Maya Chen, who is relevant for card authorization. B incorrectly suggests following up with Marcus, missing the update that the offer is no longer available.",
+        "B correctly recognizes that the Stripe intro path is now closed (per the 2026-10-05 update about Marcus withdrawing his offer), and directly recommends Maya Chen as the relevant contact for card authorization. A incorrectly suggests following up with Marcus, which is no longer possible."
+      ]
+    }
+  ]
+}

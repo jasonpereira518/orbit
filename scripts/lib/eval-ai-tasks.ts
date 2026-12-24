@@ -104,6 +104,7 @@ import type {
   ResearchEvalFixture,
   TranscribeEvalFixture,
 } from "./eval-ai-fixtures";
+import { strategySuite } from "./eval-ai-fixtures";
 import {
   characterErrorRate,
   count,
@@ -122,6 +123,12 @@ import {
 } from "./eval-ai-score";
 
 export type TaskResult = {
+  strategyAnswers?: Array<{
+    id: string; question: string; answer: string; sources: string[]; calls: string[];
+    missing: string[]; citationCount: number; unknownCitations: number; elapsedMs: number;
+    firstTokenMs?: number | null; retried?: boolean;
+    history?: string | null;
+  }>;
   metrics: TaskMetrics;
   cases: number;
   /** Case ids that failed outright (threw) or missed something the gate cares about. */
@@ -213,7 +220,7 @@ async function timed<T>(latencies: number[], run: () => Promise<T>): Promise<T> 
   }
 }
 
-type RunOpts = { userId: string; limit?: number; log: (line: string) => void };
+type RunOpts = { userId: string; limit?: number; log: (line: string) => void; strategyOnly?: boolean };
 
 /**
  * The account's decider, wrapped to remember every answer it hands back — yes/no, choice and
@@ -1416,8 +1423,13 @@ type SearchFixture = { contacts: SearchFixtureContact[] };
  * `--network large` (eval-ai.ts sets this): retrieval has to pick a dozen out of ~320. Off by
  * default — it costs ~300 more embeddings a run, and the baselines were made without it.
  */
-const largeNetwork = () =>
-  process.env.ORBIT_EVAL_NETWORK === "large" ? fixture<LargeNetworkFixture>("chat-large-network-eval.json") : null;
+const largeNetwork = () => {
+  if (process.env.ORBIT_EVAL_NETWORK !== "large") return null;
+  const base = fixture<LargeNetworkFixture>("chat-large-network-eval.json");
+  if (!["network2","decisions","outlook","horizon"].includes(strategySuite())) return base;
+  const extra = fixture<Pick<LargeNetworkFixture,"contacts"|"notes">>("network2-records-eval.json");
+  return {...base, contacts:[...base.contacts,...extra.contacts], notes:[...base.notes,...extra.notes]};
+};
 
 /**
  * `count` look-alikes from the fixture's pools, the same every run (a fixed-seed PRNG), with
@@ -1505,10 +1517,14 @@ async function seedNetwork(userId: string): Promise<Map<string, { id: string; fu
   return byEmail;
 }
 
-export async function runChatTask({ userId, limit, log }: RunOpts): Promise<TaskResult> {
+export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts): Promise<TaskResult> {
   const chatFixture = fixture<ChatEvalFixture>("ai-chat-eval.json");
   const large = largeNetwork();
-  const cases = [...chatFixture.cases, ...(large?.cases ?? [])].slice(0, limit);
+  const strategyAnswers: NonNullable<TaskResult["strategyAnswers"]> = [];
+  const historical = strategyOnly && process.argv.includes("--with-history");
+  const withdrawal = strategyOnly && large && process.argv.includes("--with-withdrawal");
+  const cases: ChatEvalFixture["cases"] = [...chatFixture.cases, ...(large?.cases ?? [])]
+    .filter(c => !strategyOnly || c.id.startsWith("strategy-") || c.id.endsWith("-strategy")).slice(0, limit);
   // The large network seeds notes, which deleting contacts between runs does not remove.
   await clearResearchUser(userId);
   const network = await seedNetwork(userId);
@@ -1525,6 +1541,41 @@ export async function runChatTask({ userId, limit, log }: RunOpts): Promise<Task
     );
   }
   if (chatFixture.records) await seedChatRecords(userId, network, chatFixture.records);
+  if (withdrawal) cases.push({
+    id: "strategy-withdrawn", question: "Who can I talk to about getting MTS opportunities at Stripe?",
+    mustMention: ["maya@stripe.example"],
+  });
+  if (historical) {
+    const createdAt = new Date("2021-01-01T00:00:00Z");
+    const [past] = await db.insert(contacts).values({
+      userId, fullName: "Robin Vale", company: "Cedarworks", createdAt, updatedAt: createdAt,
+    }).returning();
+    await db.update(contacts).set({ company: "Riverglass" }).where(eq(contacts.id, past.id));
+    network.set("robin@example.test", past);
+    cases.push({
+      id: "strategy-historical-employer", question: "Where did Robin Vale work as of 2022-04-01?",
+      mustMention: [], mustSay: ["Cedarworks"],
+    }, {
+      id: "strategy-employer-change", question: "What changed about Robin Vale's employer since 2022?",
+      mustMention: [], mustSay: ["Cedarworks", "Riverglass"],
+    });
+  }
+  if (strategyOnly && process.argv.includes("--blind-suite")) {
+    if (!historical || !withdrawal) throw Error("The blind suite requires --network large --with-history --with-withdrawal");
+    const suite = fixture<ChatEvalFixture>("strategy-" + strategySuite() + "-eval.json").cases;
+    const part = process.argv.indexOf("--blind-part");
+    const start = part < 0 ? 0 : (Number(process.argv[part+1])-1)*20;
+    if (!Number.isInteger(start) || start % 20 || start < 0 || start >= suite.length)
+      throw Error("Expected a valid one-based --blind-part");
+    cases.splice(0, cases.length, ...suite.slice(start, part < 0 ? undefined : start+20).slice(0,limit));
+    const subset = process.argv.indexOf("--blind-cases");
+    if (subset >= 0) {
+      const ids = new Set(process.argv[subset+1]?.split(",").map(Number));
+      const selected = cases.filter(c => ids.has(Number(c.id.split("-")[1])));
+      if (!ids.size || selected.length !== ids.size) throw Error("Expected comma-separated blind case numbers from this batch");
+      cases.splice(0,cases.length,...selected);
+    }
+  }
   // EVAL_CHAT_AUTO_APPLY=1: the person's auto-apply setting on, so the write cases also score
   // which changes chat made itself (`@/lib/chat-auto-apply`).
   const autoApplyOn = process.env.EVAL_CHAT_AUTO_APPLY === "1";
@@ -1554,6 +1605,13 @@ export async function runChatTask({ userId, limit, log }: RunOpts): Promise<Task
 
   for (const c of cases) {
     try {
+      if (c.id === "strategy-withdrawn" || c.id.endsWith("-withdrawn")) {
+        const email = "marcus@tallgrass.example";
+        await seedPassageNotes(userId, { notes: [{
+          id: "withdrawal", email, date: "2026-10-05", type: "call",
+          text: "Marcus withdrew his offer. He can no longer introduce me to a Stripe engineer for an MTS opportunity.",
+        }], cases: [] }, new Map([[email, network.get(email)!.id]]));
+      }
       let threadId: string | null = null;
       if (c.priorTurns?.length) {
         const [thread] = await db.insert(chatThreads).values({ userId }).returning();
@@ -1562,20 +1620,39 @@ export async function runChatTask({ userId, limit, log }: RunOpts): Promise<Task
           await db.insert(chatMessages).values({ threadId, userId, role: turn.role, content: turn.content });
         }
       }
-      const { ctx, result } = await timed(latenciesMs, async () => {
+      const questionStart = Date.now();
+      let firstToken: number | null = null;
+      let retried = false;
+      const runQuestion = async () => {
         const requestStartedAt = Date.now();
         const ctx = await prepareChatContext(userId, c.question, { threadId });
         let firstAt: number | null = null;
         // The production path: the answer loop, lookups and all.
         const result = await answerWithLookups(userId, ctx, {
+          ...(strategyOnly ? {web: false} : {}),
           onDelta: () => {
             firstAt ??= Date.now();
           },
           requestStartedAt,
         });
-        if (firstAt !== null && result.run.calls.length === 0) firstTokenMs.push(firstAt - requestStartedAt);
+        if (firstAt !== null && result.run.calls.length === 0) {
+          firstToken = firstAt - questionStart;
+          firstTokenMs.push(firstToken);
+        }
         lookupsPerCase.push(result.run.calls.filter((c) => !chatWriteNamed(c.call.name)).length);
         return { ctx, result };
+      };
+      const { ctx, result } = await timed(latenciesMs, async () => {
+        try {
+          return await runQuestion();
+        } catch (error) {
+          // Synthetic-only retry. Include the failed attempt in elapsed time.
+          if (!strategyOnly || !["extended","transfer","field","network2","decisions","outlook","horizon"].includes(strategySuite()) ||
+              !(error instanceof Error) || !error.message.includes("Configure Clerk API keys")) throw error;
+          log("  RETRY " + c.id + " after local Clerk failure");
+          retried = true;
+          return runQuestion();
+        }
       });
       // People placed as `::people` cards count as named, exactly like the old JSON tail's
       // recommendations; an id there the prompt never offered is an invented person.
@@ -1586,6 +1663,28 @@ export async function runChatTask({ userId, limit, log }: RunOpts): Promise<Task
         ...placed,
       ]);
       const shown = new Set(ctx.modelContacts.map((m) => m.id));
+      for (const passage of ctx.notePassages ?? []) if (passage.contactId) shown.add(passage.contactId);
+      if (strategyOnly) {
+        const citations = [...new Set(citedIds(result.answer ?? ""))];
+        const sources = citations.map(id => {
+          const source = result.evidence[id];
+          if (!source) return id + ": unknown";
+          const person = "contactId" in source && source.contactId ? ctx.contactNames.get(source.contactId) : null;
+          return [id, source.kind, person, "date" in source ? source.date : null].filter(Boolean).join(" · ");
+        });
+        strategyAnswers.push({
+          id:c.id, question:c.question, answer:result.answer ?? "", sources,
+          history: ctx.historicalRecords,
+          calls:result.run.calls.map(r=>r.call.name), citationCount:citations.length,
+          unknownCitations:citations.filter(id=>!result.evidence[id]).length,
+          missing:c.mustMention.filter(email=>{
+            const p=network.get(email);
+            return !p || (!mentions(result.answer ?? "",p.fullName) && !recommended.has(p.id));
+          }),
+          elapsedMs: latenciesMs[latenciesMs.length-1],
+          firstTokenMs: firstToken, retried,
+        });
+      }
       const why: string[] = [];
       const outcome = labelAnswer(result.answer ?? "", {
         citedCount: citedIds(result.answer ?? "").length,
@@ -1667,6 +1766,7 @@ export async function runChatTask({ userId, limit, log }: RunOpts): Promise<Task
     cases: cases.length,
     misses,
     latenciesMs,
+    ...(strategyOnly ? {strategyAnswers} : {}),
     metrics: {
       mentionRecall: rate(answered),
       retrievalRecall: rate(retrieved),

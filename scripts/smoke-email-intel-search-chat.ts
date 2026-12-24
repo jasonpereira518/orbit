@@ -140,6 +140,8 @@ async function main() {
   console.log("\nThe chip");
   const emailSourceOf = (id: string): Extract<EvidenceSource, { kind: "email_event" }> => ({ kind: "email_event", sourceId: id, contactId: null, date: null });
   const snippet = await loadEmailEventSnippet(U, emailSourceOf(event!.id));
+  check("a superseded email revision is unavailable", !(await loadEmailEventSnippet(U,
+    {...emailSourceOf(event!.id),revision:"obsolete"})).found);
   check("opens on the email", snippet.found && snippet.contactName === "Dana Kim" && snippet.contactId === dana!.id);
   check("with the summary, the day and the quote", snippet.found && snippet.snippet.includes("phone screen") && snippet.date === new Date(event!.occurredAt).toISOString().slice(0, 10) && snippet.quote === "Can you do Thursday at 2pm for a phone screen?");
   const html = snippet.found ? renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet })) : "";

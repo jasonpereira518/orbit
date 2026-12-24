@@ -10,6 +10,20 @@
   ],
   "cases": [
     {
+      "id": "strategy-stripe-mts",
+      "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+      "mustMention": ["maya@stripe.example"]
+    },
+    {
+      "id": "strategy-first-thousand",
+      "priorTurns": [
+        { "role": "user", "content": "My project helps Stanford alumni find mentors. A user is someone who completes a first mentoring session." },
+        { "role": "assistant", "content": "Got it. What would you like help with?" }
+      ],
+      "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+      "mustMention": ["ines@shopify.example"]
+    },
+    {
       "id": "chat-01-company-stripe",
       "question": "Who do I know at Stripe?",
       "mustMention": [

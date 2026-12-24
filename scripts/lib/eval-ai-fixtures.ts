@@ -9,6 +9,12 @@
 
 import type { QuestionShape } from "../../src/lib/chat-retrieval";
 
+export function strategySuite() {
+  const selected = ["horizon", "outlook", "decisions", "network2", "field", "transfer", "extended", "coverage", "validation", "holdout"].filter(name => process.argv.includes(name === "decisions" ? "--decision-suite" : "--" + name));
+  if (selected.length > 1) throw Error("Choose one blind suite");
+  return selected[0] ?? "blind";
+}
+
 /** `scripts/eval-fixtures/ai-capture-eval.json` — runs the whole capture parse (people + dates). */
 export type CaptureEvalFixture = {
   cases: Array<{
