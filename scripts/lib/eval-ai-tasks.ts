@@ -8,6 +8,8 @@
  * Every task returns metrics where each is either a rate in [0, 1] or a count; the gate's
  * rules (`scripts/eval-fixtures/ai-eval-thresholds.json`) say which direction is worse.
  */
+import { generateDistractors } from "./eval-distractors";
+export { generateDistractors };
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1426,55 +1428,10 @@ type SearchFixture = { contacts: SearchFixtureContact[] };
 const largeNetwork = () => {
   if (process.env.ORBIT_EVAL_NETWORK !== "large") return null;
   const base = fixture<LargeNetworkFixture>("chat-large-network-eval.json");
-  if (!["network2","decisions","outlook","horizon"].includes(strategySuite())) return base;
+  if (!["network2","decisions","outlook","horizon","compass"].includes(strategySuite())) return base;
   const extra = fixture<Pick<LargeNetworkFixture,"contacts"|"notes">>("network2-records-eval.json");
   return {...base, contacts:[...base.contacts,...extra.contacts], notes:[...base.notes,...extra.notes]};
 };
-
-/**
- * `count` look-alikes from the fixture's pools, the same every run (a fixed-seed PRNG), with
- * one interaction note per third of them so the note search has more than the targets to sift.
- * Throws when a pool value would match a base-network filter: a generated "Stanford" alum
- * would turn chat-02's answer into a guess.
- */
-export function generateDistractors(large: LargeNetworkFixture, base: SearchFixtureContact[]) {
-  const p = large.pools;
-  // Per field, as the filters match: a company filter never reads a location.
-  for (const [field, pool] of [["company", p.companies], ["school", p.schools], ["location", p.locations], ["industry", p.industries]] as const) {
-    for (const value of pool) {
-      const v = value.toLowerCase();
-      const hit = base.map((c) => c[field].toLowerCase()).find((b) => v.includes(b) || b.includes(v));
-      if (hit) throw new Error(`large-network ${field} "${value}" collides with base-network "${hit}"`);
-    }
-  }
-  let seed = 42;
-  const rand = () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const pick = (xs: string[]) => xs[Math.floor(rand() * xs.length)];
-  const names = p.firstNames.flatMap((f) => p.lastNames.map((l) => `${f} ${l}`));
-  if (large.distractors > names.length) throw new Error("not enough name combinations for the distractors");
-  for (let i = names.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [names[i], names[j]] = [names[j], names[i]];
-  }
-  const contacts: SearchFixtureContact[] = [];
-  const notes: LargeNetworkFixture["notes"] = [];
-  for (let i = 0; i < large.distractors; i++) {
-    const email = `d${String(i).padStart(3, "0")}@distractor.example`;
-    contacts.push({
-      email, fullName: names[i], company: pick(p.companies), title: pick(p.titles), school: pick(p.schools),
-      industry: pick(p.industries), location: pick(p.locations), notes: pick(p.notes), tags: [],
-    });
-    if (i % 3 === 0) {
-      notes.push({ id: `distractor-${i}`, email, date: `2026-0${1 + (i % 9)}-15`, type: "note", text: pick(p.interactionNotes) });
-    }
-  }
-  return { contacts, notes };
-}
 
 /**
  * Seeds `contact-search-eval.json`'s network for the eval user, embeddings included — plus,
@@ -1647,7 +1604,7 @@ export async function runChatTask({ userId, limit, log, strategyOnly }: RunOpts)
           return await runQuestion();
         } catch (error) {
           // Synthetic-only retry. Include the failed attempt in elapsed time.
-          if (!strategyOnly || !["extended","transfer","field","network2","decisions","outlook","horizon"].includes(strategySuite()) ||
+          if (!strategyOnly || !["extended","transfer","field","network2","decisions","outlook","horizon","compass"].includes(strategySuite()) ||
               !(error instanceof Error) || !error.message.includes("Configure Clerk API keys")) throw error;
           log("  RETRY " + c.id + " after local Clerk failure");
           retried = true;

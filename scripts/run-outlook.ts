@@ -6,7 +6,8 @@ import {existsSync, readFileSync} from "node:fs";
 const [variant, live, keys] = process.argv.slice(2);
 if (!["candidate","prior","baseline"].includes(variant) || live !== "--live" || !keys)
   throw Error("Expected candidate|prior|baseline --live <key file>");
-const suite = process.argv.includes("--horizon") ? "horizon" : "outlook";
+const suite = process.argv.includes("--compass") ? "compass" : process.argv.includes("--horizon") ? "horizon" : "outlook";
+const test = suite==="compass" && variant!=="baseline";
 const dir = "docs/ai-evals/"+suite+"/";
 function batch(part:number, retry?:number) {
   const label = (retry ? "recovery-"+retry+"-" : "")+"blind-"+variant+"-"+part;
@@ -19,8 +20,9 @@ function batch(part:number, retry?:number) {
       {stdio:"inherit",env:{...process.env,SMOKE_ALLOW_REMOTE:"0",ORBIT_PGLITE_DIR:"",
         ORBIT_STRATEGY_USERS:"eval-ai-user",ORBIT_STRATEGY:variant==="baseline"?"off":"on",
         ORBIT_STRATEGY_FAST_RANK:"on",ORBIT_STRATEGY_QUICK_PLAN:"on",ORBIT_STRATEGY_DECISIONS:"on",
-        ORBIT_STRATEGY_EVIDENCE:"on",ORBIT_STRATEGY_FOCUS:variant==="candidate"?"on":"off",
-        ORBIT_STRATEGY_ROUTING:suite==="horizon" && variant==="candidate"?"on":"off"}});
+        ORBIT_STRATEGY_EVIDENCE:"on",ORBIT_STRATEGY_SYNTHESIS:test && variant==="candidate"?"on":"off",
+        ORBIT_STRATEGY_DIRECT:test?"on":"off",ORBIT_STRATEGY_FOCUS:test || variant==="candidate"?"on":"off",
+        ORBIT_STRATEGY_ROUTING:test || suite==="horizon" && variant==="candidate"?"on":"off"}});
     if (result.status!==0) throw result.error ?? Error("Failed "+label);
   }
   if (!retry) {
@@ -29,4 +31,11 @@ function batch(part:number, retry?:number) {
       if (!chat.strategyAnswers.some((a:{id:string})=>a.id===id)) batch(part,Number(id.split("-")[1]));
   }
 }
-for (let part=1; part<=4; part++) batch(part);
+const shard = process.argv.indexOf("--part");
+if (shard < 0) {
+  for (let part=1; part<=4; part++) batch(part);
+} else {
+  const part = Number(process.argv[shard+1]);
+  if (!Number.isInteger(part) || part<1 || part>4) throw Error("Expected --part 1..4");
+  batch(part);
+}

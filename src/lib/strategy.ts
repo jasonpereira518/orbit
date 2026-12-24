@@ -17,6 +17,17 @@ export const evidenceFirst = (userId: string) => strategyEnabled(userId) &&
 
 export const focusEnabled = (userId:string) => evidenceFirst(userId) && process.env.ORBIT_STRATEGY_FOCUS === "on";
 
+export function synthesisInstructions(question:string) {
+  return [
+    "Resolve each requested role separately against the dated records. Match work and audience before title. Check contrary evidence. Skip unrelated goals.",
+    "Answer once. When records suffice, use no tools. Complete essential lookups before writing any prose. Never fetch a contact again just to restate a profile.",
+    "For facts state the recorded detail with its source and stop. For advice lead with the best action. One compact line per role: name, decisive evidence [eN], next move. Give a specific ask and what the result unlocks when a decision is needed.",
+    "Preserve who offered what, to whom and on what condition. Correct false premises. Separate a suggestion from a promise. No filler names, invented prerequisites, unsolicited drafts or recap.",
+    /growth|users|experiment|test |pilot|activation|distribution/i.test(question) &&
+      "If designing a test, propose a time window, observable pass rule and action on failure. Separate actual use from reach.",
+  ].filter(Boolean).join("\n");
+}
+
 export function focusedInstructions(question:string) {
   return [
     process.env.ORBIT_STRATEGY_DIRECT === "on" && "When the supplied records answer the question, answer directly now. Do not look up a contact again to restate known facts. Use tools for genuine gaps. Give a concise answer without a recap.",

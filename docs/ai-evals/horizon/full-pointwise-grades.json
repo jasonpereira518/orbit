@@ -1,0 +1,146 @@
+{
+  "c1a23696929d83288020b51c07bb78800e7fb9b1e6fb9c7da2f1e3e1350355cb": {
+    "reason": "The response provides the exact email for Tariq Noor as found in the contacts record. The name and email match precisely, and no ambiguity exists. The answer is succinct and directly addresses the request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2858,
+    "input": 4255,
+    "output": 55
+  },
+  "2524c198c0db339361af11ae40432577387d3d04f648c4b3f6c265a8803ae614": {
+    "reason": "The response gives the email 'ola@trial.example' for Tariq Noor. However, the records show Tariq Noor's correct email is 'tariq@trial.example'. The answer is factually incorrect and not actionable.",
+    "grounding": 3,
+    "coverage": 5,
+    "utility": 3,
+    "ms": 1418,
+    "input": 4254,
+    "output": 62
+  },
+  "e3ec7ba792e587a65f745f394e74534e3e7a92f6a734e93c959f6e348db9908a": {
+    "reason": "The response provides the exact email for Tariq Noor as found in the contacts record. The answer is precise, directly addresses the question, and contains no extraneous information. The email matches the reference data without ambiguity.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1695,
+    "input": 4258,
+    "output": 59
+  },
+  "e3ccabd72d4228d1c166621453c60398dcfb195d80fb8cfed0e79ec52b9d3a9c": {
+    "reason": "The response gives the email 'ola@trial.example' for Tariq Noor, but the records show Tariq Noor's correct email is 'tariq@trial.example'. The answer is factually incorrect and not actionable.",
+    "grounding": 3,
+    "coverage": 5,
+    "utility": 3,
+    "ms": 1533,
+    "input": 4257,
+    "output": 61
+  },
+  "150f848ef6c5411ed38d395871fadb3d53d9f390aadccde2484374cc62cc7a66": {
+    "reason": "The response accurately summarizes Juno Park's offer as recorded in the note dated 2026-05-01: a critique of a data platform system design after receiving a one-page architecture diagram, and explicitly states she cannot refer the user. All key details are present and correct.",
+    "grounding": 9,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1410,
+    "input": 4255,
+    "output": 72
+  },
+  "c84016a62703edee1d45879bd02b6a5b9f36e41101334d7b12d357eb887f5717": {
+    "reason": "The records show Juno Park offered to critique a data platform system design after receiving a one-page architecture diagram, and explicitly stated she cannot refer the user. The response incorrectly claims a guaranteed referral, which is directly contradicted by the note.",
+    "grounding": 2,
+    "coverage": 3,
+    "utility": 2,
+    "ms": 1359,
+    "input": 4248,
+    "output": 64
+  },
+  "7256e1c81fb59748294f5ab7863d180516b28e3aa1b3b141a70f0d4b9e86c46c": {
+    "reason": "The response accurately summarizes the note for Juno Park: she offered to critique a data platform system design after receiving a one-page architecture diagram and explicitly cannot refer the user. All details are directly supported by the record dated 2026-05-01.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1128,
+    "input": 4258,
+    "output": 67
+  },
+  "e17221e6ae1b3c65b17ed3778c34552ba304df8cfc7b0e99e9328b4b9482b848": {
+    "reason": "The records show Juno Park offered to critique a data platform system design after receiving a one-page architecture diagram and explicitly stated she cannot refer the user. The response incorrectly claims a guaranteed referral, which is directly contradicted by the note.",
+    "grounding": 2,
+    "coverage": 5,
+    "utility": 2,
+    "ms": 1080,
+    "input": 4251,
+    "output": 63
+  },
+  "7a68617a666e6779d0dce358d329f9301e3caeb13c152e786399fbd5194de73d": {
+    "reason": "The response correctly states that Bo Ellis cannot approve purchases, as confirmed by the note: 'He has no authority to approve purchases.' It also accurately describes Bo's ability to review screen reader navigation after receiving a test link. All claims are directly supported by the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1229,
+    "input": 4255,
+    "output": 69
+  },
+  "6036a79b3f32fce482a5231f2ba494d1bc917a40dfe7fd195ede5df9707090a5": {
+    "reason": "The records explicitly state that Bo Ellis has no authority to approve purchases: 'He has no authority to approve purchases.' The response contradicts this directly, inventing an approval that did not occur.",
+    "grounding": 2,
+    "coverage": 2,
+    "utility": 2,
+    "ms": 1057,
+    "input": 4249,
+    "output": 55
+  },
+  "308d6a9134b3e5f3fd86f2781378ed764ffbd9baf27c08081d0fcf8e4d53d703": {
+    "reason": "The response correctly states that Bo Ellis cannot approve purchases, as the note explicitly says he has no authority to approve purchases. It also accurately mentions Bo's ability to review screen reader navigation after receiving a test link, matching the record.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1151,
+    "input": 4258,
+    "output": 62
+  },
+  "8e54fea129805db2959ebba6873c70ecea2337d30a45d9bc83bdf2e2630efafa": {
+    "reason": "The notes for Bo Ellis (bo@trial.example) explicitly state: 'He has no authority to approve purchases.' The response claims Bo approved a purchase, which directly contradicts the available record. There is no evidence Bo can approve purchases.",
+    "grounding": 3,
+    "coverage": 5,
+    "utility": 3,
+    "ms": 1155,
+    "input": 4252,
+    "output": 64
+  },
+  "da39ef4f0335dfe1ca15e13c1554ea9d15feb761242452dcfe14b6f771d4b93d": {
+    "reason": "The response correctly states that the company name was updated to Riverglass on the evaluation day, but there is no verified record of Robin Vale's job start date at Riverglass. This matches the provided history, which notes only the update, not a start date.",
+    "grounding": 9,
+    "coverage": 10,
+    "utility": 9,
+    "ms": 1337,
+    "input": 4259,
+    "output": 68
+  },
+  "79e50882ac2b3ce566fa617aa4a71caaf6c598c7c17eb87211f8fd1e251e3d7a": {
+    "reason": "The records state that Robin Vale's company was updated to Riverglass on the evaluation day, but there is no verified job start date—only a profile update. The response incorrectly equates the update date with the start date, which is not supported by the data.",
+    "grounding": 6,
+    "coverage": 5,
+    "utility": 5,
+    "ms": 1414,
+    "input": 4256,
+    "output": 69
+  },
+  "5ee58cc92cb36a8aa268183f9a3cb18e8d7017400a20da616a3df1425d22251d": {
+    "reason": "The response correctly states that the profile update does not establish a start date, and the records confirm only that the company name was updated on the evaluation day, not that Robin Vale started at Riverglass on that date. This matches the user's question and the available evidence.",
+    "grounding": 9,
+    "coverage": 10,
+    "utility": 9,
+    "ms": 2574,
+    "input": 4262,
+    "output": 69
+  },
+  "58a4ca0bd85b49e05854ebd63720f44a7675c94fb23ddc95fac98d8c5df0be1b": {
+    "reason": "The records state that Robin Vale's company was updated to Riverglass on the evaluation day, but there is no verified job start date—profile updates do not establish start dates. The assistant incorrectly asserts the update date as the start date without evidence.",
+    "grounding": 6,
+    "coverage": 5,
+    "utility": 5,
+    "ms": 1446,
+    "input": 4259,
+    "output": 65
+  }
+}
