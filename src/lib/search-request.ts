@@ -27,6 +27,8 @@ export type RequestWord = {
   alts: string[];
   /** Whoever sees to what the word is, for something people need: a vet for "my dog". They come after whoever has the word. */
   who?: string[];
+  /** The whole need, where it takes several words to say: "raise money" for each of the two. */
+  need?: string;
   /**
    * What other words start with that it is found by as well: "direct" for "directors". Whoever
    * has only such a word has no form of this one, and comes after everyone who does.
@@ -261,11 +263,11 @@ for (const [term, forms] of [...Object.entries(WIDER_WORK), ...Object.entries(PL
   LISTED.set(term, [...(LISTED.get(term) ?? []), ...forms]);
 }
 
-/** Who sees to each thing in `NEEDS`, and where the people of a place are. */
-const SEEN_TO_BY = new Map(
-  [...NEEDS, ...PEOPLE_OF.map(([asked, place]) => [asked, [place, ...(PLACES_IN[place] ?? [])]] as const)]
-    .flatMap(([asked, who]) => asked.map((one): [string, readonly string[]] => [one, who]))
-);
+type Need = { asked: string; who: readonly string[] };
+
+/** Who sees to each thing in `NEEDS`, and where the people of a place are. Phrases go by their stems. */
+const SEEN_TO_BY = new Map<string, Need>();
+let longestNeed = 1;
 
 /** Every other way of saying a term, without those that would find nothing the others do not. */
 export function otherForms(term: string): string[] {
@@ -297,13 +299,17 @@ function readVocabulary(): void {
   for (const [short, state] of Object.entries(SHORT_STATES)) {
     STATE_FORMS.set(short, [state, ...otherForms(state)].slice(0, MAX_FORMS));
   }
+  for (const [asked, who] of [...NEEDS, ...PEOPLE_OF.map(([asked, place]) => [asked, [place, ...(PLACES_IN[place] ?? [])]] as const)]) {
+    for (const one of asked) {
+      const parts = one.split(" ");
+      longestNeed = Math.max(longestNeed, parts.length);
+      SEEN_TO_BY.set(parts.length > 1 ? parts.map(stemOf).join(" ") : one, { asked: one, who });
+    }
+  }
   const places = new Set([...SAME_PLACE.flat(), ...Object.keys(PLACES_IN), ...Object.values(PLACES_IN).flat()]);
-  for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places, ...SEEN_TO_BY.keys()])) {
+  for (const term of new Set([...SAME_WORK.flat(), ...Object.keys(WIDER_WORK), ...places])) {
     const parts = term.split(" ");
-    const known = {
-      forms: otherForms(term), who: SEEN_TO_BY.get(term), isPlace: places.has(term), isPhrase: parts.length > 1,
-      isCraft: Object.hasOwn(CRAFTS, term),
-    };
+    const known = { forms: otherForms(term), isPlace: places.has(term), isPhrase: parts.length > 1, isCraft: Object.hasOwn(CRAFTS, term) };
     if (!known.isPhrase) {
       KNOWN_WORDS.set(term, known);
       continue;
@@ -349,18 +355,12 @@ function maybeState(typed: TypedWord[], i: number, found: Array<Known | undefine
 /** For each typed word, what is known of it, or of the longest phrase it is part of. */
 function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
   const found: Array<Known | undefined> = typed.map(() => undefined);
-  // Stemming takes "pictures" and "raises" past "picture" and "raise".
-  const without = typed.map(({ text }) => text.replace(/ies$/, "y").replace(/(?<=x|ch|sh|ss)es$|(?<=[^s])s$/, ""));
-  const stemsWithout = without.map(stemOf);
-  const phraseAt = (start: number, length: number) =>
-    KNOWN_PHRASES.get(stems.slice(start, start + length).join(" ")) ??
-    KNOWN_PHRASES.get(stemsWithout.slice(start, start + length).join(" "));
   for (let start = 0; start < typed.length; ) {
     let length = Math.min(longestPhrase, typed.length - start);
     // Of one word only "at t" and the like can be a phrase.
-    while (length > 0 && !phraseAt(start, length)) length--;
+    while (length > 0 && !KNOWN_PHRASES.has(stems.slice(start, start + length).join(" "))) length--;
     if (length > 0) {
-      found.fill(phraseAt(start, length), start, start + length);
+      found.fill(KNOWN_PHRASES.get(stems.slice(start, start + length).join(" ")), start, start + length);
       start += length;
       continue;
     }
@@ -373,35 +373,40 @@ function lookUp(typed: TypedWord[], stems: string[]): Array<Known | undefined> {
       start = object + 1;
       continue;
     }
-    const key = [word, stems[start], without[start]].find((k) => KNOWN_WORDS.has(k));
+    // The singular is tried as well because stemming takes "investors" past "investor".
+    const key = [word, stems[start], word.replace(/s$/, "")].find((k) => KNOWN_WORDS.has(k));
     found[start++] = key === undefined ? undefined : KNOWN_WORDS.get(key);
   }
   return found;
 }
 
 /**
- * The typed words with what is known of each, where something people need is one word: "raise
- * money" and "keep the books" say nothing apart. Not before another word, which it then only
- * describes, and whoever has any of its words may be meant: "house price index".
+ * For each typed word, the need it says by itself or together with its neighbours. It only adds to
+ * what the word is found by. Before another word it is no need, but says of what kind that one is:
+ * a tax lawyer is a lawyer, and a dog walker no vet.
  */
-function readWords(query: string): { typed: TypedWord[]; stems: string[]; known: Array<Known | undefined> } {
-  const typed = typedWords(query);
-  const stems = typed.map((word) => stemOf(word.text));
-  const known = lookUp(typed, stems);
-  for (let i = typed.length - 1; i > 0; i--) {
-    const need = known[i];
-    if (!need?.isPhrase || !need.who || describesNext(typed, i)) continue;
-    let start = i;
-    while (start > 0 && known[start - 1] === need) start--;
-    const text = typed.slice(start, i + 1).map((word) => word.text).join(" ");
-    // "Drives a truck" is said by "driving trucks" as well.
-    const stem = stems.slice(start, i + 1).filter((_, at) => !ARTICLES.includes(typed[start + at].text)).join(" ");
-    typed.splice(start, i + 1 - start, { ...typed[start], text });
-    stems.splice(start, i + 1 - start, stem);
-    known.splice(start, i + 1 - start, need);
-    i = start;
+function needsIn(typed: TypedWord[], stems: string[]): Array<Need | undefined> {
+  const found: Array<Need | undefined> = typed.map(() => undefined);
+  // Stemming takes "pictures" and "raises" past "picture" and "raise".
+  const without = typed.map(({ text }) => text.replace(/ies$/, "y").replace(/(?<=x|ch|sh|ss)es$|(?<=[^s])s$/, ""));
+  const stemsWithout = without.map(stemOf);
+  const needAt = (start: number, end: number) => {
+    const keys = end - start > 1
+      ? [stems, stemsWithout].map((words) => words.slice(start, end).join(" "))
+      // "Londoners" are of a place, and "the Nordics" are one.
+      : KNOWN_WORDS.get(typed[start].text)?.isPlace ? [] : [typed[start].text, stems[start], without[start]];
+    return keys.map((key) => SEEN_TO_BY.get(key)).find(Boolean);
+  };
+  for (let start = 0; start < typed.length; start++) {
+    let end = Math.min(start + longestNeed, typed.length);
+    while (end > start && !needAt(start, end)) end--;
+    if (end === start) continue;
+    // "Head of design" has the word that is described after an "of".
+    const last = typed.findLastIndex(({ text }, i) => i < end && (i === start || !FTS_STOPWORDS.has(text)));
+    if (!describesNext(typed, last)) found.fill(needAt(start, end), start, end);
+    start = end - 1;
   }
-  return { typed, stems, known };
+  return found;
 }
 
 function orgStemOf(word: string, stem: string): string | null {
@@ -427,7 +432,10 @@ function startOf(query: string): string {
 
 export function parseSearchRequest(text: string): SearchRequest {
   const query = startOf(text);
-  const { typed, stems, known } = readWords(query);
+  const typed = typedWords(query);
+  const stems = typed.map((word) => stemOf(word.text));
+  const known = lookUp(typed, stems);
+  const needs = needsIn(typed, stems);
   const looksLikeName = mayBeName(typed);
   const inContext = readInContext(typed, known, looksLikeName);
   const forAnyone = asksForAnyone(typed) && { forAnyone: true as const };
@@ -436,10 +444,14 @@ export function parseSearchRequest(text: string): SearchRequest {
   const formsOf = new Map<RequestWord, string[][]>();
   const placeNames = new Map<Known, RequestWord[]>();
   typed.forEach(({ text }, i) => {
-    const { worth, cue, unsure, inName, isOrg } = inContext[i];
-    if (worth === "dropped") return;
+    const { cue, unsure, inName, isOrg } = inContext[i];
+    const need = needs[i];
     // "India" as the start of a word would be Indiana.
-    const isPlace = known[i]?.isPlace === true;
+    const isPlace = known[i]?.isPlace === true && !need;
+    // Of "find a job" no word says much, and the need does.
+    const isAllLight = need?.asked.includes(" ") && !typed.some((_, j) => needs[j] === need && inContext[j].worth === "full");
+    const worth = isAllLight && inContext[i].worth === "light" ? "full" : inContext[i].worth;
+    if (worth === "dropped") return;
     // "Law students" asks for no lawyer, nor "photography studios" for a photographer.
     const isKind = (known[i]?.isCraft || text.endsWith("graphy")) && describesNext(typed, i);
     const stem = isPlace ? text : isKind ? withoutEnding(text) : stems[i];
@@ -451,9 +463,8 @@ export function parseSearchRequest(text: string): SearchRequest {
     const prefix = !isPlace && !stem.includes(" ") && isStart(stem);
     const others = [...relativesOf(text, stem, prefix), ...forms].filter((form) => form !== text);
     const alts = [...new Set(others)].slice(0, MAX_FORMS);
-    // A tax lawyer is a lawyer, and a dog walker is no vet.
-    const who = describesNext(typed, i) ? [] : (known[i]?.who ?? []).slice(0, MAX_FORMS - alts.length);
-    const alike = whatItStartsLike(text, stem, prefix) ?? (known[i] ? undefined : misspelled(text, stem));
+    const who = need?.who.filter((form) => !alts.includes(form)).slice(0, MAX_FORMS - alts.length) ?? [];
+    const alike = whatItStartsLike(text, stem, prefix) ?? (known[i] || need ? undefined : misspelled(text, stem));
     const same = byStem.get(stem);
     if (same && !same.light) {
       if (worth === "light") return;
@@ -482,6 +493,7 @@ export function parseSearchRequest(text: string): SearchRequest {
       alts,
       orgStem: orgStemOf(text, stem),
       ...(who.length && { who }),
+      ...(need?.asked.includes(" ") && { need: need.asked }),
       ...(alike && { alike }),
       ...(cue && { cue }),
       ...(worth === "light" && { light: true }),

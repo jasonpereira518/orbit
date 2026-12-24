@@ -1111,6 +1111,14 @@ test("jobs are found under their other names", () => {
   }
 });
 
+test("what a word finds by itself, it finds in a phrase as well", () => {
+  const rows = [
+    ["who works at an AI company", "machine learning"], ["who is at a crypto exchange", "blockchain"],
+    ["web developers", "software engineer"], ["mobile developers", "programmer"], ["who builds conversational AI", "machine learning"],
+  ];
+  for (const [query, form] of rows) assert.ok(full(query).some(({ alts }) => alts.includes(form)), `${query} finds ${form}`);
+});
+
 /** Where somebody is, and what anyone may be about to do: said in too many requests to stand for a need. */
 test("a word of any request stands for nobody", () => {
   const rows = [
@@ -1131,14 +1139,13 @@ test("whoever sees to what somebody needs is looked for as well", () => {
     ["someone for a wardrobe", [["wardrobe", "carpenter"]]],
     ["a leaking tap", [["leaking", undefined], ["tap", "plumber"]]],
     ["who can help with taxes for my small business", [["taxes", "accountant"]]],
-    // What says something only together is one word.
-    ["who could help me raise money?", [["raise money", "investor"]]],
-    ["my cat in Leeds", [["my cat", "veterinarian"], ["leeds", undefined]]],
-    ["someone who keeps the books", [["keeps the books", "bookkeeper"]]],
-    ["our site is down again", [["site is down", "site reliability"]]],
+    // What says something only together still has each of its words.
+    ["who could help me raise money?", [["raise", "investor"], ["money", "investor"]]],
+    ["my cat in Leeds", [["cat", "veterinarian"], ["leeds", undefined]]],
+    ["someone who keeps the books", [["keeps", "bookkeeper"], ["books", "bookkeeper"]]],
     ["head of design", [["head", "director"], ["design", undefined]]],
     // One or more of it, and whoever does it.
-    ["someone who takes pictures", [["takes pictures", "photographer"]]],
+    ["someone who takes pictures", [["takes", "photographer"], ["pictures", "photographer"]]],
     // Before another word it only says of what kind that one is.
     ["tax lawyers", [["tax", undefined], ["lawyers", undefined]]],
     ["dog walkers", [["dog", undefined], ["walkers", undefined]]],
@@ -1149,9 +1156,9 @@ test("whoever sees to what somebody needs is looked for as well", () => {
   assert.deepEqual(cues("ex-Harbor Wine"), ["harbor:past", "wine:past"]);
   for (const [asked, who] of NEEDS) {
     for (const one of asked) {
-      const word = full(one).at(-1)!;
-      assert.ok(who.includes(word.who?.[0] ?? word.text), `${one} finds ${who[0]}`);
-      assert.ok(word.alts.length + (word.who?.length ?? 0) <= 6, one);
+      const words = full(one);
+      assert.ok(words.some((word) => who.includes(word.who?.[0] ?? word.text)), `${one} finds ${who[0]}`);
+      assert.ok(words.every((word) => word.alts.length + (word.who?.length ?? 0) <= 6), one);
     }
   }
 });

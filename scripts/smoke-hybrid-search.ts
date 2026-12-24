@@ -26,6 +26,7 @@ import { hybridSearchContacts, type RankedContact } from "../src/lib/hybrid-sear
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { loadSearchContext } from "../src/lib/search-context";
 import { parseSearchRequest } from "../src/lib/search-request";
+import { NEEDS } from "../src/lib/search-vocabulary";
 import { checker } from "./smoke/check";
 
 const U = "smoke-hybrid-user";
@@ -292,6 +293,7 @@ async function main() {
   await alumniOfAPlace(db);
   await graduates(db);
   await everyWordFirst(db);
+  await needsTakeNothing(db);
   await guessesOnlyAdd(db);
   await whatStartsAlike(db);
   await filterInACrowd(db);
@@ -431,7 +433,8 @@ async function needs(db: Db) {
     { fullName: "Gil Wood", title: "Carpenter", closeness: 95 },
     { fullName: "Hans Rhein", title: "Clerk", location: "Berlin", closeness: 95 },
     { fullName: "Ida Weiss", title: "Clerk", notes: "German, and lives in Leeds.", closeness: 5 },
-    { fullName: "Kit Pay", title: "Clerk", notes: "Raising some money for a cafe.", closeness: 5 },
+    { fullName: "Kit Pay", title: "Raising money for a cafe", closeness: 5 },
+    { fullName: "Pam Desk", title: "Clerk", notes: "Counts the money.", closeness: 95 },
   ]);
   const found = async (query: string) => names(await hybridSearchContacts(account, { query, context: false }));
   const rows: [query: string, expected: string[]][] = [
@@ -440,9 +443,8 @@ async function needs(db: Db) {
     // In any form, like "a wardrobe" for wardrobes.
     ["wardrobes", ["Flo Robe", "Gil Wood"]],
     ["any Germans", ["Ida Weiss", "Hans Rhein"]],
-    // What says something only together is looked for together, in any form. Whoever has the
-    // words apart may have said something else, so they are last.
-    ["someone to help me raise money", ["Kit Pay", "Cy Fund", "Di Money"]],
+    // Whoever has every word comes first, and whoever has one of them last.
+    ["someone to help me raise money", ["Kit Pay", "Di Money", "Cy Fund", "Pam Desk"]],
     // And a name says nothing of what somebody sees to.
     ["a cake", ["Ed Roll"]],
   ];
@@ -1060,6 +1062,51 @@ async function everyWordFirst(db: Db) {
       !place.has(fullName) && [...text, ...tagged, ...left].some((said) => inFull.some(({ stem }) => said.toLowerCase().startsWith(stem))));
     check(`"${query}": whoever has a word that finds people is found`, !lost.length, lost.slice(0, 4).map(({ fullName }) => fullName).join("; "));
   }
+}
+
+/**
+ * A need of several words is one more way to be found, and takes nothing from the words. Whoever has
+ * them all, in any order and place, comes first, then whoever sees to it, however close and whatever
+ * else they have of it, and then whoever has only one of the words, who is still found for that.
+ */
+async function needsTakeNothing(db: Db) {
+  const telling = (query: string) => parseSearchRequest(query).words.filter((word) => !word.light).flatMap(({ text }) => text.split(" "));
+  // Whoever is called by one of the words ("web developer" for "web design") has more than the need.
+  const needs = NEEDS.flatMap(([asked, who]) => asked.map((query) => {
+    const words = telling(query);
+    return { query, words, who: who.find((one) => !words.some((word) => one.includes(word.slice(0, 4)))) ?? "" };
+  })).filter(({ words, who }) => words.length > 1 && who);
+  type Person = { fullName: string; tier: number; closeness: number; title: string; notes?: string; industry?: string; howMet?: string };
+  const accounts = needs.map(({ query, who, words: [one, ...others] }, n) => {
+    const rest = others.join(" and ");
+    const people: Person[] = [
+      { fullName: "Ann Quill", tier: 0, closeness: 5, title: `${rest}, ${one}` },
+      { fullName: "Bea Quill", tier: 0, closeness: 5, title: "Clerk", notes: `Something of ${rest}. Then of ${one}.` },
+      { fullName: "Cat Quill", tier: 0, closeness: 5, title: one, notes: `Knows ${rest}.` },
+      { fullName: "Dot Quill", tier: 0, closeness: 5, title: "Clerk", industry: rest, howMet: `Through ${one}` },
+      { fullName: "Ed Orr", tier: 1, closeness: 95, title: who },
+      { fullName: "Flo Orr", tier: 1, closeness: 95, title: `${who}, ${one}` },
+      { fullName: "Gus Eck", tier: 2, closeness: 95, title: one },
+      ...others.map((word, i) => ({ fullName: `Hal Eck${"abcd"[i]}`, tier: 2, closeness: 95, title: "Clerk", notes: `Mentions ${word}.` })),
+    ];
+    // So that one of the words is much rarer than the other.
+    const crowd = Array.from({ length: 12 }, (_, i): Person => ({ fullName: `Ida ${i}`, tier: 3, closeness: 50, title: "Clerk", notes: others[0] }));
+    return { query, userId: `smoke-hybrid-need-${n}`, people: [...people, ...crowd] };
+  });
+  await db.insert(contacts).values(accounts.flatMap(({ userId, people }) => people.map(({ tier: _, ...person }) => ({ userId, ...person }))));
+  const wrong: string[] = [];
+  for (const { query, userId, people } of accounts) {
+    const hits = await hybridSearchContacts(userId, { query, limit: 80 });
+    const at = new Map(hits.map((hit, i) => [hit.fullName, i]));
+    const lost = people.filter(({ fullName }) => !at.has(fullName));
+    const faint = hits.filter(({ fit }) => fit! < 0.1);
+    if (lost.length) wrong.push(`"${query}" does not find ${lost[0].fullName}`);
+    else if (faint.length) wrong.push(`"${query}" finds ${faint[0].fullName} for next to nothing`);
+    const tiers = hits.map((hit) => Math.min(2, people.find(({ fullName }) => fullName === hit.fullName)!.tier));
+    const early = tiers.findIndex((tier, i) => i > 0 && tier < tiers[i - 1]);
+    if (early > 0) wrong.push(`"${query}" has ${hits[early - 1].fullName} before ${hits[early].fullName}`);
+  }
+  check(`of ${needs.length} needs of several words, none takes the words away`, needs.length > 40 && !wrong.length, `${needs.length}, ${wrong.length} wrong: ${wrong.slice(0, 6).join("; ")}`);
 }
 
 /**

@@ -90,13 +90,10 @@ export const SAME_WORK: ReadonlyArray<readonly string[]> = [
   ["software as a service", "saas"],
   ["virtual reality", "vr"],
   ["technology", "tech"],
-  ["web developer", "web development", "web designer", "webmaster"],
-  ["mobile developer", "app developer", "ios developer", "android developer"],
   ["data engineer", "data engineering"],
   ["user research", "user researcher", "ux research", "ux researcher"],
   ["computer vision", "image recognition"],
   ["speech recognition", "voice recognition"],
-  ["chatbot", "chatbots", "conversational ai"],
   ["self driving", "autonomous vehicles", "autonomous driving", "driverless"],
   ["electric vehicle", "electric vehicles", "ev", "evs"],
   ["internet of things", "iot"],
@@ -383,6 +380,7 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   // Not found by "builder", since in most titles it only says how someone is employed.
   contractor: ["builder", "construction"],
   climate: ["sustainability", "renewable energy", "cleantech", "environmental"],
+  chatbot: ["conversational ai"],
   cloud: ["aws", "azure", "gcp"],
   code: ["programmer", "software engineer", "developer"],
   coding: ["programming", "software engineer", "developer"],
@@ -447,9 +445,9 @@ export const WIDER_WORK: Readonly<Record<string, readonly string[]>> = {
   shrink: ["therapist", "psychologist", "psychiatrist", "psychotherapist", "counselor"],
   // Whoever has the say, whatever the title is called there.
   leadership: ["head", "director", "vp", "chief", "ceo", "founder"],
-  // A kind of company, and the ones everybody knows.
+  // A kind of company, and the ones everybody knows. None that people have for other reasons: many
+  // were met on LinkedIn, sell on Amazon or run ads on Google.
   airline: ["aviation", "airlines", "airways", "lufthansa"],
-  faang: ["facebook", "meta", "apple", "amazon", "netflix", "google"],
   payments: ["payment processing", "stripe", "paypal", "adyen"],
   streaming: ["netflix", "hulu", "spotify", "twitch", "roku"],
   "grocery store": ["supermarket", "grocery", "whole foods", "walmart", "kroger", "tesco"],
@@ -546,7 +544,7 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   // "Cat" alone is a name as well.
   [["cat doctor", "doctor for my cat", "doctor for my dog", "doctor for my pet", "dog doctor", "pet doctor"],
     ["veterinarian", "vet", "veterinary", "animal hospital"]],
-  [["my cat", "our cat", "sick cat"], ["veterinarian", "vet", "veterinary", "animal hospital", "cat", "cats"]],
+  [["my cat", "our cat", "sick cat"], ["veterinarian", "vet", "veterinary", "animal hospital"]],
   [["brace", "teeth", "tooth", "toothache"], ["dentist", "dental", "orthodontist"]],
   [["eyesight", "glasses"], ["optometrist", "optician", "ophthalmologist"]],
   [["back pain", "bad back", "bad knee", "sore back", "sore knee", "sports injury"],
@@ -601,7 +599,8 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
     ["site reliability", "sre", "devops", "system administrator"]],
   [["spreadsheet"], ["analyst", "accountant"]],
   [["online shop", "online store", "sell online"], ["ecommerce", "e commerce", "shopify", "online retail"]],
-  [["churn", "user growth"], ["growth", "customer success", "product analytics"]],
+  [["churn"], ["growth", "customer success", "product analytics"]],
+  [["user growth"], ["customer success", "product analytics"]],
 
   // Words, pictures and being heard of
   [["ad copy", "catchphrase", "slogan", "tagline"], ["copywriter", "copywriting"]],
@@ -658,20 +657,6 @@ export const NEEDS: ReadonlyArray<readonly [asked: readonly string[], who: reado
   [["computer person", "computer whiz", "it guy", "it person"],
     ["it support", "technical support", "system administrator", "help desk", "software engineer"]],
 
-  // A kind of company, and the ones everybody knows
-  [["ai company", "ai lab"], ["openai", "anthropic", "deepmind", "artificial intelligence"]],
-  [["big 4", "big four"], ["deloitte", "pwc", "kpmg", "ernst young", "ey"]],
-  [["big tech", "tech giant"], ["google", "amazon", "microsoft", "meta", "apple", "netflix"]],
-  [["car company", "car maker"], ["automotive", "tesla", "toyota", "ford", "general motors", "volkswagen"]],
-  [["crypto exchange"], ["coinbase", "kraken", "binance"]],
-  [["fast food"], ["mcdonalds", "burger king", "taco bell", "kfc", "chipotle"]],
-  [["food delivery"], ["doordash", "uber eats", "grubhub", "deliveroo", "instacart"]],
-  [["investment bank"],
-    ["investment banking", "investment banker", "goldman sachs", "morgan stanley", "jpmorgan", "barclays"]],
-  [["management consulting", "strategy consulting"],
-    ["mckinsey", "bain", "bcg", "boston consulting", "deloitte", "accenture"]],
-  [["ride hailing", "ride sharing"], ["uber", "lyft"]],
-  [["social media company", "social network"], ["facebook", "instagram", "linkedin", "tiktok", "snapchat"]],
   // The word itself is one of asking.
   [["recommendation algorithm", "recommendation engine", "recommendation system"],
     ["recommender", "recommendation systems", "personalization"]],
@@ -1288,7 +1273,7 @@ export const WHOLE_WORDS: ReadonlySet<string> = new Set([
 ]);
 /** What people do for a living, whose other forms go without the "e": "driver", "managing", "written". */
 export const VERBS_IN_E: ReadonlySet<string> = new Set([
-  "compose", "curate", "dance", "donate", "drive", "manage", "massage", "restore", "skate", "write",
+  "compose", "curate", "dance", "donate", "drive", "manage", "massage", "raise", "restore", "skate", "write",
 ]);
 /**
  * Words one letter off one of ours that are words themselves, and no slip: "printing" is not

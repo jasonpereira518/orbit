@@ -16,8 +16,7 @@ import { LEGAL_SUFFIXES, normalizeCompanyKey } from "@/lib/company-name";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { LOOKS_ALIKE, ONLY_LOOKS_ALIKE, WEAKEST_PLACE } from "@/lib/search-fit";
 import type { Cue } from "@/lib/search-cues";
-import { FTS_STOPWORDS } from "@/lib/search-tokens";
-import { isStart, relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { relativesOf, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 
 export type WordHit = {
   id: string;
@@ -27,6 +26,8 @@ export type WordHit = {
   closeness: number | null;
   /** Per request word, 0 to 1: how well and where it matched. */
   places: number[];
+  /** Per request word: they have nothing of it, and only see to what it is. */
+  seesTo: boolean[];
   /** The best match among chat's extra terms, 0 to 0.85. */
   extra: number;
   /** A word or extra term is in their text or a tag. */
@@ -133,10 +134,9 @@ const MAX_TERM_LENGTH = 100;
 
 /**
  * A cleaned word or phrase. `prefix` also takes the longer words it starts. `notName` leaves out
- * names, as every other way of saying a word does: Sam Baker is not a pastry chef. `loose` takes
- * every word of a phrase in any form, "near" with up to one more between them: "raised some money".
+ * names, as every other way of saying a word does: Sam Baker is not a pastry chef.
  */
-type Term = { phrase: string; prefix: boolean; notName?: boolean; loose?: "near" | "anywhere" };
+type Term = { phrase: string; prefix: boolean; notName?: boolean };
 
 /**
  * Letters, digits and single spaces only, so nothing in a term can end the quotes it is put in
@@ -166,7 +166,7 @@ function startOfWord(phrase: string): Term[] {
 
 /** Everything `b` finds, `a` finds as well. */
 function covers(a: Term, b: Term): boolean {
-  if ((a.notName && !b.notName) || (b.loose && b.loose !== a.loose)) return false;
+  if (a.notName && !b.notName) return false;
   return a.prefix ? b.phrase.startsWith(a.phrase) : !b.prefix && a.phrase === b.phrase;
 }
 
@@ -179,26 +179,22 @@ function distinct(terms: Term[]): Term[] {
 
 /**
  * The terms that match one request word, or all the extra terms together. `who` finds whoever sees
- * to it, in a text only: that is worth the least there is. `alike` finds what only
- * starts like the word or has its parts apart, in a text, a tag or the name of an employer. `orgForm` finds a form of the
- * word in an employer's name, which says no more of them than a mention does: a receptionist at
- * Apex Trading is no trader.
+ * to it, in a text only: that is worth the least there is. `alike` finds what only starts like the
+ * word, in a text, a tag or the name of an employer. `orgForm` finds a form of the word in an
+ * employer's name, which says no more of them than a mention does: a receptionist at Apex Trading
+ * is no trader.
  */
 type Matcher = {
   exact: Term[]; stem: Term[]; short: Term[]; shortInTag: Term[]; who: Term[]; org: Term[]; orgForm: Term[]; alike: Term[];
 } & Said;
 
-const isSaid = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
-const inText = (m: Matcher) => [...isSaid(m), ...m.who];
+const inText = (m: Matcher) => [...m.exact, ...m.stem, ...m.short];
 const inTag = (m: Matcher) => [...m.exact, ...m.stem];
 
 function matcherOf(word: RequestWord): Matcher {
   const form = word.prefix ? startOfWord : wholeWord;
   const stem = clean(word.stem);
   const others = word.alts.map(clean);
-  // Of a need of several words, "my back" is not said by "my background", nor a note's "back" by itself.
-  const parts = word.who && stem.includes(" ") ? stem.split(" ") : [];
-  const telling = parts.filter((part) => !FTS_STOPWORDS.has(part));
   const org = normalizeCompanyKey(clean(word.orgStem ?? ""));
   const orgForms = relativesOf(word.text, word.stem, word.prefix).map((other) => normalizeCompanyKey(clean(other))).filter(picksOutCompany);
   return {
@@ -206,11 +202,11 @@ function matcherOf(word: RequestWord): Matcher {
     unsure: word.unsure,
     inName: word.inName,
     exact: asWritten(clean(word.text)),
-    stem: parts.length && parts.length === telling.length ? [{ phrase: stem, prefix: false, loose: "near" }] : form(stem),
+    stem: form(stem),
     short: others.flatMap(asWritten).map((term) => ({ ...term, notName: true })),
     shortInTag: others.flatMap(wholeWord),
     who: (word.who ?? []).map(clean).flatMap(asWritten).map((term) => ({ ...term, notName: true })),
-    alike: telling.length ? [{ phrase: telling.join(" "), prefix: false, loose: "anywhere" }] : startOfWord(clean(word.alike ?? "")),
+    alike: startOfWord(clean(word.alike ?? "")),
     // Company names are stored without the letters outside a to z. What that leaves of "Über"
     // also starts "Berkeley", so a stem it changed only counts as a whole word. The word itself
     // is looked for too, since a stem cut short ("Müll" of "Müller", "fox" of "Foxes Den") is not
@@ -254,17 +250,11 @@ function extraMatcherOf(expansionTerms: string[], wordMatchers: Matcher[]): Matc
 /** `vector` holds one of the terms, under one of `labels` when given. */
 function says(vector: SQL, terms: Term[], labels = ""): SQL {
   const query = distinct(terms)
-    .flatMap(({ phrase, prefix, notName, loose }) => {
+    .flatMap(({ phrase, prefix, notName }) => {
       const allowed = notName ? (labels || "ABCD").replace("A", "") : labels;
       if (notName && !allowed) return [];
-      const lexeme = (text: string, isPrefix: boolean) => `'${text}':${isPrefix ? "*" : ""}${allowed}`.replace(/:$/, "");
-      if (!loose) return [lexeme(phrase, prefix)];
-      const words = phrase.split(" ").map((stem) => {
-        const forms = isStart(stem) ? [] : ["s", "es", "ed"].map((ending) => stem + ending);
-        const all = [...forms, stem.replace(/e$/, "") + "ing", ...relativesOf(stem, stem, isStart(stem))];
-        return `(${[lexeme(stem, isStart(stem)), ...all.map((form) => lexeme(form, false))].join(" | ")})`;
-      });
-      return (loose === "near" ? [" <-> ", " <2> "] : [" & "]).map((apart) => `(${words.join(apart)})`);
+      const flags = `${prefix ? "*" : ""}${allowed}`;
+      return flags ? `'${phrase}':${flags}` : `'${phrase}'`;
     })
     .join(" | ");
   if (!query) return sql`false`;
@@ -381,7 +371,7 @@ function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Sourc
         ...inTitle(place.exactInB, m.exact),
         ...inTitle(place.stemInAB, m.stem),
         ...inTitle(place.shortInAB, m.short),
-        ...inLabels(SAID.past.exactInB, isSaid(m), "B"),
+        ...inLabels(SAID.past.exactInB, inText(m), "B"),
       ]
     : [
         ...inLabels(place.exactInB, m.exact, "B"),
@@ -402,7 +392,7 @@ function placeOf(m: Matcher, i: number, full: number, { row, text, role }: Sourc
       ...inLabels(place.shortInC, m.short, "C"),
       ...inLabels(place.stemInC, m.stem, "C"),
       // Whoever has the word in any form comes before who only sees to it.
-      ...inLabels(place.exactInD, m.who.length ? isSaid(m) : m.exact, "D"),
+      ...inLabels(place.exactInD, m.who.length ? inText(m) : m.exact, "D"),
     ],
     place.other
   )} end`;
@@ -473,7 +463,7 @@ export async function wordsArm(
         ? sql`(select count(*) from allowed)`
         : sql`(select count(*) from contacts where contacts.user_id = ${userId})`;
   const tsv = sql`contacts.search_tsv`;
-  const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, isSaid(m), labels);
+  const labelled = (m: Matcher, labels: string) => says(sql`found.search_tsv`, inText(m), labels);
   /** The highest rough place of each word in someone's text. A credited one counts in full anyway. */
   const roughInText = [
     ...asked.map((i) => {
@@ -493,11 +483,17 @@ export async function wordsArm(
       : []),
   ];
   const lightShare = Math.min(LIGHT_SHARE, LIGHT_TOTAL / isLight.filter(Boolean).length);
-  /** A word weighs what it is rare, and a light one a small part of the least of the others. */
+  /** The words that say together what somebody needs: "raise money". */
+  const inNeed = (i: number) => words.flatMap(({ need }, j) => (j === i || (need && need === words[i].need && !isLight[j]) ? [j] : []));
+  /**
+   * A word weighs what it is rare, and a light one a small part of the least of the others. Those
+   * of one need weigh the same, or a rare "raise" in a title would come before an investor.
+   */
+  const rarityOf = (i: number) => sql`((${sql.join(inNeed(i).map((j) => col("r", j)), sql` + `)}) / ${num(inNeed(i).length)})`;
   const weightOf = (i: number) =>
     isLight[i]
       ? sql`${num(lightShare)} * least(${sql.join([i, ...words.flatMap((_, j) => (isLight[j] ? [] : [j]))].map((j) => col("r", j)), sql`, `)})`
-      : sql`${num(words[i].share ?? 1)} * ${col("r", i)}`;
+      : sql`${num(words[i].share ?? 1)} * ${rarityOf(i)}`;
   const roughPlace = (i: number) =>
     creditedBits & bit(i)
       ? sql`1`
@@ -574,24 +570,26 @@ export async function wordsArm(
   /**
    * A row for each text, tag and job that has one of these words, whose bits are `bits`. In
    * order: id, said, tagged, tagged_short, now_at, was_at, left_in, rough, alike, alike_at,
-   * form_at. `alike` and `alike_at` are for what only starts like a word, in a text or tag and in
-   * an employer's name, and `form_at` for a form of a word in an employer's name.
+   * form_at, sees. `alike` and `alike_at` are for what only starts like a word, in a text or tag and
+   * in an employer's name, `form_at` for a form of a word in an employer's name, and `sees` for
+   * whoever sees to it.
    * `among` joins the people to look at, and `amongTexts` those whose text to read.
    */
   const rowsOfHits = (some: Matcher[], bits: number, among: (contactId: SQL) => SQL, amongTexts = among) => sql`
       select found.id, found.said, 0 as tagged, 0 as tagged_short, 0 as now_at, 0 as was_at, null::int as left_in,
-        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough, found.alike, 0 as alike_at, 0 as form_at
+        ${roughInText.length ? sql.join(roughInText, sql` | `) : sql`0`} as rough, found.alike, 0 as alike_at, 0 as form_at, found.sees
       from (
         -- "offset 0" has "said" worked out once a row rather than wherever it is used.
         select contacts.id, contacts.search_tsv, ${
-          // With one matcher and nothing that starts like it, the "where" has already asked.
-          matchers.length === 1 && !matchers[0].alike.length ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
-        } as said, ${bitsOf(matchers, (m) => m.alike, (terms) => says(tsv, terms))} as alike
+          // With one matcher and only one way to be found by it, the "where" has already asked.
+          matchers.length === 1 && !matchers[0].alike.length && !matchers[0].who.length ? sql`1` : bitsOf(matchers, inText, (terms) => says(tsv, terms))
+        } as said, ${bitsOf(matchers, (m) => m.alike, (terms) => says(tsv, terms))} as alike,
+          ${bitsOf(matchers, (m) => m.who, (terms) => says(tsv, terms))} as sees
         from contacts ${amongTexts(sql`contacts.id`)}
-        where contacts.user_id = ${userId} and ${says(tsv, some.flatMap((m) => [...inText(m), ...m.alike]))} offset 0
+        where contacts.user_id = ${userId} and ${says(tsv, some.flatMap((m) => [...inText(m), ...m.who, ...m.alike]))} offset 0
       ) found
       union all
-      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0, tag.alike, 0, 0
+      select link.contact_id, 0, tag.tagged, tag.tagged_short, 0, 0, null, 0, tag.alike, 0, 0, 0
       from tag_matches tag join contact_tags link on link.tag_id = tag.id ${among(sql`link.contact_id`)}
       where ${has("(tag.tagged | tag.tagged_short | tag.alike)", bits)}
       union all
@@ -599,7 +597,7 @@ export async function wordsArm(
         case when job.is_current then found.bits else 0 end,
         case when job.is_current then 0 else found.bits end,
         -- An employer whose name only starts like a word, or has a form of it, is no job they left.
-        case when found.bits > 0 then job.end_year end, 0, 0, found.alike, found.form
+        case when found.bits > 0 then job.end_year end, 0, 0, found.alike, found.form, 0
       from (
         -- "offset 0" has the padded name made once a row rather than once a pattern.
         select contact_id, is_current, end_year, ' ' || organization_normalized || ' ' as org
@@ -628,7 +626,7 @@ export async function wordsArm(
       from (select id, to_tsvector('simple', translate(name, '/.', '  ')) as words from tags where user_id = ${userId}) tag
       where ${says(sql`tag.words`, matchers.flatMap((m) => [...inTag(m), ...m.shortInTag, ...m.alike]))}
     ), hits as (${rowsOfHits(finders, bitsWhere(false), inFilter)}
-      ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0, 0, 0, 0 from allowed` : sql``}
+      ${creditedBits ? sql`union all select id, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0 from allowed` : sql``}
     )${
       lightOnes.length
         ? sql`, people as materialized (
@@ -651,9 +649,10 @@ export async function wordsArm(
         }) as rough,
         bit_or(said) as said, bit_or(tagged) as tagged, bit_or(tagged_short) as tagged_short,
         bit_or(now_at) as now_at, bit_or(was_at) as was_at, bit_or(alike) as alike, bit_or(alike_at | form_at) as other_at,
-        bit_or(said | tagged | tagged_short | now_at | was_at | alike | alike_at | form_at) | ${num(creditedBits)} as hit,
+        bit_or(said | tagged | tagged_short | now_at | was_at | alike | alike_at | form_at | sees) | ${num(creditedBits)} as hit,
         -- The words they have nothing of but one that starts alike.
-        bit_or(alike | alike_at) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at) | ${num(creditedBits)}) as faint,
+        bit_or(alike | alike_at) & ~(bit_or(said | tagged | tagged_short | now_at | was_at | form_at | sees) | ${num(creditedBits)}) as faint,
+        bit_or(sees) as sees,
         case when bit_or(now_at) = 0 then max(left_in) end as left_in
       from ${lightOnes.length ? sql`(select * from hits union all select * from light_hits) hits` : sql`hits`} group by id
     ), combinations as materialized (
@@ -697,7 +696,7 @@ export async function wordsArm(
       limit ${num(SHORTLIST)}
     ), placed as materialized (
       select top.id, top.full_name, top.preferred_name, top.closeness, top.left_in,
-        (top.said | top.tagged | top.tagged_short | top.alike) > 0 as via_text,
+        top.sees, (top.said | top.tagged | top.tagged_short | top.alike | top.sees) > 0 as via_text,
         (top.now_at | top.was_at | top.other_at) > 0 as via_history, top.now_at > 0 as current,
         ${hasExtra ? sql`least(${placeOf(extraMatcher, words.length, fullBits)}, ${num(PLACE.shortInAB)})` : sql`0`} as extra,
         ${forEachWord((i) => sql`${creditedBits & bit(i) ? sql`1` : finalPlace(i)} as ${col("p", i)}`, sql`, `)}
@@ -718,6 +717,7 @@ export async function wordsArm(
 
   type Row = Pick<WordHit, "id" | "closeness" | "extra" | "current"> &
     Record<`p${number}`, number> & {
+      sees: number;
       full_name: string;
       preferred_name: string | null;
       via_text: boolean;
@@ -725,13 +725,34 @@ export async function wordsArm(
       left_in: number | null;
     };
   const [row] = rowsOf<Record<`w${number}`, number> & { hits: Row[] | null }>(result);
+  /**
+   * Of a need of several words a person has either the words or the need, whichever is worth more.
+   * With one of the words in a title and the need for the other, "Investor, money markets" would
+   * come before whoever's notes say that they raised money.
+   */
+  const needs = words.flatMap(({ need }, i) => (need && inNeed(i)[0] === i ? [inNeed(i)] : []));
+  const read = (hit: Row): Pick<WordHit, "places" | "seesTo"> => {
+    const places = words.map((_, i) => hit[`p${i}`]);
+    const sees = (i: number) => (hit.sees & bit(i)) > 0;
+    // Having the word in any form is worth more.
+    const seesTo = words.map((_, i) => sees(i) && places[i] <= PLACE.other);
+    for (const whole of needs.filter((one) => one.some(sees))) {
+      const said = whole.map((i) => (seesTo[i] ? 0 : places[i]));
+      const isNeed = said.reduce((sum, place) => sum + place, 0) <= PLACE.other * whole.length;
+      whole.forEach((i, at) => {
+        places[i] = isNeed ? PLACE.other : said[at];
+        seesTo[i] = isNeed;
+      });
+    }
+    return { places, seesTo };
+  };
   return {
     hits: (row.hits ?? []).map((hit) => ({
       id: hit.id,
       fullName: hit.full_name,
       preferredName: hit.preferred_name,
       closeness: hit.closeness,
-      places: words.map((_, i) => hit[`p${i}`]),
+      ...read(hit),
       extra: hit.extra,
       viaText: hit.via_text,
       viaHistory: hit.via_history,
