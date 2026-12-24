@@ -16,19 +16,20 @@
  */
 import "./smoke/_env";
 
-import { and, eq } from "drizzle-orm";
-import { getDb, isPgvectorAvailable } from "../src/db";
+import { and, eq, sql, type SQL } from "drizzle-orm";
+import { getDb, isPgvectorAvailable, isTrigramAvailable, rowsOf } from "../src/db";
 import {
   contacts, contactEmbeddings, contactExperiences, contactTags, tags, userGoals, userProjects,
 } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
 import { forgetContactCount } from "../src/lib/contact-count-memo";
-import { hybridSearchContacts, type RankedContact } from "../src/lib/hybrid-search";
+import { hybridSearchContacts, namesLike, type RankedContact } from "../src/lib/hybrid-search";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { loadSearchContext } from "../src/lib/search-context";
 import { parseSearchRequest } from "../src/lib/search-request";
 import { NEEDS, PEOPLE_OF } from "../src/lib/search-vocabulary";
 import { checker } from "./smoke/check";
+import { seeded } from "./smoke/factories";
 
 const U = "smoke-hybrid-user";
 /** Its own account, so that the people below cannot move the older checks' results. */
@@ -283,6 +284,7 @@ async function main() {
 
   await ranking(db);
   await namesOnly(db);
+  await namesThatLookAlike(db);
   await namesInACrowd(db);
   await namesWithAnInitial(db);
   await namesBesideOtherForms(db);
@@ -756,6 +758,43 @@ async function namesOnly(db: Db) {
   check("an account with no contacts yet finds nobody", (await hybridSearchContacts("smoke-hybrid-new-user", { query: "designer" })).length === 0);
   const hits = await hybridSearchContacts(NAMES_ONLY, { query: "an" });
   check('"an" finds the names it starts, common word or not', same(names(hits).sort(), ["Andrea Cole", "Ann Lee"]) && hits.every((h) => h.fit! > 0.9), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
+}
+
+/**
+ * Before the name statement compares a name with the typed text it looks whether they can be
+ * alike at all. It has to find whoever `%` alone does, in any spelling and script.
+ */
+async function namesThatLookAlike(db: Db) {
+  const account = "smoke-hybrid-alike-user";
+  const random = seeded(11);
+  const one = <T,>(of: readonly T[]) => of[Math.floor(random() * of.length)];
+  const syllables = [
+    "an", "be", "ca", "do", "el", "fi", "ma", "ri", "so", "tu", "ann", "lee", "mar", "son", "x", "O", "JR", "3", "24", "é", "ñu", "ß", "øl", "ça", "İ", "ş",
+    "Анна", "Νίκ", "李", "محمد", "さくら",
+  ];
+  const between = [" ", " ", " ", " ", "-", "'", ".", " & ", "/", "_", "  ", ", "];
+  const several = (most: number, part: () => string) => Array.from({ length: 1 + Math.floor(random() * most) }, part);
+  // Mostly plain letters, or hardly any name would have the check made at all.
+  const word = () => several(3, () => syllables[Math.floor(random() ** 2 * syllables.length)]).join("");
+  const name = () => several(4, word).reduce((all, next) => all + one(between) + next);
+  const people = Array.from({ length: 1500 }, () => ({ fullName: random() < 0.3 ? name().toUpperCase() : name(), company: random() < 0.5 ? name() : null }));
+  for (let i = 0; i < people.length; i += 500) await addPeople(db, account, people.slice(i, i + 500));
+
+  const misspelled = (text: string) => {
+    const at = Math.floor(random() * text.length);
+    return text.slice(0, at) + one(["", "a", "e", text[at] + text[at]]) + text.slice(at + 1);
+  };
+  const typed = people.slice(0, 60).flatMap(({ fullName }) => [fullName, misspelled(fullName), fullName.slice(0, 5), `do you know ${fullName} by any chance`]);
+  const found = async (query: SQL) => rowsOf<{ id: string }>(await db.execute(query)).map(({ id }) => id).sort();
+  const [mine, wrong] = [sql`contacts where contacts.user_id = ${account}`, [] as string[]];
+  let alike = 0;
+  for (const text of typed.map((one) => one.trim().toLowerCase()).filter((one) => one.length >= 3)) {
+    const like = (column: SQL) => sql`(starts_with(lower(${column}), ${text}) or lower(${column}) % ${text})`;
+    const all = await found(sql`select contacts.id from ${mine} and (${like(sql`contacts.full_name`)} or ${like(sql`coalesce(contacts.company, '')`)})`);
+    alike += all.length;
+    if (!same(await found(namesLike(text, mine, people.length)!), all)) wrong.push(text);
+  }
+  check(`the name statement finds all ${alike} that are alike, among 1,500 made-up names`, isTrigramAvailable() && alike > 2000 && !wrong.length, `${wrong.length} texts differ: ${wrong.slice(0, 5).join(" | ")}`);
 }
 
 /** One word is a name first, however many people match it better somewhere else. */

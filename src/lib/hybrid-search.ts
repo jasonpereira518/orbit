@@ -442,7 +442,7 @@ type NameRow = {
  * For one word, names come before companies, or forty people at "Law Group" would leave no
  * room for a Lawrence.
  */
-function namesLike(query: string, people: SQL, armLimit: number): SQL | null {
+export function namesLike(query: string, people: SQL, armLimit: number): SQL | null {
   const q = query.trim().toLowerCase();
   if (!q) return null;
   const trigramActive = q.length >= 3 && isTrigramAvailable();

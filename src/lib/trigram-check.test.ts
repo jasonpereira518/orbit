@@ -12,7 +12,7 @@ function similarity(a: string, b: string): number {
   return shared / (x.size + y.size - shared || 1);
 }
 
-/** Whether the name statement goes on to compare them. */
+/** Whether the name statement goes on to compare them: a copy, so the statement itself is tried in smoke-hybrid-search. */
 function passes(typed: string, name: string): boolean {
   const check = trigramCheck(typed);
   if (!check) return true;
