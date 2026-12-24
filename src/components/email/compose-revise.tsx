@@ -40,7 +40,8 @@ export function ComposeRevise({
 
   /** Focus goes back to what opened the box, before the box takes it away with it. */
   function close() {
-    toggle.current?.focus();
+    // A change can land after they have gone back to the message: they stay there.
+    if (document.activeElement?.id !== "compose-body") toggle.current?.focus();
     setAsking(false);
   }
 

@@ -3,7 +3,7 @@
  * "What's this about?" line. Pure: the window is a client component.
  */
 import { COMPOSE_CHANNELS, type ComposeChannel, type ComposePeople } from "@/lib/compose-text";
-import { channelFromWords, LINKEDIN_DM_MAX, SMS_MAX } from "@/lib/message-format";
+import { LINKEDIN_DM_MAX, SMS_MAX } from "@/lib/message-format";
 
 /** What we have saved for reaching the person, per tab. */
 export type ChannelDetails = Record<ComposeChannel, boolean>;
@@ -32,18 +32,16 @@ export function channelsFor({
 export function openingChannel({
   asked,
   unsent,
-  words,
   lastUsed,
   has,
 }: {
   asked?: ComposeChannel | null;
   unsent?: ComposeChannel | null;
-  words: Array<string | null | undefined>;
   lastUsed: ComposeChannel | null;
   /** Null when nobody saved is picked. */
   has: ChannelDetails | null;
 }): ComposeChannel {
-  return asked ?? unsent ?? channelFromWords(words) ?? lastUsed ?? COMPOSE_CHANNELS.find((c) => has?.[c]) ?? "email";
+  return asked ?? unsent ?? lastUsed ?? COMPOSE_CHANNELS.find((c) => has?.[c]) ?? "email";
 }
 
 /** Whatever tab was asked for or left open, only an offered one can show. */

@@ -41,8 +41,9 @@ const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 const isPeople = (p: Partial<ComposePeople>) => isStrings(p.to) && isStrings(p.cc) && isStrings(p.bcc);
 const isText = (t: Partial<ComposeText> | null | undefined): t is ComposeText =>
   typeof t?.subject === "string" && typeof t.body === "string" && (t.aiBody === null || typeof t.aiBody === "string");
-/** A `typed` that can't be read costs only itself. */
-const readable = <T extends KeptText>({ typed, ...text }: T) => (isText(typed) ? { ...text, typed } : text) as T;
+/** An `aiSubject` or a `typed` that can't be read costs only itself. */
+const readable = <T extends KeptText>({ typed, aiSubject, ...text }: T): T =>
+  ({ ...text, ...(typeof aiSubject === "string" ? { aiSubject } : {}), ...(isText(typed) ? { typed: readable(typed) } : {}) }) as T;
 
 function safeRemove(storage: Pick<Storage, "removeItem">, key: string) {
   try {
