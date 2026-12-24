@@ -1148,7 +1148,7 @@ test("whoever sees to what somebody needs is looked for as well", () => {
   const whoOf = (query: string) => full(query).map(({ text, who = [] }): [string, string | undefined] => [text, who[0]]);
   const rows: [query: string, expected: [string, string | undefined][]][] = [
     ["someone for a wardrobe", [["wardrobe", "carpenter"]]],
-    ["a leaking tap", [["leaking", undefined], ["tap", "plumber"]]],
+    ["a leaking sink", [["leaking", undefined], ["sink", "plumber"]]],
     ["who can help with taxes for my small business", [["taxes", "accountant"]]],
     // What says something only together still has each of its words.
     ["who could help me raise money?", [["raise", "investor"], ["money", "investor"]]],
@@ -1171,6 +1171,47 @@ test("whoever sees to what somebody needs is looked for as well", () => {
       assert.ok(words.some((word) => who.includes(word.who?.[0] ?? word.text)), `${one} finds ${who[0]}`);
       assert.ok(words.every((word) => word.alts.length + (word.who?.length ?? 0) <= 6), one);
     }
+  }
+});
+
+test("a word meant in another sense stands for nobody who sees to it", () => {
+  const rows = [
+    // Said of something else
+    "whose brain can I pick", "who can I tap for advice", "who knows it by heart", "who leaked the story", "who has skin in the game",
+    "who works on smart glasses", "who knows web sockets", "who can export the data", "who wrote a software package",
+    "who has an investment thesis", "who can crop a photo", "who can clean my data", "who can map out our strategy", "who can hedge",
+    "my laptop caught a virus", "who negotiates a contract", "who can assemble my team", "who wrote the browser extension", "Sue",
+    // Asked of whoever was there, or whom it is about
+    "who was on the trip to Oslo", "who did I meet at the gala", "who came to my wedding", "who went to the conference",
+    "who was on holiday with me", "who is on parental leave", "who was hit by a layoff", "who has kids", "who is married",
+  ];
+  const ofTrade = new Set(["brain", "tap", "heart", "leaked", "skin", "glasses", "sockets", "export", "package", "thesis", "crop", "clean",
+    "map", "hedge", "virus", "contract", "assemble", "extension", "sue", "trip", "gala", "wedding", "conference", "holiday", "parental",
+    "leave", "layoff", "kids", "married"]);
+  for (const query of rows) {
+    const found = full(query).filter(({ text }) => ofTrade.has(text));
+    assert.ok(found.length && found.every(({ who }) => !who), `${query}: ${JSON.stringify(found.map(({ text, who }) => [text, who]))}`);
+  }
+  // Said in full they still do.
+  for (const query of ["plan a trip", "write my will", "a visa", "brain surgery", "review a contract", "locked out of my flat", "help planning a wedding"]) {
+    assert.ok(full(query).some(({ who }) => who), query);
+  }
+});
+
+test("other ways of saying a word are not what people have for other reasons", () => {
+  const formsOf = (query: string) => words(query).flatMap(({ alts, who = [] }) => [...alts, ...who]);
+  const rows: [query: string, never: string[]][] = [
+    // Many stayed or met there, or watch it.
+    ["hotel chain", ["hilton", "marriott", "hyatt"]], ["streaming", ["netflix", "spotify"]], ["airline", ["lufthansa"]],
+    // Another firm of that name
+    ["beer", ["homebrew"]], ["art school", ["parsons"]], ["business school", ["kellogg"]], ["grocery store", ["walmart", "whole foods"]],
+    // Said in anybody's notes
+    ["fitness", ["gym"]], ["community manager", ["social media"]], ["lending", ["credit"]], ["relative", ["aunt", "uncle", "cousin"]],
+    ["shrink", ["counselor"]], ["bloggers", ["blog"]], ["data protection", ["privacy"]], ["freight", ["shipping"]],
+  ];
+  for (const [query, never] of rows) {
+    const forms = formsOf(query);
+    assert.deepEqual(never.filter((form) => forms.includes(form)), [], query);
   }
 });
 
