@@ -5,7 +5,7 @@
 import type { ComposeChannel } from "@/lib/compose-text";
 import { nameTokens } from "@/lib/names/key";
 import { sameGivenName } from "@/lib/names/nicknames";
-import { formatPersonName } from "@/lib/names/parse";
+import { formatPersonName, HONORIFICS } from "@/lib/names/parse";
 import { ownText, plainWords } from "@/lib/own-words";
 
 export type VoiceExample = {
@@ -68,9 +68,13 @@ function withoutName(text: string, { fullName, preferredName }: { fullName: stri
   // First, last and any between, but not the "de la" in one: those are everyday words.
   const own = parts.filter((part, i) => i === 0 || i === parts.length - 1 || !isLower(part));
   // Tidying drops what is in brackets, which can be what they are called: "Wei Zhang (Victor)".
-  const bracketed = [...typed.matchAll(/[([{]([^)\]}]*)/g)].flatMap(([, inside]) => inside.split(/\s+/)).filter((word) => !isLower(word));
-  // The first word as typed too: "Robert Hale, Stanford" is tidied to start with the school.
-  const given = [person?.firstName ?? "", typed.split(/\s+/)[0], preferredName ?? ""];
+  const bracketed = [...typed.matchAll(/[([{]([^)\]}]*)/g)].flatMap(([, inside]) => inside.split(/\s+/))
+    // Lower case is "she / her" and the like, unless the whole name is stored that way.
+    .filter((word) => !isLower(word) || !/\p{Lu}/u.test(typed));
+  // The first word as typed too: "Robert Hale, Stanford" is tidied to start with the school. Not a
+  // title, or "Dr." goes from every other doctor's name.
+  const first = typed.split(/\s+/).find((word) => !HONORIFICS.has(word.toLowerCase().replace(/\./g, "")));
+  const given = [person?.firstName ?? "", first ?? "", preferredName ?? ""];
   const nicknames = [...new Set(text.match(/[\p{L}\p{M}]+/gu))].filter((word) => given.some((name) => sameGivenName(word, name)));
   // Group 1 is the full name, as stored or tidied, which one word alone can't be; (?!) matches nothing.
   const full = [fullName, person?.fullName ?? ""].flatMap((whole) => (/\S\s+\S/.test(whole) && spelling(whole)) || []);
@@ -78,8 +82,8 @@ function withoutName(text: string, { fullName, preferredName }: { fullName: stri
   const sent = text.normalize("NFD");
   // Only the first name found can open a message, with any part right beside it: in "hey tom, long
   // time no see" to Tom Long, "long" is the third word.
-  const first = new RegExp(`(?:${name})(?:[ \\t]+(?:${name}))*`, "iu").exec(sent);
-  const opening = first && plainWords(sent.slice(0, first.index)).length < OPENING_WORDS ? first[0] : "";
+  const found = new RegExp(`(?:${name})(?:[ \\t]+(?:${name}))*`, "iu").exec(sent);
+  const opening = found && plainWords(sent.slice(0, found.index)).length < OPENING_WORDS ? found[0] : "";
   const opened = new Set(opening.split(/\s+/).filter(isLower).flatMap((part) => nameTokens(part)));
   return sent
     .replace(new RegExp(name, "giu"), (part: string, whole?: string) =>

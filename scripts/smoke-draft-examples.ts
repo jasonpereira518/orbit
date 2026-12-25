@@ -220,6 +220,7 @@ function cleaning() {
     ["...and the name without it is still the full name", cleaned("hi, this is for john smith,", "John Smith PhD"), "hi, this is for {name},"],
     ["the full name as stored", cleaned("hi, this is for john smith phd,", "John Smith PhD"), "hi, this is for {name},"],
     ["a title is not a first name", cleaned("Hey Bob,", "Dr. Robert Hale"), "Hey {name},"],
+    ["...and takes no other doctor's title with it", cleaned("Hi Robert, ask Dr. Patel about it,", "Dr. Robert Hale"), "Hi {name}, ask Dr. Patel about it,"],
     ["stored last name first", cleaned("Hey Bob,", "Hale, Robert"), "Hey {name},"],
     ["a company after the name is not a name", cleaned("Hi Jane, how is Acme,", "Jane Doe | Acme"), "Hi {name}, how is Acme,"],
     ["a nickname when a comma moved the first name", cleaned("Hey Bob,", "Robert Hale, Stanford"), "Hey {name},"],
@@ -229,6 +230,7 @@ function cleaning() {
     ["...a short form", cleaned("Hi Sasha,", "Alexandra Petrova [Sasha]"), "Hi {name},"],
     ["a name stored in half-width kana", cleaned("ﾊﾅさん、", "ﾊﾅ"), "{name}さん、"],
     ["pronouns in brackets are no name", cleaned("Hey Jane, Maya is in. She said so.", "Jane Doe (she / her)"), "Hey {name}, Maya is in. She said so."],
+    ["...all in lower case, when the whole name is", cleaned("Hi Victor,", "wei zhang (victor)"), "Hi {name},"],
     ["nothing left of the name once it is tidied", cleaned("Hi Jane,", "(unknown)"), "Hi Jane,"],
     ["other accents are left as they were", cleaned("café, Sam,", "Sam Lee"), "café, {name},"],
   ];
