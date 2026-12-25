@@ -148,8 +148,14 @@ export function openTabs({
   return { tabs, picks, startedEarlier: false, shouldDraft: draft && !offered };
 }
 
-export function typeText(tabs: ComposeTabs, channel: ComposeChannel, patch: { subject?: string; body?: string }): ComposeTabs {
-  return { ...tabs, [channel]: { ...tabs[channel], now: { ...tabs[channel].now, ...patch } } };
+/** `handed` in a patch marks the text for good: typing on afterwards doesn't make it the person's. */
+export function typeText(
+  tabs: ComposeTabs,
+  channel: ComposeChannel,
+  patch: { subject?: string; body?: string; handed?: boolean }
+): ComposeTabs {
+  const { now } = tabs[channel];
+  return { ...tabs, [channel]: { ...tabs[channel], now: { ...now, ...patch, handed: now.handed || patch.handed } } };
 }
 
 /** A draft or a revision: what was on screen becomes one undo step. The new text is Orbit's, so it is not `handed`. */

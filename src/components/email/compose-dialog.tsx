@@ -344,7 +344,7 @@ export function ComposeDialog({
     setOverAsked(false);
   }
 
-  function edit(patch: { subject?: string; body?: string }) {
+  function edit(patch: Parameters<typeof typeText>[2]) {
     // Their tab from here on: one that was only waiting to be offered must not take over mid-sentence.
     change((h) => ({ ...h, channel, tabs: typeText(h.tabs, channel, patch) }));
     settle(channel);
@@ -545,6 +545,8 @@ export function ComposeDialog({
       const { url, copyBody } = windowLink(choice.id, { ...used.people, subject, body: used.body });
       if (copyBody) {
         if (!(await copyOrSelect(used.body))) return;
+        // On the clipboard it can go anywhere, whether or not the window opens.
+        recordUse(channel, used);
         toast.success("Message copied — it’s too long to fill in, so paste it there");
       }
       if (choice.id !== "open_mail") return openWindow(channel, used, url, choice.label.replace("Open in", "Open"));
@@ -556,6 +558,7 @@ export function ComposeDialog({
       return askIfSent(channel, used);
     }
     if (!(await copyOrSelect(used.body))) return;
+    recordUse(channel, used);
     toast.success(TOAST_COPY.copied);
     if (channel === "linkedin" && person?.linkedinUrl) openWindow(channel, used, buildLinkedInUrl(person.linkedinUrl), "Open LinkedIn");
     else askIfSent(channel, used);
@@ -796,7 +799,8 @@ export function ComposeDialog({
                   rows={9}
                   value={text.body}
                   readOnly={locked}
-                  onChange={(e) => edit({ body: e.target.value })}
+                  // A script's input is Cosmo writing here (`type_into`), or an extension: not the person typing.
+                  onChange={(e) => edit({ body: e.target.value, handed: !e.nativeEvent.isTrusted })}
                   onCopy={onCopyOrCut}
                   onCut={onCopyOrCut}
                   placeholder="Write your message…"

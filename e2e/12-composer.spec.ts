@@ -19,6 +19,16 @@ const recorded = (page: Page) => page.evaluate(() => (window as unknown as Recor
 const refuse = (page: Page, what: Partial<Recorded>) =>
   page.evaluate((w) => void Object.assign((window as unknown as RecordedWindow).recorded, w), what);
 
+/** Every text reported as leaving from here on, as the server is told of it. */
+function reports(page: Page): { aiText: string | null; finalText: string }[] {
+  const seen: { aiText: string | null; finalText: string }[] = [];
+  page.on("request", (request) => {
+    const data = request.postData();
+    if (data?.includes('"aiText"')) seen.push(...JSON.parse(data));
+  });
+  return seen;
+}
+
 /** Holds every server call that mentions `what`, until the function it returns is called. */
 async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
   let release = () => {};
@@ -297,11 +307,7 @@ test("LinkedIn copies the text and opens the profile", async ({ page }) => {
 });
 
 test("a draft that leaves by hand is reported once, by ⌘C, ⌘X or the button", async ({ page }) => {
-  const reported: { aiText: string | null; finalText: string }[] = [];
-  page.on("request", (request) => {
-    const data = request.postData();
-    if (data?.includes('"aiText"')) reported.push(...JSON.parse(data));
-  });
+  const reported = reports(page);
   await addPerson(page, everyDetail("Cleo Copied"));
   const box = await openComposer(page, "Cleo Copied");
   await box.getByRole("tab", { name: "LinkedIn" }).click();
@@ -347,6 +353,57 @@ test("a draft that leaves by hand is reported once, by ⌘C, ⌘X or the button"
   await message.press("ControlOrMeta+x");
   await expect(message).toHaveValue("");
   await expect.poll(() => reported.slice(3)).toMatchObject([{ aiText: draft, finalText: `${draft} Lunch then?` }]);
+
+  // Copied, then the window is blocked: it can be pasted anywhere already. The link adds nothing.
+  await refuse(page, { blockWindows: true });
+  await message.fill(`${draft} Dinner?`);
+  await press(box, "Copy and open LinkedIn");
+  const link = box.getByRole("link", { name: "Open LinkedIn" });
+  await expect(link).toBeVisible();
+  await expect.poll(() => reported.slice(4)).toMatchObject([{ aiText: draft, finalText: `${draft} Dinner?` }]);
+  await link.evaluate((el) => el.addEventListener("click", (e) => e.preventDefault()));
+  await link.click();
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(reported).toHaveLength(5);
+});
+
+test("an email too long to fill in is reported once copied, even if its window is blocked", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Lena Long"));
+  const box = await openComposer(page, "Lena Long");
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  const draft = await messageIn(box).inputValue();
+  const long = `${draft} ${"And more. ".repeat(900)}`.trim();
+  await messageIn(box).fill(long);
+  await refuse(page, { blockWindows: true });
+  await press(box, "Open in Gmail");
+  await expect(box.getByRole("link", { name: "Open Gmail" })).toBeVisible();
+  expect((await recorded(page)).copied).toEqual([long]);
+  await expect.poll(() => reported).toMatchObject([{ aiText: draft, finalText: long }]);
+});
+
+test("words Cosmo types into the box are not taken for the person’s own", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Tess Typed"));
+  const box = await openComposer(page, "Tess Typed");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  const message = messageIn(box);
+  // As Cosmo's `type_into` does it (voice-engine.tsx).
+  await message.evaluate((el: HTMLTextAreaElement) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "Hi Tess, how is the new role?");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role?" }]);
+
+  // Typing on after Cosmo doesn't make it theirs.
+  await press(box, "Not yet");
+  await message.pressSequentially(" Lunch?");
+  await expect(message).toHaveValue("Hi Tess, how is the new role? Lunch?");
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported.slice(1)).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role? Lunch?" }]);
 });
 
 test("mark as sent logs the message, and Undo takes all of it back", async ({ page }) => {

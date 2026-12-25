@@ -194,6 +194,13 @@ console.log("whose words");
   check("text an opener brings is marked as handed in", opened.tabs.email.now.handed === true);
   check("so is an empty one, which whoever opened it is about to fill", openTabs({ channel: "email", unsent: null, own: { subject: "", body: "" }, draft: false }).tabs.email.now.handed === true);
   check("typing on it keeps the mark", typeText(opened.tabs, "email", { body: "From our call today" }).email.now.handed === true);
+  // Cosmo typing into the box: the patch says so, and only a patch that says so changes the mark.
+  const byCosmo = typeText(blank, "email", { body: "Hi Ada", handed: true });
+  check("text written into the box for them is handed in", byCosmo.email.now.handed === true && !onlyTyped(byCosmo.email.now));
+  check("typing on after that keeps the mark", [{ body: "Hi Ada!" }, { body: "Hi Ada!", handed: false }].every((p) => typeText(byCosmo, "email", p).email.now.handed === true));
+  const overDraft = typeText(replaceText(blank, "email", { body: "Draft" }), "email", { body: "Hi Ada", handed: true });
+  check("written over Orbit’s draft too", writtenOf(overDraft.email.now).handed === true);
+  check("typing that says it is theirs leaves theirs", onlyTyped(typeText(blank, "email", { body: "Mine", handed: false }).email.now));
   const drafted = replaceText(opened.tabs, "email", { body: "New" });
   check("a new draft clears it", !drafted.email.now.handed);
   check("…and Undo brings it back with the text", undoText(drafted, "email").tabs.email.now.handed === true);
