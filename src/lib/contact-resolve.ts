@@ -18,7 +18,7 @@
  * ## What merges automatically and what does not
  *
  * Everything the matcher is confident about, which is `DUPLICATE_MERGE_CONFIDENCE` and up:
- * every identifier tier, plus name+company (0.90) and name+title (0.85). Those fold without
+ * every identifier tier (unless the two contacts plainly have different names), plus name+company (0.90) and name+title (0.85). Those fold without
  * asking. A bare full-name match (0.60) does not — two people genuinely can share a name and
  * nothing else — so both contacts are kept and the pair becomes a `duplicate_suggestions`
  * row for `/contacts/duplicates`.
@@ -29,15 +29,17 @@
  * and no way back.
  */
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
   buildDuplicateIndex,
+  clearlyDifferentPeople,
   findDuplicateCandidatesIndexed,
   identityKeysFor,
   type DuplicateSubject,
+  type IdentityKey,
 } from "@/lib/duplicates";
 import { claimIdentities, findIdentityOwners, withoutOthersPhone } from "@/lib/contact-identity";
 import { HELD_FOR_REVIEW, mergeContacts, recordDuplicateSuggestion, recordDuplicateSuggestions } from "@/lib/contact-merge";
@@ -51,7 +53,7 @@ import {
   type ContactInput,
   type ContactWriteOptions,
 } from "@/lib/contact-writes";
-import { shouldReplaceName } from "@/lib/names/compare";
+import { compareNames, shouldReplaceName } from "@/lib/names/compare";
 import { formatPersonName } from "@/lib/names/parse";
 
 export type ResolveOutcome =
@@ -352,7 +354,7 @@ export async function resolveOrCreateContact(
   input: ContactInput,
   options: ResolveOptions = {}
 ): Promise<ResolveResult> {
-  const keys = await withoutOthersPhone(userId, input.fullName, identityKeysFor(input));
+  let keys = await withoutOthersPhone(userId, input.fullName, identityKeysFor(input));
 
   // 1. Route on what already exists. This read cannot be trusted as a guard — the claim
   //    below is the guard — but it avoids creating a row we would immediately merge away
@@ -378,8 +380,30 @@ export async function resolveOrCreateContact(
       // This record carries identifiers held by several different contacts, which means
       // those contacts are duplicates of each other and we have just been handed the
       // evidence. Collapse them, then write into the survivor.
-      let survivor = distinct[0];
-      for (const other of distinct.slice(1)) {
+      //
+      // Unless their names say they are two people: then the record is the mistake (Alice's
+      // email with Bob's LinkedIn link on it). It goes to the person it names, without the
+      // identifiers that are the other's, and the pair becomes a question.
+      const db = await getDb();
+      const rows = await db
+        .select({ id: contacts.id, fullName: contacts.fullName })
+        .from(contacts)
+        .where(and(eq(contacts.userId, userId), inArray(contacts.id, distinct)));
+      const nameOf = new Map(rows.map((r) => [r.id, r.fullName]));
+      const primary = distinct.find((id) => compareNames(input.fullName, nameOf.get(id)) !== "different") ?? distinct[0];
+      const apart = distinct.filter((id) => clearlyDifferentPeople(nameOf.get(primary), nameOf.get(id)));
+      if (apart.length) {
+        const theirs = owners.filter((o) => apart.includes(o.contactId)).map((o) => o.key);
+        const isTheirs = (k: IdentityKey) => theirs.some((t) => t.kind === k.kind && t.value === k.value);
+        keys = keys.filter((k) => !isTheirs(k));
+        input = { ...input };
+        for (const field of ["email", "linkedinUrl", "xHandle", "phone"] as const) {
+          if (identityKeysFor({ [field]: input[field] }).some(isTheirs)) delete input[field];
+        }
+      }
+
+      let survivor = primary;
+      for (const other of distinct.filter((id) => id !== primary && !apart.includes(id))) {
         const [winner, loser] = await pickWinner(userId, survivor, other);
         await mergeContacts(userId, winner, loser, {
           reason: "Shared identifier",
@@ -387,6 +411,9 @@ export async function resolveOrCreateContact(
           deferInvalidation: true,
         });
         survivor = winner;
+      }
+      for (const id of apart) {
+        await recordDuplicateSuggestion(userId, survivor, id, `Shared identifier${HELD_FOR_REVIEW}`, DUPLICATE_MERGE_CONFIDENCE - 0.01);
       }
       await foldIntoExisting(userId, survivor, input, options);
       await claimIdentities(userId, survivor, keys, options.source);

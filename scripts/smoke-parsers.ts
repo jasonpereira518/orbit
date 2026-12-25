@@ -2,6 +2,7 @@ import { parseLinkedInMessagesCsv, resolveConversations } from "../src/lib/linke
 import { LinkedInExportError, parseLinkedInConnectionsCsv } from "../src/lib/linkedin-connections";
 import { parseIcsEvents, peopleFromEvent } from "../src/lib/calendar-import";
 import type { Contact } from "../src/db/schema";
+import { normalizeEmailToCapture, normalizeIcsToCapture, normalizePastedCaptureText } from "../src/lib/capture-ingest";
 import { calendarMeetingExternalId } from "../src/lib/import-adapters/calendar";
 import { calendarExternalIdBase, interactionExternalId } from "../src/lib/ingest/external-id";
 
@@ -237,4 +238,78 @@ if (parseLinkedInConnectionsCsv(connectionsCsv).rows.length !== 1) {
   throw new Error("a real Connections export should still parse");
 }
 
-console.log("parser smoke tests passed");
+/**
+ * Email and calendar files dropped on Capture. A real .eml is MIME: encoded names, base64 or
+ * quoted-printable parts. Read raw, the model was handed base64 and named someone
+ * "=?UTF-8?B?…?=". And the day is the user's, wherever the server is.
+ */
+async function captureFiles() {
+  const NY = "America/New_York";
+  const same = (label: string, got: unknown, want: unknown) => {
+    if (got !== want) throw new Error(`${label}: expected ${String(want)}, got ${String(got)}`);
+  };
+  const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
+  const multipart = [
+    `From: =?UTF-8?B?${b64("José Álvarez")}?= <jose@example.com>`,
+    "To: Me <me@example.com>,",
+    " Ann Lee <ann@example.com>",
+    `Subject: =?UTF-8?B?${b64("Café on Friday")}?=`,
+    "Date: Wed, 04 Nov 2026 01:00:00 +0000",
+    "MIME-Version: 1.0",
+    'Content-Type: multipart/alternative; boundary="b1"',
+    "",
+    "--b1",
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64("Great meeting you at the summit.\n\nOn Tue, Nov 3, 2026 Me wrote:\n> old words\n"),
+    "--b1",
+    "Content-Type: text/html; charset=utf-8",
+    "",
+    "<p>Great meeting you</p>",
+    "--b1--",
+    "",
+  ].join("\r\n");
+  const mail = await normalizeEmailToCapture(Buffer.from(multipart), NY);
+  same("the sender's name is decoded", mail.hints.seedPeople?.[0]?.name, "José Álvarez");
+  same("a folded To line keeps everyone", mail.hints.seedPeople?.some((p) => p.email === "ann@example.com"), true);
+  same("the body is decoded", mail.text.includes("Great meeting you at the summit."), true);
+  same("the subject is decoded", mail.text.includes("Subject: Café on Friday"), true);
+  same("nothing encoded is left", /=\?UTF-8|--b1|Content-Transfer/i.test(mail.text), false);
+  same("the quoted reply is still dropped", mail.text.includes("old words"), false);
+  same("an evening email is dated that evening", mail.hints.eventDate, "2026-11-03");
+  // The result is read once more on its way to the model; the day must survive that.
+  same("and stays so on a second read", (await normalizePastedCaptureText(mail.text, NY)).hints.eventDate, "2026-11-03");
+
+  const htmlOnly = await normalizeEmailToCapture(
+    "From: a@example.com\r\nSubject: Hi\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<style>p{color:red}</style><p>Lunch at caf=C3=A9 R&amp;D</p><p>Bye</p>",
+    NY
+  );
+  same("an HTML-only email is read as text", /Lunch at café R&D\s+Bye/.test(htmlOnly.text) && !/[<>]|color/.test(htmlOnly.text.split("\n\n").slice(1).join("")), true);
+
+  const plain = await normalizePastedCaptureText("From: Sam <sam@example.com>\nSubject: Hello\nDate: Tue, Nov 3, 2026 2:00 AM\n\nSee you soon", NY);
+  same("a pasted email with no zone keeps the day it says", plain.hints.eventDate, "2026-11-03");
+  same("and its words", plain.text.includes("See you soon"), true);
+
+  const event = (start: string) => `BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x\nSUMMARY:Dinner\nDTSTART${start}\nEND:VEVENT\nEND:VCALENDAR`;
+  const utc = normalizeIcsToCapture(event(":20261104T010000Z"), NY);
+  same("an 8pm New York event is that day", utc.hints.eventDate, "2026-11-03");
+  same("and the model is told so", utc.text.includes("When: Tuesday 2026-11-03 20:00"), true);
+  same("an all-day event keeps its date", normalizeIcsToCapture(event(";VALUE=DATE:20261103"), NY).hints.eventDate, "2026-11-03");
+  same("an event with no zone is on the user's clock", normalizeIcsToCapture(event(":20261103T010000"), NY).hints.eventDate, "2026-11-03");
+  for (const zone of ["Eastern Standard Time", "EST", "America/New_York"]) {
+    const named = normalizeIcsToCapture(event(`;TZID=${zone}:20261103T200000`), NY).text;
+    same(`8pm in "${zone}" is 8pm`, named.includes("When: Tuesday 2026-11-03 20:00"), true);
+  }
+}
+
+captureFiles().then(
+  () => {
+    console.log("parser smoke tests passed");
+    process.exit(0);
+  },
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  }
+);

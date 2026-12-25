@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf, runAtomicWrite, type AtomicStatement } from "@/db";
 import { awaitingReplies, awaitingReplyDescription } from "@/lib/awaiting-reply";
 import {
@@ -54,6 +54,9 @@ import {
  * this process cannot re-derive, so adding it here would wipe every job signal the moment
  * somebody opened the dashboard.
  */
+/** How long a dismissed person stays out of the suggestions. */
+const DISMISSED_QUIET_DAYS = 30;
+
 const AUTO_SUGGESTION_TYPES = [
   "dormant_high_value",
   "post_event",
@@ -336,9 +339,24 @@ async function buildOutreachSuggestions(userId: string) {
 
   // Only people the user has actually met or talked with (`met-contact.ts`). Applied last, to
   // the already-chosen candidates, so every rule above stays as it was.
-  const met = await metContactIds(userId);
+  // And nobody dismissed lately: the rule that suggested them still holds, so without this the
+  // next rebuild brought them straight back. Counted from when the suggestion was made, the
+  // only date the row keeps; a rebuild remakes pending rows, so that is close to the dismissal.
+  const [met, dismissed] = await Promise.all([
+    metContactIds(userId),
+    db.query.aiSuggestions.findMany({
+      where: and(
+        eq(aiSuggestions.userId, userId),
+        eq(aiSuggestions.status, "dismissed"),
+        inArray(aiSuggestions.suggestionType, [...AUTO_SUGGESTION_TYPES]),
+        gte(aiSuggestions.createdAt, new Date(Date.now() - DISMISSED_QUIET_DAYS * 86_400_000))
+      ),
+      columns: { relatedContactIds: true },
+    }),
+  ]);
+  const leaveAlone = new Set(dismissed.flatMap((row) => row.relatedContactIds ?? []));
   const suggestions = [...candidateByContact.values()]
-    .filter((s) => met.has(s.relatedContactIds[0]))
+    .filter((s) => met.has(s.relatedContactIds[0]) && !leaveAlone.has(s.relatedContactIds[0]))
     .sort((a, b) => b.confidenceScore - a.confidenceScore)
     .slice(0, MAX_AUTO_SUGGESTIONS);
 

@@ -316,6 +316,7 @@ async function findPeople(
     const orgPaths = key ? (paths.get(key) ?? []) : [];
     const introducer = orgPaths[0];
     let introLabel = introducer ? `${introducer.fullName} ${introducer.reasonLabel}` : null;
+    let introducerName = introducer?.fullName;
     let introducerContactId = introducer?.contactId;
     const altIntroIds = orgPaths.slice(1).map((p) => p.contactId);
 
@@ -333,13 +334,13 @@ async function findPeople(
       );
       if (mutualRes.bestIntroPath) {
         introducerContactId = mutualRes.bestIntroPath.introducerContactId;
-        introLabel = `${mutualRes.bestIntroPath.introducerName} ${mutualRes.bestIntroPath.relationshipContext}`;
+        introducerName = mutualRes.bestIntroPath.introducerName;
+        introLabel = `${introducerName} may know them (${mutualRes.bestIntroPath.relationshipContext})`;
       }
     }
 
     // No introducer, or the "new" person is someone they already know.
-    if (!introducerContactId || !introLabel) continue;
-    const introducerName = introducer?.fullName || introLabel.split(" ")[0];
+    if (!introducerContactId || !introducerName || !introLabel) continue;
     if (introducerName.toLowerCase() === c.fullName.toLowerCase()) continue;
 
     const url = safeHttpUrl(c.url)!;

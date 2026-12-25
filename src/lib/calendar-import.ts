@@ -1,4 +1,4 @@
-import { fromWallClockInput } from "@/lib/events/wall-clock";
+import { fromWallClockInput, offsetMinutes } from "@/lib/events/wall-clock";
 
 export type ParsedCalendarEvent = {
   uid: string;
@@ -245,7 +245,12 @@ export function looksLikeCalendar(icsText: string): boolean {
   return true;
 }
 
-export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
+/**
+ * `floatingZone` is the user's zone, for a caller that knows it: a time written with no zone, or
+ * with one `offsetMinutes` can't place (Outlook's "Eastern Standard Time"), is on their clock.
+ * Without it such a time is read in the server's zone.
+ */
+export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCalendarEvent[] {
   const unfolded = unfoldIcs(icsText);
   const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
   const events: ParsedCalendarEvent[] = [];
@@ -257,8 +262,10 @@ export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
     const location = getProp(block, "LOCATION");
     const uid = getProp(block, "UID") || `${summary}-${getProp(block, "DTSTART")}`;
     const timezone = tzidOf(block, "DTSTART");
-    const start = parseIcsDate(getProp(block, "DTSTART"), timezone);
-    const end = parseIcsDate(getProp(block, "DTEND"), tzidOf(block, "DTEND") ?? timezone);
+    const zoneFor = (tzid: string | null) =>
+      floatingZone && offsetMinutes(tzid) === null ? floatingZone : tzid;
+    const start = parseIcsDate(getProp(block, "DTSTART"), zoneFor(timezone));
+    const end = parseIcsDate(getProp(block, "DTEND"), zoneFor(tzidOf(block, "DTEND") ?? timezone));
 
     const attendees = getAllPropLines(block, "ATTENDEE")
       .map((line) => {

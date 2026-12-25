@@ -26,6 +26,7 @@ import type { AiOperationId } from "@/lib/ai-operations";
 import { z } from "zod";
 import type { MeetingDigest } from "@/db/schema";
 import { fenceUntrusted } from "@/lib/ai-security";
+import { classifyAiError, isMissingAiApiKeyError } from "@/lib/errors";
 import { nameKey } from "@/lib/names/key";
 
 /** Above this, one call is too slow and too lossy; split and merge instead. */
@@ -555,6 +556,20 @@ function reducePrompt(input: AnalyzeInput) {
     .join("\n");
 }
 
+/** Long enough for a rate limit or a brief outage to clear; short next to the call itself. */
+const RETRY_DELAY_MS = 1_500;
+
+/**
+ * Whether asking once more could work. Not for a key, balance or model problem, a refusal, or
+ * Orbit's own "no" (plan, credits, limits): those answer the same way every time.
+ */
+function worthRetrying(err: unknown): boolean {
+  if (err instanceof Error && /^(AiAccessError|RateLimitedError|UserFacingError)$/.test(err.name)) return false;
+  if (isMissingAiApiKeyError(err instanceof Error ? err.message : "")) return false;
+  return !["auth", "quota", "model_unavailable", "refusal"].includes(classifyAiError(err));
+}
+
+/** One digest call, asked again once if it fails: an hour-long meeting is many of these, and one bad one lost them all. */
 async function callDigest(
   complete: CompleteJsonFn,
   parseJson: (raw: string) => unknown,
@@ -563,16 +578,25 @@ async function callDigest(
   user: string,
   operation: AiOperationId
 ): Promise<RawMeetingDigest> {
-  const raw = await complete(userId, {
-    system,
-    user,
-    maxOutputTokens: 6000,
-    temperature: 0.2,
-    operation,
-  });
-  const parsed = meetingDigestSchema.safeParse(parseJson(raw));
-  if (!parsed.success) throw new Error("The AI's meeting summary was unreadable — try again");
-  return parsed.data;
+  const ask = async () => {
+    const raw = await complete(userId, {
+      system,
+      user,
+      maxOutputTokens: 6000,
+      temperature: 0.2,
+      operation,
+    });
+    const parsed = meetingDigestSchema.safeParse(parseJson(raw));
+    if (!parsed.success) throw new Error("The AI's meeting summary was unreadable — try again");
+    return parsed.data;
+  };
+  try {
+    return await ask();
+  } catch (err) {
+    if (!worthRetrying(err)) throw err;
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    return ask();
+  }
 }
 
 async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
@@ -581,7 +605,12 @@ async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T, i: numb
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
     while (next < items.length) {
       const i = next++;
-      out[i] = await fn(items[i], i);
+      try {
+        out[i] = await fn(items[i], i);
+      } catch (err) {
+        next = items.length; // The whole is lost: don't pay for the pieces nobody will read.
+        throw err;
+      }
     }
   });
   await Promise.all(workers);
