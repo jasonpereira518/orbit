@@ -325,7 +325,7 @@ async function main() {
       { userId: USER, sourceHash: "h-phone", sourceText: "met ana", anchorDate: later, result: phoneResult, createdAt: later },
     ])
     .returning();
-  await db.insert(captureJobs).values({ userId: USER, sourceKind: "phone", noteBatchId: phoneBatch!.id });
+  await db.insert(captureJobs).values({ userId: USER, sourceKind: "phone", status: "saved", noteBatchId: phoneBatch!.id });
   const details = await listCaptureHistoryFor(USER, { limit: 50 });
   const g = details.items.find((i) => i.id === granolaBatch!.id)!;
   check("a batch whose interactions came from Granola reads as Granola", g.method === "granola", g.method);
@@ -406,6 +406,18 @@ async function main() {
     JSON.stringify(foldedEntry)
   );
   await db.delete(captureJobs).where(eq(captureJobs.id, folded!.id));
+  // People are saved as they are checked, so a review half done already has a batch.
+  const [halfDone] = await db
+    .insert(captureJobs)
+    .values({
+      userId: USER, sourceKind: "messy", status: "reviewing", noteBatchId: crypto.randomUUID(),
+      result: { items: [{ key: "a" }, { key: "b" }, { key: "c" }] } as never,
+      decisions: { people: { a: { decision: "accept" }, b: { decision: null } } } as never,
+    })
+    .returning();
+  const halfEntry = (await listCaptureHistoryFor(USER, { limit: 2 })).pending.find((p) => p.id === halfDone!.id);
+  check("a review half done is still waiting, for the people left", halfEntry?.kind === "job" && halfEntry.status === "ready" && halfEntry.peopleCount === 2, JSON.stringify(halfEntry));
+  await db.delete(captureJobs).where(eq(captureJobs.id, halfDone!.id));
   check("later pages carry no pending rows", (await listCaptureHistoryFor(USER, { cursor: withPending.nextCursor, limit: 2 })).pending.length === 0);
   check("another user sees none of them", (await listCaptureHistoryFor(OTHER)).pending.length === 0);
   check("  no summary to show, so none", ph.summary === null);

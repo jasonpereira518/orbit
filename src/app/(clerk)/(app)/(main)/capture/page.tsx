@@ -8,6 +8,7 @@ import { countIgnoredPeople } from "@/actions/ignored-people";
 import { getPlanOverview, getSettings } from "@/actions/settings";
 import { StaleDraftNotice } from "@/components/capture/capture-resume-notice";
 import { shouldAutoOpenJob } from "@/lib/capture/job-staleness";
+import { countDecisions } from "@/lib/capture/review-reducer";
 import { CaptureFlowLazy } from "@/components/capture/capture-flow-lazy";
 import { CaptureHistory, CaptureHistorySkeleton } from "@/components/capture/capture-history";
 import { ImportsTabBar } from "@/components/capture/capture-tabs";
@@ -216,7 +217,7 @@ export default async function CapturePage({
               jobId={stale.id}
               kind={stale.sourceKind === "meeting" ? "meeting" : "notes"}
               updatedAt={stale.updatedAt}
-              itemCount={stale.result?.items?.length ?? 0}
+              itemCount={countDecisions(stale.result?.items ?? [], stale.decisions).pending}
               path="/capture"
             />
           )

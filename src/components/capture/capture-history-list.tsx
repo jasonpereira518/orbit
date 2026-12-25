@@ -8,6 +8,7 @@ import { Check, ChevronRight, CircleAlert, History, Loader2, Trash2 } from "luci
 import { listCaptureHistory } from "@/actions/capture";
 import { deleteNoteBatch } from "@/actions/note-batches";
 import { discardCaptureBatch, discardCaptureJob } from "@/actions/capture-jobs";
+import { discardedMessage } from "@/lib/capture/review-copy";
 import type { CaptureHistoryItem, CaptureHistoryPage, CaptureHistoryPending, PendingStatus } from "@/lib/capture-history";
 import { timelineDayLabel } from "@/lib/timeline-date";
 import { Badge } from "@/components/ui/badge";
@@ -135,7 +136,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
       return;
     }
     setQueue((prev) => prev.filter((p) => !(p.kind === "drop" && p.id === id)));
-    toast.success("Discarded");
+    toast.success("saved" in res ? discardedMessage(res.saved) : "Discarded");
   }
 
   const [loadError, setLoadError] = useState(false);
@@ -276,7 +277,7 @@ function PendingCaptureRow({ item }: { item: Extract<CaptureHistoryPending, { ki
             {item.status === "ready" && item.peopleCount > 0 && (
               <>
                 <span aria-hidden>·</span>
-                <span>{plural(item.peopleCount, "person", "people")} found</span>
+                <span>{plural(item.peopleCount, "person", "people")} {item.partChecked ? "left to check" : "found"}</span>
               </>
             )}
             {item.error && (
@@ -351,7 +352,7 @@ function PendingDropCard({
               {people > 0 && (
                 <>
                   <span aria-hidden>·</span>
-                  <span>{plural(people, "person", "people")} found</span>
+                  <span>{plural(people, "person", "people")} {drop.files.some((f) => f.partChecked) ? "left to check" : "found"}</span>
                 </>
               )}
             </span>

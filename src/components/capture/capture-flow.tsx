@@ -50,6 +50,7 @@ import { VoiceCapture } from "@/components/capture/voice-capture";
 import { ContactQuotaNotice } from "@/components/contacts/contact-quota-notice";
 import type { CaptureJobView } from "@/lib/capture-jobs";
 import { clearCaptureJob, refreshCaptureJob, seedCaptureJob, useCaptureJob } from "@/lib/capture/job-store";
+import { discardedMessage } from "@/lib/capture/review-copy";
 import { captureJobText, clearVerdict, initialPhaseFor, prefillJobFor, type CapturePhase } from "@/lib/capture/review-reducer";
 import type { CaptureDecision, CaptureDecisions, CaptureJobSource, CapturePendingCard } from "@/lib/capture/types";
 import { useCaptureIngest } from "@/lib/capture/use-capture-ingest";
@@ -573,8 +574,9 @@ export function CaptureFlow({
       run: async () => {
         const res = await discardCaptureJob(discarded.id);
         if (!res.ok) throw new UserFacingError(res.error);
+        return res.saved;
       },
-      success: "Capture discarded",
+      success: discardedMessage,
       failure: "Couldn’t clear that capture — try again?",
       refresh: () => router.refresh(),
       undo: () => async () => {
@@ -816,7 +818,7 @@ export function CaptureFlow({
                 Open this meeting →
               </Link>
             )}
-            <CaptureSaved result={job.result} decisions={job.decisions} onCaptureMore={() => void startOver()} />
+            <CaptureSaved job={job} onCaptureMore={() => void startOver()} />
             {meetingHeader}
           </motion.div>
         )}

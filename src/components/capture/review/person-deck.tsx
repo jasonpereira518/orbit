@@ -3,7 +3,8 @@
 /**
  * Checking people, one at a time: the person on the left, your notes about them on the right.
  *
- * "Keep" moves to the next person; the last one saves. Three ways to decide, all landing in
+ * "Save and check" puts this person in contacts and moves to the next; the last one finishes
+ * the capture. Three ways to decide, all landing in
  * `decide()`: the buttons, the arrow keys, or dragging the card by its header (motion's
  * `drag="x"`, started from the header only so a pointer-down in a field never moves it). Every
  * decision is written to the server as it is made; the deck itself keeps only the per-card
@@ -157,7 +158,7 @@ export function PersonDeck({
   lead?: React.ReactNode;
   /** This person's reminders and opportunities, given the card as it stands. */
   renderExtras: (item: BulkNotePersonPreview, draft: PersonDraft, isLast: boolean) => React.ReactNode;
-  /** One card, or every card left at once. Deciding the last one is what saves. */
+  /** One card, or every card left at once. Each is saved as it is decided; the last one finishes. */
   onDecide: (decided: Record<string, CaptureDecision>) => void;
   /** Reopen the previous card (its verdict is cleared; what was edited on it stays). */
   onBack: (key: string) => void;
@@ -226,7 +227,7 @@ export function PersonDeck({
       // for the fly-out.
       setLeaving({ key: current.key, kind });
       const name = draft.fields.name.trim() || "This person";
-      setAnnounce(`${name} ${kind === "accept" ? "kept" : "skipped"}. ${next ? `Next: ${cardName(next) || "Unnamed person"}.` : "That was the last person."}`);
+      setAnnounce(`${name} ${kind === "accept" ? "saved" : "skipped"}. ${next ? `Next: ${cardName(next) || "Unnamed person"}.` : "That was the last person."}`);
       const decision = decisionFromDraft(kind, index, draft);
       window.setTimeout(() => {
         setLeaving(null);
@@ -286,7 +287,7 @@ export function PersonDeck({
   }
 
   const saveAll = isLast ? null : (
-    <Button type="button" variant="outline" className="h-11 rounded-full px-5" title="Keep everyone left, as suggested, and save" onClick={keepAll}>
+    <Button type="button" variant="outline" className="h-11 rounded-full px-5" title="Save everyone left, as suggested" onClick={keepAll}>
       {saveAllLabel([...kept, ...pending.map((it) => cardName(it))])}
     </Button>
   );
@@ -339,8 +340,8 @@ export function PersonDeck({
           <span className="hidden md:inline">{skipLabel}</span>
         </Button>
         <div className="hidden md:ml-auto md:block">{saveAll}</div>
-        <Button type="button" {...tourAnchor("capture.keep")} title="Keep (→)" className="h-11 min-w-0 flex-1 rounded-full px-6 md:flex-none" onClick={() => decide("accept")}>
-          <span className="truncate">{next ? `Keep and check ${firstNameOf(cardName(next))}` : saveAllLabel([...kept, draft.fields.name])}</span>
+        <Button type="button" {...tourAnchor("capture.keep")} title="Save (→)" className="h-11 min-w-0 flex-1 rounded-full px-6 md:flex-none" onClick={() => decide("accept")}>
+          <span className="truncate">{next ? `Save and check ${firstNameOf(cardName(next))}` : saveAllLabel([...kept, draft.fields.name])}</span>
         </Button>
       </div>
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inNote, markNote } from "@/lib/capture/note-marks";
-import { reviewHeadline, saveAllLabel, savedHeadline } from "@/lib/capture/review-copy";
+import { discardedMessage, reviewHeadline, saveAllLabel, savedHeadline } from "@/lib/capture/review-copy";
 import { remindersToSave, reminderBelongsTo } from "@/lib/capture/review-reducer";
 
 const NOTE = "Demo day at Station F.\n\nNina Okafor runs partnerships at Tidal. She wants the deck by Friday.\nDaniel Reyes (Stripe) is hiring a PM.";
@@ -43,6 +43,12 @@ describe("the sentence over each step", () => {
     assert.equal(saveAllLabel(["Nina Okafor", "Daniel Reyes"]), "Save both");
     assert.equal(saveAllLabel(["a", "b", "c"]), "Save all 3");
   });
+  it("says who stays when a half-checked capture is discarded", () => {
+    assert.equal(discardedMessage([]), "Capture discarded");
+    assert.equal(discardedMessage(["Nina Okafor"]), "Capture discarded. Nina stays in your contacts.");
+    assert.equal(discardedMessage(["Nina Okafor", "Daniel Reyes"]), "Capture discarded. Nina and Daniel stay in your contacts.");
+    assert.equal(discardedMessage(["a", "b", "c", "d"]), "Capture discarded. The 4 people you saved stay in your contacts.");
+  });
   it("says who was saved and what was made", () => {
     assert.deepEqual(savedHeadline({ names: ["Nina Okafor", "Daniel Reyes"], created: 0, updated: 2, reminders: 2 }), {
       title: "Nina and Daniel are up to date",
@@ -54,6 +60,7 @@ describe("the sentence over each step", () => {
     });
     assert.equal(savedHeadline({ names: ["a", "b", "c", "d"], created: 3, updated: 1, reminders: 0 }).title, "Four people are in your orbit");
     assert.deepEqual(savedHeadline({ names: [], created: 0, updated: 0, reminders: 1 }), { title: "Saved", sub: "One reminder set." });
+    assert.deepEqual(savedHeadline({ names: [], takenBack: 2, created: 0, updated: 0, reminders: 0 }), { title: "No one was added", sub: "" });
   });
 });
 

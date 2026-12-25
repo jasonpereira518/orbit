@@ -91,7 +91,7 @@ export function StaleDraftNotice({
   kind: "meeting" | "notes";
   /** ISO time the draft was last touched. */
   updatedAt: string;
-  /** People already pulled out of the draft. */
+  /** People in the draft still to check. */
   itemCount: number;
   path: "/capture" | "/meetings";
 }) {
@@ -147,7 +147,7 @@ export function StaleDraftNotice({
         open={confirming}
         onOpenChange={setConfirming}
         title="Discard this draft?"
-        description="It is deleted and can’t be recovered."
+        description="It is deleted and can’t be recovered. Anyone already saved from it stays."
         confirmLabel="Discard draft"
         destructive
         onConfirm={() => void discard()}

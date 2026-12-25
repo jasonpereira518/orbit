@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The word that appears as a card is dragged: "Keep" on the way right, "Skip" on the way
+ * The word that appears as a card is dragged: "Save" on the way right, "Skip" on the way
  * left. Bound straight to the drag's MotionValue so it tracks the thumb; forced fully on for
  * the fly-out. Decorative — the live region says it out loud.
  */
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 export type StampKind = "accept" | "skip";
 
 const STAMPS: Record<StampKind, { text: string; className: string; Icon: typeof Check }> = {
-  accept: { text: "Keep", className: "border-primary bg-card text-primary", Icon: Check },
+  accept: { text: "Save", className: "border-primary bg-card text-primary", Icon: Check },
   skip: { text: "Skip", className: "border-muted-foreground bg-card text-muted-foreground", Icon: X },
 };
 

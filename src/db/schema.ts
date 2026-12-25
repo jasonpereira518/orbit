@@ -1719,7 +1719,26 @@ export type ReminderOrigin = "explicit" | "implied";
  * live status alongside this record of what was created.
  */
 export type NoteBatchResult = {
-  participants: { contactId: string; interactionId: string | null; name: string; created: boolean; duplicate: boolean }[];
+  participants: {
+    contactId: string;
+    interactionId: string | null;
+    name: string;
+    created: boolean;
+    duplicate: boolean;
+    /** The review card they came from, and when it was decided. Only a capture job's save has them. */
+    key?: string;
+    stamp?: string;
+    /** What saving them changed, so one person can be taken back (`undoBatchPeople`). Goes with `key`. */
+    undo?: {
+      /** The contact's columns before and after, only those that changed. Null before: this save created them. */
+      before: Record<string, unknown> | null;
+      after: Record<string, unknown>;
+      tags: string[];
+      identities: { kind: string; value: string }[];
+      /** Fingerprint of the conversation as it was logged. Absent when it was already here. */
+      note?: string;
+    };
+  }[];
   mentions: { interactionId: string; contactId: string; text: string; confidence: number; matchedBy: string }[];
   unresolvedMentions: { text: string; context: string | null }[];
   actionItems: { id: string; contactId: string; text: string; reminderId: string | null }[];
@@ -1735,6 +1754,8 @@ export type NoteBatchResult = {
     category?: ReminderCategory;
     timingRationale?: string | null;
     importanceReason?: string | null;
+    /** Fingerprint of the reminder as it was made, so undoing a person can tell an edited one. */
+    saved?: string;
   }[];
   /**
    * Typed opportunities the batch opened.

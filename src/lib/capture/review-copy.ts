@@ -30,19 +30,37 @@ export function saveAllLabel(names: readonly string[]): string {
   return names.length === 2 ? "Save both" : `Save all ${names.length}`;
 }
 
+/** Start over, once some of the people have been saved: they stay, and the toast says so. */
+export function discardedMessage(names: readonly string[]): string {
+  if (!names.length) return "Capture discarded";
+  const who = names.length > 3 ? `The ${names.length} people you saved` : joinNames(names.map(firstNameOf));
+  return `Capture discarded. ${who} ${names.length === 1 ? "stays" : "stay"} in your contacts.`;
+}
+
+/** In place of what was kept about somebody, once their save was undone. */
+export function takenBackLine(outcome: "removed" | "restored" | "kept"): string {
+  if (outcome === "removed") return "Taken out of your contacts.";
+  if (outcome === "restored") return "Back to how this profile was before.";
+  return "Undone, except what has changed since. This profile stays.";
+}
+
 export function savedHeadline({
   names,
+  takenBack = 0,
   created,
   updated,
   reminders,
 }: {
+  /** Who is still saved. */
   names: readonly string[];
+  /** How many were undone on this page. */
+  takenBack?: number;
   created: number;
   updated: number;
   reminders: number;
 }): { title: string; sub: string } {
   const who = names.length === 1 ? names[0] : names.length > 3 ? `${count(names.length)} people` : joinNames(names.map(firstNameOf));
-  const title = !names.length ? "Saved" : `${who} ${names.length === 1 ? "is" : "are"} ${created ? "in your orbit" : "up to date"}`;
+  const title = !names.length ? (takenBack ? "No one was added" : "Saved") : `${who} ${names.length === 1 ? "is" : "are"} ${created ? "in your orbit" : "up to date"}`;
   const parts = [
     created ? `${count(created).toLowerCase()} ${created === 1 ? "person" : "people"} added` : null,
     updated ? `${count(updated).toLowerCase()} ${updated === 1 ? "profile" : "profiles"} updated` : null,

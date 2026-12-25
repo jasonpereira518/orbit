@@ -10,6 +10,7 @@ import { getDb } from "@/db";
 import { captureJobs, interactions, noteBatches, type CaptureSourceKind } from "@/db/schema";
 import { listCapturePhotosForBatches } from "@/lib/capture-photos";
 import { findActiveCaptureJobs } from "@/lib/capture-jobs";
+import { countDecisions, peopleDecisions } from "@/lib/capture/review-reducer";
 import { contactOrgLogos, type MeetingCompany } from "@/lib/meetings-list";
 import {
   captureAttendeeNames,
@@ -59,7 +60,10 @@ export type CaptureHistoryPendingFile = {
   status: PendingStatus;
   /** The doc's or file's name, when the job was given one. */
   title: string | null;
+  /** People still to check: all of them, until some have been. */
   peopleCount: number;
+  /** Somebody in it has been checked already, and saved if they were kept. */
+  partChecked: boolean;
   error: string | null;
   /** Where its review lives: the meeting page for a recording, else this job on /capture. */
   href: string;
@@ -117,7 +121,7 @@ export async function listPendingCapturesFor(userId: string): Promise<CaptureHis
   const fileCreated = new Map<string, string>();
   for (const job of jobs) {
     const status = PENDING_STATUS[job.status] ?? (job.batchGroupId ? DROP_READING[job.status] : undefined);
-    if (!status || job.noteBatchId) continue;
+    if (!status) continue;
     const method = captureMethod({
       meeting: false,
       granola: job.sourceKind === "granola",
@@ -125,11 +129,13 @@ export async function listPendingCapturesFor(userId: string): Promise<CaptureHis
       jobTags: job.sources,
       kinds: [],
     });
+    const decided = peopleDecisions(job.decisions);
     const file: CaptureHistoryPendingFile = {
       id: job.id,
       status,
       title: job.sourceLabel,
-      peopleCount: job.result?.items.length ?? 0,
+      peopleCount: countDecisions(job.result?.items ?? [], job.decisions).pending,
+      partChecked: Object.keys(decided).length > 0,
       error: status === "failed" ? job.error : null,
       href: job.meetingSessionId ? `/meetings/${job.meetingSessionId}` : `/capture?job=${job.id}`,
     };
@@ -140,7 +146,7 @@ export async function listPendingCapturesFor(userId: string): Promise<CaptureHis
       const byNote = new Map<string, number>();
       for (const item of job.result.items) {
         const label = item.noteLabel ?? "Untitled note";
-        byNote.set(label, (byNote.get(label) ?? 0) + 1);
+        byNote.set(label, (byNote.get(label) ?? 0) + (decided[item.key] ? 0 : 1));
       }
       out.push({
         kind: "drop",

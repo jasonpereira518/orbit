@@ -3,10 +3,11 @@
 /**
  * Checking a capture, from the first person to the save.
  *
- * Each person's reminders and opportunities are ticked on their own card, so there is no page
- * between the last person and the save: deciding the last one saves everyone kept. The runner
- * reads the choices from the job, not from the screen, so `finish` writes them all and waits
- * before it asks for the save.
+ * Each person is saved as they are checked, with the reminders and opportunities ticked on
+ * their own card, so there is no page between the last person and the end: deciding the last
+ * one finishes the capture. The runner reads the choices from the job, not from the screen, so
+ * a tick still waiting goes out before the decision it belongs to, and `finish` writes them
+ * all and waits before it asks for the last save.
  *
  * What is left for `FinishStep` is every way to get here with nothing to save by itself:
  * nobody was kept, the notes held only dates, a meeting named no one, or the page was reloaded
@@ -43,7 +44,7 @@ import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { planNameKey } from "@/lib/note-batches";
 import { toast } from "@/lib/toast";
 
-/** Debounce for the ticks, so a reload mid-review brings them back. `finish` never relies on it. */
+/** Debounce for the ticks, so a reload mid-review brings them back. No save relies on it. */
 const CHOICES_SAVE_DELAY_MS = 400;
 
 /** The dated commitments as the save's plan takes them. */
@@ -86,16 +87,20 @@ export function ReviewStep({
   const [opportunityChoices, setOpportunityChoices] = useState(() => job.decisions.opportunities);
   // From the last decision until the job moves to "saving" (or the save is refused).
   const [finishing, setFinishing] = useState(false);
-  const timer = useRef<number | null>(null);
+  const ticks = useRef<{ timer: number; choices: Parameters<typeof recordCaptureChoices>[1] } | null>(null);
 
   // Nothing here is read back from the reply: this state is the live copy, and a reply that
   // lands after the next card was decided would put the old card back on screen.
   function persist(choices: Parameters<typeof recordCaptureChoices>[1]) {
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      void recordCaptureChoices(job.id, choices).catch(() => null);
-    }, CHOICES_SAVE_DELAY_MS);
+    if (ticks.current) window.clearTimeout(ticks.current.timer);
+    ticks.current = { timer: window.setTimeout(sendTicks, CHOICES_SAVE_DELAY_MS), choices };
+  }
+  /** Actions from one page run in the order they are sent, so nothing waits on this. */
+  function sendTicks() {
+    if (!ticks.current) return;
+    window.clearTimeout(ticks.current.timer);
+    void recordCaptureChoices(job.id, ticks.current.choices).catch(() => null);
+    ticks.current = null;
   }
 
   function patchReminder(key: string, patch: Partial<SuggestionReviewItem>) {
@@ -120,8 +125,8 @@ export function ReviewStep({
   }
 
   async function finish(from: CaptureJobView) {
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = null;
+    if (ticks.current) window.clearTimeout(ticks.current.timer);
+    ticks.current = null;
     setFinishing(true);
     try {
       const decided = peopleDecisions(from.decisions);
@@ -150,6 +155,7 @@ export function ReviewStep({
     // Before the write goes out: the store moves on at once, and with nobody left that would
     // show the finish step for the length of a round trip.
     if (isLast) setFinishing(true);
+    sendTicks();
     const fresh = await onDecide(decided);
     if (!isLast) return;
     // An earlier decision that never reached the server is pending there: back to that card.
@@ -268,7 +274,7 @@ function FinishStep({
   const canSave = meeting || accepted.length > 0 || reminderCount > 0;
 
   const [title, sub] = accepted.length
-    ? [`${names.length > 3 ? `${names.length} people` : joinNames(names)} ${names.length === 1 ? "is" : "are"} ready to save`, "Nothing is in your contacts until you save."]
+    ? ["Everyone is checked", `Save to finish with ${names.length > 3 ? `the ${names.length} people you kept` : joinNames(names)}.`]
     : meeting
       ? ["Nobody to add from this meeting", "Save it to keep the summary and the reminders you ticked."]
       : result.items.length
