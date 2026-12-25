@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
  */
 export function SurfaceUnavailable({ label }: { label?: string }) {
   return (
-    <div className="mx-auto max-w-md space-y-5 rounded-2xl border border-border/70 bg-card p-8 text-center">
+    <div className="mx-auto max-w-md space-y-5 panel p-8 text-center">
       <OrbitArt name="moon" size={64} className="mx-auto block" />
 
       <div className="space-y-2">

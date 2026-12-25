@@ -39,7 +39,7 @@ export function EmailActivityPanel({ status }: { status: EmailActivityStatus }) 
   }
 
   return (
-    <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+    <section className="space-y-4 panel p-6">
       <div className="flex items-start gap-3">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
           <Mail className="h-4 w-4" />

@@ -90,7 +90,7 @@ export function FolderTriageCard({
   return (
     <section
       aria-label="Choose what to import from this folder"
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-5"
+      className="space-y-4 panel p-5"
     >
       <header className="flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
