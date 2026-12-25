@@ -3,7 +3,7 @@
 import { ChevronDown, Copy, ExternalLink, Loader2, Paperclip, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { draftComposeWithAi, getComposeContextAction, searchRecipientsAction, sendComposedEmail } from "@/actions/email-compose";
 import { completeFollowUpWithTouch, undoFollowUpTouchAction } from "@/actions/reminders";
 import { recordDraftOutcome } from "@/actions/settings";
@@ -470,6 +470,12 @@ export function ComposeDialog({
 
   const current = () => ({ ...heldRef.current!.tabs[channel].now, people: heldRef.current!.people });
 
+  /** ⌘C and ⌘X in the message box. A cut is told before the words go, so both read them the same way. */
+  function onCopyOrCut(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const used = copiedFrom(current(), e.currentTarget);
+    if (used) recordUse(channel, used);
+  }
+
   function send(provider: MailboxId, scheduledFor?: Date) {
     const sent = current();
     setProblem(null);
@@ -791,10 +797,8 @@ export function ComposeDialog({
                   value={text.body}
                   readOnly={locked}
                   onChange={(e) => edit({ body: e.target.value })}
-                  onCopy={(e) => {
-                    const used = copiedFrom(current(), e.currentTarget);
-                    if (used) recordUse(channel, used);
-                  }}
+                  onCopy={onCopyOrCut}
+                  onCut={onCopyOrCut}
                   placeholder="Write your message…"
                   className={cn("min-h-40 resize-y border-0 px-0 shadow-none focus-visible:ring-0 dark:bg-transparent", busy[channel] && "opacity-60")}
                 />

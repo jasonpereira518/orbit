@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Check, Copy, Loader2, Mail, UserPlus, X } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type ComponentProps } from "react";
 
 import { saveChatDraftBlock } from "@/actions/chat";
 import { ChatButton, ChatCard, KindMark, PersonMark, SendEmailButton, SentLine, useCopied } from "@/components/chat/cards/chat-card";
@@ -223,6 +223,12 @@ function DraftEditorBlock({
     }).catch(() => {});
   }
 
+  /** ⌘C and ⌘X in the message box. A cut is told before the words go, so both read them the same way. */
+  function onCopyOrCut(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const used = copiedFrom(current(), e.currentTarget);
+    if (used) recordUse(used);
+  }
+
   async function copy(acknowledged = false) {
     if (!email) {
       const gate = mayUseNote(body, acknowledged);
@@ -295,10 +301,8 @@ function DraftEditorBlock({
             edited(subject, e.target.value);
           }}
           onBlur={() => void flush()}
-          onCopy={(e) => {
-            const used = copiedFrom(current(), e.currentTarget);
-            if (used) recordUse(used);
-          }}
+          onCopy={onCopyOrCut}
+          onCut={onCopyOrCut}
           className={cn(PLAIN_FIELD, "max-h-none min-h-0 leading-relaxed")}
         />
         {!email && (

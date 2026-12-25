@@ -296,7 +296,7 @@ test("LinkedIn copies the text and opens the profile", async ({ page }) => {
   expect(opened).toEqual(["https://www.linkedin.com/in/lior-linked-orbit"]);
 });
 
-test("a draft that leaves by hand is reported once, by ⌘C or by the button", async ({ page }) => {
+test("a draft that leaves by hand is reported once, by ⌘C, ⌘X or the button", async ({ page }) => {
   const reported: { aiText: string | null; finalText: string }[] = [];
   page.on("request", (request) => {
     const data = request.postData();
@@ -341,6 +341,12 @@ test("a draft that leaves by hand is reported once, by ⌘C or by the button", a
   await expect.poll(async () => (await recorded(page)).copied.length).toBe(3);
   await page.waitForTimeout(500);
   expect(reported.slice(2)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
+
+  await message.fill(`${draft} Lunch then?`);
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+x");
+  await expect(message).toHaveValue("");
+  await expect.poll(() => reported.slice(3)).toMatchObject([{ aiText: draft, finalText: `${draft} Lunch then?` }]);
 });
 
 test("mark as sent logs the message, and Undo takes all of it back", async ({ page }) => {

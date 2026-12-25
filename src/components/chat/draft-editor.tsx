@@ -1,7 +1,7 @@
 "use client";
 
 import { Briefcase, Check, Copy, Ellipsis, Loader2, MoveRight, Scissors, Sun, Undo2, X } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import { toast } from "@/lib/toast";
 
 import { refineChatDraft } from "@/actions/chat";
@@ -106,6 +106,12 @@ export function DraftEditor({
     setStatus("Undid the last change");
   }
 
+  /** ⌘C and ⌘X in the message box. A cut is told before the words go, so both read them the same way. */
+  function onCopyOrCut(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const used = copiedFrom({ subject: "", body: text, aiBody: initial }, e.currentTarget);
+    if (used) noteDraftLeft(used.body);
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -132,10 +138,8 @@ export function DraftEditor({
           editStartRef.current = text;
         }}
         onBlur={finishEditing}
-        onCopy={(e) => {
-          const used = copiedFrom({ subject: "", body: text, aiBody: initial }, e.currentTarget);
-          if (used) noteDraftLeft(used.body);
-        }}
+        onCopy={onCopyOrCut}
+        onCut={onCopyOrCut}
         onKeyDown={(e) => {
           // Escape leaves the field with the edit kept; it must not also close what is around it.
           if (e.key === "Escape") {
