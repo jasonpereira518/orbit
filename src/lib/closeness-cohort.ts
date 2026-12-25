@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, interactions, userGoals, userSettings } from "@/db/schema";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened, lastTouchAggregate, scoredLastTouch } from "@/lib/interaction-provenance";
 import { deepClosenessInputs, depthAggregates, depthSignalsOf, type DepthAggregateRow } from "@/lib/closeness-deep-inputs";
 import { deepReadOn } from "@/lib/deep-read";
 import {
@@ -358,8 +358,8 @@ export async function getContactCloseness(
     db
       .select({
         contactId: interactions.contactId,
-        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since})::int`,
-        total: sql<number>`count(*)::int`,
+        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since} and ${hasHappened()})::int`,
+        total: sql<number>`count(*) filter (where ${hasHappened()})::int`,
         ...constellationSignalAggregates,
       })
       .from(interactions)
@@ -644,10 +644,10 @@ async function readStoredParts(userId: string, slim: boolean) {
     db
       .select({
         contactId: interactions.contactId,
-        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since})::int`,
+        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since} and ${hasHappened()})::int`,
         // Same group-by, one more aggregate: "has this ever been touched at all",
         // which the recent-window count cannot answer. See `interactedIds`.
-        total: sql<number>`count(*)::int`,
+        total: sql<number>`count(*) filter (where ${hasHappened()})::int`,
         ...constellationSignalAggregates,
       })
       .from(interactions)
@@ -792,8 +792,9 @@ async function buildCohortResult(
     () => timePhase("read.interactions", () => db
       .select({
         contactId: interactions.contactId,
-        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since})::int`,
-        total: sql<number>`count(*)::int`,
+        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since} and ${hasHappened()})::int`,
+        total: sql<number>`count(*) filter (where ${hasHappened()})::int`,
+        lastTouchAt: lastTouchAggregate(),
         ...constellationSignalAggregates,
         ...(deepRead ? depthAggregates : {}),
       })
@@ -818,6 +819,7 @@ async function buildCohortResult(
   const touchCounts = new Map<string, number>(
     touchRows.map((r) => [r.contactId, Number(r.recent) || 0])
   );
+  const lastTouches = new Map(touchRows.map((r) => [r.contactId, r.lastTouchAt]));
   const everInteracted = new Set<string>(
     touchRows.filter((r) => Number(r.total) > 0).map((r) => r.contactId)
   );
@@ -870,6 +872,7 @@ async function buildCohortResult(
     return computeRawCloseness(
       {
         ...c,
+        lastInteractionAt: scoredLastTouch(c.lastInteractionAt, lastTouches.get(c.id)),
         notes: null,
         tags: c.contactTags.map((ct) => ct.tag.name),
         hasLoggedInteraction: everInteracted.has(c.id),

@@ -6,7 +6,7 @@ import { MOTION_PREPAINT_SCRIPT } from "@/lib/motion-preference";
 import { ThemeProvider } from "@/components/theme-provider";
 import { WarpProvider } from "@/components/warp/warp-provider";
 import { PageviewBeacon } from "@/components/analytics/pageview-beacon";
-import { VercelTelemetry } from "@/components/analytics/vercel-telemetry";
+import { VercelSpeedInsights } from "@/components/analytics/vercel-telemetry";
 
 const outfit = Outfit({
   variable: "--font-sans",
@@ -114,8 +114,9 @@ export default function RootLayout({
             Insights measures load performance, but neither can be joined to the users and
             billing tables — so conversion has to be measured here. */}
         <PageviewBeacon />
-        {/* Redacted: Vercel sees route patterns, never ids, tokens or admin URLs. */}
-        <VercelTelemetry />
+        {/* Redacted: Vercel sees route patterns, never ids, tokens or admin URLs.
+            Analytics itself lives in (site)/layout.tsx (marketing only; COST_PLAN P2.5). */}
+        <VercelSpeedInsights />
       </body>
     </html>
   );

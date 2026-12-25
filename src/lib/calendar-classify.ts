@@ -66,6 +66,17 @@ export function counterpartsOf(
   return counterparts;
 }
 
+/**
+ * The calendar owner's own answer: what the source reported as theirs, else the answer on their
+ * own line. An .ics invite to several people carries every guest's `PARTSTAT`, and only the
+ * address says which one is the owner's.
+ */
+export function ownResponse(event: ParsedCalendarEvent, selfEmails: string[] = []): string | null {
+  if (event.selfResponse) return event.selfResponse;
+  const self = new Set(selfEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  return event.attendees.find((a) => a.partstat && self.has(a.email.toLowerCase()))?.partstat ?? null;
+}
+
 /** Pull guest names/emails from DESCRIPTION when ATTENDEE is missing (Google ICS). */
 export function peopleFromDescription(description: string): Array<{
   name: string;
@@ -153,7 +164,7 @@ export function classifyCalendarEvent(
   // The user's own answer. A meeting they declined did not happen for them, and a cancelled
   // one did not happen at all — both used to be kept on title and attendee count alone,
   // creating the contact, logging the meeting and scheduling a follow-up.
-  const response = (event.selfResponse || "").toLowerCase();
+  const response = (ownResponse(event, selfEmails) || "").toLowerCase();
   if (response === "declined") {
     return { keep: false, reason: "You declined it", kind: "skip", counterpartCount: count };
   }

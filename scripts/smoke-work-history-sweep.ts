@@ -16,12 +16,13 @@ import "./smoke/_env";
 
 import { and, eq, inArray, like } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts, rateLimitBuckets, userSettings } from "../src/db/schema";
+import { contactProfiles, contacts, rateLimitBuckets, userSettings } from "../src/db/schema";
 import { consumeBucket, RATE_LIMITS } from "../src/lib/rate-limit";
 import { utcDayKey } from "../src/lib/timeline-cost";
 import { WEB_SEARCH_BACKGROUND_SHARE, WEB_SEARCH_SCOPE, webSearchMonthKey } from "../src/lib/web-search-budget";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import {
+  contactsNeedingWorkHistory,
   nextWorkHistoryDue,
   WORK_HISTORY_INTERVAL_DAYS,
   workHistoryIntervalDays,
@@ -274,6 +275,21 @@ async function sweep() {
     gaveUp.asked.map((a) => a.name).join() === "Moved On",
     JSON.stringify(gaveUp.asked)
   );
+
+  // Two unclear re-checks of somebody already found are not "nobody there": a person whose
+  // history is on file keeps being checked, or their next job change is never noticed.
+  await reset();
+  const onFile = await addContact(LIGHT, "Already Found", 40, { closenessTier: "mid", workHistoryMisses: 2, workHistoryMissSlug: "already-found" });
+  await db.insert(contactProfiles).values({
+    userId: LIGHT,
+    contactId: onFile,
+    source: "web",
+    capturedAt: new Date(Date.now() - 90 * DAY),
+  });
+  check("a pull still asks about someone already found", (await contactsNeedingWorkHistory(LIGHT, [onFile])).join() === onFile);
+  const found = recorder();
+  await runWorkHistorySweep({ researcher: found.researcher, canUseAi: aiFor });
+  check("…and so does the sweep", found.asked.map((a) => a.name).join() === "Already Found", JSON.stringify(found.asked));
 
   await reset();
   await addContact(LIGHT, "Half Month", 40, { closenessTier: "mid" });
