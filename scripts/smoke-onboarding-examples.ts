@@ -629,7 +629,7 @@ async function main() {
   // the saved row may add to it: not the box, the job's corpus, nor a split or a mail reading.
   const boxText = `${appendHandoff("", TOUR_EXAMPLE_NOTE)}\n`;
   const stored = assembleCaptureCorpus({ inputText: boxText, ingestedBlocks: [] });
-  const read = normalizePastedCaptureText(stored).sources;
+  const read = (await normalizePastedCaptureText(stored, "UTC")).sources;
   check("the tour's note is stored as it was pre-filled",
     hashSourceNote(stored) === hashSourceNote(TOUR_EXAMPLE_NOTE) && splitMeetings(stored).length === 0 && !read.includes("email") && !read.includes("calendar"), read.join(","));
 
