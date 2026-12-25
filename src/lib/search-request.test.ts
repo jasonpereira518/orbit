@@ -1334,6 +1334,11 @@ test("a word one letter off a known one may be that word", () => {
     ["printing", undefined],
     ...["beekeeper", "cartoon", "deliveroo", "hearing", "hiring", "hurting", "meditation", "patient"].map((right): [string, undefined] => [right, undefined]),
     ["hiknig", "hiking"],
+    // Names one letter off a word we know, which is still known, and still mended.
+    ...["boeing", "stanford", "lockheed", "boxing", "stamford", "locked"].map((right): [string, undefined] => [right, undefined]),
+    ["boxnig", "boxing"],
+    ["stamfrod", "stamford"],
+    ["lcoked", "locked"],
     ["bookeepers", "bookkeeper"],
     ["Taylor", undefined],
     ["zymurgist", undefined],

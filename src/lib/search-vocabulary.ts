@@ -1358,9 +1358,9 @@ export const SPELLED_RIGHT: ReadonlySet<string> = new Set([
   "rubber", "scroll", "seeing", "sensor", "setting", "settle", "shopping", "signing", "smiling", "sooner", "source",
   "stated", "street", "strike", "suffer", "supplier", "tracing", "tracking", "trailer", "trapped", "visually",
   "winner", "worried", "written",
-  "alexandra", "antonia", "austen", "barker", "barrett", "bauman", "brooke", "burgess", "caroline", "carson", "carter",
-  "carver", "dalton", "deliveroo", "francis", "freeman", "gardner", "goodman", "landon", "marion", "pearson", "porter",
-  "sidney", "taylor", "tucker", "wright",
+  "alexandra", "antonia", "austen", "barker", "barrett", "bauman", "boeing", "brooke", "burgess", "caroline", "carson",
+  "carter", "carver", "dalton", "deliveroo", "francis", "freeman", "gardner", "goodman", "landon", "lockheed", "marion",
+  "pearson", "porter", "sidney", "stanford", "taylor", "tucker", "wright",
 ]);
 /**
  * Those of both lists that are looked for without their ending all the same, as they always were:

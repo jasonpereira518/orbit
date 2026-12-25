@@ -2,11 +2,10 @@
  * Integration test for hybridSearchContacts against local PGlite.
  * Seeds contacts + hand-written embedding vectors (no AI calls).
  *
- * pgvector is not available on local PGlite (see scripts/smoke-pgvector-local.ts), so the
- * semantic arm always takes the bounded JS-cosine fallback here — there is no
- * `embedding_vector` column locally, so this smoke never writes one. The jsonb `embedding`
- * values written by the plain inserts below are what the fallback reads, and the SQL
- * pgvector path in src/lib/hybrid-search.ts (exercised in prod on Neon) is left untouched.
+ * pgvector is not available on local PGlite (see scripts/smoke-pgvector-local.ts), and there is
+ * no `embedding_vector` column, so the semantic arm takes the bounded JS-cosine fallback here,
+ * which reads the jsonb `embedding` values written by the plain inserts below. Only the last
+ * check, `meaningEitherWay`, runs the SQL for pgvector, on a stand-in that it removes again.
  *
  * Which order is best is `smoke-people-search-ranking`'s question. This one pins the rules
  * every order has to keep, and what a search does when part of it is slow, missing or failing.
@@ -25,6 +24,7 @@ import { normalizeCompanyKey } from "../src/lib/company-name";
 import { forgetContactCount } from "../src/lib/contact-count-memo";
 import { hybridSearchContacts, namesLike, type RankedContact } from "../src/lib/hybrid-search";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { persistEmbeddingVectors } from "../src/lib/search";
 import { loadSearchContext } from "../src/lib/search-context";
 import { parseSearchRequest, type SearchRequest } from "../src/lib/search-request";
 import { NEEDS, PEOPLE_OF } from "../src/lib/search-vocabulary";
@@ -92,7 +92,7 @@ async function main() {
   if (process.env.DATABASE_URL) throw new Error("Unset DATABASE_URL — local PGlite only.");
   const db = await getDb();
   // Local PGlite has no pgvector extension (Task 1 assumption was wrong; controller ruling).
-  // The semantic arm below is exercised entirely through the JS-cosine fallback.
+  // Until `meaningEitherWay`, the semantic arm is exercised through the JS-cosine fallback.
   check("pgvector NOT available locally (semantic arm uses JS fallback)", isPgvectorAvailable() === false);
   await cleanup(db);
 
@@ -308,6 +308,8 @@ async function main() {
   await needs(db);
   await seenTo(db);
   await misspelled(db);
+  await nulBytes(db);
+  await meaningEitherWay(db);
   done("smoke-hybrid-search");
 }
 
@@ -500,6 +502,7 @@ async function misspelled(db: Db) {
     { fullName: "Flo Reed", title: "Designer", closeness: 95 },
     { fullName: "Gus Moor", title: "Clerk", notes: "Goes hiking on Sundays.", closeness: 5 },
     { fullName: "Hal Till", title: "Manager", company: "Stripe", closeness: 95 },
+    { fullName: "Ida Ring", title: "Boxing Coach", closeness: 95 },
   ]);
   const rows: [query: string, expected: string[]][] = [
     ["acountant in philidelphia", ["Ann Count", "Bo Count"]],
@@ -511,6 +514,10 @@ async function misspelled(db: Db) {
     ["who is hiring", []],
     ["who is hiring at Stripe", ["Hal Till"]],
     ["who goes hiknig", ["Gus Moor"]],
+    // Nor is the name of a company, however like a sport it looks.
+    ["who works at Boeing", []],
+    ["boxing", ["Ida Ring"]],
+    ["boxnig", ["Ida Ring"]],
   ];
   for (const [query, expected] of rows) {
     const people = names(await hybridSearchContacts(account, { query, context: false }));
@@ -1791,6 +1798,96 @@ async function placesAsTyped(db: Db) {
   ]);
   const first = (await hybridSearchContacts(full, { query: long, filters, expansionTerms: ["zymurgy"] }))[0];
   check("an extra term is not taken for a typed word when a place is added to eight", first?.fullName === "Gus Hale", first?.fullName);
+}
+
+/** Postgres refuses a text with a NUL byte in it, which can come with a paste or from a model. */
+async function nulBytes(db: Db) {
+  const account = "smoke-hybrid-nul";
+  await addPeople(db, account, [{ fullName: "Ann Till", title: "Welder", location: "Porto" }, { fullName: "Bo Till", title: "Baker", location: "Oslo" }]);
+  const rows: [where: string, options: Parameters<typeof hybridSearchContacts>[1]][] = [
+    ["what was typed", { query: "wel\u0000der" }],
+    ["a filter", { query: "till", filters: { locations: ["Por\u0000to"] } }],
+    ["a caller's own terms", { query: "zzqx", expansionTerms: ["wel\u0000der"] }],
+  ];
+  for (const [where, options] of rows) {
+    const found = await hybridSearchContacts(account, options).then((hits) => names(hits.filter((h) => h.filterMatched)).join(", "), String);
+    check(`a NUL byte in ${where} is left out`, found === "Ann Till", found.slice(0, 80));
+  }
+}
+
+/** What pgvector brings, in plain SQL, for the Postgres in PGlite, which has none. */
+const VECTOR_STAND_IN = [
+  sql`create domain vector as text`,
+  sql`create function vector_distance(a vector, b vector) returns float8 language sql immutable as $$
+    select 1 - sum(x * y) / sqrt(sum(x * x) * sum(y * y))
+    from unnest(string_to_array(btrim(a, '[]'), ',')::float8[], string_to_array(btrim(b, '[]'), ',')::float8[]) as pair(x, y) $$`,
+  sql`create operator <=> (leftarg = vector, rightarg = vector, function = vector_distance)`,
+  sql`alter table contact_embeddings add column embedding_vector vector`,
+];
+
+/**
+ * Where meaning cannot be looked up, the search goes on by words and names. And the statement for
+ * pgvector, run as it stands in the code, brings whom the JS branch does. That tries all of the
+ * statement, but nothing of pgvector itself: its type, its arithmetic and its index.
+ */
+async function meaningEitherWay(db: Db) {
+  const account = "smoke-hybrid-pgvector";
+  const random = seeded(23);
+  // The ninth number keeps everyone below the similarity from which meaning counts in full, so that
+  // the `fit` of whoever is found by meaning alone tells any two similarities apart.
+  const vector = () => {
+    const v = Array.from({ length: 8 }, () => random() - 0.5);
+    return [...v, 1.1 * Math.hypot(...v)];
+  };
+  const ids = await addPeople(db, account, crowd(150, {}).map((person, i) => (i % 10 ? person : { ...person, title: "Welder", closeness: i / 2 })));
+  // Every other person has two, of which the nearer counts.
+  const rows = await db.insert(contactEmbeddings).values([...ids, ...ids.filter((_, i) => i % 2)].map((contactId, i) => (
+    { userId: account, contactId, sourceType: "note", sourceId: idOf(i), embedding: vector(), content: "" }))).returning();
+
+  type Send = (text: string, ...rest: unknown[]) => Promise<unknown>;
+  const server = globalThis as unknown as { orbitPgvector: boolean; orbitPglite: { query: Send } };
+  const search = async (pgvector: boolean, options: Partial<Parameters<typeof hybridSearchContacts>[1]>) => {
+    server.orbitPgvector = pgvector;
+    startQueryCount();
+    const hits = await hybridSearchContacts(account, { query: "welder", context: false, ...options }).catch(() => []);
+    stopQueryCount();
+    server.orbitPgvector = false;
+    const lookups = capturedQueries().filter((text) => text.includes("contact_embeddings"));
+    return { hits, by: lookups.map((text) => (text.includes("<=>") ? "pgvector" : "JS")).join() };
+  };
+
+  const embedding = [...axisVector(0), 0];
+  const byWords = names((await search(false, {})).hits);
+  const { warn } = console;
+  const logged: string[] = [];
+  console.warn = (...parts: unknown[]) => void logged.push(parts.map(String).join(" "));
+  const { query } = server.orbitPglite;
+  for (const pgvector of [true, false]) {
+    // Without pgvector the statement fails of itself.
+    if (!pgvector) server.orbitPglite.query = async (text, ...rest) => {
+      if (text.includes("contact_embeddings")) throw new Error("no embeddings today");
+      return query.call(server.orbitPglite, text, ...rest);
+    };
+    const { hits, by } = await search(pgvector, { embedding });
+    check(`a lookup by meaning that fails (${by}) costs the search nothing else`, byWords.length === 12 && same(names(hits), byWords) && by === (pgvector ? "pgvector" : "JS"), names(hits).join(", "));
+  }
+  server.orbitPglite.query = query;
+  console.warn = warn;
+  check("and is reported, once a minute", logged.length === 1 && logged[0].startsWith("[orbit:search.meaning]"), logged.map((line) => line.slice(0, 80)).join(" | "));
+
+  for (const statement of VECTOR_STAND_IN) await db.execute(statement);
+  server.orbitPgvector = true;
+  await persistEmbeddingVectors(rows);
+  for (const [typed, meant, limit] of [["zzqx", axisVector(0), 12], ["zzqx", axisVector(5), 80], ["zzqx", near(0.4), 40], ["welder", near(-0.7), 12]] as const) {
+    const options = { query: typed, embedding: [...meant, 0], limit };
+    const [js, pg] = [await search(false, options), await search(true, options)];
+    const told = (hits: RankedContact[]) => hits.map(({ id, rrfScore, matchedArms }) => [id, rrfScore, matchedArms]);
+    const apart = Math.max(...js.hits.map(({ fit }, i) => Math.abs(fit! - (pg.hits[i]?.fit ?? 9))));
+    const meaning = js.hits.filter(({ matchedArms }) => matchedArms.includes("semantic")).length;
+    check(`"${typed}", ${limit} a page: with pgvector's statement the same ${js.hits.length} people, ${meaning} by meaning, in the same order and as alike`,
+      meaning > 0 && js.by === "JS" && pg.by === "pgvector" && same(told(pg.hits), told(js.hits)) && apart < 1e-6, `${apart} apart at most`);
+  }
+  await db.execute(sql`drop domain vector cascade`);
 }
 
 async function searchContext(db: Db) {

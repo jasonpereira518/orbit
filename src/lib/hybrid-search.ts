@@ -17,7 +17,7 @@ import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
-import { contenders, fitOf, goalMatcher, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
+import { contenders, fitOf, goalMatcher, MEANING_FLOOR, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
 import { fitsCloserLook, saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
@@ -129,7 +129,7 @@ export type RankedContact = {
  */
 export const RRF_K = 60;
 /** Below this cosine similarity a semantic hit is noise (matches pgvectorSearchContacts). */
-export const SEMANTIC_SIMILARITY_FLOOR = 0.25;
+export const SEMANTIC_SIMILARITY_FLOOR = MEANING_FLOOR;
 /** ANN over-fetch multiplier: several embedding rows collapse into one contact. */
 const OVERSCAN_FOR_DEDUPE = 4;
 /** Ceiling on the JS cosine fallback scan (1,536 floats per row). */
@@ -544,6 +544,13 @@ async function semanticArm(
     .map(([id, similarity]) => ({ id, similarity }));
 }
 
+/** Nobody, where the lookup fails: words and names can still answer the search. */
+function meantBy(userId: string, embedding: number[], armLimit: number): Promise<MeaningHit[]> {
+  return semanticArm(userId, embedding, armLimit).catch(
+    reportAndContinue<MeaningHit[]>({ where: "search.meaning", userId }, [])
+  );
+}
+
 type Fused = Map<string, { score: number; arms: ArmName[] }>;
 
 /**
@@ -731,6 +738,13 @@ function requestOf(goals: SearchRequest[]): SearchRequest {
 /** What the second run of an over-narrow search takes from the first. */
 type Shared = { embedding: Promise<number[] | null>; goals: Goals };
 
+/** Without the NUL byte, which Postgres refuses in any text. It can come with a paste or from a model. */
+const withoutNul = (text: string) => text.replaceAll("\u0000", "");
+
+function filtersWithoutNul(filters: SearchFilters): SearchFilters {
+  return Object.fromEntries(Object.entries(filters).map(([field, values]) => [field, values?.map(withoutNul)]));
+}
+
 /**
  * The people who best fit a request typed in plain words, best first.
  *
@@ -743,9 +757,16 @@ export async function hybridSearchContacts(
   userId: string,
   options: HybridSearchOptions
 ): Promise<RankedContact[]> {
-  return search(userId, options, {
-    goals: readGoals(userId, options.context),
-    embedding: Promise.resolve(options.embedding ?? null).catch(() => null),
+  const { query, filters, expansionTerms, context, embedding } = options;
+  const clean = {
+    ...options,
+    query: withoutNul(query),
+    filters: filters && filtersWithoutNul(filters),
+    expansionTerms: expansionTerms?.map(withoutNul),
+  };
+  return search(userId, clean, {
+    goals: readGoals(userId, context),
+    embedding: Promise.resolve(embedding ?? null).catch(() => null),
   });
 }
 
@@ -814,7 +835,7 @@ async function search(
   });
   const [{ named, ...words }, meant] = await Promise.all([
     lexical,
-    shared.embedding.then((embedding) => (embedding?.length ? semanticArm(userId, embedding, armLimit) : [])),
+    shared.embedding.then((embedding) => (embedding?.length ? meantBy(userId, embedding, armLimit) : [])),
   ]);
   const { people, fused, weights, least } = gather(options.query, request, guaranteed, { ...words, named, meant });
 

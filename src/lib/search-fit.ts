@@ -39,7 +39,7 @@ const LONGER_NAME = 0.99;
 /** A name alone never quite counts as matching every word. */
 const NAME_FIT = 0.98;
 /** Similarity below the floor means nothing; this much above it means all it can. */
-const MEANING_FLOOR = 0.25;
+export const MEANING_FLOOR = 0.25;
 const MEANING_RANGE = 0.45;
 /** How much of what a person lacks meaning can make up. */
 const MEANING_SHARE = 0.5;
