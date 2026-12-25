@@ -100,7 +100,6 @@ import {
   type RecommendedEvent,
 } from "@/lib/events/recommendations";
 import { markOpportunitySaved } from "@/lib/radar/opportunities";
-import { saveAndSyncEventNotes } from "@/lib/events/notes-sync";
 import {
   findAttendeeLinkedIn,
   batchFindRosterLinkedIns,
@@ -1026,7 +1025,8 @@ export async function addRecommendedEvent(
 }
 
 /**
- * Save notes for an event and sync them to Orbit's knowledge base and chat context.
+ * Save the user's notes on an event. They live on `events.notes` only: chat reads them through
+ * `get_event_roster`. (They are not mirrored to `interactions`, whose rows belong to a contact.)
  */
 export async function saveEventNotes(
   eventId: string,
@@ -1034,10 +1034,9 @@ export async function saveEventNotes(
 ): Promise<ActionResult<{ success: boolean; savedAt: string }>> {
   return asActionResult(async () => {
     const userId = await requireUserForReleasedSurface(SURFACE);
-    const result = await saveAndSyncEventNotes(userId, eventId, notes);
+    await updateEventForUser(userId, eventId, { notes: notes.trim() || null });
     revalidateEvents(eventId);
-    revalidatePath("/knowledge");
-    return { success: result.ok, savedAt: result.savedAt.toISOString() };
+    return { success: true, savedAt: new Date().toISOString() };
   });
 }
 

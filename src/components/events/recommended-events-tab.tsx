@@ -169,7 +169,7 @@ export function RecommendedEventsTab({
           return (
             <div
               key={event.id}
-              className={cn("event-theme group relative flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, "hover:border-[var(--event-accent)]")}
+              className={cn("event-theme group relative flex flex-col overflow-hidden panel", CARD_HOVER, "hover:border-[var(--event-accent)]")}
               style={themeVars as React.CSSProperties}
             >
               {/* Event Cover Image / Gradient */}
