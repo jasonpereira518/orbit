@@ -428,13 +428,17 @@ async function main() {
   }
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed.`);
-    process.exit(1);
+    return 1;
   }
   console.log("\nAll AI batch checks passed.");
-  process.exit(0);
+  return 0;
 }
 
-withDeepReadOff(main).catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// Exit out here, never inside `main`: that would skip turning the deep read back on.
+withDeepReadOff(main).then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  }
+);

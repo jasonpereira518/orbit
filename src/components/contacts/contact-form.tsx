@@ -261,7 +261,7 @@ export function ContactForm({
   return (
     <form
       className={cn(
-        "space-y-4 rounded-2xl border border-border/70 bg-card p-6",
+        "space-y-4 panel p-6",
         className
       )}
       onFocus={(e) => {

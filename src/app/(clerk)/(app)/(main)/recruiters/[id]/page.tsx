@@ -114,7 +114,7 @@ export default async function RecruiterDetailPage({
         </div>
       </PageHeader>
 
-      <div className="rounded-2xl border border-border/70 bg-card p-5">
+      <div className="panel p-5">
         <h2 className="font-[family-name:var(--font-display)] text-lg text-ink">
           Contact
         </h2>
@@ -170,7 +170,7 @@ export default async function RecruiterDetailPage({
       </div>
 
       {(summary || companies.length > 0 || roles.length > 0) && (
-        <div className="rounded-2xl border border-border/70 bg-card p-5">
+        <div className="panel p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-[family-name:var(--font-display)] text-lg text-ink">
               Your history
@@ -235,7 +235,7 @@ export default async function RecruiterDetailPage({
           sharingEnabled={sharingEnabled}
         />
       ) : (
-        <div className="rounded-2xl border border-border/70 bg-card p-5">
+        <div className="panel p-5">
           <h2 className="font-[family-name:var(--font-display)] text-lg text-ink">
             Log your interaction
           </h2>

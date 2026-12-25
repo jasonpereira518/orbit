@@ -2,7 +2,6 @@
 
 import { formatDay } from "@/lib/dates";
 import { RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "@/lib/toast";
 import { regenerateContactSummary } from "@/actions/contacts";
@@ -36,7 +35,6 @@ function revealInteraction(interactionId: string) {
 export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussions, nextSteps, stale }: {
   contactId: string; standing: string | null; nextStep: string | null; recentDiscussions: RecentDiscussion[]; nextSteps: OpenActionItem[]; stale: boolean;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   return (
     <Card className="fresh-scope border-border/70 shadow-none">
@@ -50,7 +48,6 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
                 const res = await regenerateContactSummary(contactId);
                 if (res.aiError) toast.error(res.aiError);
                 else toast.success("Brief updated");
-                router.refresh();
               }
               catch (err) { toast.error(friendlyError(err, "Couldn’t refresh that — try again?")); }
             })}>

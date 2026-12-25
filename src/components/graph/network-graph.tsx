@@ -45,6 +45,7 @@ import {
 import { contactStarData, type GraphNodeData } from "@/lib/graph-layout";
 import { selectionForContact } from "@/lib/graph/sky-selection";
 import { Starfield } from "@/components/graph/constellation-starfield";
+import { SolarSystem } from "@/components/brand/solar-system";
 import { useSmallSky } from "@/components/graph/use-small-sky";
 import { useSkyRenderer } from "@/components/graph/use-sky-renderer";
 import { prepareSkyLayout } from "@/lib/graph/prepare-sky-layout";
@@ -1422,18 +1423,21 @@ export function NetworkGraph({
 
             {/* Refresh progress */}
             {refreshing && (
-              <div className="absolute left-1/2 top-14 z-30 w-[min(90vw,320px)] -translate-x-1/2 rounded-xl border border-white/10 bg-[#080b12]/95 px-3 py-2.5">
-                <div className="mb-1.5 flex items-center justify-between text-2xs text-white/60">
-                  <span>Refreshing constellation…</span>
-                  <span>
-                    {refreshProgress.processed}/{refreshProgress.total || "…"}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
-                    style={{ width: `${progressPct}%` }}
-                  />
+              <div className="absolute left-1/2 top-14 z-30 flex w-[min(90vw,320px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[#080b12] px-3 py-2">
+                <SolarSystem small />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs text-white/60">
+                    <span>Refreshing constellation…</span>
+                    <span className="tabular-nums">
+                      {refreshProgress.processed}/{refreshProgress.total || "…"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
                 </div>
               </div>
             )}
