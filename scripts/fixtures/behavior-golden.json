@@ -4625,7 +4625,7 @@
           {
             "name": "get_event_roster",
             "title": "Who is at an event",
-            "description": "The roster of one event: each person's attendeeId, name, company, title, role, whether the user marked that they spoke to them, and their contact id when they are already a contact. Filter to the people the user spoke to, or to people already in their contacts.",
+            "description": "The user's own notes on one event, and its roster: each person's attendeeId, name, company, title, role, whether the user marked that they spoke to them, and their contact id when they are already a contact. Filter to the people the user spoke to, or to people already in their contacts.",
             "inputSchema": {
               "$schema": "http://json-schema.org/draft-07/schema#",
               "type": "object",

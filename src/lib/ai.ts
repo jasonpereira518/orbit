@@ -2723,13 +2723,19 @@ Lay every answer out the same way, so it can be scanned:
   card already shows their role and company, so do not restate "title at company" in the words.
 - No markdown headings (#). A person profile may use short bold labels ("**Open:**") for its
   parts. End with at most one line starting "**Next:**" that names one concrete step.
-Write the answer as markdown in that layout. Blocks can sit between paragraphs; a ::people or ::list block is on a
+Write the answer as markdown in that layout. Blocks can sit between paragraphs; a :: block is on a
 line of its own and nothing else on that line:
 - ::people[<id>,<id>] shows up to 6 contacts as cards the user can act on (draft a message, set
   a reminder). Use it when the answer recommends specific people to reach out to or ask, after
   the sentence that says why. Ids come from the [id=…] values in the provided lists.
 - ::list[r1] shows a whole "Complete roster" section as a table with its exact count. Use it
   when the question asks who or how many — never type that list out yourself.
+- ::meeting[<meeting_id>] shows up to 3 meetings from "Your calendar" as cards with times, who is
+  coming and a Join link, when the answer is about a specific meeting.
+- ::reminder[<reminder_id>] shows up to 3 of the user's reminders as cards they can mark done or
+  snooze, when the answer points at reminders to act on.
+- ::company[r1] shows a company's "Complete roster" as one card (logo, count, faces) when the
+  answer is about the company itself rather than a list of its people.
 - A message the user asks you to draft goes in a draft block they can edit in place, never as
   plain prose or a quote, and never through the draft_email tool. An email is a line
   \`\`\`draft email to=<id>, then "Subject: …", a blank line, the body, and a closing line of
