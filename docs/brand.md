@@ -84,6 +84,15 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins. The frame is `src/app/(clerk)/(auth)/layout.tsx`; a page in that group draws only its own card.
 
+## Star maps
+
+An event with no cover photo wears a night sky in its own color (`src/components/events/event-star-map.tsx`; the placing rules are in `src/lib/events/star-map.ts`). The same sky in light and dark mode, as a photo would be.
+
+- Every star but the faint starting shape and the background dust is a guest. Gold ones are people already in the network, joined by a gold line; white ones are everyone else. The gold count is the "11 of 42 connected" printed beside it, so the two never disagree.
+- The shape is worked out from the event's id: seven faint stars to start, up to fourteen. A star never moves once it is there. Connecting with someone lights one or adds one.
+- Gold stars light one after another when the event page opens, once, in under a second. Cards on a list stay still.
+- A real cover photo always wins.
+
 ## Page frame
 
 - A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.

@@ -3559,6 +3559,95 @@ html[data-celebration-handoff] [data-app-logo] {
   );
 }
 
+/* ── Event star maps ──
+ * The night sky on an event with no cover photo (components/events/event-star-map.tsx). */
+
+/* The faint background dust every sky shares. Each speck repeats on a tile of its own size, so
+ * they never line up into a grid. Far dimmer than any star that stands for somebody. */
+.event-sky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 21% 34%, rgb(232 243 241 / 0.32) 0.5px, transparent 1px),
+    radial-gradient(circle at 63% 12%, rgb(232 243 241 / 0.22) 0.5px, transparent 1px),
+    radial-gradient(circle at 84% 71%, rgb(232 243 241 / 0.28) 0.5px, transparent 1px),
+    radial-gradient(circle at 38% 82%, rgb(232 243 241 / 0.2) 0.5px, transparent 1px),
+    radial-gradient(circle at 12% 63%, rgb(232 243 241 / 0.26) 0.5px, transparent 1px),
+    radial-gradient(circle at 57% 47%, rgb(232 243 241 / 0.18) 0.5px, transparent 1px);
+  background-size:
+    97px 131px,
+    149px 89px,
+    113px 167px,
+    181px 103px,
+    137px 73px,
+    211px 151px;
+}
+
+/* The header sizes its own contents, so the shape sits by the room it has, not the window's. */
+.event-star-hero {
+  container-type: inline-size;
+}
+
+/* Guests are spread over a box of any shape; this keeps their dots round and the same size. They
+ * dim behind the title, bottom left, so no white star sits hard against white lettering. */
+.event-star-field {
+  mask-image: radial-gradient(75% 95% at 8% 100%, rgb(0 0 0 / 0.3) 45%, black);
+}
+.event-star-field path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Phone: below the Theme color button, above the title. */
+.event-star-figure {
+  position: relative;
+  width: min(78%, 20rem);
+  margin: 2.75rem auto -0.75rem;
+}
+/* Wide: beside the title, and low and left enough to pass under that button. */
+@container (min-width: 40rem) {
+  .event-star-figure {
+    position: absolute;
+    top: calc(50% + 0.5rem);
+    right: 3.75rem;
+    width: min(44%, 28.75rem);
+    margin: 0;
+    transform: translateY(-50%);
+  }
+  .event-star-title {
+    max-width: 50%;
+  }
+}
+
+/* A gold star lights: its line and itself fade up, and the star grows into place. Each waits its
+ * turn (`--i`), the fourteenth and last included, inside a second. A star that arrives later, when
+ * someone is connected with the page open, is a new element, so it alone lights. */
+@keyframes event-star-light {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes event-star-grow {
+  from {
+    transform: scale(0.3);
+  }
+}
+.event-star-figure {
+  --star-time: 320ms;
+  --star-step: 45ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-star-light {
+    animation: event-star-light var(--star-time) var(--ease-house) calc(var(--i) * var(--star-step)) both;
+  }
+  .event-star-light > g {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: event-star-grow var(--star-time) var(--ease-house) calc(var(--i) * var(--star-step)) both;
+  }
+}
+/* end event star maps */
+
 /* How much room the contacts A-Z rail reserves beside the content column. The rail
  * is thinner below `md` (28px on phones) than on desktop (36px), so the gutter follows
  * it: the rail publishes `var(--content-rail-gutter-size)` rather than a number, and

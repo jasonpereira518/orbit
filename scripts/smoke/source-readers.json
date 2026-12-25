@@ -242,12 +242,18 @@
     "src/lib/events/connectors/eventbrite.ts",
     "src/lib/events/connectors/luma.ts"
   ],
+  "smoke-event-star-map.ts": [
+    "src/app/theme.css",
+    "src/lib/events/star-map.ts"
+  ],
   "smoke-events-page.ts": [
     "src/actions/events.ts",
+    "src/app/(clerk)/(app)/(main)/events/page.tsx",
     "src/components/events/attendee-roster.tsx",
     "src/components/events/cover-palette-probe.tsx",
     "src/components/events/event-connections-card.tsx",
     "src/components/events/events-header.tsx",
+    "src/components/events/recommended-events-tab.tsx",
     "src/components/events/roster-import-panel.tsx",
     "src/lib/events/sync.ts",
     "src/lib/events/theme.ts",

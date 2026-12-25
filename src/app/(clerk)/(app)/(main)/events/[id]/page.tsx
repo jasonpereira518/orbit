@@ -122,6 +122,10 @@ export default async function EventDetailPage({
     (rows) => ({ ok: true as const, rows }),
     () => ({ ok: false as const })
   );
+  // The same count as the events list: a guest is known once their row points at a contact.
+  const guestCounts = rosterPromise.then((r) =>
+    r.ok ? { guests: r.rows.length, known: r.rows.filter((row) => row.contactId).length } : null
+  );
   const matchesPromise = matchRosterToNetwork(id).catch(() => []);
   const historyPromise = getRosterHistory(id).catch(() => []);
 
@@ -155,7 +159,7 @@ export default async function EventDetailPage({
       <BackLink fallbackHref="/events" label="Events" />
 
       {/* Themed Event Hero Banner */}
-      <EventHero event={event} />
+      <EventHero event={event} guestCounts={guestCounts} />
 
       {event.enrichError ? (
         <p className="rounded-xl border border-border/70 bg-card px-4 py-3 text-sm text-muted-foreground">

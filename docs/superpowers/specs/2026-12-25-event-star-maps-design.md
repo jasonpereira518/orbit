@@ -57,14 +57,13 @@ Each step starts with a failing test.
 **0. Catch up with `main`.** It is 69 commits ahead and changed the event card. Merge it in first.
 
 **1. The drawing rules.** New `src/lib/events/star-map.ts`, with no browser, database or Next code in it.
-- `eventStarMap({ id, guests, known, shape })`, where `shape` is `card`, `hero` or `phone`, returns the paths to draw.
+- `eventStarMap({ id, guests, known, shape })`, where `shape` is `card` or `hero`, returns where every star goes. A phone uses the `hero` drawing: the shape has a frame of its own, and the stylesheet puts it above the title there and beside it on a wide screen.
 - `eventSky(color)` in `src/lib/events/theme.ts` replaces `eventGradient`. It keeps a `linear-gradient` base.
 - Tests, in new `scripts/smoke-event-star-map.ts`:
   - same input, same drawing; different events, different shapes
   - going from `known` to `known + 1` moves no star, for every step from 0 to 20
   - gold stars equal `known` up to the cap; no gold at 0
   - lines never cross, and every star is inside the frame
-  - on the event page the shape stays clear of the title and the palette button
   - 0, 1, 7, 8, 14, 15, 40 and 5,000 guests all draw; more known than guests does not break it
   - a card is at most 3.5 KB, and the event page at most 12 KB
 
@@ -85,3 +84,10 @@ Each step starts with a failing test.
 4. Production build and page-size budget, then CI for the full suite.
 
 Then push to PR 897, extend its description, and send Jason pictures and a short recording from the real app. Not merged.
+
+## As built
+
+- **Clear of the title and the Theme color button:** the stylesheet decides this, so it was measured in a browser and not in a test. Every shape sits inside one ellipse, and that ellipse clears both at every width checked from 320 to 2,200 px.
+- **Sizes:** a full card is 3.0 KB and a full event page header 9.5 KB. A hundred cards take about 35 ms to draw on the server.
+- **Phone cards:** one long event title used to push every card on the page past the right edge of a phone. Fixed here, with a test, because it cut the constellations in half.
+- **Adding a recommended event** gives it a new id, so its constellation changes once, at that moment.
