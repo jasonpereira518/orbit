@@ -222,6 +222,13 @@ function cleaning() {
     ["a title is not a first name", cleaned("Hey Bob,", "Dr. Robert Hale"), "Hey {name},"],
     ["stored last name first", cleaned("Hey Bob,", "Hale, Robert"), "Hey {name},"],
     ["a company after the name is not a name", cleaned("Hi Jane, how is Acme,", "Jane Doe | Acme"), "Hi {name}, how is Acme,"],
+    ["a nickname when a comma moved the first name", cleaned("Hey Bob,", "Robert Hale, Stanford"), "Hey {name},"],
+    ["a name in brackets", cleaned("Hi Victor,", "Wei Zhang (Victor)"), "Hi {name},"],
+    ["...with the rest in another script", cleaned("Hi Kevin, 王小明你好,", "王小明 (Kevin)"), "Hi {name}, {name}你好,"],
+    ["...in full-width brackets", cleaned("Hi Kevin, 王小明你好,", "王小明（Kevin）"), "Hi {name}, {name}你好,"],
+    ["...a short form", cleaned("Hi Sasha,", "Alexandra Petrova [Sasha]"), "Hi {name},"],
+    ["a name stored in half-width kana", cleaned("ﾊﾅさん、", "ﾊﾅ"), "{name}さん、"],
+    ["pronouns in brackets are no name", cleaned("Hey Jane, Maya is in. She said so.", "Jane Doe (she / her)"), "Hey {name}, Maya is in. She said so."],
     ["nothing left of the name once it is tidied", cleaned("Hi Jane,", "(unknown)"), "Hi Jane,"],
     ["other accents are left as they were", cleaned("café, Sam,", "Sam Lee"), "café, {name},"],
   ];

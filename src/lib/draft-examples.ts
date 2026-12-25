@@ -60,17 +60,21 @@ const isLower = (name: string) => /^\p{Ll}/u.test(name);
  * grammar.
  */
 function withoutName(text: string, { fullName, preferredName }: { fullName: string; preferredName: string | null }): string {
+  // Full-width brackets, as in "王小明（Kevin）", become plain ones, which tidying knows.
+  const typed = fullName.replace(/[（）［］]/g, (bracket) => bracket.normalize("NFKC")).trim();
   // Without "Dr.", "PhD" or a company, which are no part of a name.
-  const person = formatPersonName(fullName);
+  const person = formatPersonName(typed);
   const parts = person?.fullName.split(" ") ?? [];
   // First, last and any between, but not the "de la" in one: those are everyday words.
   const own = parts.filter((part, i) => i === 0 || i === parts.length - 1 || !isLower(part));
-  const nicknames = [...new Set(text.match(/[\p{L}\p{M}]+/gu))].filter((word) =>
-    [person?.firstName ?? "", preferredName ?? ""].some((given) => sameGivenName(word, given))
-  );
+  // Tidying drops what is in brackets, which can be what they are called: "Wei Zhang (Victor)".
+  const bracketed = [...typed.matchAll(/[([{]([^)\]}]*)/g)].flatMap(([, inside]) => inside.split(/\s+/)).filter((word) => !isLower(word));
+  // The first word as typed too: "Robert Hale, Stanford" is tidied to start with the school.
+  const given = [person?.firstName ?? "", typed.split(/\s+/)[0], preferredName ?? ""];
+  const nicknames = [...new Set(text.match(/[\p{L}\p{M}]+/gu))].filter((word) => given.some((name) => sameGivenName(word, name)));
   // Group 1 is the full name, as stored or tidied, which one word alone can't be; (?!) matches nothing.
   const full = [fullName, person?.fullName ?? ""].flatMap((whole) => (/\S\s+\S/.test(whole) && spelling(whole)) || []);
-  const name = [`(${full.join("|") || "(?!)"})`, ...[preferredName ?? "", ...own, ...nicknames].flatMap((part) => spelling(part) ?? [])].join("|");
+  const name = [`(${full.join("|") || "(?!)"})`, ...[preferredName ?? "", ...own, ...bracketed, ...nicknames].flatMap((part) => spelling(part) ?? [])].join("|");
   const sent = text.normalize("NFD");
   // Only the first name found can open a message, with any part right beside it: in "hey tom, long
   // time no see" to Tom Long, "long" is the third word.
