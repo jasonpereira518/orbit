@@ -27,6 +27,8 @@ import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { purgeUserData } from "../src/lib/user-data";
 
 const USER = "smoke-own-words-user";
+/** Somebody else, with a long history of drafts. */
+const OTHER = "smoke-own-words-other";
 const FLAGS = [VOICE_EXAMPLES_SURFACE_KEY, `live:${VOICE_EXAMPLES_SURFACE_KEY}`];
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -91,7 +93,7 @@ async function refusing<T>(refused: RegExp, call: () => Promise<T>): Promise<T> 
   }
 }
 
-const LOOKUP = /from "draft_fingerprints".*&&/;
+const LOOKUP = /select[^]*from "draft_fingerprints"/;
 
 let maya = "";
 /** Someone to write to, and a mailbox that sends nothing. */
@@ -166,7 +168,7 @@ async function cleanup() {
   const db = await getDb();
   setProviderOverride("gmail", null);
   await purgeUserData(USER, { keepSettings: false }).catch(() => {});
-  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  await db.delete(draftFingerprints).where(inArray(draftFingerprints.userId, [USER, OTHER]));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
   await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, FLAGS));
   invalidateHiddenSurfaceKeys();
@@ -208,6 +210,7 @@ async function main() {
   check("a sent copy with a quoted reply under it is the same text", ownText(`${DRAFT}\n\nOn Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n> hello`) === ownText(DRAFT));
 
   await cleanup();
+  const db = await getDb();
   try {
     console.log("\nswitched off");
     check("the switch starts off", !(await voiceOn(USER)));
@@ -233,7 +236,31 @@ async function main() {
     await noteMessageLeft(USER, DRAFT, { aiBody: DRAFT });
     check("the same draft is kept once", (await rowsFor(DRAFT)) === 1);
     check("Orbit's draft pasted in as your own is still caught", !(await wroteThis(USER, DRAFT, { aiBody: null })));
-    check("only rows that share a run are read", (await knownRuns(USER, fingerprint(USER, DRAFT))).size === fingerprint(USER, DRAFT).length && (await knownRuns(USER, ["0000000000000000"])).size === 0 && (await knownRuns(USER, [])).size === 0);
+    const all = fingerprint(USER, DRAFT);
+    const some = [all[4]!, all[0]!, all[2]!];
+    const found = await knownRuns(USER, [...some, ...some, "0000000000000000"]);
+    check("a lookup answers with the runs it asked for that are known, and no others", found.size === 3 && some.every((run) => found.has(run)), `${found.size} of ${all.length}`);
+    check("every run of a known draft is known, and nothing asked is nothing known", (await knownRuns(USER, all)).size === all.length && (await knownRuns(USER, [])).size === 0);
+    await db.execute(sql`
+      insert into draft_fingerprints (user_id, text_hash, runs)
+      select ${OTHER}, md5(g::text), array(select substr(md5(g::text || '-' || i::text), 1, 16) from generate_series(1, 60) i)
+      from generate_series(1, 1000) g`);
+    const theirs = (await db.query.draftFingerprints.findFirst({ where: eq(draftFingerprints.userId, OTHER) }))!.runs;
+    check("another person's runs are never known", (await knownRuns(USER, theirs)).size === 0 && (await knownRuns(OTHER, theirs)).size === theirs.length);
+    // Not how fast, which is the machine's business, but how it grows: comparing every run with
+    // every other takes about 40 times as long for 40 times the runs, a hashed lookup barely longer.
+    const fastest = async (count: number) => {
+      const runs = Array.from({ length: count }, (_, n) => n.toString(16).padStart(16, "0"));
+      const took: number[] = [];
+      for (let k = 0; k < 4; k++) {
+        const start = performance.now();
+        await knownRuns(OTHER, runs);
+        took.push(performance.now() - start);
+      }
+      return Math.min(...took);
+    };
+    const [few, many] = [await fastest(100), await fastest(4_000)];
+    check("looking up 40 times the runs doesn't take 10 times as long", many < few * 10, `${few.toFixed(1)} ms, then ${many.toFixed(1)} ms`);
     const kept = JSON.stringify(await stored()).toLowerCase();
     check("no stored row holds a word of a message", !["priya", "catch up", "coffee", "pitched"].some((w) => kept.includes(w)));
     await noteMessageLeft(USER, "Thanks so much", { aiBody: "Thanks so much" });
@@ -246,7 +273,6 @@ async function main() {
     check("switched off later: still recording, same start", (await rows()) === 4 && +(await ownWordsSince(USER))! === +since!);
 
     console.log("\nthe same text leaving again");
-    const db = await getDb();
     await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
     await keepFingerprint(USER, DRAFT);
     const past = new Date(Date.now() - (RETENTION.draftFingerprintsDays + 1) * 86_400_000);

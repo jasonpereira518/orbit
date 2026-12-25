@@ -10,8 +10,8 @@
  * carries on whatever the switch says: a gap would let Orbit's drafts from those days pass as
  * theirs once it is back on. Only a preferences purge clears it, along with the fingerprints.
  */
-import { and, arrayOverlaps, eq, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { eq, sql } from "drizzle-orm";
+import { getDb, rowsOf } from "@/db";
 import { draftFingerprints, userSettings } from "@/db/schema";
 import type { Written } from "@/lib/compose-text";
 import { fingerprint, hashRun, isOwnWords, matchesRuns, ownText, plainWords } from "@/lib/own-words";
@@ -44,15 +44,21 @@ export async function ownWordsSince(userId: string): Promise<Date | null> {
   return stamped?.ownWordsSince ?? null;
 }
 
-/** Every run in this person's fingerprints that share one with `runs`; never the whole history. */
+/**
+ * Which of `runs` are in this person's fingerprints. Not by array overlap (`&&`), which compares
+ * every run with every other: 8 seconds for a hundred messages against 3,000 drafts.
+ */
 export async function knownRuns(userId: string, runs: string[]): Promise<Set<string>> {
   if (!runs.length) return new Set();
   const db = await getDb();
-  const rows = await db
-    .select({ runs: draftFingerprints.runs })
-    .from(draftFingerprints)
-    .where(and(eq(draftFingerprints.userId, userId), arrayOverlaps(draftFingerprints.runs, runs)));
-  return new Set(rows.flatMap((r) => r.runs));
+  // One array parameter, encoded as the column is: thousands of single ones can pass a driver's limit.
+  const rows = rowsOf<{ run: string }>(
+    await db.execute(sql`
+      select distinct run from ${draftFingerprints}, unnest(${draftFingerprints.runs}) as run
+      where ${draftFingerprints.userId} = ${userId} and run = any(${sql.param(runs, draftFingerprints.runs)}::text[])
+    `)
+  );
+  return new Set(rows.map((r) => r.run));
 }
 
 // The two halves with recording already known to be on, so a send reads the settings once.
