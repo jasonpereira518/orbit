@@ -138,9 +138,17 @@ export type FormatOptions = {
   lastStep?: boolean;
   /** Two real free times from the user's calendar (`@/lib/calendar-free-windows`). */
   windows?: string[] | null;
+  /** How they write to people they know (`habitsOf` in `@/lib/draft-examples`). */
+  habits?: Habits | null;
 };
 
-function signOff(name: string | null | undefined): string {
+/** Usual length in words and usual email sign-off; null where they have neither. */
+export type Habits = { words: [number, number] | null; signOff: string | null };
+
+const wordRange = ([low, high]: [number, number]) => (low === high ? `about ${low} words` : `${low} to ${high} words`);
+
+function signOff(name: string | null | undefined, usual?: string | null): string {
+  if (usual) return `Sign off exactly like this, on its own line or lines, and put nothing after it:\n${usual}`;
   const n = name?.trim();
   return n
     ? `Sign off with "Best," or "Thanks," ("Thanks," when the email asks for something) on its own line, then "${n}" on the next line.`
@@ -202,8 +210,8 @@ export function formatRules(kind: MessageKind, opts: FormatOptions = {}): string
         'Greeting: "Hi <their first name>," on its own line.',
         "They already know the sender, so no self-introduction: open with the shared context (where you last talked, what they said or did).",
         `One purpose, one ask. ${meetingAsk(opts.windows)}`,
-        signOff(opts.senderFullName),
-        "40 to 90 words in the body. No links unless the context gives one.",
+        signOff(opts.senderFullName, opts.habits?.signOff),
+        `${opts.habits?.words ? wordRange(opts.habits.words) : "40 to 90 words"} in the body. No links unless the context gives one.`,
         NO_ATTACHMENTS
       );
       break;
@@ -228,7 +236,7 @@ export function formatRules(kind: MessageKind, opts: FormatOptions = {}): string
       break;
     case "linkedin_dm":
       lines.push(
-        `Format: a direct message (LinkedIn DM or text) to someone already connected: 2 to 4 short lines, at most ${LINKEDIN_DM_MAX} characters.`,
+        `Format: a direct message (LinkedIn DM or text) to someone already connected: ${opts.habits?.words ? wordRange(opts.habits.words) : "2 to 4 short lines"}, at most ${LINKEDIN_DM_MAX} characters.`,
         "No subject line, no sign-off, no signature.",
         "If there is shared history, open with it instead of introducing the sender.",
         "End with one question."

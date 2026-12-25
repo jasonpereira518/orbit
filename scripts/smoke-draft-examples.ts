@@ -12,7 +12,7 @@ import "./smoke/_env";
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { appSurfaceFlags, contacts, draftFingerprints, interactions, userSettings, type ClosenessTier } from "../src/db/schema";
-import { avoidFrom, cleanExample, copies, copyNote, type VoiceExample } from "../src/lib/draft-examples";
+import { avoidFrom, cleanExample, copies, copyNote, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
 import { pickExamples } from "../src/lib/draft-examples-store";
 import { plainWords } from "../src/lib/own-words";
 import { keepFingerprint } from "../src/lib/own-words-store";
@@ -409,7 +409,38 @@ function copying() {
   check("a note for each kind, quoting nothing", /wording/.test(copyNote("words")) && /name/.test(copyNote("name")));
 }
 
+function habits() {
+  console.log("\nhabits");
+  const past = (channel: "email" | "linkedin") => (words: number, signOff: string | null = null): VoiceExample => ({ ...example(""), channel, words, signOff });
+  const email = past("email");
+  const linkedin = past("linkedin");
+  const INNER = { channel: "email", tier: "inner" } as const;
+  const MID = { channel: "email", tier: "mid" } as const;
+  const OUTER = { channel: "email", tier: "outer" } as const;
+  const NO_RING = { channel: "email", tier: null } as const;
+  const DM = { channel: "linkedin", tier: "inner" } as const;
+  const same = (got: unknown, want: unknown) => JSON.stringify(got) === JSON.stringify(want);
+  const thirty = [email(30), email(40)];
+
+  check("two emails of 30 and 40 words", same(habitsOf(thirty, INNER)!.words, [25, 45]));
+  check("the middle ring too", same(habitsOf(thirty, MID)!.words, [25, 45]));
+  check("the middle is the median", same(habitsOf([email(40), email(200), email(30)], INNER)!.words, [30, 50]));
+  check("never under 15 or over 150", same(habitsOf([email(9), email(10)], INNER)!.words, [15, 15]) && habitsOf([email(300), email(320)], INNER)!.words![1] === 150);
+  check("LinkedIn has no floor", same(habitsOf([linkedin(12), linkedin(14)], DM)!.words, [10, 15]));
+  check("and stops at 100", same(habitsOf([linkedin(90), linkedin(110)], DM)!.words, [75, 100]) && same(habitsOf([linkedin(200), linkedin(220)], DM)!.words, [100, 100]));
+  check("one email isn't a habit", habitsOf([email(30), linkedin(12)], INNER)?.words == null);
+  check("LinkedIn never sets an email's length", habitsOf([linkedin(12), linkedin(14)], INNER)?.words == null);
+  check("nothing to follow: null", habitsOf([email(30)], INNER) === null);
+  check("outer ring, or no ring: today's format", habitsOf(thirty, OUTER) === null && habitsOf(thirty, NO_RING) === null);
+  check("two emails signed the same way", habitsOf([email(30, "Cheers,\nJay"), email(40, "cheers\nJay")], INNER)!.signOff === "Cheers,\nJay");
+  check("signed differently: the full name stays", habitsOf([email(30, "Cheers,\nJay"), email(40, "Best,\nJay")], INNER)!.signOff === null);
+  check("two of three is enough", habitsOf([email(30, "Best,\nJay"), email(40, "Cheers,\nJay"), email(35, "cheers\nJay")], INNER)!.signOff === "Cheers,\nJay");
+  check("no exclamation mark is carried over", habitsOf([email(30, "Thanks!\nJay"), email(40, "Thanks!\nJay")], INNER)!.signOff === "Thanks\nJay");
+  check("a LinkedIn draft has no sign-off", habitsOf([email(30, "Cheers,\nJay"), email(40, "Cheers,\nJay")], DM) === null);
+}
+
 async function main() {
+  habits();
   cleaning();
   copying();
   await cleanup();

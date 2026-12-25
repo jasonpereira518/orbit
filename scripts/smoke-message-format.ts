@@ -100,6 +100,20 @@ async function main() {
   const dm = await draftWithFormat("linkedin_dm", async () => ({ body: "Good seeing you.\nJason" }), { senderFullName: "Jason Pereira" });
   check("but not to a DM", dm.body.endsWith("\nJason"));
 
+  console.log("habits");
+  const habits = { words: [25, 45] as [number, number], signOff: "Cheers,\nJay" };
+  const jason = { senderFullName: "Jason Pereira" };
+  const rules = formatRules("email_warm", { ...jason, habits });
+  check("the rules say so", rules.includes("25 to 45 words") && !rules.includes("40 to 90 words") && rules.includes("Cheers,\nJay") && !rules.includes("Jason Pereira"));
+  check("no habits: byte-identical", formatRules("email_warm", { ...jason, habits: null }) === formatRules("email_warm", jason));
+  const dmRules = formatRules("linkedin_dm", { habits: { words: [10, 20], signOff: null } });
+  check("a LinkedIn message still stops at 600", dmRules.includes("600") && dmRules.includes("10 to 20 words") && !dmRules.includes("2 to 4 short lines"));
+  check("equal ends are one number", formatRules("email_warm", { habits: { words: [15, 15], signOff: null } }).includes("about 15 words in the body"));
+  check(
+    "the other kinds don't change",
+    (["email_cold", "email_followup", "linkedin_note", "sms"] as const).every((kind) => formatRules(kind, { ...jason, habits }) === formatRules(kind, jason))
+  );
+
   console.log("reject");
   const BAD = "Hi Sam, an amazing talk.";
   /** One `draftWithFormat` run: what each call was told, and what came of it. */

@@ -2,8 +2,10 @@
  * One of the person's own past messages, made fit to show a model as an example of how they
  * write. Pure: which messages are used is `@/lib/draft-examples-store`.
  */
+import type { ClosenessTier } from "@/db/schema";
 import type { ComposeChannel } from "@/lib/compose-text";
 import { EVERYDAY_WORDS } from "@/lib/everyday-words";
+import type { Habits } from "@/lib/message-format";
 import { nameTokens } from "@/lib/names/key";
 import { sameGivenName } from "@/lib/names/nicknames";
 import { formatPersonName, HONORIFICS } from "@/lib/names/parse";
@@ -128,6 +130,39 @@ export function cleanExample(
   // The cut takes the word it lands in with it. With no space near, as in Japanese, only a placeholder.
   const text = chars.length > MAX_CHARS ? chars.slice(0, MAX_CHARS).join("").replace(/\s+\S{0,30}$|\{\w*$/, "") : whole;
   return { text, words, signOff: signOffOf(whole) };
+}
+
+/* ---------------------------------------------------------------------- habits ---- */
+
+/** The usual length, as a range around the median; null from fewer than two messages. */
+function usualWords(examples: VoiceExample[], channel: ComposeChannel): [number, number] | null {
+  if (examples.length < 2) return null;
+  const sorted = examples.map((example) => example.words).sort((a, b) => a - b);
+  const median = (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2;
+  const [floor, ceiling] = channel === "email" ? [15, 150] : [0, 100];
+  const end = (share: number) => Math.min(ceiling, Math.max(floor, Math.round((median * share) / 5) * 5));
+  return [end(0.75), end(1.25)];
+}
+
+/** The sign-off on two or more of them, as the first has it. Case and punctuation don't set two apart. */
+function usualSignOff(examples: VoiceExample[]): string | null {
+  const keys = examples.map((example) => (example.signOff ? plainWords(example.signOff).join(" ") : ""));
+  const at = keys.findIndex((key, i) => key && keys.indexOf(key, i + 1) >= 0);
+  // No draft has an exclamation mark, theirs included.
+  return at >= 0 ? examples[at].signOff!.replace(/!+/g, "") : null;
+}
+
+/**
+ * What a draft to someone they know takes from how they write. Null for anyone further out, and
+ * when the examples show no habit: the house format stands.
+ */
+export function habitsOf(examples: VoiceExample[], to: { channel: ComposeChannel | null; tier: ClosenessTier | null }): Habits | null {
+  const { channel, tier } = to;
+  if (!channel || (tier !== "inner" && tier !== "mid")) return null;
+  const own = examples.filter((example) => example.channel === channel);
+  const words = usualWords(own, channel);
+  const signOff = channel === "email" ? usualSignOff(own) : null;
+  return words || signOff ? { words, signOff } : null;
 }
 
 /* ------------------------------------------------------------------ no copying ---- */
