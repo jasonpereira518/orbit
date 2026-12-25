@@ -170,6 +170,30 @@ export function seriesUidOf(uid: string): string {
 }
 
 /**
+ * The uid of each series' most recent PAST occurrence (ties: whichever is seen last) — the one
+ * occurrence allowed to ask for a post-meeting follow-up.
+ *
+ * `isOccurrenceUid` alone (skip every synthesized occurrence, keep only the series' bare-uid
+ * master) is not sufficient: an expansion window has a back edge, so a series whose DTSTART is
+ * older than it never EMITS its master occurrence at all — every occurrence a caller sees for
+ * that series carries a suffixed uid, and that check suppressed every one of them. That
+ * satisfies "at most one per series" only in the degenerate, zero-follow-ups sense.
+ *
+ * A non-recurring event is its own series of one (`seriesUidOf` returns its uid unchanged), so
+ * it is always the most recent of its series.
+ */
+export function latestPastOccurrences(events: Array<{ uid: string; start: Date | null }>, now: Date): Set<string> {
+  const latest = new Map<string, { uid: string; at: number }>();
+  for (const { uid, start } of events) {
+    if (!start || start.getTime() > now.getTime()) continue;
+    const series = seriesUidOf(uid);
+    const current = latest.get(series);
+    if (!current || start.getTime() >= current.at) latest.set(series, { uid, at: start.getTime() });
+  }
+  return new Set([...latest.values()].map((o) => o.uid));
+}
+
+/**
  * Whether `rule` is inside the subset this module actually knows how to expand.
  *
  * BYSETPOS only means something paired with BYDAY on a MONTHLY rule ("the last Friday"), and

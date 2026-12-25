@@ -4,10 +4,23 @@
  * MCP all answer "when am I free?" the same way.
  */
 import { fromWallClockInput } from "@/lib/events/wall-clock";
+import { ymdInZone } from "@/lib/reminder-due-bucket";
 
 type BusyEvent = { startAt: Date; endAt: Date | null; allDay: boolean; selfResponse: string | null };
 
 export type FreeSlot = { start: Date; end: Date };
+
+/**
+ * The calendar days an event covers, both included. An all-day event is stored as dates: UTC
+ * midnight, with an end that is the day AFTER its last one. Read in the viewer's zone it lands
+ * a day early anywhere west of UTC. A timed event is filed under the day it starts.
+ */
+export function eventDays(e: { startAt: Date; endAt: Date | null; allDay: boolean }, tz: string): { first: string; last: string } {
+  const first = ymdInZone(e.startAt, e.allDay ? "UTC" : tz);
+  if (!e.allDay || !e.endAt) return { first, last: first };
+  const last = ymdInZone(new Date(e.endAt.getTime() - 1), "UTC");
+  return { first, last: last < first ? first : last };
+}
 
 /**
  * Gaps of at least `minMinutes` between `from` and `to` on `day` (YYYY-MM-DD, in `tz`).

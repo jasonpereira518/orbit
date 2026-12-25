@@ -3,8 +3,10 @@ import { LinkedInExportError, parseLinkedInConnectionsCsv } from "../src/lib/lin
 import { parseIcsEvents, peopleFromEvent } from "../src/lib/calendar-import";
 import type { Contact } from "../src/db/schema";
 import { normalizeEmailToCapture, normalizeIcsToCapture, normalizePastedCaptureText } from "../src/lib/capture-ingest";
-import { calendarMeetingExternalId } from "../src/lib/import-adapters/calendar";
+import { calendarAdapter, calendarMeetingExternalId } from "../src/lib/import-adapters/calendar";
 import { calendarExternalIdBase, interactionExternalId } from "../src/lib/ingest/external-id";
+import { calendarUploadRows, uploadedCalendarEvents } from "../src/lib/imports/calendar-upload";
+import { seriesUidOf } from "../src/lib/recurrence";
 
 const csv = `CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,DATE,SUBJECT,CONTENT
 c1,Jane Doe,Jane Doe,https://www.linkedin.com/in/jane-doe,Me,2024-06-01 12:00:00 UTC,,Hey about the internship
@@ -238,6 +240,10 @@ if (parseLinkedInConnectionsCsv(connectionsCsv).rows.length !== 1) {
   throw new Error("a real Connections export should still parse");
 }
 
+function same(label: string, got: unknown, want: unknown) {
+  if (got !== want) throw new Error(`${label}: expected ${String(want)}, got ${String(got)}`);
+}
+
 /**
  * Email and calendar files dropped on Capture. A real .eml is MIME: encoded names, base64 or
  * quoted-printable parts. Read raw, the model was handed base64 and named someone
@@ -245,9 +251,6 @@ if (parseLinkedInConnectionsCsv(connectionsCsv).rows.length !== 1) {
  */
 async function captureFiles() {
   const NY = "America/New_York";
-  const same = (label: string, got: unknown, want: unknown) => {
-    if (got !== want) throw new Error(`${label}: expected ${String(want)}, got ${String(got)}`);
-  };
   const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
   const multipart = [
     `From: =?UTF-8?B?${b64("José Álvarez")}?= <jose@example.com>`,
@@ -302,6 +305,77 @@ async function captureFiles() {
     same(`8pm in "${zone}" is 8pm`, named.includes("When: Tuesday 2026-11-03 20:00"), true);
   }
 }
+
+/** A calendar file dropped on /imports: which meetings it logs, and on whom. */
+function calendarUploads() {
+  const now = new Date("2026-12-16T12:00:00Z"); // a Wednesday
+  const ics = (...events: string[][]) =>
+    ["BEGIN:VCALENDAR", ...events.flatMap((lines) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"]), "END:VCALENDAR"].join("\n");
+  const read = (text: string, selfEmails: string[] = []) => uploadedCalendarEvents({ kind: "ics", text, selfEmails, now }).events;
+  const days = (events: Array<{ start: Date | null }>) => events.map((e) => e.start?.toISOString().slice(0, 10)).sort();
+
+  // A weekly 1:1 that began three years ago: its one VEVENT is dated outside the two-year window.
+  const weekly = read(
+    ics(
+      ["UID:weekly", "SUMMARY:Dana 1:1", "DTSTART;TZID=America/New_York:20231206T100000", "DTEND;TZID=America/New_York:20231206T103000", "RRULE:FREQ=WEEKLY", "EXDATE;TZID=America/New_York:20261125T100000", "ATTENDEE;CN=Dana Lee:mailto:dana@x.example"],
+      ["UID:weekly", "RECURRENCE-ID;TZID=America/New_York:20261209T100000", "SUMMARY:Dana 1:1 (moved)", "DTSTART;TZID=America/New_York:20261210T150000", "ATTENDEE;CN=Dana Lee:mailto:dana@x.example"],
+      ["UID:weekly", "RECURRENCE-ID;TZID=America/New_York:20261202T100000", "SUMMARY:Dana 1:1", "STATUS:CANCELLED", "DTSTART;TZID=America/New_York:20261202T100000", "ATTENDEE;CN=Dana Lee:mailto:dana@x.example"]
+    )
+  );
+  same("an uploaded weekly meeting is every week it happened", weekly.length > 95 && weekly.length < 110, true);
+  same(
+    "with the moved one moved, and the skipped and cancelled ones gone",
+    days(weekly).filter((d) => d! >= "2026-11-15").join(" "),
+    "2026-11-18 2026-12-10 2026-12-16 2026-12-23"
+  );
+  same("every one has its own id", new Set(weekly.map((e) => e.uid)).size, weekly.length);
+
+  // Two years of a daily meeting is more than one expansion returns, and it fills from the old end.
+  const daily = read(ics(["UID:daily", "SUMMARY:Daily", "DTSTART:20200101T090000Z", "RRULE:FREQ=DAILY", "ATTENDEE:mailto:dana@x.example"]));
+  same("a daily meeting reaches this week", days(daily).includes("2026-12-15") && days(daily).includes("2025-01-05"), true);
+  same("each day once", new Set(days(daily)).size, daily.length);
+
+  const guests = "ATTENDEE;CN=Dana Lee;PARTSTAT=ACCEPTED:mailto:dana@x.example";
+  const oneOffs = ics(
+    ["UID:kept", "SUMMARY:Coffee", "DTSTART:20261201T100000Z", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@x.example", guests],
+    ["UID:off", "SUMMARY:Coffee", "STATUS:CANCELLED", "DTSTART:20261202T100000Z", guests],
+    ["UID:no", "SUMMARY:Coffee", "DTSTART:20261203T100000Z", "ATTENDEE;PARTSTAT=DECLINED:mailto:Me@x.example", guests],
+    ["UID:undated", "SUMMARY:Coffee", guests]
+  );
+  same(
+    "cancelled, declined and undated events are not logged",
+    read(oneOffs, ["me@x.example"]).map((e) => e.uid).join(),
+    "kept"
+  );
+  same("a guest's own no is not the user's", read(ics(["UID:g", "SUMMARY:Coffee", "DTSTART:20261203T100000Z", "ATTENDEE;PARTSTAT=ACCEPTED:mailto:me@x.example", "ATTENDEE;PARTSTAT=DECLINED:mailto:dana@x.example"]), ["me@x.example"]).length, 1);
+
+  // One follow-up per series: only its latest past meeting asks for one.
+  const asking = calendarUploadRows(weekly, true, now).filter((r) => r.createFollowUps);
+  same("only a series' latest past meeting asks for a follow-up", asking.map((r) => r.start?.slice(0, 10)).join(), "2026-12-10");
+  const [reminder] = calendarAdapter.reminders!({ ...asking[0], start: new Date(Date.now() - 86_400_000).toISOString() }, "contact-1", "u");
+  same("its follow-up names the series, so next month's upload adds no second one", String(reminder.description).endsWith("Event weekly") && seriesUidOf(asking[0].eventUid) === "weekly" && asking[0].eventUid !== "weekly", true);
+  same("follow-ups turned off stay off", calendarUploadRows(weekly, false, now).some((r) => r.createFollowUps), false);
+
+  const csvEvents = (text: string) => uploadedCalendarEvents({ kind: "csv", text, selfEmails: [], now }).events;
+  // Outlook's own header row.
+  const outlook = csvEvents(
+    [
+      '"Subject","Start Date","Start Time","End Date","End Time","All day event","Meeting Organizer","Required Attendees","Optional Attendees","Description","Location"',
+      '"Roadmap","12/1/2026","10:00:00 AM","12/1/2026","10:30:00 AM","False","Lee, Dana","Park, Sam; Ana Ruiz","bo@x.example","",""',
+    ].join("\n")
+  );
+  same(
+    "Outlook's organizer and attendee columns are read, names with commas whole",
+    outlook[0]?.attendees.map((a) => a.email || a.name).join(" | "),
+    "Park, Sam | Ana Ruiz | bo@x.example | Lee, Dana"
+  );
+  const addresses = csvEvents('Subject,Start Date,Required Attendees,Organizer\nSync,12/1/2026,"dana@x.example, bo@x.example",ana@x.example');
+  same("addresses in those columns still split on commas", addresses[0]?.attendees.map((a) => a.email).join(" | "), "dana@x.example | bo@x.example | ana@x.example");
+  const google = csvEvents("Title,Start,Guests\nCoffee,2026-12-01 10:00,\"dana@x.example, Sam Park\"");
+  same("a Guests column still splits on commas", google[0]?.attendees.map((a) => a.email || a.name).join(" | "), "dana@x.example | Sam Park");
+  same("a row whose date can't be read is left out, not logged as today", csvEvents("Title,Start,Guests\nCoffee,sometime,dana@x.example").length, 0);
+}
+calendarUploads();
 
 captureFiles().then(
   () => {
