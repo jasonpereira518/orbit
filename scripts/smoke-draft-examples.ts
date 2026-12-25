@@ -282,12 +282,12 @@ function copying() {
 
   console.log("\n...names");
   const cases: [label: string, got: "words" | "name" | null, want: "words" | "name" | null][] = [
-    ["opening in both, so only possibly one", copied("Marcus says yes.", "Marcus says no."), null],
-    ["certain in the draft alone", copied("Ask Marcus.", "Marcus says no."), "name"],
-    ["a given name from the table, opening", copied("Mike says yes.", "Mike says no."), "name"],
+    ["opening both sentences, still a name", copied("Marcus says yes.", "Marcus says no."), "name"],
+    ["in mid-sentence in the draft alone", copied("Ask Marcus.", "Marcus says no."), "name"],
+    ["...as is one no table knows", copied("Denise mentioned you.", "Denise told me the news."), "name"],
     ["...but not an everyday word", copied("Grace under pressure.", "Grace be with you."), null],
     ["...which in mid-sentence is a name", copied("I saw Grace.", "I saw Grace there."), "name"],
-    ["a line break opens a sentence", copied("Right\nMarcus says yes", "Sure\nMarcus says no"), null],
+    ["...and on a line of its own", copied("Right\nMarcus says yes", "Sure\nMarcus says no"), "name"],
     ["days, months and what everybody capitalises", copied("See you Friday in May, on Zoom or LinkedIn, I'm the CEO.", "Not Friday, not May, not Zoom or LinkedIn, I'm no CEO."), null],
     ["a possessive is the same name", copied("I liked Marcus’s talk.", "I met Marcus there."), "name"],
     ["...and in the context", copied("Ask Marcus.", "I met Marcus there.", "Marcus's deck"), null],
@@ -297,7 +297,7 @@ function copying() {
     ["a capital inside", copied("Ask McKinsey.", "I left McKinsey then."), "name"],
     ["half of a hyphenated name", copied("Ask Marie.", "I saw Anne-Marie there."), "name"],
     ["one word of a two-word name", copied("Ask about Labs.", "I joined Finch Labs then."), "name"],
-    ["a title ends no sentence", copied("Ask Dr. Patel.", "I saw Dr. Patel there."), "name"],
+    ["a title is no name, the surname is", copied("Ask Dr. Patel.", "I saw Dr. Patel there."), "name"],
     ["the placeholder is no name", copied("Ask them.", "Tell {name} I said hello."), null],
     ["a name in the sign-off is left out", copied("Ask them.\n\nBest,\nMarcus", "Call me.\n\nBest,\nMarcus"), null],
     ["a short last line with a full stop is not one", copied("Right.\nAsk Marcus.", "I met Marcus there."), "name"],
@@ -352,7 +352,7 @@ function copying() {
   check("...up to its last comma", copied("How is Marcus?", `${lunch}Best to Marcus,\nJay`) === "name");
   check("...and what follows is the signature", copied("Ask Jay.", `${lunch}Thanks, Jay`) === null);
 
-  console.log("\n...what opens a sentence");
+  console.log("\n...capitals that are no names");
   const opened: [label: string, draft: string, message: string][] = [
     ["after a greeting's comma", "Hi Sam,\n\nHope the new office works.", "Hi {name}, Hope you had a good trip."],
     ["after an emoji", "Let me know which day.", "Great seeing you 😊 Let me know about lunch."],
@@ -363,12 +363,27 @@ function copying() {
     ["VP and Head are no names", "Who is the VP, or the Head?", "I met the VP and the Head there."],
   ];
   for (const [label, draft, message] of opened) check(label, copied(draft, message) === null);
-  check("a comma, a bracket or a quote doesn't open one", ["I saw them, Marcus too.", "I saw them (Marcus too).", "I saw “Marcus” there."].every((message) => copied("Ask Marcus.", message) === "name"));
-  check("an initial's stop ends none", copied("Do you know J. Whitlock?", "I had lunch with J. Whitlock there.") === "name");
+  check("a name is one after a comma, in a bracket or in quotes", ["I saw them, Marcus too.", "I saw them (Marcus too).", "I saw “Marcus” there."].every((message) => copied("Ask Marcus.", message) === "name"));
+  check("a surname after an initial", copied("Do you know J. Whitlock?", "I had lunch with J. Whitlock there.") === "name");
+
+  const polite = ["Please let me know if you have any questions.", "I hope this email finds you well.", "Thanks for getting back to me so quickly."];
+  for (const line of polite) check(`"${line}" is anybody's`, copied(line, line) === null);
+  check("\"How\" after an initial-like stop is no name", copied("How are you celebrating?", "Saw you closed the Series A. How are you celebrating?") === null);
+  check("he, she and they make a run count", ["We had to let her go last week.", "We had to let him go last week.", "I think it is their last week here."].every((line) => copied(line, line) === "words"));
+  check("...and are no names", copied("I asked them. They agreed. She did too.", "They said yes. She said no.") === null);
+  check("contractions are no names", copied("So it’s on. Let’s see. That’s all, and I’m glad.", "It’s here. Let’s go. That’s it, I’m sure.") === null);
 
   console.log("\n...everyday given names");
   const will = "I had lunch with Will there.";
   check("\"she will\" in the context doesn't clear Will", copied("Have you talked to Will lately?", will, `${CONTEXT}\nNotes: she will send the deck`) === "name");
+  const hopes: [draft: string, message: string][] = [
+    ["Hope all is well.", "Hi Priya Hope you are well."],
+    ["Hope all is well.", "Hi Priya, Hope you are well."],
+    ["Will you be around?", "I had lunch with Will there."],
+  ];
+  check("opening a sentence, they are words", hopes.every(([draft, message]) => copied(draft, message) === null));
+  check("...after a greeting word they are names", copied("Hi Will,\n\nHow is Finch?", will) === "name");
+  check("...and so when only the example has one so", copied("I saw Grace.", "Hi Grace, lunch soon?") === "name");
   check("...\"Name: Will Chen\" does", copied("Hi Will,\n\nHow is Finch?", will, "Name: Will Chen\nCompany: Finch") === null);
 
   check("a note for each kind, quoting nothing", /wording/.test(copyNote("words")) && /name/.test(copyNote("name")));
