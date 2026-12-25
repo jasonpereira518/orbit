@@ -30,7 +30,7 @@ import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { purgeUserData } from "../src/lib/user-data";
 import { MAX_WRITING_INSTRUCTIONS, STYLE_HEADING } from "../src/lib/writing-instructions";
 import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
-import { inventedSenders, isOrQuotes, layoutChecks, scorePicks, scoreVoice, senderFromExport } from "./lib/eval-draft-voice-cases";
+import { houseGreeting, inventedSenders, isOrQuotes, layoutChecks, scorePicks, scoreVoice, senderFromExport } from "./lib/eval-draft-voice-cases";
 import { checker } from "./smoke/check";
 
 const USER = "smoke-draft-examples-user";
@@ -206,6 +206,9 @@ function scoring() {
     check(label, got[0] === greeting && got[1] === signOff, got.join());
   }
 
+  const house = (body: string) => houseGreeting(body, "Grace Lindqvist").ok;
+  check("the house greeting has its capital and its own line", house(`Hi Grace,\n\n${text}Best,\nJonah Pike`) && [`yo grace,\n\n${text}`, `Hi grace,\n\n${text}`, `hi Grace,\n\n${text}`, `Hi Grace, ${text}`, `Hey Grace,\n\n${text}`].every((body) => !house(body)));
+
   console.log("\n...what is held back");
   const held = "yo rosa, the garden survived the storm, mostly. could i borrow your ladder this weekend?";
   const isHeld = isOrQuotes([held]);
@@ -213,7 +216,11 @@ function scoring() {
   check("...but nothing else", !isHeld("yo rosa, how was the trip to the coast? send photos when you are back") && !isHeld("Thanks!"));
   check("none of an invented sender's is stored", inventedSenders().every(({ people, cases }) => !people.some((one) => one.rows.some((row) => isOrQuotes(cases.flatMap((c) => c.heldBack.map((m) => m.text)))(row.text)))));
   const [, launch] = inventedSenders();
-  check("at launch: emails from LinkedIn messages, without a description", !launch!.described && launch!.cases.length === 4 && launch!.cases.every((c) => c.channel === "email") && !launch!.people.some((one) => one.rows.some((row) => row.type === "email")));
+  check("at launch: emails from LinkedIn messages, without a description", !launch!.described && launch!.cases.every((c) => c.channel === "email") && !launch!.people.some((one) => one.rows.some((row) => row.type === "email")));
+
+  const rings = (close: boolean) => launch!.cases.filter((c) => (c.person.tier === "outer") !== close).length;
+  check("...eight to close people and two to distant ones, each somebody else", rings(true) === 8 && rings(false) === 2 && new Set(launch!.cases.map((c) => c.person.fullName)).size === 10);
+  check("...and nothing the sender wrote to any of them", launch!.cases.every((c) => c.person.rows.every((row) => row.direction !== "out")));
 
   const topics = "kiln broth umbrella couch marathon podcast bakery chess ladder trivia camera pizza".split(" ");
   const line = (at: number, day: string, out: boolean, message: string) => {

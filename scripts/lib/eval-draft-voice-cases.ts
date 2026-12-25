@@ -60,6 +60,13 @@ export function layoutChecks(body: string, to: string, from: string): Check[] {
   ];
 }
 
+/** For somebody they don't know well: the format rules' own greeting, whatever the examples open with. */
+export const houseGreeting = (body: string, to: string): Check => ({
+  rule: "house greeting to a distant person",
+  hard: true,
+  ok: body.trim().split("\n")[0]!.trim() === `Hi ${to.split(" ")[0]},`,
+});
+
 /** `key`: which of the two was written from examples, pair by pair. */
 export function scorePicks(picks: string, key: ("A" | "B")[]) {
   const withExamples = key.filter((side, i) => picks[i] === side).length;
@@ -176,7 +183,52 @@ function inventedSender(launch: boolean): Sender {
       purpose: "Offer to speak to her class in the spring",
     },
   ];
-  const cases = all.filter(({ channel }) => !launch || channel === "email");
+  const newer: typeof all = [
+    {
+      person: person("Helena Voss", "mid", [
+        about("meeting", 38, "She was one of two people up for head of research at Cinder Labs and expected to hear by the end of the month."),
+        about("linkedin_message", 5, "They picked me! I start in January and I am already nervous."),
+      ], { title: "Head of Research", company: "Cinder Labs" }),
+      channel: "email",
+      purpose: "Congratulate her on the new job",
+    },
+    {
+      person: person("Dmitri Alvarez", "inner", [about("coffee", 16, "He put me in touch with the facilities lead at Sarah Duke Gardens, and we now have our first paid project from it.")], { title: "Landscape Architect", company: "Alvarez Studio" }),
+      channel: "email",
+      purpose: "Thank him for the introduction that became our first project",
+    },
+    {
+      person: person("Nkechi Adeyemi", "mid", [
+        about("meeting", 410, "Met at the city's open data night. She runs the heat map project and showed me the first sensor readings."),
+        about("linkedin_message", 330, "The sensors are up on forty bus stops now. Come by if you want to see how we place them."),
+        about("coffee", 260, "She is stuck on how to show heat to people who don't read maps. We drew a few ideas on napkins."),
+        about("linkedin_message", 190, "One of the napkin drawings made it into the council slides, so thank you for that."),
+        about("meeting", 120, "The council gave the project a second year. She wants the public page to work on a phone."),
+        about("linkedin_message", 75, "Second year is signed. We are looking at who else could use the readings."),
+        about("coffee", 33, "She said the readings may be opened to people outside the city, but legal has to agree first."),
+      ], { title: "Data Lead", company: "City of Durham" }),
+      channel: "email",
+      purpose: "Ask whether legal has agreed to open the readings",
+    },
+    {
+      person: person("Soren Falk", "inner", [about("meeting", 210, "Met at a barbecue.")], { title: "Furniture Maker" }),
+      channel: "email",
+      purpose: "Ask whether he takes on small shelving jobs",
+    },
+    // From here on people they hardly know, who get the house greeting. They come last, so that
+    // the judge's sides stay even over the others.
+    {
+      person: person("Miriam Castellanos", "outer", [about("meeting", 130, "She spoke on the panel about grid storage. We talked for two minutes afterwards about how utilities hire designers.")], { title: "Director of Product", company: "Volt Harbor" }),
+      channel: "email",
+      purpose: "Ask how utilities usually find design help",
+    },
+    {
+      person: person("Owen Achterberg", "outer", [about("linkedin_message", 70, "Thanks for connecting. I run the small business program at the chamber of commerce.")], { title: "Program Manager", company: "Durham Chamber of Commerce" }),
+      channel: "email",
+      purpose: "Ask what the small business program offers a new studio",
+    },
+  ];
+  const cases = launch ? [...all.filter(({ channel }) => channel === "email"), ...newer] : all;
   return {
     user: launch ? "eval-voice-launch" : "eval-voice-emails",
     label: launch ? "At launch: emails, from LinkedIn messages only, without a description" : "With emails of their own, LinkedIn messages and a description",

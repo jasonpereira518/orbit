@@ -8,7 +8,8 @@
  * judge: how far off the length is, whether the greeting, the sign-off and the way a name is typed
  * match, and which draft a judge model finds closer. It also counts first drafts the copying check
  * refused, copies that got through, and house rules broken (`./lib/draft-format-checks`, and an
- * email's layout). Two invented senders, and each has to pass by itself.
+ * email's layout). Two invented senders, and each has to pass by itself. Emails to people the
+ * sender hardly knows have to open with the house greeting, so the judge is not asked about those.
  *
  *   npx tsx scripts/eval-draft-voice.ts --keys-from ../../.env.local --runs 2
  *   npx tsx scripts/eval-draft-voice.ts --keys-from ../../.env.local --messages ~/messages.csv --before 2026-03-01
@@ -22,7 +23,7 @@
  * first. No message text is printed, and the database is in memory, so nothing but those two files
  * is written to disk.
  *
- * Exits 0 when it passes, and with `--messages` when the pairs are written. About 120 AI calls
+ * Exits 0 when it passes, and with `--messages` when the pairs are written. About 170 AI calls
  * with `--runs 2`, and 60 with `--messages`.
  */
 import "./smoke/_env";
@@ -40,7 +41,7 @@ import { completeJson } from "../src/lib/ai";
 import { fenceUntrusted } from "../src/lib/ai-security";
 import { bootstrapAuthenticatedUser } from "../src/lib/auth";
 import { encrypt } from "../src/lib/crypto";
-import { avoidFrom, copies, copyNote, type Avoid } from "../src/lib/draft-examples";
+import { avoidFrom, copies, copyNote, isClose, type Avoid } from "../src/lib/draft-examples";
 import { pickExamples } from "../src/lib/draft-examples-store";
 import { buildContactFollowUpDraftPrompt, followUpKind, generateContactFollowUpDraft, type FollowUpDraft } from "../src/lib/follow-up-drafts";
 import { LinkedInExportError } from "../src/lib/linkedin-connections";
@@ -50,14 +51,19 @@ import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { distillStyleProfile } from "../src/lib/writing-style-profile";
 import { hardChecks } from "./lib/draft-format-checks";
-import { PAIRS, Stop, inventedSenders, isOrQuotes, layoutChecks, scorePicks, scoreVoice, senderFromExport, type Case, type Channel, type Row, type Sender } from "./lib/eval-draft-voice-cases";
+import { PAIRS, Stop, houseGreeting, inventedSenders, isOrQuotes, layoutChecks, scorePicks, scoreVoice, senderFromExport, type Case, type Channel, type Row, type Sender } from "./lib/eval-draft-voice-cases";
 
 const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
 const ROUNDS = 3;
 const OUT = join(__dirname, "../.superpowers/voice-test");
 const PAIRS_FILE = join(OUT, "pairs.md");
 const KEY_FILE = join(OUT, "key.json");
-const flag = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
+/** `--name value` or `--name=value`; "" when the value was forgotten, undefined without the flag. */
+function flag(name: string): string | undefined {
+  const at = process.argv.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+  if (at < 0) return undefined;
+  return process.argv[at] === name ? (process.argv[at + 1] ?? "") : process.argv[at]!.slice(name.length + 1);
+}
 const CSV = flag("--messages");
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
@@ -237,7 +243,7 @@ async function judge(user: string, held: string, a: string, b: string): Promise<
 type ArmName = "today" | "examples";
 const newArm = () => ({ drafts: 0, none: 0, shown: 0, words: 0, distance: 0, greeted: 0, signed: 0, laidOut: 0, naming: 0, named: 0, placeholders: 0, rewritten: 0, broken: [] as string[] });
 /**
- * What is counted on one channel. A judge that can't tell two drafts apart goes by their side, so
+ * What is counted on one channel, with distant people apart. A judge that can't tell two drafts apart goes by their side, so
  * a pair says something only when every round agrees.
  */
 const newCount = () => ({
@@ -262,7 +268,7 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
   show(`\n════ ${sender.label}`);
   const voice = await describe(sender);
   const usual = { email: usualOn(sender, "email"), linkedin: usualOn(sender, "linkedin") };
-  const counts = new Map<Channel, ReturnType<typeof newCount>>();
+  const counts = new Map<string, ReturnType<typeof newCount> & { channel: Channel }>();
   const pairs: Pair[] = [];
   const db = await getDb();
 
@@ -296,6 +302,7 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
     const signed = signOffOf(body) === signOff;
     const typed = nameTyped(body, c.person.fullName);
     const layout = c.channel === "email" ? layoutChecks(body, c.person.fullName, sender.name) : [];
+    if (layout.length && !isClose(c.person.tier)) layout.push(houseGreeting(body, c.person.fullName));
     const broken = [...hardChecks({ kind: followUpKind(c.channel), forbid: c.forbid }, result), ...layout].filter((check) => !check.ok);
     arm.drafts++;
     arm.words += length;
@@ -314,8 +321,10 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
   for (let run = 0; run < runs; run++) {
     for (const [i, c] of sender.cases.entries()) {
       const label = CSV ? `run ${run + 1}, case ${i + 1}` : `run ${run + 1}, ${c.channel} to ${c.person.fullName}`;
-      const count = counts.get(c.channel) ?? newCount();
-      counts.set(c.channel, count);
+      const close = isClose(c.person.tier);
+      const group = close ? c.channel : `${c.channel} to distant people`;
+      const count = counts.get(group) ?? { ...newCount(), channel: c.channel };
+      counts.set(group, count);
       // Thrown away but for its purpose, so that neither draft below is the one that chose it.
       const purpose = c.purpose ?? (await engine(false, c, null).then((first) => first.purpose, () => null));
       if (!purpose) {
@@ -347,6 +356,7 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
       }
       if (!today || !own) continue;
       if (run === 0) pairs.push({ to: c.person.fullName, about: purpose, today: today.body, examples: own.body });
+      if (!close) continue;
 
       const held = c.heldBack[(i + run) % c.heldBack.length]!.text;
       const answers = await Promise.all(
@@ -372,10 +382,10 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
   }
 
   tell(`\n${sender.label} (${model}, ${sender.cases.length} cases, ${runs} run${runs === 1 ? "" : "s"})`);
-  for (const [channel, { arms, refused, copied, judge }] of counts) {
+  for (const [group, { channel, arms, refused, copied, judge }] of counts) {
     const row = (label: string, value: (arm: ReturnType<typeof newArm>) => string | number) => tell(`  ${label.padEnd(42)}${String(value(arms.today)).padEnd(12)}${value(arms.examples)}`);
     const each = (total: number, of: number) => (of ? (total / of).toFixed(1) : "none");
-    tell(`  ${channel.padEnd(42)}${"today".padEnd(12)}with examples`);
+    tell(`  ${group.padEnd(42)}${"today".padEnd(12)}with examples`);
     row("drafts", (arm) => arm.drafts);
     row("no draft at all", (arm) => arm.none);
     row("first prompt held examples", (arm) => arm.shown);
@@ -392,6 +402,10 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
     row("first drafts with a {placeholder}", (arm) => arm.placeholders);
     for (const [name, arm] of Object.entries(arms)) for (const miss of arm.broken) tell(`    MISS [${name}] ${miss}`);
     tell(`  first drafts refused as copies: ${refused.words + refused.name} (${refused.words} for words, ${refused.name} for a name). Copied: ${copied}`);
+    if (!judge.pairs) {
+      tell("  the judge was not asked\n");
+      continue;
+    }
     tell(`  judge took the draft from examples in ${judge.won} of ${judge.rounds} rounds, said A in ${judge.sideA}, gave no answer in ${judge.unanswered}`);
     tell(`  of ${judge.pairs} pairs, every round for examples in ${judge.always}, every round for today in ${judge.never}\n`);
   }
@@ -424,8 +438,6 @@ async function main(): Promise<boolean> {
   if (!key) throw new Stop("Needs ORBIT_EVAL_OPENAI_KEY, or --keys-from <env file> with OPENAI_API_KEY");
   const model = flag("--model") ?? "gpt-4.1";
   const runs = Math.max(1, Number(flag("--runs") ?? 1));
-  // A day that was forgotten must stop it, not let everything through.
-  const before = process.argv.includes("--before") ? (flag("--before") ?? "") : undefined;
 
   if (!CSV) {
     const passed: boolean[] = [];
@@ -434,7 +446,11 @@ async function main(): Promise<boolean> {
     return passed.every(Boolean);
   }
 
-  const { pairs, missing } = await trial(senderFromExport(readFileSync(CSV, "utf8"), before), key, model, runs);
+  // A day that was forgotten is "", which stops it rather than let everything through.
+  const before = flag("--before");
+  const sender = senderFromExport(readFileSync(CSV, "utf8"), before);
+  say(before === undefined ? "Uses messages from any day: no --before was given" : `Uses messages from before ${before} only`);
+  const { pairs, missing } = await trial(sender, key, model, runs);
   if (pairs.length < PAIRS) throw new Stop(`Only ${pairs.length} of ${PAIRS} pairs came out (${callsInAll} AI calls, ${missing} drafts missing), so nothing was written`);
   // As many of each, in any order, so picking one side throughout gets half.
   const order = pairs.map((_, i): "A" | "B" => (i % 2 ? "B" : "A")).map((side) => ({ side, at: Math.random() })).sort((a, b) => a.at - b.at).map(({ side }) => side);
