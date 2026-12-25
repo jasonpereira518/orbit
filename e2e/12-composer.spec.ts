@@ -491,6 +491,7 @@ test("a double-click on Copy asks whether it was sent, and marks nothing", async
   await expect(box.getByText("Did you send it?")).toBeVisible();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" })).toHaveCount(0);
   // The keyboard still answers at once, and finds the reminder open and nothing logged before it.
+  await expect(box.getByRole("button", { name: "Mark as sent" })).toBeEnabled();
   await box.getByRole("button", { name: "Mark as sent" }).press("Enter");
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent — 1 reminder closed" })).toBeVisible();
   await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 60_000 });
