@@ -4,12 +4,14 @@
  * draft is recognised when it comes back lightly edited, that stock phrases from many drafts
  * don't add up to one, that only keyed hashes are kept, also while the key changes, when recording
  * starts and carries on, that a failure on a send path is reported, never thrown, and
- * what each way out (sent, copied, marked as sent) records on the message it logs.
+ * what each way out (sent, copied, marked as sent) records on the message it logs, and that what
+ * the extension suggests is remembered as Orbit's.
  *
- * Local PGlite, a fake Gmail. Run: npx tsx scripts/smoke-own-words.ts
+ * Local PGlite, a fake Gmail, stubbed Gemini. Run: npx tsx scripts/smoke-own-words.ts
  */
 import "./smoke/_env";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { appSurfaceFlags, contacts, draftEdits, draftFingerprints, emailSends, gmailConnections, interactions, userSettings } from "../src/db/schema";
@@ -27,6 +29,11 @@ import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { purgeUserData } from "../src/lib/user-data";
+
+// `after()` only works inside a request; its callbacks are kept, to run when a check wants them.
+// The real module object (not an ESM namespace): the app reads the property at call time.
+let afterwards: (() => unknown)[] = [];
+(createRequire(__filename)("next/server") as { after: (fn: () => unknown) => void }).after = (fn) => void afterwards.push(fn);
 
 const USER = "smoke-own-words-user";
 /** Somebody else, with a long history of drafts. */
@@ -209,6 +216,36 @@ async function markSent({ notes, written }: { notes?: string; written?: Written 
 async function outcome(used: { aiText: string | null; finalText: string }) {
   await (await getDb()).delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
   return recordDraftEdit(USER, { surface: "compose", kind: "linkedin", ...used });
+}
+
+/** The extension asks for things to say to somebody on LinkedIn, and the model writes these. */
+async function suggest(texts: string[]) {
+  const env = process.env as Record<string, string | undefined>;
+  const names = ["NODE_ENV", "ORBIT_DEMO_DATA", "EXTENSION_DEV_SECRET", "EXTENSION_DEV_USER_ID"];
+  const was = names.map((name) => env[name]);
+  Object.assign(env, { NODE_ENV: "development", ORBIT_DEMO_DATA: "off", EXTENSION_DEV_SECRET: "smoke-extension-dev-secret", EXTENSION_DEV_USER_ID: USER });
+  const { fetch } = globalThis;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!/generativelanguage/.test(input instanceof Request ? input.url : String(input))) return fetch(input, init);
+    const starters = texts.map((text) => ({ text, kind: "opener", basis: "Works at Finch" }));
+    return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ starters }) }] }, finishReason: "STOP" }], usageMetadata: {} });
+  }) as typeof globalThis.fetch;
+  const url = "https://www.linkedin.com/in/smoke-own-words";
+  const nobody = Object.fromEntries(["headline", "title", "location", "school", "email", "handle", "profileUrl", "photoUrl"].map((key) => [key, null]));
+  const seen = (value: string) => ({ value, source: "page", confidence: "high" });
+  const page = {
+    schemaVersion: 1, site: "linkedin", adapterVersion: "smoke", kind: "person", url, sourceUrl: url, capturedAt: new Date().toISOString(),
+    identity: { ...nobody, name: seen("Sam Lee"), company: seen("Finch") }, text: { blob: "", truncated: false, charCount: 0, fromSelection: false }, warnings: [],
+  };
+  try {
+    const { POST } = await import("../src/app/api/extension/starters/route");
+    const headers = { "content-type": "application/json", "x-orbit-dev-secret": "smoke-extension-dev-secret" };
+    const res = await POST(new Request("https://orbit.test/api/extension/starters", { method: "POST", headers, body: JSON.stringify({ page, limit: 3 }) }));
+    return (await res.json()) as { ok: boolean; data?: { starters: { text: string; source: string }[] } };
+  } finally {
+    globalThis.fetch = fetch;
+    names.forEach((name, i) => (was[i] === undefined ? delete env[name] : (env[name] = was[i])));
+  }
 }
 
 /** The smoke runner shares one PGlite across scripts, so this leaves nothing behind. */
@@ -410,6 +447,20 @@ async function main() {
     check("marked as sent, their words", (await markSent({ notes: MINE, written: { aiBody: null } })).ownWords === true);
     check("marked as sent, Orbit's draft", (await markSent({ notes: DRAFT, written: { aiBody: DRAFT } })).ownWords === null && (await rowsFor(DRAFT)) === 1);
     check("marked with no message: nothing to note", (await markSent({})).ownWords === null && (await rows()) === 0);
+
+    console.log("\nsuggested in the extension");
+    await db.update(userSettings).set({ aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") }).where(eq(userSettings.userId, USER));
+    await onlyKnown([]);
+    const OPENERS = ["how is the spring hiring at Finch going so far, still looking for designers?", "saw that Finch opened a second studio, what made you pick that part of town?"];
+    afterwards = [];
+    const suggested = await suggest(OPENERS);
+    const heuristic = suggested.data?.starters.filter((s) => s.source === "heuristic") ?? [];
+    check("two written by the model, and one that isn't", suggested.data?.starters.length === 3 && heuristic.length === 1 && fingerprint(USER, heuristic[0]!.text).length > 0, JSON.stringify(suggested));
+    check("the answer doesn't wait for the recording", (await rows()) === 0 && afterwards.length > 0, `${await rows()} rows`);
+    await Promise.all(afterwards.map((run) => run()));
+    check("the model's are remembered as Orbit's, the other isn't", (await rows()) === 2 && (await rowsFor(OPENERS[0]!)) === 1 && (await rowsFor(OPENERS[1]!)) === 1, `${await rows()} rows`);
+    const unrecorded = await reporting(() => refusing(/"?draft_fingerprints"?/, () => Promise.all(afterwards.map((run) => run())).then(() => "done", () => "threw")));
+    check("...and a failure is reported, not thrown", unrecorded.answer === "done" && unrecorded.warned.length === 1 && unrecorded.warned[0]!.includes("extension.starters"), JSON.stringify(unrecorded));
 
     console.log("\nrecording fails, the message still goes");
     const asked = await reporting(() => refusing(LOOKUP, () => queue({ body: MINE, written: { aiBody: null } })));
