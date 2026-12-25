@@ -868,6 +868,14 @@ async function transitions() {
     isAiAccessError(r.err) && (r.err as AiAccessError).reason === "managed_limit" && r.count === 0, r.err);
   check("…with words that say so (a Pro account's: pack or Max)", friendlyError(r.err, "x") === refusalCopyFor("managed_limit", "orbit") && /move to Max/.test(friendlyError(r.err, "x")));
   check("…and the UI is told the same", (await getAiAccessStatus(U.capped)).reason === "managed_limit");
+  // A batch submitted while there WERE credits is paid for: it must still be readable.
+  const holdsBefore = (await db.select().from(creditHolds).where(eq(creditHolds.userId, U.capped))).length;
+  const batch = { provider: "anthropic", model: "claude-haiku-4-5", operation: "relationship.digest" } as const;
+  const cappedNow = await resolveAiAccess(U.capped);
+  const reader = cappedNow.batchReader({ ...batch, keyOwner: "orbit" });
+  check("…but a batch already submitted on Orbit's key can still be collected", reader?.provider === "anthropic" && reader.model === batch.model, reader);
+  check("…holding nothing more for it", (await db.select().from(creditHolds).where(eq(creditHolds.userId, U.capped))).length === holdsBefore);
+  check("…and one sent on a key they have since removed cannot", cappedNow.batchReader({ ...batch, keyOwner: "user" }) === null);
 
   console.log("\nOnly the call already in flight gets through");
   await setAllowance(1);

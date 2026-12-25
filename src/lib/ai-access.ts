@@ -880,6 +880,18 @@ export class AiAccess {
     return this.grant(choice.provider, choice.source, choice.model, operation);
   }
 
+  /**
+   * A grant to collect, or delete, a batch that was already submitted, on the key that
+   * submitted it. No credits are held: reading results costs nothing, and the batch's own hold
+   * covers what they settle at. So a balance spent since, a paused or dry pool, or a newly
+   * picked provider cannot throw away finished work. Null when that key is gone.
+   */
+  batchReader(job: { provider: AiProvider; model: string; keyOwner: "user" | "orbit"; operation: string }): AiGrant | null {
+    const source: AiKeySource = job.keyOwner === "orbit" ? "managed" : "personal";
+    const key = source === "managed" ? managedKey(job.provider) : this.personal[job.provider];
+    return key ? mint(job.provider, job.model, source, key, job.operation) : null;
+  }
+
   /** A grant for search embeddings. `provider` is the embedding backend. */
   async embedding(operation: string): Promise<AiGrant<EmbeddingBackend>> {
     const choice = chooseEmbeddingKey(this.facts());

@@ -10,7 +10,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "./schema";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { noteQuery } from "@/lib/query-counter";
-import { RELATED_SQL_LOWER } from "@/lib/related-contacts";
+import { RELATED_SQL_LOWER } from "@/lib/related-contacts-sql";
 import { AI_DERIVED_SOURCE, EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { sha256Hex } from "@/lib/crypto";
 import { randomUUID } from "node:crypto";

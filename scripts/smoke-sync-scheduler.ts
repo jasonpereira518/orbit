@@ -592,6 +592,53 @@ run(async () => {
     await db.execute(sql`DELETE FROM outlook_connections WHERE user_id LIKE 'sched-ms-%'`);
   }
 
+  // --- One calendar that cannot be read does not stop the others ---------------------------------
+  for (const provider of ["google", "microsoft"] as const) {
+    await clearAll();
+    const db = await getDb();
+    const user = `sched-many-${provider}`;
+    const table = sql.raw(provider === "google" ? "gmail_connections" : "outlook_connections");
+    const main = provider === "google" ? "primary" : "default";
+    const scope = provider === "google" ? CALENDAR_SCOPE : "Calendars.Read";
+    const [conn] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        INSERT INTO ${table} (user_id, email_address, access_token_encrypted, status, scopes, next_sync_at, sync_failures)
+        VALUES (${user}, ${user + "@example.com"}, 'enc', 'active', ${scope}, ${new Date(Date.now() - 60_000)}, 0)
+        RETURNING id
+      `)
+    );
+    for (const [i, calendarId] of [main, "unshared", "team"].entries()) {
+      await db.execute(sql`
+        INSERT INTO calendar_sources (user_id, provider, connection_id, calendar_id, enabled, created_at)
+        VALUES (${user}, ${provider}, ${conn.id}, ${calendarId}, 1, ${new Date(Date.now() - 60_000 + i * 1000)})
+      `);
+    }
+    let brokenIds = ["unshared"];
+    const page = async ({ calendarId }: { calendarId?: string }) => {
+      if (brokenIds.includes(String(calendarId))) throw new Error("Calendar 403: no longer shared with you");
+      return emptyPage();
+    };
+    const { deps } = depsFor(new Map());
+    deps.getMicrosoftAccessToken = async (userId: string) => `stub-token:${userId}`;
+    deps.fetchPage = page as SyncDeps["fetchPage"];
+    deps.fetchMicrosoftPage = page as SyncDeps["fetchMicrosoftPage"];
+    const read = async () =>
+      rowsOf<{ calendar_id: string }>(
+        await db.execute(sql`SELECT calendar_id FROM calendar_sources WHERE connection_id = ${conn.id} AND last_synced_at IS NOT NULL ORDER BY created_at`)
+      ).map((r) => r.calendar_id).join();
+    const failuresNow = async () =>
+      Number(rowsOf<{ n: number }>(await db.execute(sql`SELECT sync_failures AS n FROM ${table} WHERE id = ${conn.id}`))[0].n);
+
+    const stats = await runSyncPass({ deps });
+    check(`${provider}: the calendars after a broken one are still read`, (await read()) === `${main},team`, await read());
+    check(`${provider}: …and it does not walk the connection toward being switched off`, stats.failed === 0 && (await failuresNow()) === 0, JSON.stringify(stats));
+
+    brokenIds = [main, "unshared", "team"];
+    await db.execute(sql`UPDATE ${table} SET next_sync_at = ${new Date(Date.now() - 60_000)} WHERE id = ${conn.id}`);
+    const down = await runSyncPass({ deps });
+    check(`${provider}: when not one can be read, that IS the connection failing`, down.failed === 1 && (await failuresNow()) === 1, JSON.stringify(down));
+  }
+
   // --- Microsoft: the address book syncs beside the calendar ---------------------------------------
   //
   // Contacts is the newer phase and calendar the proven one, so the contract worth pinning is

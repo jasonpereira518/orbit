@@ -40,7 +40,7 @@ import {
   type DuplicateSubject,
 } from "@/lib/duplicates";
 import { claimIdentities, findIdentityOwners, withoutOthersPhone } from "@/lib/contact-identity";
-import { mergeContacts, recordDuplicateSuggestion, recordDuplicateSuggestions } from "@/lib/contact-merge";
+import { HELD_FOR_REVIEW, mergeContacts, recordDuplicateSuggestion, recordDuplicateSuggestions } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
@@ -424,7 +424,7 @@ export async function resolveOrCreateContact(
       userId,
       createdId,
       heldForReview.contact.id,
-      `${heldForReview.reason} — held for review`,
+      `${heldForReview.reason}${HELD_FOR_REVIEW}`,
       Math.min(heldForReview.confidence, DUPLICATE_MERGE_CONFIDENCE - 0.01)
     );
   };

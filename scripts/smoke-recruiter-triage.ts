@@ -136,6 +136,13 @@ const stageCases: Array<[string, string, RecruiterStage | null]> = [
     "interviewing",
   ],
   ["offer", "We are pleased to offer you the position; your offer letter is attached", "offer"],
+  ["bad news about a time is not a rejection", "Unfortunately we need to move your onsite to Tuesday", null],
+  ["…nor is not being able to", "We are not able to move your interview, but Friday still works for the phone screen", "screening"],
+  ["…nor a slot you have yet to pick", "You have not selected a time for your video interview", "interviewing"],
+  ["a rejection cut off before it says so is not good news", "Thank you for applying to Sage. Unfortunately, after careful", null],
+  ["won't be moving forward", "Unfortunately, we won’t be moving forward with your application", "rejected"],
+  ["an unsuccessful application", "Unfortunately your application has been unsuccessful", "rejected"],
+  ["not selected", "You were not selected for this role", "rejected"],
   ["password reset is not a stage", "This email contains the information to change your password", null],
 ];
 for (const [label, text, expected] of stageCases) {

@@ -57,6 +57,7 @@ import {
   type CompanyResolver,
 } from "@/lib/companies";
 import { isMetContext } from "@/lib/met-context";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
 import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact, withoutOthersPhone } from "@/lib/contact-identity";
@@ -1608,10 +1609,26 @@ export async function logInteractionForUser(
   // avatar — on every logged note. Raw SQL because an explicit `.returning({ … })` does not
   // type-check against the union `Db` (see contact-identity.ts); the timestamps are bound
   // as `toISOString()`, which is exactly what the columns' own mapper sends.
+  //
+  // Last touch is the LATEST of this note, the touches already logged and the stored date, so
+  // writing up March's coffee does not undo yesterday's call. Two stored dates are no touch at
+  // all and are left out: the stamp every create writes (`metAt ?? now`), or the first note
+  // about someone added today could never say when you really spoke; and a synced meeting that
+  // is still to come.
   const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string }>(
     await db.execute(sql`
       update ${contacts}
-         set last_interaction_at = ${when.toISOString()}::timestamptz,
+         set last_interaction_at = greatest(
+               ${when.toISOString()}::timestamptz,
+               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
+                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
+                                                              and ${contacts.createdAt} + interval '5 minutes'
+                    then ${contacts.lastInteractionAt} end,
+               (select max(${interactions.interactionDate}) from ${interactions}
+                 where ${interactions.userId} = ${userId}
+                   and ${interactions.contactId} = ${input.contactId}
+                   and ${countsAsTouch()} and ${hasHappened()})
+             ),
              updated_at = ${new Date().toISOString()}::timestamptz
        where ${contacts.id} = ${input.contactId}
          and ${contacts.userId} = ${userId}

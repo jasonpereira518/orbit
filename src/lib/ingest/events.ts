@@ -52,7 +52,7 @@ import {
   type ContactInput,
 } from "@/lib/contact-writes";
 import { createCompanyResolver, type CompanyResolver } from "@/lib/companies";
-import { recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
+import { HELD_FOR_REVIEW, recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
@@ -451,7 +451,7 @@ export async function ingestEvents(
         ? heldForReview
           ? {
               contactId: best.contact.id,
-              reason: `${best.reason} — held for review`,
+              reason: `${best.reason}${HELD_FOR_REVIEW}`,
               // Below the line, or the review queue (which lists only pairs under it) hides it.
               confidence: Math.min(best.confidence, DUPLICATE_MERGE_CONFIDENCE - 0.01),
             }
