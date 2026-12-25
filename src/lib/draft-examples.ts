@@ -267,10 +267,10 @@ const bodyOf = (message: string) => splitSignOff(message.trim().replace(GREETING
 /**
  * Where an example can name somebody else: its greeting, its body, and a closing up to its last
  * comma ("Best to Marcus,"). What follows that, and every line below, is the sender's signature.
- * Not a first word right before `{name}`: that greets, in whatever language ("Yo {name}").
+ * Not a first word right before `{name}`: that greets, in whatever language ("Yo {name}", "Yo, {name}").
  */
 function namingPartOf(message: string): string {
-  const { body, first } = splitSignOff(message.trim().replace(/^[\p{L}\p{M}'’]+[^\S\n]+(?=\{name\})/iu, ""));
+  const { body, first } = splitSignOff(message.trim().replace(/^[\p{L}\p{M}'’]+,?[^\S\n]+(?=\{name\})/iu, ""));
   // Not like a name either: a closing no list knows.
   return isClosing(first) || !isNameLike(first) ? `${body}\n${first.replace(/,[^,]*$/, "")}` : body;
 }

@@ -444,9 +444,11 @@ function copying() {
   for (const [label, got, want] of greeted) check(label, got === want, got === want ? "" : `${got}, not ${want}`);
 
   console.log("\n...greetings no list knows, numbers and Chance");
-  for (const hello of ["Yo", "Howdy", "G’day"]) {
+  for (const hello of ["Yo", "Howdy", "G’day", "Yo,", "Oi,"]) {
     check(`"${hello}" before the recipient is no name`, copied(`${hello} Sam, been ages.`, `${hello} {name}, lunch on Friday?`) === null);
   }
+  check("...but one on a line above them is", copied("Has Marcus been in touch?", "Marcus,\n\n{name} says hi.") === "name");
+  check("...but a name further on still is", copied("Has Marcus been in touch?", "Yo {name}, Marcus says hi.") === "name");
   check("fifteen minutes in digits is anybody's", copied("Would you be open to a 15 minute chat this month?", "Would you be open to a 15 minute call next week?") === null);
   check("...another number says something", copied("We had a 12 percent cut to the budget.", "We had a 12 percent cut to the budget.") === "words");
   check("Chance after a word is a name", copied("How was dinner with Chance?", "I had dinner with Chance.") === "name");
