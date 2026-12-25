@@ -2,7 +2,7 @@
 
 import { getBrightDataConfig } from "@/lib/brightdata";
 import { kickRelationshipRun } from "@/lib/relationship-engine/runner";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
@@ -493,20 +493,32 @@ export async function refreshStyleProfile() {
  * Turn their style back on. Cleared first, which alone lets drafts follow their past messages
  * again: that needs no mailbox, no model and no `draft` unit, so it stands whatever becomes of the
  * description. Returned, not thrown, or a refusal would read as "still off".
+ *
+ * `already_on`: the screen was older than the text there is now, which stays and is handed back.
  */
-export async function turnOnStyle(): Promise<StyleProfileResult> {
+export async function turnOnStyle(): Promise<StyleProfileResult | { status: "already_on"; profile: string }> {
   const userId = await requireUserId();
   const at = new Date();
   const db = await getDb();
-  await db
+  const [cleared] = await db
     .update(userSettings)
     .set({ writingStyleProfile: null, writingStyleProfileUpdatedAt: at })
-    .where(eq(userSettings.userId, userId));
+    .where(and(eq(userSettings.userId, userId), or(eq(userSettings.writingStyleProfile, ""), isNull(userSettings.writingStyleProfile))))
+    .returning();
+  if (!cleared) {
+    const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId), columns: { writingStyleProfile: true } });
+    if (row?.writingStyleProfile) return { status: "already_on", profile: row.writingStyleProfile };
+  }
   try {
     await consumeBucket("draft", userId, RATE_LIMITS.draft);
     return await buildStyleProfile(userId, { ifUnchangedSince: at });
   } catch (err) {
     reportUnlessQuiet(err, { where: "settings.turn-on-style", userId });
+    // Not a try that found too little mail: the next draft makes it, not one a week from now.
+    await db
+      .update(userSettings)
+      .set({ writingStyleProfileUpdatedAt: null })
+      .where(and(eq(userSettings.userId, userId), eq(userSettings.writingStyleProfileUpdatedAt, at)));
     return { status: "failed" };
   }
 }

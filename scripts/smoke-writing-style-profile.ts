@@ -302,6 +302,28 @@ async function main() {
     await db.insert(rateLimitBuckets).values({ bucket: `draft:${DEMO}`, windowStartedAt: new Date(), count: 1_000 });
     const limited = await turnOnStyle().catch((err) => ({ status: `threw ${err}` }));
     check("over the draft limit: the same, and no call is made", limited.status === "failed" && asked.length === 0 && (await profile()) === null && (await examples()) === 1, JSON.stringify(limited));
+    await maybeBuildStyleProfile(DEMO);
+    check("...and the next draft describes their style, not one a week later", (await profile()) === NEW);
+    await fresh({ writingStyleProfile: "", ...withKey });
+    await connect();
+    refusing = true;
+    whileAsked = () => saveStyleProfile("- My words");
+    const crossed = await turnOnStyle();
+    whileAsked = async () => {};
+    refusing = false;
+    const kept = await demo();
+    check("refused after they wrote their own: theirs stays, and so does its date", crossed.status === "failed" && kept?.writingStyleProfile === "- My words" && kept.writingStyleProfileUpdatedAt !== null, JSON.stringify([crossed, kept?.writingStyleProfile, kept?.writingStyleProfileUpdatedAt]));
+
+    // A screen from before they turned it on, and edited it, somewhere else.
+    await fresh({ writingStyleProfile: "- My words", writingStyleProfileUpdatedAt: daysAgo(3), ...withKey });
+    await connect();
+    asked = [];
+    const stale = await turnOnStyle();
+    const theirText = await demo();
+    check("already on, with their own text: it is kept and handed back", theirText?.writingStyleProfile === "- My words" && theirText.writingStyleProfileAuto === false && same([stale.status, "profile" in stale ? stale.profile : ""], ["already_on", "- My words"]), JSON.stringify([stale, theirText?.writingStyleProfile]));
+    const unspent = await db.select().from(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${DEMO}`));
+    check("...with no model call and no draft spent", asked.length === 0 && unspent.length === 0, JSON.stringify([asked.length, unspent.length]));
+
     await fresh({ writingStyleProfile: "", ...withKey });
     await connect();
     whileAsked = () => saveStyleProfile("");
