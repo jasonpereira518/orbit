@@ -152,7 +152,7 @@ export default async function MeetingDetailPage({
       {digest && <MeetingRecapButton sessionId={session.id} composeLive={composeLive} />}
 
       {digest && hasSummary ? (
-        <div className="space-y-5 rounded-2xl border border-border/70 bg-card p-6">
+        <div className="space-y-5 panel p-6">
           <p className="text-sm leading-relaxed text-foreground">{digest.summary}</p>
           <Section title="Key points" items={digest.keyPoints} />
           <Section title="Decisions" items={digest.decisions} />
@@ -182,7 +182,7 @@ export default async function MeetingDetailPage({
       ) : null}
 
       {digest && digest.actionItems.length > 0 && (
-        <section className="space-y-2 rounded-2xl border border-border/70 bg-card p-6">
+        <section className="space-y-2 panel p-6">
           <h2 className="text-sm font-medium text-ink">Action items</h2>
           <ul className="space-y-1.5 text-sm">
             {digest.actionItems.map((a, i) => (
@@ -236,7 +236,7 @@ export default async function MeetingDetailPage({
         {paragraphs.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing was transcribed.</p>
         ) : (
-          <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-5 text-sm">
+          <div className="space-y-4 panel p-5 text-sm">
             {paragraphs.map((p, i) => (
               <div key={i} className="space-y-1">
                 <div className="flex items-center gap-2">

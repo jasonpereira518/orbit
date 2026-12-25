@@ -11,7 +11,7 @@ import { z } from "zod";
 import { getDb } from "../src/db";
 import { userSettings } from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
-import { completeJson } from "../src/lib/ai";
+import { completeJson, completeMultimodalJson } from "../src/lib/ai";
 import { anthropicSupportsStructuredOutput, isSchemaRejection, toWireSchema } from "../src/lib/ai-structured";
 
 const USER = "smoke-ai-structured-user";
@@ -44,6 +44,8 @@ type Sent = { host: "gemini" | "openai" | "anthropic"; body: Body };
 const sent: Sent[] = [];
 let rejectSchema = false;
 const REPLY = JSON.stringify({ title: "A title" });
+/** What Claude answers with; a test can put other blocks in front of the answer. */
+let claudeContent: object[] = [{ type: "text", text: REPLY }];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -64,7 +66,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (/api\.anthropic\.com/.test(url)) {
     sent.push({ host: "anthropic", body });
     if (refuse(Boolean(body.output_config?.format))) return badSchema();
-    return Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", content: [{ type: "text", text: REPLY }], usage: { input_tokens: 5, output_tokens: 5 } });
+    return Response.json({ id: "m", type: "message", role: "assistant", model: "x", stop_reason: "end_turn", content: claudeContent, usage: { input_tokens: 5, output_tokens: 5 } });
   }
   return realFetch(input, init);
 }) as typeof fetch;
@@ -103,12 +105,28 @@ async function main() {
   check("anthropic: output_config.format carries the schema", oc?.format?.type === "json_schema" && oc.format.schema.properties.title.type === "string", JSON.stringify(oc));
   check("…and keeps the effort Haiku 5.x already got", oc?.effort === "low", JSON.stringify(oc));
 
-  // chat.title is fast tier (a Sonnet 4.5 account is routed to Haiku 4.5, which takes a schema);
+  // chat.title is fast tier (a Sonnet 4.6 account is routed to Haiku 5.5, which takes a schema);
   // followup.draft runs on the account's own model.
-  await setModel("anthropic", "claude-sonnet-4-5");
+  await setModel("anthropic", "claude-sonnet-4-6");
   sent.length = 0;
   await ask(true, "followup.draft");
-  check("anthropic: a model without structured output is not sent one", sent[0]!.body.model === "claude-sonnet-4-5" && sent[0]!.body.output_config === undefined, JSON.stringify(sent[0]!.body.output_config));
+  check("anthropic: a model without structured output is not sent one", sent[0]!.body.model === "claude-sonnet-4-6" && sent[0]!.body.output_config === undefined, JSON.stringify(sent[0]!.body.output_config));
+
+  console.log("\nAn account still stored on the retired Claude Sonnet 4.5");
+  await setModel("anthropic", "claude-sonnet-4-5");
+  sent.length = 0;
+  claudeContent = [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: '{"title":' }, { type: "text", text: REPLY }];
+  const drafted = await ask(true, "followup.draft");
+  claudeContent = [{ type: "text", text: REPLY }];
+  const s56 = sent[0]!.body;
+  check("is sent to its replacement", s56.model === "claude-sonnet-5-6", s56.model);
+  check("…with a schema, at low effort, and without the temperature it rejects", s56.output_config?.format?.type === "json_schema" && s56.output_config.effort === "low" && s56.temperature === undefined, JSON.stringify(s56.output_config));
+  check("…with room to think on top of the answer", s56.max_tokens === 4096 + 16_000, String(s56.max_tokens));
+  check("…and the answer is read from the last text block, past an unfinished one", drafted === REPLY, drafted);
+  sent.length = 0;
+  await completeMultimodalJson(USER, { operation: "capture.transcribe.page", system: "Read the page.", parts: [{ type: "image", mimeType: "image/jpeg", base64: "AAAA" }], maxOutputTokens: 8192 });
+  const photo = sent[0]!.body;
+  check("a photo is read by a served model, with the same room", photo.model === "claude-sonnet-5-6" && photo.max_tokens === 21_333 && photo.output_config?.effort === "low" && photo.temperature === undefined, `${photo.model} ${photo.max_tokens}`);
 
   process.env.ORBIT_AI_SCHEMA = "off";
   await setModel("gemini", "gemini-3.8-flash");

@@ -94,6 +94,13 @@ async function main() {
     check(`all ${compared} sources match full-text scoring (${related} related rows)`, failures === 0);
   }
 
+  // Parity says the two agree; this says they are right.
+  const mentionedBy = (fullName: string, notes: string) =>
+    findRelatedContacts("a", [{ id: "a", fullName }, { id: "b", fullName: "Dana Whitfield", notes }], 5, []).some((r) => r.reason === "mention");
+  check("a surname inside another word is not a mention", !mentionedBy("Tom King", "Looking for a job in marketing"));
+  check("…nor the start of a longer one", !mentionedBy("Ana Smith", "Visited the Smithsonian"));
+  check("…while the name itself is, possessive or not", mentionedBy("Tom King", "Ask about King's new fund") && mentionedBy("Tom King", "Met Tom King."));
+
   await db.delete(userGoals).where(eq(userGoals.userId, USER));
   await db.delete(tags).where(eq(tags.userId, USER));
   await db.delete(contacts).where(eq(contacts.userId, USER));

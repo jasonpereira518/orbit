@@ -94,13 +94,11 @@ import type {
   EventConnectionProvider,
   RosterRow,
 } from "@/lib/events/types";
-import { filterProfessionalEvents } from "@/lib/events/professional-filter";
 import {
   getRecommendedUpcomingEvents,
   type RecommendedEvent,
 } from "@/lib/events/recommendations";
 import { markOpportunitySaved } from "@/lib/radar/opportunities";
-import { saveAndSyncEventNotes } from "@/lib/events/notes-sync";
 import {
   findAttendeeLinkedIn,
   batchFindRosterLinkedIns,
@@ -134,32 +132,22 @@ function revalidateEvents(eventId?: string) {
   if (eventId) revalidatePath(`/events/${eventId}`);
 }
 
-/** The events page's two tabs, read together: one auth check, two queries in parallel. */
+/**
+ * The events page's two tabs, read together: one auth check, two queries in parallel.
+ *
+ * A read, and only a read. Casual parties are hidden once, when discovery creates them
+ * (`recordCandidates`); hiding them again here undid "Add back" on the next page load.
+ */
 export async function listEventsByTab(): Promise<{
   upcoming: EventListRow[];
   past: EventListRow[];
 }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const now = new Date();
-  const [upcomingRaw, pastRaw] = await Promise.all([
+  const [upcoming, past] = await Promise.all([
     listEventsForUser(userId, 100, { when: "upcoming", now }),
     listEventsForUser(userId, 100, { when: "past", now }),
   ]);
-
-  const { professional: upcoming, unprofessional: upcomingParties } =
-    filterProfessionalEvents(upcomingRaw);
-  const { professional: past, unprofessional: pastParties } =
-    filterProfessionalEvents(pastRaw);
-
-  const partiesToDismiss = [...upcomingParties, ...pastParties];
-  if (partiesToDismiss.length > 0) {
-    // Automatically move casual parties to the hidden pool so active tabs stay strictly professional.
-    // They are available at the bottom of the page to add back if desired.
-    for (const ev of partiesToDismiss) {
-      await dismissEventForUser(userId, ev.id).catch(() => {});
-    }
-  }
-
   return { upcoming, past };
 }
 
@@ -1026,7 +1014,8 @@ export async function addRecommendedEvent(
 }
 
 /**
- * Save notes for an event and sync them to Orbit's knowledge base and chat context.
+ * Save the user's notes on an event. They live on `events.notes` only: chat reads them through
+ * `get_event_roster`. (They are not mirrored to `interactions`, whose rows belong to a contact.)
  */
 export async function saveEventNotes(
   eventId: string,
@@ -1034,10 +1023,9 @@ export async function saveEventNotes(
 ): Promise<ActionResult<{ success: boolean; savedAt: string }>> {
   return asActionResult(async () => {
     const userId = await requireUserForReleasedSurface(SURFACE);
-    const result = await saveAndSyncEventNotes(userId, eventId, notes);
+    await updateEventForUser(userId, eventId, { notes: notes.trim() || null });
     revalidateEvents(eventId);
-    revalidatePath("/knowledge");
-    return { success: result.ok, savedAt: result.savedAt.toISOString() };
+    return { success: true, savedAt: new Date().toISOString() };
   });
 }
 

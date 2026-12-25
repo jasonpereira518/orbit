@@ -103,10 +103,13 @@ function searchable(alias = ""): ReturnType<typeof sql.raw> {
   );
 }
 
-/** Not given up on: fewer than the max misses, or the misses were against an older URL. */
-const notGivenUp = sql.raw(
-  `(work_history_misses < ${WORK_HISTORY_MAX_MISSES} OR work_history_miss_slug IS DISTINCT FROM linkedin_slug)`
-);
+/**
+ * Not given up on: fewer than the max misses, or the misses were against an older URL, or a
+ * search has found them before. Misses mean "nobody there"; a re-check too vague to read says
+ * nothing of the kind, and two of those used to end job-change checks on that person for good.
+ */
+const notGivenUp = sql`(c.work_history_misses < ${WORK_HISTORY_MAX_MISSES} OR c.work_history_miss_slug IS DISTINCT FROM c.linkedin_slug
+    OR EXISTS (SELECT 1 FROM contact_profiles p WHERE p.user_id = c.user_id AND p.contact_id = c.id AND p.source = 'web'))`;
 
 /** Accounts with at least one due contact and the sweep switched on, most overdue first. */
 async function usersWithDueContacts(now: Date, limit: number): Promise<string[]> {
@@ -119,7 +122,7 @@ async function usersWithDueContacts(now: Date, limit: number): Promise<string[]>
        WHERE s.work_history_auto_enabled = 1
          AND ${searchable("c")}
          AND (c.priority_level > 0 OR c.closeness_tier IS NOT NULL OR c.last_interaction_at IS NOT NULL OR c.stated_closeness IS NOT NULL)
-         AND (c.work_history_misses < ${WORK_HISTORY_MAX_MISSES} OR c.work_history_miss_slug IS DISTINCT FROM c.linkedin_slug)
+         AND ${notGivenUp}
          AND (c.work_history_due_at IS NULL OR c.work_history_due_at <= ${now})
        GROUP BY c.user_id
        ORDER BY min(coalesce(c.work_history_due_at, '-infinity'::timestamptz)), random()

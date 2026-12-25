@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { dueDaySql } from "@/lib/reminders-page-query";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
-import { alertableContactSql, alertableReminderSql } from "@/lib/met-contact";
+import { OWN_REMINDER_AUTHORS, alertableContactSql, alertableReminderSql, ownReminderAuthorsSql } from "@/lib/met-contact";
 import { TODAY_LIMIT, TODAY_MEETINGS } from "@/lib/dashboard-today";
 import type { ReminderActionKind, ReminderPriority } from "@/db/schema";
 
@@ -56,7 +56,7 @@ export const IMPORTANT_TIER = 1;
 export const reminderTierSql = sql`(case reminders.priority
   when 'critical' then 0
   when 'high' then 1
-  when 'normal' then case when reminders.created_by = 'user' then 1 else 3 end
+  when 'normal' then case when reminders.created_by in ${ownReminderAuthorsSql} then 1 else 3 end
   else 3 end)`;
 // ponytail: reads the stored tier, which may lag a fresh closeness pass; same read as
 // `loadDueFollowUps` when its scores are current.
@@ -125,7 +125,7 @@ export type TopDueItem = {
 };
 
 const reminderWhy = (priority: string, createdBy: string) =>
-  priority === "critical" ? "critical" : priority === "high" ? "high priority" : createdBy === "user" ? "your reminder" : "lower priority";
+  priority === "critical" ? "critical" : priority === "high" ? "high priority" : (OWN_REMINDER_AUTHORS as readonly string[]).includes(createdBy) ? "your reminder" : "lower priority";
 const FOLLOW_UP_WHY = ["", "close contact", "mid circle", "outer circle"];
 
 /**

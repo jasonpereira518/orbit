@@ -163,7 +163,7 @@ export function VoicePanel({ state }: { state: VoicePublicState }) {
           ))}
         </div>
       )}
-      <div className="mx-auto w-full max-w-2xl">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-2">
         {cards.map((card) => (
           <ProposedActionsCard
             key={card.action.id}

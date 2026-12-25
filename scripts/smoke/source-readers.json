@@ -30,7 +30,9 @@
   "smoke-admin-analytics.ts": [
     "scripts/run-smoke.ts",
     "src/app",
+    "src/app/(site)/layout.tsx",
     "src/app/api/p/v/route.ts",
+    "src/app/layout.tsx",
     "src/components/analytics/pageview-beacon.tsx",
     "src/components/analytics/vercel-telemetry.tsx",
     "src/lib/analytics-redact.ts"
@@ -80,6 +82,9 @@
     "src/components/chat/chat-history-rail.tsx",
     "src/components/chat/chat-panel.tsx",
     "src/lib/chat-answer-landed.ts"
+  ],
+  "smoke-chat-change-copy.ts": [
+    "src/components/chat/proposed-actions.tsx"
   ],
   "smoke-chat-draft-block.ts": [
     "src/actions/chat-send.ts",
@@ -208,6 +213,7 @@
     "src/actions/recruiter-messages.ts"
   ],
   "smoke-email-sends.ts": [
+    "src/app/api/email/drain/route.ts",
     "src/lib/email/outbox.ts"
   ],
   "smoke-env-documented.ts": [
@@ -227,6 +233,7 @@
     "src/lib/events/connectors/luma.ts"
   ],
   "smoke-events-page.ts": [
+    "src/actions/events.ts",
     "src/components/events/attendee-roster.tsx",
     "src/components/events/cover-palette-probe.tsx",
     "src/components/events/event-connections-card.tsx",
@@ -347,10 +354,20 @@
     "src/db/index.ts"
   ],
   "smoke-no-double-render.ts": [
+    "src/actions/action-items.ts",
     "src/actions/capture.ts",
+    "src/actions/contacts.ts",
+    "src/actions/duplicates.ts",
     "src/app/(clerk)/(app)/(main)/contacts/page.tsx",
+    "src/components/contacts/constellation-pin-button.tsx",
+    "src/components/contacts/contact-brief-card.tsx",
     "src/components/contacts/contact-form.tsx",
+    "src/components/contacts/contact-next-steps.tsx",
+    "src/components/contacts/contact-timeline.tsx",
     "src/components/contacts/contacts-filters.tsx",
+    "src/components/contacts/delete-contact-button.tsx",
+    "src/components/contacts/duplicate-review-list.tsx",
+    "src/components/contacts/interaction-detail-sheet.tsx",
     "src/components/contacts/log-interaction-sheet.tsx",
     "src/lib/contact-writes.ts"
   ],
@@ -476,6 +493,7 @@
     "src/app/api/cloud-notes/run/route.ts",
     "src/app/api/connectors/outbox/drain/route.ts",
     "src/app/api/credits/notices/route.ts",
+    "src/app/api/cron/tick/route.ts",
     "src/app/api/email/drain/route.ts",
     "src/app/api/imports/process-stalled/route.ts",
     "src/app/api/webhooks/outbound/drain/route.ts",
@@ -548,6 +566,7 @@
     "src/components/capture/capture-source-card.tsx",
     "src/components/capture/capture-summary.tsx",
     "src/components/capture/ignored-people-section.tsx",
+    "src/components/chat/cards/chat-card.tsx",
     "src/components/composer/markdown-toolbar.tsx",
     "src/components/contacts/contacts-list.tsx",
     "src/components/reminders/reminder-bulk-bar.tsx",

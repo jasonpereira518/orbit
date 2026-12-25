@@ -114,7 +114,7 @@ export function ContactsFileImport() {
   return (
     <section
       id="import-contacts-file"
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-6"
+      className="space-y-4 panel p-6"
     >
       <div className="flex items-start gap-3">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-import-connections/10 text-import-connections">

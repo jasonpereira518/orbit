@@ -80,7 +80,7 @@ export function ComposeWorkspace({
         <SendIdentityCard identity={identity} />
         {identity.connected && !canSend && <ReconnectBanner />}
 
-        <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+        <section className="space-y-4 panel p-5">
           <div>
             <h2 className="font-medium text-ink">1. What do you want to say?</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -100,7 +100,7 @@ export function ComposeWorkspace({
           </div>
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+        <section className="space-y-4 panel p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-medium text-ink">2. Who should get it?</h2>
@@ -208,7 +208,7 @@ export function ComposeWorkspace({
       <SendIdentityCard identity={identity} />
       {identity.connected && !canSend && <ReconnectBanner />}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 panel p-5">
         <div>
           <h2 className="font-medium text-ink">
             {drafts.length} draft{drafts.length === 1 ? "" : "s"} ready
@@ -290,7 +290,7 @@ export function ComposeWorkspace({
         {drafts.map((d) => (
           <li
             key={d.id}
-            className="space-y-3 rounded-2xl border border-border/70 bg-card p-5"
+            className="space-y-3 panel p-5"
           >
             <div className="flex items-start gap-3">
               <Checkbox
@@ -370,7 +370,7 @@ function SendIdentityCard({ identity }: { identity: GmailSendIdentity }) {
       className={
         mismatch
           ? "rounded-2xl border border-border/70 bg-muted/40 p-5"
-          : "rounded-2xl border border-border/70 bg-card p-5"
+          : "panel p-5"
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">

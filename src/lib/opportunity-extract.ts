@@ -16,7 +16,7 @@
  * was vague would throw away the useful half of the sentence.
  */
 import type { ParsedOpportunity } from "@/lib/ai-opportunity-schema";
-import { deriveMonthDay } from "@/lib/date-commitment-extract";
+import { deriveMonthDay, resolveDate } from "@/lib/date-commitment-extract";
 import { startOfLocalDay } from "@/lib/dates";
 import { atLocalNoon } from "@/lib/interaction-date";
 import {
@@ -82,8 +82,8 @@ export function emptyOpportunityResult(): OpportunityExtractResult {
  * A deadline from the phrase, or null.
  *
  * Absolute phrases go through `deriveMonthDay`, which yields month/day and any stated year;
- * a missing year resolves to the nearest FUTURE occurrence, because an application window
- * named without a year is always the next one. Relative phrases fall through to the shared
+ * a missing year resolves to the next occurrence after the note was written (`resolveDate`),
+ * because an application window named without a year is always the next one. Relative phrases fall through to the shared
  * grammar. Anything neither can read returns null rather than a guess.
  *
  * A resolved date already in the past is discarded — but only the date. See the module
@@ -92,14 +92,8 @@ export function emptyOpportunityResult(): OpportunityExtractResult {
 export function resolveDuePhrase(phrase: string, opts: { today: Date; anchor: Date }): Date | null {
   const md = deriveMonthDay(phrase);
   if (md) {
-    if (md.month < 0 || md.month > 11 || md.day < 1 || md.day > 31) return null;
-    const year = md.statedYear ?? opts.today.getFullYear();
-    const d = new Date(year, md.month, md.day, 12, 0, 0, 0);
-    if (Number.isNaN(d.getTime()) || d.getMonth() !== md.month) return null;
-    if (md.statedYear == null && d < startOfLocalDay(opts.today)) {
-      d.setFullYear(year + 1);
-    }
-    return d < startOfLocalDay(opts.today) ? null : atLocalNoon(d);
+    const d = resolveDate(md, opts)?.date;
+    return !d || d < startOfLocalDay(opts.today) ? null : atLocalNoon(d);
   }
 
   const relative = resolveRelativeDate(phrase, opts.anchor);
