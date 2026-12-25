@@ -19,7 +19,7 @@ import { aiResultCache, appSurfaceFlags, contacts, draftEdits, draftFingerprints
 import { AiAccessError, isAiAccessError, resolveAiAccess, type AiAccess } from "../src/lib/ai-access";
 import { encrypt } from "../src/lib/crypto";
 import { recordDraftEdit } from "../src/lib/draft-edits";
-import { EXAMPLES_RULE, avoidFrom, cleanExample, copies, copyNote, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
+import { EXAMPLES_RULE, avoidFrom, cleanExample, copies, copyNote, examplesBlock, examplesRule, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
 import { pickExamples } from "../src/lib/draft-examples-store";
 import { isUserFacingError } from "../src/lib/errors";
 import { REVISE_FAILED, buildContactFollowUpDraftPrompt, generateContactFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
@@ -530,6 +530,40 @@ function theRule() {
   check("it says what {name} and {Name} mean", bullets.some((line) => /\{name\}[^.]*lower case/.test(line) && /\{Name\}[^.]*capital/.test(line)));
   check("theirs wins over a greeting the format rules spell out, and over their capital letters", bullets.some((line) => /win over the rules above/.test(line) && /capital letters/.test(line) && /words of the greeting/.test(line)));
   check("no long dash, no exclamation mark", !/[—–!]/.test(EXAMPLES_RULE));
+
+  const far = examplesRule("outer");
+  check("the inner and middle ring get it as it is", examplesRule("inner") === EXAMPLES_RULE && examplesRule("mid") === EXAMPLES_RULE);
+  check("anybody else, and no ring, gets another", far !== EXAMPLES_RULE && examplesRule(null) === far);
+  check("...where the examples decide tone and wording only", /decide tone and wording only/.test(far) && !/how they greet|whether they start sentences|use this person's/.test(far));
+  check("...the greeting and capital letters stay with the format rules", far.split("\n").some((line) => /greeting, capital letters,[^.]*stay with the rules above/.test(line)));
+  check("...and the name has its capital", /\{name\} and \{Name\}[^.]*\. Never write either[^.]*with its capital\./.test(far) && !/in lower case/.test(far));
+  check("...the rest is the same", ["Layout stays", "Never reuse a sentence", "When a message is already written"].every((start) => far.includes(`- ${start}`)) && !/[—–!]/.test(far));
+
+  console.log("\nwhat an email is shown of a LinkedIn message");
+  const inEmail = (text: string, from: VoiceExample["channel"] = "linkedin", to: "email" | "linkedin" = "email") =>
+    /<<<EXAMPLE_\w+\n([^]*?)\nEXAMPLE_/.exec(examplesBlock([{ ...example(text), channel: from }], to))?.[1];
+  const apart: [label: string, text: string, want: string][] = [
+    ["a greeting and a comma", "yo {name}, saw the photos", "yo {name},\n\nsaw the photos"],
+    ["no comma", "Hey {Name} saw the photos", "Hey {Name}\n\nsaw the photos"],
+    ["another mark", "Hey {Name}! Saw the photos", "Hey {Name}!\n\nSaw the photos"],
+    ["a dash", "hey {name} - saw the photos", "hey {name} -\n\nsaw the photos"],
+    ["a smiley is text", "hey {name} :) saw the photos", "hey {name}\n\n:) saw the photos"],
+    ["two words", "good morning {name}, saw the photos", "good morning {name},\n\nsaw the photos"],
+    ["a comma before the name", "Hi, {Name}, saw the photos", "Hi, {Name},\n\nsaw the photos"],
+    ["a greeting without a name", "Hi there, saw the photos", "Hi there,\n\nsaw the photos"],
+    ["two people", "Hey {Name} and Marcus, saw the photos", "Hey {Name} and Marcus,\n\nsaw the photos"],
+    ["the lines below stay", "yo {name}, saw the photos\nall of them\n\nlater", "yo {name},\n\nsaw the photos\nall of them\n\nlater"],
+    ["already on its own line", "yo {name},\nsaw the photos", "yo {name},\nsaw the photos"],
+    ["...with a space after it", "yo {name}, \n\nsaw the photos", "yo {name}, \n\nsaw the photos"],
+    ["no greeting", "saw the photos from {name}, wow", "saw the photos from {name}, wow"],
+    ["a possessive is none", "loved {name}'s photos", "loved {name}'s photos"],
+    ["nor is a question", "you around {name}? saw the photos", "you around {name}? saw the photos"],
+    ["three words are none", "so great seeing {name}, really", "so great seeing {name}, really"],
+    ["a greeting further down is none", "saw the photos\nyo {name}, wow", "saw the photos\nyo {name}, wow"],
+  ];
+  for (const [label, text, want] of apart) check(label, inEmail(text) === want, inEmail(text) === want ? "" : JSON.stringify(inEmail(text)));
+  const plainOne = "yo {name}, saw the photos";
+  check("an email is shown as it is, and so is anything in a LinkedIn draft", inEmail(plainOne, "email") === plainOne && inEmail(plainOne, "linkedin", "linkedin") === plainOne && inEmail(plainOne, "email", "linkedin") === plainOne);
 }
 
 function habits() {
@@ -696,6 +730,15 @@ async function drafting() {
   check("an email from LinkedIn messages: its layout is said again, right after them", /not emails[^]*greeting[^]*first line[^]*lines of their own/.test(await afterThem({ messages: onLinkedIn })));
   check("...also when only one of them is no email", /not emails/.test(await afterThem({ messages: { ...past(), demo: onLinkedIn.demo! } })));
   check("...but not from emails, nor for a LinkedIn message", !/emails/.test(await afterThem({})) && !/emails/.test(await afterThem({ messages: onLinkedIn, channel: "linkedin" })));
+
+  const fromLinkedIn = call(await draft({ messages: onLinkedIn }), 0).user;
+  check("...and their greetings stand alone", fences(fromLinkedIn) === 3 && fromLinkedIn.includes("Hey {Name},\n\nthe demo at Lark") && !/Hey \{Name\}, \S/.test(fromLinkedIn));
+  check("...which hides no copy", (await draft({ messages: onLinkedIn, replies: [COPIED, CLEAN] })).calls === 2);
+  for (const channel of ["email", "linkedin"] as const) {
+    const systemFor = async (tier: ClosenessTier | null) => call(await draft({ tier, channel }), 0).system;
+    const rules = { inner: await systemFor("inner"), mid: await systemFor("mid"), outer: await systemFor("outer"), none: await systemFor(null) };
+    check(`${channel}: only close people get the person's own greeting`, rules.inner.includes(EXAMPLES_RULE) && rules.mid.includes(EXAMPLES_RULE) && [rules.outer, rules.none].every((one) => one.includes(examplesRule(null)) && !one.includes("use this person's instead")));
+  }
 
   console.log("\na draft that copies");
   const caught = await draft({ replies: [COPIED, CLEAN] });

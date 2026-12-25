@@ -149,18 +149,51 @@ export function cleanExample(
 const EMAIL_LAYOUT =
   "Some of these messages were not emails: take their words, never their layout. This message is an email. Its greeting stands alone on the first line, the text starts below it, and a closing and a name, if it has them, stand on lines of their own at the end.";
 
+/**
+ * One or two words and the name at the very start: "yo {name}, " or "Hey {Name} ". Not "loved
+ * {name}'s photos" or "you around {name}?", and two people are left to `GREETING`.
+ */
+const OPENING =
+  /^[\p{L}\p{M}'’]+(?:,?[^\S\n]+[\p{L}\p{M}'’]+)?,?[^\S\n]+\{name\}(?:[^\S\n]*[,.!:;…–—-]+(?=[\s\p{L}]|$)|(?=\s|$)(?![^\S\n]+(?:and|&)\s))/iu;
+
+/** A chat message with its greeting on its own line, as an email has it: told only in words, a model still ran the two together. */
+function greetingApart(text: string): string {
+  const greeting = (OPENING.exec(text) ?? GREETING.exec(text))?.[0] ?? "";
+  const rest = text.slice(greeting.length);
+  return greeting && /^[^\S\n]*\S/.test(rest) ? `${greeting}\n\n${rest.trimStart()}` : text;
+}
+
+/** The examples as the model sees them. Only here are they laid out for the draft: what is checked and counted is `text`. */
 export function examplesBlock(examples: VoiceExample[], channel: ComposeChannel | null): string {
-  const blocks = examples.map((example) => fenceUntrusted("EXAMPLE", example.text));
-  if (channel === "email" && examples.some((example) => example.channel !== "email")) blocks.push(EMAIL_LAYOUT);
+  const foreign = (example: VoiceExample) => channel === "email" && example.channel !== "email";
+  const blocks = examples.map((example) => fenceUntrusted("EXAMPLE", foreign(example) ? greetingApart(example.text) : example.text));
+  if (examples.some(foreign)) blocks.push(EMAIL_LAYOUT);
   return blocks.join("\n\n");
 }
+
+/** The people who get the person's own format: everyone else keeps the house's. */
+export const isClose = (tier: ClosenessTier | null): boolean => tier === "inner" || tier === "mid";
+
+const LAYOUT_RULE =
+  "- Layout stays with the rules above too: the line breaks, and in an email the greeting and the sign-off on lines of their own, even where the examples run everything together.";
+const NO_REUSE_RULE = "- Never reuse a sentence, fact or name from an example: none of it has to do with this message.";
+const WRITTEN_RULE = "- When a message is already written, the examples only guide words that you add to it.";
 
 /** Goes with `examplesBlock`, after the house rules. It quotes no sentence of ours, which a model would copy. */
 export const EXAMPLES_RULE = `- Between the EXAMPLE markers are messages this person wrote to other people. They show how this person writes: match how they greet, whether they start sentences with a capital letter, how long their sentences are, how direct they are and which words they reach for.
 - The examples decide the greeting, capital letters, tone and wording only, and win over the rules above on those: where a rule above gives the words of the greeting, use this person's instead. Length, sign-off, the ask and the bans stay with the rules above.
-- Layout stays with the rules above too: the line breaks, and in an email the greeting and the sign-off on lines of their own, even where the examples run everything together.
-- Never reuse a sentence, fact or name from an example: none of it has to do with this message. {name} and {Name} stand for whoever they wrote to: {name} where this person typed the name in lower case, {Name} where they typed it with a capital. Never write either: use the name of the person this message is to, in lower case if the examples have {name} and with its capital if they have {Name}.
-- When a message is already written, the examples only guide words that you add to it.`;
+${LAYOUT_RULE}
+${NO_REUSE_RULE} {name} and {Name} stand for whoever they wrote to: {name} where this person typed the name in lower case, {Name} where they typed it with a capital. Never write either: use the name of the person this message is to, in lower case if the examples have {name} and with its capital if they have {Name}.
+${WRITTEN_RULE}`;
+
+/** The same for somebody they don't know well: a "yo" to a friend is no greeting for a near stranger. */
+const DISTANT_RULE = `- Between the EXAMPLE markers are messages this person wrote to other people. They show how this person writes: match how long their sentences are, how direct they are and which words they reach for.
+- The examples decide tone and wording only, and win over the rules above on those. The greeting, capital letters, length, sign-off, the ask and the bans stay with the rules above. This person's own greeting and lower case are for people they know well, and this message is not to one of them: start every sentence with a capital.
+${LAYOUT_RULE}
+${NO_REUSE_RULE} {name} and {Name} stand for whoever they wrote to. Never write either: use the name of the person this message is to, with its capital.
+${WRITTEN_RULE}`;
+
+export const examplesRule = (tier: ClosenessTier | null): string => (isClose(tier) ? EXAMPLES_RULE : DISTANT_RULE);
 
 /* ---------------------------------------------------------------------- habits ---- */
 
@@ -188,7 +221,7 @@ function usualSignOff(examples: VoiceExample[]): string | null {
  */
 export function habitsOf(examples: VoiceExample[], to: { channel: ComposeChannel | null; tier: ClosenessTier | null }): Habits | null {
   const { channel, tier } = to;
-  if (!channel || (tier !== "inner" && tier !== "mid")) return null;
+  if (!channel || !isClose(tier)) return null;
   const own = examples.filter((example) => example.channel === channel);
   const words = usualWords(own, channel);
   const signOff = channel === "email" ? usualSignOff(own) : null;

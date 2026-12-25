@@ -13,7 +13,7 @@ import { and, desc, eq, gte, lt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, userSettings, type ClosenessTier } from "@/db/schema";
 import { COMPOSE_CHANNELS, type ComposeChannel } from "@/lib/compose-text";
-import { cleanExample, type VoiceExample } from "@/lib/draft-examples";
+import { cleanExample, isClose, type VoiceExample } from "@/lib/draft-examples";
 import { fingerprint, matchesRuns } from "@/lib/own-words";
 import { knownRuns, ownWordsSince, voiceOn } from "@/lib/own-words-store";
 
@@ -118,7 +118,7 @@ export async function pickExamples(
       id: row.id,
       contactId: row.contactId,
       channel: channelOf(row.type),
-      close: row.tier === "inner" || row.tier === "mid",
+      close: isClose(row.tier),
       ...example,
     });
   }

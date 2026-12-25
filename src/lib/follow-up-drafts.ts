@@ -10,7 +10,7 @@ import { cachedCompleteJson } from "@/lib/ai-result-cache";
 import { isAiAccessError, type AiAccess } from "@/lib/ai-access";
 import type { AiOperationId } from "@/lib/ai-operations";
 import type { VoiceUsed } from "@/lib/compose-text";
-import { EXAMPLES_RULE, avoidFrom, copies, copyNote, examplesBlock, habitsOf, type Avoid, type VoiceExample } from "@/lib/draft-examples";
+import { avoidFrom, copies, copyNote, examplesBlock, examplesRule, habitsOf, type Avoid, type VoiceExample } from "@/lib/draft-examples";
 import { pickExamples } from "@/lib/draft-examples-store";
 import { voiceOn } from "@/lib/own-words-store";
 import { reportAndContinue } from "@/lib/report-error";
@@ -403,7 +403,7 @@ ${senderBlock ? "- Write from the sender's own background where it makes the ask
   const prompt: DraftPrompt = !examples.length
     ? plain
     : {
-        system: `${system}\n${EXAMPLES_RULE}`,
+        system: `${system}\n${examplesRule(to.tier)}`,
         user: `${user}\n\n${examplesBlock(examples, to.channel)}`,
         voice: { kind: "examples", ids: examples.map((e) => e.id), close: examples.every((e) => e.close) },
       };
