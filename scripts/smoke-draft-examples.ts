@@ -956,6 +956,14 @@ async function main() {
     check("under 8 words: never", !(await has("ok-thanks")));
     check("no text, only links, only a quoted reply: never", !(await has("no-text")) && !(await has("only-links")) && !(await has("only-a-quote")));
     await seed({ "email-own": EVERY["email-own"]! });
+    await seed({ "before-joining": EVERY["before-joining"]!, "email-own": EVERY["email-own"]! });
+    const reading = (on: 0 | 1) => db.update(userSettings).set({ relationshipEngineEnabled: on }).where(eq(userSettings.userId, USER));
+    await reading(0);
+    check("Read imported messages off: no LinkedIn example, still one in their own words", ids(await pick()) === "email-own");
+    check("...whatever the style switch would give back", ids(await pickExamples(USER, {}, { evenIfOff: true })) === "email-own");
+    await reading(1);
+    check("on: both", ids(await pick()).split(",").sort().join() === "before-joining,email-own");
+    await seed({ "email-own": EVERY["email-own"]! });
     check("writing style turned off: none", (await withProfile("", pick)).length === 0);
     check("a style that was built: used", (await withProfile("Short and direct.", pick)).length === 1);
     // With settings of their own, so it is the query that has to leave these out.

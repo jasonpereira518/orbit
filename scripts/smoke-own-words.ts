@@ -23,7 +23,7 @@ import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
 import { setProviderOverride } from "../src/lib/email/providers";
 import { completeTouchForUser } from "../src/lib/follow-up-touch";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
-import { fingerprint, isOwnWords, matchesRuns, messageRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
+import { URL as URL_PATTERN, fingerprint, isOwnWords, matchesRuns, messageRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
 import { keepFingerprint, matchingFingerprints, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
 import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
@@ -278,6 +278,20 @@ async function main() {
   );
   check("a lightly edited Japanese draft: not theirs", !isOwnWords(JA_EDITED, JA_DRAFT));
   check("a Japanese message written from scratch: theirs", isOwnWords(JA_MINE, JA_DRAFT));
+
+  console.log("\nlinks");
+  const links = "linkedin.com/in/samlee and acme.io/plan and sub.acme.co.uk/a?b=1 here";
+  check("a link without www goes", ownText(links) === "and and here", ownText(links));
+  const stays = "see acme.io and/or e.g. this, 3.5/5, all good.Let me know";
+  check("a bare host and ordinary punctuation stay", ownText(stays) === stays, ownText(stays));
+  for (const unit of ["a-", "a."]) {
+    const long = unit.repeat(10_000);
+    const start = performance.now();
+    long.replace(URL_PATTERN, " ");
+    const ms = performance.now() - start;
+    // The pattern alone: taking out email addresses is the slow part of `ownText` on these.
+    check(`20,000 characters of ${unit}${unit}… are quick to search for links`, ms < 100, `${ms.toFixed(0)} ms`);
+  }
 
   console.log("\nfingerprints");
   check("runs are every four words in a row", JSON.stringify(textRuns("One, two three. Four five", 4)) === JSON.stringify(["one two three four", "two three four five"]));

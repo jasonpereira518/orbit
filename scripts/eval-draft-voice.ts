@@ -57,7 +57,8 @@ import { distillStyleProfile } from "../src/lib/writing-style-profile";
 import { hardChecks } from "./lib/draft-format-checks";
 import { PAIRS, Stop, houseGreeting, inventedSenders, isOrQuotes, layoutChecks, scorePicks, scoreVoice, senderFromExport, type Case, type Channel, type Row, type Sender } from "./lib/eval-draft-voice-cases";
 
-const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
+/** The operator's row that hides the feature. It is released in the code, so no row means on. */
+const FLAG = VOICE_EXAMPLES_SURFACE_KEY;
 const ROUNDS = 3;
 const OUT = join(__dirname, "../.superpowers/voice-test");
 const PAIRS_FILE = join(OUT, "pairs.md");
@@ -261,8 +262,8 @@ type Pair = { to: string; about: string; today: string; examples: string };
 
 async function release(on: boolean) {
   const db = await getDb();
-  if (on) await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "eval" }).onConflictDoNothing();
-  else await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  if (on) await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  else await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "eval" }).onConflictDoNothing();
   invalidateHiddenSurfaceKeys();
 }
 

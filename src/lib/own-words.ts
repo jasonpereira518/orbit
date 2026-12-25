@@ -10,7 +10,11 @@ import { createHmac } from "node:crypto";
 import { deriveKey, encryptionSecrets, KEY_PURPOSES } from "@/lib/secrets";
 
 export const EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
-export const URL = /\b(?:https?:\/\/|www\.)\S+/gi;
+/**
+ * With a scheme or "www.", or a host with a path ("linkedin.com/in/sam"). The lookbehind starts a
+ * host only where one can start, or a long "a.a.a." is tried from every letter of it.
+ */
+export const URL = /(?:\b(?:https?:\/\/|www\.)\S+|(?<![a-z0-9.-])(?:[a-z0-9-]{1,63}\.)+[a-z]{2,}\/\S*)/gi;
 const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
 
 /** Words in a row that make one run of a fingerprint. */

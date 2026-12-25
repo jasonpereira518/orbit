@@ -38,7 +38,8 @@ const channelOf = (type: string): ComposeChannel | null => COMPOSE_CHANNELS.find
 
 /**
  * Same channel first, then the same ring, then newest; one per person, and no message twice. Empty
- * while the switch is off, or when they turned their writing style off.
+ * while the switch is off, or when they turned their writing style off. No imported LinkedIn
+ * message while "Read imported messages" is off.
  *
  * Throws when a read fails, like the other loaders here: a draft must go on without examples,
  * so its caller catches, reports and passes none.
@@ -55,11 +56,13 @@ export async function pickExamples(
   // joined now, which would let every message they ever sent pass as from before joining.
   const settings = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
-    columns: { createdAt: true, writingStyleProfile: true },
+    columns: { createdAt: true, writingStyleProfile: true, relationshipEngineEnabled: true },
   });
   // "" is a style they turned off; NULL is one that was never built.
   if (!settings || (settings.writingStyleProfile === "" && !evenIfOff) || !(await voiceOn(userId))) return [];
   const since = await ownWordsSince(userId);
+  // "Read imported messages" off promises AI won't read them. What they sent from Orbit still counts.
+  const imports = settings.relationshipEngineEnabled !== 0;
 
   const sameChannel = sql<boolean>`${interactions.interactionType} = ${(to.channel && TYPE_OF[to.channel]) ?? ""}`;
   const ranked = db
@@ -88,16 +91,18 @@ export async function pickExamples(
         sql`octet_length(${interactions.rawNotes}) >= ${MIN_BYTES}`,
         or(
           eq(interactions.ownWords, true),
-          and(
-            eq(interactions.source, "linkedin_messages"),
-            // A date that couldn't be read is stored as the time of the import, on either side of
-            // joining: the settings row can be younger than their first import.
-            lt(interactions.interactionDate, sql`${interactions.createdAt} - interval '1 hour'`),
-            or(
-              lt(interactions.interactionDate, settings.createdAt),
-              since ? gte(interactions.interactionDate, since) : undefined
-            )
-          )
+          imports
+            ? and(
+                eq(interactions.source, "linkedin_messages"),
+                // A date that couldn't be read is stored as the time of the import, on either side of
+                // joining: the settings row can be younger than their first import.
+                lt(interactions.interactionDate, sql`${interactions.createdAt} - interval '1 hour'`),
+                or(
+                  lt(interactions.interactionDate, settings.createdAt),
+                  since ? gte(interactions.interactionDate, since) : undefined
+                )
+              )
+            : undefined
         )
       )
     )

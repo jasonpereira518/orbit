@@ -48,7 +48,8 @@ import { fakeUserId, insertContact, insertInteraction, purgeUsers } from "./smok
 const t = checker();
 const DAY = 86_400_000;
 const NOW = new Date();
-const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
+/** The operator's row that hides the feature. It is released in the code, so no row means on. */
+const FLAG = VOICE_EXAMPLES_SURFACE_KEY;
 
 /** What the provider was sent as a batch. Everything else goes on to the stub before this one. */
 let batched = "";
@@ -125,6 +126,8 @@ async function overnight(user: string) {
   const CLEAN = "Hi there,\n\nHow is the spring hiring at Finch coming along?";
   const COPIED = "Hi there,\n\nThe demo at Lark went better than I hoped. How is Finch?";
 
+  await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
+  invalidateHiddenSurfaceKeys();
   console.log("\novernight, switch off");
   const off = await submit();
   t.check("the job stores the sender's name", off.items[0]?.senderFullName === "Jason Pereira");
@@ -142,7 +145,7 @@ async function overnight(user: string) {
   t.check("...and so is a LinkedIn message over its limit", (await apply(onLinkedIn, "How is Finch? ".repeat(60))) === 1 && Boolean((await cardDraft())?.body.startsWith("How is Finch? How is Finch?")));
 
   console.log("\novernight, switch on");
-  await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
+  await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
   invalidateHiddenSurfaceKeys();
   const payload = await submit();
   const [item] = payload.items;
