@@ -11,7 +11,7 @@ export type ComposeChannel = (typeof COMPOSE_CHANNELS)[number];
  * `aiSubject` is the subject Orbit gave it, if any: one that differs is the person's own.
  * `handed` as in `Written`. Always true or false once put away, so text kept by a version that
  * didn't know can be told apart (`@/lib/compose-draft`). `voice` is what Orbit's draft of it was
- * modelled on, for the line under it.
+ * modelled on, for the line under it: none once the text is handed in or was emptied.
  */
 export type ComposeText = { subject: string; body: string; aiBody: string | null; aiSubject?: string; handed?: boolean; voice?: VoiceUsed };
 /**
@@ -171,7 +171,10 @@ export function openTabs({
   return { tabs, picks, startedEarlier: false, shouldDraft: draft && !offered };
 }
 
-/** `handed` in a patch marks the text for good: typing on afterwards doesn't make it the person's. */
+/**
+ * `handed` in a patch marks the text for good: typing on afterwards doesn't make it the person's.
+ * What is typed into an emptied box was modelled on nothing.
+ */
 export function typeText(
   tabs: ComposeTabs,
   channel: ComposeChannel,
@@ -179,7 +182,8 @@ export function typeText(
 ): ComposeTabs {
   const { now } = tabs[channel];
   const handed = now.handed || patch.handed;
-  return { ...tabs, [channel]: { ...tabs[channel], now: { ...now, ...patch, handed, voice: handed ? undefined : now.voice } } };
+  const voice = handed || !(patch.body ?? now.body).trim() ? undefined : now.voice;
+  return { ...tabs, [channel]: { ...tabs[channel], now: { ...now, ...patch, handed, voice } } };
 }
 
 /** A draft or a revision: what was on screen becomes one undo step. The new text is Orbit's, so it is not `handed`. */

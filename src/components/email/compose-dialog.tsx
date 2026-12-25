@@ -836,8 +836,8 @@ export function ComposeDialog({
                   </p>
                 )}
                 {channel === "email" && <AttachmentList items={files.attachments} disabled={sending} onRemove={files.remove} />}
-                {/* Keyed, so that what one draft was modelled on never shows under another. */}
-                {text.voice && text.body.trim() && <ComposeVoice key={JSON.stringify(text.voice)} voice={text.voice} />}
+                {/* Not only while there is a line to show: it keeps notes half written in it. */}
+                <ComposeVoice voice={text.body.trim() ? text.voice : null} />
                 <ComposeRevise
                   canChange={Boolean(person && text.body.trim())}
                   busy={busy[channel] === "draft" ? null : (busy[channel] ?? null)}

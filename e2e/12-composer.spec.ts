@@ -92,6 +92,13 @@ const messageIn = (box: Locator) => box.getByRole("textbox", { name: "Message", 
 const aboutIn = (box: Locator) => box.getByLabel("What’s this about?");
 const press = (box: Locator, name: string | RegExp) => box.getByRole("button", { name, exact: typeof name === "string" }).click();
 
+/** Puts text in the box as Cosmo's `type_into` does (voice-engine.tsx): not the person typing. */
+const typeAsCosmo = (message: Locator, text: string) =>
+  message.evaluate((el: HTMLTextAreaElement, value) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, text);
+
 /** Presses "Message" on the profile until the composer is ready to write in. */
 async function openComposer(page: Page, name: string): Promise<Locator> {
   const box = composer(page, name);
@@ -395,11 +402,7 @@ test("words Cosmo types into the box are not taken for the person’s own", asyn
   const box = await openComposer(page, "Tess Typed");
   await box.getByRole("tab", { name: "LinkedIn" }).click();
   const message = messageIn(box);
-  // As Cosmo's `type_into` does it (voice-engine.tsx).
-  await message.evaluate((el: HTMLTextAreaElement) => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "Hi Tess, how is the new role?");
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await typeAsCosmo(message, "Hi Tess, how is the new role?");
   await press(box, "Copy and open LinkedIn");
   await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role?" }]);
 
@@ -871,11 +874,80 @@ test("messages that can’t be read can be asked for again, and ones that are go
   await expect(see).toBeFocused();
   await expect(box.getByRole("status").filter({ hasText: "Getting those messages…" })).toBeVisible();
   await release();
-  await expect(box.getByText("Those messages are no longer in Orbit.", { exact: true })).toBeVisible();
+  await expect(box.getByRole("status").filter({ hasText: /^Those messages are no longer in Orbit\.$/ })).toBeVisible();
 
-  // With no message on screen there is nothing to say it about.
+  // Emptied, there is nothing to say it about, nor about what they then write themselves.
   await messageIn(box).fill("");
   await expect(see).toHaveCount(0);
+  await messageIn(box).fill("Hi Gwen, by hand");
+  await expect(see).toHaveCount(0);
+});
+
+test("half-written style notes are still there after another tab, another draft and Undo", async ({ page }) => {
+  await addPerson(page, everyDetail("Nell Noted"));
+  const box = await openStored(page, "Nell Noted", { kind: "style" });
+  await press(box, /^See it: /);
+  const notes = box.getByRole("textbox", { name: "How I like things written" });
+  await expect(notes).toBeEnabled();
+  await notes.fill("Half a thought");
+
+  // Out of reach while the text on screen follows no style, and not gone.
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await expect(notes).toBeHidden();
+  await box.getByRole("tab", { name: "Email" }).click();
+  await expect(notes).toHaveValue("Half a thought");
+  await press(box, "Shorter");
+  await expect(messageIn(box)).toHaveValue("Hi, short one.");
+  await expect(notes).toBeHidden();
+  await press(box, "Undo");
+  await expect(notes).toHaveValue("Half a thought");
+});
+
+test("another draft starts with its own line closed, and never shows the last one’s messages", async ({ page }) => {
+  test.setTimeout(360_000);
+  await writeTo(page, "Lena Listed", "the lighthouse was closed when we got there, next time we go earlier");
+  await writeTo(page, "Lars Listed", "found the recipe you asked about, it was behind the fridge all along");
+  // One of their messages, by the id a draft was given for it.
+  await addPerson(page, everyDetail("Omar Other"));
+  await press(await openComposer(page, "Omar Other"), "Draft it");
+  const examples = () =>
+    page.evaluate(() => {
+      const kept = Object.entries(localStorage).find(([key, value]) => key.includes("compose-draft") && value.includes('"examples"'));
+      return kept ? (JSON.parse(kept[1]).tabs.email.voice.ids as string[]) : [];
+    });
+  await expect.poll(async () => (await examples()).length).toBeGreaterThan(1);
+  const [one] = await examples();
+
+  await addPerson(page, everyDetail("Olga Other"));
+  const box = await openStored(page, "Olga Other", { kind: "examples", ids: [one], close: true });
+  const see = seeThem(box);
+  const listed = box.getByRole("list", { name: "Messages this draft sounds like" }).getByRole("listitem");
+  await see.click();
+  await expect(listed).toHaveCount(1);
+
+  // Another draft lands while the keyboard is on the button. It is still on it.
+  const land = await holdCalls(page, '"shorter"');
+  await press(box, "Shorter");
+  await see.focus();
+  await land();
+  await expect(messageIn(box)).toHaveValue("Hi, short one.");
+  await expect(box.getByText(/^Sounds like [23] messages you wrote to other people\.$/)).toBeVisible();
+  await expect(listed).toHaveCount(0);
+  await expect(see).toHaveAttribute("aria-expanded", "false");
+  await expect(see).toBeFocused();
+
+  const release = await holdCalls(page, one);
+  await see.click();
+  await expect(box.getByRole("status").filter({ hasText: "Getting those messages…" })).toBeVisible();
+  await expect(listed).toHaveCount(0);
+  await release();
+  await expect.poll(() => listed.count()).toBeGreaterThan(1);
+
+  // Text with no line at all takes the button away, but not the keyboard out of the window.
+  await see.focus();
+  await typeAsCosmo(messageIn(box), "Hi Olga, from Cosmo");
+  await expect(see).toHaveCount(0);
+  await expect.poll(() => box.evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
 
 test("in a new message, picking a saved person offers their other tabs", async ({ page }) => {
