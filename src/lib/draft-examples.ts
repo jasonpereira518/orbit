@@ -4,9 +4,9 @@
  */
 import type { ComposeChannel } from "@/lib/compose-text";
 import { nameTokens } from "@/lib/names/key";
-import { sameGivenName } from "@/lib/names/nicknames";
+import { isCommonGivenName, sameGivenName } from "@/lib/names/nicknames";
 import { formatPersonName, HONORIFICS } from "@/lib/names/parse";
-import { ownText, plainWords } from "@/lib/own-words";
+import { hashRun, ownText, plainWords, textRuns } from "@/lib/own-words";
 
 export type VoiceExample = {
   id: string;
@@ -100,13 +100,19 @@ const isNameLike = (line: string) => line.split(" ").every((word) => /^[\p{Lu}&]
 const canSignOff = (line: string) =>
   /^[\p{L}\p{M} ,.'’&-]+$/u.test(isClosing(line) ? line.replace(/!+$/, "") : line) && plainWords(line).length <= 4;
 
-/** How a message is signed: its last one to three short lines, from the closing ("Thanks,") or else a name. */
+/** Where the sign-off starts: among the last three lines that fit, at the closing ("Thanks,") or else a name. -1 for none. */
+function signOffAt(lines: string[], fits: (line: string) => boolean): number {
+  const tail = Math.max(0, lines.length - 3);
+  const from = tail + lines.slice(tail).findLastIndex((line) => !fits(line)) + 1;
+  const closing = lines.findIndex((line, i) => i >= from && isClosing(line));
+  return closing >= 0 ? closing : lines.findIndex((line, i) => i >= from && isNameLike(line));
+}
+
+/** How a message is signed: its last one to three short lines. */
 function signOffOf(text: string): string | null {
-  const lines = text.split("\n").filter(Boolean).slice(-3);
-  const end = lines.slice(lines.findLastIndex((line) => !canSignOff(line)) + 1);
-  const closing = end.findIndex(isClosing);
-  const from = closing >= 0 ? closing : end.findIndex(isNameLike);
-  return from >= 0 ? end.slice(from).join("\n") : null;
+  const lines = text.split("\n").filter(Boolean);
+  const at = signOffAt(lines, canSignOff);
+  return at >= 0 ? lines.slice(at).join("\n") : null;
 }
 
 /** One sent message as an example: only what they wrote, without the recipient's name or any contact detail. Null when too little is left. */
@@ -122,3 +128,137 @@ export function cleanExample(
   const text = chars.length > MAX_CHARS ? chars.slice(0, MAX_CHARS).join("").replace(/\s+\S{0,30}$|\{\w*$/, "") : whole;
   return { text, words, signOff: signOffOf(whole) };
 }
+
+/* ------------------------------------------------------------------ no copying ---- */
+
+/**
+ * What a draft must not repeat from the examples it was shown: a fact about one person has no
+ * place in a message to another. Hashes only, because an overnight batch stores it.
+ */
+export type Avoid = { runs: string[]; names: string[] };
+
+/** Words in a row that make a draft a copy. */
+const COPY_WORDS = 6;
+/** The most words a name can stand as, where an example has `{name}`. */
+const NAME_WORDS = 3;
+
+/** "Hi Sam," at the start, whether the message goes on after it or not. */
+const GREETING = /^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening))(?![\p{L}\p{N}])(?:[ \t]+(?:(?:dr|mrs?|ms|mx|prof)\.|[^\s,.!?:]+)){0,3}[ \t]*(?:[,!:]|(?=\n|$))/iu;
+
+/**
+ * A message without its greeting and sign-off, which everybody's share. A closing longer than a
+ * sign-off's four words counts only when it ends in a comma: "Thanks for introducing me to the
+ * team at Lark." says something. So does "Ask Marcus.": a name that signs has no full stop.
+ */
+function bodyOf(message: string): string {
+  const lines = message.trim().replace(GREETING, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const at = signOffAt(lines, (line) =>
+    isClosing(line)
+      ? canSignOff(line) || (line.endsWith(",") && plainWords(line).length <= 8)
+      : canSignOff(line) && !line.endsWith(".")
+  );
+  // Never the first line: a message is not all sign-off.
+  return (at > 0 ? lines.slice(0, at) : lines).join("\n");
+}
+
+/** An example's runs of words. The name is cut out, and a run that went over it says after how many words. */
+function exampleRuns(body: string): string[] {
+  const words: string[] = [];
+  const cuts: number[] = [];
+  for (const [i, part] of body.split("{name}").entries()) {
+    if (i) cuts.push(words.length);
+    words.push(...plainWords(part));
+  }
+  return words.slice(COPY_WORDS - 1).map((_, i) => {
+    const run = words.slice(i, i + COPY_WORDS).join(" ");
+    // ponytail: a run over two names keeps the first only, so it matches nothing; its neighbours do.
+    const cut = cuts.find((at) => at > i && at < i + COPY_WORDS);
+    return cut === undefined ? run : `${cut - i}~${run}`;
+  });
+}
+
+/** Every run a text can match: its own, and those with up to three words left out where a name may stand. */
+function textKeys(text: string): string[] {
+  const words = plainWords(text);
+  const keys = textRuns(text, COPY_WORDS);
+  for (let i = 0; i < words.length; i++) {
+    for (let before = 1; before < COPY_WORDS; before++) {
+      for (let skip = 0; skip <= NAME_WORDS; skip++) {
+        const run = [...words.slice(i, i + before), ...words.slice(i + before + skip, i + COPY_WORDS + skip)];
+        if (run.length === COPY_WORDS) keys.push(`${before}~${run.join(" ")}`);
+      }
+    }
+  }
+  return keys;
+}
+
+const WORD = /\p{L}[\p{L}\p{M}]*(?:['’]\p{L}[\p{L}\p{M}]*)*/gu;
+/** "Marcus’s" is Marcus, and "O’Brien" is O'Brien. */
+const nameOf = (word: string) => word.replace(/['’]s$/i, "").replace(/['’]/g, "").toLowerCase();
+const wordsOf = (text: string) => Array.from(text.normalize("NFC").matchAll(WORD));
+
+/** ponytail: what everybody writes with a capital, kept short; add one when it costs drafts their examples. */
+const NEVER_NAMES = new Set([
+  ...HONORIFICS,
+  ..."monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "),
+  ..."linkedin zoom google gmail slack teams iphone ai ceo cto mba phd ok ps fyi christmas new year".split(" "),
+]);
+/** In the given-name table, and also how an ordinary sentence opens. */
+const EVERYDAY_NAMES = new Set("will may mark grace hope bill frank rich chase drew".split(" "));
+
+/**
+ * The capitalised words of a text. One in mid-sentence is certainly a name; one that opens a
+ * sentence may only be capitalised for that, unless it is a given name we know.
+ * ponytail: scripts without capitals have no names here (the word runs still cover them), and
+ * German capitalises every noun, so German drafts are often refused: the safe side.
+ */
+function namesIn(text: string): { name: string; certain: boolean }[] {
+  const source = text.normalize("NFC");
+  const found: { name: string; certain: boolean }[] = [];
+  let end = 0;
+  let previous = "";
+  for (const { 0: word, index } of wordsOf(source)) {
+    const gap = source.slice(end, index);
+    // The stop after "Dr." ends no sentence.
+    const opens = !end || (/[.?!…。！？\n]/.test(gap) && !(HONORIFICS.has(previous) && /^\.[ \t]*$/.test(gap)));
+    end = index + word.length;
+    const name = nameOf(word);
+    previous = name;
+    if (name.length < 2 || !/\p{Lu}/u.test(word) || /^I['’]/.test(word) || NEVER_NAMES.has(name)) continue;
+    found.push({ name, certain: !opens || (isCommonGivenName(name) && !EVERYDAY_NAMES.has(name)) });
+  }
+  return found;
+}
+
+/**
+ * What the examples say that `context` (the whole prompt without them) doesn't: a run or a name
+ * the person typed, or that this recipient's own history holds, is fine to write.
+ */
+export function avoidFrom(userId: string, examples: VoiceExample[], context: string): Avoid {
+  const bodies = examples.map((example) => bodyOf(example.text));
+  const typed = new Set(textKeys(context));
+  const known = new Set(wordsOf(context).map(([word]) => nameOf(word)));
+  const runs = bodies.flatMap(exampleRuns).filter((run) => !typed.has(run));
+  // A name that is only possibly one is marked "?" inside what is hashed.
+  const names = bodies
+    .flatMap((body) => namesIn(body.replaceAll("{name}", " ")))
+    .filter(({ name }) => !known.has(name))
+    .map(({ name, certain }) => (certain ? name : `?${name}`));
+  const hashed = (all: string[]) => [...new Set(all)].map((one) => hashRun(userId, one));
+  return { runs: hashed(runs), names: hashed(names) };
+}
+
+/** Whether a draft repeats a past message's words, or a name from one. */
+export function copies(userId: string, draft: string, avoid: Avoid): "words" | "name" | null {
+  const body = bodyOf(draft);
+  const runs = new Set(avoid.runs);
+  if (runs.size && textKeys(body).some((key) => runs.has(hashRun(userId, key)))) return "words";
+  const names = new Set(avoid.names);
+  const has = (name: string) => names.has(hashRun(userId, name));
+  // One of the two has to be certainly a name.
+  return namesIn(body).some(({ name, certain }) => has(name) || (certain && has(`?${name}`))) ? "name" : null;
+}
+
+/** The note for the second attempt. It quotes nothing: that attempt has no examples, and a quote would bring them back. */
+export const copyNote = (found: "words" | "name"): string =>
+  `Your previous draft used ${found === "words" ? "wording" : "a name"} that has nothing to do with this message. Write it again from what this message’s context says, and reply in exactly the same JSON shape as before.`;

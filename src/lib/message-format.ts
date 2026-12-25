@@ -324,9 +324,9 @@ export function retryNote(result: ScrubResult, kind: MessageKind): string | null
 }
 
 /**
- * Draft, scrub, and when the draft still breaks a rule only the model can fix, draft ONCE
- * more with a note saying which. The second draft is kept whatever it holds (the quality
- * check flags what is left): a third call costs more than a stray hype word does.
+ * Draft, scrub, and when the draft still breaks a rule only the model can fix, or `reject`
+ * refuses it, draft ONCE more with a note saying why. The second draft is kept whatever it holds
+ * (the quality check flags what is left): a third call costs more than a stray hype word does.
  */
 export async function draftWithFormat<T extends { body: string; subject?: string | null }>(
   kind: MessageKind,
@@ -335,19 +335,26 @@ export async function draftWithFormat<T extends { body: string; subject?: string
     senderFullName?: string | null;
     /** The person said something is attached, so the draft may say it too. */
     attachmentClaimed?: boolean;
+    /**
+     * Why the first draft must not be shown at all, as the note for the second attempt, or null.
+     * The second isn't asked about: it is written without what the first could have copied.
+     */
+    reject?: (draft: T) => string | null;
   } = {}
 ): Promise<T> {
   const finish = (draft: T, body: string) => finishDraft(draft, body, kind, opts.senderFullName);
   const first = await run(null);
   const scrubbed = scrubDraft(first.body, kind);
   if (opts.attachmentClaimed) scrubbed.attachment = false;
-  const note = retryNote(scrubbed, kind);
+  const refused = opts.reject?.(first) ?? null;
+  const note = [retryNote(scrubbed, kind), refused].filter(Boolean).join(" ");
   if (!note) return finish(first, scrubbed.text);
   try {
     const second = await run(note);
     return finish(second, scrubDraft(second.body, kind).text);
-  } catch {
-    // The retry is an improvement, never a requirement: a failed one keeps the first draft.
+  } catch (error) {
+    if (refused) throw error;
+    // Fixing the format is an improvement, never a requirement: a failed retry keeps the first draft.
     return finish(first, scrubbed.text);
   }
 }

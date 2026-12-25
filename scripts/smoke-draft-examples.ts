@@ -12,7 +12,7 @@ import "./smoke/_env";
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { appSurfaceFlags, contacts, draftFingerprints, interactions, userSettings, type ClosenessTier } from "../src/db/schema";
-import { cleanExample } from "../src/lib/draft-examples";
+import { avoidFrom, cleanExample, copies, copyNote, type VoiceExample } from "../src/lib/draft-examples";
 import { pickExamples } from "../src/lib/draft-examples-store";
 import { plainWords } from "../src/lib/own-words";
 import { keepFingerprint } from "../src/lib/own-words-store";
@@ -257,8 +257,69 @@ function cleaning() {
   }
 }
 
+const example = (text: string): VoiceExample => ({ id: "e", contactId: "c", channel: "email", close: true, text, words: 40, signOff: null });
+const CONTEXT = "Name: Sam Lee\nCompany: Finch";
+/** What a draft to this person did wrong, shown these past messages. */
+const copied = (draft: string, messages: string | string[], context = CONTEXT) =>
+  copies(USER, draft, avoidFrom(USER, [messages].flat().map(example), context));
+
+function copying() {
+  console.log("\ncopying");
+  const said = "Hey {name}, the demo at Lark went better than I hoped. Marcus wants to run it again in Boston. Thanks for pushing me on it.";
+  const avoid = avoidFrom(USER, [example(said)], CONTEXT);
+  check("six words in a row", copies(USER, "Hi Sam, the demo at Lark went better today.", avoid) === "words");
+  check("five is fine", copies(USER, "Hi Sam, that call went better than I hoped it would.", avoid) === null);
+  check("a name from someone else's message", copies(USER, "Hi Sam, has Marcus been in touch?", avoid) === "name");
+  check("a company from someone else's message", copies(USER, "Hi Sam, are you still close with Lark?", avoid) === "name");
+  check("a name this person's context has is fine", copied("Hi Sam, has Marcus been in touch?", said, "Notes: met through Marcus") === null);
+  check("words the person typed are fine", copied("the demo at Lark went better than I hoped", said, "Change to make: say the demo at Lark went better than I hoped") === null);
+  check("a shared greeting and sign-off are fine", copied("Hey Sam,\n\nHow is Finch?\n\nThanks so much for all your help,\nJay", "Hey {name},\n\nLunch soon?\n\nThanks so much for all your help,\nJay", "Sam Lee, Finch") === null);
+  check("an ordinary capitalised word is not a name", copied("Will you be around? Thanks for this.", "Will you make it on Thursday? Thanks again, it means a lot.", "") === null);
+  check("nothing readable is kept", avoid.runs.length > 0 && avoid.names.length > 0 && !/marcus|lark|boston|demo/i.test(JSON.stringify(avoid)));
+  const none = avoidFrom(USER, [], CONTEXT);
+  check("no examples, nothing to avoid", !none.runs.length && !none.names.length && copies(USER, said, none) === null);
+  check("another person's hashes never match", copies(OTHER, said, avoid) === null);
+
+  console.log("\n...names");
+  const cases: [label: string, got: "words" | "name" | null, want: "words" | "name" | null][] = [
+    ["opening in both, so only possibly one", copied("Marcus says yes.", "Marcus says no."), null],
+    ["certain in the draft alone", copied("Ask Marcus.", "Marcus says no."), "name"],
+    ["a given name from the table, opening", copied("Mike says yes.", "Mike says no."), "name"],
+    ["...but not an everyday word", copied("Grace under pressure.", "Grace be with you."), null],
+    ["...which in mid-sentence is a name", copied("I saw Grace.", "I saw Grace there."), "name"],
+    ["a line break opens a sentence", copied("Right\nMarcus says yes", "Sure\nMarcus says no"), null],
+    ["days, months and what everybody capitalises", copied("See you Friday in May, on Zoom or LinkedIn, I'm the CEO.", "Not Friday, not May, not Zoom or LinkedIn, I'm no CEO."), null],
+    ["a possessive is the same name", copied("I liked Marcus’s talk.", "I met Marcus there."), "name"],
+    ["...and in the context", copied("Ask Marcus.", "I met Marcus there.", "Marcus's deck"), null],
+    ["any case in the context will do", copied("Ask Marcus.", "I met Marcus there.", "MARCUS"), null],
+    ["accented capitals", copied("Say hi to Łukasz.", "I saw Łukasz there."), "name"],
+    ["an apostrophe inside, either kind", copied("Ask O’Brien.", "I saw O'Brien there."), "name"],
+    ["a capital inside", copied("Ask McKinsey.", "I left McKinsey then."), "name"],
+    ["half of a hyphenated name", copied("Ask Marie.", "I saw Anne-Marie there."), "name"],
+    ["one word of a two-word name", copied("Ask about Labs.", "I joined Finch Labs then."), "name"],
+    ["a title ends no sentence", copied("Ask Dr. Patel.", "I saw Dr. Patel there."), "name"],
+    ["the placeholder is no name", copied("Ask them.", "Tell {name} I said hello."), null],
+    ["a name in the sign-off is left out", copied("Ask them.\n\nBest,\nMarcus", "Call me.\n\nBest,\nMarcus"), null],
+    ["a short last line with a full stop is not one", copied("Right.\nAsk Marcus.", "I met Marcus there."), "name"],
+    ["...but not in a long line that only starts with thanks", copied("How is Lark?", "Lunch soon?\n\nThanks for introducing me to the team at Lark."), "name"],
+    ["...which is checked word for word too", copied("Thanks for introducing me to the team there.", "Lunch soon?\n\nThanks for introducing me to the team at Lark."), "words"],
+  ];
+  for (const [label, got, want] of cases) check(label, got === want, got === want ? "" : `${got}, not ${want}`);
+
+  console.log("\n...words around the name");
+  const around = "We should get you {name} and the whole crew together soon.";
+  check("six words with a name in the middle", copied("We should get you Sam and the crowd.", around) === "words");
+  check("...a full name", copied("We should get you Sam Lee and the crowd.", around) === "words");
+  check("...or none", copied("We should get you and the crowd.", around) === "words");
+  check("five around it are fine", copied("We could get you Sam and the crowd.", "I said get you {name} and the crew.") === null);
+  check("...and typed by the person, fine", copied("We should get you Sam and the crowd.", around, "Change: we should get you Sam and the crowd") === null);
+  check("a greeting's words still count after it", copied("Hey Sam, the demo at Lark went better today.", "Hey {name}, the demo at Lark went better than planned.") === "words");
+  check("a note for each kind, quoting nothing", /wording/.test(copyNote("words")) && /name/.test(copyNote("name")));
+}
+
 async function main() {
   cleaning();
+  copying();
   await cleanup();
   const db = await getDb();
   try {
