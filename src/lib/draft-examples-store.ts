@@ -1,0 +1,120 @@
+/**
+ * Which of the person's own past messages a draft is modelled on: up to three, each to somebody
+ * else, that are known to be their words and not a draft of Orbit's.
+ *
+ * An imported LinkedIn message says nothing about who wrote it, so its date has to:
+ *   - from before they joined: theirs, because Orbit had drafted nothing for them;
+ *   - from between joining and the start of recording (`@/lib/own-words-store`): nobody can say,
+ *     so never;
+ *   - from after that: theirs unless it matches a fingerprint.
+ * Everything else counts only when it was marked as theirs on its way out.
+ */
+import { and, desc, eq, gte, lt, lte, ne, or, sql } from "drizzle-orm";
+import { getDb } from "@/db";
+import { contacts, interactions, userSettings, type ClosenessTier } from "@/db/schema";
+import { COMPOSE_CHANNELS, type ComposeChannel } from "@/lib/compose-text";
+import { cleanExample, type VoiceExample } from "@/lib/draft-examples";
+import { fingerprint, matchesRuns } from "@/lib/own-words";
+import { knownRuns, ownWordsSince, voiceOn } from "@/lib/own-words-store";
+
+const EXAMPLES = 3;
+/** Read per person and in all, since cleaning and the fingerprints still take some out. */
+const PER_PERSON = 3;
+const CANDIDATES = 30;
+const MAX_AGE_MS = 2 * 365 * 86_400_000;
+/** Below this a message can't have the words an example needs. In bytes: Japanese says as much in fewer characters. */
+const MIN_BYTES = 40;
+
+const TYPE_OF: Partial<Record<ComposeChannel, string>> = { email: "email", linkedin: "linkedin_message" };
+const channelOf = (type: string): ComposeChannel | null => COMPOSE_CHANNELS.find((c) => TYPE_OF[c] === type) ?? null;
+
+/**
+ * Same channel first, then the same ring, then newest; one per person. Empty while the switch is
+ * off, or when they turned their writing style off.
+ *
+ * Throws when a read fails, like the other loaders here: a draft must go on without examples,
+ * so its caller catches, reports and passes none.
+ */
+export async function pickExamples(
+  userId: string,
+  to: { contactId?: string; channel?: ComposeChannel | null; tier?: ClosenessTier | null }
+): Promise<VoiceExample[]> {
+  const db = await getDb();
+  // Read before the switch: asking about that can make the row, and one made now says they
+  // joined now, which would let every message they ever sent pass as from before joining.
+  const settings = await db.query.userSettings.findFirst({
+    where: eq(userSettings.userId, userId),
+    columns: { createdAt: true, writingStyleProfile: true },
+  });
+  // "" is a style they turned off; NULL is one that was never built.
+  if (!settings || settings.writingStyleProfile === "" || !(await voiceOn(userId))) return [];
+  const since = await ownWordsSince(userId);
+
+  const sameChannel = sql<boolean>`${interactions.interactionType} = ${(to.channel && TYPE_OF[to.channel]) ?? ""}`;
+  const ranked = db
+    .select({
+      id: interactions.id,
+      contactId: interactions.contactId,
+      type: interactions.interactionType,
+      date: interactions.interactionDate,
+      raw: interactions.rawNotes,
+      fullName: contacts.fullName,
+      preferredName: contacts.preferredName,
+      tier: contacts.closenessTier,
+      sameChannel: sameChannel.as("same_channel"),
+      sameRing: sql<boolean>`coalesce(${contacts.closenessTier} = ${to.tier ?? ""}, false)`.as("same_ring"),
+      rn: sql<number>`row_number() over (partition by ${interactions.contactId} order by ${sameChannel} desc, ${interactions.interactionDate} desc, ${interactions.id})`.as("rn"),
+    })
+    .from(interactions)
+    .innerJoin(contacts, and(eq(contacts.id, interactions.contactId), eq(contacts.userId, userId)))
+    .where(
+      and(
+        eq(interactions.userId, userId),
+        eq(interactions.direction, "out"),
+        to.contactId ? ne(interactions.contactId, to.contactId) : undefined,
+        gte(interactions.interactionDate, new Date(Date.now() - MAX_AGE_MS)),
+        sql`octet_length(${interactions.rawNotes}) >= ${MIN_BYTES}`,
+        or(
+          eq(interactions.ownWords, true),
+          and(
+            eq(interactions.source, "linkedin_messages"),
+            // A date that couldn't be read is stored as the time of the import, on either side of
+            // joining: the settings row can be younger than their first import.
+            lt(interactions.interactionDate, sql`${interactions.createdAt} - interval '1 hour'`),
+            or(
+              lt(interactions.interactionDate, settings.createdAt),
+              since ? gte(interactions.interactionDate, since) : undefined
+            )
+          )
+        )
+      )
+    )
+    .as("ranked");
+  const rows = await db
+    .select()
+    .from(ranked)
+    .where(lte(ranked.rn, PER_PERSON))
+    .orderBy(desc(ranked.sameChannel), desc(ranked.sameRing), desc(ranked.date), ranked.id)
+    .limit(CANDIDATES);
+
+  const candidates = rows.flatMap((row) => {
+    const raw = row.raw ?? "";
+    const example = cleanExample(raw, row);
+    // Fingerprinted as it was sent: with the name taken out, a draft of Orbit's no longer matches.
+    return example ? [{ row, example, runs: fingerprint(userId, raw) }] : [];
+  });
+  const known = await knownRuns(userId, [...new Set(candidates.flatMap((c) => c.runs))]);
+  const picked = new Map<string, VoiceExample>();
+  for (const { row, example, runs } of candidates) {
+    if (picked.size === EXAMPLES) break;
+    if (picked.has(row.contactId) || matchesRuns(runs, known)) continue;
+    picked.set(row.contactId, {
+      id: row.id,
+      contactId: row.contactId,
+      channel: channelOf(row.type),
+      close: row.tier === "inner" || row.tier === "mid",
+      ...example,
+    });
+  }
+  return [...picked.values()];
+}

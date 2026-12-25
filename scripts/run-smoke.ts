@@ -247,6 +247,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-writing-style-profile": "pglite",
   "smoke-draft-edits": "pglite",
   "smoke-own-words": "pglite",
+  "smoke-draft-examples": "pglite",
   "smoke-chat-stream": "pure",
   "smoke-chat-attachments": "pure",
   "smoke-chat-export": "pure",
