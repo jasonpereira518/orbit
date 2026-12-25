@@ -24,7 +24,7 @@ export const MAX_RECIPIENTS = 20;
 export const MAX_EMAIL_ATTEMPTS = 5;
 /** Claim lease. Longer than one provider call (20s timeout) with margin; DB clock. */
 export const EMAIL_LEASE_SECONDS = 120;
-/** Nominal retry ladder. The drain runs every ten minutes, so the first steps collapse. */
+/** Nominal retry ladder. The drain runs every thirty minutes, so the first steps collapse. */
 export const EMAIL_BACKOFF_MINUTES = [1, 5, 30, 120] as const;
 
 /** Seconds to wait before retrying after attempt number `attempt` (1-based) failed. */

@@ -18,6 +18,7 @@ import {
 } from "@/db/schema";
 import { briefOf, companyFromEmail, guestSubject, type GuestBrief } from "@/lib/guest-profiles";
 import { listUpcomingEvents, relinkEvents, type CalendarEventRow } from "@/lib/calendar-events";
+import { eventDays } from "@/lib/calendar-free";
 import { resolveTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
 import { lastSeriesMeeting, loadMeetingSelf } from "@/lib/meeting-sessions";
 import { matchContactsByName } from "@/lib/chat-lanes";
@@ -125,7 +126,7 @@ export function eventView(e: CalendarEventRow, tz: string) {
   return {
     eventId: e.id,
     title: e.title,
-    day: ymdInZone(e.startAt, tz),
+    day: eventDays(e, tz).first,
     start: e.allDay ? "all day" : when.format(e.startAt),
     end: e.endAt && !e.allDay ? when.format(e.endAt) : null,
     timeZone: tz,

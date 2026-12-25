@@ -126,6 +126,35 @@ async function main() {
     free.text
   );
 
+  // All-day events are dates: UTC midnight with an exclusive end, the evening before in New York.
+  const allDay = (id: string, title: string, from: string, to: string) => ({
+    userId: USER,
+    sourceId: src.id,
+    providerEventId: id,
+    title,
+    startAt: new Date(`${from}T00:00:00Z`),
+    endAt: new Date(`${to}T00:00:00Z`),
+    allDay: true,
+  });
+  await db.insert(calendarEvents).values([
+    allDay("a1", "Offsite", "2026-10-21", "2026-10-22"),
+    allDay("a2", "Conference", "2026-10-26", "2026-10-29"),
+  ]);
+  const offsite = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-21", before: "2026-10-21" } }, false, now, TZ);
+  check("an all-day event is listed on its own date", /Wed, Oct 21:\n- all day Offsite/.test(offsite.text), offsite.text);
+  const dayBefore = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-20", before: "2026-10-20" } }, false, now, TZ);
+  check("and not on the day before", !dayBefore.text.includes("Offsite") && !dayBefore.eventIds.some((id) => offsite.eventIds.includes(id)), dayBefore.text);
+  const midConference = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-27", before: "2026-10-27" } }, true, now, TZ);
+  check("the middle of a three-day event is not an empty day", /Tue, Oct 27:\n- all day Conference/.test(midConference.text), midConference.text);
+  const afterConference = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-28", before: "2026-10-29" } }, true, now, TZ);
+  check(
+    "its last day counts, the day after does not",
+    /Wed, Oct 28:\n- all day Conference/.test(afterConference.text) && !/Thu, Oct 29:\n- all day/.test(afterConference.text),
+    afterConference.text
+  );
+  const yesterday = await loadChatCalendar(USER, null, false, at("2026-10-22", "09:00"), TZ, { recentPast: true });
+  check("an all-day event that already happened keeps its date", yesterday.text.includes("- Wed, Oct 21, all day Offsite"), yesterday.text);
+
   // --- the prompt --------------------------------------------------------------------------
   const prompt = buildChatPrompt({
     question: "what's on tomorrow?",

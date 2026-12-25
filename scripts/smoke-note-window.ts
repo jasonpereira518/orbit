@@ -134,5 +134,10 @@ check(
   (budgetedNoQuery[0].notes ?? "").slice(0, 80)
 );
 
+// A two-letter subject counts, by word: "said" and "maintain" are not about AI.
+const buriedAi = `${"She said it again and said she would maintain it. ".repeat(70)}Now runs AI policy at the lab. ${FILLER.repeat(8)}`;
+const aiWindow = pickNoteWindow(buriedAi, "who works in AI?", 1200);
+check("a question about AI finds the sentence about AI", aiWindow.text.includes("AI policy"), aiWindow.text.slice(0, 120));
+
 console.log(failures === 0 ? "\nsmoke-note-window: all checks passed" : `\nsmoke-note-window: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

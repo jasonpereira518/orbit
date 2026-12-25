@@ -93,6 +93,8 @@
   --color-ink: var(--ink);
   --color-gold: var(--gold);
   --color-gold-ink: var(--gold-ink);
+  --color-kind-meeting: var(--kind-meeting);
+  --color-kind-meeting-ink: var(--kind-meeting-ink);
   --color-admin-nav-hover: var(--admin-nav-hover);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -252,6 +254,10 @@
      icons and dots (2.3:1 on a card), `--gold-ink` carries text on a `bg-gold/15` note. */
   --gold: #c4a35a;
   --gold-ink: #6e5726;
+  /* Chat cards' kind tints: a meeting is sky, as a reminder is gold. The base is for a
+     `bg-kind-meeting/12` wash; `-ink` carries the icon on it. */
+  --kind-meeting: #0ea5e9;
+  --kind-meeting-ink: #075985;
   /* Admin nav hover wash. Carries its own alpha rather than being tinted at the call
      site, because the hover span uses `opacity` for its fade-in — the two would fight. */
   --admin-nav-hover: rgb(15 61 62 / 0.10);
@@ -379,6 +385,8 @@
   --ink: #e7ecf1;
   --gold: #d4b469;
   --gold-ink: #ecd49a;
+  --kind-meeting: #38bdf8;
+  --kind-meeting-ink: #7dd3fc;
   --admin-nav-hover: rgb(124 195 226 / 0.16);
   /* Shadows on a dark ground want to be deeper than the surface, not neutral
      black — a pure-black shadow over a tinted ground reads as a dead hole. */

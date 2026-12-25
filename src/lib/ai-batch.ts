@@ -399,22 +399,15 @@ export async function listPendingBatchJobs(limit = 25): Promise<AiBatchJobRow[]>
  * goes back to the feature's ordinary path.
  */
 export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
-  let grant: AiGrant;
-  try {
-    grant = await (await resolveAiAccess(job.userId)).completion(job.operation);
-  } catch (err) {
-    // The key that submitted this is gone (removed, rotated, allowance spent). Nothing can
-    // read the batch, so stop holding the work hostage to it.
-    await settleBatchJob(job, "failed", err instanceof Error ? err.message : "No key to read the batch with");
-    return { state: "failed", reason: "no key" };
-  }
-  if (grant.provider !== job.provider) {
-    await settleBatchJob(job, "failed", `Provider changed from ${job.provider} to ${grant.provider}`);
-    return { state: "failed", reason: "provider changed" };
-  }
-
   let result: AdapterPoll;
   try {
+    const grant = (await resolveAiAccess(job.userId)).batchReader(job);
+    if (!grant) {
+      // The key that submitted this is gone. Nothing can read the batch, so stop holding the
+      // work hostage to it.
+      await settleBatchJob(job, "failed", "No key to read the batch with");
+      return { state: "failed", reason: "no key" };
+    }
     result = await ADAPTERS[job.provider].poll(grant, job);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -476,8 +469,8 @@ export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
 export async function finishBatchJob(job: AiBatchJobRow): Promise<void> {
   await settleBatchJob(job, "applied", null);
   try {
-    const grant = await (await resolveAiAccess(job.userId)).completion(job.operation);
-    await ADAPTERS[job.provider].cleanup(grant, job);
+    const grant = (await resolveAiAccess(job.userId)).batchReader(job);
+    if (grant) await ADAPTERS[job.provider].cleanup(grant, job);
   } catch (err) {
     // The provider keeps batch inputs for its own retention window; failing to delete them
     // is worth knowing about (they are the person's data) but must not re-run the work.
@@ -514,8 +507,8 @@ export async function cancelBatchJobsFor(userId: string, jobIds?: string[]): Pro
   });
   for (const row of rows) {
     try {
-      const grant = await (await resolveAiAccess(userId)).completion(row.operation);
-      await ADAPTERS[row.provider].cleanup(grant, row);
+      const grant = (await resolveAiAccess(userId)).batchReader(row);
+      if (grant) await ADAPTERS[row.provider].cleanup(grant, row);
     } catch {
       // Nothing to do: the row is being closed regardless.
     }

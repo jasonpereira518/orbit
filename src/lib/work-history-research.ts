@@ -567,7 +567,7 @@ async function researchOnce(
         const mentions = await radarPulseAllowed(userId, contactId, now);
         const check = await (options.checker ?? checkCurrentRoleWithWebSearch)(userId, subject, { mentions, now });
         // Nothing clear enough to act on. Not worth the full search to find out: the next
-        // scheduled check asks again.
+        // scheduled check asks again, however often this happens (`notGivenUp` in the sweep).
         if (!check.confident || !check.current) return { outcome: "not_found", cadence };
         // Only a confident match: a namesake's talk is not this person's news.
         if (mentions && check.mentions?.length) {
@@ -736,7 +736,8 @@ export async function researchWorkHistories(
  * contact the last search could not find waits for its scheduled re-check, and after
  * `WORK_HISTORY_MAX_MISSES` stops being asked at all — "Refresh from LinkedIn" and every
  * capture naming them used to re-bill the same failed search. A new LinkedIn URL (a new
- * slug) lifts both. One query for the whole batch.
+ * slug) lifts both, and somebody a search has already found is never given up on. One query
+ * for the whole batch.
  */
 export async function contactsNeedingWorkHistory(
   userId: string,
@@ -772,10 +773,11 @@ export async function contactsNeedingWorkHistory(
       .filter((p) => p.source === "extension" || (p.source === "web" && p.capturedAt.getTime() >= cutoff))
       .map((p) => p.contactId),
   );
+  const foundBefore = new Set(profiles.filter((p) => p.source === "web").map((p) => p.contactId));
   const recentMiss = (r: (typeof rows)[number]) =>
     r.missSlug !== null &&
     r.missSlug === r.linkedinSlug &&
-    (r.misses >= WORK_HISTORY_MAX_MISSES || (r.dueAt !== null && r.dueAt.getTime() > now.getTime()));
+    ((r.misses >= WORK_HISTORY_MAX_MISSES && !foundBefore.has(r.id)) || (r.dueAt !== null && r.dueAt.getTime() > now.getTime()));
   return rows.filter((r) => r.linkedinUrl?.trim() && !settled.has(r.id) && !recentMiss(r)).map((r) => r.id);
 }
 
