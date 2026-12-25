@@ -215,8 +215,22 @@ function inventedSender(launch: boolean): Sender {
       channel: "email",
       purpose: "Ask whether he takes on small shelving jobs",
     },
-    // From here on people they hardly know, who get the house greeting. They come last, so that
-    // the judge's sides stay even over the others.
+  ];
+  // People they hardly know, who get the house greeting. They come last, so that the judge's sides
+  // stay even over the others.
+  const distant: typeof all = [
+    {
+      person: person("Priscilla Nakagawa", "outer", [about("meeting", 95, "Met in the coffee line at an energy fair in Raleigh. She writes about old houses that get new heating.")], { title: "Reporter", company: "Carolina Homebuilder" }),
+      channel: "email",
+      purpose: "Ask which heating story surprised her readers most",
+    },
+    {
+      person: person("Gareth Oyelaran", "outer", [about("linkedin_message", 58, "Good to connect. I look after the studio spaces at Millrace, in case you ever need one.")], { title: "Property Manager", company: "Millrace Studios" }),
+      channel: "email",
+      purpose: "Ask whether a small studio is free in the spring",
+    },
+  ];
+  const newerDistant: typeof all = [
     {
       person: person("Miriam Castellanos", "outer", [about("meeting", 130, "She spoke on the panel about grid storage. We talked for two minutes afterwards about how utilities hire designers.")], { title: "Director of Product", company: "Volt Harbor" }),
       channel: "email",
@@ -228,7 +242,7 @@ function inventedSender(launch: boolean): Sender {
       purpose: "Ask what the small business program offers a new studio",
     },
   ];
-  const cases = launch ? [...all.filter(({ channel }) => channel === "email"), ...newer] : all;
+  const cases = launch ? [...all.filter(({ channel }) => channel === "email"), ...newer, ...newerDistant] : [...all, ...distant];
   return {
     user: launch ? "eval-voice-launch" : "eval-voice-emails",
     label: launch ? "At launch: emails, from LinkedIn messages only, without a description" : "With emails of their own, LinkedIn messages and a description",

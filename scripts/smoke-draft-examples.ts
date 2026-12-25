@@ -216,12 +216,15 @@ function scoring() {
   check("the message, a light edit, and a long one that quotes it", [held, held.replace("rosa", "maya").replace("weekend", "friday"), `${"so much went on here. ".repeat(20)} i asked rosa: ${held} and she never wrote back`].every(isHeld));
   check("...but nothing else", !isHeld("yo rosa, how was the trip to the coast? send photos when you are back") && !isHeld("Thanks!"));
   check("none of an invented sender's is stored", inventedSenders().every(({ people, cases }) => !people.some((one) => one.rows.some((row) => isOrQuotes(cases.flatMap((c) => c.heldBack.map((m) => m.text)))(row.text)))));
-  const [, launch] = inventedSenders();
+  const [emails, launch] = inventedSenders();
   check("at launch: emails from LinkedIn messages, without a description", !launch!.described && launch!.cases.every((c) => c.channel === "email") && !launch!.people.some((one) => one.rows.some((row) => row.type === "email")));
 
-  const rings = (close: boolean) => launch!.cases.filter((c) => (c.person.tier === "outer") !== close).length;
-  check("...eight to close people and two to distant ones, each somebody else", rings(true) === 8 && rings(false) === 2 && new Set(launch!.cases.map((c) => c.person.fullName)).size === 10);
-  check("...and nothing the sender wrote to any of them", launch!.cases.every((c) => c.person.rows.every((row) => row.direction !== "out")));
+  for (const [label, sender] of [["at launch", launch!], ["with emails of their own", emails!]] as const) {
+    // Last, so that the judge's sides stay even over the others.
+    check(`${label}: eight to close people, then two emails to distant ones, each somebody else`, sender.cases.map((c) => (c.person.tier === "outer" ? c.channel : "-")).join() === "-,-,-,-,-,-,-,-,email,email" && new Set(sender.cases.map((c) => c.person.fullName)).size === 10);
+    check("...and nothing the sender wrote to any of them", sender.cases.every((c) => c.person.rows.every((row) => row.direction !== "out")));
+  }
+  check("no two senders share a distant person", new Set([...emails!.cases.slice(8), ...launch!.cases.slice(8)].map((c) => c.person.fullName)).size === 4);
 
   const topics = "kiln broth umbrella couch marathon podcast bakery chess ladder trivia camera pizza".split(" ");
   const line = (at: number, day: string, out: boolean, message: string) => {

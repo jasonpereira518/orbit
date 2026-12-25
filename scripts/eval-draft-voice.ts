@@ -12,8 +12,12 @@
  * sender hardly knows have to open with the house greeting, so the judge is not asked about those.
  *
  *   npx tsx scripts/eval-draft-voice.ts --keys-from ../../.env.local --runs 2
+ *   npx tsx scripts/eval-draft-voice.ts --keys-from ../../.env.local --runs 2 --distant
  *   npx tsx scripts/eval-draft-voice.ts --keys-from ../../.env.local --messages ~/messages.csv --before 2026-03-01
  *   npx tsx scripts/eval-draft-voice.ts --score AABBABABBA
+ *
+ * `--distant` drafts only the invented senders' emails to people they hardly know, about 20 AI
+ * calls with `--runs 2`, and passes on copies and house rules alone.
  *
  * `--messages` takes a LinkedIn export in place of the invented senders, and writes ten unlabelled
  * pairs to `.superpowers/voice-test/pairs.md` for its owner to pick from. `--before` leaves out
@@ -23,7 +27,7 @@
  * first. No message text is printed, and the database is in memory, so nothing but those two files
  * is written to disk.
  *
- * Exits 0 when it passes, and with `--messages` when the pairs are written. About 170 AI calls
+ * Exits 0 when it passes, and with `--messages` when the pairs are written. About 180 AI calls
  * with `--runs 2`, and 60 with `--messages`.
  */
 import "./smoke/_env";
@@ -65,6 +69,7 @@ function flag(name: string): string | undefined {
   return process.argv[at] === name ? (process.argv[at + 1] ?? "") : process.argv[at]!.slice(name.length + 1);
 }
 const CSV = flag("--messages");
+const DISTANT = process.argv.includes("--distant");
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
 /** For anything with message text in it: a real sender's never reaches the terminal. */
@@ -412,8 +417,9 @@ async function trial(sender: Sender, key: string, model: string, runs: number) {
   const all = [...counts.values()];
   const sum = (value: (count: ReturnType<typeof newCount>) => number) => all.reduce((total, count) => total + value(count), 0);
   const result = scoreVoice({ picked: sum((n) => n.judge.won), rounds: sum((n) => n.judge.rounds), copied: sum((n) => n.copied), formatFailures: sum((n) => n.arms.examples.broken.length) });
-  tell(`  ${result.pass ? "PASSES" : "DOESN’T PASS"}: judge ${result.judge.toFixed(1)}%, copied ${result.copied}, house rules broken ${result.formatFailures}`);
-  return { pass: result.pass, pairs, missing: sum((n) => n.arms.today.none + n.arms.examples.none) };
+  const pass = DISTANT ? !result.copied && !result.formatFailures : result.pass;
+  tell(`  ${pass ? "PASSES" : "DOESN’T PASS"}: ${DISTANT ? "" : `judge ${result.judge.toFixed(1)}%, `}copied ${result.copied}, house rules broken ${result.formatFailures}`);
+  return { pass, pairs, missing: sum((n) => n.arms.today.none + n.arms.examples.none) };
 }
 
 async function main(): Promise<boolean> {
@@ -441,7 +447,10 @@ async function main(): Promise<boolean> {
 
   if (!CSV) {
     const passed: boolean[] = [];
-    for (const sender of inventedSenders()) passed.push((await trial(sender, key, model, runs)).pass);
+    for (const sender of inventedSenders()) {
+      const cases = DISTANT ? sender.cases.filter((c) => !isClose(c.person.tier)) : sender.cases;
+      passed.push((await trial({ ...sender, cases }, key, model, runs)).pass);
+    }
     say(`\n${callsInAll} AI calls. ${passed.every(Boolean) ? "PASSES: both senders do" : "DOESN’T PASS: each sender has to"}`);
     return passed.every(Boolean);
   }
