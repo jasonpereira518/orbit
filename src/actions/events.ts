@@ -94,7 +94,6 @@ import type {
   EventConnectionProvider,
   RosterRow,
 } from "@/lib/events/types";
-import { filterProfessionalEvents } from "@/lib/events/professional-filter";
 import {
   getRecommendedUpcomingEvents,
   type RecommendedEvent,
@@ -133,32 +132,22 @@ function revalidateEvents(eventId?: string) {
   if (eventId) revalidatePath(`/events/${eventId}`);
 }
 
-/** The events page's two tabs, read together: one auth check, two queries in parallel. */
+/**
+ * The events page's two tabs, read together: one auth check, two queries in parallel.
+ *
+ * A read, and only a read. Casual parties are hidden once, when discovery creates them
+ * (`recordCandidates`); hiding them again here undid "Add back" on the next page load.
+ */
 export async function listEventsByTab(): Promise<{
   upcoming: EventListRow[];
   past: EventListRow[];
 }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const now = new Date();
-  const [upcomingRaw, pastRaw] = await Promise.all([
+  const [upcoming, past] = await Promise.all([
     listEventsForUser(userId, 100, { when: "upcoming", now }),
     listEventsForUser(userId, 100, { when: "past", now }),
   ]);
-
-  const { professional: upcoming, unprofessional: upcomingParties } =
-    filterProfessionalEvents(upcomingRaw);
-  const { professional: past, unprofessional: pastParties } =
-    filterProfessionalEvents(pastRaw);
-
-  const partiesToDismiss = [...upcomingParties, ...pastParties];
-  if (partiesToDismiss.length > 0) {
-    // Automatically move casual parties to the hidden pool so active tabs stay strictly professional.
-    // They are available at the bottom of the page to add back if desired.
-    for (const ev of partiesToDismiss) {
-      await dismissEventForUser(userId, ev.id).catch(() => {});
-    }
-  }
-
   return { upcoming, past };
 }
 

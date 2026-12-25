@@ -8,12 +8,16 @@
  * request with its own `maxDuration`; a job keeps running when this route stops waiting on
  * it, the same way the routes' own self-continuation kicks already rely on.
  *
+ * Each tick leaves a ledger row, and reads the one before it: a daily, weekly or monthly job
+ * whose tick never arrived starts on the next one that does.
+ *
  * Shared-secret auth (`isInternalRequest`), fail-closed. `POST` because it starts work.
  */
 import { NextResponse, after } from "next/server";
+import { finishCronRun, lastCronRunStart, startCronRun } from "@/lib/cron-runs";
 import { internalFetch, isInternalRequest } from "@/lib/internal-auth";
 import { reportError } from "@/lib/report-error";
-import { dueJobs, tickWindow } from "@/lib/schedules";
+import { JOB_SCHEDULES, dueJobs, tickWindow } from "@/lib/schedules";
 
 export const maxDuration = 300;
 
@@ -22,7 +26,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const now = new Date();
-  const due = dueJobs(now);
+  const due = dueJobs(now, JOB_SCHEDULES, await lastCronRunStart("cron.tick"));
+  await finishCronRun(await startCronRun("cron.tick"), { status: "ok", stats: { started: due.length } });
   after(async () => {
     await Promise.allSettled(
       due.map((job) =>

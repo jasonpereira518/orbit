@@ -59,7 +59,7 @@ import {
 import { isMetContext } from "@/lib/met-context";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
-import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact } from "@/lib/contact-identity";
+import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact, withoutOthersPhone } from "@/lib/contact-identity";
 import { identityKeysFor } from "@/lib/duplicates";
 import { normalizeBlueskyHandle, normalizeMastodonAcct } from "@/lib/social-handles";
 import {
@@ -701,7 +701,8 @@ export async function createContactForUser(
   // out of this file). Callers that need to act on a lost claim go through
   // `resolveOrCreateContact`, which re-claims and reads the answer. Claiming is idempotent,
   // so doing it twice costs a statement and changes nothing.
-  const owners = await claimIdentities(userId, contact.id, identityKeysFor(input), input.source);
+  const keys = await withoutOthersPhone(userId, contact.fullName, identityKeysFor(input));
+  const owners = await claimIdentities(userId, contact.id, keys, input.source);
   const incumbent = owners.find((o) => o.contactId !== contact.id);
 
   // Just inserted, so there are no tags to clear first — see `attachTags`.

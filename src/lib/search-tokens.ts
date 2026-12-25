@@ -33,3 +33,24 @@ export function contentTokens(query: string): string[] {
       .filter((t) => t.length >= 3 && !FTS_STOPWORDS.has(t))
   )].slice(0, 8);
 }
+
+const LATIN_WORD_CHAR = /[a-z0-9\u00c0-\u024f]/;
+
+/**
+ * Whether `lowerText` (already lower-cased) mentions `term`, by word and not by letters: "ai"
+ * is not in "retail", "land" is not in "Brandless". A term has to START a word; one of five
+ * letters or more may also run on ("invest" finds "investor"), a shorter one must be the whole
+ * word, give or take a plural. Only Latin letters count as word characters, so a language
+ * written without spaces still matches anywhere.
+ */
+export function mentionsTerm(lowerText: string, term: string): boolean {
+  const word = term.trim().toLowerCase().replace(/(\p{L}{3}[^s\W])s$/u, "$1");
+  if (!word) return false;
+  const inWord = (i: number) => LATIN_WORD_CHAR.test(lowerText.charAt(i));
+  for (let at = lowerText.indexOf(word); at !== -1; at = lowerText.indexOf(word, at + 1)) {
+    if (inWord(at - 1)) continue;
+    const end = at + word.length;
+    if (word.length >= 5 || !inWord(end) || (lowerText.charAt(end) === "s" && !inWord(end + 1))) return true;
+  }
+  return false;
+}

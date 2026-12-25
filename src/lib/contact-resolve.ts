@@ -39,7 +39,7 @@ import {
   identityKeysFor,
   type DuplicateSubject,
 } from "@/lib/duplicates";
-import { claimIdentities, findIdentityOwners } from "@/lib/contact-identity";
+import { claimIdentities, findIdentityOwners, withoutOthersPhone } from "@/lib/contact-identity";
 import { mergeContacts, recordDuplicateSuggestion, recordDuplicateSuggestions } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
@@ -300,7 +300,7 @@ export async function findConfidentDuplicate(
   userId: string,
   input: ContactInput
 ): Promise<DuplicateCheckResult | null> {
-  const keys = identityKeysFor(input);
+  const keys = await withoutOthersPhone(userId, input.fullName, identityKeysFor(input));
   if (keys.length) {
     const owners = await findIdentityOwners(userId, keys);
     if (owners.length) {
@@ -352,7 +352,7 @@ export async function resolveOrCreateContact(
   input: ContactInput,
   options: ResolveOptions = {}
 ): Promise<ResolveResult> {
-  const keys = identityKeysFor(input);
+  const keys = await withoutOthersPhone(userId, input.fullName, identityKeysFor(input));
 
   // 1. Route on what already exists. This read cannot be trusted as a guard — the claim
   //    below is the guard — but it avoids creating a row we would immediately merge away

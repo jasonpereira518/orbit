@@ -14,6 +14,7 @@ import {
   advanceCursor,
   fetchCalendarPage,
   fetchCalendarWindow,
+  occurrencesOf,
   toNetworkEvents,
   toParsedEvent,
   toStoredEvent,
@@ -248,6 +249,18 @@ async function main() {
     check("a window that runs past maxPages is not complete", !cut.complete && more.calls.length === 2);
     const failed = await fetchCalendarWindow({ accessToken: "t", from, to, fetchImpl: stubFetch({}, 401).impl });
     check("a failed read is not complete", !failed.complete && failed.status === 401);
+
+    // Which items of a window are meetings of a series.
+    const series = occurrencesOf(
+      [
+        { ...TEAMS_CALL, id: "one-off", seriesMasterId: undefined },
+        { ...TEAMS_CALL, id: "week-1", iCalUId: "series-week-1", seriesMasterId: "master" },
+        { ...TEAMS_CALL, id: "week-2", iCalUId: "series-week-2", seriesMasterId: "master", isCancelled: true },
+      ] as never,
+      "Me@Example.com"
+    );
+    check("only the series' meetings that were not cancelled", series.events.map((e) => e.uid).join() === "series-week-1", series.events.map((e) => e.uid).join());
+    check("and the owner's address is there to leave out", series.selfEmails.join() === "me@example.com");
   }
 
   if (failures > 0) {

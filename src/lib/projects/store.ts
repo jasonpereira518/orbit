@@ -2,6 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
 import { markRadarDirty } from "@/lib/radar/triggers";
+import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";
 
 export type { UserProject };
 
@@ -139,9 +140,9 @@ export function scoreProjectMatch(
     const keywords: string[] = [];
 
     // Title word match
-    const titleWords = proj.title.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
+    const titleWords = proj.title.toLowerCase().split(/\s+/).filter((w) => w.length > 3 && !FTS_STOPWORDS.has(w));
     for (const tw of titleWords) {
-      if (norm.includes(tw)) {
+      if (mentionsTerm(norm, tw)) {
         score += 8;
         keywords.push(tw);
       }
@@ -150,7 +151,7 @@ export function scoreProjectMatch(
     // Topics match
     for (const topic of proj.topics || []) {
       const topNorm = topic.toLowerCase().trim();
-      if (topNorm.length > 2 && norm.includes(topNorm)) {
+      if (topNorm.length > 2 && mentionsTerm(norm, topNorm)) {
         score += 12;
         keywords.push(topic);
       }

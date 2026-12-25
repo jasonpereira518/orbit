@@ -55,7 +55,7 @@ import {
 import { anthropicSearchCount, reserveWebSearch, resumeMaxUses, settleWebSearch } from "@/lib/web-search-budget";
 import {
   AI_INCOMPLETE_MESSAGE,
-  aiProviderErrorMessage,
+  aiProviderError,
   asAiProviderError,
   aiProviderLabel,
   classifyAiError,
@@ -770,7 +770,7 @@ async function completeJsonOnce(
         ) {
           throw new Error(AI_INCOMPLETE_MESSAGE);
         }
-        throw new Error(aiProviderErrorMessage(err, aiProviderLabel(provider)));
+        throw aiProviderError(err, aiProviderLabel(provider));
       }
     },
     { cancelSignal: input.signal },
@@ -1045,7 +1045,7 @@ async function completeMultimodalJsonInner(
     ) {
       throw new Error(AI_INCOMPLETE_MESSAGE);
     }
-    throw new Error(aiProviderErrorMessage(err, aiProviderLabel(provider)));
+    throw aiProviderError(err, aiProviderLabel(provider));
   }
 }
 
@@ -3033,7 +3033,7 @@ export async function webSearchJson(
         if (err instanceof Error && err.message.startsWith("Failed to parse AI JSON")) {
           throw new Error(AI_INCOMPLETE_MESSAGE);
         }
-        throw new Error(aiProviderErrorMessage(err, aiProviderLabel(provider)));
+        throw aiProviderError(err, aiProviderLabel(provider));
       }
     },
     { cancelSignal: input.signal },

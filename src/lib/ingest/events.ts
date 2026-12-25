@@ -57,6 +57,7 @@ import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
 import { interactionExternalId } from "@/lib/ingest/external-id";
+import { isOccurrenceUid, seriesUidOf } from "@/lib/recurrence";
 import type { InteractionInsert, ReminderInsert } from "@/lib/import-engine";
 import { reportAndContinue } from "@/lib/report-error";
 import { isNonPersonParticipant } from "@/lib/non-person-participant";
@@ -574,10 +575,9 @@ export async function ingestEvents(
     // in row order wins.
     const byExternalId = new Map<string, InteractionInsert>();
     for (const row of rows) byExternalId.set(row.externalId as string, row);
-    const deduped = [...byExternalId.values()];
-
     const db = await getDb();
-    const logged = await db
+    const deduped = await withoutBareSeriesTwins(ctx.userId, [...byExternalId.values()]);
+    const logged = deduped.length === 0 ? [] : await db
       .insert(interactions)
       .values(deduped)
       .onConflictDoUpdate({
@@ -645,6 +645,32 @@ export async function ingestEvents(
   }
 
   return stats;
+}
+
+/**
+ * Drop an occurrence that is already logged under its series' bare id, at the same time.
+ *
+ * An .ics feed keeps the bare `cal:<uid>` for a series' first meeting, and Google rows written
+ * before each occurrence had its own id hold their latest one there. Without this, that one
+ * meeting would show up twice. One read, and only when the batch holds an occurrence.
+ */
+async function withoutBareSeriesTwins(userId: string, rows: InteractionInsert[]): Promise<InteractionInsert[]> {
+  const bareIdOf = (row: InteractionInsert) => {
+    const base = (row.externalId as string).slice(0, -(row.contactId.length + 1));
+    return isOccurrenceUid(base) ? interactionExternalId(seriesUidOf(base), row.contactId) : null;
+  };
+  const bareIds = [...new Set(rows.map(bareIdOf).filter((id): id is string => id !== null))];
+  if (bareIds.length === 0) return rows;
+  const db = await getDb();
+  const found = await db.query.interactions.findMany({
+    where: and(eq(interactions.userId, userId), inArray(interactions.externalId, bareIds)),
+    columns: { externalId: true, interactionDate: true },
+  });
+  const loggedAt = new Map(found.map((r) => [r.externalId, r.interactionDate.getTime()]));
+  return rows.filter((row) => {
+    const bareId = bareIdOf(row);
+    return bareId === null || loggedAt.get(bareId) !== (row.interactionDate as Date).getTime();
+  });
 }
 
 /**

@@ -262,6 +262,20 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------------
+  console.log("\nA shared phone line is not one person...");
+  await reset();
+  {
+    const a = await resolve({ fullName: "Alice Park", phone: "+14155550100", email: "alice@acme.com" });
+    const b = await resolve({ fullName: "Tom Reed", phone: "+14155550100" });
+    check("two people on one office line stay two contacts", a.contactId !== b.contactId && (await contactCount()) === 2);
+    // Alice's own address plus the shared line used to be "evidence" that Alice and Tom are one.
+    const c = await resolve({ fullName: "Tom Reed", phone: "+14155550100", email: "tom@acme.com", company: "Acme" });
+    check("and a later record of either never merges the two", c.contactId !== a.contactId, c.outcome);
+    const d = await resolve({ fullName: "Ali Park", phone: "+14155550100" });
+    check("a first name alone, or a near spelling, still finds the owner", (await resolve({ fullName: "Alice", phone: "+14155550100" })).contactId === a.contactId, d.outcome);
+  }
+
+  // ---------------------------------------------------------------------------------
   console.log("\nA confident name match folds without asking...");
   await reset();
   {

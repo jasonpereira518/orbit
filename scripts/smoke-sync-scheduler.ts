@@ -485,6 +485,53 @@ run(async () => {
     check("and it left the queue", enriched.enrich_due_at === null);
   }
 
+  // --- A standing meeting is logged each time it happens, without the sync token's help ------
+  {
+    const USER = "sched-standing";
+    const db = await getDb();
+    await seed(USER);
+    await db.execute(sql`INSERT INTO contacts (user_id, full_name, email) VALUES (${USER}, 'Ada Lovelace', 'ada@analytical.io')`);
+    const instance = (at: number, email: string, name: string) => ({
+      id: `weekly_${at}`,
+      iCalUID: "weekly@google.com",
+      recurringEventId: "weekly",
+      status: "confirmed",
+      summary: "Weekly 1:1",
+      start: { dateTime: new Date(at).toISOString() },
+      end: { dateTime: new Date(at + 1_800_000).toISOString() },
+      originalStartTime: { dateTime: new Date(at).toISOString() },
+      attendees: [
+        { email: `${USER}@example.com`, self: true, responseStatus: "accepted" },
+        { email, displayName: name, responseStatus: "accepted" },
+      ],
+    });
+    const HOUR = 3_600_000;
+    const items = [
+      instance(Date.now() - 5 * HOUR, "ada@analytical.io", "Ada Lovelace"),
+      instance(Date.now() + 5 * HOUR, "ada@analytical.io", "Ada Lovelace"),
+      instance(Date.now() - 4 * HOUR, "gone@example.org", "Gone Person"),
+    ];
+    // The provider reports no change at all: every page is empty, only the window holds the meetings.
+    const { deps } = depsFor(new Map([[USER, "ok"]]));
+    const withWindow: SyncDeps = { ...deps, fetchWindow: (async () => ({ items, complete: true })) as never };
+    const again = async () => {
+      await db.execute(sql`UPDATE gmail_connections SET next_sync_at = now() - interval '1 minute' WHERE user_id = ${USER}`);
+      await runSyncPass({ deps: withWindow });
+      return rowsOf<{ contacts: number; meetings: number }>(
+        await db.execute(sql`
+          SELECT (SELECT count(*)::int FROM contacts WHERE user_id = ${USER}) AS contacts,
+                 (SELECT count(*)::int FROM interactions WHERE user_id = ${USER}) AS meetings`)
+      )[0]!;
+    };
+    await again();
+    await db.execute(sql`UPDATE calendar_sources SET last_synced_at = now() - interval '1 day' WHERE user_id = ${USER}`);
+    const ran = await again();
+    check("today's meeting is logged; the one still to come is not", ran.meetings === 1, JSON.stringify(ran));
+    check("and nobody is added back from it", ran.contacts === 1, JSON.stringify(ran));
+    await db.execute(sql`UPDATE calendar_sources SET last_synced_at = now() - interval '1 day' WHERE user_id = ${USER}`);
+    check("reading it again logs nothing new", (await again()).meetings === 1);
+  }
+
   // --- Microsoft: a real grant is not read as "no calendar scope" ---------------------------------
   //
   // Microsoft echoes Graph scopes as short names or full URIs, in any case. A case-sensitive
