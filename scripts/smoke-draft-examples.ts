@@ -1,24 +1,35 @@
 /**
  * The person's own past messages as style examples (`src/lib/draft-examples.ts`,
  * `src/lib/draft-examples-store.ts`): which messages may be used and which never are, which
- * three a draft gets, and what is taken out of one before a model sees it.
+ * three a draft gets, what is taken out of one before a model sees it, and what the drafter
+ * (`src/lib/follow-up-drafts.ts`) does with them: the prompt, a draft that copies, and what it
+ * says was used.
  *
  * Dates are relative to now, because messages over two years old are left out. The story is the
  * plan's: joined a year ago, recording since three weeks ago.
  *
- * Local PGlite. Run: npx tsx scripts/smoke-draft-examples.ts
+ * Local PGlite, stubbed Gemini. Run: npx tsx scripts/smoke-draft-examples.ts
  */
 import "./smoke/_env";
-import { eq, inArray } from "drizzle-orm";
+process.env.ORBIT_AI_RESULT_CACHE = "off";
+import { inspect } from "node:util";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { appSurfaceFlags, contacts, draftFingerprints, interactions, userSettings, type ClosenessTier } from "../src/db/schema";
-import { avoidFrom, cleanExample, copies, copyNote, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
+import { appSurfaceFlags, contacts, draftEdits, draftFingerprints, interactions, rateLimitBuckets, userSettings, type CareerProfile, type ClosenessTier } from "../src/db/schema";
+import { AiAccessError, isAiAccessError, resolveAiAccess, type AiAccess } from "../src/lib/ai-access";
+import { encrypt } from "../src/lib/crypto";
+import { recordDraftEdit } from "../src/lib/draft-edits";
+import { EXAMPLES_RULE, avoidFrom, cleanExample, copies, copyNote, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
 import { pickExamples } from "../src/lib/draft-examples-store";
+import { isUserFacingError } from "../src/lib/errors";
+import { REVISE_FAILED, buildContactFollowUpDraftPrompt, generateContactFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
 import { plainWords } from "../src/lib/own-words";
 import { keepFingerprint } from "../src/lib/own-words-store";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { purgeUserData } from "../src/lib/user-data";
+import { MAX_WRITING_INSTRUCTIONS, STYLE_HEADING } from "../src/lib/writing-instructions";
+import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { checker } from "./smoke/check";
 
 const USER = "smoke-draft-examples-user";
@@ -144,6 +155,10 @@ async function release() {
   await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
   invalidateHiddenSurfaceKeys();
 }
+async function withhold() {
+  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  invalidateHiddenSurfaceKeys();
+}
 
 /** The smoke runner shares one PGlite across scripts, so this leaves nothing behind. */
 async function cleanup() {
@@ -151,6 +166,8 @@ async function cleanup() {
   await purgeUserData(USER, { keepSettings: false }).catch(() => {});
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  await db.delete(draftEdits).where(eq(draftEdits.userId, USER));
+  await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${USER}`));
   await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
   await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, [FLAG, VOICE_EXAMPLES_SURFACE_KEY]));
   invalidateHiddenSurfaceKeys();
@@ -439,6 +456,214 @@ function habits() {
   check("a LinkedIn draft has no sign-off", habitsOf([email(30, "Cheers,\nJay"), email(40, "Cheers,\nJay")], DM) === null);
 }
 
+/* ---------------------------------------------------------------- the drafter ---- */
+
+type Reply = { purpose: string; subject: string; body: string };
+/** The provider refuses this call. */
+const FAIL = "fail";
+/** What the model answers, call by call; the last one repeats. */
+let answers: Array<Reply | typeof FAIL> = [];
+let asked: Array<{ system: string; user: string }> = [];
+/** Runs as a call is answered, with how many there have been. */
+let onCall: (count: number) => void = () => {};
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (!/generativelanguage/.test(url)) return realFetch(input, init);
+  type Parts = { parts?: Array<{ text?: string }> };
+  const body = JSON.parse(String(init?.body)) as { systemInstruction?: Parts; contents?: Parts[] };
+  const text = (from: Array<Parts | undefined> = []) => from.flatMap((c) => (c?.parts ?? []).map((p) => p.text ?? "")).join("");
+  asked.push({ system: text([body.systemInstruction]), user: text(body.contents) });
+  onCall(asked.length);
+  const answer = answers[Math.min(asked.length, answers.length) - 1]!;
+  if (answer === FAIL) return Response.json({ error: { code: 403, message: "refused", status: "PERMISSION_DENIED" } }, { status: 403 });
+  return Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(answer) }] }, finishReason: "STOP" }],
+    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+  });
+}) as typeof fetch;
+
+const PAST: Record<string, string> = {
+  demo: "Hey Priya, the demo at Lark went better than I hoped. Marcus wants to run it again in Boston. Lunch soon?",
+  shed: "Hey Priya, finally finished the shed roof, it only leaks in two places now. Come see it before it snows.",
+  books: "Hey Priya, quick one on the reading group, can you bring the projector on Thursday? Snacks are on me.",
+};
+const past = (more: (key: string) => Partial<Message> = () => ({}), sign = "") =>
+  Object.fromEntries(Object.entries(PAST).map(([key, text], i) => [key, email(text + sign, daysAgo(i + 2), { tier: "inner", ...more(key) })]));
+
+const CLEAN: Reply = { purpose: "Hear how the spring hiring is going", subject: "Spring hiring at Finch", body: "Hey Sam, how is the spring hiring at Finch coming along?" };
+const COPIED: Reply = { ...CLEAN, body: "Hey Sam, the demo at Lark went better than I hoped. How is Finch?" };
+const HYPED: Reply = { ...CLEAN, body: "Hey Sam, Finch has an amazing team. How is the spring hiring coming along?" };
+const NOW_ON_SCREEN = { subject: "Finch", body: "Hi Sam, how is Finch?" };
+const CAREER: CareerProfile = { role: { title: "Engineer", company: "Larkspur" }, profile: { summary: "Builder.\nQuillfeather alum." } };
+
+type Setup = {
+  messages?: Record<string, Message>;
+  replies?: Array<Reply | typeof FAIL>;
+  /** Sam's ring. */
+  tier?: ClosenessTier | null;
+  channel?: "email" | "linkedin" | "sms";
+  /** The learned description, and their own notes above it. */
+  profile?: string;
+  notes?: string;
+  career?: CareerProfile | null;
+  revise?: Revise;
+  purpose?: string;
+  access?: AiAccess;
+  signal?: AbortSignal;
+};
+/** One draft to Sam at Finch, and every prompt it took. */
+async function draft({ messages = past(), replies = [CLEAN], tier = "inner", channel = "email", profile, notes, career = null, ...options }: Setup = {}) {
+  const db = await getDb();
+  await seed(messages);
+  await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${USER}`));
+  await db.update(userSettings).set({ writingStyleProfile: profile ?? null, writingInstructions: notes ?? null, careerProfile: career }).where(eq(userSettings.userId, USER));
+  const [sam] = await db.insert(contacts).values({ userId: USER, fullName: "Sam Lee", company: "Finch", closenessTier: tier }).returning();
+  answers = replies;
+  asked = [];
+  let value: Awaited<ReturnType<typeof generateContactFollowUpDraft>> | undefined;
+  let threw: unknown;
+  try {
+    value = await generateContactFollowUpDraft(USER, sam!.id, [], { channel, writingInstructions: await loadWritingInstructions(USER), ...options });
+  } catch (err) {
+    threw = err;
+  }
+  return { ...value, value, threw, prompts: asked, calls: asked.length, first: asked.length ? `${asked[0]!.system}\n${asked[0]!.user}` : "" };
+}
+const fences = (text: string) => (text.match(/<<<EXAMPLE_/g) ?? []).length;
+/** What one of a draft's calls was sent; empty when it was never made. */
+const call = (o: { prompts: typeof asked }, i: number) => o.prompts[i] ?? { system: "", user: "" };
+const usedOf = (voice: unknown) => (voice as { kind?: string } | null | undefined)?.kind ?? null;
+/** Refused with the line that says their text is as it was. */
+const unchanged = (o: { threw: unknown }) => isUserFacingError(o.threw) && o.threw.message === REVISE_FAILED;
+
+async function drafting() {
+  const db = await getDb();
+  await db.delete(userSettings).where(eq(userSettings.userId, USER));
+  await db.insert(userSettings).values({
+    userId: USER,
+    createdAt: JOINED,
+    ownWordsSince: RECORDING,
+    firstName: "Jason",
+    lastName: "Pereira",
+    aiProvider: "gemini",
+    aiModel: "gemini-3.5-flash",
+    geminiApiKeyEncrypted: encrypt("fake-gemini"),
+  });
+
+  console.log("\nwhat a draft is asked for");
+  await withhold();
+  const off = await draft();
+  const offStyled = await draft({ profile: "- Short" });
+  await release();
+  const none = await draft({ messages: {} });
+  check("switch off: the prompt is the one without any messages", off.calls === 1 && off.first === none.first && !off.first.includes("EXAMPLE"));
+  check("...and nothing is said to be used, a description included", off.value?.voice === null && offStyled.value?.voice === null && offStyled.first.includes("| - Short"));
+  const on = await draft();
+  check("on: three fenced examples and the rule", fences(on.first) === 3 && call(on, 0).system.includes(EXAMPLES_RULE));
+  check("...after everything else that was there", call(on, 0).user.startsWith(call(none, 0).user) && call(on, 0).user.length > call(none, 0).user.length);
+  check("...without the name of whoever got them", !on.first.includes("Priya") && on.first.includes("Hey {name}, the demo at Lark"));
+  check("one draft, one call", on.calls === 1 && on.body === CLEAN.body);
+  const picked = ids(await pick({ channel: "email", tier: "inner" }));
+  check("says what was used", on.voice?.kind === "examples" && on.voice.close && on.voice.ids.length === 3 && picked === "demo,shed,books");
+  const oneOuter = await draft({ messages: past((key) => (key === "books" ? { tier: "outer" } : {})) });
+  check("one outer example: not “people you know well”", oneOuter.voice?.kind === "examples" && oneOuter.voice.ids.length === 3 && oneOuter.voice.close === false);
+  check("no examples but a description: style", usedOf((await draft({ messages: {}, profile: "- Short" })).voice) === "style");
+  const fill = "x".repeat(MAX_WRITING_INSTRUCTIONS - STYLE_HEADING.length - 2);
+  const pushedOut = await draft({ messages: {}, profile: "- Short", notes: fill });
+  check("...but not one their own notes left no room for", pushedOut.first.includes(STYLE_HEADING) && pushedOut.value?.voice === null);
+  check("neither: null", none.value?.voice === null);
+
+  console.log("\na draft that copies");
+  const caught = await draft({ replies: [COPIED, CLEAN] });
+  check("caught, rewritten without examples", caught.calls === 2 && !`${call(caught, 1).system}${call(caught, 1).user}`.includes("EXAMPLE") && caught.body === CLEAN.body);
+  check("...told why, quoting nothing", call(caught, 1).user.includes(copyNote("words")) && !call(caught, 1).user.includes("Lark"));
+  check("...and says so", caught.value?.voice === null);
+  check("...or that the description is what is left", usedOf((await draft({ replies: [COPIED, CLEAN], profile: "- Short" })).voice) === "style");
+  const failed = await draft({ replies: [COPIED, FAIL] });
+  check("copied, then the retry fails: no draft", failed.value === undefined && failed.threw instanceof Error && failed.calls === 2);
+  const hyped = await draft({ replies: [HYPED, FAIL] });
+  check("format trouble, then the retry fails: the first draft, with its examples", hyped.body === HYPED.body && usedOf(hyped.voice) === "examples" && hyped.calls === 2);
+  check("format trouble, then a retry: written without examples, and says so", (await draft({ replies: [HYPED, CLEAN] })).value?.voice === null && asked.length === 2 && !asked[1]!.user.includes("EXAMPLE"));
+  check("never a third call", (await draft({ replies: [COPIED, COPIED, CLEAN] })).calls === 2);
+  check("a name from an example in the subject", (await draft({ replies: [{ ...CLEAN, subject: "Marcus and Finch" }, CLEAN] })).calls === 2);
+  check("...or in the purpose Orbit picked", (await draft({ replies: [{ ...CLEAN, purpose: "Get an intro to Marcus" }, CLEAN] })).calls === 2);
+  check("...but not in what the model says of one the person gave", (await draft({ purpose: "Hear about hiring", replies: [{ ...CLEAN, purpose: "Get an intro to Marcus" }, CLEAN] })).calls === 1);
+
+  console.log("\nwhat is the person's own is no copy");
+  const about = { hello: email("Hey Priya, this is Jason, since I joined Larkspur in March the whole Quillfeather crew has doubled in size.", daysAgo(3), { tier: "inner" }) };
+  const theirs = (body: string): Reply => ({ ...CLEAN, body });
+  for (const channel of ["email", "linkedin"] as const) {
+    check(`their name, ${channel}`, (await draft({ channel, messages: about, replies: [theirs("Hey Sam, Jason here. How is Finch?"), CLEAN] })).calls === 1);
+    check(`their company and what else their profile holds, ${channel}`, (await draft({ channel, messages: about, career: CAREER, replies: [theirs("Hey Sam, Larkspur and Quillfeather say hello. How is Finch?"), CLEAN] })).calls === 1);
+  }
+  check("...which without a profile are only names", (await draft({ messages: about, replies: [theirs("Hey Sam, Larkspur says hello. How is Finch?"), CLEAN] })).calls === 2);
+
+  console.log("\nhabits");
+  const signed = past(undefined, "\n\nCheers,\nJason");
+  const SIGNED: Reply = { ...CLEAN, body: `${CLEAN.body}\n\nCheers,\nJason` };
+  const own = await draft({ messages: signed, replies: [SIGNED] });
+  check("their own sign-off is asked for, and stays", call(own, 0).system.includes("Cheers,\nJason") && !call(own, 0).system.includes("Jason Pereira") && own.body === SIGNED.body);
+  const again = await draft({ messages: signed, replies: [{ ...SIGNED, body: SIGNED.body.replace("spring", "amazing spring") }, SIGNED] });
+  check("...also in a second attempt", again.calls === 2 && call(again, 1).system.includes("Cheers,\nJason") && again.body === SIGNED.body);
+  const outer = await draft({ messages: signed, tier: "outer", replies: [SIGNED] });
+  check("someone further out gets the full name", call(outer, 0).system.includes("Jason Pereira") && outer.body!.endsWith("Cheers,\nJason Pereira"));
+
+  console.log("\na change to the text on screen");
+  const warmer: Revise = { how: "warmer", ...NOW_ON_SCREEN };
+  const warmed = await draft({ revise: warmer });
+  const { system = "", user = "" } = warmed.prompts[0] ?? {};
+  check("the examples come before the text, their rule before the change's", fences(user) === 3 && user.lastIndexOf("<<<EXAMPLE_") < user.indexOf("<<<CURRENTDRAFT_") && system.includes(EXAMPLES_RULE) && system.indexOf(EXAMPLES_RULE) < system.indexOf("This time the message is already written"));
+  check("...and it says what was used", usedOf(warmed.voice) === "examples");
+  const kept = "the demo at Lark went better than I hoped";
+  check("what the text already says is no copy", (await draft({ revise: { ...warmer, body: `Hi Sam, ${kept}.` }, replies: [COPIED, CLEAN] })).calls === 1);
+  check("...nor what they ask for", (await draft({ revise: { ...warmer, how: "custom", instruction: `say ${kept}` }, replies: [COPIED, CLEAN] })).calls === 1);
+  const redone = await draft({ revise: warmer, replies: [COPIED, CLEAN] });
+  check("a change that copies is made again without examples", redone.calls === 2 && redone.body === CLEAN.body && fences(call(redone, 1).user) === 0 && call(redone, 1).user.includes("<<<CURRENTDRAFT_"));
+  const undone = await draft({ revise: warmer, replies: [COPIED, FAIL] });
+  check("one that copies and can't be redone changes nothing", unchanged(undone) && undone.calls === 2);
+  const access = await resolveAiAccess(USER);
+  const completion = access.completion.bind(access);
+  let grants = 0;
+  access.completion = async (...args) => {
+    if (++grants > 1) throw new AiAccessError("managed_limit");
+    return completion(...args);
+  };
+  const refused = await draft({ revise: warmer, replies: [COPIED, CLEAN], access });
+  check("...unless AI access ran out, which says so", isAiAccessError(refused.threw) && grants === 2);
+  const stop = new AbortController();
+  onCall = (count) => void (count === 2 && stop.abort());
+  const cancelled = await draft({ revise: warmer, replies: [COPIED, FAIL], signal: stop.signal });
+  onCall = () => {};
+  check("...or it was cancelled, which stays that", cancelled.value === undefined && !unchanged(cancelled) && cancelled.threw instanceof Error);
+
+  console.log("\npicking fails");
+  const { warn } = console;
+  const warned: string[] = [];
+  console.warn = (...args: unknown[]) => void warned.push(inspect(args, { depth: 6 }));
+  await db.execute(sql`alter table draft_fingerprints rename to draft_fingerprints_away`);
+  const without = await draft().finally(async () => {
+    await db.execute(sql`alter table draft_fingerprints_away rename to draft_fingerprints`);
+    console.warn = warn;
+  });
+  check("a normal draft", without.body === CLEAN.body && without.value?.voice === null && without.first === none.first);
+  check("...reported once, with nothing they wrote", warned.length === 1 && warned[0]!.includes("[orbit:draft.examples]") && !/Lark|shed roof|projector/.test(warned[0]!));
+
+  console.log("\nOrbit's own draft never comes back");
+  const { body: ours } = await draft({ messages: {} });
+  // Copied, and nobody answered "Did you send it?".
+  await recordDraftEdit(USER, { surface: "compose", kind: "linkedin", aiText: ours!, finalText: ours! });
+  await seed({ ours: linkedin(ours!, daysAgo(2), daysAgo(0)), "their-own": linkedin(PAST.shed!, daysAgo(3), daysAgo(0)) });
+  check("copied, then imported from LinkedIn: not an example", ids(await pick()) === "their-own");
+
+  console.log("\nno settings yet");
+  await db.delete(userSettings).where(eq(userSettings.userId, USER));
+  await seed({ "june-2026": EVERY["june-2026"]! });
+  const [sam] = await db.insert(contacts).values({ userId: USER, fullName: "Sam Lee" }).returning();
+  const built = await buildContactFollowUpDraftPrompt(USER, sam!.id);
+  check("a draft that makes the settings row doesn't pass for joining", !built.user.includes("EXAMPLE") && Boolean(await settings()));
+}
+
 async function main() {
   habits();
   cleaning();
@@ -450,8 +675,7 @@ async function main() {
     await seed({ "before-joining": EVERY["before-joining"]! });
     await release();
     check("no settings, so nobody knows when they joined: none", (await pick()).length === 0 && !(await settings()));
-    await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
-    invalidateHiddenSurfaceKeys();
+    await withhold();
     await db.insert(userSettings).values({ userId: USER, createdAt: JOINED, ownWordsSince: RECORDING });
     await keepFingerprint(USER, DRAFT);
     await keepFingerprint(USER, NAMED_DRAFT);
@@ -541,6 +765,8 @@ async function main() {
       (await has("before-joining")) && !(await has("dec-10-own")) && !(await has("dec-12-pasted-draft"))
     );
     check("drafting started recording again", ((await settings())?.ownWordsSince?.getTime() ?? 0) > Date.now() - 600_000);
+
+    await drafting();
   } finally {
     await cleanup();
   }

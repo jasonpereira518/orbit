@@ -19,6 +19,12 @@ export type ComposeText = { subject: string; body: string; aiBody: string | null
  * nothing. `handed`: the text came from somewhere else, so nobody can say whose words it is.
  */
 export type Written = { aiBody: string | null; handed?: boolean };
+/**
+ * What a draft took the person's style from: their own past messages (`ids` of `interactions`;
+ * `close` when every one went to somebody in their inner or middle ring), or the description
+ * learned from their mail. Null for neither.
+ */
+export type VoiceUsed = { kind: "examples"; ids: string[]; close: boolean } | { kind: "style" } | null;
 /** The longest text a report of what was used takes (`recordDraftOutcome`). */
 export const USED_TEXT_MAX = 20_000;
 export type ComposePeople = { to: string[]; cc: string[]; bcc: string[] };

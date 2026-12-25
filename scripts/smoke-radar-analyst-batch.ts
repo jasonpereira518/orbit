@@ -7,6 +7,7 @@
  *   - Batch writeback enforces `inputsHash` and `dossierHash` match so stale replies drop safely.
  *   - Batch draft writeback runs output guard scrubbing and respects `inputsHash`.
  *   - A batch draft is asked for with the same prompt as a clicked one, and cleaned up the same way.
+ *   - One that copies a past message, or that a click would have sent back, never reaches its card.
  *
  * Run: npx tsx scripts/smoke-radar-analyst-batch.ts
  */
@@ -14,29 +15,138 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { recommendations } from "../src/db/schema";
+import { aiBatchJobs, appSurfaceFlags, interactions, recommendations, userSettings } from "../src/db/schema";
+import { resolveAiAccess } from "../src/lib/ai-access";
+import type { VoiceUsed } from "../src/lib/compose-text";
+import { encrypt } from "../src/lib/crypto";
+import { EXAMPLES_RULE } from "../src/lib/draft-examples";
 import {
   applyRadarAnalystBatch,
   applyRadarDraftBatch,
   buildAnalystBatchPrompt,
   parseAnalystBatchResponse,
+  submitRadarDraftBatch,
   type AnalystCandidateInput,
   type RadarAnalystBatchPayload,
+  type RadarDraftBatchPayload,
 } from "../src/lib/radar/analyst";
+import { draftTodayForRun } from "../src/lib/radar/drafts";
 import { buildContactFollowUpDraftPrompt, finalizeFollowUpDraft, generateContactFollowUpDraft } from "../src/lib/follow-up-drafts";
 import { JSON_SYSTEM_SUFFIX } from "../src/lib/ai-security";
+import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
+import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { withStyleProfile } from "../src/lib/writing-instructions";
 import { CASE_USER, NOW_LINE, installPromptCapture, only, seedCaseUser } from "./lib/draft-prompt-cases";
 import { checker } from "./smoke/check";
-import { fakeUserId, insertContact, purgeUsers } from "./smoke/factories";
+import { fakeUserId, insertContact, insertInteraction, purgeUsers } from "./smoke/factories";
 
 const t = checker();
 const DAY = 86_400_000;
 const NOW = new Date();
+const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
+
+/** What the provider was sent as a batch. Everything else goes on to the stub before this one. */
+let batched = "";
+function installBatchStub() {
+  const next = globalThis.fetch;
+  let seq = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!/:batchGenerateContent/.test(url)) return next(input, init);
+    batched = String(init?.body);
+    return Response.json({ name: `batches/radar-draft-${process.pid}-${++seq}`, metadata: { state: "BATCH_STATE_PENDING" } });
+  }) as typeof fetch;
+}
+
+/** Drafts written overnight for somebody whose past messages may be used. */
+async function overnight(user: string) {
+  const db = await getDb();
+  const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
+  await db.insert(userSettings).values({
+    userId: user,
+    createdAt: ago(357),
+    ownWordsSince: ago(23),
+    firstName: "Jason",
+    lastName: "Pereira",
+    aiProvider: "gemini",
+    aiModel: "gemini-3.5-flash",
+    geminiApiKeyEncrypted: encrypt("fake-gemini"),
+  });
+  const texts = [
+    "the demo at Lark went better than I hoped. Marcus wants to run it again in Boston. Lunch soon?",
+    "finally finished the shed roof, it only leaks in two places now. Come see it before it snows.",
+  ];
+  const sent: string[] = [];
+  for (const [i, text] of texts.entries()) {
+    const friend = await insertContact(db, user, i + 1, { closenessTier: "inner" });
+    const row = await insertInteraction(db, user, friend.id, { interactionType: "email", source: "compose", direction: "out", ownWords: true, interactionDate: ago(i + 2), rawNotes: text });
+    sent.push(row!.id);
+  }
+  const to = await insertContact(db, user, 5, { closenessTier: "inner", company: "Finch" });
+  const [card] = await db
+    .insert(recommendations)
+    .values({ userId: user, contactId: to.id, kind: "reach_out", score: 40, baseScore: 40, bucket: "today", reasons: [], evidence: [], expiresAt: ago(-7), inputsHash: "hash-night" })
+    .returning();
+  const cardDraft = async () => (await db.select().from(recommendations).where(eq(recommendations.id, card!.id)))[0]!.draft;
+  const empty = () => db.update(recommendations).set({ draft: null }).where(eq(recommendations.id, card!.id));
+  /** The payload the job for this card was stored with. */
+  const submit = async () => {
+    await empty();
+    const id = await submitRadarDraftBatch(user);
+    const [job] = id ? await db.select().from(aiBatchJobs).where(eq(aiBatchJobs.id, id)) : [];
+    return job!.payload as unknown as RadarDraftBatchPayload;
+  };
+  const apply = async (payload: RadarDraftBatchPayload, body: string, more: { subject?: string; purpose?: string } = {}) => {
+    await empty();
+    const text = JSON.stringify({ purpose: "Hear how Finch is doing", subject: "Finch this spring", body, ...more });
+    return applyRadarDraftBatch(user, payload, [{ customId: "d_0", text, error: null, usage: { inputTokens: 1, outputTokens: 1 } }], NOW);
+  };
+  const CLEAN = "Hi there,\n\nHow is the spring hiring at Finch coming along?";
+  const COPIED = "Hi there,\n\nThe demo at Lark went better than I hoped. How is Finch?";
+
+  console.log("\novernight, switch off");
+  const off = await submit();
+  t.check("the job stores the sender's name", off.items[0]?.senderFullName === "Jason Pereira");
+  t.check("no examples are asked with, and none are said to be", !batched.includes("EXAMPLE") && !off.items[0]?.voice);
+  t.check("a clean draft reaches the card", (await apply(off, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN && !(await cardDraft())?.voice);
+  for (const [label, body] of [
+    ["flattery", "Hi there,\n\nWhat an amazing year for Finch."],
+    ["a false claim that something is attached", "Hi there,\n\nI've attached my notes on Finch."],
+  ] as const) {
+    t.check(`a click would send back ${label}: dropped`, (await apply(off, body)) === 0 && (await cardDraft()) === null);
+  }
+  const onLinkedIn = { ...off, items: off.items.map((item) => ({ ...item, channel: "linkedin" as const, email: false })) };
+  t.check("...and so is a LinkedIn message over its limit", (await apply(onLinkedIn, "How is Finch? ".repeat(60))) === 0 && (await cardDraft()) === null);
+
+  console.log("\novernight, switch on");
+  await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
+  invalidateHiddenSurfaceKeys();
+  const payload = await submit();
+  const [item] = payload.items;
+  t.check("asked with the examples and their rule", (batched.match(/<<<EXAMPLE_/g) ?? []).length === 2 && batched.includes(JSON.stringify(EXAMPLES_RULE).slice(1, -1)));
+  const fromBoth = (voice: VoiceUsed | undefined) => voice?.kind === "examples" && voice.close && voice.ids.join() === sent.join();
+  t.check("the job says what was used", fromBoth(item?.voice));
+  t.check("...and keeps hashes, never a message", Boolean(item?.avoid?.runs.length && item.avoid.names.length) && [...item!.avoid!.runs, ...item!.avoid!.names].every((h) => /^[0-9a-f]{16}$/.test(h)) && !/demo at|Lark|Marcus|shed roof/i.test(JSON.stringify(payload)));
+  t.check("a copied draft is dropped", (await apply(payload, COPIED)) === 0 && (await cardDraft()) === null);
+  t.check("...for its subject alone too", (await apply(payload, CLEAN, { subject: "Marcus and Finch" })) === 0 && (await cardDraft()) === null);
+  t.check("a clean one keeps its voice", (await apply(payload, CLEAN)) === 1 && fromBoth((await cardDraft())?.voice));
+  const old = { ...payload, items: payload.items.map(({ avoid: _avoid, voice: _voice, ...rest }) => rest) };
+  t.check("a job queued before this still applies", (await apply(old, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN);
+
+  for (const [i, id] of sent.entries()) await db.update(interactions).set({ rawNotes: `${texts[i]}\n\nCheers,\nJason` }).where(eq(interactions.id, id));
+  const signed = await submit();
+  t.check("with a sign-off of their own, the job stores no name to put back", signed.items[0]?.senderFullName === null && (await apply(signed, `${CLEAN}\n\nCheers,\nJason`)) === 1 && Boolean((await cardDraft())?.body.endsWith("Cheers,\nJason")));
+
+  await empty();
+  const written = await draftTodayForRun(user, await resolveAiAccess(user), { deadline: Date.now() + 60_000 });
+  t.check("a draft written in the run itself keeps its voice too", written === 1 && fromBoth((await cardDraft())?.voice));
+}
 
 run(async () => {
   const db = await getDb();
   const USER = fakeUserId("radar-analyst-batch");
+  const NIGHT = fakeUserId("radar-draft-night");
   await purgeUsers(db, [USER]);
 
   try {
@@ -261,14 +371,19 @@ run(async () => {
     installPromptCapture();
     const { contactId } = await seedCaseUser();
     const goals = ["Raise a pre-seed round"];
-    const options = { channel: "email" as const, intent: "Congratulate her on the seed round" };
+    const options = { channel: "email" as const, intent: "Congratulate her on the seed round", writingInstructions: withStyleProfile("No small talk", "- Short") };
     const clicked = await only(() => generateContactFollowUpDraft(CASE_USER, contactId, goals, options));
     const built = await buildContactFollowUpDraftPrompt(CASE_USER, contactId, goals, options);
     // The batch sender appends the JSON rules (`ai-batch.ts`) that the clicked call gets on its way out.
     const batchSystem = `${built.system}${JSON_SYSTEM_SUFFIX}`.replace(NOW_LINE, "");
-    t.check("batch and click send the same prompt", batchSystem === clicked.system && built.user === clicked.user);
+    t.check("batch and click send the same prompt", batchSystem === clicked.system && built.user === clicked.user && built.user.includes("| No small talk"));
+
+    installBatchStub();
+    await overnight(NIGHT);
   } finally {
-    await purgeUsers(db, [USER]);
+    await purgeUsers(db, [USER, NIGHT]);
+    await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+    invalidateHiddenSurfaceKeys();
   }
 
   t.done("radar analyst batch");

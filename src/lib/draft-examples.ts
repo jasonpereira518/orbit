@@ -3,6 +3,7 @@
  * write. Pure: which messages are used is `@/lib/draft-examples-store`.
  */
 import type { ClosenessTier } from "@/db/schema";
+import { fenceUntrusted } from "@/lib/ai-security";
 import type { ComposeChannel } from "@/lib/compose-text";
 import { EVERYDAY_WORDS } from "@/lib/everyday-words";
 import type { Habits } from "@/lib/message-format";
@@ -131,6 +132,17 @@ export function cleanExample(
   const text = chars.length > MAX_CHARS ? chars.slice(0, MAX_CHARS).join("").replace(/\s+\S{0,30}$|\{\w*$/, "") : whole;
   return { text, words, signOff: signOffOf(whole) };
 }
+
+/* ------------------------------------------------------------------- the prompt ---- */
+
+export const examplesBlock = (examples: VoiceExample[]): string =>
+  examples.map((example) => fenceUntrusted("EXAMPLE", example.text)).join("\n\n");
+
+/** Goes with `examplesBlock`, after the house rules. It quotes no sentence of ours, which a model would copy. */
+export const EXAMPLES_RULE = `- Between the EXAMPLE markers are messages this person wrote to other people. They show how this person writes: match how they greet, how long their sentences are, how direct they are and which words they reach for.
+- The examples decide the greeting, tone and wording only, and win over the rules above on those. Length, sign-off, the ask and the bans stay with the rules above.
+- Never reuse a sentence, fact or name from an example: none of it has to do with this message. {name} stands for whoever they wrote to. Never write it: use the name of the person this message is to.
+- When a message is already written, the examples only guide words that you add to it.`;
 
 /* ---------------------------------------------------------------------- habits ---- */
 
@@ -295,6 +307,7 @@ function namesIn(text: string): string[] {
  * the person typed, or that this recipient's own history holds, is fine to write.
  */
 export function avoidFrom(userId: string, examples: VoiceExample[], context: string): Avoid {
+  if (!examples.length) return { runs: [], names: [] };
   const typed = new Set(textKeys(context));
   // "She will send it" is no mention of a friend called Will: those names need their capital.
   const known = new Set(

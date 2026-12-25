@@ -5,6 +5,8 @@ import { getDb, rowsOf } from "@/db";
 import { recommendations } from "@/db/schema";
 import { submitAiBatch, type BatchOutcome, type BatchRequest } from "@/lib/ai-batch";
 import { cleanSingleLine, fenceUntrusted, guardModelOutput, recordAiSecurityEvent } from "@/lib/ai-security";
+import type { VoiceUsed } from "@/lib/compose-text";
+import type { Avoid } from "@/lib/draft-examples";
 import {
   buildContactFollowUpDraftPrompt,
   finalizeFollowUpDraft,
@@ -69,8 +71,12 @@ export type RadarDraftBatchItem = {
   customId: string;
   channel: "email" | "linkedin" | "sms" | null;
   email: boolean;
-  /** For the email sign-off. Optional: jobs queued before it still apply. */
+  // The rest is optional: jobs queued before each was added still apply.
+  /** For the email sign-off; null when they sign off their own way. */
   senderFullName?: string | null;
+  /** What the reply must not repeat from the examples it was asked with. Hashes, never their text. */
+  avoid?: Avoid;
+  voice?: VoiceUsed;
 };
 
 export type RadarDraftBatchPayload = {
@@ -409,6 +415,8 @@ export async function submitRadarDraftBatch(
         channel: built.channel,
         email: built.email,
         senderFullName: built.senderFullName,
+        avoid: built.avoid,
+        voice: built.voice,
       });
     } catch {
       // Skip contacts missing data or prompt build errors
@@ -447,6 +455,8 @@ export async function applyRadarDraftBatch(
         email: item.email,
         operation: "radar.draft",
         senderFullName: item.senderFullName,
+        avoid: item.avoid,
+        voice: item.voice,
       });
       const guarded = guardModelOutput((finalized.body ?? "").trim());
       if (guarded.findings.length) {
@@ -467,6 +477,7 @@ export async function applyRadarDraftBatch(
         channel: item.channel ?? "linkedin",
         inputsHash: item.inputsHash,
         generatedAt: now.toISOString(),
+        voice: finalized.voice,
       };
 
       const updated = await db
@@ -484,7 +495,7 @@ export async function applyRadarDraftBatch(
 
       if (updated.length > 0) applied++;
     } catch {
-      // Ignore invalid or unparseable model draft items
+      // Ignore invalid or unparseable model draft items, and ones that needed a second attempt
     }
   }
   return applied;

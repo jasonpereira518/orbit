@@ -33,6 +33,9 @@ export const MAX_WRITING_INSTRUCTIONS = 1500;
  */
 export const STYLE_PROFILE_MAX = 600;
 
+/** What the learned style stands under in the block. Looked for to tell whether a prompt had it (`@/lib/follow-up-drafts`). */
+export const STYLE_HEADING = "How they write, learned from their own sent mail (their notes above win where they differ):";
+
 /** The cap on rules learned from the user's own edits (`@/lib/draft-edits`): 5 short lines. */
 export const EDIT_LESSONS_MAX = 400;
 
@@ -93,7 +96,7 @@ export function withStyleProfile(
   const notes = sanitizeWritingInstructions(own);
   const blocks = [notes];
   const learned = profile?.trim();
-  if (learned) blocks.push(`How they write, learned from their own sent mail (their notes above win where they differ):\n${learned}`);
+  if (learned) blocks.push(`${STYLE_HEADING}\n${learned}`);
   // Edits they made again and again to Orbit's drafts: more specific than the style above, so
   // they come after it (`@/lib/draft-edits`).
   const edits = lessons?.trim();

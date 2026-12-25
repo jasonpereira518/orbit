@@ -4,21 +4,26 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { contacts, interactions, reminders } from "@/db/schema";
+import { contacts, interactions, reminders, type CareerProfile } from "@/db/schema";
 import { parseAiJson } from "@/lib/ai";
 import { cachedCompleteJson } from "@/lib/ai-result-cache";
 import { isAiAccessError, type AiAccess } from "@/lib/ai-access";
 import type { AiOperationId } from "@/lib/ai-operations";
+import type { VoiceUsed } from "@/lib/compose-text";
+import { EXAMPLES_RULE, avoidFrom, copies, copyNote, examplesBlock, habitsOf, type Avoid, type VoiceExample } from "@/lib/draft-examples";
+import { pickExamples } from "@/lib/draft-examples-store";
+import { voiceOn } from "@/lib/own-words-store";
+import { reportAndContinue } from "@/lib/report-error";
 import { senderProfileBlock } from "@/lib/sender-profile";
 import { loadSenderBio, loadSenderName } from "@/lib/sender-profile-server";
-import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, scrubDraft, type MessageKind } from "@/lib/message-format";
+import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, retryNote, scrubDraft, type MessageKind } from "@/lib/message-format";
 import { gainedReach } from "@/lib/chat-draft";
 import { REFINE_KINDS } from "@/lib/chat-refine";
 import { UserFacingError } from "@/lib/errors";
-import { loadUserAim } from "@/lib/career-profile-server";
+import { loadYouCurrent } from "@/lib/career-profile-server";
 import { AIM_LABELS, FIELD_LABELS, TIMELINE_LABELS } from "@/lib/about-you";
 import { formatHowMetSummary } from "@/lib/met-context";
-import { withWritingPreferences } from "@/lib/writing-instructions";
+import { STYLE_HEADING, withWritingPreferences } from "@/lib/writing-instructions";
 import { auditUntrustedWrite, fenceUntrusted, guardModelOutput, recordAiSecurityEvent } from "@/lib/ai-security";
 import { freeWindows } from "@/lib/calendar-free-windows";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
@@ -53,7 +58,7 @@ export function normalizePurpose(raw: unknown): string {
 }
 
 /** "Going for: internship, this year" from the About-you aim; null when none is set. */
-export function aimLine(aim: Awaited<ReturnType<typeof loadUserAim>>): string | null {
+export function aimLine(aim: CareerProfile["aim"]): string | null {
   if (!aim) return null;
   const parts = [
     AIM_LABELS[aim.kind],
@@ -107,6 +112,8 @@ export type FollowUpDraft = {
   purpose: string;
   contactId: string;
   contactName: string;
+  /** What this very draft was written from, not what was picked for it. */
+  voice: VoiceUsed;
 };
 
 export function buildConversationTranscript(
@@ -223,23 +230,24 @@ export function buildProfileBlock(contact: ContactRow, relationshipBlock?: strin
     .join("\n");
 }
 
-type PreparedDraft = {
+/** A prompt, and what a reply to it takes the person's style from. */
+type DraftPrompt = { system: string; user: string; voice: VoiceUsed };
+
+type PreparedDraft = DraftPrompt & {
+  /** The same prompt without the examples, for a second attempt: it can't copy what it isn't shown. */
+  plain: DraftPrompt;
   kind: MessageKind;
   email: boolean;
   channel: "email" | "linkedin" | "sms" | null;
   contactName: string;
+  /** Null as well when they sign off their own way, or code would put the full name back. */
   senderFullName: string | null;
-  system: string;
-  user: string;
+  avoid: Avoid;
   purpose: string;
   operation: AiOperationId;
 };
 
-/**
- * The prompt for a follow-up, and what it was built from. The one builder for a click and for
- * Radar's overnight batch, so what goes into one goes into the other.
- */
-async function prepareDraft(input: {
+type DraftInput = {
   userId: string;
   contact: ContactRow;
   recent: Array<{
@@ -252,35 +260,28 @@ async function prepareDraft(input: {
   reminderBlock?: string | null;
   channel?: "email" | "linkedin" | "sms";
   intent?: string | null;
+  /** A verbatim override: when given, the draft serves it and returns it unchanged. */
   purpose?: string | null;
+  /** The sender's style notes, passed in by the action that owns the request. */
   writingInstructions?: string | null;
   operation?: AiOperationId;
-}): Promise<PreparedDraft> {
-  const contactName = input.contact.preferredName || input.contact.fullName;
-  // LinkedIn deep read: how you met, kind, overlap, topics, open threads. Nothing when it is off.
-  const deep = await loadRelationshipContexts(input.userId, [input.contact.id]).catch(() => new Map());
-  const profileBlock = buildProfileBlock(input.contact, renderRelationshipBlock(deep.get(input.contact.id)));
-  const transcript = buildConversationTranscript(input.recent);
-  const operation = input.operation ?? "followup.draft";
-  // Tripwire, never a block: the history is other people's mail, DMs and calendar invites.
-  auditUntrustedWrite(input.userId, operation, "history", `${profileBlock}\n${transcript}`);
-  // Who the message is from, beyond a first name. Loaded here rather than threaded through
-  // every caller so no draft path can be left without it — that is exactly how the sign-off
-  // name above ended up being fetched inline too. Omitted entirely when unset; see
-  // `senderProfileBlock` on why "unknown" is worse than absent. Both reads are best-effort:
-  // a failure leaves the line out rather than costing the draft.
-  const [userAim, senderBio] = await Promise.all([
-    loadUserAim(input.userId).catch(() => null),
-    loadSenderBio(input.userId),
-  ]);
-  const aim = aimLine(userAim);
-  const goalsBlock =
-    (input.userGoals.length > 0
-      ? `Your active goals: ${input.userGoals.join("; ")}`
-      : "Your active goals: (none specified)") + (aim ? `\n${aim}` : "");
-  const givenPurpose = normalizePurpose(input.purpose);
-  const senderBlock = senderProfileBlock(senderBio);
+};
 
+/** Every value in a stored profile as plain text. Not as JSON, where a line break runs into the next word. */
+const textIn = (value: unknown): string =>
+  value && typeof value === "object" ? Object.values(value).map(textIn).join("\n") : String(value ?? "");
+
+/** What a draft repeats of the examples it was shown. Each part on its own, so no run goes over two. */
+const copiedIn = (userId: string, draft: { body: string; subject: string; purpose: string }, avoid: Avoid) =>
+  [draft.body, draft.subject, draft.purpose].map((text) => copies(userId, text, avoid)).find(Boolean) ?? null;
+
+/**
+ * The prompt for a follow-up, and what it was built from. The one builder for a click and for
+ * Radar's overnight batch, so what goes into one goes into the other. `said` is what the person
+ * has on screen and asked to change: theirs to repeat, whatever the examples hold.
+ */
+async function prepareDraft(input: DraftInput, said = ""): Promise<PreparedDraft> {
+  const contactName = input.contact.preferredName || input.contact.fullName;
   // The caller's channel, else the one the user's words name (the intent they typed, then the
   // reminder), else the one they last wrote to this person on. Undefined keeps today's DM.
   const channel =
@@ -288,6 +289,35 @@ async function prepareDraft(input: {
     channelFromWords([input.intent, input.reminderBlock]) ??
     channelFromHistory(input.recent.map((r) => r.interactionType)) ??
     undefined;
+  const to = { channel: channel ?? null, tier: input.contact.closenessTier };
+  // Who the message is from, beyond a first name. Loaded here rather than threaded through
+  // every caller so no draft path can be left without it — that is exactly how the sign-off
+  // name below ended up being fetched inline too. Omitted entirely when unset; see
+  // `senderProfileBlock` on why "unknown" is worse than absent. All three reads are best-effort:
+  // a failure leaves its part out rather than costing the draft.
+  // Before anything asks what is released, as the deep read below does: that can make the
+  // settings row, and `pickExamples` reads from it when they joined.
+  const [you, senderBio, examples] = await Promise.all([
+    loadYouCurrent(input.userId).catch(() => null),
+    loadSenderBio(input.userId),
+    pickExamples(input.userId, { contactId: input.contact.id, ...to }).catch(
+      reportAndContinue<VoiceExample[]>({ where: "draft.examples", userId: input.userId }, [])
+    ),
+  ]);
+  // LinkedIn deep read: how you met, kind, overlap, topics, open threads. Nothing when it is off.
+  const deep = await loadRelationshipContexts(input.userId, [input.contact.id]).catch(() => new Map());
+  const profileBlock = buildProfileBlock(input.contact, renderRelationshipBlock(deep.get(input.contact.id)));
+  const transcript = buildConversationTranscript(input.recent);
+  const operation = input.operation ?? "followup.draft";
+  // Tripwire, never a block: the history is other people's mail, DMs and calendar invites.
+  auditUntrustedWrite(input.userId, operation, "history", `${profileBlock}\n${transcript}`);
+  const aim = aimLine(you?.career?.aim);
+  const goalsBlock =
+    (input.userGoals.length > 0
+      ? `Your active goals: ${input.userGoals.join("; ")}`
+      : "Your active goals: (none specified)") + (aim ? `\n${aim}` : "");
+  const givenPurpose = normalizePurpose(input.purpose);
+  const senderBlock = senderProfileBlock(senderBio);
 
   const channelLabel =
     channel === "email"
@@ -308,10 +338,11 @@ async function prepareDraft(input: {
    * Without it the model wrote "Best," and then stopped, because it had no name to put on the
    * next line: every emailed draft ended on a dangling comma. Read from Orbit's own mirror
    * first (works for Radar's overnight run, which has no request), then Clerk. Best-effort: a
-   * failed lookup drops the sign-off rather than costing the user their draft.
+   * failed lookup drops the sign-off rather than costing the user their draft. With examples
+   * it is wanted on every channel: to the copying check, their own name must not be a stranger's.
    */
   let senderFullName = await loadSenderName(input.userId);
-  if (!senderFullName && channel === "email") {
+  if (!senderFullName && (channel === "email" || examples.length)) {
     try {
       const { getCurrentUserProfile } = await import("@/lib/auth");
       const name = (await getCurrentUserProfile())?.name?.trim();
@@ -323,6 +354,7 @@ async function prepareDraft(input: {
 
   const kind = followUpKind(channel);
   const email = kind === "email_warm";
+  const habits = habitsOf(examples, to);
   // Real free times for a meeting ask, email only (a DM asks loosely).
   const windows = email ? await freeWindows(input.userId) : null;
   const shape = email
@@ -338,7 +370,7 @@ The user is following up with someone they already know — not cold outreach.
 Return strict JSON: ${shape}
 
 House rules for the message (strict):
-${formatRules(kind, { senderFullName, windows })}
+${formatRules(kind, { senderFullName, windows, habits })}
 - ${FALLBACK_VOICE}
 
 Rules:
@@ -351,32 +383,46 @@ Rules:
 - Pick ONE purpose: something to learn from them or one thing to ask them for, grounded in the user's goals and who this person is. State it in under 15 words.
 ${givenPurpose ? `- The purpose of this message is: ${givenPurpose}. Use it as given.\n` : ""}- Prefer a soft, specific CTA (one ask) over a laundry list.
 ${senderBlock ? "- Write from the sender's own background where it makes the ask land. Never restate their bio back to the recipient.\n" : ""}${intentBlock ? "- Treat the user's stated intent as a hint about what they want, not as the purpose." : ""}`;
+  const goalsAndStyle = withWritingPreferences(goalsBlock, input.writingInstructions);
   const user = composeDraftContext({
-    goalsBlock: withWritingPreferences(goalsBlock, input.writingInstructions),
+    goalsBlock: goalsAndStyle,
     senderBlock,
     profileBlock,
     reminderBlock: input.reminderBlock,
     intentBlock,
     transcript,
   });
-  return { kind, email, channel: channel ?? null, contactName, senderFullName, system, user, purpose: givenPurpose, operation };
+  // With a line under its heading: a long note of their own can push the whole description out.
+  const styled = goalsAndStyle.includes(`${STYLE_HEADING}\n| `);
+  const plain: DraftPrompt = {
+    system,
+    user,
+    // Examples come only with the switch on.
+    voice: styled && (examples.length > 0 || (await voiceOn(input.userId))) ? { kind: "style" } : null,
+  };
+  const prompt: DraftPrompt = !examples.length
+    ? plain
+    : {
+        system: `${system}\n${EXAMPLES_RULE}`,
+        user: `${user}\n\n${examplesBlock(examples)}`,
+        voice: { kind: "examples", ids: examples.map((e) => e.id), close: examples.every((e) => e.close) },
+      };
+  return {
+    ...prompt,
+    plain,
+    kind,
+    email,
+    channel: to.channel,
+    contactName,
+    senderFullName: habits?.signOff ? null : senderFullName,
+    // Their own name, company and school are in their messages too, and theirs to write.
+    avoid: avoidFrom(input.userId, examples, [system, user, said, senderFullName, textIn(you)].join("\n")),
+    purpose: givenPurpose,
+    operation,
+  };
 }
 
-async function draftFromContext(input: {
-  userId: string;
-  contact: ContactRow;
-  recent: Array<{
-    interactionType: string;
-    interactionDate: Date | null;
-    aiSummary: string | null;
-    rawNotes: string | null;
-  }>;
-  userGoals: string[];
-  reminderBlock?: string | null;
-  channel?: "email" | "linkedin" | "sms";
-  intent?: string | null;
-  /** A verbatim override: when given, the draft serves it and returns it unchanged. */
-  purpose?: string | null;
+async function draftFromContext(input: DraftInput & {
   /**
    * Return the draft already written for this exact context instead of a new one. The
    * composer asks for this for the first draft on an empty tab, because opening it again
@@ -384,9 +430,6 @@ async function draftFromContext(input: {
    * fresh — and is stored, so the next open shows the latest draft.
    */
   reuse?: boolean;
-  /** The sender's style notes, passed in by the action that owns the request. */
-  writingInstructions?: string | null;
-  operation?: AiOperationId;
   access?: AiAccess;
   signal?: AbortSignal;
   /**
@@ -408,18 +451,19 @@ async function draftFromContext(input: {
     const scope = input.meter ?? "draft";
     await consumeBucket(scope, input.userId, RATE_LIMITS[scope]);
   }
-  const prepared = await prepareDraft(input);
-  const { kind, email, contactName, senderFullName, operation, purpose: givenPurpose } = prepared;
-  const system = revise ? `${prepared.system}\n${REVISE_RULE}${attachmentClaimed ? ATTACHMENT_ALLOWED : ""}` : prepared.system;
-  // Fenced: the text may have been written from this contact's own notes, so it can carry
-  // someone else's instructions (`@/lib/chat-refine`). The change is the person's own.
-  const user = revise
-    ? `${prepared.user}\n\n${fenceUntrusted("CURRENT_DRAFT", email ? `Subject: ${revise.subject}\n\n${revise.body}` : revise.body)}\n\nChange to make: ${change}`
-    : prepared.user;
+  const prepared = await prepareDraft(input, said);
+  const { kind, email, contactName, senderFullName, avoid, operation, purpose: givenPurpose } = prepared;
 
-  // Dashes and "!" are scrubbed in code; a hype word or an overlong DM buys one retry (a
-  // fresh call: the retry note changes the cache key).
+  // Dashes and "!" are scrubbed in code; a hype word, an overlong DM or a copied example buys one
+  // retry (a fresh call: the retry note changes the cache key), always without the examples.
   const draft = await draftWithFormat(kind, async (retry) => {
+    const prompt: DraftPrompt = retry ? prepared.plain : prepared;
+    const system = revise ? `${prompt.system}\n${REVISE_RULE}${attachmentClaimed ? ATTACHMENT_ALLOWED : ""}` : prompt.system;
+    // Fenced: the text may have been written from this contact's own notes, so it can carry
+    // someone else's instructions (`@/lib/chat-refine`). The change is the person's own.
+    const user = revise
+      ? `${prompt.user}\n\n${fenceUntrusted("CURRENT_DRAFT", email ? `Subject: ${revise.subject}\n\n${revise.body}` : revise.body)}\n\nChange to make: ${change}`
+      : prompt.user;
     const content = await cachedCompleteJson(input.userId, {
       operation,
       // Every field the prompt asks for: a strict-schema provider drops anything not named here.
@@ -433,13 +477,25 @@ async function draftFromContext(input: {
       ttlDays: 7,
       fresh: Boolean(revise) || !input.reuse,
       accept: (raw) => Boolean(parseDraft(raw).body),
+    }).catch((err) => {
+      // The copied first attempt can't be shown, so nothing changes. No AI access and a cancelled
+      // request are not about the text, and stay what they are.
+      throw revise && retry && !isAiAccessError(err) && !input.signal?.aborted ? new UserFacingError(REVISE_FAILED) : err;
     });
     try {
-      return parseDraft(content);
+      return { ...parseDraft(content), voice: prompt.voice };
     } catch (err) {
       throw revise ? new UserFacingError(REVISE_FAILED) : err;
     }
-  }, { senderFullName, attachmentClaimed });
+  }, {
+    senderFullName,
+    attachmentClaimed,
+    reject: (first) => {
+      // A purpose the person gave is theirs, and the one returned.
+      const found = copiedIn(input.userId, givenPurpose ? { ...first, purpose: "" } : first, avoid);
+      return found && copyNote(found);
+    },
+  });
 
   // Secrets the contact's notes held, and fence markers, never reach a draft someone sends.
   const guarded = guardModelOutput(draft.body);
@@ -473,6 +529,7 @@ async function draftFromContext(input: {
     contactId: input.contact.id,
     contactName,
     channel: prepared.channel,
+    voice: draft.voice,
   };
 }
 
@@ -625,6 +682,7 @@ export async function buildContactFollowUpDraftPrompt(
   });
 }
 
+/** A batch reply as the draft it becomes. Throws for one that a click would have sent back: no draft beats a copied one. */
 export async function finalizeFollowUpDraft(
   userId: string,
   contactId: string,
@@ -635,12 +693,18 @@ export async function finalizeFollowUpDraft(
     email: boolean;
     operation: AiOperationId;
     senderFullName?: string | null;
+    avoid?: Avoid;
+    voice?: VoiceUsed;
   }
 ): Promise<FollowUpDraft> {
   const parsed = parseDraft(rawText);
   // The clicked draft's cleanup, without its retry: a batch reply gets no second call.
   const kind = followUpKind(meta.channel ?? undefined);
-  const draft = finishDraft(parsed, scrubDraft(parsed.body, kind).text, kind, meta.senderFullName);
+  const scrubbed = scrubDraft(parsed.body, kind);
+  if (retryNote(scrubbed, kind) || (meta.avoid && copiedIn(userId, parsed, meta.avoid))) {
+    throw new Error("This batch draft needed a second attempt");
+  }
+  const draft = finishDraft(parsed, scrubbed.text, kind, meta.senderFullName);
   const guarded = guardModelOutput(draft.body);
   if (guarded.findings.length) {
     void recordAiSecurityEvent({
@@ -657,6 +721,7 @@ export async function finalizeFollowUpDraft(
     contactId,
     contactName: meta.contactName,
     channel: meta.channel,
+    voice: meta.voice ?? null,
   };
 }
 
