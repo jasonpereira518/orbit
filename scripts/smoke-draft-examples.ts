@@ -370,6 +370,16 @@ function copying() {
   for (const line of polite) check(`"${line}" is anybody's`, copied(line, line) === null);
   check("\"How\" after an initial-like stop is no name", copied("How are you celebrating?", "Saw you closed the Series A. How are you celebrating?") === null);
   check("he, she and they make a run count", ["We had to let her go last week.", "We had to let him go last week.", "I think it is their last week here."].every((line) => copied(line, line) === "words"));
+  const news = [
+    "I have an offer for you.",
+    "We are moving at the end of the month.",
+    "It ended last week for all of us.",
+    "I am joining you all next week.",
+    "We can do it in the next quarter.",
+    "We are expecting it early next year.",
+    "I was dropped from the last two.",
+  ];
+  for (const line of news) check(`"${line}" says something`, copied(line, line) === "words");
   check("...and are no names", copied("I asked them. They agreed. She did too.", "They said yes. She said no.") === null);
   check("contractions are no names", copied("So it’s on. Let’s see. That’s all, and I’m glad.", "It’s here. Let’s go. That’s it, I’m sure.") === null);
 
