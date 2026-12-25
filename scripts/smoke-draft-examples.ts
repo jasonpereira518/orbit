@@ -22,6 +22,8 @@ import { purgeUserData } from "../src/lib/user-data";
 import { checker } from "./smoke/check";
 
 const USER = "smoke-draft-examples-user";
+/** Has an account of their own, and no messages. */
+const OTHER = "smoke-draft-examples-other";
 const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
 const { check, done } = checker();
 
@@ -149,7 +151,7 @@ async function cleanup() {
   await purgeUserData(USER, { keepSettings: false }).catch(() => {});
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
-  await db.delete(userSettings).where(eq(userSettings.userId, USER));
+  await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
   await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, [FLAG, VOICE_EXAMPLES_SURFACE_KEY]));
   invalidateHiddenSurfaceKeys();
 }
@@ -166,6 +168,9 @@ function cleaning() {
   check("name, contact details and the quoted reply are gone", c.text.startsWith("Hey {name},") && !/priya|919|@|https/i.test(c.text), JSON.stringify(c));
   check("words are counted before the cut", cleanExample("word ".repeat(200), SAM)!.words === 200 && cleanExample("word ".repeat(200), SAM)!.text.length <= 600);
   check("the cut never leaves half a word", /^(?:word )+word$/.test(cleanExample("word ".repeat(200), SAM)!.text));
+  const today = "今日は".repeat(199);
+  const cut = cleanExample(`${today}山田さんと話しました。`, { fullName: "山田 太郎", preferredName: null })!.text;
+  check("...nor half a placeholder where there are no spaces", cut === today, cut.slice(-8));
   check("under eight words: nothing", cleanExample("Lunch on Friday works for me", SAM) === null);
   check("only links, or only a quoted reply: nothing", cleanExample(EVERY["only-links"]!.text!, SAM) === null && cleanExample(EVERY["only-a-quote"]!.text!, SAM) === null);
   const ja = "昨日の発表、すごくよかったよ！今度ゆっくり話を聞かせてほしいな。";
@@ -209,6 +214,15 @@ function cleaning() {
     ["Cyrillic", cleaned("Привет, Иван, Иванов,", "Иван Петров"), "Привет, {name}, Иванов,"],
     ["Japanese, with nothing around the name", cleaned("山田太郎さん、山田さん、", "山田 太郎"), "{name}さん、{name}さん、"],
     ["Korean, with an ending on the name", cleaned("민수씨,", "김 민수"), "{name}씨,"],
+    ["Korean, never part of a syllable", cleaned("수집, 수직, 수지씨,", "김 수지"), "수집, 수직, {name}씨,"],
+    ["Japanese, where a voiced sound is another letter", cleaned("バナナ、ハナさん、", "佐藤 ハナ"), "バナナ、{name}さん、"],
+    ["a degree is not a name", cleaned("Hi John, how is the PhD going,", "John Smith PhD"), "Hi {name}, how is the PhD going,"],
+    ["...and the name without it is still the full name", cleaned("hi, this is for john smith,", "John Smith PhD"), "hi, this is for {name},"],
+    ["the full name as stored", cleaned("hi, this is for john smith phd,", "John Smith PhD"), "hi, this is for {name},"],
+    ["a title is not a first name", cleaned("Hey Bob,", "Dr. Robert Hale"), "Hey {name},"],
+    ["stored last name first", cleaned("Hey Bob,", "Hale, Robert"), "Hey {name},"],
+    ["a company after the name is not a name", cleaned("Hi Jane, how is Acme,", "Jane Doe | Acme"), "Hi {name}, how is Acme,"],
+    ["nothing left of the name once it is tidied", cleaned("Hi Jane,", "(unknown)"), "Hi Jane,"],
     ["other accents are left as they were", cleaned("café, Sam,", "Sam Lee"), "café, {name},"],
   ];
   for (const [label, got, want] of names) check(label, got === want, got === want ? "" : `${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
@@ -221,6 +235,9 @@ function cleaning() {
     ["three lines", "Best regards,\nJay Pereira\nFounder & CEO", "Best regards,\nJay Pereira\nFounder & CEO"],
     ["a short last sentence above it isn't part of it", "Let me know\nCheers,\nJay", "Cheers,\nJay"],
     ["the recipient's name never gets in", "Thanks Sam", null],
+    ["a closing with an exclamation mark", "Thanks!\nJay", "Thanks!\nJay"],
+    ["...which only a closing may have", "Congrats!", null],
+    ["...so the line above a name is left out", "Congrats!\nJay", "Jay"],
     ["a short sentence is not one", "See you there", null],
     ["a line with a number or a link is not one", "Room 12", null],
     ["none", "and tell me how you pitched it to them", null],
@@ -263,7 +280,9 @@ async function main() {
     await seed({ "email-own": EVERY["email-own"]! });
     check("writing style turned off: none", (await withProfile("", pick)).length === 0);
     check("a style that was built: used", (await withProfile("Short and direct.", pick)).length === 1);
-    check("somebody else's messages: never", (await pickExamples("smoke-draft-examples-other", {})).length === 0);
+    // With settings of their own, so it is the query that has to leave these out.
+    await db.insert(userSettings).values({ userId: OTHER, createdAt: JOINED, ownWordsSince: RECORDING });
+    check("somebody else's messages: never", (await pick()).length === 1 && (await pickExamples(OTHER, {})).length === 0);
 
     console.log("\nwhich three");
     const crowd: Record<string, Message> = {
@@ -283,9 +302,9 @@ async function main() {
     const mid = await pick({ channel: "sms", tier: "mid" });
     check("a text matches no channel, so the ring decides", ids(mid) === "note-mid,linkedin-outer-newest,linkedin-inner-new" && mid[0]!.channel === null && mid[0]!.close, ids(mid));
 
-    const many = Object.fromEntries(Array.from({ length: 31 }, (_, n) => [`priya-${n}`, email(said(`harbour${n}`), daysAgo(n + 1), { person: "priya" })]));
-    await seed({ ...many, sam: email(said("tram"), daysAgo(40)) });
-    check("thirty messages to one person leave room for the others", ids(await pick()) === "priya-0,sam", ids(await pick()));
+    const many = Object.fromEntries(Array.from({ length: 101 }, (_, n) => [`priya-${n}`, email(said(`harbour${n}`), daysAgo(n + 1), { person: "priya" })]));
+    await seed({ ...many, sam: email(said("tram"), daysAgo(200)) });
+    check("a hundred messages to one person leave room for the others", ids(await pick()) === "priya-0,sam", ids(await pick()));
     const priya = people.get("priya")!;
     const others = await pick({ contactId: priya });
     check("the person being written to: never", others.length === 1 && others.every((e) => e.contactId !== priya));
@@ -297,9 +316,13 @@ async function main() {
     const replies = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`reply-${n}`, email("sounds good, thanks", daysAgo(n), { person: "priya" })]));
     await seed({ ...replies, "old-long": email(said("glacier"), daysAgo(200), { person: "priya" }) });
     check("very short replies don't use up a person's places", ids(await pick()) === "old-long", ids(await pick()));
-    const crowdOfReplies = Object.fromEntries(Array.from({ length: 31 }, (_, n) => [`reply-${n}`, email("sounds good, thanks", daysAgo(1))]));
+    const crowdOfReplies = Object.fromEntries(Array.from({ length: 101 }, (_, n) => [`reply-${n}`, email("sounds good, thanks", daysAgo(1))]));
     await seed({ ...crowdOfReplies, "old-long": email(said("glacier"), daysAgo(200)) });
     check("...nor everybody's", ids(await pick()) === "old-long", ids(await pick()));
+    const drafted = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`drafted-${n}`, email(DRAFT, daysAgo(n + 1))]));
+    await seed({ ...drafted, "old-own": email(said("lagoon"), daysAgo(90)) });
+    check("someone who drafts with Orbit every day still gets their own", ids(await pick()) === "old-own", ids(await pick()));
+
     const asked = (name: string, when = "this spring") => `Hi ${name}, we are hiring two engineers ${when} and I would love your help finding them`;
     await seed({
       "asked-1": email(asked("Priya"), daysAgo(1)),

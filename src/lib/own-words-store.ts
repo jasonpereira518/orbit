@@ -5,10 +5,10 @@
  * (`draft_fingerprints`), never the text.
  *
  * `user_settings.own_words_since` is when recording started for them; NULL means nothing is
- * recorded. It is stamped by the first message to leave with `feature.voice-examples` released,
- * and recording then carries on whatever the switch says: a gap would let Orbit's drafts from
- * those days pass as theirs once it is back on. Only a preferences purge clears it, along with
- * the fingerprints.
+ * recorded. It is stamped by the first message to leave, or the first look for examples
+ * (`@/lib/draft-examples-store`), with `feature.voice-examples` released, and recording then
+ * carries on whatever the switch says: a gap would let Orbit's drafts from those days pass as
+ * theirs once it is back on. Only a preferences purge clears it, along with the fingerprints.
  */
 import { and, arrayOverlaps, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";

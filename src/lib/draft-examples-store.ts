@@ -18,9 +18,12 @@ import { fingerprint, matchesRuns } from "@/lib/own-words";
 import { knownRuns, ownWordsSince, voiceOn } from "@/lib/own-words-store";
 
 const EXAMPLES = 3;
-/** Read per person and in all, since cleaning and the fingerprints still take some out. */
+/**
+ * Read per person and in all, since cleaning and the fingerprints still take some out: for
+ * somebody who drafts with Orbit every day, most of their newest.
+ */
 const PER_PERSON = 3;
-const CANDIDATES = 30;
+const CANDIDATES = 100;
 const MAX_AGE_MS = 2 * 365 * 86_400_000;
 /** Below this a message can't have the words an example needs. In bytes: Japanese says as much in fewer characters. */
 const MIN_BYTES = 40;
