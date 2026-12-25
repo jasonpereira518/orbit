@@ -323,13 +323,54 @@ function copying() {
   for (const [label, got, want] of greeted) check(label, got === want, got === want ? "" : `${got}, not ${want}`);
 
   console.log("\n...words around the name");
-  const around = "We should get you {name} and the whole crew together soon.";
-  check("six words with a name in the middle", copied("We should get you Sam and the crowd.", around) === "words");
-  check("...a full name", copied("We should get you Sam Lee and the crowd.", around) === "words");
-  check("...or none", copied("We should get you and the crowd.", around) === "words");
-  check("five around it are fine", copied("We could get you Sam and the crowd.", "I said get you {name} and the crew.") === null);
-  check("...and typed by the person, fine", copied("We should get you Sam and the crowd.", around, "Change: we should get you Sam and the crowd") === null);
+  const around = "We should pitch you {name} and the whole crew together soon.";
+  check("six words with a name in the middle", copied("We should pitch you Sam and the crowd.", around) === "words");
+  check("...a full name", copied("We should pitch you Sam Lee and the crowd.", around) === "words");
+  check("...or none", copied("We should pitch you and the crowd.", around) === "words");
+  check("five around it are fine", copied("We could pitch you Sam and the crowd.", "I said pitch you {name} and the crew.") === null);
+  check("...and typed by the person, fine", copied("We should pitch you Sam and the crowd.", around, "Change: we should pitch you Sam and the crowd") === null);
   check("a greeting's words still count after it", copied("Hey Sam, the demo at Lark went better today.", "Hey {name}, the demo at Lark went better than planned.") === "words");
+  const summit = "Hey {name}, we all loved {name}'s talk at the summit, truly.";
+  check("the name's possessive goes with it", copied("Hi Sam, we all loved Sam's talk at the summit.", summit) === "words");
+  check("...whatever stands there", copied("Hi Sam, we all loved your talk at the summit.", summit) === "words");
+
+  console.log("\n...everyday words");
+  const stock = [
+    "It was great to meet you", "Let me know if you have", "Looking forward to hearing from you", "Hope you had a great weekend",
+    "Thank you so much for your time", "Would love to hear how it", "I would love to hear more about", "Let me know what works for you", "If you have time in the next",
+  ];
+  for (const line of stock) check(`"${line}" is anybody's`, copied(`How is Finch?\n${line} at this point.`, `How is the garden?\n${line} and so forth.`) === null);
+  check("...and isn't stored", avoidFrom(USER, [example("it was great to meet you and i hope to see you again soon.")], "").runs.length === 0);
+  check("one word of substance makes a run count", copied("It was great to meet your investor.", "It was great to meet your investor.") === "words");
+
+  console.log("\n...closings");
+  const lunch = "Lunch soon?\n\n";
+  const farah = `${lunch}Thanks again for the intro to Farah,\nJay`;
+  check("a long closing that names somebody gives the name", copied("How is Farah doing?", farah) === "name");
+  check("...and its words count", copied("How is Finch?\n\nThanks again for the intro to Farah,\nJay Pereira", farah, `${CONTEXT}\nFarah, Jay Pereira`) === "words");
+  check("a short closing's name is read", copied("How is Farah doing?", `${lunch}Thanks to Farah,\nJay`) === "name");
+  check("...up to its last comma", copied("How is Marcus?", `${lunch}Best to Marcus,\nJay`) === "name");
+  check("...and what follows is the signature", copied("Ask Jay.", `${lunch}Thanks, Jay`) === null);
+
+  console.log("\n...what opens a sentence");
+  const opened: [label: string, draft: string, message: string][] = [
+    ["after a greeting's comma", "Hi Sam,\n\nHope the new office works.", "Hi {name}, Hope you had a good trip."],
+    ["after an emoji", "Let me know which day.", "Great seeing you 😊 Let me know about lunch."],
+    ["after a smiley", "We should talk about Finch.", "Thanks for that :) We had a lovely time."],
+    ["after a spaced dash", "Thanks for the pointer.", "Back at last - Thanks for the note."],
+    ["after a colon", "Could you tell me how Finch is?", "One more thing: Could you send the address?"],
+    ["after a number", "Would 2 PM on Tuesday work?", "Would 3 PM on Thursday work?"],
+    ["VP and Head are no names", "Who is the VP, or the Head?", "I met the VP and the Head there."],
+  ];
+  for (const [label, draft, message] of opened) check(label, copied(draft, message) === null);
+  check("a comma, a bracket or a quote doesn't open one", ["I saw them, Marcus too.", "I saw them (Marcus too).", "I saw “Marcus” there."].every((message) => copied("Ask Marcus.", message) === "name"));
+  check("an initial's stop ends none", copied("Do you know J. Whitlock?", "I had lunch with J. Whitlock there.") === "name");
+
+  console.log("\n...everyday given names");
+  const will = "I had lunch with Will there.";
+  check("\"she will\" in the context doesn't clear Will", copied("Have you talked to Will lately?", will, `${CONTEXT}\nNotes: she will send the deck`) === "name");
+  check("...\"Name: Will Chen\" does", copied("Hi Will,\n\nHow is Finch?", will, "Name: Will Chen\nCompany: Finch") === null);
+
   check("a note for each kind, quoting nothing", /wording/.test(copyNote("words")) && /name/.test(copyNote("name")));
 }
 

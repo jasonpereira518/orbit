@@ -146,37 +146,79 @@ const NAME_WORDS = 3;
 const GREETING = /^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening))(?![\p{L}\p{N}])(?:[ \t]+(?:(?:dr|mrs?|ms|mx|prof)\.|[^\s,.!?:]+)){0,3}[ \t]*(?:[,!:]|(?=\n|$))/iu;
 
 /**
- * A message without its sign-off. A closing longer than a sign-off's four words counts only when
- * it ends in a comma: "Thanks for introducing me to the team at Lark." says something. So does
- * "Ask Marcus.": a name that signs has no full stop.
+ * A message and, apart from it, the line its sign-off starts with. A closing longer than a
+ * sign-off's four words counts only when it ends in a comma and names nobody: "Thanks for
+ * introducing me to the team at Lark." says something. So does "Ask Marcus.": a name that signs
+ * has no full stop.
  */
-function withoutSignOff(message: string): string {
+function splitSignOff(message: string): { body: string; first: string } {
   const lines = message.trim().split("\n").map((line) => line.trim()).filter(Boolean);
   const at = signOffAt(lines, (line) =>
     isClosing(line)
-      ? canSignOff(line) || (line.endsWith(",") && plainWords(line).length <= 8)
+      ? canSignOff(line) || (line.endsWith(",") && plainWords(line).length <= 8 && !namesIn(line).some(({ certain }) => certain))
       : canSignOff(line) && !line.endsWith(".")
   );
   // Never the first line: a message is not all sign-off.
-  return (at > 0 ? lines.slice(0, at) : lines).join("\n");
+  return at > 0 ? { body: lines.slice(0, at).join("\n"), first: lines[at] } : { body: lines.join("\n"), first: "" };
 }
 
 /** What the word runs are read from: everybody's greetings and sign-offs are alike. */
-const bodyOf = (message: string) => withoutSignOff(message.trim().replace(GREETING, ""));
+const bodyOf = (message: string) => splitSignOff(message.trim().replace(GREETING, "")).body;
 
-/** An example's runs of words. The name is cut out, and a run that went over it says after how many words. */
+/**
+ * Where an example can name somebody else: its greeting, its body, and a closing up to its last
+ * comma ("Best to Marcus,"). What follows that, and every line below, is the sender's signature.
+ */
+function namingPartOf(message: string): string {
+  const { body, first } = splitSignOff(message);
+  return isClosing(first) ? `${body}\n${first.replace(/,[^,]*$/, "")}` : body;
+}
+
+/**
+ * ponytail: what anybody writes to anybody. A run made only of these is no copy, or every second
+ * draft would be refused for "it was great to meet you". Words, not phrases: a phrase runs on.
+ * Nothing that names a thing or a fact belongs here.
+ */
+const EVERYDAY_WORDS = new Set(
+  [
+    "a an the this that these those",
+    "i me my we us our you your yours he him his she her they them their it its myself yourself",
+    "who what which when where why how anyone everyone someone anything everything something nothing",
+    "of in on at to for from with about by into over after before up out off around through during until",
+    "and or but so if because as than then while though also",
+    "be am is are was were been being have has had having do does did done will would shall should can could may might must",
+    "im youre hes shes were theyre ive youve weve theyve id youd wed theyd ill youll well theyll lets thats theres whats",
+    "isnt arent wasnt werent dont doesnt didnt havent hasnt hadnt wont wouldnt shouldnt couldnt cant",
+    "not no yes here there now just very really too more most some any all both each other another such only own same ever never still even much many few lot bit little one next last",
+    "hi hey hello great good nice lovely glad happy sorry please thank thanks hope hoping hear hearing heard meet meeting met see seeing saw know let love loved like liked",
+    "want need think feel make get got go going come coming back take send time day today tomorrow yesterday week weekend month soon again forward looking look",
+    "catch catching chat call talk help free work works way things thing doing best",
+  ]
+    .join(" ")
+    .split(" ")
+);
+
+const NAME = /\{name\}(?:['’]s)?/;
+
+/**
+ * An example's runs of words. The name is cut out, and a run that went over it says after how
+ * many words: a draft may have any words there, up to three, or none.
+ */
 function exampleRuns(body: string): string[] {
   const words: string[] = [];
   const cuts: number[] = [];
-  for (const [i, part] of body.split("{name}").entries()) {
+  // The name's possessive goes with it, or its "s" stands where a draft writes "Sam's".
+  for (const [i, part] of body.split(NAME).entries()) {
     if (i) cuts.push(words.length);
     words.push(...plainWords(part));
   }
-  return words.slice(COPY_WORDS - 1).map((_, i) => {
-    const run = words.slice(i, i + COPY_WORDS).join(" ");
+  return words.slice(COPY_WORDS - 1).flatMap((_, i) => {
+    const six = words.slice(i, i + COPY_WORDS);
+    if (six.every((word) => EVERYDAY_WORDS.has(word))) return [];
+    const run = six.join(" ");
     // ponytail: a run over two names keeps the first only, so it matches nothing; its neighbours do.
     const cut = cuts.find((at) => at > i && at < i + COPY_WORDS);
-    return cut === undefined ? run : `${cut - i}~${run}`;
+    return [cut === undefined ? run : `${cut - i}~${run}`];
   });
 }
 
@@ -204,31 +246,42 @@ const wordsOf = (text: string) => Array.from(text.normalize("NFC").matchAll(WORD
 const NEVER_NAMES = new Set([
   ...HONORIFICS,
   ..."monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "),
-  ..."linkedin zoom google gmail slack teams iphone ai ceo cto mba phd ok ps fyi christmas new year".split(" "),
+  ..."linkedin zoom google gmail slack teams iphone ai ceo cto vp head mba phd ok ps fyi christmas new year".split(" "),
   // Greetings, and who they greet when it is a group.
   ..."hi hey hello dear all team everyone everybody folks friends guys there both".split(" "),
 ]);
 /** In the given-name table, and also how an ordinary sentence opens. */
 const EVERYDAY_NAMES = new Set("will may mark grace hope bill frank rich chase drew".split(" "));
+/**
+ * What a word in mid-sentence may have before it. Anything else (a stop, a colon, a dash, an
+ * emoji, a number, a new line) can be followed by a capital that is no name.
+ */
+const MID_SENTENCE = /^-?(?:[^\S\n]|[,'’‘"“„«‹([{/&])*$/u;
 
 /**
  * The capitalised words of a text. One in mid-sentence is certainly a name; one that opens a
  * sentence may only be capitalised for that, unless it is a given name we know.
- * ponytail: scripts without capitals have no names here (the word runs still cover them), and
- * German capitalises every noun, so German drafts are often refused: the safe side.
+ * ponytail: somebody who writes names in lower case gets no name check, nor do scripts without
+ * capitals (the word runs still cover them). German capitalises every noun, so German drafts are
+ * often refused: the safe side.
  */
 function namesIn(text: string): { name: string; certain: boolean }[] {
-  const source = text.normalize("NFC");
+  const source = text.normalize("NFC").trim();
+  // The first word after "Hi Sam," opens a sentence, comma or not.
+  const greeted = GREETING.exec(source)?.[0].length ?? 0;
   const found: { name: string; certain: boolean }[] = [];
   let end = 0;
   let previous = "";
+  let initial = false;
   for (const { 0: word, index } of wordsOf(source)) {
     const gap = source.slice(end, index);
-    // The stop after "Dr." ends no sentence.
-    const opens = !end || (/[.?!…。！？\n]/.test(gap) && !(HONORIFICS.has(previous) && /^\.[ \t]*$/.test(gap)));
+    // The stop after "Dr." or "J." ends no sentence.
+    const abbreviated = (initial || HONORIFICS.has(previous)) && /^\.[ \t]*$/.test(gap);
+    const opens = !end || (end <= greeted && index >= greeted) || !(abbreviated || MID_SENTENCE.test(gap));
     end = index + word.length;
     const name = nameOf(word);
     previous = name;
+    initial = /^(?!I)\p{Lu}$/u.test(word);
     if (name.length < 2 || !/\p{Lu}/u.test(word) || /^I['’]/.test(word) || NEVER_NAMES.has(name)) continue;
     found.push({ name, certain: !opens || (isCommonGivenName(name) && !EVERYDAY_NAMES.has(name)) });
   }
@@ -241,12 +294,16 @@ function namesIn(text: string): { name: string; certain: boolean }[] {
  */
 export function avoidFrom(userId: string, examples: VoiceExample[], context: string): Avoid {
   const typed = new Set(textKeys(context));
-  const known = new Set(wordsOf(context).map(([word]) => nameOf(word)));
+  // "She will send it" is no mention of a friend called Will: those names need their capital.
+  const known = new Set(
+    wordsOf(context)
+      .filter(([word]) => /\p{Lu}/u.test(word) || !EVERYDAY_NAMES.has(nameOf(word)))
+      .map(([word]) => nameOf(word))
+  );
   const runs = examples.flatMap((example) => exampleRuns(bodyOf(example.text))).filter((run) => !typed.has(run));
   // A name that is only possibly one is marked "?" inside what is hashed.
-  // A greeting can name somebody else; the sign-off names only the sender.
   const names = examples
-    .flatMap((example) => namesIn(withoutSignOff(example.text).replaceAll("{name}", " ")))
+    .flatMap((example) => namesIn(namingPartOf(example.text).split(NAME).join(" ")))
     .filter(({ name }) => !known.has(name))
     .map(({ name, certain }) => (certain ? name : `?${name}`));
   const hashed = (all: string[]) => [...new Set(all)].map((one) => hashRun(userId, one));
