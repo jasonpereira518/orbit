@@ -201,10 +201,15 @@ export type ChatAgentRun = {
   finishedWithoutTools: boolean;
 };
 
+/** Said to a model that ended its turn without writing a word of the answer. */
+const WRITE_NOW =
+  "Write the answer to my question now, from what you already have. No more lookups are available. If you found nothing, say what you looked up. Do not mention this message.";
+
 /**
  * Drive one answer: lookups as the model asks for them, within the bounds, then a tools-off
- * round if it had not finished. Pure apart from the injected driver and executor —
- * `scripts/smoke-chat-agent-loop.ts` runs it with fakes of both.
+ * round if it had not finished. A model can end its turn with nothing written, mostly when the
+ * tools-off round stops it mid-search, so an answer still blank is asked for once. Pure apart
+ * from the injected driver and executor — `scripts/smoke-chat-agent-loop.ts` runs it with fakes of both.
  */
 export async function runChatAgent(input: {
   driver: ToolDriver;
@@ -230,10 +235,13 @@ export async function runChatAgent(input: {
 }): Promise<ChatAgentRun> {
   const bounds = input.bounds ?? AGENT_BOUNDS;
   let started = 0;
+  let wrote = false;
   const driver: ToolDriver = {
-    step(signal, options) {
+    async step(signal, options) {
       if (started++ > 0) input.onRound?.();
-      return input.driver.step(signal, options);
+      const step = await input.driver.step(signal, options);
+      if (step.text.trim()) wrote = true;
+      return step;
     },
     addResults: (results) => input.driver.addResults(results),
     addUserText: (text) => input.driver.addUserText(text),
@@ -250,7 +258,7 @@ export async function runChatAgent(input: {
     limited: input.webLimit ?? WEB_LOOKUP_LIMIT,
     steer: input.steer,
   });
-  if (outcome.stoppedBy === "done") {
+  if (outcome.stoppedBy === "done" && wrote) {
     return { calls: outcome.calls, rounds: outcome.rounds, stoppedBy: "done", finishedWithoutTools: false };
   }
   // The provider's error when a round was cut (its "timed out" copy at the answer deadline),
@@ -259,12 +267,21 @@ export async function runChatAgent(input: {
   // A provider failure before anything was looked up is the answer failing, not a lookup:
   // surface it as the error it is.
   if (outcome.stoppedBy === "error" && outcome.rounds === 0) throw outcome.error;
-  // The last chance to steer: the loop only asks after a round that ran lookups.
-  await applySteer(driver, input.steer);
-  await driver.step(input.signal, { noTools: true });
+  let rounds = outcome.rounds;
+  if (outcome.stoppedBy !== "done") {
+    // The last chance to steer: the loop only asks after a round that ran lookups.
+    await applySteer(driver, input.steer);
+    await driver.step(input.signal, { noTools: true });
+    rounds++;
+  }
+  if (!wrote) {
+    driver.addUserText(WRITE_NOW);
+    await driver.step(input.signal, { noTools: true });
+    rounds++;
+  }
   return {
     calls: outcome.calls,
-    rounds: outcome.rounds + 1,
+    rounds,
     stoppedBy: outcome.stoppedBy,
     finishedWithoutTools: true,
   };
