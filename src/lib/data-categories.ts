@@ -142,7 +142,7 @@ export const DATA_CATEGORY_META: readonly DataCategoryMeta[] = [
     id: "preferences",
     label: "Preferences and onboarding state",
     description:
-      "Onboarding progress, dismissed prompts, social links and the calendar feed URL. Your plan, billing, theme and provider API keys are kept.",
+      "Onboarding progress, dismissed prompts, social links, the calendar feed URL and what Orbit learned about how you write. Your plan, billing, theme and provider API keys are kept.",
   },
 ] as const;
 

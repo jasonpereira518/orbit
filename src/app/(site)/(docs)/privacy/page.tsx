@@ -178,7 +178,8 @@ export default function PrivacyPage() {
               feature you turned on needs (see <a href="#google">Google user data</a>). If you connect
               Microsoft, Orbit asks for one permission per feature you turn on: your Outlook
               contacts, so you can pick who to import; your calendar, to add meetings with people
-              you know to their timelines and for the meeting features below; your mail, for the recruiter scan you start, to find
+              you know to their timelines and for the meeting features below; your mail, for the recruiter scan you start, to describe
+              how you write from your recent sent emails, to find
               your latest message with a contact when you reply in that conversation (its
               Message-ID, subject and date only), and to check your Sent Items so a retried send is
               never delivered twice; and permission to send mail (Mail.Send), only for email you
@@ -257,7 +258,8 @@ export default function PrivacyPage() {
               Outlook, Orbit keeps a record of each message (sender, recipients, subject, body, when
               it was sent, and any files attached) so it can deliver it after the undo window or at
               the time you scheduled, retry it safely, and log it on the contacts it went to. Orbit
-              never sends a message you did not send.
+              never sends a message you did not send. If you wrote it yourself, it can also be used
+              as an example of how you write (see Matching your writing style).
             </li>
             <li>
               <strong>The browser extension</strong> — when you open its panel on a LinkedIn profile,
@@ -364,11 +366,11 @@ export default function PrivacyPage() {
             In practice: Orbit uses Google data only to provide the features in the table, shown to
             you inside Orbit. It does not sell it, does not use it for advertising, and does not use
             it to develop or train AI models. Where a feature uses AI — the recruiter scan;
-            for your calendar, a meeting&rsquo;s title, agenda and guests&rsquo; names when you ask
+            describing how you write, from your sent mail; for your calendar, a meeting&rsquo;s title, agenda and guests&rsquo; names when you ask
             Chat about your schedule, when a recording of that meeting is summarized, and when
             you ask for talking points — the text involved goes to the AI provider you chose — on your own key, or on
-            Orbit&rsquo;s account with that provider when that is the one in use — only to produce
-            the result you asked for. A person at Orbit reads Google data only with your
+            Orbit&rsquo;s account with that provider when that is the one in use — only to provide
+            that feature. A person at Orbit reads Google data only with your
             permission for a support request you raise, to investigate abuse or a
             security problem, or where the law requires it.
           </p>
@@ -445,42 +447,49 @@ export default function PrivacyPage() {
           <DocCallout title="Matching your writing style">
             <p>
               So the messages Orbit drafts for you sound like you, Orbit uses two things. The first
-              is a short description of how you write, made from about twenty of your recent sent
-              emails in Gmail or Outlook, leaving out those it can tell Orbit wrote. Orbit makes it
-              after your first draft, again about every 60 days unless you edited it yourself, and
-              when you press Refresh. It removes quoted replies, signatures it can recognise, email
-              addresses, links and phone numbers, and sends what is left, each email cut to 1,200
-              characters, to the AI provider that runs your account&rsquo;s AI features. The AI
-              provider is asked to describe greetings, sign-offs, length, tone and the words you
-              tend to use, with no names, companies or details of what the emails were about. Orbit
-              keeps only that description (at most 600 characters) and never stores those emails.
+              is a short description of how you write, made from up to twenty of your recent sent
+              emails in Gmail or Outlook, leaving out those it can tell Orbit wrote. To find them it
+              reads up to forty. Orbit makes it after your first draft, again after a draft about
+              every 60 days unless you edited it yourself, and when you press Learn now, Refresh or
+              Turn on. If there was too little to learn from, it tries again after a later draft, at
+              most once a week. It removes the quoted replies, signatures, email addresses, links
+              and phone numbers it recognises, but it can miss some, such as a quoted reply in
+              another language, and sends what is left, each email cut to 1,200 characters, to the
+              AI provider that runs your account&rsquo;s AI features. The AI provider is asked to
+              describe greetings, sign-offs, length, tone and the words you tend to use, with no
+              names, companies or details of what the emails were about. Orbit keeps only that
+              description (at most 600 characters) and does not store the emails it reads for this.
             </p>
             <p>
-              The second is up to three messages you wrote to other people: LinkedIn messages you
-              imported, and messages in your own words that you sent from Orbit or marked as sent
-              there. When Orbit drafts a follow-up to one of your contacts, including the ones
-              Radar prepares overnight, it sends them to the same AI provider as examples of how
-              you write, each cut to 600 characters, with the name of the person you wrote to,
-              email addresses, links and phone numbers removed. Other names in them stay. Orbit
-              checks the draft for sentences and names copied from them. In Compose, the line under
-              a draft lets you see which messages were used.
+              The second is up to three messages from the last two years that you wrote to other
+              people: LinkedIn messages you imported, unless you turned off &ldquo;Read imported
+              messages&rdquo;, and messages in your own words that you sent from Orbit or marked as
+              sent there. Orbit sends them to the same AI provider, as examples of how you write,
+              when you ask it to write or change a message to one of your contacts, in Compose or
+              from a person&rsquo;s card in Chat, and when Radar prepares drafts ahead. Each is cut
+              to 600 characters, and the name of the person you wrote to, email addresses, links
+              and phone numbers are taken out where Orbit recognises them. Everything else stays,
+              including other people&rsquo;s names and what you wrote about. Orbit checks the draft
+              for sentences and names copied from them. In Compose, the line under a draft lets you
+              see which messages were used.
             </p>
             <p>
               So that it learns from you and not from itself, Orbit checks whether a message you
-              sent or copied was in your own words. When it was mostly Orbit&rsquo;s, or Orbit
-              can&rsquo;t tell, it keeps a fingerprint: one-way codes made from the text, not the
-              text itself. It does the same for the openers the browser extension&rsquo;s AI
-              suggests. A fingerprint is deleted about two years after its text was last used or
-              suggested.
+              sent or copied was in your own words. For one you sent from Orbit or marked as sent
+              there, it keeps the answer with the message for as long as the message is kept. When
+              a message was mostly Orbit&rsquo;s, or Orbit can&rsquo;t tell, it keeps a
+              fingerprint: one-way codes made from the text, not the text itself. It does the same
+              for the openers the browser extension&rsquo;s AI suggests. A fingerprint is deleted
+              about two years after its text was last used or suggested.
             </p>
             <p>
               Once Orbit has a description of your writing, or messages of yours to follow, you can
-              turn this off under &ldquo;How I like things written&rdquo;, and read or edit the
-              description there. Turning it off deletes the description and stops Orbit using your
-              messages and sent mail this way. Orbit keeps the fingerprints and goes on making them,
-              so its drafts aren&rsquo;t mistaken for your writing if you turn it on again. Deleting
-              your preferences deletes the description, the fingerprints and the record of when
-              this began.
+              turn this off under &ldquo;How I like things written&rdquo; in Chat, and read or edit
+              the description there. Turning it off deletes the description and stops Orbit using
+              your messages and sent mail this way. Orbit keeps the fingerprints and goes on making
+              them, so its drafts aren&rsquo;t mistaken for your writing if you turn it on again.
+              Deleting your preferences deletes the description, the fingerprints and the record of
+              when this began. If you had turned this off, it stays off.
             </p>
           </DocCallout>
         </DocSection>
@@ -687,8 +696,10 @@ export default function PrivacyPage() {
             also runs in the background; the next paragraphs say what it reads and keeps. You can
             turn that reading off with &ldquo;Read imported messages&rdquo; in Settings →
             Integrations → AI provider: the messages stay on their timelines and what Orbit already
-            learned stays, but nothing new is read until you turn it back on. Settings → Integrations → AI provider shows every call
-            from the last 30 days and its estimated cost.
+            learned stays, but nothing new is read in the background until you turn it back on, and
+            LinkedIn messages you wrote are not used as examples of your style. A draft to someone
+            can still include your recent messages with them. Settings → Integrations → AI provider
+            shows every call from the last 30 days and its estimated cost.
           </p>
           <p>
             <strong>Your LinkedIn export: what Orbit reads.</strong> When you import LinkedIn

@@ -156,8 +156,8 @@ type Examples = { on: boolean; any: boolean };
 function styleHint(profile: string | null, examples: Examples): string {
   if (examples.on && profile) return "How Orbit thinks you write. Drafts may also follow up to three of your own past messages. Your notes above win where they differ.";
   if (examples.on && profile === "") return "Off. Orbit won’t use your past messages or sent mail to match your style.";
-  if (examples.any) return "Drafts follow up to three of your own past messages. With Gmail or Outlook connected, Orbit also reads about 20 recent sent emails after your first draft to describe your style.";
-  if (examples.on) return "With Gmail or Outlook connected, Orbit reads about 20 recent sent emails after your first draft to match your style. Only this description is kept.";
+  if (examples.any) return "Drafts follow up to three of your own past messages. With Gmail or Outlook connected, Orbit also reads recent sent emails after your first draft, and again about every 60 days, to describe your style.";
+  if (examples.on) return "With Gmail or Outlook connected, Orbit reads recent sent emails after your first draft, and again about every 60 days, to match your style. The emails aren’t kept.";
   if (profile) return "How Orbit thinks you write. Your notes above win where they differ.";
   if (profile === "") return "Off. Orbit won’t read your sent mail to learn your style.";
   return "After your first draft, Orbit reads about 20 recent sent emails to match your style. Only this description is kept.";

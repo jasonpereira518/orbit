@@ -24,7 +24,7 @@ Data Access declares only `drive.file` and `calendar.readonly`. `src/lib/google-
 | `contacts.readonly` | sensitive | **no** | Imports → Google Contacts |
 | `calendar.events` | sensitive | **no** | Chat → "Add to calendar" on a meeting |
 | `gmail.send` | sensitive | **no** | Compose, Settings → Email, recruiter composer, Chat drafts |
-| `gmail.readonly` | **restricted** | **no** | Recruiters scan, Settings → Email insights, reply threading, matching your writing style (after your first draft, again about every 60 days) |
+| `gmail.readonly` | **restricted** | **no** | Recruiters scan, Settings → Email insights, reply threading, matching your writing style (reads up to forty recent sent emails after your first draft, again about every 60 days, at most weekly while there are too few, and when you ask) |
 | `drive.readonly` | **restricted** | **no** | Capture → Drive & OneDrive (Cloud notes) |
 
 Decision (Jason, Nov 12): submit all of them. Restricted scopes need CASA. Adding them to the in-flight review can hold the sensitive scopes behind CASA. If speed matters, the alternative is to fix the video, get calendar and contacts approved, then add the restricted scopes as a second submission.

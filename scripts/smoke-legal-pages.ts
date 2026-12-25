@@ -123,6 +123,12 @@ check("…and their retention is stated", /id="retention".*fingerprints of messa
 const gmailRead = GOOGLE_SCOPE_DISCLOSURES.find((d) => d.scope === GOOGLE_SCOPES.gmailRead)!.use;
 check("the gmail.readonly row says the reading repeats", gmailRead.includes("every 60 days") && !gmailRead.includes("sent emails once"));
 
+check("own words are said to be kept with the message", said.includes("keeps the answer with the message"));
+check("a style turned off is said to stay off", said.includes("it stays off"));
+check("the page says up to forty emails are read", said.includes("reads up to forty"));
+check("\u201cRead imported messages\u201d off is said to cover examples", said.includes("are not used as examples of your style"));
+check("the gmail.readonly row says up to forty", gmailRead.includes("up to forty"));
+
 console.log("Terms");
 check("subscriptions are no longer said to run through Clerk", !terms.includes("Clerk&apos;s billing") && !terms.includes("Clerk's billing"));
 check("billing is said to run through Stripe", terms.includes("Payments are handled by Stripe"));

@@ -286,7 +286,7 @@ export function AiSettings({
             return { ok: true };
           }}
           done={(on) =>
-            on ? "Orbit will read imported messages" : "Imported messages stay saved, and AI won’t read them"
+            on ? "Orbit will read imported messages" : "Imported messages stay saved, and AI won’t read them in the background"
           }
           onSaved={() => {}}
         />
