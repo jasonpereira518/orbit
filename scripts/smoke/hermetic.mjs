@@ -1,6 +1,7 @@
 /**
- * Hermetic smoke runs: no real DNS, no real HTTP. Preloaded by scripts/run-smoke.ts via
- * NODE_OPTIONS (--import), so it is in place before any script or module loads.
+ * Hermetic smoke runs: no real DNS, no real HTTP, and a note of the exit code. Preloaded by
+ * scripts/run-smoke.ts via NODE_OPTIONS (--import), so it is in place before any script or
+ * module loads.
  *
  * DNS
  *
@@ -26,7 +27,9 @@
  */
 import dns from "node:dns";
 import dnsPromises from "node:dns/promises";
+import { writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { basename } from "node:path";
 
 const PUBLIC_ADDRESS = "93.184.215.14";
 
@@ -76,5 +79,34 @@ if (process.env.SMOKE_ALLOW_NETWORK !== "1" && process.env.SMOKE_ALLOW_REMOTE !=
       );
     }
     return realFetch(input, init);
+  };
+}
+
+/*
+ * EXIT
+ *
+ * Node can wedge after `process.exit()`: the main thread waits for V8's compiler threads while
+ * they wait for it to collect garbage (nodejs/node#54918, open as of Node 24.24). That is the
+ * likely cause, not a proven one, of what CI saw in 5 of 79 runs of one shard (Dec 2026): a
+ * script passed every check, called `process.exit(0)`, and sat there until the timeout failed
+ * it. So each script notes its exit code at the last step JavaScript gets, and run-script.ts
+ * reads the note if it then has to kill it. A script that hangs earlier leaves no note, or one
+ * dated after the deadline if being killed is what made it exit.
+ *
+ * `process.reallyExit` is where `process.exit()` hands over to C++, with the final code: an
+ * `exit` listener would run too early, before `checker()`'s own listener can turn a 0 into a 1.
+ * Only the script itself takes the variable, and takes it out of the environment, so neither the
+ * tsx CLI around it nor a child it starts can write the note.
+ *
+ * ponytail: a script that ends by running out of work never calls this, so it would still time
+ * out. Every CI hang so far called `process.exit()`; if another kind shows up, have it do the same.
+ */
+const exitNote = process.env.ORBIT_SMOKE_EXIT_NOTE;
+if (exitNote && basename(process.argv[1] ?? "") === basename(exitNote)) {
+  delete process.env.ORBIT_SMOKE_EXIT_NOTE;
+  const reallyExit = process.reallyExit;
+  process.reallyExit = function notedExit(code) {
+    writeFileSync(exitNote, JSON.stringify({ code: code ?? 0, at: Date.now() }));
+    return reallyExit.call(process, code);
   };
 }

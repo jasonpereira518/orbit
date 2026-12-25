@@ -9,6 +9,7 @@
  * windows in words without a date.
  */
 import { listUpcomingEvents } from "@/lib/calendar-events";
+import { eventDays } from "@/lib/calendar-free";
 import { listCalendarSources } from "@/lib/calendar-sources";
 import { fromWallClockInput } from "@/lib/events/wall-clock";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
@@ -54,6 +55,7 @@ function hasGap(busy: BusyEvent[], from: Date, to: Date): boolean {
  */
 export function pickFreeWindows(events: BusyEvent[], now: Date, tz: string, count = 2): FreeWindow[] {
   const busy = events.filter((e) => e.selfResponse !== "declined");
+  const daysOff = busy.filter((e) => e.allDay).map((e) => eventDays(e, tz));
   const out: FreeWindow[] = [];
   let businessDay = 0;
   // Stepping from today's local NOON: a day-light-saving hour can never push it across midnight.
@@ -67,8 +69,8 @@ export function pickFreeWindows(events: BusyEvent[], now: Date, tz: string, coun
     businessDay++;
     if (businessDay < FIRST_BUSINESS_DAY) continue;
     if (businessDay > LAST_BUSINESS_DAY) break;
-    // An all-day event (out of office, a holiday, a conference) takes the day.
-    if (busy.some((e) => e.allDay && ymdInZone(e.startAt, tz) === ymd)) continue;
+    // An all-day event (out of office, a holiday, a conference) takes every day it covers.
+    if (daysOff.some((off) => off.first <= ymd && ymd <= off.last)) continue;
 
     const lastWasMorning = out.length > 0 && out[out.length - 1].label.endsWith("morning");
     const parts = lastWasMorning ? [PARTS[1], PARTS[0]] : [PARTS[0], PARTS[1]];

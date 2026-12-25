@@ -68,9 +68,9 @@ export function IntroRequestDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Request a warm introduction</DialogTitle>
+          <DialogTitle>Ask for an introduction</DialogTitle>
           <DialogDescription>
-            Ask your mutual connection <strong className="text-ink">{introPath.introducerName}</strong> for a warm introduction to <strong className="text-ink">{candidate.fullName}</strong>.
+            Ask <strong className="text-ink">{introPath.introducerName}</strong> for an introduction to <strong className="text-ink">{candidate.fullName}</strong>.
           </DialogDescription>
         </DialogHeader>
 
@@ -79,7 +79,7 @@ export function IntroRequestDialog({
           <div className="flex items-center justify-between">
             <span className="font-medium text-ink">{introPath.introducerName}</span>
             <span className="rounded-full bg-primary/10 text-primary px-2 py-0.5 text-3xs font-medium">
-              {introPath.introFeasibility === "high" ? "High response likelihood" : "Warm path"}
+              {introPath.introFeasibility === "high" ? "Worked together" : "May know them"}
             </span>
           </div>
           <p className="text-muted-foreground text-2xs">

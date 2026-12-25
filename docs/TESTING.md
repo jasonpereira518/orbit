@@ -27,6 +27,9 @@ when a script on disk has none, so nothing is silently skipped.
 - **No real network.** The runner preloads `scripts/smoke/hermetic.mjs`: DNS is answered locally
   (the SSRF guard resolves hosts even under a stubbed fetch) and the real `fetch` refuses every
   host but loopback, naming the URL. A missed stub fails at once instead of calling a live API.
+- **A stuck exit is not a failure.** Node can hang after `process.exit()` (nodejs/node#54918). The
+  preload notes each script's exit code just before that, so a script that finished keeps its own
+  verdict and the summary says "stuck exiting". One that never finished still times out and fails.
 - **No real people.** `scripts/smoke/factories.ts` builds deterministic fake contacts, emails
   and calendar events on reserved domains (`example.com`, `.test`) and the 555-01xx phone block.
 

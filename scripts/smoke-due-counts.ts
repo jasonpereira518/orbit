@@ -131,6 +131,13 @@ async function main() {
   const quiet = allNudges(nudgeInput({ nextMeeting: null, unloggedMeeting: null, radarNew: 0, panel: made }), now.getTime()).find((n) => n.kind === "due");
   t.check("8 small things due: Cosmo's chip says nothing", quiet === undefined, quiet?.chip ?? "none");
 
+  // Set from the browser extension: the person chose it, exactly as if they had typed it here.
+  await db.execute(sql`update reminders set created_by = 'extension' where user_id = ${USER} and contact_id is null`);
+  const fromExtension = await loadTopDue(USER, TZ, now);
+  t.check("set in the extension: important like their own", fromExtension.important === 6, String(fromExtension.important));
+  t.check("and Cosmo calls it theirs", fromExtension.items.some((i) => i.kind === "reminder" && i.why === "your reminder"), JSON.stringify(fromExtension.items.map((i) => i.why)));
+  await db.execute(sql`update reminders set created_by = 'system' where user_id = ${USER} and contact_id is null`);
+
   await db.update(reminders).set({ priority: "critical" }).where(and(eq(reminders.userId, USER), eq(reminders.title, "overdue 1")));
   await db.update(reminders).set({ priority: "high" }).where(and(eq(reminders.userId, USER), eq(reminders.title, "today 1")));
   // Priority on the generated twin must not leak in: the follow-up row already stands for it.

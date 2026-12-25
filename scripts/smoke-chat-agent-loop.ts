@@ -40,6 +40,7 @@ const call = (name: string, args: unknown): ToolCall => ({ id: `c${++seq}`, name
 function scripted(rounds: Array<ToolStep & { throws?: Error }>, onText: (d: string) => void = () => {}) {
   const options: Array<ToolStepOptions | undefined> = [];
   const sentBack: Array<Array<{ call: ToolCall; content: string }>> = [];
+  const told: string[] = [];
   let i = 0;
   const driver: ToolDriver = {
     async step(_signal, opts) {
@@ -52,9 +53,11 @@ function scripted(rounds: Array<ToolStep & { throws?: Error }>, onText: (d: stri
     addResults(results) {
       sentBack.push(results);
     },
-    addUserText() {},
+    addUserText(text) {
+      told.push(text);
+    },
   };
-  return { driver, options, sentBack };
+  return { driver, options, sentBack, told };
 }
 
 const ok = async () => ({ ok: true, result: [] });
@@ -99,7 +102,7 @@ async function main() {
     check("the result went back to the model", s.sentBack.length === 1 && s.sentBack[0][0].call.name === "list_events");
   }
   {
-    const greedy = Array.from({ length: 10 }, () => ({ calls: [call("search_notes", { query: `q${++seq}` })], text: "" }));
+    const greedy = Array.from({ length: 10 }, (_, i) => ({ calls: [call("search_notes", { query: `q${++seq}` })], text: i === 2 ? "What I found." : "" }));
     const s = scripted([...greedy]);
     const run = await runChatAgent({
       driver: s.driver,
@@ -116,7 +119,7 @@ async function main() {
     check("…and only the earlier rounds could call tools", s.options.slice(0, 2).every((o) => !o?.noTools));
   }
   {
-    const s = scripted([{ calls: [call("search_notes", { query: "x" })], text: "" }, { calls: [], text: "Done." }]);
+    const s = scripted([{ calls: [call("search_notes", { query: "x" })], text: "Done." }]);
     const run = await runChatAgent({ driver: s.driver, execute: ok, lookupDeadline: Date.now() - 1, answerDeadline: Date.now() + 50_000, signal: live() });
     check(
       "out of time for lookups: straight to the tools-off round",
@@ -140,6 +143,41 @@ async function main() {
       "a failure after a lookup still ends in a tools-off answer",
       run.finishedWithoutTools && run.stoppedBy === "error" && s.options.at(-1)?.noTools === true
     );
+  }
+  {
+    // Seen from a real model: cut off from its tools after a lookup, it ended its turn unwritten.
+    const s = scripted([
+      { calls: [call("search_notes", { query: "a" })], text: "" },
+      { calls: [], text: "" },
+      { calls: [], text: "Nothing was recorded." },
+    ]);
+    const bounds = { maxRounds: 2, maxCalls: 8, maxResultChars: 1000 };
+    const run = await runChatAgent({ driver: s.driver, execute: ok, lookupDeadline: Date.now() + 30_000, answerDeadline: Date.now() + 50_000, signal: live(), bounds });
+    check(
+      "a tools-off round that writes nothing is asked, once, for the answer",
+      s.options.length === 3 && s.options[2]?.noTools === true && s.told.length === 1 && run.rounds === 3,
+      JSON.stringify({ options: s.options, told: s.told, rounds: run.rounds })
+    );
+    const silent = scripted([{ calls: [call("search_notes", { query: "b" })], text: "" }]);
+    await runChatAgent({ driver: silent.driver, execute: ok, lookupDeadline: Date.now() + 30_000, answerDeadline: Date.now() + 50_000, signal: live(), bounds });
+    check("…and never more than once", silent.options.length === 3 && silent.told.length === 1);
+  }
+  {
+    const s = scripted([
+      { calls: [call("search_notes", { query: "c" })], text: "" },
+      { calls: [], text: "" },
+      { calls: [], text: "Nothing was recorded." },
+    ]);
+    const run = await runChatAgent({ driver: s.driver, execute: ok, lookupDeadline: Date.now() + 30_000, answerDeadline: Date.now() + 50_000, signal: live() });
+    check("a model that stops by itself with nothing written is asked too", s.options.length === 3 && s.told.length === 1 && run.finishedWithoutTools);
+  }
+  {
+    const s = scripted([
+      { calls: [call("create_reminder", { title: "x" })], text: "I've drafted a reminder; confirm it below." },
+      { calls: [], text: "" },
+    ]);
+    const run = await runChatAgent({ driver: s.driver, execute: ok, lookupDeadline: Date.now() + 30_000, answerDeadline: Date.now() + 50_000, signal: live() });
+    check("an answer already written beside its last call is not asked for again", s.options.length === 2 && s.told.length === 0 && run.stoppedBy === "done");
   }
   {
     const controller = new AbortController();

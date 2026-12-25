@@ -143,22 +143,25 @@ export const snoozeSnapshotSchema = z.strictObject({
   previousCompletedAt: isoInstant.nullable().optional(),
 });
 
+const clearedFollowUpSchema = z
+  .strictObject({
+    contactId: id,
+    previousNextFollowUpAt: isoInstant,
+    previousFollowUpStatus: status.nullable(),
+  })
+  .optional();
+
 export const completionSnapshotSchema = z.strictObject({
   reminderId: id,
   previousStatus: status,
   closedActionItemIds: z.array(id).max(MAX_CLOSED_ACTION_ITEMS),
-  clearedFollowUp: z
-    .strictObject({
-      contactId: id,
-      previousNextFollowUpAt: isoInstant,
-      previousFollowUpStatus: status.nullable(),
-    })
-    .optional(),
+  clearedFollowUp: clearedFollowUpSchema,
 });
 
 export const dismissSnapshotSchema = z.strictObject({
   reminderId: id,
   previousStatus: status,
+  clearedFollowUp: clearedFollowUpSchema,
 });
 
 export const clearFollowUpSnapshotSchema = z.strictObject({
