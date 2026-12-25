@@ -31,8 +31,8 @@ const RECORDING = daysAgo(23);
 
 const DRAFT = "Hi Priya, it was good to catch up last week. How is the new role going so far, and is there anything I can help with this month?";
 const NAMED_DRAFT = "Priya, good news Priya, lunch on Friday Priya, or maybe Monday";
-/** Eight words or more, and no two alike. */
-const said = (topic: string) => `saw the news about ${topic} and thought of you straight away, want to compare notes over lunch`;
+/** Eight words or more. The topic is in every four words, so no two are the same message sent round. */
+const said = (topic: string) => `saw ${topic} today, ${topic} looked great, maybe ${topic} again on Friday, ${topic} people willing`;
 
 type Message = {
   text: string | null;
@@ -101,27 +101,27 @@ const pick = (to: Parameters<typeof pickExamples>[1] = {}) => pickExamples(USER,
 const ids = (examples: { id: string }[]) => examples.map((e) => keys.get(e.id)).join();
 
 const EVERY: Record<string, Message> = {
-  "before-joining": linkedin(said("the bakery"), daysAgo(420), daysAgo(350)),
-  "june-2026": linkedin(said("the marathon"), daysAgo(190), daysAgo(180)),
-  "dec-10-own": linkedin(said("the museum"), daysAgo(14), daysAgo(5)),
+  "before-joining": linkedin(said("bakery"), daysAgo(420), daysAgo(350)),
+  "june-2026": linkedin(said("marathon"), daysAgo(190), daysAgo(180)),
+  "dec-10-own": linkedin(said("museum"), daysAgo(14), daysAgo(5)),
   // The name is in every run of this one, so it only matches as it was sent.
   "draft-full-of-their-name": linkedin(NAMED_DRAFT, daysAgo(12), daysAgo(5)),
   "dec-12-pasted-draft": linkedin(DRAFT.replace("so far", "").replace("this month", "soon"), daysAgo(12), daysAgo(5)),
-  undated: linkedin(said("the harbour"), daysAgo(5), daysAgo(5)),
+  undated: linkedin(said("harbour"), daysAgo(5), daysAgo(5)),
   // Imported before the settings row was made: "before joining" by its date alone.
-  "undated-first-import": linkedin(said("the orchard"), daysAgo(400), daysAgo(400)),
+  "undated-first-import": linkedin(said("orchard"), daysAgo(400), daysAgo(400)),
   // A second import moves the date and keeps the row.
-  "undated-imported-again": linkedin(said("the lighthouse"), daysAgo(5), daysAgo(400)),
-  incoming: linkedin(said("the theatre"), daysAgo(420), daysAgo(350), { direction: "in" }),
-  "sender-unknown": linkedin(said("the bridge"), daysAgo(420), daysAgo(350), { direction: null }),
-  "email-own": email(said("the garden"), daysAgo(8)),
-  "email-unmarked": email(said("the library"), daysAgo(8), { ownWords: null }),
-  "nov-2024": linkedin(said("the observatory"), daysAgo(755), daysAgo(350)),
+  "undated-imported-again": linkedin(said("lighthouse"), daysAgo(5), daysAgo(400)),
+  incoming: linkedin(said("theatre"), daysAgo(420), daysAgo(350), { direction: "in" }),
+  "sender-unknown": linkedin(said("bridge"), daysAgo(420), daysAgo(350), { direction: null }),
+  "email-own": email(said("garden"), daysAgo(8)),
+  "email-unmarked": email(said("library"), daysAgo(8), { ownWords: null }),
+  "nov-2024": linkedin(said("observatory"), daysAgo(755), daysAgo(350)),
   // Long enough in bytes to reach the word count.
   "ok-thanks": email("Congratulations, wonderfully deserved recognition!", daysAgo(8)),
   "no-text": email(null, daysAgo(8)),
   "only-links": email("https://example.com/a/long/path https://example.com/another/long/path", daysAgo(8)),
-  "only-a-quote": email(`On Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n> ${said("the quarry")}`, daysAgo(8)),
+  "only-a-quote": email(`On Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n> ${said("quarry")}`, daysAgo(8)),
 };
 /** Whether a message is used when nothing else competes for the three places. */
 async function has(key: string) {
@@ -174,7 +174,24 @@ function cleaning() {
   console.log("\nthe recipient's name");
   const names: [label: string, got: string | undefined, want: string][] = [
     ["full name, once", cleaned("Hi Priya Raman,", "Priya Raman"), "Hi {name},"],
-    ["last name, any case", cleaned("hi PRIYA, or ms raman,", "Priya Raman"), "hi {name}, or ms {name},"],
+    ["the full name, in any case", cleaned("hi, this is for priya raman,", "Priya Raman"), "hi, this is for {name},"],
+    ["a part with a capital, anywhere", cleaned("hi PRIYA, or Ms Raman, not raman,", "Priya Raman"), "hi {name}, or Ms {name}, not raman,"],
+    ["opened in lower case: that part goes throughout", cleaned("hey priya, so good, thanks priya,", "Priya Raman"), "hey {name}, so good, thanks {name},"],
+    ["...also when it opened with the full name", cleaned("hey priya raman, thanks priya,", "Priya Raman"), "hey {name}, thanks {name},"],
+    ["...with both parts it opened with", cleaned("hey mary ann, thanks ann,", "Mary Ann Smith"), "hey {name}, thanks {name},"],
+    ["in lower case further on, it opens nothing", cleaned("so good to see will there,", "Will Smith"), "so good to see will there,"],
+    ["...and with the accent typed only once", cleaned("hola jose, gracias josé,", "José Nuñez"), "hola {name}, gracias {name},"],
+    ["a name that is also a word: only the name goes", cleaned("Hi Will, I will be in town,", "Will Smith"), "Hi {name}, I will be in town,"],
+    ["...right after it", cleaned("Hi Will, will you be in town,", "Will Smith"), "Hi {name}, will you be in town,"],
+    ["...with no last name", cleaned("Hi Will, I will be in town,", "Will"), "Hi {name}, I will be in town,"],
+    ["...a last name that opens nothing", cleaned("hey tom, long time no see,", "Tom Long"), "hey {name}, long time no see,"],
+    ["...and with a capital it goes, name or not", cleaned("Hi Will, great chat. Will you be in town, or will Ann,", "Will Smith"), "Hi {name}, great chat. {name} you be in town, or will Ann,"],
+    ["known gap: all in lower case", cleaned("hi will, i will be in town,", "Will Smith"), "hi {name}, i {name} be in town,"],
+    ["a nickname", cleaned("Hey Bob, Sam says hi,", "Robert Hale"), "Hey {name}, Sam says hi,"],
+    ["a nickname of the preferred name", cleaned("Hey Bob,", "R. J. Hale", "Rob"), "Hey {name},"],
+    ["a nickname opened in lower case", cleaned("hey bob, thanks bob,", "Robert Hale"), "hey {name}, thanks {name},"],
+    ["a nickname that is also a word, both ways", cleaned("Hi Drew, loved what you drew,", "Andrew Lane"), "Hi {name}, loved what you drew,"],
+    ["...and another", cleaned("Hi Bill, the bill is paid and I will come,", "William Lane"), "Hi {name}, the bill is paid and I will come,"],
     ["preferred name", cleaned("Hi Pri,", "Priya Raman", "Pri"), "Hi {name},"],
     ["possessive", cleaned("loved Priya's talk and Priya’s slides,", "Priya Raman"), "loved {name}'s talk and {name}’s slides,"],
     ["whole words only", cleaned("same sample, Sam,", "Sam Lee"), "same sample, {name},"],
@@ -209,7 +226,7 @@ function cleaning() {
     ["none", "and tell me how you pitched it to them", null],
   ];
   for (const [label, end, want] of signs) {
-    const got = cleanExample(`${said("the ferry")}\n\n${end}`, SAM)!.signOff;
+    const got = cleanExample(`${said("ferry")}\n\n${end}`, SAM)!.signOff;
     check(label, got === want, got === want ? "" : JSON.stringify(got));
   }
 }
@@ -250,11 +267,11 @@ async function main() {
 
     console.log("\nwhich three");
     const crowd: Record<string, Message> = {
-      "linkedin-inner-new": linkedin(said("the canal"), daysAgo(3), daysAgo(1), { tier: "inner" }),
-      "linkedin-outer-newest": linkedin(said("the castle"), daysAgo(2), daysAgo(1), { tier: "outer" }),
-      "email-inner-old": email(said("the market"), daysAgo(300), { tier: "inner" }),
-      "email-outer-new": email(said("the stadium"), daysAgo(4), { tier: "outer" }),
-      "note-mid": email(said("the vineyard"), daysAgo(6), { type: "note", tier: "mid" }),
+      "linkedin-inner-new": linkedin(said("canal"), daysAgo(3), daysAgo(1), { tier: "inner" }),
+      "linkedin-outer-newest": linkedin(said("castle"), daysAgo(2), daysAgo(1), { tier: "outer" }),
+      "email-inner-old": email(said("market"), daysAgo(300), { tier: "inner" }),
+      "email-outer-new": email(said("stadium"), daysAgo(4), { tier: "outer" }),
+      "note-mid": email(said("vineyard"), daysAgo(6), { type: "note", tier: "mid" }),
     };
     await seed(crowd);
     const all = await pick({ channel: "email", tier: "inner" });
@@ -266,23 +283,36 @@ async function main() {
     const mid = await pick({ channel: "sms", tier: "mid" });
     check("a text matches no channel, so the ring decides", ids(mid) === "note-mid,linkedin-outer-newest,linkedin-inner-new" && mid[0]!.channel === null && mid[0]!.close, ids(mid));
 
-    const many = Object.fromEntries(Array.from({ length: 31 }, (_, n) => [`priya-${n}`, email(said(`harbour number ${n}`), daysAgo(n + 1), { person: "priya" })]));
-    await seed({ ...many, sam: email(said("the tram"), daysAgo(40)) });
+    const many = Object.fromEntries(Array.from({ length: 31 }, (_, n) => [`priya-${n}`, email(said(`harbour${n}`), daysAgo(n + 1), { person: "priya" })]));
+    await seed({ ...many, sam: email(said("tram"), daysAgo(40)) });
     check("thirty messages to one person leave room for the others", ids(await pick()) === "priya-0,sam", ids(await pick()));
     const priya = people.get("priya")!;
     const others = await pick({ contactId: priya });
     check("the person being written to: never", others.length === 1 && others.every((e) => e.contactId !== priya));
     await seed({
       "their-draft": email(DRAFT, daysAgo(1), { person: "priya" }),
-      "their-own": email(said("the summit"), daysAgo(2), { person: "priya" }),
+      "their-own": email(said("summit"), daysAgo(2), { person: "priya" }),
     });
     check("a draft doesn't cost its person their place", ids(await pick()) === "their-own", ids(await pick()));
     const replies = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`reply-${n}`, email("sounds good, thanks", daysAgo(n), { person: "priya" })]));
-    await seed({ ...replies, "old-long": email(said("the glacier"), daysAgo(200), { person: "priya" }) });
+    await seed({ ...replies, "old-long": email(said("glacier"), daysAgo(200), { person: "priya" }) });
     check("very short replies don't use up a person's places", ids(await pick()) === "old-long", ids(await pick()));
     const crowdOfReplies = Object.fromEntries(Array.from({ length: 31 }, (_, n) => [`reply-${n}`, email("sounds good, thanks", daysAgo(1))]));
-    await seed({ ...crowdOfReplies, "old-long": email(said("the glacier"), daysAgo(200)) });
+    await seed({ ...crowdOfReplies, "old-long": email(said("glacier"), daysAgo(200)) });
     check("...nor everybody's", ids(await pick()) === "old-long", ids(await pick()));
+    const asked = (name: string, when = "this spring") => `Hi ${name}, we are hiring two engineers ${when} and I would love your help finding them`;
+    await seed({
+      "asked-1": email(asked("Priya"), daysAgo(1)),
+      "asked-2": email(asked("Sam"), daysAgo(2)),
+      "asked-3": email(asked("Ben", "before the summer starts"), daysAgo(3)),
+      different: email(said("orchestra"), daysAgo(50)),
+    });
+    check("one message sent to several people counts once, and the next one is found", ids(await pick()) === "asked-1,different", ids(await pick()));
+    await seed({
+      "well-1": email("Hi Priya, hope you are well! The mentoring group meets again in March and we still need two speakers, could you tell a story about your first job?", daysAgo(1)),
+      "well-2": email("Hi Priya, hope you are well! My sister just moved near your office, she knows nobody there yet, any chance of a coffee with her next week?", daysAgo(2)),
+    });
+    check("two messages that share only a greeting are both kept", ids(await pick()) === "well-1,well-2", ids(await pick()));
 
     console.log("\nwhat a failure does");
     check("an error reaches the caller", await pickExamples("smoke-draft-examples\0", {}).then(() => false, () => true));

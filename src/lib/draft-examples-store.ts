@@ -29,8 +29,8 @@ const TYPE_OF: Partial<Record<ComposeChannel, string>> = { email: "email", linke
 const channelOf = (type: string): ComposeChannel | null => COMPOSE_CHANNELS.find((c) => TYPE_OF[c] === type) ?? null;
 
 /**
- * Same channel first, then the same ring, then newest; one per person. Empty while the switch is
- * off, or when they turned their writing style off.
+ * Same channel first, then the same ring, then newest; one per person, and no message twice. Empty
+ * while the switch is off, or when they turned their writing style off.
  *
  * Throws when a read fails, like the other loaders here: a draft must go on without examples,
  * so its caller catches, reports and passes none.
@@ -105,9 +105,12 @@ export async function pickExamples(
   });
   const known = await knownRuns(userId, [...new Set(candidates.flatMap((c) => c.runs))]);
   const picked = new Map<string, VoiceExample>();
+  // One message sent round to several people, lightly changed or not, shows one thing once.
+  const shown = new Set<string>();
   for (const { row, example, runs } of candidates) {
     if (picked.size === EXAMPLES) break;
-    if (picked.has(row.contactId) || matchesRuns(runs, known)) continue;
+    if (picked.has(row.contactId) || matchesRuns(runs, known) || matchesRuns(runs, shown)) continue;
+    for (const run of runs) shown.add(run);
     picked.set(row.contactId, {
       id: row.id,
       contactId: row.contactId,

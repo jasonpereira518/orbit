@@ -3,6 +3,8 @@
  * write. Pure: which messages are used is `@/lib/draft-examples-store`.
  */
 import type { ComposeChannel } from "@/lib/compose-text";
+import { nameTokens } from "@/lib/names/key";
+import { sameGivenName } from "@/lib/names/nicknames";
 import { ownText, plainWords } from "@/lib/own-words";
 
 export type VoiceExample = {
@@ -21,6 +23,8 @@ export type VoiceExample = {
 /** Shorter than this shows nothing of how they write. */
 const MIN_WORDS = 8;
 const MAX_CHARS = 600;
+/** A name within this many words is a greeting. */
+const OPENING_WORDS = 3;
 
 /** Chinese, Japanese, Korean and Thai run a name into the letters around it. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
@@ -40,16 +44,36 @@ function spelling(name: string): string | null {
   return unspaced ? pattern : `(?<!${LETTER})${pattern}(?!${LETTER})`;
 }
 
+const isLower = (name: string) => /^\p{Ll}/u.test(name);
+
+/**
+ * The recipient's names as `{name}`: the full name in any case, a part of it or a nickname only
+ * with a capital, because "will" and "long" are words too. Somebody who opens with it in lower
+ * case ("hey priya,") writes names that way, so then that part goes throughout.
+ * ponytail: "hi will, i will be in town", all in lower case, loses both; telling them apart takes
+ * grammar.
+ */
 function withoutName(text: string, { fullName, preferredName }: { fullName: string; preferredName: string | null }): string {
   const parts = fullName.trim().split(/\s+/);
   // First, last and any between, but not the "de la" in one: those are everyday words.
-  const own = parts.filter((part, i) => i === 0 || i === parts.length - 1 || !/^\p{Ll}/u.test(part));
-  const spellings = [fullName, preferredName ?? "", ...own].flatMap((name) => spelling(name) ?? []);
-  if (!spellings.length) return text;
-  const name = `(?:${spellings.join("|")})`;
-  return text
-    .normalize("NFD")
-    .replace(new RegExp(`${name}(?:[ \\t]*${name})*`, "giu"), "{name}")
+  const own = parts.filter((part, i) => i === 0 || i === parts.length - 1 || !isLower(part));
+  const nicknames = [...new Set(text.match(/[\p{L}\p{M}]+/gu))].filter((word) =>
+    [parts[0], preferredName ?? ""].some((given) => sameGivenName(word, given))
+  );
+  // Group 1 is the full name, which one word alone can't be; (?!) matches nothing.
+  const full = (parts.length > 1 && spelling(fullName)) || "(?!)";
+  const name = [`(${full})`, ...[preferredName ?? "", ...own, ...nicknames].flatMap((part) => spelling(part) ?? [])].join("|");
+  const sent = text.normalize("NFD");
+  // Only the first name found can open a message, with any part right beside it: in "hey tom, long
+  // time no see" to Tom Long, "long" is the third word.
+  const first = new RegExp(`(?:${name})(?:[ \\t]+(?:${name}))*`, "iu").exec(sent);
+  const opening = first && plainWords(sent.slice(0, first.index)).length < OPENING_WORDS ? first[0] : "";
+  const opened = new Set(opening.split(/\s+/).filter(isLower).flatMap((part) => nameTokens(part)));
+  return sent
+    .replace(new RegExp(name, "giu"), (part: string, whole?: string) =>
+      whole || !isLower(part) || nameTokens(part).every((token) => opened.has(token)) ? "{name}" : part
+    )
+    .replace(/\{name\}(?:[ \t]*\{name\})+/g, "{name}")
     .normalize("NFC");
 }
 
