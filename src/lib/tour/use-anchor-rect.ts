@@ -55,7 +55,7 @@ export function useAnchorRect(id: TourAnchorId | null, resetKey: string): Anchor
 
 /**
  * The same tracking for any CSS selector — the guide cursor's precise target inside a
- * spotlighted area (the Due follow-ups card in the stats, the text box in the composer).
+ * spotlighted area (the first person in the Today list, the text box in the composer).
  */
 export function useSelectorRect(id: string | null, resetKey: string): AnchorState {
   // Keyed, so a new stop starts at `measuring` in the same render that asks for it, rather

@@ -1,7 +1,7 @@
 /**
- * The deep-space panel the dashboard's two foot cards share: /pricing's own sky gradient
- * with a few fixed stars on it. Static gradients rather than a canvas — this is decoration on
- * a dashboard, not a set piece worth an rAF loop.
+ * The deep-space panel behind the dashboard's night band: /pricing's own sky gradient
+ * with a few fixed stars on it, none of them behind the headline. Static gradients rather
+ * than a canvas: this is decoration, not a set piece worth an rAF loop.
  *
  * Painted in fixed colours, not theme tokens, on purpose: it is a window onto the same night
  * sky in light and dark mode, and the text laid over it is chosen to match.
@@ -34,10 +34,10 @@ export function DeepSpace({ accent = "242,193,78" }: { accent?: string }) {
         className="pointer-events-none absolute inset-0 opacity-95"
         style={{
           backgroundImage: [
-            star(1.9, 12, 24, WHITE, 1),
-            star(1.5, 27, 68, WHITE, 0.75),
+            star(1.9, 17, 8, WHITE, 1),
+            star(1.5, 24, 93, WHITE, 0.75),
             star(2.1, 44, 18, accent, 1),
-            star(1.5, 61, 52, WHITE, 0.7),
+            star(1.5, 63, 74, WHITE, 0.7),
             star(1.7, 74, 28, WHITE, 0.95),
             star(1.5, 88, 62, WHITE, 0.65),
             star(1.8, 36, 84, WHITE, 0.8),

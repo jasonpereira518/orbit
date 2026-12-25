@@ -232,7 +232,7 @@ async function main() {
   // Statement count is a cost to watch, not a number to minimise. If it creeps past this,
   // the question to ask is whether something started scanning again, not whether two
   // aggregates can be folded together.
-  // 17, up from 16: `getDueCounts`, the one count of what is due (src/lib/due-counts.ts).
+  // 17, up from 16: `loadTodayDue`, the one read of what is due today and how much (src/lib/due-counts.ts).
   check("dashboard issues ≤ 17 statements", dashboardCount <= 17, `got ${dashboardCount}`);
   check("dashboard scans contacts at least once", dashboardScans.length >= 1);
   check(

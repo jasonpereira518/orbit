@@ -1,4 +1,4 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardHead, DashCard, MoreLink } from "@/components/dashboard/section";
 import { ABSOLUTE_TIER_CUTOFFS } from "@/lib/closeness";
 import type { NetworkMetrics } from "@/lib/network-metrics";
 import { cn } from "@/lib/utils";
@@ -6,201 +6,80 @@ import { cn } from "@/lib/utils";
 /**
  * Labels here are deliberately NOT "Inner / Mid / Outer".
  *
- * A contact's orbit badge is its rank inside your network — the top slice is Inner
- * however warm or cold the whole network is. This chart counts by absolute score
- * instead (see `network-metrics.ts`), which is the more useful measure: it actually
- * moves when relationships warm up. But sharing the badge's words made the product
- * contradict itself out loud — three people badged INNER ORBIT on /contacts while
- * this card read "Inner 0 (0%)". Same colours, different nouns.
+ * A contact's orbit badge is its rank inside your network: the top slice is Inner however
+ * warm or cold the whole network is. This card counts by absolute score instead (see
+ * `network-metrics.ts`), which is the more useful measure: it moves when relationships warm
+ * up. Sharing the badge's words made the product contradict itself: three people badged
+ * INNER ORBIT on /contacts while this card read "Inner 0".
  */
-const TIER_META = [
-  {
-    key: "inner" as const,
-    label: "Close",
-    color: "bg-emerald-500",
-    text: "text-emerald-700 dark:text-emerald-300",
-  },
-  {
-    key: "mid" as const,
-    label: "Warm",
-    color: "bg-amber-500",
-    text: "text-amber-700 dark:text-amber-300",
-  },
-  {
-    key: "outer" as const,
-    label: "Cool",
-    color: "bg-sky-500",
-    text: "text-sky-700 dark:text-sky-300",
-  },
-];
+const TIERS = [
+  { key: "inner", label: "close", color: "bg-tie-close" },
+  { key: "mid", label: "warm", color: "bg-tie-warm" },
+  { key: "outer", label: "cool", color: "bg-tie-cool" },
+] as const;
 
-const DEGREE_BUCKETS = [
-  { key: "none" as const, label: "0 links", color: "bg-muted-foreground/25" },
-  { key: "oneToTwo" as const, label: "1–2 links", color: "bg-sky-500/70" },
-  { key: "threePlus" as const, label: "3+ links", color: "bg-emerald-500/80" },
-];
+const LINKS = [
+  { key: "none", label: "No links" },
+  { key: "oneToTwo", label: "1 or 2 links" },
+  { key: "threePlus", label: "3 or more" },
+] as const;
 
-function pct(count: number, total: number) {
-  if (total === 0) return 0;
-  return Math.round((count / total) * 100);
-}
+const percent = (n: number) => Math.round(n * 100);
 
-/** Honest bar widths from the real Close/Warm/Cool shares. */
-function tierBarWidths(tierCounts: NetworkMetrics["tierCounts"], total: number) {
-  return {
-    inner: pct(tierCounts.inner, total),
-    mid: pct(tierCounts.mid, total),
-    outer: pct(tierCounts.outer, total),
-  };
-}
-
-export function NetworkDepthChart({
-  metrics,
-}: {
-  metrics: NetworkMetrics;
-}) {
-  const {
-    tierCounts,
-    totalContacts,
-    totalPeerEdges,
-    avgPeerDegree,
-    degreeBuckets,
-    metricsSampleSize,
-  } = metrics;
-  // Peer-link analysis compares every pair, so past a few hundred contacts it runs on the
-  // closest ones only. Say so rather than presenting a subset's numbers as the whole
-  // network's — the tier bars above still cover everyone.
+export function NetworkDepthChart({ metrics }: { metrics: NetworkMetrics }) {
+  const { tierCounts, totalContacts, totalPeerEdges, degreeBuckets, metricsSampleSize } = metrics;
+  // Links compare every pair, so past a few hundred contacts they are counted among the
+  // closest ones only. Say so: the closeness bar above still covers everyone.
   const sampled = metricsSampleSize > 0 && metricsSampleSize < totalContacts;
-  const tierTotal =
-    tierCounts.inner + tierCounts.mid + tierCounts.outer || 1;
-  const bucketTotal =
-    degreeBuckets.none + degreeBuckets.oneToTwo + degreeBuckets.threePlus || 1;
-  const barWidths = tierBarWidths(tierCounts, tierTotal);
+  const linked = degreeBuckets.none + degreeBuckets.oneToTwo + degreeBuckets.threePlus || 1;
+  const { inner, mid } = ABSOLUTE_TIER_CUTOFFS;
 
   return (
-    <Card className="border-border/70 shadow-none">
-      <CardHeader className="pb-4">
-        <CardTitle as="h2" className="text-base">Network depth</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          How close your network feels and how people connect to each other
+    <DashCard className="flex flex-col justify-between gap-6">
+      <div>
+        <CardHead title="How close people are">
+          <MoreLink href="/contacts?sort=closeness">See who</MoreLink>
+        </CardHead>
+        <ul className="flex gap-1.5 pt-1">
+          {TIERS.map((t) => (
+            // `flex-grow` by count, so the bar is honest; the floor keeps a small group's label readable.
+            <li key={t.key} className="flex min-w-16 basis-0 flex-col gap-2" style={{ flexGrow: tierCounts[t.key] }}>
+              <span aria-hidden className={cn("h-2.5 rounded-full", tierCounts[t.key] ? t.color : "bg-muted")} />
+              <span className="type-support whitespace-nowrap">
+                <span className="font-semibold text-ink tabular-nums">{tierCounts[t.key].toLocaleString()}</span> {t.label}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="type-meta pt-2">
+          Close is a score of {percent(inner)}% or more, warm is {percent(mid)}% to {percent(inner) - 1}%.
         </p>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="space-y-2.5">
-          <p className="type-support font-medium">
-            Relationship strength
-          </p>
-          <div className="flex h-3.5 overflow-hidden rounded-full bg-muted/40">
-            {TIER_META.map((t) => {
-              const width = barWidths[t.key];
-              if (width <= 0) return null;
-              return (
-                <div
-                  key={t.key}
-                  // `width`, deliberately, even though it animates on the layout thread.
-                  // These three segments TILE one track, so their sizes have to
-                  // participate in layout — `scaleX` does not change a flex item's
-                  // layout size, so a scaled segment would overlap its neighbours
-                  // instead of dividing the bar with them. The transition also only
-                  // runs when the underlying counts change (a data refresh, not an
-                  // interaction), so the layout cost is paid rarely and off the
-                  // interaction path.
-                  className={cn(t.color, "transition-[width] duration-slow ease-house")}
-                  style={{ width: `${width}%` }}
-                  title={`${t.label}: ${tierCounts[t.key]}`}
+      </div>
+      <div>
+        <CardHead title="How people connect to each other">
+          <span className="type-support tabular-nums">
+            {totalPeerEdges.toLocaleString()} {totalPeerEdges === 1 ? "link" : "links"}
+          </span>
+        </CardHead>
+        <ul className="space-y-2.5 pt-1">
+          {LINKS.map(({ key, label }) => (
+            <li key={key} className="grid grid-cols-[5.25rem_minmax(0,1fr)_2rem] items-center gap-3">
+              <span className="type-support">{label}</span>
+              <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full bg-tie-cool"
+                  style={{ width: `${degreeBuckets[key] ? Math.max(3, (degreeBuckets[key] / linked) * 100) : 0}%` }}
                 />
-              );
-            })}
-          </div>
-          <div className="grid gap-1.5 sm:grid-cols-3 sm:gap-3">
-            {TIER_META.map((t) => {
-              const count = tierCounts[t.key];
-              return (
-                <div
-                  key={t.key}
-                  className="flex items-baseline justify-between gap-2 text-sm"
-                >
-                  <span className="flex items-center gap-2">
-                    <span className={cn("h-2 w-2 shrink-0 rounded-full", t.color)} />
-                    <span className={t.text}>{t.label}</span>
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {count}{" "}
-                    <span className="text-xs">({pct(count, tierTotal)}%)</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Close means an absolute score of {Math.round(ABSOLUTE_TIER_CUTOFFS.inner * 100)}% or more,
-            Warm {Math.round(ABSOLUTE_TIER_CUTOFFS.mid * 100)}–{Math.round(ABSOLUTE_TIER_CUTOFFS.inner * 100) - 1}%,
-            Cool below that. Each contact&apos;s own percentage is also weighed against the rest of your network. Scores combine strength, recency, cadence, and goal fit.
-          </p>
-        </div>
-
-        <div className="space-y-2.5 border-t border-border/60 pt-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <p className="type-support font-medium">
-              Peer connections
-            </p>
-            {sampled && (
-              <p className="text-xs text-muted-foreground-subtle">
-                across your closest {metricsSampleSize.toLocaleString()}
-              </p>
-            )}
-          </div>
-          <div className="grid grid-cols-3 gap-4">
-            <StatMini
-              label="Contacts"
-              value={sampled ? metricsSampleSize : totalContacts}
-            />
-            <StatMini label="Peer links" value={totalPeerEdges} />
-            <StatMini label="Avg links" value={avgPeerDegree} />
-          </div>
-          <div className="space-y-2 pt-1">
-            {DEGREE_BUCKETS.map((b) => {
-              const count = degreeBuckets[b.key];
-              const width = pct(count, bucketTotal);
-              return (
-                <div key={b.key} className="flex items-center gap-3 text-xs">
-                  <span className="w-16 shrink-0 text-muted-foreground">
-                    {b.label}
-                  </span>
-                  <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted/40">
-                    <div
-                      className={cn("h-full rounded-full", b.color)}
-                      style={{
-                        width: `${Math.max(width, count > 0 ? 4 : 0)}%`,
-                      }}
-                    />
-                  </div>
-                  <span className="w-6 shrink-0 text-right tabular-nums font-medium">
-                    {count}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Links inferred from shared company, school, tags, interests, and
-            mentions
-          </p>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function StatMini({ label, value }: { label: string; value: number }) {
-  return (
-    <div>
-      <p className="type-meta">
-        {label}
-      </p>
-      <p className="mt-0.5 font-heading text-xl tabular-nums text-ink">
-        {value}
-      </p>
-    </div>
+              </span>
+              <span className="text-right text-sm font-medium tabular-nums">{degreeBuckets[key]}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="type-meta pt-2.5">
+          A shared company, school, tag or mention counts as a link
+          {sampled ? `, counted among your closest ${metricsSampleSize.toLocaleString()}` : ""}.
+        </p>
+      </div>
+    </DashCard>
   );
 }

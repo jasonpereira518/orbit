@@ -20,10 +20,10 @@
  */
 import "./smoke/_env";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, interactions, reminders } from "../src/db/schema";
-import { getDueCounts, loadTopDue } from "../src/lib/due-counts";
+import { getDueCounts, loadTodayDue, loadTopDue } from "../src/lib/due-counts";
 import { getDashboardData } from "../src/lib/reminders";
 import { listContactsPage } from "../src/lib/contacts-page-query";
 import { desktopNotificationItems, loadNotificationPanel } from "../src/lib/notification-panel";
@@ -157,6 +157,55 @@ async function main() {
   t.check("never the unmet contact's or the paired reminder", !labels.some((l) => l.includes("write-up")));
   t.check("loadTopDue carries the same counts", top.important === 3 && top.total === 8, JSON.stringify(top));
   t.check("capped at the limit", (await loadTopDue(USER, TZ, now, 2)).items.length === 2);
+
+  // The dashboard's Today list: the same items in the same order as Cosmo's, one row per person,
+  // with the counts every other surface shows read in the same statement.
+  const day1 = await loadTodayDue(USER, TZ, now);
+  const titles = day1.items.map((i) => i.title);
+  t.check("Today opens with what Cosmo names, in that order", JSON.stringify(titles.slice(0, 3)) === JSON.stringify(labels), JSON.stringify(titles));
+  t.check(
+    "Today's counts are getDueCounts'",
+    day1.reminders === ranked.reminders && day1.followUps === ranked.followUps && day1.important === ranked.important,
+    JSON.stringify({ ...day1, items: day1.items.length })
+  );
+  t.check("behind the three important things: one person, two tasks about nobody", day1.people === 1 && day1.tasks === 2, `${day1.people} / ${day1.tasks}`);
+  t.check("everything due is counted, loaded or not", day1.total === 8 && day1.items.length <= 8, `${day1.total} / ${day1.items.length}`);
+  t.check("nothing upcoming or undated is on it", !titles.some((x) => x.startsWith("upcoming") || x === "undated"), JSON.stringify(titles));
+  t.check("with things due, nothing is looked up for later", day1.next === null, JSON.stringify(day1.next));
+  const clear = await loadTodayDue(USER, TZ, new Date(now.getTime() - 5 * day));
+  t.check("on a clear day the list is empty and says what comes next", clear.items.length === 0 && clear.total === 0 && clear.next?.title === "overdue 2", JSON.stringify(clear));
+
+  // Ada also has a reminder the person wrote: hers must fold into one row, the more important one.
+  await db.insert(reminders).values({ userId: USER, title: "Send Ada the photos", dueDate: at(-3), status: "pending", priority: "critical", contactId: people[0].id, actionKind: "email" });
+  // A meeting Orbit keeps for later today is due today in every count, but is on Today as a meeting.
+  const soon = new Date(now.getTime() + 3 * 3_600_000 + 30 * 60_000);
+  await db.insert(reminders).values({ userId: USER, title: "Coffee with Grace", dueDate: soon, status: "pending", contactId: people[1].id, actionKind: "meet" });
+  const day2 = await loadTodayDue(USER, TZ, now);
+  const ada = day2.items.filter((i) => i.contactId === people[0].id);
+  t.check("a person with two due things has one row, the more important one", ada.length === 1 && ada[0]?.title === "Send Ada the photos", JSON.stringify(ada.map((a) => a.title)));
+  t.check("the row carries what its button needs", ada[0]?.kind === "reminder" && ada[0]?.actionKind === "email", JSON.stringify(ada[0]));
+  t.check("a meeting still to come is not in the due rows", !day2.items.some((i) => i.title === "Coffee with Grace"), JSON.stringify(day2.items.map((i) => i.title)));
+  t.check("nor in what is left over, nor a person waiting to hear from you", day2.total === 9 && day2.people === 1, `${day2.total} / ${day2.people}`);
+  const counts2 = await getDueCounts(USER, TZ, now);
+  t.check("while the tile still counts it, as the bell does", day2.reminders === counts2.reminders && day2.reminders === 8, `${day2.reminders} vs ${counts2.reminders}`);
+  await db.delete(reminders).where(and(eq(reminders.userId, USER), inArray(reminders.title, ["Send Ada the photos", "Coffee with Grace"])));
+
+  // Due the same day and as important as each other: the reminder's own words say more than
+  // "Follow up with Ada", whichever of the two was saved a moment earlier.
+  const adaShows = async (title: string) => (await loadTodayDue(USER, TZ, now)).items.find((i) => i.contactId === people[0].id)?.title === title;
+  const [adaBefore] = await db.select({ at: contacts.nextFollowUpAt }).from(contacts).where(eq(contacts.id, people[0].id));
+  for (const minutes of [-1, 1]) {
+    await db.insert(reminders).values({ userId: USER, title: "Send Ada the notes", dueDate: new Date(adaBefore.at!.getTime() + minutes * 60_000), status: "pending", priority: "high", contactId: people[0].id });
+    t.check(`a reminder is shown before a bare follow-up due the same day (${minutes > 0 ? "later" : "earlier"} by a minute)`, await adaShows("Send Ada the notes"));
+    await db.delete(reminders).where(and(eq(reminders.userId, USER), eq(reminders.title, "Send Ada the notes")));
+  }
+
+  const dash2 = await getDashboardData(USER, { tz: TZ, now });
+  t.check("the dashboard hands over that same list", JSON.stringify(dash2.today.items.map((i) => i.id)) === JSON.stringify(day1.items.map((i) => i.id)) && dash2.today.day === now.toISOString().slice(0, 10), JSON.stringify(dash2.today.items.map((i) => i.title)));
+  await db.update(contacts).set({ lastInteractionAt: at(-30) }).where(eq(contacts.id, people[0].id));
+  const touched = (await getDashboardData(USER, { tz: TZ, now })).contactById.get(people[0].id);
+  t.check("someone updated recently keeps their last touch", touched?.lastInteractionAt?.getTime() === at(-30).getTime(), JSON.stringify(touched));
+  t.check("and can name everyone on it", dash2.today.items.every((i) => !i.contactId || dash2.contactById.has(i.contactId)));
 
   const loud = await loadNotificationPanel(USER, now, { withAlerts: false, tz: TZ });
   const chip = allNudges(nudgeInput({ nextMeeting: null, unloggedMeeting: null, radarNew: 0, panel: loud }), now.getTime()).find((n) => n.kind === "due");

@@ -22,7 +22,8 @@ import {
   getDashboardCounts,
   getGoalAlignedContactIds,
 } from "@/lib/dashboard-aggregates";
-import { getDueCounts } from "@/lib/due-counts";
+import { loadTodayDue } from "@/lib/due-counts";
+import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { ensureStoredScoresCurrent, type ClosenessScalars } from "@/lib/closeness-cohort";
 import {
@@ -67,7 +68,7 @@ const AUTO_SUGGESTION_TYPES = [
 const MAX_AUTO_SUGGESTIONS = 12;
 
 /**
- * The dashboard's "Constellation preview" card is a decorative, non-interactive
+ * The dashboard's "Constellation" card is a decorative, non-interactive
  * glance at the network (no search/filter UI) — it doesn't need every contact,
  * just enough to read as a constellation. Capping it keeps the dashboard's
  * render/layout cost bounded regardless of network size, instead of paying
@@ -979,7 +980,12 @@ export async function getDashboardData(
     // Aggregates Postgres answers better than a pass over the network would. See
     // dashboard-aggregates.ts.
     getDashboardCounts(userId),
-    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then((tz) => getDueCounts(userId, tz, now)),
+    // The Today list and what is due in all, in one statement (due-counts.ts).
+    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then(async (tz) => ({
+      tz,
+      day: ymdInZone(now, tz),
+      ...(await loadTodayDue(userId, tz, now)),
+    })),
     getGoalAlignedContactIds(userId, GOAL_ALIGNED_CAP),
     loadClusterTallies(userId),
     // Who may be drawn, grouped by what their cluster depends on. Eligibility is decided in
@@ -1051,6 +1057,7 @@ export async function getDashboardData(
   const referencedIds = [
     ...filteredReminders.map((r) => r.contactId),
     ...filteredSuggestions.map((s) => s.relatedContactIds?.[0]),
+    ...due.items.map((i) => i.contactId),
   ].filter((id): id is string => Boolean(id));
 
   // ONE hydration for every bounded set that needs a renderable contact. It carries the
@@ -1233,6 +1240,9 @@ export async function getDashboardData(
       title: c.title ?? null,
       company: c.company ?? null,
       avatarUrl: c.avatarUrl ?? null,
+      // Kept: this row replaces the hydrated one, and a suggestion about someone updated
+      // recently used to lose its "Last in touch" here.
+      lastInteractionAt: c.lastInteractionAt ?? null,
     });
     contactNameById.set(c.id, c.preferredName || c.fullName);
   }
@@ -1257,6 +1267,7 @@ export async function getDashboardData(
       dueReminders: due.reminders,
       topCompany: null as { name: string; count: number } | null,
     },
+    today: due,
     recentContacts,
     dueFollowUps,
     reminders: filteredReminders,

@@ -248,7 +248,7 @@ export function buildPeerEdges(
   contacts: GraphContactInput[],
   options?: {
     constellationOnly?: boolean;
-    /** All-pairs company/school + soft knows for Network depth metrics. */
+    /** All-pairs company/school + soft knows for the dashboard's "How people connect to each other". */
     metrics?: boolean;
   }
 ): PeerEdge[] {

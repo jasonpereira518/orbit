@@ -1,28 +1,30 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
+import { after } from "next/server";
 import { getOutreachPerformanceSummary } from "@/actions/outreach";
+import { fetchRadarBriefing } from "@/actions/radar";
 import { fetchDashboard } from "@/actions/reminders";
 import { AgentDraftsCard } from "@/components/dashboard/agent-drafts-card";
-import { TodayMeetingsSection } from "@/components/dashboard/today-meetings";
-import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import {
-  ChartsSection,
+  GoalsSection,
   LinkedInExportNudgeSection,
-  MorningBriefingSection,
-  RadarWidgetSection,
-  RecentlyUpdatedSection,
-  RemindersAndFollowUpsSection,
-  SetupChecklistSection,
-  StatsSection,
-  SuggestedOutreachSection,
-  TailSection,
+  NetworkSection,
+  SetupLaterSection,
+  TodaySection,
 } from "@/components/dashboard/dashboard-sections";
+import { NightBand, NightBandDay, NightBandWaiting } from "@/components/dashboard/night-band";
+import { QuickActions } from "@/components/dashboard/quick-actions";
+import { RenderStamp } from "@/components/layout/render-stamp";
 import { DashboardBodySkeleton } from "@/components/loading/page-skeletons";
+import { RadarDockProvider } from "@/components/radar/radar-dock";
 import { listPendingAgentSends } from "@/lib/agent-sends";
 import { requireUserId } from "@/lib/auth";
+import { dashboardDay, type DashboardDay } from "@/lib/dashboard-day";
+import { captureRadarTimeZone } from "@/lib/radar/digest";
+import { isValidTimeZone, TZ_COOKIE } from "@/lib/reminder-due-bucket";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
-import { RenderStamp } from "@/components/layout/render-stamp";
-import { RadarDockProvider } from "@/components/radar/radar-dock";
-import { fetchRadarBriefing } from "@/actions/radar";
+import { loadTodayMeetings } from "@/lib/today-meetings";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 export const metadata = { title: "Dashboard" };
 
@@ -31,130 +33,86 @@ async function AgentDraftsSection() {
   return <AgentDraftsCard drafts={drafts} />;
 }
 
+async function BandDay({ day }: { day: Promise<DashboardDay> }) {
+  return <NightBandDay day={await day} />;
+}
+
+/** Remembered, because the chat tools and the prep card read the saved zone: "my 3pm" is theirs. */
+async function rememberTimeZone(userId: string) {
+  const zone = (await cookies()).get(TZ_COOKIE)?.value;
+  if (isValidTimeZone(zone)) after(() => captureRadarTimeZone(userId, zone).catch(() => undefined));
+}
+
 export default async function DashboardPage() {
+  const now = new Date();
   // Start the bundle BEFORE the visibility await below. That await is free on a full page
   // load (the layouts resolved it on the same request), but a sidebar click skips the
   // shared layouts, so there it is real round trips — and awaiting it first put them in
   // front of the dashboard's own queries. The bundle feeds every card from one network
-  // scan (don't split it into per-card fetches); each Suspense section awaits it.
+  // scan (don't split it into per-card fetches); each section awaits it.
   const bundle = fetchDashboard();
   // Unhandled until a section awaits it; an early rejection must not crash the render.
   bundle.catch(() => {});
 
-  const { hidden, comingSoonMarked } = await resolveSurfaceVisibility(await requireUserId());
+  const userId = await requireUserId();
+  const meetings = viewerTimeZone(userId).then((tz) => loadTodayMeetings(userId, tz, now));
+  meetings.catch(() => {});
+  await rememberTimeZone(userId);
+
+  const { hidden, comingSoonMarked } = await resolveSurfaceVisibility(userId);
   const show = (key: string) => !hidden.has(key);
 
-  // Radar's morning briefing leads the page for viewers who can open Radar, and takes over
-  // from the suggestions card once their first run exists. Started only for them, so
-  // everyone else pays nothing, and never awaited ahead of the bundle. While Radar is marked
-  // coming soon the widget stays off for everyone — an admin previewing unreleased pages can
-  // still open /radar itself, but the dashboard doesn't advertise what hasn't shipped.
-  const radarBriefing =
-    !hidden.has("page.radar") && !comingSoonMarked.has("page.radar") ? fetchRadarBriefing() : null;
-  radarBriefing?.catch(() => {});
+  // One result for the sentence, its button, the faces and the list, so they cannot disagree.
+  const day = Promise.all([bundle, meetings]).then(([{ data }, meetings]) =>
+    dashboardDay({ data, meetings, showDue: show("dashboard.reminders"), now })
+  );
+  day.catch(() => {});
 
-  // The outreach summary streams independently, and is not started at all when its card
-  // is hidden — it is the one query on this page that no other card shares. Like the Radar
-  // widget, it stays off while Outreach is marked coming soon: the reply-rate chip links to
-  // /outreach, which hasn't shipped.
-  const outreachSummary =
+  // Radar takes the place of Worth reaching out to once a viewer's first run exists. Started
+  // only for viewers who can open it, so everyone else pays nothing, and never awaited ahead of
+  // the bundle. While Radar is marked coming soon the card stays off for everyone: an admin
+  // previewing unreleased pages can still open /radar itself, but the dashboard doesn't
+  // advertise what hasn't shipped.
+  const radar = show("page.radar") && !comingSoonMarked.has("page.radar") ? fetchRadarBriefing() : null;
+  radar?.catch(() => {});
+
+  // The one query here that no other card shares, so it is not started when its number is
+  // hidden. Like Radar it stays off while Outreach is coming soon: it links to /outreach.
+  const outreach =
     show("dashboard.outreach-performance") && !comingSoonMarked.has("page.outreach")
       ? getOutreachPerformanceSummary()
       : null;
-
-  // Each row is guarded as well as each card: a `grid` whose children are all hidden still
-  // renders, and its `gap` would leave an unexplained band of empty page behind.
-  const showSuggestedRow = show("dashboard.suggested-outreach");
+  outreach?.catch(() => {});
 
   return (
-    <RadarDockProvider className="space-y-8">
+    <RadarDockProvider className="space-y-7 sm:space-y-9">
       <RenderStamp />
-      {/* Radar's collapsed card sits in the header's corner (from `lg`; below that the full
-          briefing shows, as before). The row only exists for viewers who can open Radar, and
-          the card renders nothing before their first run, so everyone else gets the plain
-          header. The card streams in beside the title, so it moves nothing vertically. */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between lg:gap-6">
-        <div className="min-w-0">
-          <DashboardHeader />
-        </div>
-        {radarBriefing && (
-          <Suspense fallback={null}>
-            <RadarWidgetSection briefing={radarBriefing} />
+      <div className="group/top space-y-3 sm:space-y-4">
+        <NightBand>
+          <Suspense fallback={<NightBandWaiting />}>
+            <BandDay day={day} />
           </Suspense>
-        )}
+        </NightBand>
+        {/* A new account has one thing to do, and the band's own button does it. */}
+        <div className="group-has-data-[sky=empty]/top:hidden">
+          <QuickActions />
+        </div>
       </div>
 
-      {/* One boundary for everything below the header. The optional leading cards are
-          data-dependent — today's meetings, the LinkedIn nudge, agent drafts and the setup
-          checklist — and each used to mount late, above content that had already painted,
-          pushing it down by ~219 px. That was the dashboard's only layout shift (CLS 0.141,
-          worst for a new account, where most of them render). Holding the body until they
-          settle paints it once with the cards already in place; the header still streams
-          immediately, so first paint is unchanged. */}
+      {/* One boundary for everything below. Several cards here depend on data to exist at all,
+          and each used to mount late above content that had already painted, pushing it down
+          (CLS 0.141, worst for a new account). Holding the body until they settle paints it
+          once; the sky and the four buttons are there from the start. */}
       <Suspense fallback={<DashboardBodySkeleton />}>
-        <div className="space-y-8">
-          {/* Radar's morning briefing. Closed behind the corner card from `lg` up; the drawer
-              is the section's own root so it can give back this list's gap while closed. */}
-          {radarBriefing && <MorningBriefingSection briefing={radarBriefing} bundle={bundle} />}
-
-          {/* Today's meetings (when the calendar has any). Drops row when neither renders. */}
-          <div className="empty:hidden">
-            <TodayMeetingsSection now={new Date()} />
-          </div>
-
-          {/* Renders the LinkedIn export card or the arrival nudge, or nothing once a LinkedIn import exists. */}
-          <LinkedInExportNudgeSection />
-
-          {/* Above every other card, and outside the surface-visibility switches: a message
-              waiting to go out is the only thing on this page that needs a decision rather
-              than attention, and it expires. It renders nothing when there is none. */}
+        <div className="space-y-7 sm:space-y-9">
+          {/* First, and outside the visibility switches: a message waiting to go out is the
+              only thing on this page that needs a decision, and it expires. */}
           <AgentDraftsSection />
-
-          {/* What onboarding left open. Nothing while the guided tour is running, nothing once
-              every item is done or the person dismissed it on this device. */}
-          <SetupChecklistSection />
-
-          {show("dashboard.stats") && <StatsSection bundle={bundle} />}
-
-          {/* Flex for the same reason as the row below: the Network depth card removes itself
-              on an empty network (it can only draw zeros), and the constellation preview
-              should then fill the row rather than sit beside an empty grid column. */}
-          {show("dashboard.charts") && (
-            <div className="flex flex-col gap-6 lg:flex-row">
-              <ChartsSection bundle={bundle} />
-            </div>
-          )}
-
-          {/* Full width. The reply rate that used to be a second card here now sits beside the
-              heading, so this row holds the one card. */}
-          {showSuggestedRow && (
-            // `empty:hidden`: for a Radar viewer the suggestions card steps aside for the
-            // briefing, and the row would otherwise be an empty band.
-            <div className="flex flex-col items-stretch gap-6 empty:hidden lg:flex-row">
-              <SuggestedOutreachSection
-                bundle={bundle}
-                radar={radarBriefing}
-                outreach={outreachSummary}
-              />
-            </div>
-          )}
-
-          {/* One section, TWO cards — so this grid always holds exactly two children,
-              and `dashboard.reminders` hides both together. Recently updated used to
-              share this row, which put THREE children in a two-column grid and left a
-              visible empty cell beside the third; hiding Reminders left the same hole
-              on the other side. It owns the row below instead, where its own column
-              count can adapt. Stretched, like every other two-card row here: the two cards
-              end on one line, and the shorter one's footer drops to meet it. */}
-          {show("dashboard.reminders") && (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <RemindersAndFollowUpsSection bundle={bundle} />
-            </div>
-          )}
-
-          {show("dashboard.recently-updated") && <RecentlyUpdatedSection bundle={bundle} />}
-
-          {show("dashboard.tail") && <TailSection bundle={bundle} />}
+          <TodaySection day={day} bundle={bundle} radar={radar} outreach={outreach} show={show} />
+          <SetupLaterSection day={day} />
+          <LinkedInExportNudgeSection />
+          <NetworkSection bundle={bundle} show={show} />
+          {show("dashboard.tail") && <GoalsSection bundle={bundle} />}
         </div>
       </Suspense>
     </RadarDockProvider>
