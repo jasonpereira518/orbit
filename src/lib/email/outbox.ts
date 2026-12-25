@@ -123,8 +123,8 @@ export type EnqueueInput = {
   attachments?: EmailAttachmentRef[];
   /** Send at this time instead of after `delayMs` (a scheduled send, P4). */
   sendAt?: Date;
-  /** The body is in the person's own words (`wroteThis`). Omitted = not known to be. */
-  ownWords?: boolean;
+  /** Whether the body is in the person's own words, as `wroteThis` says it. Omitted = not known to be. */
+  ownWords?: boolean | null;
 };
 
 export type EnqueueResult =
@@ -196,7 +196,7 @@ export async function enqueueEmail(userId: string, input: EnqueueInput): Promise
         providerThreadId: input.threadId ?? null,
         inReplyToRfcId: input.inReplyToRfcId ?? null,
         inReplyToSendId: input.inReplyToSendId ?? null,
-        ownWords: input.ownWords || null,
+        ownWords: input.ownWords ?? null,
       })
       .returning(); // bare: a field selector breaks over the Db union
     return { ok: true, id: row.id, sendAt: row.sendAt, to: recipients.to, provider: sender.provider };
@@ -354,7 +354,7 @@ async function settleSent(send: EmailSendRecord, worker: string, result: SendRes
   if (!done) return "not_claimable";
   // Only now that it has gone: an undone send never reached anyone.
   if (!done.ownWords) {
-    await keepFingerprint(done.userId, done.bodyText).catch((err) =>
+    await keepFingerprint(done.userId, done.bodyText, done.ownWords === false).catch((err) =>
       reportError(err, { where: "email.keep-fingerprint", userId: done.userId, level: "warning" })
     );
   }

@@ -6,7 +6,8 @@
  * two mistakes are not equal: taking their words for Orbit's loses one example, taking Orbit's
  * for theirs teaches Orbit its own voice. So every doubt here is settled as "not theirs".
  */
-import { sha256Hex } from "@/lib/crypto";
+import { createHmac } from "node:crypto";
+import { deriveKey, encryptionSecrets, KEY_PURPOSES } from "@/lib/secrets";
 
 export const EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
 export const URL = /\b(?:https?:\/\/|www\.)\S+/gi;
@@ -79,12 +80,32 @@ export function textRuns(text: string, size: number): string[] {
   return words.slice(size - 1).map((_, i) => words.slice(i, i + size).join(" "));
 }
 
-/** One way, and salted with the person: the same words never match across two people. */
-export const hashRun = (userId: string, run: string): string => sha256Hex(`${userId}\0${run}`).slice(0, 16);
+/** A message as its word runs, each once. Empty when it is too short to have one. */
+export const messageRuns = (text: string): string[] => [...new Set(textRuns(ownText(text), RUN_WORDS))];
 
-/** A message as hashes of its word runs. Empty when it is too short to have one. */
-export const fingerprint = (userId: string, text: string): string[] =>
-  [...new Set(textRuns(ownText(text), RUN_WORDS))].map((run) => hashRun(userId, run));
+/**
+ * `runs` hashed, one for one, with every key a kept hash may have been made with: the current one
+ * first, then the one before it while `ENCRYPTION_SECRET_PREVIOUS` is set. Keyed, because four
+ * ordinary words are quickly guessed, and salted with the person: the same words never match
+ * across two people.
+ * ponytail: once a rotation is over, what the old key made matches nothing, so a draft from before
+ * it can pass for their own words if it is imported later. The text is gone, so it can't be hashed
+ * again; keep the old key for this purpose alone if that ever matters.
+ */
+export const hashesOf = (userId: string, runs: string[]): string[][] =>
+  encryptionSecrets().map((secret) => {
+    const key = deriveKey(secret, KEY_PURPOSES.ownWords);
+    return runs.map((run) => createHmac("sha256", key).update(`${userId}\0${run}`).digest("hex").slice(0, 16));
+  });
+
+/** `runs` as they are kept. Sorted, since overlapping runs in their order would spell out the message's shape. */
+export const hashRuns = (userId: string, runs: string[]): string[] => hashesOf(userId, runs)[0].sort();
+
+/** A message as it is kept: hashes of its word runs. */
+export const fingerprint = (userId: string, text: string): string[] => hashRuns(userId, messageRuns(text));
+
+/** Whether `shared` of a text's `all` runs make it the same message. */
+export const isSameMessage = (shared: number, all: number): boolean => all > 0 && shared >= all * MATCH_SHARE;
 
 export const matchesRuns = (runs: string[], known: ReadonlySet<string>): boolean =>
-  runs.length > 0 && runs.filter((r) => known.has(r)).length >= runs.length * MATCH_SHARE;
+  isSameMessage(runs.filter((r) => known.has(r)).length, runs.length);

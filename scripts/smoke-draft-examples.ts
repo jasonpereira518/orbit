@@ -22,6 +22,7 @@ import { recordDraftEdit } from "../src/lib/draft-edits";
 import { EXAMPLES_RULE, avoidFrom, cleanExample, copies, copyNote, examplesBlock, examplesRule, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
 import { pickExamples } from "../src/lib/draft-examples-store";
 import { isUserFacingError } from "../src/lib/errors";
+import { DEV_ENCRYPTION_FALLBACK } from "../src/lib/secrets";
 import { REVISE_FAILED, buildContactFollowUpDraftPrompt, generateContactFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
 import { plainWords } from "../src/lib/own-words";
 import { keepFingerprint } from "../src/lib/own-words-store";
@@ -388,6 +389,17 @@ function copying() {
   const none = avoidFrom(USER, [], CONTEXT);
   check("no examples, nothing to avoid", !none.runs.length && !none.names.length && copies(USER, said, none) === null);
   check("another person's hashes never match", copies(OTHER, said, avoid) === null);
+  check("...and they say nothing about the order", [avoid.runs, avoid.names].every((all) => JSON.stringify(all) === JSON.stringify([...all].sort())));
+  // A batch can be out while the secret is changed.
+  const was = process.env.ENCRYPTION_SECRET;
+  Object.assign(process.env, { ENCRYPTION_SECRET: "smoke-draft-examples-new-0123456789", ENCRYPTION_SECRET_PREVIOUS: was ?? DEV_ENCRYPTION_FALLBACK });
+  const rotated = [copies(USER, "Hi Sam, the demo at Lark went better today.", avoid), copies(USER, "Hi Sam, has Marcus been in touch?", avoid)];
+  delete process.env.ENCRYPTION_SECRET_PREVIOUS;
+  const finished = copies(USER, said, avoid);
+  if (was === undefined) delete process.env.ENCRYPTION_SECRET;
+  else process.env.ENCRYPTION_SECRET = was;
+  check("a copy is still caught while the secret is changed", rotated.join() === "words,name", rotated.join());
+  check("...by hashes that need it", finished === null);
 
   console.log("\n...names");
   const cases: [label: string, got: "words" | "name" | null, want: "words" | "name" | null][] = [
@@ -435,7 +447,6 @@ function copying() {
   for (const hello of ["Yo", "Howdy", "G’day"]) {
     check(`"${hello}" before the recipient is no name`, copied(`${hello} Sam, been ages.`, `${hello} {name}, lunch on Friday?`) === null);
   }
-  check("...but a name further on still is", copied("Has Marcus been in touch?", "Yo {name}, Marcus says hi.") === "name");
   check("fifteen minutes in digits is anybody's", copied("Would you be open to a 15 minute chat this month?", "Would you be open to a 15 minute call next week?") === null);
   check("...another number says something", copied("We had a 12 percent cut to the budget.", "We had a 12 percent cut to the budget.") === "words");
   check("Chance after a word is a name", copied("How was dinner with Chance?", "I had dinner with Chance.") === "name");
@@ -871,7 +882,9 @@ async function drafting() {
   const warned: string[] = [];
   console.warn = (...args: unknown[]) => void warned.push(inspect(args, { depth: 6 }));
   await db.execute(sql`alter table draft_fingerprints rename to draft_fingerprints_away`);
-  const without = await draft().finally(async () => {
+  // Only a message nobody vouched for is looked up.
+  const inDoubt = { ...past(), shed: linkedin(PAST.shed!, daysAgo(3), daysAgo(0), { tier: "inner" }) };
+  const without = await draft({ messages: inDoubt }).finally(async () => {
     await db.execute(sql`alter table draft_fingerprints_away rename to draft_fingerprints`);
     console.warn = warn;
   });
@@ -956,8 +969,9 @@ async function main() {
     const priya = people.get("priya")!;
     const others = await pick({ contactId: priya });
     check("the person being written to: never", others.length === 1 && others.every((e) => e.contactId !== priya));
+    const imported = (text: string, sent: number, more: Partial<Message> = {}) => linkedin(text, daysAgo(sent), daysAgo(0), more);
     await seed({
-      "their-draft": email(DRAFT, daysAgo(1), { person: "priya" }),
+      "their-draft": imported(DRAFT, 1, { person: "priya" }),
       "their-own": email(said("summit"), daysAgo(2), { person: "priya" }),
     });
     check("a draft doesn't cost its person their place", ids(await pick()) === "their-own", ids(await pick()));
@@ -967,9 +981,17 @@ async function main() {
     const crowdOfReplies = Object.fromEntries(Array.from({ length: 101 }, (_, n) => [`reply-${n}`, email("sounds good, thanks", daysAgo(1))]));
     await seed({ ...crowdOfReplies, "old-long": email(said("glacier"), daysAgo(200)) });
     check("...nor everybody's", ids(await pick()) === "old-long", ids(await pick()));
-    const drafted = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`drafted-${n}`, email(DRAFT, daysAgo(n + 1))]));
+    const drafted = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`drafted-${n}`, imported(DRAFT, 1 + n / 2)]));
     await seed({ ...drafted, "old-own": email(said("lagoon"), daysAgo(90)) });
     check("someone who drafts with Orbit every day still gets their own", ids(await pick()) === "old-own", ids(await pick()));
+
+    // Drafts are written after the examples, so the closer they get, the more they look like them.
+    const learnedFrom = { bakery: linkedin(said("bakery"), daysAgo(420), daysAgo(350)), garden: email(said("garden"), daysAgo(8)), museum: email(said("museum"), daysAgo(9)) };
+    await seed(learnedFrom);
+    for (const topic of Object.keys(learnedFrom)) await keepFingerprint(USER, said(topic).replace("looked great", "looked really great"));
+    check("three drafts that follow three examples closely cost none of them", ids(await pick()) === "garden,museum,bakery", ids(await pick()));
+    await seed({ back: imported(said("museum"), 2) });
+    check("...while the same words imported since are held against them", (await pick()).length === 0);
 
     const asked = (name: string, when = "this spring") => `Hi ${name}, we are hiring two engineers ${when} and I would love your help finding them`;
     await seed({

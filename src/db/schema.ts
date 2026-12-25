@@ -7140,7 +7140,10 @@ export const emailSends = pgTable(
     inReplyToRfcId: text("in_reply_to_rfc_id"),
     attachments: jsonb("attachments").$type<EmailAttachmentRef[]>().default([]).notNull(),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
-    /** As `interactions.own_words`: true, or NULL for not known to be theirs. */
+    /**
+     * As `wroteThis` says it: true; false when only a fingerprint it matches speaks against it, so
+     * it gets none of its own when it goes; or NULL for not known to be theirs.
+     */
     ownWords: boolean("own_words"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

@@ -288,7 +288,7 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
   // Asked while it is known how this was written, and never worth losing the send over.
   const ownWords = await wroteThis(userId, body, input.written).catch((err) => {
     reportError(err, { where: "email.own-words", userId, level: "warning" });
-    return false;
+    return null;
   });
   const queued = await enqueueEmail(userId, {
     to: input.to,
@@ -407,7 +407,7 @@ export async function retryFailedSend(userId: string, sendId: string, fromName: 
     inReplyToRfcId: old.inReplyToRfcId,
     inReplyToSendId: old.inReplyToSendId,
     attachments: old.attachments,
-    ownWords: old.ownWords ?? false,
+    ownWords: old.ownWords,
     delayMs: UNDO_DELAY_MS,
   });
   if (!queued.ok) return queued;

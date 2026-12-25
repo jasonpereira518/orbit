@@ -8,14 +8,17 @@
  *     so never;
  *   - from after that: theirs unless it matches a fingerprint.
  * Everything else counts only when it was marked as theirs on its way out.
+ *
+ * Only LinkedIn messages from after the start are held against the fingerprints. Orbit's drafts
+ * are modelled on the others, and would take away the very ones they follow best.
  */
 import { and, desc, eq, gte, lt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, userSettings, type ClosenessTier } from "@/db/schema";
 import { COMPOSE_CHANNELS, type ComposeChannel } from "@/lib/compose-text";
 import { cleanExample, isClose, type VoiceExample } from "@/lib/draft-examples";
-import { fingerprint, matchesRuns } from "@/lib/own-words";
-import { knownRuns, ownWordsSince, voiceOn } from "@/lib/own-words-store";
+import { matchesRuns, messageRuns } from "@/lib/own-words";
+import { matchingFingerprints, ownWordsSince, voiceOn } from "@/lib/own-words-store";
 
 const EXAMPLES = 3;
 /**
@@ -61,6 +64,7 @@ export async function pickExamples(
       type: interactions.interactionType,
       date: interactions.interactionDate,
       raw: interactions.rawNotes,
+      ownWords: interactions.ownWords,
       fullName: contacts.fullName,
       preferredName: contacts.preferredName,
       tier: contacts.closenessTier,
@@ -103,16 +107,18 @@ export async function pickExamples(
   const candidates = rows.flatMap((row) => {
     const raw = row.raw ?? "";
     const example = cleanExample(raw, row);
-    // Fingerprinted as it was sent: with the name taken out, a draft of Orbit's no longer matches.
-    return example ? [{ row, example, runs: fingerprint(userId, raw) }] : [];
+    // Compared as it was sent: with the name taken out, a draft of Orbit's no longer matches.
+    return example ? [{ row, example, runs: messageRuns(raw) }] : [];
   });
-  const known = await knownRuns(userId, [...new Set(candidates.flatMap((c) => c.runs))]);
+  const inDoubt = candidates.filter(({ row }) => !row.ownWords && since && row.date >= since);
+  const matches = await matchingFingerprints(userId, inDoubt.map((c) => c.runs));
+  const drafted = new Set(inDoubt.filter((_, i) => matches[i].length).map((c) => c.row.id));
   const picked = new Map<string, VoiceExample>();
   // One message sent round to several people, lightly changed or not, shows one thing once.
   const shown = new Set<string>();
   for (const { row, example, runs } of candidates) {
     if (picked.size === EXAMPLES) break;
-    if (picked.has(row.contactId) || matchesRuns(runs, known) || matchesRuns(runs, shown)) continue;
+    if (picked.has(row.contactId) || drafted.has(row.id) || matchesRuns(runs, shown)) continue;
     for (const run of runs) shown.add(run);
     picked.set(row.contactId, {
       id: row.id,

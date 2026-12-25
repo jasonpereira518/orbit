@@ -1,13 +1,15 @@
 /**
  * Telling a person's own words from Orbit's drafts (`src/lib/own-words.ts`,
  * `src/lib/own-words-store.ts`): what counts as theirs, also in a script without spaces, that a
- * draft is recognised when it comes back lightly edited, that only hashes are kept, when
- * recording starts and carries on, that a failure on a send path is reported, never thrown, and
+ * draft is recognised when it comes back lightly edited, that stock phrases from many drafts
+ * don't add up to one, that only keyed hashes are kept, also while the key changes, when recording
+ * starts and carries on, that a failure on a send path is reported, never thrown, and
  * what each way out (sent, copied, marked as sent) records on the message it logs.
  *
  * Local PGlite, a fake Gmail. Run: npx tsx scripts/smoke-own-words.ts
  */
 import "./smoke/_env";
+import { createHash } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { appSurfaceFlags, contacts, draftEdits, draftFingerprints, emailSends, gmailConnections, interactions, userSettings } from "../src/db/schema";
@@ -19,8 +21,8 @@ import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
 import { setProviderOverride } from "../src/lib/email/providers";
 import { completeTouchForUser } from "../src/lib/follow-up-touch";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
-import { fingerprint, isOwnWords, matchesRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
-import { keepFingerprint, knownRuns, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
+import { fingerprint, isOwnWords, matchesRuns, messageRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
+import { keepFingerprint, matchingFingerprints, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
 import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
@@ -41,6 +43,26 @@ function check(label: string, ok: boolean, detail?: string) {
 
 const DRAFT = "Hi Priya,\n\nIt was good to catch up last week. How is the new role going so far, and is there anything I can help with this month?\n\nBest,\nJason Pereira";
 const MINE = "hey, saw your talk got picked for the spring event. nice one. want to grab a coffee after and tell me how you pitched it";
+
+/** Two of the model's own (gpt-4.1, in the voice test), written to invented people. */
+const REAL_DRAFTS = [
+  "yo Tobias\n\nif you still want a second set of eyes on the onboarding, just let me know when in january works for you. mornings or late afternoons are best for me.\n\nlater,\nJ",
+  "yo grace, last time we met you offered to pass my resume to your design lead if I sent it over. just wanted to check in and see if your design team is still looking for someone, or if anything has changed on your end. if it’s easier to talk, I’m free for a quick call one morning or afternoon next week.\n\nThanks,\nJonah Pike",
+];
+/** Shares two runs with one of them and one with the other: a quarter of its own only when both are counted together. */
+const STOCK = "are you free for a quick call next week? mornings are best for me";
+/** Ordinary messages, and short drafts with a few words changed, that have to stay on their side. */
+const ORDINARY = [
+  "Hi Anna, thanks for the intro. I'll reach out to him this week.",
+  "good talking last month. did you ever hear back from the landlord?",
+  "last time we talked you were about to start the garden. how is it looking?",
+  "I'm free most mornings next week if you want to go through the slides together",
+];
+const LIGHTLY_EDITED = [
+  ["congrats on the launch, it looks great. want to get lunch next week?", "congrats on the launch! want to get lunch sometime next week?"],
+  ["did you end up finding someone or still need a rec?", "did you end up finding anyone or do you still need a rec?"],
+  ["thanks again for the intro to Sam", "thanks again for the intro"],
+] as const;
 
 const JA_DRAFT = "山田さん、お久しぶりです。先週はお時間をいただきありがとうございました。新しいお仕事にはもう慣れましたか。来月東京に行く予定があるので、よろしければ一緒にランチをしませんか。ご都合の良い日を教えてください。";
 const JA_EDITED = JA_DRAFT.replace("ございました", "ございます").replace("慣れましたか", "慣れたでしょうか").replace("しませんか", "しましょう").replace("教えてください", "お知らせください");
@@ -93,8 +115,33 @@ async function refusing<T>(refused: RegExp, call: () => Promise<T>): Promise<T> 
   }
 }
 
+/** Runs `call` with these secrets in place, as after a deploy that changed them. */
+async function withSecrets<T>(current: string, previous: string | undefined, call: () => T | Promise<T>): Promise<T> {
+  const was = [process.env.ENCRYPTION_SECRET, process.env.ENCRYPTION_SECRET_PREVIOUS];
+  const set = (values: (string | undefined)[]) =>
+    ["ENCRYPTION_SECRET", "ENCRYPTION_SECRET_PREVIOUS"].forEach((name, i) => {
+      if (values[i] === undefined) delete process.env[name];
+      else process.env[name] = values[i];
+    });
+  set([current, previous]);
+  try {
+    return await call();
+  } finally {
+    set(was);
+  }
+}
+/** Fingerprints of exactly these texts, last seen leaving `days` ago. */
+async function onlyKnown(texts: string[], days = 0) {
+  const db = await getDb();
+  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  for (const text of texts) await keepFingerprint(USER, text);
+  await db.update(draftFingerprints).set({ createdAt: new Date(Date.now() - days * 86_400_000) }).where(eq(draftFingerprints.userId, USER));
+}
+
 const LOOKUP = /select[^]*from "draft_fingerprints"/;
 
+/** Days since a fingerprint was last needed: about to be swept. */
+const OLD = RETENTION.draftFingerprintsDays + 1;
 let maya = "";
 /** Someone to write to, and a mailbox that sends nothing. */
 async function connect() {
@@ -118,11 +165,12 @@ async function connect() {
   maya = contact!.id;
 }
 
-type Leaving = { body: string; written?: Written };
-/** Every case starts with nothing sent and no fingerprints. */
-async function queue({ body, written }: Leaving): Promise<string> {
+/** `known`: a draft that left long ago. */
+type Leaving = { body: string; written?: Written; known?: string };
+/** Every case starts with nothing sent and no fingerprints but that one. */
+async function queue({ body, written, known }: Leaving): Promise<string> {
   const db = await getDb();
-  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
+  await onlyKnown(known ? [known] : [], OLD);
   await db.delete(interactions).where(eq(interactions.userId, USER));
   await db.execute(sql`DELETE FROM rate_limit_buckets WHERE bucket = ${`emailSend:${USER}`}`);
   const res = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "Hi", body, contactId: maya, fromName: null, written });
@@ -204,6 +252,12 @@ async function main() {
   check("no words are kept", !JSON.stringify([...known]).toLowerCase().includes("priya"));
   check("a quarter of the runs is a match, less is not", matchesRuns(["a", "b", "c", "d"], new Set(["a"])) && !matchesRuns(["a", "b", "c", "d", "e"], new Set(["a"])));
   check("no runs match nothing", !matchesRuns([], known));
+  const prints = fingerprint(USER, DRAFT);
+  check("kept in no order of the message's", JSON.stringify(prints) === JSON.stringify([...prints].sort()));
+  const guessed = messageRuns(DRAFT).map((run) => createHash("sha256").update(`${USER}\0${run}`).digest("hex").slice(0, 16));
+  check("nobody can guess a phrase from the table and the person's id", !guessed.some((hash) => known.has(hash)));
+  const elsewhere = await withSecrets("smoke-own-words-other-0123456789abcdef", undefined, () => fingerprint(USER, DRAFT));
+  check("...because the hashes need the app's secret", !elsewhere.some((hash) => known.has(hash)));
   const knownJa = new Set(fingerprint(USER, JA_DRAFT));
   check("a lightly edited Japanese draft still matches", matchesRuns(fingerprint(USER, JA_EDITED), knownJa));
   check("a different Japanese text doesn't", !matchesRuns(fingerprint(USER, JA_MINE), knownJa));
@@ -236,25 +290,25 @@ async function main() {
     await noteMessageLeft(USER, DRAFT, { aiBody: DRAFT });
     check("the same draft is kept once", (await rowsFor(DRAFT)) === 1);
     check("Orbit's draft pasted in as your own is still caught", !(await wroteThis(USER, DRAFT, { aiBody: null })));
-    const all = fingerprint(USER, DRAFT);
-    const some = [all[4]!, all[0]!, all[2]!];
-    const found = await knownRuns(USER, [...some, ...some, "0000000000000000"]);
-    check("a lookup answers with the runs it asked for that are known, and no others", found.size === 3 && some.every((run) => found.has(run)), `${found.size} of ${all.length}`);
-    check("every run of a known draft is known, and nothing asked is nothing known", (await knownRuns(USER, all)).size === all.length && (await knownRuns(USER, [])).size === 0);
+    const itself = (await stored()).find((r) => JSON.stringify(r.runs) === JSON.stringify(fingerprint(USER, DRAFT)))!.id;
+    const found = await matchingFingerprints(USER, [messageRuns(JA_MINE), messageRuns(DRAFT.replace("so far", "")), []]);
+    check("a lookup answers for each text with the fingerprints it matches", found.length === 3 && found[0]!.length === 0 && found[1]!.join() === itself && found[2]!.length === 0, JSON.stringify(found));
+    check("nothing asked, nothing matched", (await matchingFingerprints(USER, [])).length === 0);
     await db.execute(sql`
       insert into draft_fingerprints (user_id, text_hash, runs)
       select ${OTHER}, md5(g::text), array(select substr(md5(g::text || '-' || i::text), 1, 16) from generate_series(1, 60) i)
       from generate_series(1, 1000) g`);
-    const theirs = (await db.query.draftFingerprints.findFirst({ where: eq(draftFingerprints.userId, OTHER) }))!.runs;
-    check("another person's runs are never known", (await knownRuns(USER, theirs)).size === 0 && (await knownRuns(OTHER, theirs)).size === theirs.length);
+    // This person's own hashes, in somebody else's row.
+    await db.insert(draftFingerprints).values({ userId: OTHER, textHash: "another", runs: fingerprint(USER, JA_MINE) });
+    check("another person's fingerprints are never looked at", (await matchingFingerprints(USER, [messageRuns(JA_MINE)]))[0]!.length === 0);
     // Not how fast, which is the machine's business, but how it grows: comparing every run with
     // every other takes about 40 times as long for 40 times the runs, a hashed lookup barely longer.
     const fastest = async (count: number) => {
-      const runs = Array.from({ length: count }, (_, n) => n.toString(16).padStart(16, "0"));
+      const runs = Array.from({ length: count }, (_, n) => `run ${n}`);
       const took: number[] = [];
       for (let k = 0; k < 4; k++) {
         const start = performance.now();
-        await knownRuns(OTHER, runs);
+        await matchingFingerprints(OTHER, [runs]);
         took.push(performance.now() - start);
       }
       return Math.min(...took);
@@ -281,11 +335,40 @@ async function main() {
     await runRetentionSweeps();
     check("its fingerprint lasts as long as the newest copy, still in one row", (await rows()) === 1 && (await rowsFor(DRAFT)) === 1, `${await rows()} rows`);
 
+    console.log("\nstock phrases, and a text that only matches");
+    const byThem: Written = { aiBody: null };
+    await onlyKnown(REAL_DRAFTS);
+    const together = new Set((await stored()).flatMap((r) => r.runs));
+    check("a quarter spread over two drafts is no match", matchesRuns(fingerprint(USER, STOCK), together) && (await wroteThis(USER, STOCK, byThem)) === true);
+    for (const text of ORDINARY) check(`theirs: "${text}"`, (await wroteThis(USER, text, byThem)) === true);
+    for (const [draft, edited] of LIGHTLY_EDITED) {
+      await onlyKnown([...REAL_DRAFTS, draft]);
+      check(`Orbit's, lightly edited: "${edited}"`, (await wroteThis(USER, edited, byThem)) === false);
+    }
+    const PASTED = DRAFT.replace("so far", "").replace("this month", "soon");
+    await onlyKnown([DRAFT], OLD);
+    check("a draft pasted back is not theirs", !(await noteMessageLeft(USER, PASTED, byThem)));
+    check("...and gets no fingerprint of its own", (await rows()) === 1 && (await rowsFor(DRAFT)) === 1, `${await rows()} rows`);
+    await runRetentionSweeps();
+    check("...but the one it matched stays as long as it can come back", (await rowsFor(DRAFT)) === 1);
+    await onlyKnown([DRAFT], OLD);
+    await noteMessageLeft(USER, PASTED, { aiBody: PASTED });
+    check("one Orbit wrote is always kept, matched or not", (await rowsFor(PASTED)) === 1 && (await rows()) === 2, `${await rows()} rows`);
+
+    console.log("\nwhile the secret is changed");
+    const [before, after] = ["smoke-own-words-old-0123456789abcdef", "smoke-own-words-new-fedcba9876543210"];
+    await withSecrets(before, undefined, () => onlyKnown([DRAFT]));
+    const caught = async (previous?: string) => (await withSecrets(after, previous, () => wroteThis(USER, PASTED, byThem))) === false;
+    check("a draft from before still matches while the old one is set", await caught(before));
+    await withSecrets(after, before, () => keepFingerprint(USER, REAL_DRAFTS[0]!));
+    check("...and new ones are made with the new one", (await withSecrets(after, undefined, () => rowsFor(REAL_DRAFTS[0]!))) === 1);
+    check("...and the old no longer match once it is gone", !(await caught()));
+
     console.log("\non a send path");
     // Postgres refuses a NUL in text, so this is a real driver error on the first read.
     const down = await reporting(() => noteMessageLeft("smoke-own-words\0", MINE, { aiBody: null }).catch(() => "threw"));
     check("a database error never throws, is reported, and is not theirs", down.answer === false && down.warned.length === 1, JSON.stringify(down));
-    check("before the lookup fails, the text is theirs", await wroteThis(USER, MINE, { aiBody: null }));
+    check("before the lookup fails, the text is theirs", (await wroteThis(USER, MINE, { aiBody: null })) === true);
     const lookup = await reporting(() => refusing(LOOKUP, () => noteMessageLeft(USER, MINE, { aiBody: null }).catch(() => "threw")));
     check("only the lookup failing: not theirs, and its fingerprint is kept", lookup.answer === false && (await rowsFor(MINE)) === 1, JSON.stringify(lookup));
     check("...and the failure is reported", lookup.warned.length === 1 && lookup.warned[0]!.includes("own-words.note"), JSON.stringify(lookup));
@@ -312,6 +395,15 @@ async function main() {
     check("text an opener brought never counts", (await sendAndSettle({ body: MINE, written: { aiBody: null, handed: true } })).ownWords === null);
     check("sending a failed email again keeps its mark", (await failThenRetry({ body: MINE, written: { aiBody: null } })).ownWords === true);
     check("...and a draft sent again gets none", (await failThenRetry({ body: DRAFT, written: { aiBody: DRAFT } })).ownWords === null);
+    const pasted = { body: PASTED, written: byThem, known: DRAFT };
+    const matched = await sendAndSettle(pasted);
+    const [survivor, ...others] = await stored();
+    check("a draft pasted into an email: not theirs, and the fingerprint it matched stays instead of a second", matched.ownWords === null && !others.length && (await rowsFor(DRAFT)) === 1 && +survivor!.createdAt > Date.now() - 600_000, JSON.stringify(matched));
+    check("...also when it is sent again", (await failThenRetry(pasted)).ownWords === null && (await rows()) === 1 && (await rowsFor(DRAFT)) === 1, `${await rows()} rows`);
+    const orphan = await queue(pasted);
+    await onlyKnown([]);
+    await settle(orphan);
+    check("...and when that one is gone by then, it gets its own", (await rowsFor(PASTED)) === 1);
     check("an undone send is never logged or marked", (await sendAndUndo({ body: MINE, written: { aiBody: null } })) === null && !(await db.query.interactions.findFirst({ where: eq(interactions.userId, USER) })));
 
     console.log("\nmarked as sent");

@@ -10,7 +10,7 @@ import type { Habits } from "@/lib/message-format";
 import { nameTokens } from "@/lib/names/key";
 import { sameGivenName } from "@/lib/names/nicknames";
 import { formatPersonName, HONORIFICS } from "@/lib/names/parse";
-import { hashRun, ownText, plainWords, textRuns } from "@/lib/own-words";
+import { hashesOf, hashRuns, ownText, plainWords, textRuns } from "@/lib/own-words";
 
 export type VoiceExample = {
   id: string;
@@ -375,18 +375,21 @@ export function avoidFrom(userId: string, examples: VoiceExample[], context: str
   // What stands for a name in the examples is nobody's either, unless they have a {name} of their
   // own. Not from the rest of the context: the learned description writes its greetings that way.
   if (!NAME.test(said)) names.push("{name}");
-  const hashed = (all: string[]) => [...new Set(all)].map((one) => hashRun(userId, one));
+  const hashed = (all: string[]) => hashRuns(userId, [...new Set(all)]);
   return { runs: hashed(runs), names: hashed(names) };
 }
 
 /** Whether a draft repeats a past message's words, or a name from one. */
 export function copies(userId: string, draft: string, avoid: Avoid): "words" | "name" | null {
-  const runs = new Set(avoid.runs);
-  if (runs.size && textKeys(bodyOf(draft)).some((key) => runs.has(hashRun(userId, key)))) return "words";
-  const names = new Set(avoid.names);
+  // With either key while the secret is changed: an overnight batch may have been made before.
+  const anyIn = (avoided: string[], used: string[]) => {
+    const all = new Set(avoided);
+    return all.size > 0 && hashesOf(userId, used).some((hashes) => hashes.some((hash) => all.has(hash)));
+  };
+  if (anyIn(avoid.runs, textKeys(bodyOf(draft)))) return "words";
   // All of the draft: a wrong name greets or signs too.
   const used = NAME.test(draft) ? [...namesIn(draft), "{name}"] : namesIn(draft);
-  return used.some((name) => names.has(hashRun(userId, name))) ? "name" : null;
+  return anyIn(avoid.names, used) ? "name" : null;
 }
 
 /** The note for the second attempt. It quotes nothing: that attempt has no examples, and a quote would bring them back. */
