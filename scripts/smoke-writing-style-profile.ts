@@ -4,15 +4,22 @@
  * the user's own notes for drafts (their notes first; nothing at all when both are empty), and
  * the column's three states: NULL builds lazily, "" (turned off) never does, and a mailbox-less
  * attempt is not retried for a week. Also the mark that says whether Orbit or the person wrote
- * the stored profile.
+ * the stored profile, and what `feature.voice-examples` adds: Orbit's own description is made
+ * again after 60 days, mail Orbit wrote is no sample, and "Turn on" gives the examples back
+ * whatever becomes of the description.
  *
  * Local PGlite, stubbed Gmail and Gemini. Run: npx tsx scripts/smoke-writing-style-profile.ts
  */
 import "./smoke/_env";
+process.env.ORBIT_AI_RESULT_CACHE = "off";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { gmailConnections, userSettings } from "../src/db/schema";
+import { appSurfaceFlags, contacts, draftFingerprints, emailSends, gmailConnections, interactions, rateLimitBuckets, userSettings } from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
+import { pickExamples } from "../src/lib/draft-examples-store";
+import { keepFingerprint, keepOwnSamples, orbitSentRuns } from "../src/lib/own-words-store";
+import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
+import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { STYLE_PROFILE_MAX, withStyleProfile } from "../src/lib/writing-instructions";
 import { loadOwnWritingInstructions, loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { buildStyleProfile, cleanProfile, cleanSentBody, maybeBuildStyleProfile } from "../src/lib/writing-style-profile";
@@ -27,14 +34,25 @@ function check(label: string, ok: boolean, detail?: string) {
   }
 }
 
+/** The stubbed mailbox: what is in Sent, newest first. */
+let mail: string[] = [];
+/** The stubbed model: what it was sent, what happens while it answers, and whether it refuses. */
+let asked: string[] = [];
+let whileAsked: () => Promise<unknown> = async () => {};
+let refusing = false;
+
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (/gmail\/v1\/users\/me\/messages\?/.test(url)) return Response.json({ messages: [1, 2, 3, 4, 5].map((n) => ({ id: `m${n}`, threadId: `t${n}` })) });
-  if (/gmail\/v1\/users\/me\/messages\//.test(url)) {
-    return Response.json({ id: "m", threadId: "t", internalDate: "1", payload: { mimeType: "text/plain", headers: [], body: { data: Buffer.from(OWN).toString("base64url") } } });
+  if (/gmail\/v1\/users\/me\/messages\?/.test(url)) return Response.json({ messages: mail.map((_, n) => ({ id: `m${n}`, threadId: `t${n}` })) });
+  const one = /gmail\/v1\/users\/me\/messages\/m(\d+)/.exec(url);
+  if (one) {
+    return Response.json({ id: `m${one[1]}`, threadId: "t", internalDate: "1", payload: { mimeType: "text/plain", headers: [], body: { data: Buffer.from(mail[Number(one[1])]!).toString("base64url") } } });
   }
   if (!/generativelanguage/.test(url)) return realFetch(input, init);
+  asked.push(typeof init?.body === "string" ? init.body : input instanceof Request ? await input.clone().text() : "");
+  await whileAsked();
+  if (refusing) return Response.json({ error: { code: 400, message: "Stubbed refusal", status: "INVALID_ARGUMENT" } }, { status: 400 });
   return Response.json({
     candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ profile: "- Opens with Hey" }) }] }, finishReason: "STOP" }],
     usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
@@ -43,6 +61,49 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 const OWN =
   "Hey Sam,\n\nThanks for the intro to the infra team, that was really kind of you. I sent Priya a note this morning and we're meeting Thursday to walk through the payments roadmap and what an intern would own.\n\nWill let you know how it goes.\n\nJason";
+/** What Orbit wrote, each about something else: one sent from Orbit, one pasted by hand, one from before recording. */
+const SENT_DRAFT =
+  "Hi Maya,\n\nCongratulations on the new role at Finch. I would love to hear how the first weeks have been and what the design team is focused on this spring. Would you have twenty minutes for a call next week?\n\nBest,\nJason";
+const PASTED_DRAFT =
+  "Hi Tom,\n\nIt was good to meet you at the climate meetup on Tuesday. You mentioned your team is looking for a data partner, and I know two people who may fit. Shall I introduce you to them this month?\n\nBest,\nJason";
+const OLD_ORBIT_MAIL =
+  "Hi Lena,\n\nFollowing up on our conversation about the museum project. I have gathered the visitor numbers you asked for and can walk you through them whenever suits you. Is Thursday afternoon still a good time?\n\nBest,\nJason";
+const OLD = "- Opens with Dear";
+const NEW = "- Opens with Hey";
+const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
+const DEMO = "demo-user";
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The switch, for everybody. */
+async function voice(on: boolean) {
+  const db = await getDb();
+  if (on) await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
+  else await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  invalidateHiddenSurfaceKeys();
+}
+
+/** An email Orbit logged on somebody's timeline. */
+async function logged(userId: string, text: string, days: number, more: { direction?: "in" | "out"; ownWords?: boolean } = {}) {
+  const db = await getDb();
+  const [contact] = await db.insert(contacts).values({ userId, fullName: "Lena Ortiz" }).returning();
+  await db.insert(interactions).values({
+    userId, contactId: contact!.id, interactionType: "email", source: "compose", direction: "out", rawNotes: text, interactionDate: daysAgo(days), ...more,
+  });
+}
+
+/** An email in the outbox, its text not cleared yet. */
+async function outbox(userId: string, text: string, ownWords: boolean | null = null) {
+  await (await getDb()).insert(emailSends).values({
+    userId, provider: "gmail", fromEmail: "me@example.test", to: ["maya@example.test"], subject: "Hello", bodyText: text, origin: "compose", status: "sent", sendAt: daysAgo(9), sentAt: daysAgo(9), rfcMessageId: `<${Math.random()}@example.test>`, ownWords,
+  });
+}
+
+async function forget(userId: string) {
+  const db = await getDb();
+  for (const table of [gmailConnections, emailSends, contacts, draftFingerprints, userSettings]) await db.delete(table).where(eq(table.userId, userId));
+  await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${userId}`));
+}
 
 async function main() {
   console.log("cleaning a sent email");
@@ -97,17 +158,13 @@ async function main() {
   // The action runs as this user when Clerk is not configured.
   (process.env as Record<string, string>).NODE_ENV = "development";
   process.env.ORBIT_DEMO_DATA = "off";
-  const DEMO = "demo-user";
-  const { saveStyleProfile } = await import("../src/actions/settings");
-  const mark = async () => (await db.query.userSettings.findFirst({ where: eq(userSettings.userId, DEMO) }))?.writingStyleProfileAuto;
-  const clearDemo = async () => {
-    await db.delete(gmailConnections).where(eq(gmailConnections.userId, DEMO));
-    await db.delete(userSettings).where(eq(userSettings.userId, DEMO));
-  };
-  await clearDemo();
-  try {
-    await db.insert(userSettings).values({ userId: DEMO, aiProvider: "gemini", geminiApiKeyEncrypted: encrypt("smoke-key") });
-    await db.insert(gmailConnections).values({
+  const { getWritingInstructions, saveStyleProfile, turnOnStyle } = await import("../src/actions/settings");
+  const demo = () => db.query.userSettings.findFirst({ where: eq(userSettings.userId, DEMO) });
+  const profile = async () => (await demo())?.writingStyleProfile;
+  const mark = async () => (await demo())?.writingStyleProfileAuto;
+  const withKey = { aiProvider: "gemini", geminiApiKeyEncrypted: encrypt("smoke-key") };
+  const connect = () =>
+    db.insert(gmailConnections).values({
       userId: DEMO,
       emailAddress: "me@example.test",
       accessTokenEncrypted: encrypt("token"),
@@ -115,17 +172,151 @@ async function main() {
       tokenExpiresAt: new Date(Date.now() + 3_600_000),
       scopes: "https://www.googleapis.com/auth/gmail.readonly",
     });
+  const inbox = (n: number) => Array<string>(n).fill(OWN);
+  mail = inbox(5);
+  await forget(DEMO);
+  try {
+    await db.insert(userSettings).values({ userId: DEMO, ...withKey });
+    await connect();
     const built = await buildStyleProfile(DEMO);
     check("a profile Orbit built is marked as Orbit's", built.status === "built" && (await mark()) === true, JSON.stringify(built));
     await saveStyleProfile("- Opens with Hello");
     check("an edit by hand makes it theirs", (await mark()) === false);
     await buildStyleProfile(DEMO);
     check("pressing Refresh makes it Orbit's again", (await mark()) === true);
+
+    console.log("\nmade again after 60 days");
+    type Aged = { auto: boolean; on?: boolean; profile?: string | null; mail?: number; drafts?: number; during?: () => Promise<unknown> };
+    /** Somebody whose description is `days` old asks for a draft. */
+    const age = async (days: number, o: Aged) => {
+      await voice(o.on ?? true);
+      await db.update(userSettings).set({ writingStyleProfile: o.profile === undefined ? OLD : o.profile, writingStyleProfileAuto: o.auto, writingStyleProfileUpdatedAt: daysAgo(days) }).where(eq(userSettings.userId, DEMO));
+      mail = inbox(o.mail ?? 5);
+      asked = [];
+      whileAsked = o.during ?? (async () => {});
+      await Promise.all(Array.from({ length: o.drafts ?? 1 }, () => maybeBuildStyleProfile(DEMO)));
+      whileAsked = async () => {};
+      const row = await demo();
+      return { rebuilt: row?.writingStyleProfile === NEW, profile: row?.writingStyleProfile, auto: row?.writingStyleProfileAuto, fresh: +row!.writingStyleProfileUpdatedAt! > Date.now() - 60_000, calls: asked.length };
+    };
+    const aged = await age(61, { auto: true });
+    check("61 days old, written by Orbit: rebuilt", aged.rebuilt);
+    check("...and still Orbit's, dated today", aged.auto === true && aged.fresh, JSON.stringify(aged));
+    check("59 days old: left", !(await age(59, { auto: true })).rebuilt);
+    check("edited by hand, however old: left", !(await age(400, { auto: false })).rebuilt);
+    check("turned off: left", !(await age(400, { auto: true, profile: "" })).rebuilt);
+    const switchedOff = await age(61, { auto: true, on: false });
+    check("switch off: left", !switchedOff.rebuilt && !switchedOff.fresh, JSON.stringify(switchedOff));
+    check("edited while the rebuild runs: the edit stays", (await age(61, { auto: true, during: () => saveStyleProfile("- My words") })).profile === "- My words");
+    check("turned off while the rebuild runs: it stays off", (await age(61, { auto: true, during: () => saveStyleProfile("") })).profile === "");
+    const thin = await age(61, { auto: true, mail: 2 });
+    check("too little mail now: the old one stays", thin.profile === OLD && thin.calls === 0, JSON.stringify(thin));
+    check("...and it isn't tried again before the next 60 days", thin.fresh);
+    refusing = true;
+    const refused = await age(61, { auto: true });
+    refusing = false;
+    check("the model refuses: the old one stays, and isn't tried again either", refused.profile === OLD && refused.fresh && refused.calls > 0, JSON.stringify(refused));
+    const twice = await age(61, { auto: true, drafts: 2 });
+    check("two drafts at once: one rebuild is paid for", twice.rebuilt && twice.calls === 1, JSON.stringify(twice));
+    check("turned off while the very first one is made: it stays off", (await age(400, { auto: false, profile: null, during: () => saveStyleProfile("") })).profile === "");
+
+    console.log("\nwhat is learned from");
+    await voice(true);
+    await forget(USER);
+    await outbox(USER, SENT_DRAFT);
+    await keepFingerprint(USER, PASTED_DRAFT);
+    const pasted = PASTED_DRAFT.replace("on Tuesday", "last week").replace("this month", "soon");
+    check("samples leave out Orbit's drafts, sent or pasted", same(await keepOwnSamples(USER, [OWN, SENT_DRAFT, pasted]), [OWN]));
+    // Sent 200 days ago: `email_sends` text is cleared after 90 days, the logged message is not.
+    await logged(USER, OLD_ORBIT_MAIL, 200);
+    check("samples leave out Orbit mail from before recording", same(await keepOwnSamples(USER, [OWN, OLD_ORBIT_MAIL]), [OWN]));
+    await logged(USER, OWN, 30, { ownWords: true });
+    await outbox(USER, OWN, true);
+    await logged(USER, OWN, 30, { direction: "in" });
+    check("mail marked as theirs stays, and so does what they only received", same(await keepOwnSamples(USER, [OWN]), [OWN]));
+    const count = (await orbitSentRuns(USER)).length;
+    await outbox(USER, OLD_ORBIT_MAIL);
+    await logged(USER, OWN, 400);
+    check("one list of runs for each message of the last year, however often it is stored", count === 2 && (await orbitSentRuns(USER)).length === 2, String(count));
+    // Every ten words of theirs, each in a message of Orbit's: together most of it, alone never a quarter.
+    const theirs = OWN.split(/\s+/);
+    for (let i = 0; i < theirs.length; i += 10) await logged(USER, `${theirs.slice(i, i + 10).join(" ")} said message number ${i} about something else entirely`, 20);
+    check("many of Orbit's messages together never add up to a match", same(await keepOwnSamples(USER, [OWN]), [OWN]));
+    await outbox(USER, OWN, false);
+    check("mail that only a match speaks against is left out", (await keepOwnSamples(USER, [OWN])).length === 0);
+    check("somebody else's mail from Orbit is never looked at", same(await keepOwnSamples(DEMO, [OWN, OLD_ORBIT_MAIL]), [OWN, OLD_ORBIT_MAIL]));
+
+    await outbox(DEMO, SENT_DRAFT);
+    /** The description made now, from five of their own emails and one of Orbit's. */
+    const learn = async (on: boolean, sent: string[]) => {
+      await voice(on);
+      mail = sent;
+      asked = [];
+      const { status } = await buildStyleProfile(DEMO);
+      return { status, sawOrbits: asked.some((body) => body.includes("the new role at Finch")), sawTheirs: asked.some((body) => body.includes("payments roadmap")) };
+    };
+    const mixed = await learn(true, [SENT_DRAFT, ...inbox(5)]);
+    check("the model never sees Orbit's own mail", mixed.status === "built" && mixed.sawTheirs && !mixed.sawOrbits, JSON.stringify(mixed));
+    check("switch off: every sent email is a sample, as today", (await learn(false, [SENT_DRAFT, ...inbox(5)])).sawOrbits);
+    check("nothing but Orbit's mail: too little, not \"connect a mailbox\"", (await learn(true, Array<string>(6).fill(SENT_DRAFT))).status === "too_few");
+    check("a mailbox with nothing to learn from: the same", (await learn(true, ["Thanks!"])).status === "too_few");
+    check("...and as today with the switch off", (await learn(false, ["Thanks!"])).status === "no_mailbox");
+
+    console.log("\nturned off, and on again");
+    await voice(true);
+    /** Their account from scratch, a year old, with one message to learn from. */
+    const fresh = async (settings: Partial<typeof userSettings.$inferInsert> | null) => {
+      await forget(DEMO);
+      if (settings) await db.insert(userSettings).values({ userId: DEMO, createdAt: daysAgo(357), ...settings });
+      const [contact] = await db.insert(contacts).values({ userId: DEMO, fullName: "Priya Raman" }).returning();
+      await db.insert(interactions).values({
+        userId: DEMO, contactId: contact!.id, interactionType: "linkedin_message", source: "linkedin_messages", direction: "out",
+        rawNotes: "saw the bakery today, it looked great, maybe we could go again on Friday with everybody", interactionDate: daysAgo(420), createdAt: daysAgo(350),
+      });
+    };
+    const examples = async () => (await pickExamples(DEMO, {})).length;
+    await fresh(null);
+    await saveStyleProfile("");
+    check("turned off with no settings yet: off, and no examples", (await profile()) === "" && (await examples()) === 0);
+    await fresh(withKey);
+    const before = await getWritingInstructions();
+    check("the settings say they have examples, with no description yet", before.hasExamples && before.examplesOn && before.styleProfile === null, JSON.stringify(before));
+    await voice(false);
+    const dark = await getWritingInstructions();
+    check("...and not while the switch is off", !dark.hasExamples && !dark.examplesOn, JSON.stringify(dark));
+    await voice(true);
+    await saveStyleProfile("");
+    check("turned off: no examples, and the settings know there are some to turn on", (await examples()) === 0 && (await getWritingInstructions()).hasExamples);
+    check("turned back on with no mailbox: examples work again", (await turnOnStyle()).status === "no_mailbox" && (await profile()) === null && (await examples()) === 1);
+    await fresh(null);
+    check("...also with no settings yet", (await turnOnStyle()).status === "no_mailbox" && (await profile()) === null && (await examples()) === 1);
+
+    mail = inbox(5);
+    await fresh({ writingStyleProfile: "" });
+    await connect();
+    asked = [];
+    const noKey = await turnOnStyle().catch((err) => ({ status: `threw ${err}` }));
+    check("no AI access: says it couldn't, and examples work again", noKey.status === "failed" && asked.length === 0 && (await profile()) === null && (await examples()) === 1, JSON.stringify(noKey));
+    await fresh({ writingStyleProfile: "", ...withKey });
+    await connect();
+    await db.insert(rateLimitBuckets).values({ bucket: `draft:${DEMO}`, windowStartedAt: new Date(), count: 1_000 });
+    const limited = await turnOnStyle().catch((err) => ({ status: `threw ${err}` }));
+    check("over the draft limit: the same, and no call is made", limited.status === "failed" && asked.length === 0 && (await profile()) === null && (await examples()) === 1, JSON.stringify(limited));
+    await fresh({ writingStyleProfile: "", ...withKey });
+    await connect();
+    whileAsked = () => saveStyleProfile("");
+    const undone = await turnOnStyle();
+    whileAsked = async () => {};
+    check("turned off again while it is learned: it stays off", undone.status === "failed" && (await profile()) === "", JSON.stringify(undone));
+    check("with a mailbox: learned right away, and Orbit's", (await turnOnStyle()).status === "built" && (await profile()) === NEW && (await mark()) === true);
+    const [spent] = await db.select().from(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${DEMO}`));
+    check("...and each one counts as a draft", spent?.count === 2, String(spent?.count));
   } finally {
-    await clearDemo();
+    await voice(false);
+    await forget(DEMO);
   }
 
-  await db.delete(userSettings).where(eq(userSettings.userId, USER));
+  await forget(USER);
   if (failures) {
     console.error(`\n${failures} check(s) failed`);
     process.exit(1);

@@ -10,6 +10,7 @@ import {
   saveEditLessons,
   saveStyleProfile,
   saveWritingInstructions,
+  turnOnStyle,
 } from "@/actions/settings";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -38,6 +39,7 @@ export function WritingInstructionsField({ active }: { active: boolean }) {
   const [receipt, setReceipt] = useState<string | null>(null);
   // null = not learned yet, "" = turned off, text = what drafts are told.
   const [styleProfile, setStyleProfile] = useState<string | null>(null);
+  const [examples, setExamples] = useState<Examples>({ on: false, any: false });
   // Same three states, for the changes learned from the user's own edits.
   const [editLessons, setEditLessons] = useState<string | null>(null);
 
@@ -47,11 +49,12 @@ export function WritingInstructionsField({ active }: { active: boolean }) {
     if (!active || loaded) return;
     let cancelled = false;
     getWritingInstructions()
-      .then(({ text: stored, styleProfile: learned, editLessons: lessons }) => {
+      .then(({ text: stored, styleProfile: learned, editLessons: lessons, examplesOn, hasExamples }) => {
         if (cancelled) return;
         setSaved(stored ?? "");
         setText(stored ?? "");
         setStyleProfile(learned);
+        setExamples({ on: examplesOn, any: hasExamples });
         setEditLessons(lessons);
         setLoaded(true);
       })
@@ -128,7 +131,7 @@ export function WritingInstructionsField({ active }: { active: boolean }) {
           </Button>
         </div>
       </div>
-      {loaded && <LearnedStyle profile={styleProfile} onChange={setStyleProfile} />}
+      {loaded && <LearnedStyle profile={styleProfile} examples={examples} onChange={setStyleProfile} />}
       {loaded && <LearnedEdits lessons={editLessons} onChange={setEditLessons} />}
     </section>
   );
@@ -140,25 +143,50 @@ const REFRESH_COPY = {
   failed: "Couldn’t read your style this time — try again?",
 } as const;
 
+/** Turned back on, but with no description to show for it. */
+const ON_AGAIN_COPY = {
+  no_mailbox: "On again — connect Gmail or Outlook with mail access to describe your style too",
+  too_few: "On again — not enough sent mail to describe your style yet",
+  failed: "On again — couldn’t describe your style this time",
+} as const;
+
+/** `on`: `feature.voice-examples`, so drafts may follow their past messages. `any`: they have some to follow. */
+type Examples = { on: boolean; any: boolean };
+
+function styleHint(profile: string | null, examples: Examples): string {
+  if (examples.on && profile) return "How Orbit thinks you write. Drafts may also follow up to three of your own past messages. Your notes above win where they differ.";
+  if (examples.on && profile === "") return "Off. Orbit won’t use your past messages or sent mail to match your style.";
+  if (examples.any) return "Drafts follow up to three of your own past messages. After your first draft, Orbit also reads about 20 recent sent emails to describe your style.";
+  if (profile) return "How Orbit thinks you write. Your notes above win where they differ.";
+  if (profile === "") return "Off. Orbit won’t read your sent mail to learn your style.";
+  return "After your first draft, Orbit reads about 20 recent sent emails to match your style. Only this description is kept.";
+}
+
 /**
- * "Learned from your sent mail": the style profile Orbit distilled from the user's own sent
- * email (`@/lib/writing-style-profile`). Editable (their edit is then their text), refreshable,
- * and Turn off clears it and stops Orbit learning it again on its own.
+ * The style profile Orbit distilled from the user's own sent email
+ * (`@/lib/writing-style-profile`). Editable (their edit is then their text), refreshable, and Turn
+ * off clears it and stops Orbit learning it again on its own. The same switch stops drafts from
+ * following their past messages, so it shows for anyone who has some, description or not.
  */
-function LearnedStyle({ profile, onChange }: { profile: string | null; onChange: (p: string) => void }) {
+function LearnedStyle({ profile, examples, onChange }: { profile: string | null; examples: Examples; onChange: (p: string | null) => void }) {
   const id = useId();
   const [draft, setDraft] = useState(profile ?? "");
   const [busy, setBusy] = useState<"save" | "refresh" | "off" | null>(null);
   const dirty = Boolean(profile) && draft.trim() !== (profile ?? "").trim();
+  // Then their past messages come back even when no description can be made.
+  const turningOn = examples.on && profile === "";
 
   async function refresh() {
     setBusy("refresh");
     try {
-      const res = await refreshStyleProfile();
+      const res = await (turningOn ? turnOnStyle() : refreshStyleProfile());
       if (res.status === "built") {
         onChange(res.profile);
         setDraft(res.profile);
         toast.success("Learned how you write");
+      } else if (turningOn) {
+        onChange(null);
+        toast.success(ON_AGAIN_COPY[res.status]);
       } else toast.error(REFRESH_COPY[res.status]);
     } catch (err) {
       toast.error(friendlyError(err, REFRESH_COPY.failed));
@@ -173,7 +201,13 @@ function LearnedStyle({ profile, onChange }: { profile: string | null; onChange:
       const res = await saveStyleProfile(text);
       onChange(res.styleProfile);
       setDraft(res.styleProfile);
-      toast.success(res.styleProfile ? "Style saved" : "Orbit won’t learn from your sent mail");
+      toast.success(
+        res.styleProfile
+          ? "Style saved"
+          : examples.on
+            ? "Orbit won’t learn from your messages or sent mail"
+            : "Orbit won’t learn from your sent mail"
+      );
     } catch (err) {
       toast.error(friendlyError(err, "Couldn’t save that — try again?"));
     } finally {
@@ -185,14 +219,10 @@ function LearnedStyle({ profile, onChange }: { profile: string | null; onChange:
     <div className="mt-2 flex flex-col gap-2" aria-labelledby={`${id}-title`} role="group">
       <div>
         <h4 id={`${id}-title`} className="text-xs font-medium text-foreground">
-          Learned from your sent mail
+          {examples.on ? "Learned from how you write" : "Learned from your sent mail"}
         </h4>
         <p id={`${id}-hint`} className="mt-0.5 text-xs text-muted-foreground">
-          {profile
-            ? "How Orbit thinks you write. Your notes above win where they differ."
-            : profile === ""
-              ? "Off. Orbit won’t read your sent mail to learn your style."
-              : "After your first draft, Orbit reads about 20 recent sent emails to match your style. Only this description is kept."}
+          {styleHint(profile, examples)}
         </p>
       </div>
       {profile ? (
@@ -208,7 +238,7 @@ function LearnedStyle({ profile, onChange }: { profile: string | null; onChange:
         />
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {profile ? (
+        {profile || (profile === null && examples.any) ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => store("", "off")} disabled={busy !== null}>
             {busy === "off" ? <Loader2 className="size-4 animate-spin" /> : "Turn off"}
           </Button>

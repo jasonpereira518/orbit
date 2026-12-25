@@ -40,10 +40,13 @@ const channelOf = (type: string): ComposeChannel | null => COMPOSE_CHANNELS.find
  *
  * Throws when a read fails, like the other loaders here: a draft must go on without examples,
  * so its caller catches, reports and passes none.
+ *
+ * `evenIfOff`: what they would get if they turned their style back on.
  */
 export async function pickExamples(
   userId: string,
-  to: { contactId?: string; channel?: ComposeChannel | null; tier?: ClosenessTier | null }
+  to: { contactId?: string; channel?: ComposeChannel | null; tier?: ClosenessTier | null },
+  { evenIfOff = false } = {}
 ): Promise<VoiceExample[]> {
   const db = await getDb();
   // Read before the switch: asking about that can make the row, and one made now says they
@@ -53,7 +56,7 @@ export async function pickExamples(
     columns: { createdAt: true, writingStyleProfile: true },
   });
   // "" is a style they turned off; NULL is one that was never built.
-  if (!settings || settings.writingStyleProfile === "" || !(await voiceOn(userId))) return [];
+  if (!settings || (settings.writingStyleProfile === "" && !evenIfOff) || !(await voiceOn(userId))) return [];
   const since = await ownWordsSince(userId);
 
   const sameChannel = sql<boolean>`${interactions.interactionType} = ${(to.channel && TYPE_OF[to.channel]) ?? ""}`;

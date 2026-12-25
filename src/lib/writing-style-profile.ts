@@ -12,14 +12,18 @@
  *
  * Column states: NULL = never built (built lazily after a draft, at most weekly while there is
  * too little mail), "" = the user cleared it, which also means "don't learn", text = the profile.
+ *
+ * With `feature.voice-examples` on, one Orbit wrote is made again after a draft once it is over
+ * 60 days old (never one they edited), and mail Orbit wrote is no sample (`@/lib/own-words-store`).
  */
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { gmailConnections, outlookConnections, userSettings } from "@/db/schema";
 import { completeJson } from "@/lib/ai";
 import { fenceUntrusted, guardModelOutput } from "@/lib/ai-security";
 import { EMAIL, URL, ownText } from "@/lib/own-words";
+import { keepOwnSamples, voiceOn } from "@/lib/own-words-store";
 import { STYLE_PROFILE_MAX } from "@/lib/writing-instructions";
 import {
   fetchGmailMessages,
@@ -42,6 +46,8 @@ const MIN_WORDS = 25;
 const SAMPLE_CHARS = 1200;
 /** While there is too little mail, the lazy build retries at most this often. */
 const RETRY_AFTER_MS = 7 * 86_400_000;
+/** Older than this, a description Orbit wrote is made again. */
+const REBUILD_AFTER_MS = 60 * 86_400_000;
 
 export { STYLE_PROFILE_MAX };
 
@@ -89,8 +95,8 @@ Return JSON: {"profile": string}`;
 
 const profileWire = z.object({ profile: z.string() });
 
-/** The user's own recent sent mail, cleaned; [] when no mailbox can be read. */
-async function loadSentSamples(userId: string): Promise<string[]> {
+/** The user's own recent sent mail, cleaned; null when no mailbox can be read. */
+async function loadSentSamples(userId: string): Promise<string[] | null> {
   const db = await getDb();
   const [gmail, outlook] = await Promise.all([
     db.query.gmailConnections.findFirst({
@@ -112,11 +118,11 @@ async function loadSentSamples(userId: string): Promise<string[]> {
   } else if (outlook?.status === "active" && hasMailScope(outlook.scopes)) {
     const token = await outlookAccessToken(userId);
     bodies = (await fetchOutlookMessages(token, await listOutlookSentIds(token, want))).map((m) => m.body);
-  }
-  return bodies
-    .map(cleanSentBody)
-    .filter((b): b is string => Boolean(b))
-    .slice(0, SAMPLE_TARGET);
+  } else return null;
+  const samples = bodies.map(cleanSentBody).filter((b): b is string => Boolean(b));
+  if (await voiceOn(userId)) return (await keepOwnSamples(userId, samples)).slice(0, SAMPLE_TARGET);
+  // Switched off, a mailbox with nothing to learn from still reads as none.
+  return samples.length ? samples.slice(0, SAMPLE_TARGET) : null;
 }
 
 /** One model call: cleaned samples in, a stored-ready profile (or null) out. */
@@ -137,46 +143,69 @@ export type StyleProfileResult =
   | { status: "built"; profile: string }
   | { status: "no_mailbox" | "too_few" | "failed" };
 
+/** That nobody has written the column since it was read with this time: an edit and "Turn off" both move it, and a purge drops the row. */
+const unchangedSince = (at: Date | null) =>
+  at ? eq(userSettings.writingStyleProfileUpdatedAt, at) : isNull(userSettings.writingStyleProfileUpdatedAt);
+
 /**
  * Read the sent mail, distill the profile, store it. Stores the attempt time either way, so a
  * mailbox with too little mail is not re-read after every draft.
+ *
+ * `ifUnchangedSince`: store it only while the column still has this time, so what the person did
+ * while the model was answering stays. Left out, as when they press Refresh, it always replaces.
  */
-export async function buildStyleProfile(userId: string): Promise<StyleProfileResult> {
+export async function buildStyleProfile(userId: string, opts: { ifUnchangedSince?: Date | null } = {}): Promise<StyleProfileResult> {
   const db = await getDb();
   const samples = await loadSentSamples(userId);
+  const { ifUnchangedSince: since } = opts;
   const stamp = async (profile?: string) =>
     db
       .update(userSettings)
       .set({ writingStyleProfileUpdatedAt: new Date(), ...(profile !== undefined ? { writingStyleProfile: profile, writingStyleProfileAuto: true } : {}) })
-      .where(eq(userSettings.userId, userId));
-  if (samples.length < SAMPLE_MIN) {
+      .where(and(eq(userSettings.userId, userId), since === undefined ? undefined : unchangedSince(since)))
+      .returning();
+  if (!samples || samples.length < SAMPLE_MIN) {
     await stamp();
-    return { status: samples.length ? "too_few" : "no_mailbox" };
+    return { status: samples ? "too_few" : "no_mailbox" };
   }
   const profile = await distillStyleProfile(userId, samples);
   if (!profile) {
     await stamp();
     return { status: "failed" };
   }
-  await stamp(profile);
-  return { status: "built", profile };
+  const [stored] = await stamp(profile);
+  return stored ? { status: "built", profile } : { status: "failed" };
 }
 
 /**
- * Build the profile if it was never built and not tried in the last week. For `after()` once a
- * draft has been returned: never throws, never delays the draft.
+ * Build the profile if it was never built and not tried in the last week, or build it again when
+ * Orbit's own is over 60 days old. For `after()` once a draft has been returned: never throws,
+ * never delays the draft.
  */
 export async function maybeBuildStyleProfile(userId: string): Promise<void> {
   try {
     const db = await getDb();
     const row = await db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
-      columns: { writingStyleProfile: true, writingStyleProfileUpdatedAt: true },
+      columns: { writingStyleProfile: true, writingStyleProfileUpdatedAt: true, writingStyleProfileAuto: true },
     });
-    if (!row || row.writingStyleProfile !== null) return;
-    const tried = row.writingStyleProfileUpdatedAt?.getTime() ?? 0;
-    if (Date.now() - tried < RETRY_AFTER_MS) return;
-    await buildStyleProfile(userId);
+    if (!row || row.writingStyleProfile === "") return;
+    const at = row.writingStyleProfileUpdatedAt;
+    const age = Date.now() - (at?.getTime() ?? 0);
+    if (row.writingStyleProfile === null) {
+      if (age >= RETRY_AFTER_MS) await buildStyleProfile(userId, { ifUnchangedSince: at });
+      return;
+    }
+    if (!row.writingStyleProfileAuto || age <= REBUILD_AFTER_MS || !(await voiceOn(userId))) return;
+    // Claimed first, so two drafts at once don't both pay. Whatever comes of it, the next try is
+    // in 60 days: the one they have is only a little old.
+    const claimed = new Date();
+    const [mine] = await db
+      .update(userSettings)
+      .set({ writingStyleProfileUpdatedAt: claimed })
+      .where(and(eq(userSettings.userId, userId), unchangedSince(at)))
+      .returning();
+    if (mine) await buildStyleProfile(userId, { ifUnchangedSince: claimed });
   } catch {
     // Best-effort: no mailbox token, a provider hiccup or no AI access leaves drafts as they were.
   }

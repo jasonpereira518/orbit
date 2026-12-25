@@ -10,11 +10,11 @@
  * carries on whatever the switch says: a gap would let Orbit's drafts from those days pass as
  * theirs once it is back on. Only a preferences purge clears it, along with the fingerprints.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
-import { draftFingerprints, userSettings } from "@/db/schema";
+import { draftFingerprints, emailSends, interactions, userSettings } from "@/db/schema";
 import type { Written } from "@/lib/compose-text";
-import { fingerprint, hashesOf, hashRuns, isOwnWords, isSameMessage, messageRuns, ownText, plainWords } from "@/lib/own-words";
+import { fingerprint, hashesOf, hashRuns, isOwnWords, isSameMessage, matchesRuns, messageRuns, ownText, plainWords } from "@/lib/own-words";
 import { reportError } from "@/lib/report-error";
 import { isSurfaceReleased } from "@/lib/surface-visibility";
 import { VOICE_EXAMPLES_SURFACE_KEY } from "@/lib/surfaces";
@@ -78,6 +78,44 @@ export async function matchingFingerprints(userId: string, texts: string[][]): P
     for (const [i, count] of counts) if (isSameMessage(count, texts[i].length)) found[i].push(id);
   }
   return found;
+}
+
+/**
+ * The runs of each email that left through Orbit in the last year and isn't marked as theirs, one
+ * set per message. The logged ones reach back to before recording began, when nothing was
+ * fingerprinted; the outbox adds those to people who aren't contacts, until its text is cleared.
+ */
+export async function orbitSentRuns(userId: string): Promise<Set<string>[]> {
+  const db = await getDb();
+  const [logged, sent] = await Promise.all([
+    db
+      .select({ text: interactions.rawNotes })
+      .from(interactions)
+      .where(
+        and(
+          eq(interactions.userId, userId),
+          eq(interactions.interactionType, "email"),
+          eq(interactions.direction, "out"),
+          gte(interactions.interactionDate, sql`now() - interval '1 year'`),
+          ne(interactions.rawNotes, ""),
+          sql`${interactions.ownWords} is not true`
+        )
+      ),
+    db
+      .select({ text: emailSends.bodyText })
+      .from(emailSends)
+      .where(and(eq(emailSends.userId, userId), ne(emailSends.bodyText, ""), sql`${emailSends.ownWords} is not true`)),
+  ]);
+  // One email is in the outbox once, and logged for every contact it went to.
+  const texts = new Set([...logged, ...sent].map((row) => row.text ?? ""));
+  return [...texts].map((text) => new Set(messageRuns(text)));
+}
+
+/** The sent emails that aren't Orbit's: no email it sent, and no fingerprint, is the same message. */
+export async function keepOwnSamples(userId: string, bodies: string[]): Promise<string[]> {
+  const texts = bodies.map(messageRuns);
+  const [sent, matches] = await Promise.all([orbitSentRuns(userId), matchingFingerprints(userId, texts)]);
+  return bodies.filter((_, i) => !matches[i].length && !sent.some((runs) => matchesRuns(texts[i], runs)));
 }
 
 /**
