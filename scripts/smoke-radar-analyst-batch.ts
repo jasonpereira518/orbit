@@ -9,16 +9,18 @@
  *   - A batch draft is asked for with the same prompt as a clicked one, and cleaned up the same way.
  *   - One that copies a past message never reaches its card; one that only breaks the format does,
  *     cleaned up. What is dropped is counted once per batch, without a word of it.
+ *   - Once a job is over, the hashes its drafts were held against are gone.
  *
  * Run: npx tsx scripts/smoke-radar-analyst-batch.ts
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
-import { inspect } from "node:util";
+import { inspect, isDeepStrictEqual } from "node:util";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { aiBatchJobs, appSurfaceFlags, interactions, recommendations, userSettings } from "../src/db/schema";
 import { resolveAiAccess } from "../src/lib/ai-access";
+import { settleBatchJob } from "../src/lib/ai-batch";
 import type { VoiceUsed } from "../src/lib/compose-text";
 import { encrypt } from "../src/lib/crypto";
 import { EXAMPLES_RULE } from "../src/lib/draft-examples";
@@ -171,6 +173,14 @@ async function overnight(user: string) {
   t.check("...without a word of a message, a name or who it was for", !/lark|shed|help|finch|marcus/i.test(said) && !said.includes(to.id) && !said.includes(to.fullName) && !said.includes(card!.id), said);
   t.check("a batch that loses nothing reports nothing", (await applyAll([reply(CLEAN), null])).warned.length === 0);
   const old = { ...payload, items: payload.items.map(({ avoid: _avoid, voice: _voice, ...rest }) => rest) };
+  const [job] = (await db.select().from(aiBatchJobs).where(eq(aiBatchJobs.userId, user))).filter((one) => isDeepStrictEqual((one.payload as unknown as RadarDraftBatchPayload).items, payload.items));
+  const kept = { ...job!.payload, items: payload.items.map(({ avoid: _avoid, ...rest }) => rest) };
+  for (const status of ["applied", "failed", "cancelled"] as const) {
+    await db.update(aiBatchJobs).set({ payload: job!.payload }).where(eq(aiBatchJobs.id, job!.id));
+    await settleBatchJob(job!, status, null);
+    const [over] = await db.select().from(aiBatchJobs).where(eq(aiBatchJobs.id, job!.id));
+    t.check(`${status}: the job keeps everything but the hashes`, over!.status === status && isDeepStrictEqual(over!.payload, kept), JSON.stringify(over!.payload));
+  }
   t.check("a job queued before this still applies", (await apply(old, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN);
 
   for (const [i, id] of sent.entries()) await db.update(interactions).set({ rawNotes: `${texts[i]}\n\nCheers,\nJason` }).where(eq(interactions.id, id));
