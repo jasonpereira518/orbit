@@ -30,6 +30,7 @@ import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { purgeUserData } from "../src/lib/user-data";
 import { MAX_WRITING_INSTRUCTIONS, STYLE_HEADING } from "../src/lib/writing-instructions";
 import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
+import { scorePicks, scoreVoice } from "./lib/eval-draft-voice-cases";
 import { checker } from "./smoke/check";
 
 const USER = "smoke-draft-examples-user";
@@ -172,6 +173,20 @@ async function cleanup() {
   await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
   await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, [FLAG, VOICE_EXAMPLES_SURFACE_KEY]));
   invalidateHiddenSurfaceKeys();
+}
+
+/** `scripts/eval-draft-voice.ts` decides whether examples ship. */
+function scoring() {
+  console.log("\nthe voice test's pass marks");
+  const judged = (picked: number) => ({ picked, rounds: 100, copied: 0, formatFailures: 0 });
+  const KEY_A = Array.from({ length: 10 }, () => "A" as const);
+  check("60% passes, 59% doesn't", scoreVoice(judged(60)).pass && !scoreVoice(judged(59)).pass);
+  check("...nor 59.6%", !scoreVoice({ ...judged(0), picked: 31, rounds: 52 }).pass);
+  check("no answer from the judge fails it", !scoreVoice({ ...judged(0), rounds: 0 }).pass);
+  check("one copied draft fails it", !scoreVoice({ ...judged(90), copied: 1 }).pass);
+  check("one format failure fails it", !scoreVoice({ ...judged(90), formatFailures: 1 }).pass);
+  check("7 of 10 passes, 6 doesn't", scorePicks("AAAAAAABBB", KEY_A).pass && !scorePicks("AAAAAABBBB", KEY_A).pass);
+  check("a pick counts where the key says so", scorePicks("ABBA", ["A", "A", "B", "B"]).withExamples === 2);
 }
 
 const SAM = { fullName: "Sam Lee", preferredName: null };
@@ -731,6 +746,7 @@ async function main() {
   habits();
   cleaning();
   copying();
+  scoring();
   await cleanup();
   const db = await getDb();
   try {
