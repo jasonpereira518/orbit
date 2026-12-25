@@ -19,11 +19,11 @@ const FILES: Record<string, number> = {
   "src/components/reminders/suggested-reminders-panel.tsx": 3,
   // The reminders workspace. Its row's own controls are plain buttons the size check
   // doesn't see; they carry tap-target all the same.
-  // One ⋯ per list (the editor's way in) and Add list; no cluster left to widen.
-  "src/components/reminders/reminder-rail.tsx": 2,
+  // One ⋯ per list (the editor's way in); New list is a button with its name on it.
+  "src/components/reminders/reminder-rail.tsx": 1,
   "src/components/reminders/reminder-bulk-bar.tsx": 1,
   "src/components/reminders/reminder-detail-pane.tsx": 2,
-  "src/components/reminders/reminder-filters.tsx": 2,
+  "src/components/reminders/reminder-filters.tsx": 1,
   "src/components/reminders/reminder-form-dialog.tsx": 1,
 };
 const CLUSTER_GAPS: Array<[string, string]> = [

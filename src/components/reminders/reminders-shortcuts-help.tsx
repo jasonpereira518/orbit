@@ -18,9 +18,9 @@ export function RemindersShortcutsHelp({
         type="button"
         aria-label="Keyboard shortcuts"
         title="Keyboard shortcuts (?)"
-        className="hidden size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground [@media(hover:hover)]:inline-flex"
+        className="hidden size-9.5 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground [@media(hover:hover)]:inline-flex"
       >
-        <Keyboard className="size-4" />
+        <Keyboard className="size-4.5" />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 panel p-3 shadow-lg ring-0">
         <p className="mb-2 text-sm font-medium">Keyboard shortcuts</p>

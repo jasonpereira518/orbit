@@ -25,6 +25,21 @@ export function isReminderView(v: unknown): v is ReminderView {
   return typeof v === "string" && (REMINDER_VIEWS as readonly string[]).includes(v);
 }
 
+/** The view the page opens on, which is also what an address that names no view means. */
+export const DEFAULT_REMINDER_VIEW: ReminderView = "all";
+
+export const reminderViewOf = (param: unknown): ReminderView =>
+  isReminderView(param) ? param : DEFAULT_REMINDER_VIEW;
+
+export const remindersViewHref = (view: ReminderView) =>
+  view === DEFAULT_REMINDER_VIEW ? "/reminders" : `/reminders?view=${view}`;
+
+/**
+ * The views that list what is due today and what is late. A new reminder made in one starts due
+ * today, so it lands in sight, and a big pile of late ones gets the offer to snooze it.
+ */
+export const listsDue = (view: ReminderView | "suggested") => view === "all" || view === "today";
+
 /**
  * Where a reminder came from, as a filter. Maps onto `reminder_type` (plus `note_batch_id`
  * for notes) in `reminders-page-query.ts`.
@@ -84,6 +99,10 @@ export type ReminderRow = {
   contactEmail: string | null;
   contactPhone: string | null;
   contactLastTouch: string | null;
+  /** "9 days ago". Worded on the server, so the first paint and the browser cannot disagree. */
+  contactLastTouchAgo: string | null;
+  /** A photo address the browser can use (`clientAvatarUrlSql`), never picture data. */
+  contactPhoto: string | null;
   noteBatchId: string | null;
   sourceExcerpt: string | null;
   rawDatePhrase: string | null;

@@ -86,3 +86,7 @@ export function formatPersonName(raw: string | null | undefined): PersonName | n
 
 /** What to call someone in a sentence: "Elena" for "Dr. Elena Vasquez". */
 export const firstNameOf = (fullName: string): string => formatPersonName(fullName)?.firstName ?? fullName;
+
+/** Whether a line already says who it is about: "Read Sarah’s essay" does, "Send the deck" does not. */
+export const saysWho = (line: string, firstName: string): boolean =>
+  line.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(firstName.toLowerCase());

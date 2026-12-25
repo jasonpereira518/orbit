@@ -183,7 +183,7 @@ async function main() {
     const today = new Date().toISOString().slice(0, 10);
     const later = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     check("create_reminder: no date links to Anytime", (await hrefFor()) === "/reminders?view=anytime");
-    check("…due today links to Today", (await hrefFor(today)) === "/reminders");
+    check("…due today links to Today", (await hrefFor(today)) === "/reminders?view=today");
     check("…due later links to Upcoming", (await hrefFor(later)) === "/reminders?view=upcoming");
   }
   {

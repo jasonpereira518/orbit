@@ -1,10 +1,10 @@
 /**
- * The one sentence the dashboard opens with. It has to agree with the Today list under it, stay
- * calm, and never claim a person is waiting when the thing due is about nobody.
+ * The one sentence the dashboard and Reminders open with. It has to agree with what is under it,
+ * stay calm, and never claim a person is waiting when the thing due is about nobody.
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { dashboardHeadline, type DashboardDay } from "@/lib/page-headline";
+import { dashboardHeadline, remindersHeadline, type DashboardDay, type RemindersDay } from "@/lib/page-headline";
 
 const TODAY = "2026-12-22";
 const quiet: DashboardDay = { today: TODAY, contacts: 85, people: 0, tasks: 0, due: 0, meetings: 0, first: null };
@@ -76,4 +76,42 @@ it("never raises its voice", () => {
     assert.doesNotMatch(`${h.title} ${h.sub}`, /!|undefined|null|NaN/);
     assert.doesNotMatch(h.title, /[.]$/);
   }
+});
+
+describe("remindersHeadline", () => {
+  const clear: RemindersDay = { overdue: 0, dueToday: 0, open: 6, done: 1, first: null };
+  const task = { person: "Sarah", actionKind: "task", waitingOnThem: false } as const;
+  const says = (day: Partial<RemindersDay>) => remindersHeadline({ ...clear, ...day });
+
+  it("names the person behind the most overdue one", () => {
+    assert.equal(says({ overdue: 3, first: task }), "Sarah is still waiting on you");
+  });
+  it("says what they are waiting for when it is a message or a call", () => {
+    for (const actionKind of ["email", "follow_up", "call"] as const)
+      assert.equal(says({ overdue: 1, first: { ...task, actionKind } }), "Sarah is still waiting to hear from you");
+  });
+  it("turns it round when they owe you", () => {
+    assert.equal(says({ overdue: 1, first: { ...task, waitingOnThem: true } }), "You’re still waiting on Sarah");
+  });
+  it("counts instead when nobody is waiting", () => {
+    assert.equal(says({ overdue: 1, first: { ...task, person: null } }), "One thing is overdue");
+    assert.equal(says({ overdue: 12, first: { ...task, person: null } }), "12 things are overdue");
+  });
+  it("counts a missed meeting: the person is not waiting on a message", () => {
+    assert.equal(says({ overdue: 2, first: { ...task, actionKind: "meet" } }), "Two things are overdue");
+  });
+  it("still counts what is overdue while the next one is loading", () => {
+    assert.equal(says({ overdue: 4, first: null }), "Four things are overdue");
+  });
+  it("moves on to today once nothing is overdue", () => {
+    assert.equal(says({ dueToday: 1 }), "One thing is due today");
+    assert.equal(says({ dueToday: 3 }), "Three things are due today");
+  });
+  it("says so when the day is clear", () => {
+    assert.equal(says({}), "Nothing is due today");
+  });
+  it("tells all done apart from never started", () => {
+    assert.equal(says({ open: 0, done: 5 }), "You’re all caught up");
+    assert.equal(says({ open: 0, done: 0 }), "Nothing to remember yet");
+  });
 });

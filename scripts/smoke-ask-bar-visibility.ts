@@ -14,8 +14,9 @@ t.check("/radar, Radar on: shown", show("/radar", { radarOn: true }) === true);
 t.check("/radar/ sub-path, Radar off: hidden", show("/radar/x") === false);
 t.check("/dashboard: shown", show("/dashboard") === true);
 t.check("/contacts/abc: shown (Radar off)", show("/contacts/abc") === true);
+t.check("/reminders: shown, now that the page scrolls", show("/reminders") === true);
 t.check("/radarish is not /radar", show("/radarish") === true);
-for (const p of ["/onboarding", "/chat", "/settings", "/settings/billing", "/graph", "/graph/x", "/reminders", "/knowledge"]) {
+for (const p of ["/onboarding", "/chat", "/settings", "/settings/billing", "/graph", "/graph/x", "/knowledge"]) {
   t.check(`${p}: hidden`, show(p, { radarOn: true }) === false);
 }
 t.check("tour active: hidden", show("/dashboard", { tourActive: true }) === false);

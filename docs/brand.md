@@ -98,7 +98,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 ## Page frame
 
-- A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.
+- A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand. A page that opens on what needs you passes that sentence as `lead`: the title turns small above it and is still the page's heading.
 - A page opened from a list goes back to it with `BackLink` (PageHeader's `back`), labelled with the list's name; the list page renders `RememberBackHref` so the way back keeps its search and filters.
 - A detail page whose record isn't there stays in the app: its route has a `not-found.tsx` that renders `InAppNotFound` with its own words and one way back.
 
@@ -109,7 +109,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 ## Lists
 
-- A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.
+- A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the search on Contacts and Reminders, which carries their filters. No Search button and no Enter.
 - Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
 - A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
 
@@ -126,7 +126,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
-- The dashboard alone gets the large title.
+- The large type at the top of a page is the sentence saying what needs you: the dashboard's and Reminders'. Every other page opens on its title.
 
 ## Loading
 

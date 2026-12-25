@@ -94,20 +94,10 @@ export function ReminderCalendarSync({ initial }: { initial: CalendarSyncSummary
     >
       <PopoverTrigger
         type="button"
-        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm text-muted-foreground outline-none transition-colors duration-fast hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+        className="block w-full rounded-lg px-3 py-1.5 text-left outline-none transition-colors duration-fast hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/40"
       >
-        <CalendarSync className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate">Calendar sync</span>
-          <span className="block truncate text-2xs text-muted-foreground">{statusText}</span>
-        </span>
-        <span
-          aria-hidden
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            !summary.enabled ? "bg-border" : lastFetched ? "bg-success" : "bg-warning"
-          )}
-        />
+        <span className="block truncate text-sm font-medium">Calendar sync</span>
+        <span className="type-support block truncate">{statusText}</span>
       </PopoverTrigger>
       <PopoverContent
         side="right"

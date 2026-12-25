@@ -21,7 +21,6 @@ export function ReminderCreateForm({
   lists,
   open: openProp,
   onOpenChange,
-  compactTrigger = false,
   defaultDue,
   defaultTitle,
 }: {
@@ -29,9 +28,7 @@ export function ReminderCreateForm({
   lists: Array<{ id: string; name: string }>;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Icon-only below `sm`, where the toolbar has no room for the label. */
-  compactTrigger?: boolean;
-  /** YYYY-MM-DD to prefill — today, when created from the Today view. */
+  /** YYYY-MM-DD to prefill: today, where the view lists what is due (`listsDue`). */
   defaultDue?: string | null;
   /** Prefill for the title: a sentence typed into the palette ("remind me to call Sam friday"). */
   defaultTitle?: string | null;
@@ -52,10 +49,15 @@ export function ReminderCreateForm({
         type="button"
         aria-label="New reminder"
         title="New reminder (c)"
-        className={cn(buttonVariants(), "h-8 shrink-0 gap-1.5", compactTrigger && "max-sm:size-8 max-sm:px-0")}
+        className={cn(
+          buttonVariants(),
+          "h-9.5 shrink-0 gap-2 px-4 text-[0.9375rem]",
+          // A phone has the card's own button right below, so this one is a quiet plus there.
+          "max-sm:size-11 max-sm:bg-transparent max-sm:px-0 max-sm:text-foreground max-sm:hover:bg-muted"
+        )}
       >
-        <Plus className="size-4" />
-        <span className={cn(compactTrigger && "max-sm:sr-only")}>New reminder</span>
+        <Plus className="size-4.5 max-sm:size-5" />
+        <span className="max-sm:sr-only">New reminder</span>
       </PopoverTrigger>
       <PopoverContent
         align="end"

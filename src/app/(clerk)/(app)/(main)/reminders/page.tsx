@@ -7,7 +7,7 @@ import { RemindersStage } from "@/components/reminders/reminders-stage";
 import type { RailTarget } from "@/components/reminders/reminder-rail";
 import { RemindersStageSkeleton } from "@/components/loading/page-skeletons";
 import { isReminderActionKind } from "@/lib/reminder-action-kind";
-import { isReminderSource, isReminderView } from "@/lib/reminders-page";
+import { DEFAULT_REMINDER_VIEW, isReminderSource, reminderViewOf } from "@/lib/reminders-page";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { REMINDER_TITLE_MAX } from "@/lib/capture/review-reducer";
 
@@ -61,7 +61,7 @@ async function RemindersContent({ searchParams }: { searchParams: Promise<Params
     ? { kind: "list", id: params.list }
     : params.view === "suggested"
       ? { kind: "view", view: "suggested" }
-      : { kind: "view", view: isReminderView(params.view) ? params.view : "today" };
+      : { kind: "view", view: reminderViewOf(params.view) };
 
   const kinds = (params.kind ?? "").split(",").filter(isReminderActionKind);
   const sources = (params.source ?? "").split(",").filter(isReminderSource);
@@ -84,11 +84,11 @@ async function RemindersContent({ searchParams }: { searchParams: Promise<Params
     getCalendarFeedStatus().catch(() => null),
   ]);
 
-  // A list id that isn't (or is no longer) yours: the query already fell back to Today, so
-  // the rail should say so too.
+  // A list id that isn't (or is no longer) yours: the query already fell back to the opening
+  // view, so the rail should say so too.
   const resolvedTarget: RailTarget =
     target.kind === "list" && !rail.lists.some((l) => l.id === target.id)
-      ? { kind: "view", view: "today" }
+      ? { kind: "view", view: DEFAULT_REMINDER_VIEW }
       : target;
 
   return (
@@ -97,6 +97,7 @@ async function RemindersContent({ searchParams }: { searchParams: Promise<Params
       counts={rail.counts}
       lists={rail.lists}
       inboxId={rail.inboxId}
+      leads={rail.leads}
       page={page}
       filters={{ q, kinds, sources, contact: page.contactFilter ?? null }}
       suggested={suggested}

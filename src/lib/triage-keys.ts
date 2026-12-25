@@ -72,7 +72,7 @@ export type TriageKeyInput = {
 
 export function triageCommandFor(input: TriageKeyInput): TriageCommand | null {
   if (input.metaKey || input.ctrlKey || input.altKey) return null;
-  // Escape still belongs to an open overlay: it closes that, not the detail pane.
+  // Escape still belongs to an open overlay: it closes that, not the selection.
   if (input.overlayOpen) return null;
   const tag = input.targetTag;
   const typing =

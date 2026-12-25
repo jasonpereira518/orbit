@@ -36,6 +36,7 @@ import { formatReplyRate } from "@/lib/outreach-metrics";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import type { RadarBriefing } from "@/lib/radar/page-data";
 import { lastInTouchLabel } from "@/lib/relative-date";
+import { remindersViewHref } from "@/lib/reminders-page";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { tourRailVisible, tourResumable } from "@/lib/tour/tour-state";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
@@ -379,7 +380,7 @@ export async function NetworkSection({ bundle, show }: { bundle: Bundle; show: S
           {/* Counted by score, like the card below: close and warm together. */}
           <Stat label="Strong ties" value={stats.strongConnections} href="/graph" />
           <Stat label="Due follow-ups" value={stats.dueFollowUps} href="/contacts?followUp=due" />
-          <Stat label="Due reminders" value={stats.dueReminders} href="/reminders" />
+          <Stat label="Due reminders" value={stats.dueReminders} href={remindersViewHref("today")} />
         </div>
       )}
       {charts && (

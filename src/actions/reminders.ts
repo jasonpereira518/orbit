@@ -55,14 +55,16 @@ import { eventId } from "@/lib/product-event-ids";
 import {
   REMINDERS_PAGE_SIZE,
   isReminderSource,
-  isReminderView,
+  reminderViewOf,
   type ReminderListSummary,
   type ReminderRailCounts,
+  type ReminderRow,
   type RemindersPage,
   type RemindersPageFilters,
 } from "@/lib/reminders-page";
 import {
   overdueFromNotesWhere,
+  queryMostOverdue,
   queryReminderRailCounts,
   queryRemindersPage,
 } from "@/lib/reminders-page-query";
@@ -234,6 +236,8 @@ export async function loadReminderRail(): Promise<{
   lists: ReminderListSummary[];
   inboxId: string | null;
   counts: ReminderRailCounts;
+  /** The most overdue, whatever the view: the first has the card above the list. */
+  leads: ReminderRow[];
 }> {
   const userId = await requireUserId();
   const db = await getDb();
@@ -243,10 +247,11 @@ export async function loadReminderRail(): Promise<{
   ]);
   const inboxId =
     lists.find((l) => l.isInbox === 1)?.id ?? lists[0]?.id ?? null;
-  const { counts, pendingByList } = await queryReminderRailCounts(db, userId, {
-    tz,
-    inboxId,
-  });
+  const [{ counts, pendingByList }, leads] = await Promise.all([
+    queryReminderRailCounts(db, userId, { tz, inboxId }),
+    // More than the one on the card, so finishing it shows the next without waiting for a reply.
+    queryMostOverdue(db, userId, { tz, inboxId, limit: 3 }),
+  ]);
   return {
     lists: lists.map((l) => ({
       id: l.id,
@@ -258,6 +263,7 @@ export async function loadReminderRail(): Promise<{
     })),
     inboxId,
     counts,
+    leads,
   };
 }
 
@@ -284,7 +290,7 @@ export async function loadRemindersPage(
   let listId: string | null = null;
   if (filters.listId) {
     const list = await findReminderListForUser(userId, filters.listId);
-    // A stale or foreign list id shows Today rather than an error page.
+    // A stale or foreign list id shows the opening view rather than an error page.
     listId = list?.id ?? null;
   }
 
@@ -295,11 +301,7 @@ export async function loadRemindersPage(
       db,
       userId,
       {
-        view: listId
-          ? null
-          : isReminderView(filters.view)
-            ? filters.view
-            : "today",
+        view: listId ? null : reminderViewOf(filters.view),
         listId,
         q: typeof filters.q === "string" ? filters.q.slice(0, 200) : undefined,
         kinds: filters.kinds?.filter(isReminderActionKind),

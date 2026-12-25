@@ -1,16 +1,15 @@
 "use client";
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
-import { forwardRef } from "react";
-import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { forwardRef, useId, useState, type ReactNode } from "react";
+import { ChevronDown, Loader2, Search, SlidersHorizontal, X } from "lucide-react";
 import type { ReminderActionKind } from "@/db/schema";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ReminderContactPicker } from "@/components/reminders/reminder-contact-picker";
@@ -34,9 +33,8 @@ function toggle<T>(list: T[], value: T): T[] {
 }
 
 /**
- * Search plus three filter chips in one pill — the /contacts search pill's shape, so the two
- * list pages read alike. Search text is local and debounced by the caller; chips apply on
- * change.
+ * The search box and what narrows the list. Search text is local and debounced by the caller;
+ * the rest applies on change.
  */
 export const ReminderFilters = forwardRef<
   HTMLInputElement,
@@ -44,10 +42,13 @@ export const ReminderFilters = forwardRef<
     filters: QueueFilters;
     onQChange: (q: string) => void;
     onChange: (patch: Partial<QueueFilters>) => void;
+    /** The list is catching up with a view, a search or a filter. */
+    busy?: boolean;
+    className?: string;
+    /** Beside the search box, whatever the width. */
+    children?: ReactNode;
   }
->(function ReminderFilters({ filters, onQChange, onChange }, searchRef) {
-  const kindActive = filters.kinds.length > 0;
-  const sourceActive = filters.sources.length > 0;
+>(function ReminderFilters({ filters, onQChange, onChange, busy = false, className, children }, searchRef) {
   const kindLabel =
     filters.kinds.length === 1
       ? ACTION_KIND_LABELS[filters.kinds[0]]
@@ -60,108 +61,72 @@ export const ReminderFilters = forwardRef<
       : filters.sources.length > 1
         ? `${filters.sources.length} sources`
         : "Source";
-  const anyChip = kindActive || sourceActive || Boolean(filters.contact);
+  const narrowed = filters.kinds.length > 0 || filters.sources.length > 0 || Boolean(filters.contact);
+  // On a phone the three wait behind one button, so the list starts higher up.
+  const [unfolded, setUnfolded] = useState(narrowed);
+  const rest = useId();
 
-  const chip = (active: boolean) =>
+  const button = (active: boolean) =>
     cn(
-      "inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors",
-      active
-        ? "bg-primary/10 text-primary"
-        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+      buttonVariants({ variant: "outline" }),
+      "h-10 gap-2 border-border bg-card px-3.5 text-[0.9375rem] font-normal lg:h-9.5",
+      active && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary dark:bg-primary/15"
     );
+  const Glass = busy ? Loader2 : Search;
 
   return (
-    <div
-      role="search"
-      className={cn(
-        "flex h-10 w-full min-w-0 items-center gap-1 rounded-full border border-border/70 bg-card pl-3 pr-1 shadow-sm",
-        "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
-      )}
-    >
-      <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <input
-        {...tourAnchor("reminders.search")}
-        ref={searchRef}
-        type="text"
-        value={filters.q}
-        onChange={(e) => onQChange(e.target.value)}
-        onKeyDown={(e) => {
-          // Escape clears, then leaves — back to the queue, where the shortcuts live.
-          if (e.key === "Escape") {
-            if (filters.q) onQChange("");
-            else e.currentTarget.blur();
-          }
-        }}
-        placeholder="Search reminders…"
-        aria-label="Search reminders"
-        aria-keyshortcuts="/"
-        autoComplete="off"
-        className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-      />
-      {filters.q ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="tap-target relative"
-          aria-label="Clear search"
-          onClick={() => onQChange("")}
-        >
-          <X className="size-3.5" />
-        </Button>
-      ) : null}
-      <div className="mx-0.5 h-5 w-px shrink-0 bg-border/80" />
-
-      {/* On a phone the three chips collapse into one menu; the contact chip keeps its own
-          popover either way, because a type-ahead doesn't fit inside a menu. */}
-      <div className="hidden items-center gap-0.5 sm:flex">
-        <DropdownMenu>
-          <DropdownMenuTrigger className={chip(kindActive)}>
-            {kindLabel}
-            <ChevronDown className="size-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuLabel>Action type</DropdownMenuLabel>
-            {REMINDER_ACTION_KINDS.map((k) => (
-              <DropdownMenuCheckboxItem
-                key={k}
-                checked={filters.kinds.includes(k)}
-                onCheckedChange={() => onChange({ kinds: toggle(filters.kinds, k) })}
-              >
-                {ACTION_KIND_LABELS[k]}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger className={chip(sourceActive)}>
-            {sourceLabel}
-            <ChevronDown className="size-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuLabel>Where it came from</DropdownMenuLabel>
-            {REMINDER_SOURCES.map((s) => (
-              <DropdownMenuCheckboxItem
-                key={s}
-                checked={filters.sources.includes(s)}
-                onCheckedChange={() => onChange({ sources: toggle(filters.sources, s) })}
-              >
-                {REMINDER_SOURCE_LABELS[s]}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
-      <div className="sm:hidden">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label="Filters"
-            className={chip(kindActive || sourceActive)}
+    <div role="search" className={cn("flex flex-wrap items-center gap-2.5", className)}>
+      <div className="flex h-10 min-w-52 flex-1 items-center gap-2.5 rounded-lg border border-border bg-card pr-1.5 pl-3.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 lg:h-9.5">
+        <Glass className={cn("size-[1.0625rem] shrink-0 text-muted-foreground", busy && "animate-spin")} aria-hidden />
+        <input
+          {...tourAnchor("reminders.search")}
+          ref={searchRef}
+          type="text"
+          value={filters.q}
+          onChange={(e) => onQChange(e.target.value)}
+          onKeyDown={(e) => {
+            // Escape clears, then leaves — back to the queue, where the shortcuts live.
+            if (e.key === "Escape") {
+              if (filters.q) onQChange("");
+              else e.currentTarget.blur();
+            }
+          }}
+          placeholder="Search reminders…"
+          aria-label="Search reminders"
+          aria-keyshortcuts="/"
+          autoComplete="off"
+          className="h-full min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none placeholder:text-muted-foreground"
+        />
+        {filters.q ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="tap-target relative"
+            aria-label="Clear search"
+            onClick={() => onQChange("")}
           >
-            <SlidersHorizontal className="size-3.5" />
-            {kindActive || sourceActive ? filters.kinds.length + filters.sources.length : null}
+            <X className="size-3.5" />
+          </Button>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        aria-label="Filters"
+        aria-expanded={unfolded}
+        aria-controls={rest}
+        onClick={() => setUnfolded(!unfolded)}
+        className={cn(button(narrowed), "w-11 px-0 sm:hidden")}
+      >
+        <SlidersHorizontal aria-hidden className="size-[1.0625rem]" />
+      </button>
+      {children}
+      <div id={rest} className={cn("flex min-w-0 flex-wrap items-center gap-2 sm:order-none lg:gap-2.5", unfolded ? "max-sm:w-full" : "max-sm:hidden")}>
+        <DropdownMenu>
+          <DropdownMenuTrigger className={button(filters.kinds.length > 0)}>
+            {kindLabel}
+            <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuLabel>Action type</DropdownMenuLabel>
             {REMINDER_ACTION_KINDS.map((k) => (
               <DropdownMenuCheckboxItem
@@ -172,7 +137,14 @@ export const ReminderFilters = forwardRef<
                 {ACTION_KIND_LABELS[k]}
               </DropdownMenuCheckboxItem>
             ))}
-            <DropdownMenuSeparator />
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DropdownMenu>
+          <DropdownMenuTrigger className={button(filters.sources.length > 0)}>
+            {sourceLabel}
+            <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuLabel>Where it came from</DropdownMenuLabel>
             {REMINDER_SOURCES.map((s) => (
               <DropdownMenuCheckboxItem
@@ -185,31 +157,27 @@ export const ReminderFilters = forwardRef<
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-
-      <ReminderContactPicker
-        value={filters.contact}
-        onChange={(contact) => onChange({ contact })}
-        placeholder="Person"
-        align="end"
-        triggerClassName={cn(
-          chip(Boolean(filters.contact)),
-          "h-7 max-w-36 border-0 bg-transparent",
-          filters.contact && "bg-primary/10 hover:bg-primary/15"
+        <ReminderContactPicker
+          value={filters.contact}
+          onChange={(contact) => onChange({ contact })}
+          placeholder="Person"
+          align="end"
+          chevron
+          triggerClassName={cn(button(Boolean(filters.contact)), "max-w-44")}
+        />
+        {narrowed && (
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            className="tap-target relative"
+            aria-label="Clear filters"
+            title="Clear filters"
+            onClick={() => onChange({ kinds: [], sources: [], contact: null })}
+          >
+            <X />
+          </Button>
         )}
-      />
-      {anyChip && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="tap-target relative"
-          aria-label="Clear filters"
-          title="Clear filters"
-          onClick={() => onChange({ kinds: [], sources: [], contact: null })}
-        >
-          <X className="size-3.5" />
-        </Button>
-      )}
+      </div>
     </div>
   );
 });
