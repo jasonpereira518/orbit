@@ -177,7 +177,7 @@ another ending of the word; a short form is another way of saying it.
 | `NOTED`, `WORDS_TO_MATCH` | .5, 3 | a goal's word found only in the notes; words that show a goal fits | notes did not count before |
 | `WEAKEST_PLACE` | .6 | the last row above; also what seeing to a need is worth, against the least telling word beside it | no |
 | **`search-request.ts`**: `MAX_WORDS`, `MAX_LENGTH`, `MAX_NAME_WORDS`, `MAX_FORMS`, `MIN_MISSPELLED` | 8, 1000, 4, 6, 6 | words and characters read; words in a name; forms per word; letters a word needs to be checked for a slip | no |
-| **`hybrid-search.ts`**: `SEMANTIC_SIMILARITY_FLOOR`, `RECALL_GUARD_DIVISOR`, `RRF_K`, `SPARES`, `CONTEXT_WAIT_MS` | .25, 4, 60, 3, 50 | meaning kept; a filter (only chat has them) that fills under a quarter page searches wider; the last tie; spare people read; longest wait for goals | no |
+| **`hybrid-search.ts`**: `SEMANTIC_SIMILARITY_FLOOR`, `RECALL_GUARD_DIVISOR`, `RRF_K`, `SPARES`, `CONTEXT_WAIT_MS` | .25, 4, 60, 3, 50 | meaning kept; a filter (only chat has them) that fills under a quarter page searches wider; the last tie; spare people read; longest wait for goals, unless they are the whole request | no |
 | **`trigram-check.ts`**: `TENTHS_ALIKE`; and three numbers inside `hybrid-search.ts` | 3; 2, 40, .9 | tenths alike from which a name is found at all; names and meaning each bring twice a page, 40 at least; who only the wider search finds gets .9 of the lowest | no |
 | **`search-context.ts`**: `MAX_GOALS`, `MAX_PROJECTS`; **`contact-count-memo.ts`**: `TTL_MS` | 5, 10, 60000 | the newest goals and projects read; how long the size of an account is remembered, in ms | no; the last is new, for speed |
 

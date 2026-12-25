@@ -55,7 +55,7 @@ export type HybridSearchOptions = {
    * closeness does. `false` leaves both out, for a caller that means one particular person.
    * Late or failed counts as none. Defaults to `loadSearchContext`. A request for nobody in
    * particular ("who should I talk to this week") is answered from them alone, where they have a
-   * word to look for and the caller gave no `expansionTerms`.
+   * word to look for and the caller gave no `expansionTerms`. It waits for them however late.
    */
   context?: false | (() => Promise<SearchRequest[]>);
   /**
@@ -138,7 +138,7 @@ const IN_MEMORY_EMBEDDING_SCAN_LIMIT = 2000;
 const RECALL_GUARD_DIVISOR = 4;
 /** Read besides those who can make the page, for whoever is deleted before that. */
 const SPARES = 3;
-/** How long a search whose arms are all in still waits for the user's goals. */
+/** How long a search whose arms are all in still waits for goals that would only nudge its order. */
 const CONTEXT_WAIT_MS = 50;
 
 type ArmResult = { arm: ArmName; ids: string[] };
@@ -666,30 +666,36 @@ function gather(
   return { people, fused, weights, least };
 }
 
-/**
- * Starts reading the user's goals, and returns how to ask for them once the arms are in. The
- * wait is counted from the first time of asking, and later ones get the same answer. It never
- * rejects.
- */
-function readGoals(userId: string, context: HybridSearchOptions["context"]): () => Promise<SearchRequest[]> {
-  if (context === false) return async () => [];
+type Goals = {
+  /** The read itself, for a request that nothing but the goals can answer. */
+  all: Promise<SearchRequest[]>;
+  /**
+   * For once the arms are in: none, if they are late. The wait is counted from the first time of
+   * asking, and later ones get the same answer.
+   */
+  inTime: () => Promise<SearchRequest[]>;
+};
+
+/** Starts reading the user's goals. Neither way to ask for them ever rejects. */
+function readGoals(userId: string, context: HybridSearchOptions["context"]): Goals {
+  if (context === false) return { all: Promise.resolve([]), inTime: async () => [] };
   // Async, so that one that throws rather than rejects is caught too.
-  const read = (async () => (context ? context() : loadSearchContext(userId)))().catch(
+  const all = (async () => (context ? context() : loadSearchContext(userId)))().catch(
     reportAndContinue<SearchRequest[]>({ where: "search.goals", userId }, [])
   );
-  const inTime = async () => {
+  const orNone = async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<SearchRequest[]>((resolve) => {
       timer = setTimeout(() => resolve([]), CONTEXT_WAIT_MS);
     });
     try {
-      return await Promise.race([read, late]);
+      return await Promise.race([all, late]);
     } finally {
       clearTimeout(timer);
     }
   };
   let given: Promise<SearchRequest[]> | undefined;
-  return () => (given ??= inTime());
+  return { all, inTime: () => (given ??= orNone()) };
 }
 
 /**
@@ -723,7 +729,7 @@ function requestOf(goals: SearchRequest[]): SearchRequest {
 }
 
 /** What the second run of an over-narrow search takes from the first. */
-type Shared = { embedding: Promise<number[] | null>; goals: () => Promise<SearchRequest[]> };
+type Shared = { embedding: Promise<number[] | null>; goals: Goals };
 
 /**
  * The people who best fit a request typed in plain words, best first.
@@ -785,11 +791,12 @@ async function search(
   // A caller with terms of its own, even none, has had the request read by more than its words.
   if (request.forAnyone && useContext && !filter && !options.expansionTerms) {
     // Everybody fits what was typed equally, so only the goals are asked, and no name or meaning.
-    const byGoals = requestOf(await shared.goals());
+    // They are the request, so they are waited for as the arms are.
+    const byGoals = requestOf(await shared.goals.all);
     if (byGoals.words.length) {
       tellFirst(options.onInstant, []);
-      const noMeaning = { ...shared, embedding: Promise.resolve(null) };
-      return search(userId, { ...options, query: "", onInstant: undefined }, noMeaning, byGoals);
+      const goalsAlone = { goals: { ...shared.goals, inTime: () => shared.goals.all }, embedding: Promise.resolve(null) };
+      return search(userId, { ...options, query: "", onInstant: undefined }, goalsAlone, byGoals);
     }
   }
 
@@ -824,7 +831,7 @@ async function search(
       ...people.filter(unchecked).slice(0, armLimit),
     ];
     // Asked for before the arms began, so they are nearly always in by now.
-    const goals = goalMatcher(await shared.goals(), request);
+    const goals = goalMatcher(await shared.goals.inTime(), request);
     // Who makes the page is settled for most before anything is read about them. Not so where some
     // may not pass the filter, or where one word may be a name, which decides more than the order.
     const isOpen = best.some((person) =>

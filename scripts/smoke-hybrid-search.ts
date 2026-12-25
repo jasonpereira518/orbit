@@ -26,7 +26,7 @@ import { forgetContactCount } from "../src/lib/contact-count-memo";
 import { hybridSearchContacts, namesLike, type RankedContact } from "../src/lib/hybrid-search";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { loadSearchContext } from "../src/lib/search-context";
-import { parseSearchRequest } from "../src/lib/search-request";
+import { parseSearchRequest, type SearchRequest } from "../src/lib/search-request";
 import { NEEDS, PEOPLE_OF } from "../src/lib/search-vocabulary";
 import { checker } from "./smoke/check";
 import { seeded } from "./smoke/factories";
@@ -430,8 +430,34 @@ async function goalsAlone(db: Db) {
   check("whoever sees to one goal comes before the crowd that has a word of another", names(found)[0] === "Pat Pipe" && found.length === 7, names(found).join(", "));
   found = await find(asked, { context: false });
   check("a caller without context gets nobody by a goal", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
-  found = await find(asked, { context: () => new Promise(() => {}) });
-  check("nor does anyone while the goals never come", !names(found).some((name) => inOrder.includes(name)), names(found).join(", "));
+
+  // Here the goals are the request, so however late they come, they are waited for. Beside words
+  // of their own they only nudge, and no search waits long for that.
+  const goal = parseSearchRequest("Find a new winemaker or a director in Porto");
+  let bringGoals = () => {};
+  const slowly = () => new Promise<SearchRequest[]>((resolve) => { bringGoals = () => resolve([goal]); });
+  const asking = find(asked, { context: slowly });
+  await wait(200);
+  bringGoals();
+  found = await asking;
+  check("goals that take their time still say who", same(names(found), inOrder), names(found).join(", "));
+  const muchLater = setTimeout(() => bringGoals(), 2000);
+  found = await find("winemaker", { context: slowly });
+  clearTimeout(muchLater);
+  bringGoals();
+  const nudged = names(await find("winemaker", { context: async () => [goal] }));
+  const plainly = names(await find("winemaker", { context: false }));
+  check("a search with words of its own does not wait for them", same(names(found), plainly) && !same(nudged, plainly), `${names(found).join(", ")}; with goals ${nudged.join(", ")}`);
+  const { warn } = console;
+  console.warn = () => {};
+  for (const [how, context] of [
+    ["fail", () => Promise.reject(new Error("no goals today"))],
+    ["fail late", () => wait(200).then(() => { throw new Error("no goals today"); })],
+  ] as Array<[string, () => Promise<never>]>) {
+    const answered = await find(asked, { context }).catch(() => null);
+    check(`goals that ${how} are no error, and name nobody`, answered !== null && !names(answered).some((name) => inOrder.includes(name)), answered ? names(answered).join(", ") : "it threw");
+  }
+  console.warn = warn;
 
   // What says more than the request has the request answered: terms from a caller who read it
   // further, or, without a word of a goal, whatever is meant by it.
