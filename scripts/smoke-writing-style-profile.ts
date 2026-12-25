@@ -14,12 +14,12 @@ import "./smoke/_env";
 process.env.ORBIT_AI_RESULT_CACHE = "off";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { appSurfaceFlags, contacts, draftFingerprints, emailSends, gmailConnections, interactions, rateLimitBuckets, userSettings } from "../src/db/schema";
+import { contacts, draftFingerprints, emailSends, gmailConnections, interactions, rateLimitBuckets, userSettings } from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
 import { pickExamples } from "../src/lib/draft-examples-store";
 import { keepFingerprint, keepOwnSamples, orbitSentRuns } from "../src/lib/own-words-store";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
-import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
+import { DEFAULT_COMING_SOON_KEYS, VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { STYLE_PROFILE_MAX, withStyleProfile } from "../src/lib/writing-instructions";
 import { loadOwnWritingInstructions, loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { buildStyleProfile, cleanProfile, cleanSentBody, maybeBuildStyleProfile } from "../src/lib/writing-style-profile";
@@ -70,16 +70,18 @@ const OLD_ORBIT_MAIL =
   "Hi Lena,\n\nFollowing up on our conversation about the museum project. I have gathered the visitor numbers you asked for and can walk you through them whenever suits you. Is Thursday afternoon still a good time?\n\nBest,\nJason";
 const OLD = "- Opens with Dear";
 const NEW = "- Opens with Hey";
-const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
 const DEMO = "demo-user";
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The switch, for everybody. */
+/**
+ * The switch, for everybody. Off puts the feature back to coming soon: the operator's hide row
+ * leaves it on for admins, and the demo user the actions run as is one.
+ */
 async function voice(on: boolean) {
-  const db = await getDb();
-  if (on) await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
-  else await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  const soon = DEFAULT_COMING_SOON_KEYS as Set<string>;
+  if (on) soon.delete(VOICE_EXAMPLES_SURFACE_KEY);
+  else soon.add(VOICE_EXAMPLES_SURFACE_KEY);
   invalidateHiddenSurfaceKeys();
 }
 

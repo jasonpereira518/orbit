@@ -39,7 +39,8 @@ import { checker } from "./smoke/check";
 const USER = "smoke-draft-examples-user";
 /** Has an account of their own, and no messages. */
 const OTHER = "smoke-draft-examples-other";
-const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
+/** The operator's row that hides the feature. It is released in the code, so no row means on. */
+const FLAG = VOICE_EXAMPLES_SURFACE_KEY;
 const { check, done } = checker();
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
@@ -156,11 +157,11 @@ async function withProfile<T>(writingStyleProfile: string, call: () => Promise<T
   }
 }
 async function release() {
-  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
+  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
   invalidateHiddenSurfaceKeys();
 }
 async function withhold() {
-  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
   invalidateHiddenSurfaceKeys();
 }
 
@@ -183,7 +184,7 @@ async function cleanup() {
   await db.delete(aiResultCache).where(eq(aiResultCache.userId, USER));
   await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${USER}`));
   await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
-  await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, [FLAG, VOICE_EXAMPLES_SURFACE_KEY]));
+  await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
   invalidateHiddenSurfaceKeys();
 }
 

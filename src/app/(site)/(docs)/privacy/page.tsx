@@ -444,19 +444,43 @@ export default function PrivacyPage() {
           </DocCallout>
           <DocCallout title="Matching your writing style">
             <p>
-              So the messages Orbit drafts for you sound like you, Orbit reads about twenty of
-              your recent sent emails from Gmail or Outlook, once, after your first draft (and
-              again when you press Refresh). It removes quoted replies, signatures, email
+              So the messages Orbit drafts for you sound like you, Orbit uses two things. The first
+              is a short description of how you write, made from about twenty of your recent sent
+              emails in Gmail or Outlook, leaving out those it can tell Orbit wrote. Orbit makes it
+              after your first draft, again about every 60 days unless you edited it yourself, and
+              when you press Refresh. It removes quoted replies, signatures it can recognise, email
               addresses, links and phone numbers, and sends what is left, each email cut to 1,200
-              characters, to the AI provider that runs your account&rsquo;s AI features.
+              characters, to the AI provider that runs your account&rsquo;s AI features. The AI
+              provider is asked to describe greetings, sign-offs, length, tone and the words you
+              tend to use, with no names, companies or details of what the emails were about. Orbit
+              keeps only that description (at most 600 characters) and never stores those emails.
             </p>
             <p>
-              The model writes a short description of how you write: greetings, sign-offs,
-              length, tone and the words you tend to use, with no names, companies or details of
-              what the emails were about. Orbit keeps only that description (at most 600
-              characters) and never stores the emails themselves. You can read, edit or turn it
-              off under &ldquo;How I like things written&rdquo; in Chat; turning it off deletes it and stops
-              Orbit reading your sent mail for this. Deleting your preferences deletes it too.
+              The second is up to three messages you wrote to other people: LinkedIn messages you
+              imported, and messages in your own words that you sent from Orbit or marked as sent
+              there. When Orbit drafts a follow-up to one of your contacts, including the ones
+              Radar prepares overnight, it sends them to the same AI provider as examples of how
+              you write, each cut to 600 characters, with the name of the person you wrote to,
+              email addresses, links and phone numbers removed. Other names in them stay. Orbit
+              checks the draft for sentences and names copied from them. In Compose, the line under
+              a draft lets you see which messages were used.
+            </p>
+            <p>
+              So that it learns from you and not from itself, Orbit checks whether a message you
+              sent or copied was in your own words. When it was mostly Orbit&rsquo;s, or Orbit
+              can&rsquo;t tell, it keeps a fingerprint: one-way codes made from the text, not the
+              text itself. It does the same for the openers the browser extension&rsquo;s AI
+              suggests. A fingerprint is deleted about two years after its text was last used or
+              suggested.
+            </p>
+            <p>
+              Once Orbit has a description of your writing, or messages of yours to follow, you can
+              turn this off under &ldquo;How I like things written&rdquo;, and read or edit the
+              description there. Turning it off deletes the description and stops Orbit using your
+              messages and sent mail this way. Orbit keeps the fingerprints and goes on making them,
+              so its drafts aren&rsquo;t mistaken for your writing if you turn it on again. Deleting
+              your preferences deletes the description, the fingerprints and the record of when
+              this began.
             </p>
           </DocCallout>
         </DocSection>
@@ -884,7 +908,9 @@ export default function PrivacyPage() {
             Capture photos stay with the capture they belong to until you delete it; photos from a
             capture you never save are deleted after 24 hours. Files attached to an email are deleted 7
             days after it is sent or canceled, and files you uploaded but never sent after 2 days.
-            Audio is never kept. Page views are
+            Audio is never kept. Fingerprints of messages, described under &ldquo;Matching your
+            writing style&rdquo;, are deleted about two years after the text was last used or
+            suggested, or when you delete your preferences. Page views are
             deleted after 180 days; deleting your data or your account unlinks the ones made while
             you were signed in, keeping only the anonymous count.
           </p>

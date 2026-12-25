@@ -103,7 +103,7 @@ export async function draftComposeWithAi(rawInput: {
       listActiveGoalTextsForUser(userId),
       loadWritingInstructions(userId),
     ]);
-    // Learn how they write from their sent mail, once, after the draft is on its way.
+    // Learn how they write from their sent mail, or again once that is old, after the draft is on its way.
     deferStyleProfileBuild(userId);
     const options = { channel, intent: about, purpose, reuse, revise, meter: "compose", writingInstructions } as const;
     const draft = reminderId

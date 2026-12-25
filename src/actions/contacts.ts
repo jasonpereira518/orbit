@@ -1819,7 +1819,7 @@ export async function draftContactFollowUp(
   const userId = await requirePageUser("page.contacts");
   const goals = await listActiveGoalTexts();
   const writingInstructions = await loadWritingInstructions(userId);
-  // Learn how they write from their sent mail, once, after the draft is on its way.
+  // Learn how they write from their sent mail, or again once that is old, after the draft is on its way.
   deferStyleProfileBuild(userId);
   return draftFollowUpResult(userId, contactId, goals, { ...parsed.value, writingInstructions });
 }

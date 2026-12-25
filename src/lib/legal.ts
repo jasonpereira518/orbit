@@ -110,8 +110,13 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // 2026-12-21 (free automatic photo lookups): Libravatar (one-way SHA-256 email hash),
 // Bluesky, Mastodon, GitHub profile URLs, personal website JSON-LD Person metadata, and
 // Unavatar X handle fallback. Social/website and extension photos stay strictly per-account.
-export const TERMS_VERSION = "2026-12-21";
-export const LEGAL_LAST_UPDATED = "December 21, 2026";
+// 2026-12-26 (drafting from your own messages): up to three of your past messages (imported
+// LinkedIn ones included) go to your AI provider with a follow-up draft, the style description is
+// made again about every 60 days, and Orbit keeps keyed one-way fingerprints (about two years) of
+// text that wasn't in your own words.
+// Both are set again to the day this merges.
+export const TERMS_VERSION = "2026-12-26";
+export const LEGAL_LAST_UPDATED = "December 26, 2026";
 
 /**
  * Clerk's `legal_accepted_at` from a user.created payload, as an acceptance to record.
@@ -182,7 +187,7 @@ export const GOOGLE_SCOPE_DISCLOSURES: readonly {
   {
     scope: GOOGLE_SCOPES.gmailRead,
     permission: "Read your email (gmail.readonly)",
-    use: "Recruiter scan: finds recruiting conversations and summarizes each with your AI key or Orbit's included AI. Email insights: reads the sender, subject and Gmail’s short preview of new job and hiring-process threads, and for hiring conversations the text of the latest messages, which it sends to your AI provider to note the company, role, stage, dates and people. The notes can appear on your Radar cards, which can also offer to add people an email names to your contacts when you press Add. Your chat assistant can search the notes too. Replying in a thread: when you compose an email to a contact, finds your latest message with them so you can reply in that conversation, reading only its Message-ID, subject, date and thread. Sending: checks your Sent folder so a retried send is never delivered twice. Email activity, an optional switch in Settings → Google: reads who a message is from and to, its subject and its date, starting with the last 90 days and then new mail as it arrives, only to log it against people already in your network; it reads no message text or preview and never creates contacts. Matching your writing style: reads about twenty recent sent emails once to describe how you write, as explained under that heading below. Signatures: when a contact's message has a signature, fills a blank role, company, phone or LinkedIn link on that contact. Message bodies are never stored.",
+    use: "Recruiter scan: finds recruiting conversations and summarizes each with your AI key or Orbit's included AI. Email insights: reads the sender, subject and Gmail’s short preview of new job and hiring-process threads, and for hiring conversations the text of the latest messages, which it sends to your AI provider to note the company, role, stage, dates and people. The notes can appear on your Radar cards, which can also offer to add people an email names to your contacts when you press Add. Your chat assistant can search the notes too. Replying in a thread: when you compose an email to a contact, finds your latest message with them so you can reply in that conversation, reading only its Message-ID, subject, date and thread. Sending: checks your Sent folder so a retried send is never delivered twice. Email activity, an optional switch in Settings → Google: reads who a message is from and to, its subject and its date, starting with the last 90 days and then new mail as it arrives, only to log it against people already in your network; it reads no message text or preview and never creates contacts. Matching your writing style: reads about twenty recent sent emails after your first draft, and again about every 60 days, to describe how you write, as explained under that heading below. Signatures: when a contact's message has a signature, fills a blank role, company, phone or LinkedIn link on that contact. Message bodies are never stored.",
     askedWhen: "Connect Gmail on Recruiters, turn on Email insights or Email activity in Settings, or ask for a first draft",
   },
   {

@@ -38,7 +38,6 @@ let afterwards: (() => unknown)[] = [];
 const USER = "smoke-own-words-user";
 /** Somebody else, with a long history of drafts. */
 const OTHER = "smoke-own-words-other";
-const FLAGS = [VOICE_EXAMPLES_SURFACE_KEY, `live:${VOICE_EXAMPLES_SURFACE_KEY}`];
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
   if (ok) console.log(`  ok   ${label}`);
@@ -81,13 +80,15 @@ const rowsFor = async (text: string) => {
   const want = JSON.stringify(fingerprint(USER, text));
   return (await stored()).filter((r) => JSON.stringify(r.runs) === want).length;
 };
-async function flag(surfaceKey: string) {
-  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey, hiddenBy: "smoke" }).onConflictDoNothing();
+/** The operator's kill switch. The feature is released in the code, so no row means on. */
+async function hide() {
+  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: VOICE_EXAMPLES_SURFACE_KEY, hiddenBy: "smoke" }).onConflictDoNothing();
   invalidateHiddenSurfaceKeys();
 }
-const release = () => flag(`live:${VOICE_EXAMPLES_SURFACE_KEY}`);
-/** The operator's kill switch, which beats the release. */
-const hide = () => flag(VOICE_EXAMPLES_SURFACE_KEY);
+async function release() {
+  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, VOICE_EXAMPLES_SURFACE_KEY));
+  invalidateHiddenSurfaceKeys();
+}
 
 /** A call's answer and what it reported, two minutes after the last: a repeated warning is held back for one. */
 let clock = Date.now();
@@ -255,7 +256,7 @@ async function cleanup() {
   await purgeUserData(USER, { keepSettings: false }).catch(() => {});
   await db.delete(draftFingerprints).where(inArray(draftFingerprints.userId, [USER, OTHER]));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
-  await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, FLAGS));
+  await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, VOICE_EXAMPLES_SURFACE_KEY));
   invalidateHiddenSurfaceKeys();
 }
 
@@ -304,7 +305,8 @@ async function main() {
   const db = await getDb();
   try {
     console.log("\nswitched off");
-    check("the switch starts off", !(await voiceOn(USER)));
+    await hide();
+    check("hidden: the switch is off", !(await voiceOn(USER)));
     check("off: not theirs, nothing stored", !(await noteMessageLeft(USER, MINE, { aiBody: null })) && (await rows()) === 0 && (await ownWordsSince(USER)) === null);
     await keepFingerprint(USER, DRAFT);
     check("off: a fingerprint is not kept either", (await rows()) === 0 && !(await wroteThis(USER, MINE, { aiBody: null })));

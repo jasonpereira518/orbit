@@ -113,6 +113,16 @@ check("…including what they are working on (the block sends it)", privacy.incl
 check("no Undo is promised for the LinkedIn read", !/LinkedIn[^.]*\bUndo\b/.test(privacy));
 check("the date comes from legal.ts", privacy.includes("LEGAL_LAST_UPDATED"));
 
+console.log("Drafting from your own messages");
+// Collapsed, so a line break in the JSX can't hide a phrase.
+const said = privacy.replace(/\s+/g, " ");
+check("the style description is said to be made again", said.includes("every 60 days"));
+check("…and no longer to be made once", !said.includes("once, after your first draft"));
+check("fingerprints are disclosed", said.includes("fingerprint"));
+check("…and their retention is stated", /id="retention".*fingerprints of messages/i.test(said));
+const gmailRead = GOOGLE_SCOPE_DISCLOSURES.find((d) => d.scope === GOOGLE_SCOPES.gmailRead)!.use;
+check("the gmail.readonly row says the reading repeats", gmailRead.includes("every 60 days") && !gmailRead.includes("sent emails once"));
+
 console.log("Terms");
 check("subscriptions are no longer said to run through Clerk", !terms.includes("Clerk&apos;s billing") && !terms.includes("Clerk's billing"));
 check("billing is said to run through Stripe", terms.includes("Payments are handled by Stripe"));
