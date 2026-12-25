@@ -13,7 +13,9 @@ what it still gets wrong. For whoever changes this search next.
 - Other ways to say it are found, as far as somebody listed them: "VCs" finds investors, "people in Texas" finds
   Austin, and "who could build me a bookcase?" finds a carpenter.
 - Whoever matches part of the request is listed too, after those who match more of it.
-- Among people who fit about equally, the closer contact and who fits the user's goals come first.
+- Among people who fit about equally, the closer contact and who fits the user's goals come first. Of a crowd who fit
+  equally only the closest are read in full, 40 at most for the ask bar and 160 on Contacts, and a goal moves up nobody
+  else.
 - "Who should I talk to this week?" is answered from the user's goals, **but not in chat**.
 
 All five hold for the ask bar, the v1 API and the MCP tool. Elsewhere, and for meaning:
@@ -23,7 +25,7 @@ All five hold for the ask bar, the v1 API and the MCP tool. Elsewhere, and for m
 | Contacts | One or two letters find literal matches only, as before: "VC" does not find an "Investor". Literal matches are shown first, or, where nobody matches every word, who ranks best without goals and meaning. The new order follows a moment later, unless another sort is chosen. A filter picks from the literal matches and the best 80 |
 | Chat, before it answers | Its search does not answer "who should I talk to this week?" from the goals; the tool that chat can call does. Where a model has made Google a filter, who left counts no more than who is there. When an open question finds more than 12 people, a model may choose among them, so the order here is not the last word |
 | The constellation | This search lights up the best 40 at most, so the order decides who is among them |
-| Somebody named in chat; the ranking of mail | Closeness and goals add nothing to the search's score |
+| Somebody named in chat; the ranking of mail | Closeness and goals add nothing to the search's score. Mail gives its points for a profile that matches the role by this search's share of the best fit, and no longer by rank |
 | Meaning | Contacts, the ask bar and the constellation ask for it from three words on, and so does chat's search, for any question. The API and the MCP tool do not |
 
 | Part | What it does | Files in `src/lib` |
@@ -86,8 +88,14 @@ and the first two missed.
 - Held-back `tie` questions reuse the pairs of the tuning ones. Of the 23 held-back questions with one right answer,
   14 share that person with a tuning question.
 - One question is 2.5 points of the held-back set and 6.7 of a kind. Read small moves with that in mind.
-- The 340 people are made up and everything is in English. No score has a meaning match in it: there was no AI key,
-  and no pgvector here. The pgvector query has not run since it was changed.
+- The 340 people are made up and everything is in English.
+- **No score has a meaning match in it,** since there was no AI key. What counts as alike (`MEANING_FLOOR` and
+  `MEANING_RANGE` below) was never tried on the similarities of a real model. Two are in use, `gemini-embedding-001` and
+  `text-embedding-3-small`, and their scales may differ.
+- The pgvector query has run as it stands in the code, but only on PGlite with a stand-in for pgvector written in SQL
+  (`smoke-hybrid-search`). There it brings the same people as the search without pgvector, in the same order and as
+  alike. On pgvector itself, with its type and its index, it has not run since it was changed. Where it fails, the
+  search goes on by words and names.
 - **The scores are of the search alone, not of an answer in chat.** On the tuning questions Contacts and the ask bar
   score the same, and so does chat's call while no model has added filters or words. None of those questions asks for
   nobody in particular, so what is answered from goals alone has no score there.
@@ -177,7 +185,7 @@ another ending of the word; a short form is another way of saying it.
 | `NOTED`, `WORDS_TO_MATCH` | .5, 3 | a goal's word found only in the notes; words that show a goal fits | notes did not count before |
 | `WEAKEST_PLACE` | .6 | the last row above; also what seeing to a need is worth, against the least telling word beside it | no |
 | **`search-request.ts`**: `MAX_WORDS`, `MAX_LENGTH`, `MAX_NAME_WORDS`, `MAX_FORMS`, `MIN_MISSPELLED` | 8, 1000, 4, 6, 6 | words and characters read; words in a name; forms per word; letters a word needs to be checked for a slip | no |
-| **`hybrid-search.ts`**: `SEMANTIC_SIMILARITY_FLOOR`, `RECALL_GUARD_DIVISOR`, `RRF_K`, `SPARES`, `CONTEXT_WAIT_MS` | .25, 4, 60, 3, 50 | meaning kept; a filter (only chat has them) that fills under a quarter page searches wider; the last tie; spare people read; longest wait for goals, unless they are the whole request | no |
+| **`hybrid-search.ts`**: `SEMANTIC_SIMILARITY_FLOOR`, `RECALL_GUARD_DIVISOR`, `RRF_K`, `SPARES`, `CONTEXT_WAIT_MS` | .25, 4, 60, 3, 50 | meaning kept, which is `MEANING_FLOOR`; a filter (only chat has them) that fills under a quarter page searches wider; the last tie; spare people read; longest wait for goals, unless they are the whole request | no |
 | **`trigram-check.ts`**: `TENTHS_ALIKE`; and three numbers inside `hybrid-search.ts` | 3; 2, 40, .9 | tenths alike from which a name is found at all; names and meaning each bring twice a page, 40 at least; who only the wider search finds gets .9 of the lowest | no |
 | **`search-context.ts`**: `MAX_GOALS`, `MAX_PROJECTS`; **`contact-count-memo.ts`**: `TTL_MS` | 5, 10, 60000 | the newest goals and projects read; how long the size of an account is remembered, in ms | no; the last is new, for speed |
 
@@ -192,7 +200,7 @@ All are in `search-vocabulary.ts`, with some thirty short ones that `search-cues
 | One way only: `WIDER_WORK` (with the 23 of `CRAFTS`), `PLACES_IN`, `PEOPLE_OF`, `SHORT_STATES` | 113, 188, 61, 35 |
 | Who sees to what: `NEEDS`, and `SOMEBODY_ELSES_JOB` against false ones | 130 rows of 418 needs, 60 |
 | Small words: `GENERAL_WORDS`, `REQUEST_FILLER`, `SAYS_NOT_WHO`, `FILLER_AFTER`, `FILLER_BEFORE`, `OWN` | 251, 29, 108, 41, 81, 35 |
-| Endings and slips: `SPELLED_RIGHT`, `KEEPS_ENDING`, `WHOLE_WORDS`, `FOUND_BY_START`, `VERBS_IN_E`, `NOT_PLURAL` | 145, 47, 44, 15, 11, 4 |
+| Endings and slips: `SPELLED_RIGHT`, `KEEPS_ENDING`, `WHOLE_WORDS`, `FOUND_BY_START`, `VERBS_IN_E`, `NOT_PLURAL` | 148, 47, 44, 15, 11, 4 |
 
 - **What may go in:** what is right in a stranger's network. Never a word because a benchmark question needs it, and
   nothing that also brings people who were not meant.
@@ -229,7 +237,8 @@ the new one shows somebody wrong, or puts them first.
   finds no dentist. The .933 for `synonym` is no measure of this: ten of its fifteen questions were tuned on, the
   bookcase among them.
 - **A title with a slash.** "CEO" does not find a "Founder/CEO", nor "accountant" a "CPA/Accountant"; today neither.
-  Postgres reads it as a path. It takes a change to the index or a second look at titles.
+  Postgres reads it as a path. It takes a change to the index or a second look at titles. "QA/Test", typed as it is
+  stored, finds nobody either, and today it finds its owner. **Worse.**
 - **A smaller town with a short state.** For "designers in California", one in "Fresno, CA" is level with one in Oslo.
   Towns in `PLACES_IN` are found, and "designers in CA" is right. **Worse.**
 - **By place of use** (table in the first section): chat's search does not answer from the goals, and on Contacts
@@ -266,8 +275,9 @@ the new one shows somebody wrong, or puts them first.
   have I not talked to" is not.
 
 **Spelling, crowds and other processes**
-- Right words are taken for slips: "Boeing" shows a boxing coach where nobody is there. **Worse.** One check in the
-  last round had 23 of 1,193.¹ Under six letters nothing is checked: "lawer" finds nobody.
+- Right words are taken for slips: "farrier" shows a farmer where nobody is a farrier. **Worse.** One check in the last
+  round had 23 of 1,193.¹ "Boeing", "Stanford" and "Lockheed" were among them, and are mended. Under six letters nothing
+  is checked: "lawer" finds nobody.
 - 450 people with "Robotic" as their industry hide five with "Robotics". **Worse.** It takes over 400 matches.
 - The number of contacts is remembered for a minute, and dropped when contacts are added or removed. **Another server
   process does not hear of that, and may weigh words by an old count for up to a minute.**¹

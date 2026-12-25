@@ -396,7 +396,10 @@ export type LexicalPageRef = {
   /** The literal matches on it, from which the final page is built. */
   ids: readonly string[];
   overflow: boolean;
-  /** Rows on screen that are NOT literal matches. They need no sending, and decide nothing. */
+  /**
+   * Rows on screen that are NOT literal matches. They need no sending, and have no say in who is on
+   * the final page. But where there are any and the final ranking names nobody, the list is cleared.
+   */
   shown?: readonly string[];
 };
 
