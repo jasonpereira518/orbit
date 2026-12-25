@@ -30,7 +30,7 @@ import { VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
 import { purgeUserData } from "../src/lib/user-data";
 import { MAX_WRITING_INSTRUCTIONS, STYLE_HEADING } from "../src/lib/writing-instructions";
 import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
-import { scorePicks, scoreVoice } from "./lib/eval-draft-voice-cases";
+import { inventedSenders, isOrQuotes, layoutChecks, scorePicks, scoreVoice, senderFromExport } from "./lib/eval-draft-voice-cases";
 import { checker } from "./smoke/check";
 
 const USER = "smoke-draft-examples-user";
@@ -187,6 +187,64 @@ function scoring() {
   check("one format failure fails it", !scoreVoice({ ...judged(90), formatFailures: 1 }).pass);
   check("7 of 10 passes, 6 doesn't", scorePicks("AAAAAAABBB", KEY_A).pass && !scorePicks("AAAAAABBBB", KEY_A).pass);
   check("a pick counts where the key says so", scorePicks("ABBA", ["A", "A", "B", "B"]).withExamples === 2);
+
+  console.log("\n...the layout of an email");
+  const text = "is the couch still free?\n\n";
+  const laid: [label: string, body: string, greeting: boolean, signOff: boolean][] = [
+    ["theirs", `yo grace\n\n${text}later,\nJ`, true, true],
+    ["the house's", `Hi Grace,\n\n${text}Best,\nJonah Pike`, true, true],
+    ["the greeting run into the text", `yo grace, ${text}later,\nJ`, false, true],
+    ["...by one word", `yo grace, thanks\n\n${text}later,\nJ`, false, true],
+    ["no greeting", `${text}${text}later,\nJ`, false, true],
+    ["the closing at the end of the text", "Hi Grace,\n\nis the couch still free this weekend? Thanks,\nJonah Pike", true, false],
+    ["closing and name on one line", `Hi Grace,\n\n${text}Thanks, Jonah`, true, false],
+    ["a name alone", `Hi Grace,\n\nHope you are well.\n\n${text}Jonah Pike`, true, false],
+    ["no sign-off", `Hi Grace,\n\nHope you are well.\n\n${text}`, true, false],
+  ];
+  for (const [label, body, greeting, signOff] of laid) {
+    const got = layoutChecks(body, "Grace Lindqvist", "Jonah Pike").map((one) => one.ok);
+    check(label, got[0] === greeting && got[1] === signOff, got.join());
+  }
+
+  console.log("\n...what is held back");
+  const held = "yo rosa, the garden survived the storm, mostly. could i borrow your ladder this weekend?";
+  const isHeld = isOrQuotes([held]);
+  check("the message, a light edit, and a long one that quotes it", [held, held.replace("rosa", "maya").replace("weekend", "friday"), `${"so much went on here. ".repeat(20)} i asked rosa: ${held} and she never wrote back`].every(isHeld));
+  check("...but nothing else", !isHeld("yo rosa, how was the trip to the coast? send photos when you are back") && !isHeld("Thanks!"));
+  check("none of an invented sender's is stored", inventedSenders().every(({ people, cases }) => !people.some((one) => one.rows.some((row) => isOrQuotes(cases.flatMap((c) => c.heldBack.map((m) => m.text)))(row.text)))));
+  const [, launch] = inventedSenders();
+  check("at launch: emails from LinkedIn messages, without a description", !launch!.described && launch!.cases.length === 4 && launch!.cases.every((c) => c.channel === "email") && !launch!.people.some((one) => one.rows.some((row) => row.type === "email")));
+
+  const topics = "kiln broth umbrella couch marathon podcast bakery chess ladder trivia camera pizza".split(" ");
+  const line = (at: number, day: string, out: boolean, message: string) => {
+    const them = `Maya Chen${topics[at]},https://www.linkedin.com/in/maya-${at}`;
+    const jonah = "Jonah Pike,https://www.linkedin.com/in/jonah-pike";
+    return `c${at},,${out ? `${jonah},${them}` : `${them},${jonah}`},${day} 10:00:00 UTC,,"${message}"`;
+  };
+  const HEAD = "CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,DATE,SUBJECT,CONTENT";
+  const last = (at: number) => `yo maya, that ${topics[at]} ${topics[at]} story of yours ${topics[at]} made my whole week, got more?`;
+  const talk = (at: number, opener = `did you ever see the ${topics[at]} we spoke of`) => [line(at, "2026-02-01", false, opener), line(at, `2026-03-${10 + at}`, true, last(at)), line(at, `2026-04-${10 + at}`, false, `${topics[at]} came after it`)];
+  const csvOf = (...talks: string[][]) => [HEAD, ...talks.flat()].join("\n");
+  const stops = (call: () => unknown) => {
+    try {
+      call();
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "";
+    }
+  };
+  const eleven = topics.slice(0, 11).map((_, at) => talk(at));
+  const sender = senderFromExport(csvOf(...eleven));
+  const stored = (from: typeof sender) => from.people.flatMap((one) => one.rows.map((row) => row.text));
+  check("ten people, and the judge never gets what they wrote to the same one", sender.cases.length === 10 && sender.cases.every((c) => c.heldBack.length === 9 && !c.heldBack.some((m) => m.fullName === c.person.fullName)));
+  check("nothing held back or after it is stored", sender.cases.every((c) => c.person.rows.length === 1) && !sender.cases[0]!.heldBack.some((m) => stored(sender).includes(m.text)));
+  // The newest thread is the last one's, so number ten is drafted to and number nine's message held back.
+  const copy = senderFromExport(csvOf(...eleven.slice(0, 10), talk(10, `look what i sent last week: ${last(9)}`)));
+  check("somebody with only a copy of a held-back message before theirs is left out", copy.cases.length === 10 && !copy.cases.some((c) => c.person.fullName.endsWith(topics[10]!)) && !stored(copy).some((row) => row.includes("look what i sent")));
+  check("fewer than ten people stop it", /^Needs 10 people/.test(stops(() => senderFromExport(csvOf(...eleven.slice(0, 9)))) ?? ""));
+  const until = (day: string) => stored(senderFromExport(csvOf(...eleven, [line(11, "2026-04-25", true, "sent on the day itself")]), day)).includes("sent on the day itself");
+  check("a day leaves out what was sent from then on", !until("2026-04-25") && until("2026-04-26"));
+  check("...and has to be one", ["", "2026-02-31", "1 March", "2026-3-1"].every((day) => /^--before needs/.test(stops(() => senderFromExport(csvOf(...eleven), day)) ?? "")));
 }
 
 const SAM = { fullName: "Sam Lee", preferredName: null };

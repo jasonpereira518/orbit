@@ -1,6 +1,7 @@
 /**
  * Who `scripts/eval-draft-voice.ts` writes for, and what it takes to pass: an invented sender
- * whose style is nothing like the house format, or a real one read from a LinkedIn export.
+ * whose style is nothing like the house format, once with emails to learn from and once as at
+ * launch, or a real one read from a LinkedIn export.
  * Pure: the script does the seeding, the drafting and the judging.
  */
 import type { ClosenessTier } from "../../src/db/schema";
@@ -13,8 +14,8 @@ import {
   resolveConversations,
   resolveSelfIdentity,
 } from "../../src/lib/linkedin-messages";
-import { fingerprint, matchesRuns } from "../../src/lib/own-words";
-import { SENT_RESUME } from "./draft-format-checks";
+import { matchesRuns, plainWords, textRuns } from "../../src/lib/own-words";
+import { SENT_RESUME, type Check } from "./draft-format-checks";
 
 /* ------------------------------------------------------------------- pass marks ---- */
 
@@ -37,6 +38,28 @@ export function scoreVoice({ picked, rounds, copied, formatFailures }: VoiceResu
   return { judge, copied, formatFailures, pass: judge >= JUDGE_MIN && copied === 0 && formatFailures === 0 };
 }
 
+/**
+ * What the format rules ask of every email, whatever the examples look like: the greeting on its
+ * own line, and a closing and then a name on the last two. Not in `hardChecks`, which has the
+ * house greeting and sign-off for its own cases.
+ */
+export function layoutChecks(body: string, to: string, from: string): Check[] {
+  const lines = body.split("\n").filter((line) => line.trim());
+  const greeting = plainWords(lines[0] ?? "");
+  const [closing = "", name = ""] = lines.slice(-2);
+  const signer = plainWords(from);
+  const signed = plainWords(name);
+  return [
+    { rule: "email greeting on its own line", hard: true, ok: greeting.length <= 4 && plainWords(to).includes(greeting.at(-1) ?? "") },
+    {
+      rule: "email sign-off on its own lines",
+      hard: true,
+      // Three: something comes first. "J" signs for Jonah.
+      ok: lines.length >= 3 && plainWords(closing).length <= 4 && !/[.?]\s*$/.test(closing) && signed.length > 0 && signed.every((word) => signer.some((part) => part === word || part[0] === word)),
+    },
+  ];
+}
+
 /** `key`: which of the two was written from examples, pair by pair. */
 export function scorePicks(picks: string, key: ("A" | "B")[]) {
   const withExamples = key.filter((side, i) => picks[i] === side).length;
@@ -52,16 +75,20 @@ export type Person = { id: string; fullName: string; tier: ClosenessTier | null;
 export type Case = {
   person: Person;
   channel: Channel;
-  /** Null: the draft without examples picks one, and the other is given it. */
+  /** Null: a draft without examples picks one and is thrown away, and both drafts are given it. */
   purpose: string | null;
   /** See `Expected` in `./draft-format-checks`. */
   forbid?: RegExp;
-  /** What the sender really wrote on this channel, for the judge and the style matches. Never stored. */
+  /** What the sender really wrote to other people on this channel, for the judge and the style matches. Never stored. */
   heldBack: { fullName: string; text: string }[];
 };
 export type Sender = {
+  user: string;
+  label: string;
   name: string;
   bio: string | null;
+  /** Whether Orbit has a learned description of how they write. */
+  described: boolean;
   /** Everybody who goes into the database, the people drafted to included. */
   people: Person[];
   cases: Case[];
@@ -95,13 +122,18 @@ const HELD_BACK: Record<Channel, Case["heldBack"]> = {
   ],
 };
 
-/** Short, lower case, one question, "yo" and "later, J": nothing the house format would write. */
-export function inventedSender(): Sender {
-  const past = PAST.map(({ to, tier, channel, text }, i) =>
+/**
+ * Short, lower case, one question, "yo" and "later, J": nothing the house format would write.
+ * `launch` is what the feature meets first: LinkedIn messages are all there is to learn from, the
+ * drafts are emails, and nothing has described the style yet.
+ */
+function inventedSender(launch: boolean): Sender {
+  const messages = PAST.filter(({ channel }) => !launch || channel === "linkedin");
+  const past = messages.map(({ to, tier, channel, text }, i) =>
     person(to, tier, [{ type: channel === "email" ? "email" : "linkedin_message", direction: "out", text, date: daysAgo(40 + i * 9) }])
   );
   const about = (type: Row["type"], days: number, text: string): Row => ({ type, text, date: daysAgo(days), ...(type === "linkedin_message" && { direction: "in" }) });
-  const cases: Omit<Case, "heldBack">[] = [
+  const all: Omit<Case, "heldBack">[] = [
     {
       person: person("Grace Lindqvist", "mid", [about("meeting", 60, "Showed her my portfolio. Offered to pass my resume to their design lead if I sent it to her.")], { title: "Engineering Manager", company: "Harbor Health" }),
       channel: "email",
@@ -144,31 +176,50 @@ export function inventedSender(): Sender {
       purpose: "Offer to speak to her class in the spring",
     },
   ];
+  const cases = all.filter(({ channel }) => !launch || channel === "email");
   return {
+    user: launch ? "eval-voice-launch" : "eval-voice-emails",
+    label: launch ? "At launch: emails, from LinkedIn messages only, without a description" : "With emails of their own, LinkedIn messages and a description",
     name: "Jonah Pike",
     bio: "Product designer in Durham, starting a small design studio for climate companies.",
+    described: !launch,
     people: [...past, ...cases.map((c) => c.person)],
     cases: cases.map((c) => ({ ...c, heldBack: HELD_BACK[c.channel] })),
-    facts: PAST.map((p) => p.fact),
+    facts: messages.map((p) => p.fact),
   };
 }
+
+/** Each has to pass by itself. */
+export const inventedSenders = (): Sender[] => [inventedSender(false), inventedSender(true)];
 
 /* -------------------------------------------------------------- a LinkedIn export ---- */
 
 /** An error whose message is ours, so it is safe to print next to somebody's messages. */
 export class Stop extends Error {}
 
-const PAIRS = 10;
-/** Only for comparing texts here; no hash leaves this file. */
-const SALT = "eval-draft-voice";
+export const PAIRS = 10;
+
+/** Whether a text is one of these messages, a light edit of one, or quotes one: a quarter of the four-word runs of either are in the other. */
+export function isOrQuotes(held: string[]): (text: string) => boolean {
+  const each = held.map((one) => textRuns(one, 4));
+  const known = new Set(each.flat());
+  return (text) => {
+    const runs = textRuns(text, 4);
+    const here = new Set(runs);
+    return matchesRuns(runs, known) || each.some((one) => matchesRuns(one, here));
+  };
+}
 
 /**
  * The owner of a LinkedIn export. The first ten of their latest threads that fit are drafted to,
- * with the last message to each person held back, along with everything after it and any copy
- * they sent somebody else.
+ * with the last message to each person held back, along with everything after it and any message
+ * to anybody that repeats or quotes it. `before`, a day like 2026-03-01, leaves out every message
+ * from that day on.
  */
-export function senderFromExport(csv: string): Sender {
-  const { messages } = parseLinkedInMessagesCsv(csv);
+export function senderFromExport(csv: string, before?: string): Sender {
+  // Also not a day the calendar lacks, which would roll over into the next month.
+  if (before !== undefined && new Date(before).toJSON()?.slice(0, 10) !== before) throw new Stop("--before needs a day like 2026-03-01");
+  const messages = parseLinkedInMessagesCsv(csv).messages.filter((m) => !before || (m.parsedDate && m.parsedDate < new Date(before)));
   const self = resolveSelfIdentity(messages);
   if (!self.confident) throw new Stop("Can’t tell from this file whose messages they are");
 
@@ -183,35 +234,50 @@ export function senderFromExport(csv: string): Sender {
     threads.set(slug, thread);
   }
 
-  const people: Person[] = [];
-  const cases: Case[] = [];
-  for (const { fullName, ids } of threads.values()) {
+  const byConversation = Map.groupBy(messages, (m) => m.conversationId);
+  const talks = [...threads.values()].map(({ fullName, ids }) => {
     // Without a date nobody can say whether it came after the held-back one.
-    const rows = messages
+    const rows = [...ids]
+      .flatMap((id) => byConversation.get(id) ?? [])
       .flatMap((m): Row[] => {
         const direction = messageDirection(m, self);
-        return ids.has(m.conversationId) && m.content.trim() && m.parsedDate && direction
+        return m.content.trim() && m.parsedDate && direction
           ? [{ type: "linkedin_message", direction, text: m.content, date: m.parsedDate }]
           : [];
       })
       .sort((a, b) => a.date.getTime() - b.date.getTime());
     const last = rows.findLast((row) => row.direction === "out");
-    const before = rows.filter((row) => last && row.date < last.date);
-    // "Thanks!" shows no style to compare with, and with nothing before it a draft has no topic.
-    const held = cases.length < PAIRS && last && before.length && cleanExample(last.text, { fullName, preferredName: null }) ? last : null;
-    const one = person(fullName, held ? "mid" : null, held ? before : rows);
-    people.push(one);
-    if (held) cases.push({ person: one, channel: "linkedin", purpose: null, heldBack: [{ fullName, text: held.text }] });
+    return { fullName, rows, last, earlier: rows.filter((row) => last && row.date < last.date) };
+  });
+  // "Thanks!" shows no style to compare with.
+  let fit = talks.filter(({ fullName, last }) => last && cleanExample(last.text, { fullName, preferredName: null }));
+  let drafted: typeof fit;
+  let isHeld: (text: string) => boolean;
+  // With nothing before it a draft has no topic, and what repeats a held-back message is not there
+  // either. Leaving somebody out changes what is held back, so look again until all of them fit.
+  for (;;) {
+    drafted = fit.slice(0, PAIRS);
+    isHeld = isOrQuotes(drafted.map(({ last }) => last!.text));
+    const bare = new Set(drafted.filter(({ earlier }) => earlier.every((row) => isHeld(row.text))));
+    if (!bare.size) break;
+    fit = fit.filter((talk) => !bare.has(talk));
   }
-  if (cases.length < PAIRS) throw new Stop(`Needs ${PAIRS} people they wrote to one to one, and this file has ${cases.length}`);
+  if (drafted.length < PAIRS) throw new Stop(`Needs ${PAIRS} people they wrote to one to one, and this file has ${drafted.length}`);
 
-  const heldRuns = new Set(cases.flatMap((c) => fingerprint(SALT, c.heldBack[0]!.text)));
-  for (const one of people) one.rows = one.rows.filter((row) => !matchesRuns(fingerprint(SALT, row.text), heldRuns));
+  const people = talks.map((talk) => {
+    const held = drafted.includes(talk);
+    return person(talk.fullName, held ? "mid" : null, (held ? talk.earlier : talk.rows).filter((row) => !isHeld(row.text)));
+  });
+  const heldBack = drafted.map(({ fullName, last }) => ({ fullName, text: last!.text }));
   return {
+    user: "eval-voice-export",
+    label: "The owner of the export",
     name: messages.find((m) => messageDirection(m, self) === "out")?.from.trim() ?? "",
     bio: null,
+    described: true,
     people,
-    cases,
+    // The judge is told the drafts are to somebody else, so never what they wrote to this person.
+    cases: drafted.map((talk, i) => ({ person: people[talks.indexOf(talk)]!, channel: "linkedin", purpose: null, heldBack: heldBack.filter((_, at) => at !== i) })),
     facts: [],
   };
 }
