@@ -155,7 +155,7 @@ export function UnifiedOutreachHub({
       {activeTab === "campaigns" && (
         <div className="space-y-6 reveal-mount">
           {campaigns.length > 0 && (
-            <div className="rounded-2xl border border-border/70 bg-card p-5">
+            <div className="panel p-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <span className="text-xs font-medium text-muted-foreground">Overall Performance</span>
@@ -237,7 +237,7 @@ export function UnifiedOutreachHub({
       {activeTab === "integrations" && (
         <div className="space-y-6 reveal-mount">
           {/* Email Accounts Card */}
-          <div className="rounded-2xl border border-border/70 bg-card p-5 space-y-4">
+          <div className="panel p-5 space-y-4">
             <div>
               <h3 className="font-semibold text-ink text-base flex items-center gap-2">
                 <Mail className="h-4 w-4 text-primary" />
@@ -313,7 +313,7 @@ export function UnifiedOutreachHub({
 
           {/* 5-Hour Plan Quota Limits */}
           {quota && (
-            <div className="rounded-2xl border border-border/70 bg-card p-5 space-y-4">
+            <div className="panel p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-semibold text-ink text-base flex items-center gap-2">
@@ -379,7 +379,7 @@ export function UnifiedOutreachHub({
           )}
 
           {/* Web Scraping & Profile Search Card */}
-          <div className="rounded-2xl border border-border/70 bg-card p-5 space-y-3">
+          <div className="panel p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="font-semibold text-ink text-base flex items-center gap-2">

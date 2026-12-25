@@ -26,6 +26,10 @@ export const IMPORT_COPY = {
   linkAddFailed: "Couldn’t add them — try again in a moment",
   linkNameGuessed:
     "Their name is read from the link — check it on their page",
+  // --- A calendar import that logged nothing, and why (`nothingLoggedMessage`) -------------
+  meetingsNoGuests: "No meetings logged — none of the events in that file has a guest list",
+  meetingsNobodyKnown: "No meetings logged — nobody on those invites is in your contacts yet",
+  meetingsAllLogged: "Nothing new to log — those meetings were already in your orbit",
   dropTitle: "Drop anything here",
   dropBody:
     "A LinkedIn export (the whole ZIP is fine), a contacts file, a calendar, a whole folder — or a LinkedIn profile link. Orbit works out what each one is",
@@ -92,3 +96,13 @@ export const IMPORT_COPY = {
 } as const;
 
 export type ImportCopyKey = keyof typeof IMPORT_COPY;
+
+/**
+ * Matching nobody is not the same as having logged it all before: `contactsUpdated` counts the
+ * people the file's invites matched. Here, not in `import-finish.ts`: the import runner is on
+ * every app page, and that import cost each of them 1.6 KB.
+ */
+export function nothingLoggedMessage(status: { totalRows: number; contactsUpdated: number }): string {
+  if (status.totalRows === 0) return IMPORT_COPY.meetingsNoGuests;
+  return status.contactsUpdated === 0 ? IMPORT_COPY.meetingsNobodyKnown : IMPORT_COPY.meetingsAllLogged;
+}

@@ -362,5 +362,13 @@ console.log("\nEdges match the fit (the old hand-maintained invariant)");
   );
 }
 
+{
+  const linked = (notes: string) =>
+    buildPeerEdges([contact("a", { fullName: "Tom King", company: "Acme" }), contact("b", { fullName: "Dana Whitfield", company: "Globex", notes })], { metrics: true })
+      .some((e) => e.reason === "mention");
+  check("a surname inside another word links nobody", !linked("Looking for a job in marketing"));
+  check("…and the name itself still does", linked("Introduced by Tom King"));
+}
+
 console.log("\nAll graph-layout smoke checks passed.\n");
 process.exit(0);

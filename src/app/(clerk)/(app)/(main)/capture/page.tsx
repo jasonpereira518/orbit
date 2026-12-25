@@ -21,6 +21,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { RememberBackHref } from "@/components/layout/back-link";
 import { findEventById } from "@/lib/calendar-events";
 import { userTimeZone } from "@/lib/meeting-context";
+import { eventDays } from "@/lib/calendar-free";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { CLOUD_NOTES_SURFACE_KEY, NOTION_SURFACE_KEY } from "@/lib/surfaces";
 import { isSurfaceLive } from "@/lib/surface-visibility";
@@ -169,7 +170,7 @@ export default async function CapturePage({
           event.attendees.length ? ` with ${event.attendees.map((a) => a.name || a.email).join(", ")}` : ""
         }:\n`,
         hints: {
-          eventDate: ymdInZone(event.startAt, await userTimeZone(userId)),
+          eventDate: eventDays(event, await userTimeZone(userId)).first,
           interactionType: "meeting",
           seedPeople: event.attendees.map((a) => ({ name: a.name || null, email: a.email || null })),
         },

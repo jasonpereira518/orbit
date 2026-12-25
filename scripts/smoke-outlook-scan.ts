@@ -216,6 +216,32 @@ run(async () => {
     }
 
     // -------------------------------------------------------------------------------
+    console.log("a later scan adds to a recruiter, never takes away");
+    {
+      const name = `${MARK} Private Pat`;
+      const linkOf = async () => (await db.query.userRecruiterLinks.findFirst({ where: eq(userRecruiterLinks.recruiterId, (await sharedRow(name))!.id) }))!;
+      const first = await linkOf();
+      check("a scan marks a new recruiter contacted", first.status === "contacted", first.status);
+      const early = new Date("2026-01-05T09:00:00Z");
+      await db.update(userRecruiterLinks).set({ status: "active", emailCount: 9, firstEmailAt: early }).where(eq(userRecruiterLinks.id, first.id));
+      const h = harness({
+        headers: [header({ id: "m2", from: `${name} <pat.private@agency.test>` })],
+        classify: async () => ({ ...recruiterVerdict(name), companiesMentioned: [], rolesDiscussed: [], summary: null, roleInterviewingFor: null }),
+      });
+      await runOutlookRecruiterScanJob(await newJob(PRIVATE), h.deps);
+      const after = await linkOf();
+      check("their status stays where the user put it", after.status === "active", after.status);
+      check("the first email stays the first", after.firstEmailAt?.getTime() === early.getTime(), String(after.firstEmailAt));
+      check("the latest email moves on", after.lastEmailAt!.getTime() >= first.lastEmailAt!.getTime());
+      check("the count never shrinks", after.emailCount === 9, String(after.emailCount));
+      check(
+        "a scan that learned nothing keeps the summary, role and lists",
+        after.aiSummary === first.aiSummary && after.roleInterviewingFor === "Engineer" && after.companiesMentioned?.join() === "Acme" && after.rolesDiscussed?.join() === "Engineer",
+        JSON.stringify([after.aiSummary, after.roleInterviewingFor, after.companiesMentioned, after.rolesDiscussed])
+      );
+    }
+
+    // -------------------------------------------------------------------------------
     console.log("triage: only a real, in-window, in-inbox human becomes a candidate");
     {
       const h = harness({

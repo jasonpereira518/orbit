@@ -212,3 +212,8 @@ export function formatDayTime(value: DateInput, options: HouseOptions = {}): str
 export function formatTime(value: DateInput, options: Pick<HouseOptions, "timeZone"> = {}): string {
   return house(value, TIME, options);
 }
+
+/** "November", with the year by the same rule as `formatDay`: "November 2025". */
+export function formatMonth(value: DateInput, options: HouseOptions = {}): string {
+  return house(value, { month: "long" }, options);
+}

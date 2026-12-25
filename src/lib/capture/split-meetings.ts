@@ -31,8 +31,9 @@ const MAX_HEADER_CHARS = 100;
 const MIN_SEGMENT_CHARS = 20;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const WEEKDAY = String.raw`(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+`;
-const MONTH = String.raw`(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?`;
+// Whole names and their abbreviations, never a prefix: "4 junior engineers" is not June 4th.
+const WEEKDAY = String.raw`(?:mon(?:day)?|tues?(?:day)?|wed(?:nesday|s)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b\.?,?\s+`;
+const MONTH = String.raw`(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?`;
 const LEAD = String.raw`^\s*(?:#{1,6}\s*)?(?:\*\*)?\s*(?:${WEEKDAY})?`;
 
 const PATTERNS: Array<{ re: RegExp; read: (m: RegExpExecArray) => [number | null, number, number] }> = [
@@ -50,7 +51,7 @@ const PATTERNS: Array<{ re: RegExp; read: (m: RegExpExecArray) => [number | null
   },
   // 3 Nov, 3rd November 2026
   {
-    re: new RegExp(`${LEAD}(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH}\\b(?:,?\\s+(\\d{4}))?`, "i"),
+    re: new RegExp(`${LEAD}(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH}(?:,?\\s+(\\d{4}))?`, "i"),
     read: (m) => [m[3] ? Number(m[3]) : null, MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, Number(m[1])],
   },
 ];

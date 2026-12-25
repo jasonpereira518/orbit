@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { cloudNoteFiles, cloudNoteSources, userSettings } from "@/db/schema";
 import {
@@ -16,6 +16,7 @@ import { classifyNoteDoc, HEAD_CHARS, type NoteVerdict } from "@/lib/cloud-notes
 import { extractCloudFiles, startCaptureRuns } from "@/lib/cloud-notes/extract";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { decideNoteDocs } from "@/lib/decisions/notes";
+import { DriveRateLimitedError } from "@/lib/drive";
 import { ReauthRequiredError } from "@/lib/errors";
 import { triageName } from "@/lib/imports/drive-triage";
 
@@ -40,6 +41,11 @@ const MAX_CHANGE_PAGES = 4;
  * shows up in the credit reports, give capture's parse a background twin and route these through it.
  */
 export const MAX_AUTO_EXTRACT = 5;
+/**
+ * How long a doc must go without an edit before it is auto-extracted. A doc is extracted once,
+ * so taking one mid-meeting kept the first half of the notes and lost the rest.
+ */
+const SETTLE_MS = 15 * 60_000;
 const LEASE_MS = 4 * 60_000;
 const RETRY_AFTER_ERROR_MS = 60 * 60_000;
 const RETRY_AFTER_REAUTH_MS = 24 * 60 * 60_000;
@@ -113,11 +119,17 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
     const ids = [...byId.keys()];
     const known = ids.length
       ? await db
-          .select({ fileId: cloudNoteFiles.fileId })
+          .select({ id: cloudNoteFiles.id, fileId: cloudNoteFiles.fileId, status: cloudNoteFiles.status, modifiedAt: cloudNoteFiles.modifiedAt })
           .from(cloudNoteFiles)
           .where(and(eq(cloudNoteFiles.userId, userId), eq(cloudNoteFiles.provider, provider), inArray(cloudNoteFiles.fileId, ids)))
       : [];
     const knownIds = new Set(known.map((k) => k.fileId));
+    // One still waiting that was edited again: note when, so step 6 waits for the edits to stop.
+    for (const row of known) {
+      const modifiedAt = new Date(byId.get(row.fileId)!.modifiedTime);
+      if (row.status !== "found" || !(modifiedAt.getTime() > (row.modifiedAt?.getTime() ?? 0))) continue;
+      await db.update(cloudNoteFiles).set({ modifiedAt }).where(eq(cloudNoteFiles.id, row.id));
+    }
     const fresh = [...byId.values()]
       .filter((f) => !knownIds.has(f.id))
       .sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime));
@@ -127,6 +139,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
     //    not queued — raise MAX_READS if real drives hit it).
     const candidates: Candidate[] = [];
     let read = 0;
+    let rateLimited = false;
     for (const file of fresh) {
       const name = triageName(file.name);
       if (name.verdict === "no" && name.why !== "The name gives nothing to go on") continue;
@@ -140,6 +153,12 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
         head = (await readFileText(ctx, provider, file)).slice(0, HEAD_CHARS);
       } catch (err) {
         if (err instanceof ReauthRequiredError) throw err;
+        if (err instanceof DriveRateLimitedError) {
+          // Every read after this one would be refused too. Keep what was read, and hold the
+          // cursor below so the next pass is offered the rest again.
+          rateLimited = true;
+          break;
+        }
         continue; // gone, too big, or unreadable: not notes Orbit can extract anyway
       }
       const verdict = classifyNoteDoc({ name: file.name, head });
@@ -184,18 +203,44 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
           .returning()
       : [];
 
-    // 6. Auto-extract the new ones, never the backlog.
+    // 6. Auto-extract the new ones, never the backlog, once nobody is typing in them any more:
+    //    this pass's, and those an earlier pass left because they were still being edited.
     let autoExtracted = 0;
-    if (!fromBackfill && inserted.length) {
+    let retryExtract = false;
+    if (!fromBackfill && !rateLimited) {
       const settings = await db.query.userSettings.findFirst({
         where: eq(userSettings.userId, userId),
         columns: { cloudNotesAutoExtract: true },
       });
       if (settings?.cloudNotesAutoExtract === 1) {
-        const insertedIds = new Set(inserted.map((r) => r.fileId));
-        const picks = keep.filter((c) => insertedIds.has(c.file.id)).slice(0, MAX_AUTO_EXTRACT).map((c) => c.file);
-        const result = await extractCloudFiles(userId, { provider, files: picks, batchGroupId: crypto.randomUUID() }, { ctx }).catch(() => null);
+        const insertedIds = inserted.map((r) => r.id);
+        const stillEditedLastTime = source.lastScanAt
+          ? gt(cloudNoteFiles.modifiedAt, new Date(source.lastScanAt.getTime() - SETTLE_MS))
+          : undefined;
+        const ready = or(insertedIds.length ? inArray(cloudNoteFiles.id, insertedIds) : undefined, stillEditedLastTime);
+        const picks = ready
+          ? await db
+              .select()
+              .from(cloudNoteFiles)
+              .where(
+                and(
+                  eq(cloudNoteFiles.userId, userId),
+                  eq(cloudNoteFiles.provider, provider),
+                  eq(cloudNoteFiles.status, "found"),
+                  eq(cloudNoteFiles.fromBackfill, 0),
+                  lte(cloudNoteFiles.modifiedAt, new Date(now.getTime() - SETTLE_MS)),
+                  ready,
+                ),
+              )
+              .orderBy(desc(cloudNoteFiles.modifiedAt))
+              .limit(MAX_AUTO_EXTRACT)
+          : [];
+        const files = picks.map((r) => ({ id: r.fileId, name: r.name }));
+        const result = files.length
+          ? await extractCloudFiles(userId, { provider, files, batchGroupId: crypto.randomUUID() }, { ctx }).catch(() => null)
+          : null;
         if (result) {
+          retryExtract = result.rateLimited === true;
           autoExtracted = result.queued.length;
           if (result.queued.length) await (deps.startRuns ?? startCaptureRuns)(result.queued.map((q) => q.jobId));
         }
@@ -205,9 +250,10 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
     await db
       .update(cloudNoteSources)
       .set({
-        cursor,
-        backfilledAt: source.backfilledAt ?? now,
-        lastScanAt: now,
+        cursor: rateLimited ? (source.cursor ?? cursor) : cursor,
+        backfilledAt: source.backfilledAt ?? (rateLimited ? null : now),
+        // Step 6 looks back from here, so docs it could not read keep their place too.
+        lastScanAt: (rateLimited || retryExtract) && source.lastScanAt ? source.lastScanAt : now,
         nextScanAt: new Date(now.getTime() + SCAN_EVERY_MS),
         leaseUntil: null,
         lastError: null,

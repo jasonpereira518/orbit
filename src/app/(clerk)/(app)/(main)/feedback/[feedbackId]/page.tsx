@@ -34,7 +34,7 @@ export default async function FeedbackThreadPage({
       >
         <p className="mt-1 text-xs text-muted-foreground">{threadMeta(thread)}</p>
       </PageHeader>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden panel">
         <FeedbackChat initial={thread} />
       </div>
     </div>

@@ -43,7 +43,7 @@ import type { ExtractedOpportunity } from "@/lib/opportunity-extract";
 import { syncMemoryChunkMentions } from "@/lib/memory-chunks";
 import { enrichmentKeyFacts, takeawaysToSummary } from "@/lib/capture/person-enrichment";
 import { identityKeysFor } from "@/lib/duplicates";
-import { findIdentityOwners, identitiesForContact } from "@/lib/contact-identity";
+import { findIdentityOwners, identitiesForContact, withoutOthersPhone } from "@/lib/contact-identity";
 import { isHandle } from "@/lib/contact-name-guess";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { splitName } from "@/lib/names/parse";
@@ -455,7 +455,7 @@ export async function saveNoteBatch(
       // one contact is that contact: update them rather than minting a duplicate that the
       // identity claim would then leave orphaned.
       if (!contactId) {
-        const keys = identityKeysFor(fields);
+        const keys = await withoutOthersPhone(userId, parsed.name, identityKeysFor(fields));
         if (keys.length) {
           const owners = new Set((await findIdentityOwners(userId, keys)).map((o) => o.contactId));
           if (owners.size === 1) contactId = [...owners][0];

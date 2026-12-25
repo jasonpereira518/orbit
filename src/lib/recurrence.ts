@@ -170,18 +170,41 @@ export function seriesUidOf(uid: string): string {
 }
 
 /**
+ * The uid of each series' most recent PAST occurrence (ties: whichever is seen last) — the one
+ * occurrence allowed to ask for a post-meeting follow-up.
+ *
+ * `isOccurrenceUid` alone (skip every synthesized occurrence, keep only the series' bare-uid
+ * master) is not sufficient: an expansion window has a back edge, so a series whose DTSTART is
+ * older than it never EMITS its master occurrence at all — every occurrence a caller sees for
+ * that series carries a suffixed uid, and that check suppressed every one of them. That
+ * satisfies "at most one per series" only in the degenerate, zero-follow-ups sense.
+ *
+ * A non-recurring event is its own series of one (`seriesUidOf` returns its uid unchanged), so
+ * it is always the most recent of its series.
+ */
+export function latestPastOccurrences(events: Array<{ uid: string; start: Date | null }>, now: Date): Set<string> {
+  const latest = new Map<string, { uid: string; at: number }>();
+  for (const { uid, start } of events) {
+    if (!start || start.getTime() > now.getTime()) continue;
+    const series = seriesUidOf(uid);
+    const current = latest.get(series);
+    if (!current || start.getTime() >= current.at) latest.set(series, { uid, at: start.getTime() });
+  }
+  return new Set([...latest.values()].map((o) => o.uid));
+}
+
+/**
  * Whether `rule` is inside the subset this module actually knows how to expand.
  *
- * BYSETPOS only means something paired with BYDAY on a MONTHLY rule ("the last Friday").
+ * BYSETPOS only means something paired with BYDAY on a MONTHLY rule ("the last Friday"), and
+ * a numbered BYDAY ("2TU", "-1FR") says the same thing another way, so it too is MONTHLY only.
  * BYMONTHDAY only means something on a MONTHLY rule, and never alongside BYDAY (two
- * conflicting ways of picking the day). A bare MONTHLY+BYDAY with no BYSETPOS ("every Friday
- * of the month", i.e. several occurrences a month) is real RFC 5545 but outside what this
- * module was asked to support.
+ * conflicting ways of picking the day).
  *
  * Also rejects a BYMONTHDAY outside 1..31 (negative/"from the end of the month" values —
  * `-1` for "last day" — are real RFC 5545 but out of subset here) and a BYDAY code this
  * module doesn't know. Both matter beyond correctness: `monthlyByMonthDaySeries` and
- * `monthlySetPosSeries` walk forward a month at a time looking for a match, and a rule that
+ * `monthlyByDaySeries` walk forward a month at a time looking for a match, and a rule that
  * can never match would otherwise spin those generators forever with nothing to stop them —
  * this is the gate that keeps such a rule from ever reaching them.
  */
@@ -191,15 +214,21 @@ function isSupportedRule(rule: RecurrenceRule): boolean {
   const hasBySetPos = rule.bySetPos.length > 0;
 
   if (!Number.isFinite(rule.interval) || rule.interval < 1 || rule.interval > MAX_INTERVAL) return false;
-  if (hasByDay && rule.byDay.some((d) => !(d in WEEKDAY_INDEX))) return false;
+  if (hasByDay && rule.byDay.some((d) => !(d in WEEKDAY_INDEX) && !(rule.freq === "MONTHLY" && parseByDay(d)))) return false;
   if (hasByMonthDay && rule.byMonthDay.some((d) => d < 1 || d > 31)) return false;
 
   if (hasByMonthDay && hasByDay) return false;
   if (hasByMonthDay && rule.freq !== "MONTHLY") return false;
   if (hasBySetPos && !(rule.freq === "MONTHLY" && hasByDay && !hasByMonthDay)) return false;
   if (hasByDay && rule.freq !== "WEEKLY" && rule.freq !== "MONTHLY") return false;
-  if (hasByDay && rule.freq === "MONTHLY" && !hasBySetPos) return false;
   return true;
+}
+
+/** A MONTHLY rule's BYDAY entry: "TU" is every Tuesday (nth 0), "2TU" the second, "-1FR" the last Friday. */
+function parseByDay(code: string): { weekday: number; nth: number } | null {
+  const m = /^([+-]?[1-5])?([A-Z]{2})$/.exec(code);
+  const weekday = m ? WEEKDAY_INDEX[m[2]] : undefined;
+  return m && weekday !== undefined ? { weekday, nth: Number(m[1] ?? 0) } : null;
 }
 
 function civilToUtcMs(c: Civil): number {
@@ -216,7 +245,7 @@ function daysInMonth(y: number, mo: number): number {
 const DAY_MS = 86_400_000;
 
 /**
- * Defense in depth for `monthlyByMonthDaySeries` / `monthlySetPosSeries`: `isSupportedRule`
+ * Defense in depth for `monthlyByMonthDaySeries` / `monthlyByDaySeries`: `isSupportedRule`
  * should already keep a rule that can never match a day out of those generators, but a
  * generator that CAN spin forever on a bad rule is worse than one that gives up — 3 years of
  * consecutive empty months is well past any real "day N of the month" or "Nth weekday"
@@ -316,9 +345,12 @@ function* monthlyByMonthDaySeries(rule: RecurrenceRule, start: Civil): Generator
   }
 }
 
-/** MONTHLY with BYDAY + BYSETPOS: the Nth (or -1 = last) listed weekday of the month. */
-function* monthlySetPosSeries(rule: RecurrenceRule, start: Civil): Generator<Civil> {
-  const weekdayIndices = new Set(rule.byDay.map((d) => WEEKDAY_INDEX[d]).filter((n): n is number => n !== undefined));
+/**
+ * MONTHLY with BYDAY: every day of the month the entries name, then BYSETPOS (if any) picks
+ * the Nth (or -1 = last) of those. "2TU" and "TU" with BYSETPOS=2 are the same day.
+ */
+function* monthlyByDaySeries(rule: RecurrenceRule, start: Civil): Generator<Civil> {
+  const wanted = rule.byDay.map(parseByDay).filter((w) => w !== null);
   const startMs = civilToUtcMs(start);
   let y = start.y;
   let mo = start.mo;
@@ -328,9 +360,12 @@ function* monthlySetPosSeries(rule: RecurrenceRule, start: Civil): Generator<Civ
     const matches: number[] = [];
     const total = daysInMonth(y, mo);
     for (let d = 1; d <= total; d++) {
-      if (weekdayIndices.has(new Date(Date.UTC(y, mo - 1, d)).getUTCDay())) matches.push(d);
+      const weekday = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+      const nth = Math.ceil(d / 7);
+      const nthFromEnd = -Math.ceil((total - d + 1) / 7);
+      if (wanted.some((w) => w.weekday === weekday && (w.nth === 0 || w.nth === nth || w.nth === nthFromEnd))) matches.push(d);
     }
-    const selected = new Set<number>();
+    const selected = new Set<number>(rule.bySetPos.length === 0 ? matches : []);
     for (const pos of rule.bySetPos) {
       const day = pos > 0 ? matches[pos - 1] : matches[matches.length + pos];
       if (day !== undefined) selected.add(day);
@@ -379,7 +414,7 @@ function civilDateSeries(rule: RecurrenceRule, start: Civil, notBeforeMs?: numbe
       return rule.byDay.length > 0 ? weeklyByDaySeries(rule, start) : weeklySimpleSeries(rule, start, notBeforeMs);
     case "MONTHLY":
       if (rule.byMonthDay.length > 0) return monthlyByMonthDaySeries(rule, start);
-      if (rule.byDay.length > 0 && rule.bySetPos.length > 0) return monthlySetPosSeries(rule, start);
+      if (rule.byDay.length > 0) return monthlyByDaySeries(rule, start);
       return monthlySimpleSeries(rule, start);
     case "YEARLY":
       return yearlySimpleSeries(rule, start);

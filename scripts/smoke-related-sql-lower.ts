@@ -15,8 +15,7 @@ import { run } from "./smoke/_env";
 
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
-import { RELATED_SQL_LOWER } from "../src/lib/related-contacts";
-import { relatedSqlLower } from "../src/lib/related-contacts-sql";
+import { RELATED_SQL_LOWER, relatedSqlLower } from "../src/lib/related-contacts-sql";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {

@@ -6,7 +6,7 @@
 import "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, setAsideAbandonedCalendarEvents, type SchemaFailure } from "../src/db";
 import { PGlite } from "@electric-sql/pglite";
 import {
@@ -206,6 +206,14 @@ async function main() {
   );
   const byTitle = (await runTool(tool, USER, { query: "lisbon", limit: 20 }, { surface: "chat" })) as unknown[];
   check("query matches title words", Array.isArray(byTitle) && byTitle.length === 1);
+  // The all-day trip is a date: the evening before in New York, and still that date.
+  const tripDay = (await db.select().from(calendarEvents).where(and(eq(calendarEvents.userId, USER), eq(calendarEvents.allDay, true))))[0];
+  const tripDate = tripDay.startAt.toISOString().slice(0, 10);
+  const dayBeforeTrip = new Date(tripDay.startAt.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const onTheDay = (await runTool(tool, USER, { after: tripDate, before: tripDate, query: "lisbon", limit: 20 }, { surface: "chat" })) as Array<{ day: string }>;
+  check("an all-day event is found on its own date, and says that date", onTheDay.length === 1 && onTheDay[0].day === tripDate, JSON.stringify(onTheDay));
+  const theDayBefore = (await runTool(tool, USER, { after: dayBeforeTrip, before: dayBeforeTrip, query: "lisbon", limit: 20 }, { surface: "chat" })) as unknown[];
+  check("and not on the day before", theDayBefore.length === 0, JSON.stringify(theDayBefore));
   const otherSees = (await runTool(tool, OTHER, { query: "ada", limit: 20 }, { surface: "chat" })) as unknown[];
   check("another user cannot see these events", Array.isArray(otherSees) && otherSees.length === 0);
 

@@ -209,7 +209,7 @@ export default async function RecruitersPage({
             </p>
           </div>
         ) : (
-          <div className="rounded-2xl border border-border/70 bg-card">
+          <div className="panel">
             <RecruiterList
               recruiters={tab === "mine" ? filteredMine : discover}
               emptyMessage={

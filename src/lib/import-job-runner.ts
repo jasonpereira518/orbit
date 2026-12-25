@@ -26,7 +26,7 @@ import type { ChatConversationRowPayload } from "@/db/schema";
 import { MAX_APPEND_ROWS } from "@/lib/conversations/types";
 import { importPayloadFits } from "@/lib/capture-limits";
 import { UserFacingError, isUserFacingError } from "@/lib/errors";
-import { IMPORT_COPY } from "@/lib/imports/import-copy";
+import { IMPORT_COPY, nothingLoggedMessage } from "@/lib/imports/import-copy";
 import type { PickedDriveFile } from "@/lib/imports/drive-triage";
 import { type ImportProgressState } from "@/components/imports/import-utils";
 import {
@@ -471,7 +471,7 @@ function completionMessage(
   }
   if (!parts.length) {
     return logsMeetings
-      ? "Nothing new to log \u2014 those meetings were already in your orbit"
+      ? nothingLoggedMessage(status)
       : "Nothing new to import \u2014 everyone was already in your orbit";
   }
   return `Imported: ${parts.join(", ")}`;
