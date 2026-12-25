@@ -77,12 +77,13 @@ type GraphEvent = {
   attendees?: GraphAttendee[];
   organizer?: { emailAddress?: { name?: string; address?: string } };
   "@removed"?: { reason?: string };
-  // Read by the `calendar_events` window only (`toStoredEvent`); the delta sync never asks.
-  isAllDay?: boolean;
   isCancelled?: boolean;
+  /** The calendar owner's own answer. */
+  responseStatus?: { response?: GraphResponse };
+  // Read by the `calendar_events` window only (`toStoredEvent`).
+  isAllDay?: boolean;
   seriesMasterId?: string | null;
   onlineMeeting?: { joinUrl?: string } | null;
-  responseStatus?: { response?: GraphResponse };
   hideAttendees?: boolean;
   body?: { contentType?: string; content?: string };
 };
@@ -145,6 +146,9 @@ export function toParsedEvent(raw: GraphEvent): ParsedCalendarEvent | null {
           email: raw.organizer.emailAddress.address || "",
         }
       : null,
+    // What `classifyCalendarEvent` skips a meeting for: the owner said no, or it is off.
+    selfResponse: selfResponseOf(raw.responseStatus?.response),
+    status: raw.isCancelled ? "cancelled" : null,
   };
 }
 

@@ -204,6 +204,37 @@ async function main() {
     (await dismissReminder("some-other-user", generated.id)) === null
   );
 
+  // The reminder that IS the contact's follow-up: deleting it used to leave the clock running,
+  // so "Follow up with …" kept showing with nothing behind it to clear.
+  const clockOf = async (id: string) => {
+    const row = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
+    return `${row?.nextFollowUpAt?.toISOString() ?? null} ${row?.followUpStatus}`;
+  };
+  const [booked] = await db
+    .insert(contacts)
+    .values({ userId: USER, fullName: "Dana Booked", nextFollowUpAt: userDue, followUpStatus: "pending" })
+    .returning();
+  const [followUp] = await db
+    .insert(reminders)
+    .values({ userId: USER, contactId: booked.id, title: "Follow up with Dana Booked", dueDate: userDue, createdBy: "user", status: "pending" })
+    .returning();
+  const [separate] = await db
+    .insert(reminders)
+    .values({ userId: USER, contactId: booked.id, title: "Send Dana the deck", dueDate: new Date(userDue.getTime() + 86_400_000), createdBy: "user", status: "pending" })
+    .returning();
+  const before = await clockOf(booked.id);
+  await dismissReminder(USER, separate.id);
+  check("deleting another reminder about them leaves the follow-up alone", (await clockOf(booked.id)) === before);
+  const followUpSnap = await dismissReminder(USER, followUp.id);
+  check("deleting the follow-up clears the contact's clock", (await clockOf(booked.id)) === "null none", await clockOf(booked.id));
+  await restoreDismissedReminder(USER, followUpSnap!);
+  check("undo puts the clock back", (await clockOf(booked.id)) === before, await clockOf(booked.id));
+  const again = await dismissReminder(USER, followUp.id);
+  const newer = new Date(userDue.getTime() + 5 * 86_400_000);
+  await db.update(contacts).set({ nextFollowUpAt: newer, followUpStatus: "pending" }).where(eq(contacts.id, booked.id));
+  await restoreDismissedReminder(USER, again!);
+  check("undo never overwrites a follow-up booked since", (await clockOf(booked.id)) === `${newer.toISOString()} pending`, await clockOf(booked.id));
+
   // -------------------------------------------------------------- 3. chat turns
   section("A failed chat send leaves nothing behind");
 

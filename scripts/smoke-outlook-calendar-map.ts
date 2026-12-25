@@ -97,6 +97,16 @@ async function main() {
     String(networkEvents[0]?.externalIdBase)
   );
 
+  // --- The user's own answer, and a cancelled meeting ------------------------------------------
+  const kept = (extra: Record<string, unknown>) =>
+    toNetworkEvents([toParsedEvent({ ...REAL_EVENT, ...extra })!], [OWNER]).length;
+  check("a meeting the user declined is not logged", kept({ responseStatus: { response: "declined" } }) === 0);
+  check("a cancelled meeting is not logged", kept({ isCancelled: true }) === 0);
+  check(
+    "accepted, tentative, unanswered and their own meetings are",
+    (["accepted", "tentativelyAccepted", "notResponded", "organizer", "none"] as const).every((response) => kept({ responseStatus: { response }, isCancelled: false }) === 1)
+  );
+
   // --- A first run windows; an incremental run must NOT ---------------------------------------
   {
     const { impl, calls } = stubFetch({ value: [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=final" });

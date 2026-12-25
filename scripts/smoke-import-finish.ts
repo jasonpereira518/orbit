@@ -19,7 +19,7 @@ import {
 } from "../src/lib/imports/import-finish";
 import { importIdsFrom, isImportId } from "../src/lib/imports/import-ids";
 import type { UndoPreview } from "../src/lib/imports/import-undo";
-import { IMPORT_COPY } from "../src/lib/imports/import-copy";
+import { IMPORT_COPY, nothingLoggedMessage } from "../src/lib/imports/import-copy";
 import {
   ImportFinishCard,
   UndoDialogBody,
@@ -65,6 +65,22 @@ check("…and the button changes", "kind" in nobodyNew.action && nobodyNew.actio
 const calendar = finishCopy({ ...base, added: 0, existing: 0, meetingsLogged: 38, sources: ["work.ics"] });
 check("a calendar import reports meetings", calendar.headline.includes("38"));
 check("…and does not claim people", !calendar.headline.includes("0"));
+
+check(
+  "nobody on the invites: said so, never 'already in your orbit'",
+  nothingLoggedMessage({ totalRows: 12, contactsUpdated: 0 }) === "No meetings logged — nobody on those invites is in your contacts yet",
+  nothingLoggedMessage({ totalRows: 12, contactsUpdated: 0 })
+);
+check(
+  "no guests at all in the file",
+  nothingLoggedMessage({ totalRows: 0, contactsUpdated: 0 }) === "No meetings logged — none of the events in that file has a guest list",
+  nothingLoggedMessage({ totalRows: 0, contactsUpdated: 0 })
+);
+check(
+  "the same file again is already here",
+  nothingLoggedMessage({ totalRows: 12, contactsUpdated: 3 }) === "Nothing new to log — those meetings were already in your orbit",
+  nothingLoggedMessage({ totalRows: 12, contactsUpdated: 3 })
+);
 
 const several = finishCopy({ ...base, sources: ["Connections.csv", "messages.csv"] });
 check("several files are named", (several.detail ?? "").includes("Connections.csv") && (several.detail ?? "").includes("messages.csv"));

@@ -307,6 +307,17 @@ async function main() {
   );
   check("a real counterpart survives", participants.some((p) => p.email === "ada@example.com"));
 
+  // --- The owner's own PARTSTAT, on an invite that lists every guest's ------------------------
+  const invite = (mine: string, theirs: string) =>
+    toNetworkEvents(
+      parseIcsEvents(
+        ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:rsvp-1", "SUMMARY:Coffee with Ada", "DTSTART:20260310T150000Z", "DTEND:20260310T153000Z", `ATTENDEE;CN=Me;PARTSTAT=${mine}:mailto:${OWNER}`, `ATTENDEE;CN=Ada;PARTSTAT=${theirs}:mailto:ada@example.com`, "END:VEVENT", "END:VCALENDAR"].join("\n")
+      ) as Parameters<typeof toNetworkEvents>[0],
+      [OWNER]
+    ).length;
+  check("a meeting the owner declined is not logged", invite("DECLINED", "ACCEPTED") === 0);
+  check("one they accepted is, whatever the guest said", invite("ACCEPTED", "DECLINED") === 1);
+
   // --- An incremental run sends the stored sync token, and CalDAV has no time-range window ----
   {
     const { impl, calls } = stubFetch([xml(EMPTY_SYNC_RESPONSE)]);

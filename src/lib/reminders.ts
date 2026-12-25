@@ -1483,17 +1483,65 @@ export type CompletionSnapshot = {
   reminderId: string;
   previousStatus: string;
   closedActionItemIds: string[];
-  /**
-   * Present only when this completion also cleared the contact's follow-up clock, because the
-   * reminder WAS that follow-up (same contact, same due instant). Optional so a snapshot minted
-   * before the field existed still validates and still undoes.
-   */
-  clearedFollowUp?: {
-    contactId: string;
-    previousNextFollowUpAt: string;
-    previousFollowUpStatus: string | null;
-  };
+  clearedFollowUp?: ClearedFollowUp;
 };
+
+/**
+ * Present on a snapshot only when completing or deleting the reminder also cleared the contact's
+ * follow-up clock, because the reminder WAS that follow-up (same contact, same due instant).
+ * Optional so a snapshot minted before the field existed still validates and still undoes.
+ */
+export type ClearedFollowUp = {
+  contactId: string;
+  previousNextFollowUpAt: string;
+  previousFollowUpStatus: string | null;
+};
+
+/**
+ * Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
+ * outreach queue, the extension, capture) writes the SAME instant to the reminder and to
+ * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing or
+ * deleting it ends the follow-up. A different instant is a separate commitment and leaves the
+ * clock alone. Returns what Undo needs to put it back.
+ */
+async function clearFollowUpOf(
+  userId: string,
+  reminder: { contactId: string | null; dueDate: Date | null }
+): Promise<ClearedFollowUp | undefined> {
+  if (!reminder.contactId || !reminder.dueDate) return undefined;
+  const db = await getDb();
+  const mine = and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId));
+  const contact = await db.query.contacts.findFirst({
+    where: mine,
+    columns: { nextFollowUpAt: true, followUpStatus: true },
+  });
+  if (contact?.nextFollowUpAt?.getTime() !== reminder.dueDate.getTime()) return undefined;
+  await db
+    .update(contacts)
+    .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
+    .where(mine);
+  return {
+    contactId: reminder.contactId,
+    previousNextFollowUpAt: reminder.dueDate.toISOString(),
+    previousFollowUpStatus: contact.followUpStatus ?? null,
+  };
+}
+
+/**
+ * Undo `clearFollowUpOf`, only while the clock is still what it left (cleared): a follow-up
+ * booked since is newer and wins — the same rule as `unsnoozeReminder`.
+ */
+async function restoreFollowUp(userId: string, cleared: ClearedFollowUp): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      nextFollowUpAt: new Date(cleared.previousNextFollowUpAt),
+      followUpStatus: cleared.previousFollowUpStatus,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, cleared.contactId), eq(contacts.userId, userId), isNull(contacts.nextFollowUpAt)));
+}
 
 /**
  * Days between completing a follow-up and when it was due, rounded to the nearest whole day:
@@ -1528,15 +1576,6 @@ export async function completeReminder(
     columns: { status: true, contactId: true, dueDate: true },
   });
   if (!reminder) return null;
-
-  // Read the contact's clock BEFORE any write, as `snoozeReminderTo` does, so Undo can put it back.
-  const contact =
-    reminder.contactId && reminder.dueDate
-      ? await db.query.contacts.findFirst({
-          where: and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId)),
-          columns: { nextFollowUpAt: true, followUpStatus: true },
-        })
-      : null;
 
   // `completed_at` is stamped on the transition only. A reminder that is already done keeps
   // the instant it was first completed (a double-click, a retry, an offline replay), and a
@@ -1574,27 +1613,7 @@ export async function completeReminder(
     )
     .returning();
 
-  // Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
-  // outreach queue, the extension, capture) writes the SAME instant to the reminder and to
-  // `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing it
-  // finishes the follow-up. A different instant is a separate commitment and leaves the clock alone.
-  let clearedFollowUp: CompletionSnapshot["clearedFollowUp"];
-  if (
-    reminder.contactId &&
-    reminder.dueDate &&
-    contact?.nextFollowUpAt &&
-    contact.nextFollowUpAt.getTime() === reminder.dueDate.getTime()
-  ) {
-    await db
-      .update(contacts)
-      .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
-      .where(and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId)));
-    clearedFollowUp = {
-      contactId: reminder.contactId,
-      previousNextFollowUpAt: contact.nextFollowUpAt.toISOString(),
-      previousFollowUpStatus: contact.followUpStatus ?? null,
-    };
-  }
+  const clearedFollowUp = await clearFollowUpOf(userId, reminder);
 
   return {
     reminderId,
@@ -1643,24 +1662,7 @@ export async function reopenReminder(
       );
   }
 
-  // The clock only while it is still what the completion left (cleared): a follow-up booked
-  // since is newer and wins — the same rule as `unsnoozeReminder`.
-  if (snap.clearedFollowUp) {
-    await db
-      .update(contacts)
-      .set({
-        nextFollowUpAt: new Date(snap.clearedFollowUp.previousNextFollowUpAt),
-        followUpStatus: snap.clearedFollowUp.previousFollowUpStatus,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(contacts.id, snap.clearedFollowUp.contactId),
-          eq(contacts.userId, userId),
-          isNull(contacts.nextFollowUpAt)
-        )
-      );
-  }
+  if (snap.clearedFollowUp) await restoreFollowUp(userId, snap.clearedFollowUp);
 
   return { restored: true };
 }
@@ -1673,6 +1675,7 @@ export async function reopenReminder(
 export type DismissSnapshot = {
   reminderId: string;
   previousStatus: string;
+  clearedFollowUp?: ClearedFollowUp;
 };
 
 export async function dismissReminder(
@@ -1682,7 +1685,7 @@ export async function dismissReminder(
   const db = await getDb();
   const reminder = await db.query.reminders.findFirst({
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
-    columns: { status: true },
+    columns: { status: true, contactId: true, dueDate: true },
   });
   if (!reminder || reminder.status === "dismissed") return null;
 
@@ -1694,7 +1697,8 @@ export async function dismissReminder(
   // One per reminder: a dismiss, restore and second dismiss is still "dismissed once".
   track("followup_dismissed", { reminder_id: reminderId }, { userId, id: eventId("followup_dismissed", reminderId) });
 
-  return { reminderId, previousStatus: reminder.status };
+  const clearedFollowUp = await clearFollowUpOf(userId, reminder);
+  return { reminderId, previousStatus: reminder.status, ...(clearedFollowUp ? { clearedFollowUp } : {}) };
 }
 
 /** Reverse a `dismissReminder`, only while the reminder is still dismissed. */
@@ -1714,5 +1718,6 @@ export async function restoreDismissedReminder(
       )
     )
     .returning(); // bare: a field selector breaks over the Db union
+  if (restored.length > 0 && snap.clearedFollowUp) await restoreFollowUp(userId, snap.clearedFollowUp);
   return { restored: restored.length > 0 };
 }
