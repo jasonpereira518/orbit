@@ -142,7 +142,8 @@ function DraftEditorBlock({
   const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(null);
   // The block as the answer wrote it, compared with what is copied or sent (`recordDraftOutcome`).
   const aiBody = useRef(draft.body);
-  const recorded = useRef(new Set<string>());
+  /** The text last reported as used. */
+  const recorded = useRef<string | null>(null);
 
   // What was last written and what is waiting to be, read by the timer and the blur handler.
   const latest = useRef({ subject, body });
@@ -211,10 +212,10 @@ function DraftEditorBlock({
 
   const current = (): ComposeText => ({ subject, body, aiBody: aiBody.current });
 
-  /** The answer's draft next to what was used, to learn edits made again and again. Once per text. */
+  /** The answer's draft next to what was used, to learn edits made again and again. Not twice in a row for one text. */
   function recordUse(used: ComposeText) {
-    if (recorded.current.has(used.body)) return;
-    recorded.current.add(used.body);
+    if (recorded.current === used.body) return;
+    recorded.current = used.body;
     void recordDraftOutcome({
       surface: "chat",
       kind: email ? "email" : "linkedin",

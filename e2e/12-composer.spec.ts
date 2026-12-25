@@ -366,6 +366,11 @@ test("a draft that leaves by hand is reported once, by ⌘C, ⌘X or the button"
   await expect(box.getByText("Did you send it?")).toBeVisible();
   await page.waitForTimeout(500);
   expect(reported).toHaveLength(5);
+
+  // Back to words that left before: they are the last to leave now, so they are told again.
+  await message.fill(`${draft} Coffee soon?`);
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported.slice(5)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
 });
 
 test("an email too long to fill in is reported once copied, even if its window is blocked", async ({ page }) => {

@@ -2,7 +2,8 @@
  * Learning the changes a user keeps making to Orbit's drafts.
  *
  * Every time a drafted message is sent or copied (Chat, the composer, a campaign), the draft
- * as Orbit wrote it and the text the user actually used are kept as a pair, if they differ.
+ * as Orbit wrote it and the text the user actually used are kept as a pair, if they differ. One
+ * draft leaves one pair, however often it is copied on the way: the last text that left.
  * Once 3 unread pairs have piled up, one model call reads the newest pairs and writes down only
  * the changes made in at least 3 of them, as up to 5 short rules ("cuts the closing pleasantry",
  * "says Hey, not Hi"). Every later draft is told them, below the user's own notes and learned
@@ -66,8 +67,10 @@ export async function recordDraftEdit(
   if (input.aiText === null) return false;
   const aiText = input.aiText.slice(0, TEXT_MAX);
   const finalText = input.finalText.slice(0, TEXT_MAX);
-  if (!isMeaningfulEdit(aiText, finalText)) return false;
   const db = await getDb();
+  // Copied, changed, copied again, sent: a rule needs 3 drafts, not 3 texts from one.
+  await db.delete(draftEdits).where(and(eq(draftEdits.userId, userId), eq(draftEdits.aiText, aiText)));
+  if (!isMeaningfulEdit(aiText, finalText)) return false;
   const settings = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
     columns: { writingEditLessons: true, writingEditLessonsUpdatedAt: true },

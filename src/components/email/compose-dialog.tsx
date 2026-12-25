@@ -185,7 +185,8 @@ export function ComposeDialog({
   /** Tabs a draft was asked for in this window, and tabs with a call still out. */
   const drafted = useRef(new Set<ComposeChannel>());
   const inFlight = useRef(new Set<ComposeChannel>());
-  const recorded = useRef(new Set<string>());
+  /** The text last reported as used, per tab. */
+  const recorded = useRef<PerTab<string>>({});
 
   const hold = useCallback((next: Held) => {
     heldRef.current = next;
@@ -436,12 +437,12 @@ export function ComposeDialog({
 
   /**
    * Orbit's draft next to what was used, to learn edits made again and again. Handed-in text has
-   * no draft to compare it with, and is only remembered as not theirs. Once per text.
+   * no draft to compare it with, and is only remembered as not theirs. Not twice in a row for one
+   * text, but again when it is back after another: what counts is the last that left.
    */
   function recordUse(tab: ComposeChannel, used: ComposeText) {
-    const id = `${tab}\n${used.body}`;
-    if (onlyTyped(used) || recorded.current.has(id)) return;
-    recorded.current.add(id);
+    if (onlyTyped(used) || recorded.current[tab] === used.body) return;
+    recorded.current[tab] = used.body;
     void recordDraftOutcome({
       surface: request.origin === "follow_up" ? "follow_up" : "compose",
       kind: TAB[tab].learn,
