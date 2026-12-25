@@ -406,6 +406,36 @@ test("words Cosmo types into the box are not taken for the person’s own", asyn
   await expect.poll(() => reported.slice(1)).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role? Lunch?" }]);
 });
 
+test("the box is free as soon as the text is copied or its window is open, however slow recording it is", async ({ page }) => {
+  await addPerson(page, everyDetail("Slow Record"));
+  const box = await openComposer(page, "Slow Record");
+  const message = messageIn(box);
+  const ways = [["LinkedIn", "Copy and open LinkedIn"], ["Email", "Open in Gmail"]] as const;
+  // Before anything is held: Next sends one server call at a time, so a draft would wait too.
+  await box.getByRole("tab", { name: ways[0][0] }).click();
+  await press(box, "Draft it");
+  await expect(message).toHaveValue(/stub draft/);
+  await box.getByRole("tab", { name: ways[1][0] }).click();
+  await expect(message).toHaveValue(/stub draft/);
+  const release = await holdCalls(page, '"aiText"');
+  const reported = reports(page);
+  for (const [tab, button] of [...ways].reverse()) {
+    await box.getByRole("tab", { name: tab }).click();
+    const draft = await message.inputValue();
+    await press(box, button);
+    await press(box, "Not yet");
+    await expect(message).toBeEditable({ timeout: 3_000 });
+    await message.press("ControlOrMeta+End");
+    await message.pressSequentially(" Lunch?");
+    await expect(message).toHaveValue(`${draft} Lunch?`);
+    await expect(box.getByRole("button", { name: button })).toBeEnabled();
+  }
+  // The first is still waiting for its answer, or this proved nothing.
+  expect(reported).toHaveLength(1);
+  await release();
+  await expect.poll(() => reported.length).toBe(2);
+});
+
 test("mark as sent logs the message, and Undo takes all of it back", async ({ page }) => {
   await addPerson(page, everyDetail("Mara Marked"));
   await untilHydrated(

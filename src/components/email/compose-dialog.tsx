@@ -71,7 +71,7 @@ import type { Revise } from "@/lib/follow-up-drafts";
 import type { TouchSnapshot } from "@/lib/follow-up-touch";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { buildLinkedInUrl, buildSmsUrl } from "@/lib/outreach-channels";
-import { useGuardedTransition } from "@/lib/single-flight";
+import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
@@ -174,8 +174,12 @@ export function ComposeDialog({
   });
   /** A send or "Mark as sent" under way: server work, so the window waits for it. */
   const [saving, startSave] = useGuardedTransition();
-  /** Text being copied or opened elsewhere. The question it ends in paints before this clears, so it never holds the window open. */
-  const [handing, startHandOff] = useGuardedTransition();
+  /**
+   * Text being copied or opened elsewhere. Not a transition: recording it is a server call that
+   * starts inside, and React would keep the window locked until that one has answered too.
+   */
+  const [handing, setHanding] = useState(false);
+  const handOnce = useSingleFlight();
   const sending = saving || handing;
   const fileInput = useRef<HTMLInputElement>(null);
   /** Tabs a draft was asked for in this window, and tabs with a call still out. */
@@ -535,7 +539,14 @@ export function ComposeDialog({
   function handOff() {
     if (count.over && !overAsked) return setOverAsked(true);
     setOverAsked(false);
-    startHandOff(() => copyOrOpen(current()));
+    void handOnce.run(async () => {
+      setHanding(true);
+      try {
+        await copyOrOpen(current());
+      } finally {
+        setHanding(false);
+      }
+    });
   }
 
   async function copyOrOpen(used: ReturnType<typeof current>) {
