@@ -306,6 +306,22 @@ function copying() {
   ];
   for (const [label, got, want] of cases) check(label, got === want, got === want ? "" : `${got}, not ${want}`);
 
+  console.log("\n...greetings and sign-offs");
+  const jay = "Hey {name}, it's Jay from Finch, are you free?";
+  const greeted: [label: string, got: "words" | "name" | null, want: "words" | "name" | null][] = [
+    ["a greeting to somebody else", copied("Hi Marcus,\n\nHow are you?", "I met Marcus there."), "name"],
+    ["...and a signature of somebody else's", copied("How are you?\n\nBest,\nMarcus", "I met Marcus there."), "name"],
+    ["a name in an example's greeting", copied("Ask Marcus.", "Hi Marcus and {name}, lunch on Friday?"), "name"],
+    ["a normal greeting", copied("Hi Sam,\n\nHow are you?", jay), null],
+    ["the sender's own signature, known from the context", copied("How are you?\n\nBest,\nJay Pereira", jay, "Name: Sam Lee\nSender: Jay Pereira\nCompany: Finch"), null],
+    ["...and refused when the context lacks it", copied("How are you?\n\nBest,\nJay Pereira", jay), "name"],
+    ["a group is no name", copied("How are you?\n\nAll the best,", "Hi All, lunch on Friday?"), null],
+    ["...there", copied("Is Anyone There or not?", "Hello There, lunch on Friday?"), null],
+    ["...or a team", copied("Say hello to the Team.", "Dear Team, lunch on Friday?"), null],
+    ["a greeting word is no name", copied("I wanted to say Hello.", "Hello {name}, lunch on Friday?"), null],
+  ];
+  for (const [label, got, want] of greeted) check(label, got === want, got === want ? "" : `${got}, not ${want}`);
+
   console.log("\n...words around the name");
   const around = "We should get you {name} and the whole crew together soon.";
   check("six words with a name in the middle", copied("We should get you Sam and the crowd.", around) === "words");

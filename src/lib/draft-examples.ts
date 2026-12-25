@@ -146,12 +146,12 @@ const NAME_WORDS = 3;
 const GREETING = /^(?:hi|hey|hello|dear|good (?:morning|afternoon|evening))(?![\p{L}\p{N}])(?:[ \t]+(?:(?:dr|mrs?|ms|mx|prof)\.|[^\s,.!?:]+)){0,3}[ \t]*(?:[,!:]|(?=\n|$))/iu;
 
 /**
- * A message without its greeting and sign-off, which everybody's share. A closing longer than a
- * sign-off's four words counts only when it ends in a comma: "Thanks for introducing me to the
- * team at Lark." says something. So does "Ask Marcus.": a name that signs has no full stop.
+ * A message without its sign-off. A closing longer than a sign-off's four words counts only when
+ * it ends in a comma: "Thanks for introducing me to the team at Lark." says something. So does
+ * "Ask Marcus.": a name that signs has no full stop.
  */
-function bodyOf(message: string): string {
-  const lines = message.trim().replace(GREETING, "").split("\n").map((line) => line.trim()).filter(Boolean);
+function withoutSignOff(message: string): string {
+  const lines = message.trim().split("\n").map((line) => line.trim()).filter(Boolean);
   const at = signOffAt(lines, (line) =>
     isClosing(line)
       ? canSignOff(line) || (line.endsWith(",") && plainWords(line).length <= 8)
@@ -160,6 +160,9 @@ function bodyOf(message: string): string {
   // Never the first line: a message is not all sign-off.
   return (at > 0 ? lines.slice(0, at) : lines).join("\n");
 }
+
+/** What the word runs are read from: everybody's greetings and sign-offs are alike. */
+const bodyOf = (message: string) => withoutSignOff(message.trim().replace(GREETING, ""));
 
 /** An example's runs of words. The name is cut out, and a run that went over it says after how many words. */
 function exampleRuns(body: string): string[] {
@@ -202,6 +205,8 @@ const NEVER_NAMES = new Set([
   ...HONORIFICS,
   ..."monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "),
   ..."linkedin zoom google gmail slack teams iphone ai ceo cto mba phd ok ps fyi christmas new year".split(" "),
+  // Greetings, and who they greet when it is a group.
+  ..."hi hey hello dear all team everyone everybody folks friends guys there both".split(" "),
 ]);
 /** In the given-name table, and also how an ordinary sentence opens. */
 const EVERYDAY_NAMES = new Set("will may mark grace hope bill frank rich chase drew".split(" "));
@@ -235,13 +240,13 @@ function namesIn(text: string): { name: string; certain: boolean }[] {
  * the person typed, or that this recipient's own history holds, is fine to write.
  */
 export function avoidFrom(userId: string, examples: VoiceExample[], context: string): Avoid {
-  const bodies = examples.map((example) => bodyOf(example.text));
   const typed = new Set(textKeys(context));
   const known = new Set(wordsOf(context).map(([word]) => nameOf(word)));
-  const runs = bodies.flatMap(exampleRuns).filter((run) => !typed.has(run));
+  const runs = examples.flatMap((example) => exampleRuns(bodyOf(example.text))).filter((run) => !typed.has(run));
   // A name that is only possibly one is marked "?" inside what is hashed.
-  const names = bodies
-    .flatMap((body) => namesIn(body.replaceAll("{name}", " ")))
+  // A greeting can name somebody else; the sign-off names only the sender.
+  const names = examples
+    .flatMap((example) => namesIn(withoutSignOff(example.text).replaceAll("{name}", " ")))
     .filter(({ name }) => !known.has(name))
     .map(({ name, certain }) => (certain ? name : `?${name}`));
   const hashed = (all: string[]) => [...new Set(all)].map((one) => hashRun(userId, one));
@@ -250,13 +255,12 @@ export function avoidFrom(userId: string, examples: VoiceExample[], context: str
 
 /** Whether a draft repeats a past message's words, or a name from one. */
 export function copies(userId: string, draft: string, avoid: Avoid): "words" | "name" | null {
-  const body = bodyOf(draft);
   const runs = new Set(avoid.runs);
-  if (runs.size && textKeys(body).some((key) => runs.has(hashRun(userId, key)))) return "words";
+  if (runs.size && textKeys(bodyOf(draft)).some((key) => runs.has(hashRun(userId, key)))) return "words";
   const names = new Set(avoid.names);
   const has = (name: string) => names.has(hashRun(userId, name));
-  // One of the two has to be certainly a name.
-  return namesIn(body).some(({ name, certain }) => has(name) || (certain && has(`?${name}`))) ? "name" : null;
+  // One of the two has to be certainly a name. All of the draft: a wrong name greets or signs too.
+  return namesIn(draft).some(({ name, certain }) => has(name) || (certain && has(`?${name}`))) ? "name" : null;
 }
 
 /** The note for the second attempt. It quotes nothing: that attempt has no examples, and a quote would bring them back. */
