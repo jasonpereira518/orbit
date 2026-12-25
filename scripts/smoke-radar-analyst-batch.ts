@@ -7,12 +7,14 @@
  *   - Batch writeback enforces `inputsHash` and `dossierHash` match so stale replies drop safely.
  *   - Batch draft writeback runs output guard scrubbing and respects `inputsHash`.
  *   - A batch draft is asked for with the same prompt as a clicked one, and cleaned up the same way.
- *   - One that copies a past message, or that a click would have sent back, never reaches its card.
+ *   - One that copies a past message never reaches its card; one that only breaks the format does,
+ *     cleaned up. What is dropped is counted once per batch, without a word of it.
  *
  * Run: npx tsx scripts/smoke-radar-analyst-batch.ts
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
+import { inspect } from "node:util";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { aiBatchJobs, appSurfaceFlags, interactions, recommendations, userSettings } from "../src/db/schema";
@@ -57,6 +59,22 @@ function installBatchStub() {
     batched = String(init?.body);
     return Response.json({ name: `batches/radar-draft-${process.pid}-${++seq}`, metadata: { state: "BATCH_STATE_PENDING" } });
   }) as typeof fetch;
+}
+
+/** What a call reports, two minutes on: a repeated warning is held back for one. */
+async function warnings(call: () => Promise<unknown>): Promise<unknown[][]> {
+  const { warn } = console;
+  const { now } = Date;
+  const seen: unknown[][] = [];
+  console.warn = (...args: unknown[]) => void seen.push(args);
+  Date.now = () => now() + 120_000;
+  try {
+    await call();
+  } finally {
+    console.warn = warn;
+    Date.now = now;
+  }
+  return seen;
 }
 
 /** Drafts written overnight for somebody whose past messages may be used. */
@@ -112,14 +130,14 @@ async function overnight(user: string) {
   t.check("a clean draft reaches the card", (await apply(off, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN && !(await cardDraft())?.voice);
   const TO_NOBODY = CLEAN.replace("there", "{name}");
   t.check("...and one with a {name}, which no example gave it", (await apply(off, TO_NOBODY)) === 1 && (await cardDraft())?.body === TO_NOBODY);
-  for (const [label, body] of [
-    ["flattery", "Hi there,\n\nWhat an amazing year for Finch."],
-    ["a false claim that something is attached", "Hi there,\n\nI've attached my notes on Finch."],
+  for (const [label, body, kept] of [
+    ["flattery", "Hi there,\n\nWhat an amazing year — for Finch!\n\nBest,\nJason", "Hi there,\n\nWhat an amazing year, for Finch.\n\nBest,\nJason Pereira"],
+    ["a false claim that something is attached", "Hi there,\n\nI've attached my notes on Finch!", "Hi there,\n\nI've attached my notes on Finch."],
   ] as const) {
-    t.check(`a click would send back ${label}: dropped`, (await apply(off, body)) === 0 && (await cardDraft()) === null);
+    t.check(`a click would ask again for ${label}, a batch can't: kept, cleaned up`, (await apply(off, body)) === 1 && (await cardDraft())?.body === kept, JSON.stringify((await cardDraft())?.body));
   }
   const onLinkedIn = { ...off, items: off.items.map((item) => ({ ...item, channel: "linkedin" as const, email: false })) };
-  t.check("...and so is a LinkedIn message over its limit", (await apply(onLinkedIn, "How is Finch? ".repeat(60))) === 0 && (await cardDraft()) === null);
+  t.check("...and so is a LinkedIn message over its limit", (await apply(onLinkedIn, "How is Finch? ".repeat(60))) === 1 && Boolean((await cardDraft())?.body.startsWith("How is Finch? How is Finch?")));
 
   console.log("\novernight, switch on");
   await db.insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
@@ -134,6 +152,24 @@ async function overnight(user: string) {
   t.check("...for its subject alone too", (await apply(payload, CLEAN, { subject: "Marcus and Finch" })) === 0 && (await cardDraft()) === null);
   t.check("...and for the examples' {name}", (await apply(payload, TO_NOBODY)) === 0 && (await cardDraft()) === null);
   t.check("a clean one keeps its voice", (await apply(payload, CLEAN)) === 1 && fromBoth((await cardDraft())?.voice));
+  t.check("one with flattery is kept with its voice", (await apply(payload, CLEAN.replace("How is", "Amazing! How is"))) === 1 && fromBoth((await cardDraft())?.voice));
+
+  /** One batch with these replies, all for the same card. Null: none came. */
+  const applyAll = async (bodies: (string | null)[]) => {
+    await empty();
+    const items = bodies.map((_, i) => ({ ...item!, customId: `d_${i}` }));
+    let applied = 0;
+    const warned = await warnings(async () => {
+      applied = await applyRadarDraftBatch(user, { version: 1, items }, bodies.map((text, i) => ({ customId: `d_${i}`, text, error: null, usage: {} })), NOW);
+    });
+    return { applied, warned };
+  };
+  const reply = (body: string) => JSON.stringify({ purpose: "Hear how Finch is doing", subject: "Finch this spring", body });
+  const mixed = await applyAll([reply(COPIED), "I can’t help with the shed roof", reply("  "), reply(CLEAN), null, reply(COPIED), reply("What an amazing year.")]);
+  const said = inspect(mixed.warned, { depth: 9 });
+  t.check("what is dropped is reported once per batch, copies and unreadable replies apart", mixed.applied === 2 && mixed.warned.length === 1 && /copied: 2, unreadable: 2\b/.test(said), said);
+  t.check("...without a word of a message, a name or who it was for", !/lark|shed|help|finch|marcus/i.test(said) && !said.includes(to.id) && !said.includes(to.fullName) && !said.includes(card!.id), said);
+  t.check("a batch that loses nothing reports nothing", (await applyAll([reply(CLEAN), null])).warned.length === 0);
   const old = { ...payload, items: payload.items.map(({ avoid: _avoid, voice: _voice, ...rest }) => rest) };
   t.check("a job queued before this still applies", (await apply(old, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN);
 

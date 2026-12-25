@@ -8,6 +8,7 @@ import { cleanSingleLine, fenceUntrusted, guardModelOutput, recordAiSecurityEven
 import type { VoiceUsed } from "@/lib/compose-text";
 import type { Avoid } from "@/lib/draft-examples";
 import {
+  CopiedDraftError,
   buildContactFollowUpDraftPrompt,
   finalizeFollowUpDraft,
 } from "@/lib/follow-up-drafts";
@@ -21,6 +22,7 @@ import {
   type RecommendationKind,
 } from "@/lib/radar/types";
 import { isMoment } from "@/lib/radar/week";
+import { reportError } from "@/lib/report-error";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 
@@ -433,7 +435,9 @@ export async function submitRadarDraftBatch(
 }
 
 /**
- * Applies finished `radar.draft` batch outcomes onto matching `recommendations` rows.
+ * Applies finished `radar.draft` batch outcomes onto matching `recommendations` rows. A card whose
+ * draft is dropped has none until somebody clicks for it, so how many were is reported, once per
+ * batch: numbers only, since the replies are written from people's messages and notes.
  */
 export async function applyRadarDraftBatch(
   userId: string,
@@ -444,10 +448,13 @@ export async function applyRadarDraftBatch(
   const outcomeById = new Map(outcomes.map((o) => [o.customId, o.text]));
   const db = await getDb();
   let applied = 0;
+  const dropped = { copied: 0, unreadable: 0, unsaved: 0 };
 
   for (const item of payload.items) {
     const raw = outcomeById.get(item.customId);
+    // No reply at all: the ledger has it as a failed request.
     if (!raw) continue;
+    let lost: keyof typeof dropped = "unreadable";
     try {
       const finalized = await finalizeFollowUpDraft(userId, item.contactId, raw, {
         contactName: item.contactName,
@@ -468,7 +475,10 @@ export async function applyRadarDraftBatch(
         });
       }
       const body = guarded.text.slice(0, DRAFT_MAX).trim();
-      if (!body) continue;
+      if (!body) {
+        dropped.unreadable++;
+        continue;
+      }
       const subject = guardModelOutput((finalized.subject ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
 
       const draft: RadarDraft = {
@@ -480,6 +490,7 @@ export async function applyRadarDraftBatch(
         voice: finalized.voice,
       };
 
+      lost = "unsaved";
       const updated = await db
         .update(recommendations)
         .set({ draft, updatedAt: now })
@@ -494,9 +505,14 @@ export async function applyRadarDraftBatch(
         .returning();
 
       if (updated.length > 0) applied++;
-    } catch {
-      // Ignore invalid or unparseable model draft items, and ones that needed a second attempt
+    } catch (err) {
+      // One bad draft must not cost the others theirs.
+      dropped[err instanceof CopiedDraftError ? "copied" : lost]++;
     }
+  }
+  if (dropped.copied || dropped.unreadable || dropped.unsaved) {
+    // Never the errors themselves: they can quote the reply.
+    reportError(new Error("Some batch drafts were dropped"), { where: "job.radar.draft-batch", userId, level: "warning", extra: dropped });
   }
   return applied;
 }

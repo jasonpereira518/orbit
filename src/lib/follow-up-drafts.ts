@@ -16,7 +16,7 @@ import { voiceOn } from "@/lib/own-words-store";
 import { reportAndContinue } from "@/lib/report-error";
 import { senderProfileBlock } from "@/lib/sender-profile";
 import { loadSenderBio, loadSenderName } from "@/lib/sender-profile-server";
-import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, retryNote, scrubDraft, type MessageKind } from "@/lib/message-format";
+import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, scrubDraft, type MessageKind } from "@/lib/message-format";
 import { gainedReach } from "@/lib/chat-draft";
 import { REFINE_KINDS } from "@/lib/chat-refine";
 import { UserFacingError } from "@/lib/errors";
@@ -689,7 +689,14 @@ export async function buildContactFollowUpDraftPrompt(
   });
 }
 
-/** A batch reply as the draft it becomes. Throws for one that a click would have sent back: no draft beats a copied one. */
+/** A batch draft that repeats one of the person's past messages. */
+export class CopiedDraftError extends Error {}
+
+/**
+ * A batch reply as the draft it becomes. It gets no second call, so one that breaks the format is
+ * kept, cleaned up like the clicked draft's last attempt. Throws when it can't be read, and
+ * `CopiedDraftError` when it repeats a past message: no draft beats a copied one.
+ */
 export async function finalizeFollowUpDraft(
   userId: string,
   contactId: string,
@@ -705,13 +712,11 @@ export async function finalizeFollowUpDraft(
   }
 ): Promise<FollowUpDraft> {
   const parsed = parseDraft(rawText);
-  // The clicked draft's cleanup, without its retry: a batch reply gets no second call.
-  const kind = followUpKind(meta.channel ?? undefined);
-  const scrubbed = scrubDraft(parsed.body, kind);
-  if (retryNote(scrubbed, kind) || (meta.avoid && copiedIn(userId, [parsed.body, parsed.subject, parsed.purpose], meta.avoid))) {
-    throw new Error("This batch draft needed a second attempt");
+  if (meta.avoid && copiedIn(userId, [parsed.body, parsed.subject, parsed.purpose], meta.avoid)) {
+    throw new CopiedDraftError("This batch draft repeats a past message");
   }
-  const draft = finishDraft(parsed, scrubbed.text, kind, meta.senderFullName);
+  const kind = followUpKind(meta.channel ?? undefined);
+  const draft = finishDraft(parsed, scrubDraft(parsed.body, kind).text, kind, meta.senderFullName);
   const guarded = guardModelOutput(draft.body);
   if (guarded.findings.length) {
     void recordAiSecurityEvent({
