@@ -930,7 +930,9 @@ export function ComposeDialog({
                     >
                       Not yet
                     </Button>
-                    <Button type="button" disabled={locked} onClick={markSent}>
+                    {/* It takes the place of the button just pressed, so the second click of a double-click
+                        lands on it. The keyboard counts 0. */}
+                    <Button type="button" disabled={locked} onClick={(e) => e.detail < 2 && markSent()}>
                       {sending && <Loader2 className="animate-spin" aria-hidden />}
                       Mark as sent
                     </Button>

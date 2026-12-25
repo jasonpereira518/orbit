@@ -473,6 +473,29 @@ test("mark as sent logs the message, and Undo takes all of it back", async ({ pa
   await expect(messageIn(box)).toHaveValue("An email I am still writing");
 });
 
+test("a double-click on Copy asks whether it was sent, and marks nothing", async ({ page }, { repeatEachIndex }) => {
+  // Its own person on every repeat: the database is shared, and the count below is of their rows.
+  const name = `Dunja Double ${repeatEachIndex}`;
+  await addPerson(page, { name, email: `dunja.double${repeatEachIndex}@example.com` });
+  await untilHydrated(
+    () => page.getByRole("button", { name: "3d", exact: true }).click({ timeout: 5_000 }),
+    () => expect(page.getByText(/^Due /).first()).toBeVisible({ timeout: 15_000 })
+  );
+  const box = await openComposer(page, name);
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill("Hi Dunja, congrats on the launch.");
+  // "Mark as sent" takes the place of the button, so the second click lands on it.
+  await box.getByRole("button", { name: "Copy message" }).dblclick();
+  // Long enough for a marking to close the window.
+  await page.waitForTimeout(5_000);
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" })).toHaveCount(0);
+  // The keyboard still answers at once, and finds the reminder open and nothing logged before it.
+  await box.getByRole("button", { name: "Mark as sent" }).press("Enter");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent — 1 reminder closed" })).toBeVisible();
+  await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 60_000 });
+});
+
 test("a tab with nothing saved says so and still drafts", async ({ page }) => {
   await addPerson(page, { name: "Dora Details", email: "dora.details@example.com" });
   const box = await openComposer(page, "Dora Details");
