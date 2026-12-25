@@ -59,7 +59,7 @@ console.log("Client: no second render after a revalidating action...");
 
   // Wave 2: every removed refresh below is paired with a server revalidatePath check.
   for (const [label, file] of [
-    ["constellation pin button: no router.refresh()", "src/components/contacts/constellation-pin-button.tsx"],
+    ["constellation choice in the more menu: no router.refresh()", "src/components/contacts/contact-more-menu.tsx"],
     ["contact brief card: no router.refresh()", "src/components/contacts/contact-brief-card.tsx"],
     ["contact next steps: no router.refresh()", "src/components/contacts/contact-next-steps.tsx"],
     ["contact timeline: no router.refresh()", "src/components/contacts/contact-timeline.tsx"],
@@ -92,7 +92,7 @@ console.log("\nServer: the actions still revalidate the page those components li
     /revalidatePath\("\/contacts"\)/.test(fnBody(contactsActions, "deleteContact"))
   );
   check(
-    "setConstellationPin revalidates /contacts/{id} (else restore pin button's refresh)",
+    "setConstellationPin revalidates /contacts/{id} (else restore the more menu's refresh)",
     /revalidatePath\(`\/contacts\/\$\{contactId\}`\)/.test(fnBody(contactsActions, "setConstellationPin"))
   );
   check(

@@ -50,6 +50,15 @@ export type ReminderFormValues = {
   actionKind?: ReminderActionKind | "auto";
 };
 
+type FormSeed = {
+  title: string;
+  description: string;
+  dueDate: string;
+  listId: string;
+  contact: { id: string; name: string } | null;
+  actionKind: ReminderActionKind | "auto";
+};
+
 /**
  * The due date as the picker's YYYY-MM-DD. A date-only value keeps its own date (see
  * `dueDayOf`); converting UTC midnight into a zone west of UTC showed the day before.
@@ -102,26 +111,30 @@ export function ReminderFormFields({
     "auto"
   );
 
+  // What the form opens with, by content. Callers build `initial` and `lists` as they render,
+  // and a page refreshes itself when its window is looked at again: filling the form whenever
+  // one of those objects was new wiped whatever was half typed.
+  const seed = JSON.stringify({
+    title: initial?.title ?? "",
+    description: initial?.description?.trim() || "",
+    dueDate: dueToInput(initial?.dueDate),
+    listId: initial?.listId || defaultListId || lists[0]?.id || "",
+    contact: initial?.contactId
+      ? { id: initial.contactId, name: initial.contactName?.trim() || "Linked contact" }
+      : null,
+    actionKind: mode === "create" ? "auto" : initial?.actionKind && initial.actionKind !== "auto" ? initial.actionKind : "task",
+  } satisfies FormSeed);
   useEffect(() => {
     if (!open) return;
-    setTitle(initial?.title ?? "");
+    const from = JSON.parse(seed) as FormSeed;
+    setTitle(from.title);
     setTitleError(null);
-    setDescription(initial?.description?.trim() || "");
-    setDueDate(dueToInput(initial?.dueDate));
-    setSelectedListId(initial?.listId || defaultListId || lists[0]?.id || "");
-    setContact(
-      initial?.contactId
-        ? { id: initial.contactId, name: initial.contactName?.trim() || "Linked contact" }
-        : null
-    );
-    setActionKind(
-      mode === "edit"
-        ? initial?.actionKind && initial.actionKind !== "auto"
-          ? initial.actionKind
-          : "task"
-        : "auto"
-    );
-  }, [open, initial, defaultListId, lists, mode]);
+    setDescription(from.description);
+    setDueDate(from.dueDate);
+    setSelectedListId(from.listId);
+    setContact(from.contact);
+    setActionKind(from.actionKind);
+  }, [open, seed]);
 
   function submit() {
     const trimmed = title.trim();
@@ -148,7 +161,8 @@ export function ReminderFormFields({
           await updateReminder(initial.id, {
             title: trimmed,
             description: description.trim() || null,
-            dueDate: dueDate || null,
+            // Only a new day: sending the same one back would drop the time it was set for.
+            ...(dueDate !== dueToInput(initial.dueDate) ? { dueDate: dueDate || null } : {}),
             ...(lists.length > 0 ? { listId: selectedListId || null } : {}),
             contactId: contact?.id ?? null,
             actionKind: kind,
@@ -334,9 +348,12 @@ export function ReminderFormDialog({
   lists,
   defaultListId,
   initial,
+  title = mode === "edit" ? "Edit reminder" : "New reminder",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The words on the button that opens it, when they differ. */
+  title?: string;
   mode: "create" | "edit";
   lists: Array<{ id: string; name: string }>;
   defaultListId?: string | null;
@@ -346,9 +363,7 @@ export function ReminderFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg" showCloseButton>
         <DialogHeader>
-          <DialogTitle>
-            {mode === "edit" ? "Edit reminder" : "New reminder"}
-          </DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <ReminderFormFields
           open={open}

@@ -208,6 +208,11 @@ export function formatToday(ymd: string): string {
   return new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
 }
 
+/** "November", or "Nov" when short: the month alone, for a chart's axis. Never a year. */
+export function formatMonthName(value: DateInput, { short = false, timeZone }: { short?: boolean; timeZone?: string } = {}): string {
+  return new Date(value).toLocaleDateString("en-US", { month: short ? "short" : "long", timeZone });
+}
+
 /** "Mon, Nov 2, 8:50 AM", with the year by the same rule as `formatDay`. */
 export function formatDayTime(value: DateInput, options: HouseOptions = {}): string {
   return house(value, { ...DAY, ...TIME }, options);

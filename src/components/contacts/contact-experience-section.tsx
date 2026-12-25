@@ -1,18 +1,20 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { format } from "date-fns";
-import { ArrowRightLeft, Building2, GraduationCap, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import {
   formatExperienceDates,
   jobChangeSentence,
   type ExperienceEntry,
 } from "@/lib/contact-profile-format";
 import { findContactWorkHistory } from "@/actions/contact-profile";
+import { ProfileSection } from "@/components/contacts/profile-section";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ExpandableText } from "@/components/ui/expandable-text";
+import { yearRange } from "@/lib/contact-profile-view";
+import { cn } from "@/lib/utils";
 
 /**
  * Client component: it has a collapsible About and a button wired to a server
@@ -116,48 +118,44 @@ function FindHistoryButton({
   );
 }
 
-function ChipRow({ label, items }: { label: string; items: string[] }) {
-  if (!items.length) return null;
+/** One kind of thing in the full history: its small heading, then whatever it holds. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        {/* Keyed by index, not by value: LinkedIn happily lists the same skill twice, and
-            a duplicated name would collide as a key. Nothing here reorders or animates. */}
-        {items.map((item, index) => (
-          <span
-            key={`${index}-${item}`}
-            className="rounded-full border border-border/70 px-2.5 py-1 text-2xs text-muted-foreground"
-          >
-            {item}
-          </span>
-        ))}
-      </div>
+    <div className="space-y-2.5">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {children}
     </div>
   );
 }
 
-function EntryRow({ entry }: { entry: ProfileExperienceEntry }) {
-  const dates = formatExperienceDates(entry);
-  const heading = [entry.title, entry.organization].filter(Boolean).join(" · ");
+function Words({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
   return (
-    <li className="border-b border-border/50 py-3 last:border-b-0 last:pb-0">
-      <p className="text-sm font-medium text-ink">{heading}</p>
-      {(dates || entry.location) && (
-        <p className="text-xs text-muted-foreground">
-          {[dates, entry.location].filter(Boolean).join(" · ")}
-        </p>
-      )}
-      {entry.description && (
-        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-          {entry.description}
-        </p>
-      )}
-    </li>
+    <Part title={title}>
+      <p className="type-support">{items.join(", ")}</p>
+    </Part>
   );
 }
+
+function Entries({ title, entries }: { title: string; entries: ProfileExperienceEntry[] }) {
+  if (!entries.length) return null;
+  return (
+    <Part title={title}>
+      <ul className="space-y-3">
+        {entries.map((entry) => (
+          <li key={entry.id} className="text-sm">
+            <p>{[entry.title, entry.organization].filter(Boolean).join(" at ")}</p>
+            <p className="type-support">{[formatExperienceDates(entry), entry.location].filter(Boolean).join(" · ")}</p>
+            {entry.description && <p className="type-support mt-1">{entry.description}</p>}
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}
+
+/** Rows shown before the full history is opened. */
+const AT_A_GLANCE = 6;
 
 export function ContactExperienceSection({
   contactId,
@@ -167,124 +165,86 @@ export function ContactExperienceSection({
   moves,
   nextCheckAt,
 }: ExperienceSectionProps) {
-
-  // --- empty state: this section is the feature's entry point, not a blank card ---
+  // --- empty state: this section is the feature's entry point, not a blank space ---
   if (!profile) {
     return (
-      <Card className="border-border/70 shadow-none">
-        <CardHeader>
-          <CardTitle>Experience</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Their roles, schools, and About — so you can ask about any of it
-            in chat.
+      <ProfileSection side title="Experience">
+        <div className="space-y-3">
+          <p className="type-support">
+            Their roles, schools and About, so you can ask about any of it in chat.
           </p>
           {/* Without a LinkedIn URL the search looks for their profile by name and company or
               school, and saves only what matches (profile-match.ts); the server says if there
               isn't enough to go on. */}
-          {canSearchWeb && (
-            <div className="pt-1">
-              <FindHistoryButton contactId={contactId} label={linkedinUrl ? "Find work history" : "Find their profile"} />
-            </div>
-          )}
-          {/* Honest rather than silent: without this, a contact with no AI key configured
-              just looks like there is no way to fill this in. */}
-          {!canSearchWeb && (
-            <p className="text-sm text-muted-foreground">
+          {canSearchWeb ? (
+            <FindHistoryButton contactId={contactId} label={linkedinUrl ? "Find work history" : "Find their profile"} />
+          ) : (
+            // Honest rather than silent: without this, a contact with no AI key configured
+            // just looks like there is no way to fill this in.
+            <p className="type-support">
               Add an AI key in{" "}
-              <a
-                href="/settings"
-                className="font-medium text-ink underline-offset-2 hover:underline"
-              >
+              <a href="/settings" className="font-medium text-foreground underline-offset-4 hover:underline">
                 Settings
               </a>{" "}
               to find their work history with a web search.
             </p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </ProfileSection>
     );
   }
 
   const roles = profile.experiences.filter((e) => e.kind === "role");
   const education = profile.experiences.filter((e) => e.kind === "education");
+  // Already ordered by the server, newest first: work, then school.
+  const glance = [...roles, ...education].slice(0, AT_A_GLANCE);
 
   return (
-    <Card className="border-border/70 shadow-none">
-      <CardHeader>
-        <CardTitle>Experience</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* The headline is the one line the person wrote to describe themselves, and it is
-            often the only prose an Apollo-sourced profile has. It was captured, stored and
-            passed down here but never rendered. */}
-        {profile.headline && (
-          <p className="text-sm font-medium leading-snug text-ink">{profile.headline}</p>
-        )}
-        {profile.about && <ExpandableText text={profile.about} lines={4} />}
+    <ProfileSection side title="Experience">
+      <ul className="space-y-2.5 text-[0.9375rem]/5.5">
+        {glance.map((entry) => (
+          <li key={entry.id} className="flex items-baseline justify-between gap-4" title={entry.title ?? undefined}>
+            <span className="min-w-0">{entry.organization || entry.title}</span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">{yearRange(entry)}</span>
+          </li>
+        ))}
+      </ul>
 
-        {moves.length > 0 && (
-          <div>
-            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <ArrowRightLeft className="size-3.5" aria-hidden /> Career moves
-            </p>
-            <ul>
-              {moves.map((move) => (
-                <li
-                  key={move.id}
-                  className="border-b border-border/50 py-2.5 last:border-b-0 last:pb-0"
-                >
-                  <p className="text-sm font-medium text-ink">{jobChangeSentence(move)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Noticed {format(new Date(move.detectedAt), "MMM yyyy")}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+      <details className={cn(glance.length > 0 && "mt-3")}>
+        <summary className="type-support w-fit cursor-pointer rounded-md py-1 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+          Full history
+        </summary>
+        <div className="mt-3 space-y-5">
+          {/* The headline is the one line the person wrote to describe themselves, and it is
+              often the only prose a profile has. */}
+          {profile.headline && <p className="text-sm font-medium">{profile.headline}</p>}
+          {profile.about && <ExpandableText text={profile.about} lines={4} />}
 
-        {roles.length > 0 && (
-          <div>
-            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <Building2 className="size-3.5" aria-hidden /> Roles
-            </p>
-            <ul>
-              {roles.map((entry) => (
-                <EntryRow key={entry.id} entry={entry} />
-              ))}
-            </ul>
-          </div>
-        )}
+          {moves.length > 0 && (
+            <Part title="Career moves">
+              <ul className="space-y-3">
+                {moves.map((move) => (
+                  <li key={move.id} className="text-sm">
+                    <p>{jobChangeSentence(move)}</p>
+                    <p className="type-support">Noticed {format(new Date(move.detectedAt), "MMM yyyy")}</p>
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          <Entries title="Roles" entries={roles} />
+          <Entries title="Education" entries={education} />
+          <Words title="Skills" items={profile.skills} />
+          <Words title="Certifications" items={profile.certifications} />
+          <Words title="Volunteering" items={profile.volunteering} />
+          <Words title="Publications" items={profile.publications} />
 
-        {education.length > 0 && (
-          <div>
-            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <GraduationCap className="size-3.5" aria-hidden /> Education
-            </p>
-            <ul>
-              {education.map((entry) => (
-                <EntryRow key={entry.id} entry={entry} />
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="space-y-3">
-          <ChipRow label="Skills" items={profile.skills} />
-          <ChipRow label="Certifications" items={profile.certifications} />
-          <ChipRow label="Volunteering" items={profile.volunteering} />
-          <ChipRow label="Publications" items={profile.publications} />
-        </div>
-
-        {/*
-          Provenance, stated plainly. An inferred profile has no About and no
-          skills, and without this line it reads as a person who wrote
-          nothing about themselves — or as their LinkedIn page, which it is not.
-        */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-          <p className="text-xs text-muted-foreground">
+          {/*
+            Provenance, stated plainly. An inferred profile has no About and no
+            skills, and without this line it reads as a person who wrote
+            nothing about themselves — or as their LinkedIn page, which it is not.
+          */}
+          <p className="type-meta">
             {profile.source === "extension"
               ? `From LinkedIn · captured ${formatDay(profile.capturedAt)}`
               : profile.source === "web"
@@ -297,7 +257,7 @@ export function ContactExperienceSection({
             <FindHistoryButton contactId={contactId} label="Search again" />
           )}
         </div>
-      </CardContent>
-    </Card>
+      </details>
+    </ProfileSection>
   );
 }

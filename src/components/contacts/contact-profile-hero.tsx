@@ -8,7 +8,6 @@ import { isTourExampleSource } from "@/lib/onboarding-examples/marker";
 import { ComposeButton } from "@/components/email/compose-button";
 import { AskAboutButton } from "@/components/chat/ask-about-button";
 import {
-  Fragment,
   useEffect,
   useRef,
   useState,
@@ -17,8 +16,12 @@ import {
 import { createPortal } from "react-dom";
 import { BackLink } from "@/components/layout/back-link";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
-import { ContactChannelIcons } from "@/components/contacts/contact-profile-icons";
 import { ContactEditSheet } from "@/components/contacts/contact-edit-sheet";
+import {
+  ContactMoreMenu,
+  type ConstellationChoice,
+  type ContactMenuChannels,
+} from "@/components/contacts/contact-more-menu";
 import {
   avatarRouteUrl,
   isUnusableAvatarUrl,
@@ -29,17 +32,14 @@ import {
   guessGenderFromFirstName,
 } from "@/lib/guess-gender";
 import type { ContactInput } from "@/actions/contacts";
+import { roleLine } from "@/lib/contact-profile-view";
 import { cn } from "@/lib/utils";
 
 /** Contacts-list params that arrange the list without narrowing it: no "results" to go back to. */
 const LIST_VIEW_PARAMS = ["sort", "letter", "importId"] as const;
 
-type ChannelProps = {
-  email?: string | null;
-  phone?: string | null;
-  linkedinUrl?: string | null;
-  website?: string | null;
-};
+/** The page's own two buttons: 44px high on a phone, 38px beside the name. */
+const HERO_BUTTON = "h-11 gap-2 rounded-[0.625rem] px-5 text-[0.9375rem] sm:h-9.5 sm:px-4 [&_svg]:size-4.25";
 
 function resolvePreviewSrc(input: {
   contactId: string;
@@ -137,34 +137,34 @@ function collectScrollTargets(el: HTMLElement | null): Array<Element | Window> {
   return targets;
 }
 
+type Actions = {
+  contactId: string;
+  displayName: string;
+  channels: ContactMenuChannels;
+  constellation?: ConstellationChoice;
+  formInitial: Partial<ContactInput> & { tagNames?: string[] };
+};
+
 function StickyMiniBar({
-  contactId,
-  displayName,
-  title,
+  role,
   firstName,
   fullName,
   profileImageUrl,
-  channels,
-  formInitial,
   visible,
   topOffset,
   frame,
-}: {
-  contactId: string;
-  displayName: string;
-  title?: string | null;
+  ...actions
+}: Actions & {
+  role: string | null;
   firstName?: string | null;
   fullName: string;
   profileImageUrl?: string | null;
-  channels: ChannelProps;
-  formInitial: Partial<ContactInput> & { tagNames?: string[] };
   visible: boolean;
   topOffset: number;
   frame: { left: number; width: number };
 }) {
   if (typeof document === "undefined") return null;
-
-  const role = title?.trim() || null;
+  const { contactId, displayName } = actions;
 
   return createPortal(
     <div
@@ -194,32 +194,46 @@ function StickyMiniBar({
           size="sm"
           className="size-9 shrink-0"
         />
-        <p className="min-w-0 flex-1 truncate font-[family-name:var(--font-display)] text-lg text-ink">
-          <bdi>{displayName}</bdi>
-          {role ? (
-            <>
-              <span className="mx-1.5 text-muted-foreground-subtle" aria-hidden>
-                ·
-              </span>
-              <bdi className="font-sans text-base font-normal text-muted-foreground">
-                {role}
-              </bdi>
-            </>
-          ) : null}
+        <p className="flex min-w-0 flex-1 items-baseline gap-2.5">
+          <bdi className="truncate font-heading text-lg text-ink">{displayName}</bdi>
+          {role ? <bdi className="type-support hidden min-w-0 truncate md:inline">{role}</bdi> : null}
         </p>
-        <div className="hidden sm:block">
-          <ContactChannelIcons {...channels} className="justify-end" />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ComposeButton contactId={contactId} name={displayName} className="max-w-40" />
+          <AskAboutButton contactId={contactId} name={displayName} className="max-sm:hidden" />
+          <IconActions {...actions} editClassName="max-sm:hidden" />
         </div>
-        <AskAboutButton contactId={contactId} name={displayName} />
-        <ComposeButton contactId={contactId} />
-        <ContactEditSheet
-          contactId={contactId}
-          name={displayName}
-          initial={formInitial}
-        />
       </div>
     </div>,
     document.body
+  );
+}
+
+/** Edit, then the rest. The pinned bar drops Edit on a phone, so the name has room. */
+function IconActions({
+  contactId,
+  displayName,
+  channels,
+  constellation,
+  formInitial,
+  editClassName,
+}: Actions & { editClassName?: string }) {
+  return (
+    <div className="-mr-2 flex text-muted-foreground max-sm:text-foreground sm:mr-0">
+      <ContactEditSheet
+        contactId={contactId}
+        name={displayName}
+        initial={formInitial}
+        className={cn("max-sm:size-11 [&_svg]:size-4.5", editClassName)}
+      />
+      <ContactMoreMenu
+        contactId={contactId}
+        name={displayName}
+        channels={channels}
+        constellation={constellation}
+        className="max-sm:size-11 [&_svg]:size-4.5"
+      />
+    </div>
   );
 }
 
@@ -233,9 +247,11 @@ export function ContactProfileHero({
   company,
   school,
   location,
+  lastTouch,
   profileImageUrl,
   linkedinUrl,
   channels,
+  constellation,
   formInitial,
   source,
   nameGuess,
@@ -251,9 +267,12 @@ export function ContactProfileHero({
   company?: string | null;
   school?: string | null;
   location?: string | null;
+  /** "Last in touch 9 days ago", worded by the page. */
+  lastTouch: string;
   profileImageUrl?: string | null;
   linkedinUrl?: string | null;
-  channels: ChannelProps;
+  channels: ContactMenuChannels;
+  constellation?: ConstellationChoice;
   formInitial: Partial<ContactInput> & { tagNames?: string[] };
   /** An unsure name read from a handle: the h1 gets a "?" (`openNameGuess`). */
   nameGuess?: NameGuess | null;
@@ -273,10 +292,9 @@ export function ContactProfileHero({
   const hasRealPhoto =
     Boolean(profileImageUrl?.trim()) && !isUnusableAvatarUrl(profileImageUrl);
 
-  // Each part isolated (<bdi>): an Arabic title beside a Latin company otherwise reorders
-  // the whole line, separator included, for both kinds of reader.
-  const roleParts = [title, company].filter((part): part is string => Boolean(part));
-  const metaBits = [school, location].filter(Boolean);
+  const role = roleLine({ title: title ?? null, company: company ?? null });
+  const place = [school, location].filter(Boolean).join(" · ");
+  const actions = { contactId, displayName, channels, constellation, formInitial };
 
   useEffect(() => {
     setMounted(true);
@@ -359,14 +377,11 @@ export function ContactProfileHero({
     <div>
       {mounted ? (
         <StickyMiniBar
-          contactId={contactId}
-          displayName={displayName}
-          title={title}
+          {...actions}
+          role={role}
           firstName={firstName}
           fullName={fullName}
           profileImageUrl={profileImageUrl}
-          channels={channels}
-          formInitial={formInitial}
           visible={compact}
           topOffset={topOffset}
           frame={frame}
@@ -374,42 +389,43 @@ export function ContactProfileHero({
       ) : null}
 
       {/*
-        A grid, so the actions can change rows without being rendered twice (the edit
-        sheet holds state, and two copies would be two sheets).
-
-        Below `sm` the actions ride on the back-link row, whose right side is otherwise
-        empty. Left beside the identity at phone width they took ~90px from a text column
-        that was already sharing 402pt with a 112px avatar — the name broke onto two
-        lines and "Product Manager ·" was orphaned from its company. From `sm` up there
-        is room again, and they return to the right of the identity.
+        A grid, so the buttons can change rows without being drawn twice (the edit sheet holds
+        state, and two copies would be two sheets). With room, all of them sit right of the
+        name. Without it, the two icons ride on the back-link row, whose right side is
+        otherwise empty, and Write and Ask take a row of their own under the name.
+        `reading-flow` keeps the Tab key in the order they are drawn, where a browser has it.
       */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 [reading-flow:grid-rows] @3xl/profile:grid-cols-[minmax(0,1fr)_auto_auto]">
         <BackLink
           fallbackHref="/contacts"
           label="Contacts"
           filteredLabel="Back to results"
           viewParams={LIST_VIEW_PARAMS}
-          className="col-start-1 row-start-1 justify-self-start"
+          className="col-start-1 row-start-1 min-h-11 justify-self-start max-sm:text-base max-sm:text-foreground @3xl/profile:min-h-5"
         />
 
         <div
           className={cn(
-            "col-start-2 row-start-1 flex shrink-0 items-center gap-2 sm:row-start-2",
+            "col-start-2 row-start-1 @3xl/profile:col-start-3 @3xl/profile:row-start-2 @3xl/profile:mt-6",
             compact && "invisible"
           )}
           aria-hidden={compact}
         >
-          <ContactChannelIcons {...channels} />
-          <AskAboutButton contactId={contactId} name={displayName} />
-          <ComposeButton contactId={contactId} />
-          <ContactEditSheet
-            contactId={contactId}
-            name={displayName}
-            initial={formInitial}
-          />
+          <IconActions {...actions} />
         </div>
 
-        <div className="col-span-2 col-start-1 row-start-2 mt-4 flex min-w-0 items-center gap-4 sm:col-span-1 sm:gap-6">
+        <div
+          className={cn(
+            "col-span-2 row-start-3 mt-5 flex gap-2 @3xl/profile:col-span-1 @3xl/profile:col-start-2 @3xl/profile:row-start-2 @3xl/profile:mt-6",
+            compact && "invisible"
+          )}
+          aria-hidden={compact}
+        >
+          <ComposeButton contactId={contactId} name={displayName} className={cn(HERO_BUTTON, "max-w-64 max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1 max-sm:shrink")} />
+          <AskAboutButton contactId={contactId} name={displayName} className={cn(HERO_BUTTON, "bg-card")} />
+        </div>
+
+        <div className="col-span-2 col-start-1 row-start-2 mt-3 flex min-w-0 items-center gap-4 sm:gap-7 @3xl/profile:col-span-1 @3xl/profile:mt-6">
           <AvatarHoverPreview
             src={previewSrc}
             alt={displayName}
@@ -419,21 +435,6 @@ export function ContactProfileHero({
               !isDefaultAvatarSrc(previewSrc)
             }
           >
-            {/* Glow (a touch quieter in dark mode, where a bright photo's halo reads as milky
-                against the dark page): a blurred copy of the photo actually shown (`previewSrc`, which is the
-                gender fallback image when there is no photo) behind the avatar, so the
-                halo takes the colours of the photo's own edges. The Avatar is `relative`
-                and comes later in the DOM, so it paints over this. The browser already
-                has the image cached, so this is no second request in practice. */}
-            {/* eslint-disable-next-line @next/next/no-img-element -- decorative blurred copy */}
-            <img
-              src={previewSrc}
-              alt=""
-              aria-hidden
-              draggable={false}
-              referrerPolicy="no-referrer"
-              className="pointer-events-none absolute inset-0 size-full scale-110 rounded-full object-cover opacity-45 blur-lg dark:opacity-30"
-            />
             <ContactAvatar
               contactId={contactId}
               firstName={firstName}
@@ -441,20 +442,20 @@ export function ContactProfileHero({
               profileImageUrl={profileImageUrl}
               resolveOnDemand
               size="lg"
-              className="size-24 sm:size-36"
+              className="size-21 sm:size-33"
             />
           </AvatarHoverPreview>
 
-          <div className="min-w-0 flex-1">
+          {/* `wrap-anywhere`, so a pasted URL or an over-long name wraps instead of running
+              off the right edge, past the buttons. */}
+          <div className="min-w-0 flex-1 wrap-anywhere">
             {/* Sentinel: when this leaves the viewport top, show the mini-bar */}
             <div ref={sentinelRef} className="h-px w-px" aria-hidden />
-            {/* `break-words` so a pasted URL or an over-long name wraps instead of
-                running off the right edge, past the Edit button and out of the card. */}
-            <h1 className="flex flex-wrap items-center gap-x-2 font-[family-name:var(--font-display)] text-3xl break-words text-ink sm:text-4xl">
-              {/* Its own box with `min-w-0` + `wrap-anywhere`: as a bare flex item the name's
-                  minimum width was its whole unbroken length, so a 120-character name
-                  pushed the page 1,600px wider than a phone. */}
-              <span className="min-w-0 max-w-full wrap-anywhere">
+            <h1 className="flex flex-wrap items-center gap-x-2 font-heading text-3xl/9 text-ink sm:text-[2.75rem]/[3.125rem] sm:tracking-[-0.015em]">
+              {/* Its own box with `min-w-0`: as a bare flex item the name's minimum width was
+                  its whole unbroken length, so a 120-character name pushed the page 1,600px
+                  wider than a phone. */}
+              <span className="min-w-0 max-w-full">
                 <ContactName contactId={contactId} name={displayName} guess={nameGuess}>
                   <bdi>{displayName}</bdi>
                 </ContactName>
@@ -462,30 +463,17 @@ export function ContactProfileHero({
               {isTourExampleSource(source) && <ExampleTag className="align-middle" />}
             </h1>
             {preferredName && preferredName !== fullName ? (
-              <p className="mt-0.5 text-sm wrap-anywhere text-muted-foreground">
+              <p className="type-support">
                 <bdi>{fullName}</bdi>
               </p>
             ) : null}
-            <p className="mt-1.5 text-base wrap-anywhere text-muted-foreground">
-              {roleParts.length > 0
-                ? roleParts.map((part, i) => (
-                    <Fragment key={i}>
-                      {i > 0 ? " · " : null}
-                      <bdi>{part}</bdi>
-                    </Fragment>
-                  ))
-                : "No role yet"}
+            <p className={cn("text-base/5.5 max-sm:mt-0.5 sm:mt-1 sm:text-lg/6.5", !role && "text-muted-foreground")}>
+              {role ? <bdi>{role}</bdi> : "No role yet"}
             </p>
-            {metaBits.length > 0 ? (
-              <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
-                {metaBits.map((part, i) => (
-                  <Fragment key={i}>
-                    {i > 0 ? " · " : null}
-                    <bdi>{part}</bdi>
-                  </Fragment>
-                ))}
-              </p>
-            ) : null}
+            <p className="type-support mt-0.5 sm:mt-1">
+              {place ? <><bdi>{place}</bdi>. </> : null}
+              {lastTouch}.
+            </p>
           </div>
         </div>
       </div>

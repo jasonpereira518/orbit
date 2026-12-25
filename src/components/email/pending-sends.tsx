@@ -6,6 +6,7 @@ import { useTransition } from "react";
 import { dismissFailedSendAction, retryFailedSendAction } from "@/actions/email-compose";
 import { cancelEmailSendAction } from "@/actions/email-sends";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
+import { PROFILE_ROWS, ProfileSection } from "@/components/contacts/profile-section";
 import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
 import { Button } from "@/components/ui/button";
 import { openCompose } from "@/lib/compose-events";
@@ -46,7 +47,8 @@ export function PendingSends({
     });
 
   return (
-    <section aria-label="Emails in progress" className="flex flex-col gap-2 rounded-2xl border border-border/70 p-3">
+    <ProfileSection title="Emails in progress">
+      <ul className={PROFILE_ROWS}>
       {sends.map((s) => {
         const failed = s.status === "failed";
         const maybeSent = failed && s.failureKind === "ambiguous";
@@ -71,15 +73,15 @@ export function PendingSends({
             replyTo: s.replyKey ?? undefined,
           });
         return (
-          <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
+          <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
             {failed ? (
               <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden />
             ) : (
               <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             )}
             <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{s.subject || "(no subject)"}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="type-row truncate">{s.subject || "(no subject)"}</p>
+              <p className="type-support">
                 {status}
                 {files}
               </p>
@@ -166,9 +168,10 @@ export function PendingSends({
                 </Button>
               )}
             </div>
-          </div>
+          </li>
         );
       })}
-    </section>
+      </ul>
+    </ProfileSection>
   );
 }

@@ -8,20 +8,15 @@ import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { updateContact } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { ProfileSection } from "@/components/contacts/profile-section";
 import { FACT_LIST_CAP, normalizeFactList } from "@/lib/fact-lists";
+import { cn } from "@/lib/utils";
 
 /** The three free-text lists a contact carries. All are extracted by AI and correctable here. */
 export type FactField = "keyFacts" | "sharedInterests" | "opportunities";
 
 /**
- * One editable bullet list on a contact profile.
+ * One editable list on a contact profile.
  *
  * These lists are written by AI extraction — from a pasted note, a capture, the browser
  * extension — and until now they could only be read. A wrong fact that the user could see
@@ -40,6 +35,7 @@ export function EditableFactList({
   emptyHint,
   addLabel,
   items,
+  inline = false,
 }: {
   contactId: string;
   field: FactField;
@@ -47,6 +43,8 @@ export function EditableFactList({
   emptyHint: string;
   addLabel: string;
   items: string[];
+  /** Short words, read as one line: "AI infrastructure, developer tools". */
+  inline?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -77,55 +75,39 @@ export function EditableFactList({
   }
 
   return (
-    <Card className="border-border/70 shadow-none">
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-        <CardAction>
-          {editing ? (
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={pending}
-                className="h-8 px-2"
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={pending}
-                className="h-8 gap-1.5 px-2.5"
-                onClick={save}
-              >
-                <Check className="size-3.5" aria-hidden />
-                {pending ? "Saving…" : "Save"}
-              </Button>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-8 gap-1.5 px-2 text-muted-foreground"
-              onClick={beginEdit}
-              aria-label={`Edit ${title.toLowerCase()}`}
-            >
-              <Pencil className="size-3.5" aria-hidden />
-              Edit
-            </Button>
-          )}
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        {editing ? (
+    <ProfileSection
+      side
+      title={title}
+      className="group/facts"
+      action={
+        editing ? null : (
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            // Quiet until the block is pointed at. With nothing in it, or on a touch screen,
+            // there is no hover to wait for.
+            className={cn(
+              "-my-1 -mr-1.5 text-muted-foreground",
+              items.length > 0 &&
+                "pointer-fine:opacity-0 group-hover/facts:opacity-100 focus-visible:opacity-100"
+            )}
+            onClick={beginEdit}
+            aria-label={`Edit ${title.toLowerCase()}`}
+            title="Edit"
+          >
+            <Pencil aria-hidden />
+          </Button>
+        )
+      }
+    >
+      {editing ? (
           <div className="space-y-2">
             {draft.map((value, i) => (
               <div key={i} className="flex items-center gap-2">
                 <input
                   type="text"
+                  aria-label={`${title}, line ${i + 1}`}
                   value={value}
                   autoFocus={i === 0}
                   onChange={(e) =>
@@ -166,21 +148,31 @@ export function EditableFactList({
                 {addLabel}
               </Button>
             ) : (
-              <p className="text-xs text-muted-foreground">
+              <p className="type-meta">
                 That is the most {title.toLowerCase()} Orbit will keep for one person.
               </p>
             )}
+            <div className="flex items-center gap-1 pt-1">
+              <Button type="button" size="sm" disabled={pending} onClick={save}>
+                <Check aria-hidden />
+                {pending ? "Saving…" : "Save"}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
           </div>
-        ) : items.length > 0 ? (
-          <ul className="list-disc space-y-1.5 pl-5 text-sm text-ink">
+        ) : items.length === 0 ? (
+          <p className="type-support">{emptyHint}</p>
+        ) : inline && !items.some((item) => item.includes(",")) ? (
+          <p className="text-[0.9375rem]/5.5">{items.join(", ")}</p>
+        ) : (
+          <ul className="space-y-2.5 text-[0.9375rem]/5.5">
             {items.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">{emptyHint}</p>
         )}
-      </CardContent>
-    </Card>
+    </ProfileSection>
   );
 }

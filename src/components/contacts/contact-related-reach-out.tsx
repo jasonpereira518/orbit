@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Mail } from "lucide-react";
 import { ContactFollowUpSection } from "@/components/contacts/contact-follow-up-section";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,12 +45,15 @@ export function ContactRelatedReachOut({
     <>
       <Button
         type="button"
-        size="sm"
-        variant="outline"
-        className="h-8 shrink-0"
+        size="icon"
+        variant="ghost"
+        // Quiet until its row is pointed at or tabbed to. Always there on a touch screen.
+        className="text-muted-foreground pointer-fine:opacity-0 group-focus-within/person:opacity-100 group-hover/person:opacity-100 focus-visible:opacity-100"
+        aria-label={`Reach out to ${contactName}`}
+        title="Reach out"
         onClick={() => setOpen(true)}
       >
-        Reach out
+        <Mail aria-hidden />
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent

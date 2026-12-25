@@ -9,22 +9,23 @@ import {
   getContactFollowUpSendOptions,
   listRelatedContacts,
 } from "@/actions/contacts";
+import { ContactAbout } from "@/components/contacts/contact-about";
 import { ContactBriefCard } from "@/components/contacts/contact-brief-card";
 import { ContactExperienceSection } from "@/components/contacts/contact-experience-section";
 import { ContactChangesList } from "@/components/contacts/contact-changes-list";
 import { listContactChangesForUser } from "@/lib/contact-changes";
 import { ContactFollowUpSection } from "@/components/contacts/contact-follow-up-section";
+import { ContactHowMet } from "@/components/contacts/contact-how-met";
 import { ContactMentionsSection } from "@/components/contacts/contact-mentions-section";
+import { ContactNextSteps } from "@/components/contacts/contact-next-steps";
+import { ContactOrbit } from "@/components/contacts/contact-orbit";
 import { ContactProfileHero } from "@/components/contacts/contact-profile-hero";
+import { EditableFactList } from "@/components/contacts/editable-fact-list";
 import { openNameGuess } from "@/lib/contact-name-guess";
-import { ContactProfileOverview } from "@/components/contacts/contact-profile-overview";
 import { ContactRelatedPeople } from "@/components/contacts/contact-related-people";
-import { ContactRemindersSection } from "@/components/contacts/contact-reminders-section";
 import { ContactOpportunitiesSection } from "@/components/contacts/contact-opportunities-section";
 import { ContactJobMatchesSection } from "@/components/contacts/contact-job-matches-section";
-import { ContactStatPills } from "@/components/contacts/contact-stat-pills";
 import { ContactTimeline } from "@/components/contacts/contact-timeline";
-import { Reveal } from "@/components/motion/reveal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { computeCloseness, formatInteractionFrequency } from "@/lib/closeness";
 import { getContactCloseness } from "@/lib/closeness-cohort";
@@ -48,7 +49,11 @@ import { listJobMatchesForContact } from "@/lib/jobs/contact-matches";
 import { getContactProfile } from "@/lib/contact-profile";
 import { getWorkHistoryTracking } from "@/lib/job-changes";
 import { getRelationshipHealth } from "@/lib/relationship-health-read";
-import { formatHowMetSummary } from "@/lib/met-context";
+import { finishedReminders, howMetParts, profileNextSteps } from "@/lib/contact-profile-view";
+import { firstNameOf } from "@/lib/names/parse";
+import { formatLastTouch } from "@/lib/relative-date";
+import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { getSettings } from "@/actions/settings";
 import { isLoggedTouch, latestLoggedTouch } from "@/lib/interaction-provenance";
 import { notFound, redirect } from "next/navigation";
@@ -56,6 +61,7 @@ import { resolveContactId } from "@/lib/contact-merge";
 import { isUuid } from "@/lib/ids";
 import { avatarRouteUrl } from "@/lib/contact-avatar-url";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
+import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { loadRelationshipContexts, type RelationshipContext } from "@/lib/relationship-context";
 
@@ -153,6 +159,8 @@ export default async function ContactDetailPage({
   const healthPromise = userIdPromise
     .then((u) => getRelationshipHealth(u, id))
     .catch(() => null);
+  // Which day it is for whoever is reading: what "overdue" and the timeline's dates go by.
+  const zonePromise = userIdPromise.then(viewerTimeZone).catch(() => "UTC");
   // LinkedIn deep read, started with the other reads. An empty map when it is off or fails.
   const relationshipPromise = userIdPromise
     .then((u) => loadRelationshipContexts(u, [id]))
@@ -246,11 +254,6 @@ export default async function ContactDetailPage({
       }
     );
 
-  const howMetSummary = formatHowMetSummary({
-    metContext: contact.metContext,
-    dateMet: contact.dateMet,
-    howMet: contact.howMet,
-  });
   // LinkedIn deep read: how you met (quoted), the kind, where you overlapped. Null when it is off.
   const relationship = (await relationshipPromise).get(id) ?? null;
 
@@ -263,16 +266,24 @@ export default async function ContactDetailPage({
     history?.latestLoggedAt ||
     contact.lastInteractionAt;
 
+  const since = lastTouchAt ? formatLastTouch(new Date(lastTouchAt)) : null;
+  // `lastInteractionAt` is stamped on every create and import, so without a logged row it says
+  // when you connected, not when you last spoke.
+  const lastTouch = !since
+    ? "No interactions yet"
+    : `${hasLoggedInteraction ? "Last in touch" : "Connected"} ${since}`;
+
   const frequencyLabel = formatInteractionFrequency(
     history
       ? history.recentLoggedTimes.map((t) => new Date(t))
       : contact.interactions.filter(isLoggedTouch).map((i) => i.interactionDate)
   );
 
-  // Awaited once here rather than inline: both the brief card's next-steps list and the
-  // timeline's per-interaction "N open" chips read the same rows.
-  const nextSteps = await nextStepsPromise;
-  const health = await healthPromise;
+  const [noteSteps, health, tz] = await Promise.all([nextStepsPromise, healthPromise, zonePromise]);
+  const now = new Date();
+  const today = ymdInZone(now, tz);
+  const reminders = contact.reminders ?? [];
+  const first = firstNameOf(displayName);
 
   const formInitial = {
     fullName: contact.fullName,
@@ -312,7 +323,7 @@ export default async function ContactDetailPage({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="@container/profile pb-8">
       <RenderStamp />
       <div className="reveal-mount">
         <ContactProfileHero
@@ -326,6 +337,7 @@ export default async function ContactDetailPage({
           company={contact.company}
           school={contact.school}
           location={contact.location}
+          lastTouch={lastTouch}
           profileImageUrl={
             // Same rule as the list's `clientAvatarUrlSql`: an inline `data:` image (up to
             // ~120 KB of base64) is served by `/api/avatars/{id}` instead of riding along in
@@ -338,26 +350,12 @@ export default async function ContactDetailPage({
           linkedinUrl={contact.linkedinUrl}
           source={contact.source}
           channels={channels}
-          formInitial={formInitial}
-        />
-      </div>
-
-      <div
-        className="reveal-mount"
-        style={{ "--reveal-delay": "60ms" } as React.CSSProperties}
-      >
-        <ContactStatPills
-          closeness={closeness}
-          lastTouchAt={lastTouchAt}
-          hasLoggedInteraction={hasLoggedInteraction}
-          health={health}
           constellation={
             constellationConfig.enabled
               ? {
-                  contactId: contact.id,
                   pin: contact.constellationPin,
-                  // What "Automatic" resolves to for this person right now, so the pill can
-                  // answer "are they on my chart?" without opening the menu.
+                  // What the rule says for this person right now, so the menu can offer the
+                  // one that would change something.
                   substantive: constellationEligibility(
                     closenessCohort.constellationSignals.get(contact.id),
                     {
@@ -373,165 +371,212 @@ export default async function ContactDetailPage({
                 }
               : undefined
           }
+          formInitial={formInitial}
         />
       </div>
 
-      <div
-        className="reveal-mount"
-        style={{ "--reveal-delay": "90ms" } as React.CSSProperties}
-      >
-        <ContactBriefCard
-          contactId={contact.id}
-          standing={brief?.standing ?? null}
-          nextStep={brief?.nextStep ?? null}
-          recentDiscussions={brief?.recentDiscussions ?? []}
-          nextSteps={nextSteps.map((item) => ({
-            ...item,
-            interactionDate: new Date(item.interactionDate).toISOString(),
-          }))}
-          stale={briefStale}
-        />
-      </div>
+      {/*
+        Two columns once there is room, and one below that. In one column the two wrappers drop
+        out (`contents`), so the orbit and health can follow the next steps instead of coming
+        after everything else; the reading order follows what is on screen where a browser can.
+      */}
+      <div className="mt-8 flex flex-col gap-10 [reading-flow:flex-visual] @4xl/profile:mt-11 @4xl/profile:grid @4xl/profile:grid-cols-[minmax(0,1fr)_19.5rem] @4xl/profile:items-start @4xl/profile:gap-x-18 @4xl/profile:gap-y-0">
+        <div className={cn(COLUMN_WRAP, "@4xl/profile:gap-12")}>
+          <div className={cn(MAIN_PART, "reveal-mount")} style={{ "--reveal-delay": "60ms" } as React.CSSProperties}>
+            <ContactBriefCard
+              contactId={contact.id}
+              standing={brief?.standing ?? null}
+              nextStep={brief?.nextStep ?? null}
+              recentDiscussions={brief?.recentDiscussions ?? []}
+              stale={briefStale}
+            />
+            <ContactNextSteps
+              contactId={contact.id}
+              contactName={displayName}
+              steps={profileNextSteps({ items: noteSteps, reminders, today, tz })}
+              reminders={reminders.map((r) => ({
+                id: r.id,
+                title: r.title,
+                description: r.description,
+                dueDate: r.dueDate,
+                listId: r.listId,
+                actionKind: r.actionKind,
+              }))}
+              finished={finishedReminders(reminders, { today, tz })}
+            />
+          </div>
 
-      <div
-        className="reveal-mount"
-        style={{ "--reveal-delay": "120ms" } as React.CSSProperties}
-      >
-        <ContactProfileOverview
-          contactId={contact.id}
-          aiSummary={contact.aiSummary}
-          keyFacts={contact.keyFacts || []}
-          sharedInterests={contact.sharedInterests || []}
-          industry={contact.industry}
-          // Whether a human actually set a 1-5, which `relationshipScore`'s non-null default
-          // of 2 cannot express: the card shows "Not rated yet" rather than a made-up number.
-          isRated={contact.statedCloseness != null}
-          closeness={closeness}
-          lastTouchAt={lastTouchAt}
-          hasLoggedInteraction={hasLoggedInteraction}
-          frequencyLabel={frequencyLabel}
-          howMetSummary={howMetSummary}
-          relationship={relationship}
-          goalFit={
-            goals.length > 0 ? (
+          <div className={cn(MAIN_PART, "order-2 @4xl/profile:order-none")}>
+            {/* Newer details Orbit found for what you typed (contact-info accuracy): answered here
+                or on the Duplicates page. Renders nothing when none are waiting. */}
+            <Suspense fallback={null}>
+              <StreamedContactUpdates userId={userIdPromise} contactId={contact.id} />
+            </Suspense>
+
+            {/* Emails to this person still on their way, or that didn't make it — the outbox rows
+                the timeline won't show until they send. Renders nothing when there are none. */}
+            <Suspense fallback={null}>
+              <StreamedPendingSends contactId={contact.id} contactName={displayName} sends={pendingSendsPromise} />
+            </Suspense>
+
+            {/* Streamed so the settings read never blocks the rest of the profile. The timeline
+                needs it: whether an AI key is configured decides whether logging an interaction
+                extracts a summary or just files the note as written. */}
+            <Suspense fallback={<SectionSkeleton lines={4} />}>
+              <StreamedTimeline
+                settings={settingsPromise}
+                contactId={contact.id}
+                contactName={displayName}
+                today={today}
+                tz={tz}
+                interactions={contact.interactions.map((i) => ({
+                  id: i.id,
+                  interactionType: i.interactionType,
+                  interactionDate: i.interactionDate,
+                  sameDayOrder: i.sameDayOrder,
+                  notesPreview: i.notesPreview,
+                  aiSummary: i.aiSummary,
+                }))}
+                // Only past the first page: without it the timeline has the whole history and
+                // derives its counts from the rows, as it always has.
+                {...(history ? { totalCount: history.total, typeCounts: history.typeCounts } : {})}
+              />
+            </Suspense>
+
+            {/* An opportunity is a commitment, like a next step, rather than provenance, like a
+                mention. Unlike mentions this section renders when empty: it carries an Add
+                button, so the space earns itself. */}
+            <Suspense fallback={<SectionSkeleton lines={1} />}>
+              <StreamedOpportunities data={opportunitiesPromise} contactId={contact.id} contactName={displayName} />
+            </Suspense>
+
+            {/* Directly after Opportunities, because it is downstream of one: a match exists only
+                because an open internship or referral opportunity named this person's company.
+                Reading them in the other order would present a job board that had appeared on
+                somebody's profile for no stated reason.
+
+                No fallback here or on the sections below that render nothing when empty: a
+                skeleton that collapses into nothing reads as a glitch. */}
+            <Suspense fallback={null}>
+              <StreamedJobMatches data={jobMatchesPromise} contactName={displayName} />
+            </Suspense>
+
+            <ContactAbout
+              contactId={contact.id}
+              first={first}
+              aiSummary={contact.aiSummary}
+              industry={contact.industry}
+            />
+            {goals.length > 0 && (
               <ContactGoalFit
                 name={displayName}
                 fits={resolveGoalFits(brief?.goalFit, goals)}
                 judged={Boolean(brief?.goalFit) && !goalFitOutOfDate(goals, brief?.goalFit ?? null)}
               />
-            ) : null
-          }
-        />
+            )}
+
+            <Suspense fallback={<SectionSkeleton lines={3} />}>
+              <StreamedFollowUp
+                sendOptions={sendOptionsPromise}
+                contactId={contact.id}
+                contactName={displayName}
+                nextFollowUpAt={contact.nextFollowUpAt}
+                phone={contact.phone}
+              />
+            </Suspense>
+
+            <Suspense fallback={null}>
+              <StreamedMentions data={mentionsPromise} />
+            </Suspense>
+
+            {/* Where you know them from. Same rule: absent rather than empty. */}
+            <Suspense fallback={null}>
+              <StreamedEventsTogether contactId={contact.id} name={first} />
+            </Suspense>
+          </div>
+        </div>
+
+        <div className={COLUMN_WRAP}>
+          <div className="reveal-mount order-1 @4xl/profile:order-none" style={{ "--reveal-delay": "90ms" } as React.CSSProperties}>
+            <ContactOrbit
+              closeness={closeness}
+              // Whether a human actually set a 1-5, which `relationshipScore`'s non-null default
+              // of 2 cannot express: "Not rated yet" rather than a made-up number.
+              isRated={contact.statedCloseness != null}
+              frequencyLabel={frequencyLabel}
+              hasLoggedInteraction={hasLoggedInteraction}
+              health={health}
+              today={today}
+            />
+          </div>
+
+          <div
+            className="reveal-mount order-3 @4xl/profile:order-none"
+            style={{ "--reveal-delay": "120ms" } as React.CSSProperties}
+          >
+            <EditableFactList
+              contactId={contact.id}
+              field="keyFacts"
+              title="Key facts"
+              addLabel="Add fact"
+              emptyHint="Nothing yet. Log an interaction and Orbit will pull these out, or add what matters yourself."
+              items={contact.keyFacts || []}
+            />
+            <ContactHowMet
+              contactId={contact.id}
+              met={howMetParts(
+                { metContext: contact.metContext, dateMet: contact.dateMet, howMet: contact.howMet },
+                { today }
+              )}
+              dated={contact.dateMet != null}
+              relationship={relationship}
+            />
+            {/* No fallback: the section renders its own empty state, and a skeleton that
+                resolves into an empty state reads as a glitch. */}
+            <Suspense fallback={null}>
+              <StreamedExperience
+                data={profilePromise}
+                tracking={trackingPromise}
+                settings={settingsPromise}
+                contactId={contact.id}
+                linkedinUrl={contact.linkedinUrl}
+              />
+            </Suspense>
+            <EditableFactList
+              contactId={contact.id}
+              field="sharedInterests"
+              title="Interests"
+              addLabel="Add interest"
+              emptyHint="Nothing yet. What you have in common makes a good opener when you next reach out."
+              items={contact.sharedInterests || []}
+              inline
+            />
+            <Suspense fallback={null}>
+              <StreamedRelated people={relatedPromise} subjectName={displayName} />
+            </Suspense>
+          </div>
+        </div>
       </div>
+    </div>
+  );
+}
 
-      {/* Newer details Orbit found for what you typed (contact-info accuracy): answered here
-          or on the Duplicates page. Renders nothing when none are waiting. */}
-      <Suspense fallback={null}>
-        <StreamedContactUpdates userId={userIdPromise} contactId={contact.id} />
-      </Suspense>
+/** A column that drops out of the way while the page has only one. */
+const COLUMN_WRAP = "contents @4xl/profile:flex @4xl/profile:min-w-0 @4xl/profile:flex-col";
 
-      {/* No fallback: the section renders its own empty state, and a skeleton that
-          resolves into an empty state reads as a glitch. */}
-      <Suspense fallback={null}>
-        <StreamedExperience
-          data={profilePromise}
-          tracking={trackingPromise}
-          settings={settingsPromise}
-          contactId={contact.id}
-          linkedinUrl={contact.linkedinUrl}
-        />
-      </Suspense>
+/** Some of the main column's sections, spaced as it is. */
+const MAIN_PART = "flex min-w-0 flex-col gap-10 @4xl/profile:gap-12";
 
-      <Suspense fallback={<Skeleton className="h-40 w-full rounded-2xl" />}>
-        <StreamedFollowUp
-          sendOptions={sendOptionsPromise}
-          contactId={contact.id}
-          contactName={displayName}
-          nextFollowUpAt={contact.nextFollowUpAt}
-          phone={contact.phone}
-        />
-      </Suspense>
-
-      {/* Emails to this person still on their way, or that didn't make it — the outbox rows
-          the timeline won't show until they send. Renders nothing when there are none. */}
-      <Suspense fallback={null}>
-        <StreamedPendingSends
-          contactId={contact.id}
-          contactName={displayName}
-          sends={pendingSendsPromise}
-        />
-      </Suspense>
-
-      {/* Streamed so the settings read never blocks the rest of the profile. The timeline
-          needs it: whether an AI key is configured decides whether logging an interaction
-          extracts a summary or just files the note as written. */}
-      <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
-        <StreamedTimeline
-          settings={settingsPromise}
-          contactId={contact.id}
-          contactName={displayName}
-          interactions={contact.interactions.map((i) => ({
-            id: i.id,
-            interactionType: i.interactionType,
-            interactionDate: i.interactionDate,
-            sameDayOrder: i.sameDayOrder,
-            notesPreview: i.notesPreview,
-            aiSummary: i.aiSummary,
-          }))}
-          // Only past the first page: without it the timeline has the whole history and
-          // derives its counts from the rows, as it always has.
-          {...(history
-            ? { totalCount: history.total, typeCounts: history.typeCounts }
-            : {})}
-          openActionItems={nextSteps.map((item) => ({
-            id: item.id,
-            interactionId: item.interactionId,
-          }))}
-        />
-      </Suspense>
-
-      <Reveal>
-        <ContactRemindersSection reminders={contact.reminders ?? []} />
-      </Reveal>
-
-      {/* After Reminders and before Mentions: an opportunity is a commitment, like a
-          reminder, rather than provenance, like a mention. Unlike mentions this section
-          renders when empty — it carries an Add button, so the space earns itself. */}
-      <Suspense fallback={<Skeleton className="h-28 w-full rounded-2xl" />}>
-        <StreamedOpportunities
-          data={opportunitiesPromise}
-          contactId={contact.id}
-          contactName={displayName}
-        />
-      </Suspense>
-
-      {/* Directly after Opportunities, because it is downstream of one: a match exists only
-          because an open internship or referral opportunity named this person's company.
-          Reading them in the other order would present a job board that had appeared on
-          somebody's profile for no stated reason.
-
-          No fallback: renders nothing when empty, and a skeleton that collapses into
-          nothing reads as a glitch. */}
-      <Suspense fallback={null}>
-        <StreamedJobMatches data={jobMatchesPromise} contactName={displayName} />
-      </Suspense>
-
-      {/* No fallback here: this section renders nothing when empty, and a
-          skeleton that can collapse into nothing reads as a glitch. */}
-      <Suspense fallback={null}>
-        <StreamedMentions data={mentionsPromise} />
-      </Suspense>
-
-      {/* No fallback here: this section renders nothing when empty, and a
-          skeleton that can collapse into nothing reads as a glitch. */}
-      <Suspense fallback={null}>
-        <StreamedRelated people={relatedPromise} subjectName={displayName} />
-      </Suspense>
-
-      {/* Where you know them from. Same rule: absent rather than empty. */}
-      <Suspense fallback={null}>
-        <StreamedEventsTogether contactId={contact.id} name={displayName} />
-      </Suspense>
+/** A heading and the lines under it, for a section still on its way. */
+function SectionSkeleton({ lines }: { lines: number }) {
+  return (
+    <div>
+      <Skeleton className="mb-5 h-6 w-32" />
+      <div className="space-y-4">
+        {Array.from({ length: lines }, (_, i) => (
+          <Skeleton key={i} className="h-9 w-full" />
+        ))}
+      </div>
     </div>
   );
 }
@@ -559,7 +604,7 @@ async function StreamedFollowUp({
 
 async function StreamedContactUpdates({ userId, contactId }: { userId: Promise<string>; contactId: string }) {
   const { suggestions } = await listContactChangesForUser(await userId, 20, contactId);
-  return <ContactChangesList suggestions={suggestions} applied={[]} />;
+  return <ContactChangesList suggestions={suggestions} applied={[]} unboxed />;
 }
 
 async function StreamedPendingSends({
@@ -584,9 +629,8 @@ async function StreamedTimeline({
   interactions: React.ComponentProps<typeof ContactTimeline>["interactions"];
   totalCount?: number;
   typeCounts?: Record<string, number>;
-  openActionItems: React.ComponentProps<
-    typeof ContactTimeline
-  >["openActionItems"];
+  today: string;
+  tz: string;
 }) {
   const { hasApiKey, ai } = await settings;
   return (

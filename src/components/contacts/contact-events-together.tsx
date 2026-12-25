@@ -11,7 +11,7 @@
  */
 import { format } from "date-fns";
 import Link from "next/link";
-import { CalendarDays } from "lucide-react";
+import { PROFILE_ROWS, ProfileSection } from "@/components/contacts/profile-section";
 import type { EventTogether } from "@/lib/events/people-store";
 
 export function ContactEventsTogether({
@@ -24,30 +24,21 @@ export function ContactEventsTogether({
   if (events.length === 0) return null;
 
   return (
-    <section className="rounded-2xl border border-border/70 bg-card p-5">
-      <h2 className="flex items-center gap-2 font-medium text-ink">
-        <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
-        Events with {name}
-      </h2>
-      <ul className="mt-3 divide-y divide-border/60">
+    <ProfileSection title={`Events with ${name}`}>
+      <ul className={PROFILE_ROWS}>
         {events.map((event) => (
-          <li key={event.eventId} className="flex items-center justify-between gap-3 py-2">
-            <Link
-              href={`/events/${event.eventId}`}
-              className="min-w-0 truncate text-sm text-ink hover:underline"
-            >
+          <li key={event.eventId} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 py-3.5">
+            <Link href={`/events/${event.eventId}`} className="type-row min-w-0 underline-offset-4 hover:underline">
               {event.title}
             </Link>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {event.startsAt
-                ? format(event.startsAt, "MMM yyyy")
-                : "date not set"}
+            <span className="type-support">
+              {event.startsAt ? format(event.startsAt, "MMM yyyy") : "Date not set"}
               {/* The distinction worth keeping: in the same room, or actually met. */}
-              {event.spokeTo ? " · spoke" : ""}
+              {event.spokeTo ? " · You spoke" : ""}
             </span>
           </li>
         ))}
       </ul>
-    </section>
+    </ProfileSection>
   );
 }
