@@ -169,9 +169,10 @@ const bodyOf = (message: string) => splitSignOff(message.trim().replace(GREETING
 /**
  * Where an example can name somebody else: its greeting, its body, and a closing up to its last
  * comma ("Best to Marcus,"). What follows that, and every line below, is the sender's signature.
+ * Not a first word right before `{name}`: that greets, in whatever language ("Yo {name}").
  */
 function namingPartOf(message: string): string {
-  const { body, first } = splitSignOff(message);
+  const { body, first } = splitSignOff(message.trim().replace(/^[\p{L}\p{M}'’]+[^\S\n]+(?=\{name\})/u, ""));
   return isClosing(first) ? `${body}\n${first.replace(/,[^,]*$/, "")}` : body;
 }
 
@@ -227,7 +228,7 @@ const NEVER_NAMES = new Set([
   ..."he him his she her hers they them their theirs hes hed hell shes shed shell theyre theyve theyll theyd".split(" "),
 ]);
 /** Given names that are everyday words too. May is left to the calendar. */
-const EVERYDAY_NAMES = new Set("will mark grace hope bill frank rich chase drew".split(" "));
+const EVERYDAY_NAMES = new Set("will mark grace hope bill frank rich chase drew chance".split(" "));
 const GREETING_WORD = /^(?:hi|hey|hello|dear)$/i;
 
 /**

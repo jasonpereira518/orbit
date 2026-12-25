@@ -69,7 +69,7 @@ export const EVERYDAY_WORDS: ReadonlySet<string> = new Set(
   evening night date dates slot window calendar availability diary noon midday pm
   monday tuesday wednesday thursday friday saturday sunday january february march april june july august september
   october november december
-  two three four five ten fifteen twenty thirty forty half couple
+  two three four five ten fifteen twenty thirty forty 5 10 15 20 30 45 60 half couple
   way ways thing things stuff sort type part side case fact matter question questions query request favour
   favor idea ideas thoughts view views opinion advice feedback input insight insights suggestion
   recommendation support interest details detail info information news message messages email emails mail
