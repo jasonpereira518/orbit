@@ -3,7 +3,7 @@
  * `src/lib/draft-examples-store.ts`): which messages may be used and which never are, which
  * three a draft gets, what is taken out of one before a model sees it, and what the drafter
  * (`src/lib/follow-up-drafts.ts`) does with them: the prompt, a draft that copies, and what it
- * says was used.
+ * says was used. Also what "See them" shows of them, and to whom.
  *
  * Dates are relative to now, because messages over two years old are left out. The story is the
  * plan's: joined a year ago, recording since three weeks ago.
@@ -14,13 +14,15 @@ import "./smoke/_env";
 process.env.ORBIT_AI_RESULT_CACHE = "off";
 import { inspect } from "node:util";
 import { eq, inArray, sql } from "drizzle-orm";
+import { getVoiceMessages } from "../src/actions/email-compose";
 import { getDb } from "../src/db";
 import { aiResultCache, appSurfaceFlags, contacts, draftEdits, draftFingerprints, interactions, rateLimitBuckets, userSettings, type CareerProfile, type ClosenessTier } from "../src/db/schema";
+import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { AiAccessError, isAiAccessError, resolveAiAccess, type AiAccess } from "../src/lib/ai-access";
 import { encrypt } from "../src/lib/crypto";
 import { recordDraftEdit } from "../src/lib/draft-edits";
 import { EXAMPLES_RULE, avoidFrom, cleanExample, copies, copyNote, examplesBlock, examplesRule, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
-import { pickExamples } from "../src/lib/draft-examples-store";
+import { loadVoiceMessages, pickExamples } from "../src/lib/draft-examples-store";
 import { isUserFacingError } from "../src/lib/errors";
 import { DEV_ENCRYPTION_FALLBACK } from "../src/lib/secrets";
 import { REVISE_FAILED, buildContactFollowUpDraftPrompt, generateContactFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
@@ -160,6 +162,15 @@ async function release() {
 async function withhold() {
   await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
   invalidateHiddenSurfaceKeys();
+}
+
+/** Without the warning `parseInput` gives for each thing it refuses. */
+async function quietly<T>(call: () => Promise<T>): Promise<T> {
+  const { warn } = console;
+  console.warn = () => {};
+  return call().finally(() => {
+    console.warn = warn;
+  });
 }
 
 /** The smoke runner shares one PGlite across scripts, so this leaves nothing behind. */
@@ -1011,6 +1022,40 @@ async function main() {
       "well-2": email("Hi Priya, hope you are well! My sister just moved near your office, she knows nobody there yet, any chance of a coffee with her next week?", daysAgo(2)),
     });
     check("two messages that share only a greeting are both kept", ids(await pick()) === "well-1,well-2", ids(await pick()));
+
+    console.log("\nwhat \"See them\" shows");
+    // As stored: the greeting, the link and the quoted reply that a model never sees.
+    const whole = `Hi Priya,\n\n${said("bakery")}\nhttps://example.com/menu\n\nOn Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n> older`;
+    const lateInMarch = new Date("2026-04-01T02:00:00Z");
+    await seed({
+      whole: email(whole, new Date("2026-02-10T12:00:00Z")),
+      late: linkedin(said("museum"), lateInMarch, daysAgo(1)),
+      text: email(said("vineyard"), daysAgo(6), { type: "note" }),
+      incoming: linkedin(said("theatre"), daysAgo(9), daysAgo(1), { direction: "in" }),
+      empty: email(null, daysAgo(8)),
+    });
+    const idOf = (key: string) => [...keys].find(([, k]) => k === key)![0];
+    const show = (...of: string[]) => loadVoiceMessages(USER, of.map(idOf));
+    const [late, asStored] = await show("late", "whole");
+    check("in the order asked for", late?.id === idOf("late") && asStored?.id === idOf("whole"));
+    check(
+      "who, where, when, and the text as it is stored",
+      JSON.stringify(asStored) === JSON.stringify({ id: idOf("whole"), name: "Priya Raman", channel: "email", month: "February 2026", text: whole }),
+      JSON.stringify(asStored)
+    );
+    check("LinkedIn says so, and a kind of message no tab writes says nothing", late?.channel === "linkedin" && (await show("text"))[0]?.channel === null);
+    check("the month is UTC's until their time zone is known", late?.month === "April 2026", late?.month);
+    await db.update(userSettings).set({ radarDigestTz: "America/New_York" }).where(eq(userSettings.userId, USER));
+    check("...then theirs", (await show("late"))[0]?.month === "March 2026");
+    await db.update(contacts).set({ preferredName: "Pri" }).where(eq(contacts.id, people.get("late")!));
+    check("the name they go by", (await show("late"))[0]?.name === "Pri");
+    const every = [...keys.keys()];
+    check("another account's message is never returned", (await loadVoiceMessages(OTHER, every)).length === 0);
+    check("nor one they received, or one with no text", (await show("incoming", "empty")).length === 0);
+    await db.delete(interactions).where(eq(interactions.id, idOf("whole")));
+    check("one that is gone leaves the others", (await show("whole", "late")).map((m) => m.id).join() === idOf("late"));
+    const refused = await quietly(() => Promise.all([[], every.slice(0, 4), ["not-an-id"], [idOf("late"), 7], idOf("late"), { ids: every }, null].map((ids) => getVoiceMessages(ids as never))));
+    check("the action takes one to three ids and nothing else", every.length > 3 && refused.every((r) => !r.ok && r.error === INVALID_INPUT_MESSAGE), JSON.stringify(refused));
 
     console.log("\nwhat a failure does");
     check("an error reaches the caller", await pickExamples("smoke-draft-examples\0", {}).then(() => false, () => true));

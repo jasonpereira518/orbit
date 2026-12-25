@@ -695,6 +695,189 @@ test("on a phone it is a sheet that fits, with targets big enough to press", asy
   await expect(box.getByText("bo.other@example.com", { exact: true })).toBeVisible();
 });
 
+const seeThem = (box: Locator) => box.getByRole("button", { name: /^See (them|it): / });
+
+/** Someone new, and a LinkedIn message to them in the person's own words, marked as sent. */
+async function writeTo(page: Page, name: string, text: string): Promise<void> {
+  await addPerson(page, everyDetail(name));
+  const box = await openComposer(page, name);
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill(text);
+  await press(box, "Copy and open LinkedIn");
+  await press(box, "Mark as sent");
+  await expect(box).toHaveCount(0);
+}
+
+/** Opens the composer on a draft Orbit already had, for whoever's page this is. */
+async function openStored(page: Page, name: string, voice: object): Promise<Locator> {
+  const contactId = new URL(page.url()).pathname.split("/").pop()!;
+  const box = composer(page, name);
+  const stored = { channel: "email", subject: "Hello", body: "The overnight draft", voice };
+  await untilHydrated(
+    async () => {
+      if (await box.isVisible()) return;
+      await page.evaluate((detail) => void window.dispatchEvent(new CustomEvent("orbit:compose", { detail })), { contactId, channel: "email", stored });
+    },
+    () => expect(messageIn(box)).toHaveValue("The overnight draft", { timeout: 15_000 })
+  );
+  return box;
+}
+
+/** At 375px: nothing sticks out sideways, every button can be pressed, and the last one can be reached. */
+async function fitsPhone(page: Page, box: Locator): Promise<void> {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect.poll(async () => ((await box.boundingBox())?.width ?? 999) <= 375).toBe(true);
+  const wide = await box.evaluate((el) =>
+    [el, ...el.querySelectorAll("*")]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.classList.contains("sr-only") && !e.classList.contains("truncate"))
+      .map((e) => `${e.tagName}.${e.className}`)
+  );
+  expect(wide).toEqual([]);
+  const short = await box.locator("button:visible").evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.textContent));
+  expect(short).toEqual([]);
+  const send = box.getByRole("button", { name: /^(Open in Gmail|Copy and open LinkedIn)$/ });
+  await send.scrollIntoViewIfNeeded();
+  await expect(send).toBeInViewport({ ratio: 1 });
+}
+
+test("a draft says which messages it was modelled on, and shows them", async ({ page }) => {
+  test.setTimeout(360_000);
+  const long = Array.from({ length: 9 }, (_, n) => `Line ${n + 1} about the choir, because one short line would fit.`).join("\n");
+  await writeTo(page, "Vera Voiced", long);
+  await writeTo(page, "Vito Voiced", "hey Vito,\n\nsaw the <b>bakery</b> you told me about, looks great. Friday?");
+  await addPerson(page, everyDetail("Wade Written"));
+  const box = await openComposer(page, "Wade Written");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill("Typed by hand");
+  await expect(seeThem(box)).toHaveCount(0);
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  const line = box.getByText(/^Sounds like [23] messages you wrote to other people\.$/);
+  await expect(line).toBeVisible();
+
+  // Read when it is first opened, and once.
+  let reads = 0;
+  page.on("request", (r) => void (/^\[\["[0-9a-f-]{36}"/.test(r.postData() ?? "") && reads++));
+  const see = box.getByRole("button", { name: "See them: the messages this draft sounds like" });
+  await expect(see).toHaveAttribute("aria-expanded", "false");
+  const list = box.getByRole("list", { name: "Messages this draft sounds like" });
+  await see.focus();
+  await page.keyboard.press("Enter");
+  await expect(see).toHaveAttribute("aria-expanded", "true");
+  const month = new Date().toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  const vito = list.getByRole("listitem").filter({ hasText: "Vito Voiced" });
+  await expect(vito).toContainText(`Vito Voiced · LinkedIn · ${month}`);
+  expect(await vito.locator("p").last().innerText()).toBe("hey Vito,\n\nsaw the <b>bakery</b> you told me about, looks great. Friday?");
+  // A long one is cut, with a way to read on.
+  const vera = list.getByRole("listitem").filter({ hasText: "Vera Voiced" });
+  const cut = () => vera.locator("p").last().evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+  expect(await cut()).toBe(true);
+  await vera.getByRole("button", { name: "See more" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(cut).toBe(false);
+  expect(await vera.locator("p").last().innerText()).toBe(long);
+
+  // Escape closes the line, not the window, and gives the focus back.
+  const drafted = await messageIn(box).inputValue();
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(see).toBeFocused();
+  await expect(messageIn(box)).toHaveValue(drafted);
+  await see.click();
+  await expect(list).toBeVisible();
+  await see.click();
+  await expect(list).toBeHidden();
+  expect(reads).toBe(1);
+
+  await see.click();
+  await fitsPhone(page, box);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // It belongs to the text: a change keeps it, Undo to their own words takes it away.
+  await press(box, "Shorter");
+  await expect(messageIn(box)).toHaveValue("Hi, short one.");
+  await messageIn(box).fill("Hi, short one, by hand.");
+  await expect(line).toBeVisible();
+  await press(box, "Undo");
+  await press(box, "Undo");
+  await expect(messageIn(box)).toHaveValue("Typed by hand");
+  await expect(line).toHaveCount(0);
+  await press(box, /^Draft (it|again)$/);
+  await expect(line).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await page.reload();
+  await openComposer(page, "Wade Written");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  await expect(line).toBeVisible();
+});
+
+test("a draft that follows the learned style opens the style in place", async ({ page }) => {
+  test.setTimeout(360_000);
+  await writeTo(page, "Stu Styled", "the orchestra was lovely tonight, wish you had been there with us");
+  await addPerson(page, everyDetail("Sia Styled"));
+  const box = await openStored(page, "Sia Styled", { kind: "style" });
+  await expect(box.getByText("Follows the writing style Orbit learned.", { exact: true })).toBeVisible();
+  const see = box.getByRole("button", { name: "See it: the writing style Orbit learned" });
+  await see.focus();
+  await page.keyboard.press("Enter");
+  await expect(box.getByRole("heading", { name: "How I like things written" })).toBeVisible();
+  const notes = box.getByRole("textbox", { name: "How I like things written" });
+  await expect(notes).toBeEnabled();
+  await notes.fill("Keep it plain");
+
+  // Neither key reaches the window: nothing is sent or closed, and half-written notes are kept.
+  await notes.press("ControlOrMeta+Enter");
+  await notes.press("Escape");
+  await expect(notes).toBeHidden();
+  await expect(see).toBeFocused();
+  await expect(messageIn(box)).toHaveValue("The overnight draft");
+  await expect(box.getByText("Did you send it?")).toHaveCount(0);
+  await see.click();
+  await expect(notes).toHaveValue("Keep it plain");
+
+  await fitsPhone(page, box);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const save = box.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(page.getByText("Writing notes saved")).toBeVisible();
+  await notes.fill("");
+  await save.click();
+  await expect(page.getByText("Writing notes cleared")).toBeVisible();
+
+  // Turning the style off is for the next draft. This one is written.
+  const learned = box.getByRole("group", { name: "Learned from how you write" });
+  await learned.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByText("Orbit won’t learn from your messages or sent mail")).toBeVisible();
+  await expect(box.getByText("Follows the writing style Orbit learned.", { exact: true })).toBeVisible();
+  await expect(messageIn(box)).toHaveValue("The overnight draft");
+  await learned.getByRole("button", { name: "Turn on" }).click();
+  await expect(learned.getByRole("button", { name: "Turn off" })).toBeVisible();
+});
+
+test("messages that can’t be read can be asked for again, and ones that are gone say so", async ({ page }) => {
+  await addPerson(page, everyDetail("Gwen Gone"));
+  const gone = crypto.randomUUID();
+  const box = await openStored(page, "Gwen Gone", { kind: "examples", ids: [gone], close: true });
+  await expect(box.getByText("Sounds like a message you wrote to someone you know well.", { exact: true })).toBeVisible();
+  const see = box.getByRole("button", { name: "See it: the message this draft sounds like" });
+  await page.route("**", (route) => (route.request().postData()?.startsWith(`[["${gone}"`) ? route.abort() : route.continue()));
+  await see.click();
+  await expect(box.getByRole("alert").filter({ hasText: "Couldn’t reach Orbit" })).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+
+  const release = await holdCalls(page, gone);
+  await press(box, "Try again");
+  await expect(see).toBeFocused();
+  await expect(box.getByRole("status").filter({ hasText: "Getting those messages…" })).toBeVisible();
+  await release();
+  await expect(box.getByText("Those messages are no longer in Orbit.", { exact: true })).toBeVisible();
+
+  // With no message on screen there is nothing to say it about.
+  await messageIn(box).fill("");
+  await expect(see).toHaveCount(0);
+});
+
 test("in a new message, picking a saved person offers their other tabs", async ({ page }) => {
   await addPerson(page, everyDetail("Gil General"));
   const unnamed = page.getByRole("dialog", { name: "New message" });
@@ -998,7 +1181,7 @@ test("Radar’s cards open the composer without drafting, and close once sent", 
     const storedCard = await seed({
       contactId: stored,
       reason: { code: "job_change", label: "Rory started at Quillworks" },
-      draft: { channel: "email", body: "The overnight draft" },
+      draft: { channel: "email", body: "The overnight draft", voice: { kind: "style" } },
     });
     const blankCard = await seed({ contactId: blank, reason: { code: "dormant", label: "You haven’t spoken in a while" } });
     await page.goto("/radar");
@@ -1019,6 +1202,7 @@ test("Radar’s cards open the composer without drafting, and close once sent", 
     await expect(messageIn(ready)).toHaveValue("The overnight draft");
     await expect(ready.getByLabel("Subject")).toHaveValue("Congrats on Quillworks");
     await expect(ready.getByText("From Radar: Rory started at Quillworks")).toBeVisible();
+    await expect(ready.getByText("Follows the writing style Orbit learned.", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(ready).toHaveCount(0);
 

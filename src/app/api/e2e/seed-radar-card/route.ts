@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const { contactId, reason, draft } = (await request.json()) as {
     contactId: string;
     reason: { code: string; label: string };
-    draft?: Pick<RadarDraft, "channel" | "body" | "subject">;
+    draft?: Pick<RadarDraft, "channel" | "body" | "subject" | "voice">;
   };
   const userId = await requireUserId();
   const db = await getDb();

@@ -24,9 +24,11 @@ import {
   toStored,
   typeText,
   undoText,
+  voiceLine,
   writtenOf,
   type ComposeTabs,
   type ComposeText,
+  type VoiceUsed,
 } from "../src/lib/compose-text";
 import type { Mailbox, SendCapability } from "../src/lib/email/sender";
 import { pickSendChoice, sendRows, WINDOW_SUPPORT, windowLink } from "../src/lib/email/send-choices";
@@ -244,4 +246,46 @@ console.log("whose words");
   const own = select("How is the new role going so far?", words(text.body));
   check("part of a text they typed from scratch is still theirs", own !== null && onlyTyped(own));
   check("nothing to copy: nothing", select("", words("", { handed: true })) === null);
+
+  console.log("the voice line");
+  const modelled = (n: number, close = true): VoiceUsed => ({ kind: "examples", ids: ["m1", "m2", "m3"].slice(0, n), close });
+  const line = (n: number, close: boolean) => voiceLine(modelled(n, close))?.text;
+  check("three, all close", line(3, true) === "Sounds like 3 messages you wrote to people you know well.");
+  check("three, not all close", line(3, false) === "Sounds like 3 messages you wrote to other people.");
+  check("one, close", line(1, true) === "Sounds like a message you wrote to someone you know well.");
+  check("one, not close", line(1, false) === "Sounds like a message you wrote to someone else.");
+  check("only the description", voiceLine({ kind: "style" })!.text === "Follows the writing style Orbit learned.");
+  check("neither", voiceLine(null) === null && voiceLine(undefined) === null);
+  check("messages nobody can name", voiceLine(modelled(0)) === null);
+  check("what shows it", [modelled(2), modelled(1), { kind: "style" } as const].map((v) => voiceLine(v)!.action).join() === "See them,See it,See it");
+
+  const three = modelled(3);
+  const first = replaceText(blank, "email", { body: "First", voice: three });
+  const second = replaceText(first, "email", { body: "Second", voice: { kind: "style" } });
+  check("a draft keeps what it was answered with, and so does a change to it", first.email.now.voice === three && second.email.now.voice?.kind === "style");
+  check("Undo brings back the older draft's own line", undoText(second, "email", ada).tabs.email.now.voice === first.email.now.voice);
+  check("…and none with text that had none", !undoText(replaceText(typed, "email", { body: "Draft", voice: three }), "email").tabs.email.now.voice);
+  check("a draft modelled on nothing doesn't keep the last one's", [null, undefined].every((voice) => !replaceText(first, "email", { body: "Third", voice }).email.now.voice));
+  const edited = typeText(first, "email", { body: "First, by hand" });
+  check("editing a draft keeps its line", edited.email.now.voice === three);
+  check("text written over it for them has none", !typeText(first, "email", { body: "Hi Ada", handed: true }).email.now.voice);
+  check("the other tabs have their own", !first.linkedin.now.voice);
+  const overnight = { channel: "email", body: "Overnight", voice: three } as const;
+  check("a draft Orbit already had brings its own", openTabs({ channel: "email", unsent: null, stored: overnight, draft: false }).tabs.email.now.voice === three);
+
+  const same = (voice: VoiceUsed | undefined) => JSON.stringify(voice) === JSON.stringify(three);
+  check("the line survives closing", same(roundTrip(first).email.now.voice));
+  check("…under a later draft", same(undoText(roundTrip(replaceText(edited, "email", { body: "Third" })), "email").tabs.email.now.voice));
+  const aside = openTabs({ channel: "email", unsent: toStored(first, ada, "email"), own: { subject: "B", body: "Recap B" }, draft: false }).tabs;
+  check("…and when another email is opened over it, which has none", !aside.email.now.voice && same(undoText(roundTrip(aside), "email").tabs.email.now.voice));
+
+  const taken = (now: ComposeText) => putBack({ tabs: { ...blank, linkedin: { now, undo: [] } }, people: ada }, "linkedin", { ...first.email.now, people: ada }).tabs.linkedin.now;
+  check("taken back into an empty box, a draft has its line again", taken(words("")).voice === three);
+  check("two messages in one box have none", [words("Newer"), words("Newer", { voice: three })].every((now) => !taken(now).voice));
+
+  const junk: unknown[] = [null, "style", 3, [], {}, { kind: "other" }, { kind: "examples" }, { ...three, ids: ["m1", 2] }, { ...three, ids: ["1", "2", "3", "4"] }, { ...three, close: "yes" }];
+  check("a voice that can’t be read costs only itself", junk.every((voice) => {
+    const { email } = readV2("Hello there", { aiBody: "Hi there", voice }).tabs;
+    return email!.body === "Hello there" && email!.aiBody === "Hi there" && !("voice" in email!);
+  }));
 }

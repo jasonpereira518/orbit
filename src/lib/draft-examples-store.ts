@@ -12,13 +12,15 @@
  * Only LinkedIn messages from after the start are held against the fingerprints. Orbit's drafts
  * are modelled on the others, and would take away the very ones they follow best.
  */
-import { and, desc, eq, gte, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, userSettings, type ClosenessTier } from "@/db/schema";
-import { COMPOSE_CHANNELS, type ComposeChannel } from "@/lib/compose-text";
+import { COMPOSE_CHANNELS, type ComposeChannel, type VoiceMessage } from "@/lib/compose-text";
+import { formatMonth } from "@/lib/dates";
 import { cleanExample, isClose, type VoiceExample } from "@/lib/draft-examples";
 import { matchesRuns, messageRuns } from "@/lib/own-words";
 import { matchingFingerprints, ownWordsSince, voiceOn } from "@/lib/own-words-store";
+import { resolveTimeZone } from "@/lib/reminder-due-bucket";
 
 const EXAMPLES = 3;
 /**
@@ -132,4 +134,38 @@ export async function pickExamples(
     });
   }
   return [...picked.values()];
+}
+
+/**
+ * What "See them" shows: messages a draft was modelled on, whole and as stored, in the order of
+ * `ids`. Only ones this person wrote themselves; one that is gone is left out.
+ */
+export async function loadVoiceMessages(userId: string, ids: string[]): Promise<VoiceMessage[]> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: interactions.id,
+      type: interactions.interactionType,
+      date: interactions.interactionDate,
+      text: interactions.rawNotes,
+      fullName: contacts.fullName,
+      preferredName: contacts.preferredName,
+      timeZone: userSettings.radarDigestTz,
+    })
+    .from(interactions)
+    .innerJoin(contacts, and(eq(contacts.id, interactions.contactId), eq(contacts.userId, userId)))
+    .leftJoin(userSettings, eq(userSettings.userId, interactions.userId))
+    .where(and(eq(interactions.userId, userId), eq(interactions.direction, "out"), inArray(interactions.id, ids)));
+  return ids.flatMap((id) => {
+    const row = rows.find((r) => r.id === id);
+    if (!row?.text?.trim()) return [];
+    return [{
+      id,
+      name: row.preferredName || row.fullName,
+      channel: channelOf(row.type),
+      // Seen from 1970, so that the year is always written.
+      month: formatMonth(row.date, { now: new Date(0), timeZone: resolveTimeZone(row.timeZone) }),
+      text: row.text,
+    }];
+  });
 }

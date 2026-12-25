@@ -10,6 +10,7 @@ import { recordDraftOutcome } from "@/actions/settings";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { AttachmentList } from "@/components/email/attachment-list";
 import { ComposeRevise } from "@/components/email/compose-revise";
+import { ComposeVoice } from "@/components/email/compose-voice";
 import { RecipientField } from "@/components/email/recipient-field";
 import { ReplyPicker } from "@/components/email/reply-picker";
 import { SchedulePicker } from "@/components/email/schedule-menu";
@@ -28,6 +29,7 @@ import { copyText } from "@/lib/clipboard";
 import {
   aboutPayload,
   asksIfSent,
+  CHANNEL_LABEL,
   CHANNEL_LIMIT,
   channelsFor,
   missingDetail,
@@ -59,6 +61,7 @@ import {
   type ComposePeople,
   type ComposeText,
   type Held,
+  type VoiceUsed,
 } from "@/lib/compose-text";
 import type { ComposeContext, ComposeRecipient } from "@/lib/email/compose";
 import { replySubject } from "@/lib/email/reply-subject";
@@ -81,11 +84,11 @@ import { cn } from "@/lib/utils";
 type After = "ask" | { url: string; label: string };
 type PerTab<T> = Partial<Record<ComposeChannel, T>>;
 
-const TAB: Record<ComposeChannel, { label: string; touch: "email" | "linkedin_message" | "note"; learn: "email" | "linkedin" | "other" }> = {
-  email: { label: "Email", touch: "email", learn: "email" },
-  linkedin: { label: "LinkedIn", touch: "linkedin_message", learn: "linkedin" },
+const TAB: Record<ComposeChannel, { touch: "email" | "linkedin_message" | "note"; learn: "email" | "linkedin" | "other" }> = {
+  email: { touch: "email", learn: "email" },
+  linkedin: { touch: "linkedin_message", learn: "linkedin" },
   // The contact page logs a text it opened as a note too.
-  sms: { label: "Text", touch: "note", learn: "other" },
+  sms: { touch: "note", learn: "other" },
 };
 const DRAFT_FAILED = "Couldn’t draft that — write it yourself or try again?";
 const REVISE_FAILED = "Couldn’t make that change, so your text is as it was";
@@ -363,11 +366,11 @@ export function ComposeDialog({
   }
 
   /** Orbit's text for a tab. A subject the person wrote stays, unless this is `instead` of their email. */
-  function land(tab: ComposeChannel, next: { subject?: string; body: string }, instead = false) {
+  function land(tab: ComposeChannel, next: { subject?: string; body: string; voice?: VoiceUsed }, instead = false) {
     change((h) => {
       const theirs = !next.subject?.trim() || hasOwnSubject(h.tabs[tab].now);
       const keep = tab !== "email" || (theirs && !instead);
-      return { ...h, tabs: replaceText(h.tabs, tab, { body: next.body, ...(keep ? {} : { subject: next.subject ?? "" }) }) };
+      return { ...h, tabs: replaceText(h.tabs, tab, { body: next.body, voice: next.voice, ...(keep ? {} : { subject: next.subject ?? "" }) }) };
     });
     setStartedEarlier((c) => (c === tab ? null : c));
     settle(tab);
@@ -405,7 +408,7 @@ export function ComposeDialog({
       return false;
     }
     if (revise) {
-      change((h) => ({ ...h, tabs: replaceText(h.tabs, tab, { body: res.body, ...(tab === "email" && res.subject.trim() ? { subject: res.subject } : {}) }) }));
+      change((h) => ({ ...h, tabs: replaceText(h.tabs, tab, { body: res.body, voice: res.voice, ...(tab === "email" && res.subject.trim() ? { subject: res.subject } : {}) }) }));
       settle(tab);
     } else {
       land(tab, res, instead);
@@ -692,7 +695,7 @@ export function ComposeDialog({
                   label="Write it as"
                   size="sm"
                   stretch
-                  tabs={offered.map((c) => ({ key: c, label: TAB[c].label, id: `compose-tab-${c}`, controls: "compose-panel" }))}
+                  tabs={offered.map((c) => ({ key: c, label: CHANNEL_LABEL[c], id: `compose-tab-${c}`, controls: "compose-panel" }))}
                   value={channel}
                   onChange={openTab}
                   disabled={sending}
@@ -833,6 +836,8 @@ export function ComposeDialog({
                   </p>
                 )}
                 {channel === "email" && <AttachmentList items={files.attachments} disabled={sending} onRemove={files.remove} />}
+                {/* Keyed, so that what one draft was modelled on never shows under another. */}
+                {text.voice && text.body.trim() && <ComposeVoice key={JSON.stringify(text.voice)} voice={text.voice} />}
                 <ComposeRevise
                   canChange={Boolean(person && text.body.trim())}
                   busy={busy[channel] === "draft" ? null : (busy[channel] ?? null)}

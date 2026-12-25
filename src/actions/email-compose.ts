@@ -22,8 +22,9 @@ import {
 import { scheduleDispatch } from "@/lib/email/schedule";
 import { friendlyError } from "@/lib/errors";
 import { parseInput } from "@/lib/action";
-import type { ComposeChannel, VoiceUsed } from "@/lib/compose-text";
-import { composeDraftInputSchema, composeSendInputSchema } from "@/lib/email/action-input";
+import type { ComposeChannel, VoiceMessage, VoiceUsed } from "@/lib/compose-text";
+import { loadVoiceMessages } from "@/lib/draft-examples-store";
+import { composeDraftInputSchema, composeSendInputSchema, voiceMessageIdsSchema } from "@/lib/email/action-input";
 import { REVISE_FAILED, generateContactFollowUpDraft, generateFollowUpDraft, type Revise } from "@/lib/follow-up-drafts";
 import { requireUserForReleasedSurface, requireUserForSurface } from "@/lib/plan-guards";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
@@ -112,6 +113,14 @@ export async function draftComposeWithAi(rawInput: {
   } catch (err) {
     return { ok: false, message: friendlyError(err, revise ? REVISE_FAILED : "Couldn’t draft that — write it yourself or try again?") };
   }
+}
+
+/** The messages behind a draft's "See them", read when it is pressed. Fewer come back when some are gone. */
+export async function getVoiceMessages(ids: string[]): Promise<{ ok: true; messages: VoiceMessage[] } | { ok: false; error: string }> {
+  const parsed = parseInput(voiceMessageIdsSchema, ids, "email-compose.getVoiceMessages");
+  if (!parsed.ok) return parsed;
+  const userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
+  return { ok: true, messages: await loadVoiceMessages(userId, parsed.value) };
 }
 
 // The contact page's in-progress and failed sends. Gated on the user only, NOT on Compose:

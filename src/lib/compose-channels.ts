@@ -8,6 +8,8 @@ import { LINKEDIN_DM_MAX, SMS_MAX } from "@/lib/message-format";
 /** What we have saved for reaching the person, per tab. */
 export type ChannelDetails = Record<ComposeChannel, boolean>;
 
+export const CHANNEL_LABEL: Record<ComposeChannel, string> = { email: "Email", linkedin: "LinkedIn", sms: "Text" };
+
 export const CHANNEL_LIMIT: Record<ComposeChannel, number | null> = {
   email: null,
   linkedin: LINKEDIN_DM_MAX,
