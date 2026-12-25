@@ -53,10 +53,23 @@ function keysFor(p: CollapsiblePerson): string[] {
   return keys;
 }
 
+/** Two different emails, or two different LinkedIn profiles: namesakes, not one person twice. */
+function clearlyApart(a: CollapsiblePerson, b: CollapsiblePerson): boolean {
+  const [ka, kb] = [keysFor(a), keysFor(b)];
+  const differ = (prefix: string) => {
+    const x = ka.find((k) => k.startsWith(prefix));
+    const y = kb.find((k) => k.startsWith(prefix));
+    return Boolean(x && y && x !== y);
+  };
+  const shared = ka.some((k) => !k.startsWith("n:") && kb.includes(k));
+  return !shared && (differ("e:") || differ("l:"));
+}
+
 const isSingleName = (p: CollapsiblePerson) => !nameKey(p.name).includes(" ");
 
 /**
- * One entry per person. Entries sharing an email, LinkedIn slug or full name merge; then a
+ * One entry per person. Entries sharing an email, LinkedIn slug or full name merge, unless the
+ * name is all they share and their emails or profiles differ (two David Kims); then a
  * first-name-only entry ("Sarah") folds into the ONE full-name entry with that first name.
  * Two Sarah-somebodies leave a bare "Sarah" alone — guessing would merge the wrong one.
  */
@@ -65,7 +78,7 @@ export function collapseSamePeople<T extends CollapsiblePerson>(people: readonly
   const byKey = new Map<string, number>();
   for (const p of people) {
     const keys = keysFor(p);
-    const hit = keys.map((k) => byKey.get(k)).find((i) => i !== undefined);
+    const hit = keys.map((k) => byKey.get(k)).find((i) => i !== undefined && !clearlyApart(out[i], p));
     if (hit === undefined) {
       out.push(p);
       keys.forEach((k) => byKey.set(k, out.length - 1));

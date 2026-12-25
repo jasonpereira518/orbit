@@ -121,6 +121,8 @@ run(async () => {
   await insertReminder(stranger, "generated, never met", "system");
   await insertReminder(stranger, "calendar, never met", "calendar_sync");
   await insertReminder(friend, "generated, met", "system");
+  const saved = ids.get("inbound only (cold recruiter)")!;
+  await insertReminder(saved, "set in the extension, never met", "extension");
   await insertReminder(null, "generated, about nobody", "ai");
 
   const reminderTitles = async () =>
@@ -130,21 +132,21 @@ run(async () => {
       .sort();
   const got = await reminderTitles();
   check(
-    "own reminder alerts for a stranger; generated ones do not",
-    JSON.stringify(got) === JSON.stringify(["generated, about nobody", "generated, met", "own reminder, never met"]),
+    "own reminders alert for a stranger, the extension's included; generated ones do not",
+    JSON.stringify(got) === JSON.stringify(["generated, about nobody", "generated, met", "own reminder, never met", "set in the extension, never met"]),
     JSON.stringify(got)
   );
 
   console.log("\nThe bell: contact follow-up rows");
   const otherStranger = ids.get("future calendar meeting only")!;
   await db.execute(
-    sql`UPDATE contacts SET next_follow_up_at = ${past} WHERE id IN (${stranger}::uuid, ${otherStranger}::uuid, ${friend}::uuid)`
+    sql`UPDATE contacts SET next_follow_up_at = ${past} WHERE id IN (${stranger}::uuid, ${otherStranger}::uuid, ${friend}::uuid, ${saved}::uuid)`
   );
   const panel = await loadNotificationPanel(USER, now, { withAlerts: false });
   const followUps = panel.items.filter((i) => i.kind === "follow_up").map((i) => i.contactId).sort();
   check(
-    "a due follow-up shows for the met contact and for the stranger the user set a reminder for, not the other stranger",
-    JSON.stringify(followUps) === JSON.stringify([friend, stranger].sort()),
+    "a due follow-up shows for the met contact and for the strangers the user set a reminder for, not the other stranger",
+    JSON.stringify(followUps) === JSON.stringify([friend, stranger, saved].sort()),
     JSON.stringify(followUps)
   );
   check("the badge counts only what may alert", panel.dueCount === panel.items.filter((i) => i.urgency === "due").length);

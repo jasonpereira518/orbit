@@ -56,6 +56,19 @@ console.log("Client: no second render after a revalidating action...");
     "contact form refreshes only for a create that stays on the page",
     /if \(!contactId && !redirectOnSuccess\) router\.refresh\(\);/.test(form) && (form.match(/router\.refresh\(\)/g) ?? []).length === 1
   );
+
+  // Wave 2: every removed refresh below is paired with a server revalidatePath check.
+  for (const [label, file] of [
+    ["constellation choice in the more menu: no router.refresh()", "src/components/contacts/contact-more-menu.tsx"],
+    ["contact brief card: no router.refresh()", "src/components/contacts/contact-brief-card.tsx"],
+    ["contact next steps: no router.refresh()", "src/components/contacts/contact-next-steps.tsx"],
+    ["contact timeline: no router.refresh()", "src/components/contacts/contact-timeline.tsx"],
+    ["delete contact button: no router.refresh() after router.push", "src/components/contacts/delete-contact-button.tsx"],
+    ["duplicate review list: no router.refresh()", "src/components/contacts/duplicate-review-list.tsx"],
+    ["interaction detail sheet: no router.refresh()", "src/components/contacts/interaction-detail-sheet.tsx"],
+  ] as const) {
+    check(label, !/router\.refresh\(\)/.test(read(file)));
+  }
 }
 
 console.log("\nServer: the actions still revalidate the page those components live on...");
@@ -68,6 +81,57 @@ console.log("\nServer: the actions still revalidate the page those components li
   check(
     "updateContactForUser revalidates /contacts/{id} (else restore the contact form's refresh)",
     /revalidatePath\(`\/contacts\/\$\{id\}`\)/.test(fnBody(writes, "updateContactForUser"))
+  );
+  check(
+    "deleteInteractionForUser revalidates /contacts/{id} (else restore interaction sheet's refresh)",
+    /revalidatePath\(`\/contacts\/\$\{contactId\}`\)/.test(fnBody(writes, "deleteInteractionForUser"))
+  );
+  const contactsActions = read("src/actions/contacts.ts");
+  check(
+    "deleteContact revalidates /contacts (else restore delete button's refresh)",
+    /revalidatePath\("\/contacts"\)/.test(fnBody(contactsActions, "deleteContact"))
+  );
+  check(
+    "setConstellationPin revalidates /contacts/{id} (else restore the more menu's refresh)",
+    /revalidatePath\(`\/contacts\/\$\{contactId\}`\)/.test(fnBody(contactsActions, "setConstellationPin"))
+  );
+  check(
+    "regenerateContactSummary revalidates /contacts/{id} (else restore brief card's refresh)",
+    /revalidatePath\(`\/contacts\/\$\{contactId\}`\)/.test(fnBody(contactsActions, "regenerateContactSummary"))
+  );
+  check(
+    "reorderSameDayInteractions revalidates /contacts/{id} (else restore timeline's refresh)",
+    /revalidatePath\(`\/contacts\/\$\{contactId\}`\)/.test(fnBody(contactsActions, "reorderSameDayInteractions"))
+  );
+  check(
+    "updateInteraction revalidates /contacts/{id} (else restore interaction sheet's refresh)",
+    /revalidatePath\(`\/contacts\/\$\{existing\.contactId\}`\)/.test(fnBody(contactsActions, "updateInteraction"))
+  );
+  check(
+    "resummarizeInteraction revalidates /contacts/{id} (else restore interaction sheet's refresh)",
+    /revalidatePath\(`\/contacts\/\$\{existing\.contactId\}`\)/.test(fnBody(contactsActions, "resummarizeInteraction"))
+  );
+  const itemActions = read("src/actions/action-items.ts");
+  check(
+    "setActionItemStatus revalidates /contacts/{id} (else restore next steps' refresh)",
+    /revalidatePath\(`\/contacts\/\$\{row\.contactId\}`\)/.test(fnBody(itemActions, "setActionItemStatus"))
+  );
+  const dupActions = read("src/actions/duplicates.ts");
+  check(
+    "revalidateContactSurfaces revalidates /contacts/duplicates (else restore duplicate review's refresh)",
+    /revalidatePath\("\/contacts\/duplicates"\)/.test(fnBody(dupActions, "revalidateContactSurfaces"))
+  );
+  check(
+    "mergeDuplicatePair calls revalidateContactSurfaces",
+    /revalidateContactSurfaces\(\)/.test(fnBody(dupActions, "mergeDuplicatePair"))
+  );
+  check(
+    "undoMerge calls revalidateContactSurfaces",
+    /revalidateContactSurfaces\(\)/.test(fnBody(dupActions, "undoMerge"))
+  );
+  check(
+    "dismissDuplicatePair revalidates /contacts/duplicates",
+    /revalidatePath\("\/contacts\/duplicates"\)/.test(fnBody(dupActions, "dismissDuplicatePair"))
   );
   const capture = read("src/actions/capture.ts");
   check(

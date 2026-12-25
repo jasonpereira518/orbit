@@ -222,6 +222,9 @@ async function main() {
     for (const [key, index, decision] of [["0-Ada Lovelace", 0, "accept"], ["1-Grace Hopper", 1, "reject"], ["2-Alan Turing", 2, "accept"]] as const) {
       await recordCaptureDecisionRow(USER, broken.id, key, { decision, index, mergeContactId: null, relationshipScore: 3, tagNames: [], decidedAt: new Date().toISOString() });
     }
+    // Her card moved to "Analytical Engines" above. This case is about the retry, so put her back
+    // where the note finds her: at another company she would rightly be a new contact to review.
+    await db.update(contacts).set({ company: "Acme" }).where(and(eq(contacts.userId, USER), eq(contacts.fullName, "Ada Lovelace")));
     const batchesBeforeBroken = (await db.query.noteBatches.findMany({ where: eq(noteBatches.userId, USER) })).length;
     let sabotaged = false;
     const sabotage: CaptureRunnerDeps = {

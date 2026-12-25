@@ -1,4 +1,4 @@
-import { formatAbsoluteDayUtc, formatDay, formatMonth } from "@/lib/dates";
+import { formatAbsoluteDayUtc, formatDay, formatMonthName } from "@/lib/dates";
 import { metContextLabel } from "@/lib/met-context";
 import { bucketForDay, daysBetweenYmd, dueDayOf, ymdInZone } from "@/lib/reminder-due-bucket";
 
@@ -42,7 +42,7 @@ export function howMetParts(
 }
 
 const month = (ymd: string, weeksAgo: number, short = false) =>
-  formatMonth(Date.parse(`${ymd}T12:00:00Z`) - weeksAgo * 7 * 86_400_000, { short, timeZone: "UTC" });
+  formatMonthName(Date.parse(`${ymd}T12:00:00Z`) - weeksAgo * 7 * 86_400_000, { short, timeZone: "UTC" });
 
 /**
  * The health line in words. `points` is one score a week ending today; a 0 is a week before

@@ -24,7 +24,7 @@ import {
 } from "@/lib/contact-writes";
 import { internalFetch } from "@/lib/internal-auth";
 import { createCompanyResolver } from "@/lib/companies";
-import { recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
+import { HELD_FOR_REVIEW, recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { NO_ENGINES, openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
@@ -928,7 +928,7 @@ export async function runImportJob(importId: string): Promise<void> {
               lookalike: best && !best.strong && !canFold
                 ? {
                     contactId: best.contact.id,
-                    reason: heldForReview ? `${best.reason} — held for review` : best.reason,
+                    reason: heldForReview ? `${best.reason}${HELD_FOR_REVIEW}` : best.reason,
                     // A vetoed fold scored at or above the line; the review queue lists only
                     // pairs below it, so it is recorded just under.
                     confidence: heldForReview

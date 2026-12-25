@@ -1149,6 +1149,23 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
 }
 
 /**
+ * Ends the reason of a pair the decision model kept apart. Shared, because the sweep reads it
+ * back: such a pair waits for a person, even on a pass where the model cannot be asked again.
+ */
+export const HELD_FOR_REVIEW = " — held for review";
+
+/**
+ * On a pair already recorded: leave it as it stands (a dismissed pair must stay dismissed —
+ * re-proposing it on every import is what makes a review queue useless), except that a hold
+ * is written over an ordinary pending suggestion, or it would be lost.
+ */
+const keepUnlessHeld = {
+  target: [duplicateSuggestions.userId, duplicateSuggestions.contactAId, duplicateSuggestions.contactBId],
+  set: { reason: sql`excluded.reason`, confidence: sql`excluded.confidence` },
+  setWhere: sql`${duplicateSuggestions.status} = 'pending' and excluded.reason like ${`%${HELD_FOR_REVIEW}`}`,
+};
+
+/**
  * Record a pair the app was not confident enough to merge on its own, for a human to decide.
  * Idempotent per pair.
  */
@@ -1167,15 +1184,7 @@ export async function recordDuplicateSuggestion(
   await db
     .insert(duplicateSuggestions)
     .values({ userId, contactAId: a, contactBId: b, reason, confidence })
-    // A pair already dismissed must stay dismissed — re-proposing it on every import is
-    // exactly what makes a review queue useless.
-    .onConflictDoNothing({
-      target: [
-        duplicateSuggestions.userId,
-        duplicateSuggestions.contactAId,
-        duplicateSuggestions.contactBId,
-      ],
-    });
+    .onConflictDoUpdate(keepUnlessHeld);
 }
 
 export type DuplicateSuggestionPair = {
@@ -1190,7 +1199,7 @@ const SUGGESTION_INSERT_CHUNK = 500;
 
 /**
  * `recordDuplicateSuggestion` for many pairs in one INSERT per chunk rather than one per pair.
- * Same canonical ordering, same self-pair skip, same DO NOTHING on the pair key. A pair named
+ * Same canonical ordering, same self-pair skip, same rule for a pair already recorded. A pair named
  * twice keeps its FIRST reason and confidence — what calling the single function in order
  * would have left, since the second insert would have hit the conflict.
  */
@@ -1214,14 +1223,7 @@ export async function recordDuplicateSuggestions(
     await db
       .insert(duplicateSuggestions)
       .values(values.slice(i, i + SUGGESTION_INSERT_CHUNK))
-      // See `recordDuplicateSuggestion`: a dismissed pair stays dismissed.
-      .onConflictDoNothing({
-        target: [
-          duplicateSuggestions.userId,
-          duplicateSuggestions.contactAId,
-          duplicateSuggestions.contactBId,
-        ],
-      });
+      .onConflictDoUpdate(keepUnlessHeld);
   }
 }
 

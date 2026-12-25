@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { contactIdentities, gmailConnections } from "@/db/schema";
+import { contactIdentities, gmailConnections, type ProviderSyncCursor } from "@/db/schema";
 import {
   emailEventsFrom,
   normalizeEmail,
@@ -120,7 +120,7 @@ export async function syncEmailActivity(
   userId: string,
   options: { selfEmail: string; since: Date; pageToken?: string | null },
   deps: Partial<EmailActivityDeps> = {}
-): Promise<EmailActivityStats & { nextPageToken: string | null }> {
+): Promise<EmailActivityStats & { nextPageToken: string | null; searched: boolean }> {
   const d = { ...DEFAULT_DEPS, ...deps };
   const stats: EmailActivityStats = {
     fetched: 0,
@@ -132,7 +132,7 @@ export async function syncEmailActivity(
   const { knownEmails, selfEmails } = await loadAddressSets(userId, options.selfEmail);
   // Nothing in the network has an email address, so nothing can match. Skipped before the
   // provider call rather than after it: the request would be answered and thrown away.
-  if (knownEmails.size === 0) return { ...stats, nextPageToken: null };
+  if (knownEmails.size === 0) return { ...stats, nextPageToken: null, searched: false };
 
   const accessToken = await d.getAccessToken(userId);
   const page = await d.listPage(accessToken, {
@@ -141,7 +141,7 @@ export async function syncEmailActivity(
     maxResults: EMAIL_ACTIVITY_PAGE_SIZE,
   });
   if (page.messages.length === 0) {
-    return { ...stats, nextPageToken: page.nextPageToken };
+    return { ...stats, nextPageToken: page.nextPageToken, searched: true };
   }
 
   const headers = await d.fetchHeaders(accessToken, page.messages);
@@ -154,7 +154,7 @@ export async function syncEmailActivity(
   });
   stats.matched = events.length;
   if (events.length === 0) {
-    return { ...stats, nextPageToken: page.nextPageToken };
+    return { ...stats, nextPageToken: page.nextPageToken, searched: true };
   }
 
   const ctx = await openIngestContext(userId, {
@@ -167,7 +167,7 @@ export async function syncEmailActivity(
 
   stats.interactionsLogged = ingested.interactionsLogged;
   stats.contactsCreated = ingested.contactsCreated;
-  return { ...stats, nextPageToken: page.nextPageToken };
+  return { ...stats, nextPageToken: page.nextPageToken, searched: true };
 }
 
 /**
@@ -194,12 +194,76 @@ export async function emailActivitySince(userId: string): Promise<Date> {
   return at > firstWindow ? at : firstWindow;
 }
 
-/** Record that a mailbox pass starting at `at` finished. Merges into the cursor; other keys stay. */
-export async function markEmailActivitySynced(userId: string, at: Date): Promise<void> {
+/** Merges into the connection's cursor; the calendar and contacts keys stay. */
+async function patchMailboxCursor(
+  userId: string,
+  patch: Pick<ProviderSyncCursor, "mailboxSyncedAt" | "mailboxPage">
+): Promise<void> {
   const db = await getDb();
   await db.execute(sql`
     UPDATE gmail_connections
-       SET sync_cursor = COALESCE(sync_cursor, '{}'::jsonb) || jsonb_build_object('mailboxSyncedAt', ${at.toISOString()}::text)
+       SET sync_cursor = COALESCE(sync_cursor, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
      WHERE user_id = ${userId}
   `);
+}
+
+/** Record that a mailbox pass starting at `at` read every page. */
+export async function markEmailActivitySynced(userId: string, at: Date): Promise<void> {
+  await patchMailboxCursor(userId, { mailboxSyncedAt: at.toISOString(), mailboxPage: null });
+}
+
+/** Pages of 100 message ids one mailbox pass reads before leaving the rest to the next tick. */
+const MAILBOX_MAX_PAGES = 5;
+
+/**
+ * One tick's worth of a mailbox: up to `MAILBOX_MAX_PAGES`, picking up where the last tick
+ * stopped. A first sync reaches back 90 days, which is more pages than one tick may read.
+ *
+ * The watermark moves only when the last page has been read. Gmail lists newest first, so moving
+ * it early skipped the OLDEST mail for good. It does not move for an account with no email
+ * address in its network either: nothing was searched, and the mail is still to be read once
+ * there is someone to match.
+ */
+export async function runMailboxPass(
+  userId: string,
+  selfEmail: string,
+  deps: Partial<EmailActivityDeps> = {}
+): Promise<{ interactionsLogged: number; searched: boolean }> {
+  const db = await getDb();
+  const conn = await db.query.gmailConnections.findFirst({
+    where: eq(gmailConnections.userId, userId),
+    columns: { syncCursor: true },
+  });
+  const resumed = conn?.syncCursor?.mailboxPage ?? null;
+  // Taken BEFORE the reads: mail that lands while the pass runs is then picked up next time.
+  const startedAt = resumed ? new Date(resumed.startedAt) : new Date();
+  const since = resumed ? new Date(resumed.since) : await emailActivitySince(userId);
+  // A page token only means anything with the query that produced it, so `since` travels along.
+  const position = (pageToken: string) => ({
+    mailboxPage: { since: since.toISOString(), startedAt: startedAt.toISOString(), pageToken },
+  });
+
+  let pageToken = resumed?.pageToken ?? null;
+  let interactionsLogged = 0;
+  for (let page = 0; page < MAILBOX_MAX_PAGES; page++) {
+    let result;
+    try {
+      result = await syncEmailActivity(userId, { selfEmail, since, pageToken }, deps);
+    } catch (err) {
+      // Keep the pages already read. But a saved token that fails on its first use may have
+      // expired, and would fail every pass from here on: start that window over instead.
+      if (page > 0 && pageToken) await patchMailboxCursor(userId, position(pageToken));
+      else if (resumed) await patchMailboxCursor(userId, { mailboxPage: null });
+      throw err;
+    }
+    if (!result.searched) return { interactionsLogged, searched: false };
+    interactionsLogged += result.interactionsLogged;
+    pageToken = result.nextPageToken;
+    if (!pageToken) {
+      await markEmailActivitySynced(userId, startedAt);
+      return { interactionsLogged, searched: true };
+    }
+  }
+  if (pageToken) await patchMailboxCursor(userId, position(pageToken));
+  return { interactionsLogged, searched: true };
 }

@@ -271,7 +271,7 @@ export function FindProspectsSearch({
   return (
     <div className="space-y-6">
       {/* Search Container Card */}
-      <div className="rounded-2xl border border-border/70 bg-card p-5 space-y-4">
+      <div className="panel p-5 space-y-4">
         {/* Top bar: Mode switcher & Scraper status */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-xl border border-border/70 bg-muted/40 p-1 text-xs">
@@ -560,7 +560,7 @@ export function FindProspectsSearch({
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="animate-pulse rounded-2xl border border-border/60 bg-card p-4 space-y-3">
+              <div key={i} className="animate-pulse panel p-4 space-y-3">
                 <div className="flex items-start gap-3">
                   <div className="h-11 w-11 rounded-full bg-muted" />
                   <div className="space-y-1.5 flex-1">
@@ -738,7 +738,9 @@ export function FindProspectsSearch({
                         </span>
                         <div className="truncate">
                           <span className="font-medium text-emerald-950 dark:text-emerald-200 block truncate text-xs">
-                            Warm intro via {candidate.introPath.introducerName}
+                            {candidate.introPath.introFeasibility === "high"
+                              ? `Warm intro via ${candidate.introPath.introducerName}`
+                              : `${candidate.introPath.introducerName} may know them`}
                           </span>
                           <span className="text-2xs text-muted-foreground block truncate">
                             {candidate.introPath.relationshipContext}

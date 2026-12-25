@@ -212,7 +212,7 @@ async function mainAsync() {
       "New chat",
       "Context",
       "Questions about people in your network",
-      "Send email…",
+      "Send email",
     ],
     constellation: ["Star chart", "You are the sun. Companies and schools form constellations around you — each figure traced by its own people."],
   };

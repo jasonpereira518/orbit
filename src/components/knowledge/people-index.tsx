@@ -1,12 +1,17 @@
 "use client";
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Search, Target } from "lucide-react";
 import { searchKnowledgeContent } from "@/actions/knowledge";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Input } from "@/components/ui/input";
 import { IntentLink } from "@/components/ui/intent-link";
+import {
+  filterKnowledgePeople,
+  indexKnowledgePeople,
+  type KnowledgeSort,
+} from "@/lib/knowledge-people-filter";
 import {
   KNOWLEDGE_SEARCH_MIN_CHARS,
   type KnowledgePersonRow,
@@ -14,7 +19,7 @@ import {
 } from "@/lib/knowledge-people-types";
 import { cn } from "@/lib/utils";
 
-type Sort = "recent" | "fit" | "name";
+type Sort = KnowledgeSort;
 
 const SORTS: { id: Sort; label: string }[] = [
   { id: "recent", label: "Recent" },
@@ -27,9 +32,6 @@ const SEARCH_DELAY_MS = 250;
 
 /** One stable empty list, so "no hits" doesn't look like a change to the memo below. */
 const NO_HITS: KnowledgeSearchHit[] = [];
-
-/** A row, plus the stretch of text that made the content search return it. */
-type Entry = { row: KnowledgePersonRow; snippet: string | null; where: string | null };
 
 /**
  * The left pane: everyone the page loaded, searchable and sortable in the browser, plus a
@@ -57,10 +59,12 @@ export function PeopleIndex({
   selectedId: string | null;
 }) {
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [sort, setSort] = useState<Sort>("recent");
   const [found, setFound] = useState<{ for: string; hits: KnowledgeSearchHit[] }>({ for: "", hits: [] });
 
   const needle = query.trim();
+  const deferredNeedle = deferredQuery.trim();
   const searching = needle.length >= KNOWLEDGE_SEARCH_MIN_CHARS;
 
   useEffect(() => {
@@ -84,45 +88,12 @@ export function PeopleIndex({
     searching && found.for && needle.toLowerCase().startsWith(found.for.toLowerCase()) ? found.hits : NO_HITS;
   const settled = !searching || found.for === needle;
 
-  const visible = useMemo<Entry[]>(() => {
-    const tokens = needle.toLowerCase().split(/\s+/).filter(Boolean);
-    const byId = new Map(hits.map((h) => [h.id, h]));
-    const entries: Entry[] = [];
-    for (const r of rows) {
-      const hit = byId.get(r.id);
-      const local = tokens.every((t) =>
-        [r.fullName, r.title, r.company, r.gist].filter(Boolean).join(" ").toLowerCase().includes(t)
-      );
-      if (tokens.length && !local && !hit) continue;
-      entries.push({ row: r, snippet: hit?.snippet ?? null, where: hit?.where ?? null });
-    }
-    // People the content search found who are beyond the loaded rows.
-    const loaded = new Set(rows.map((r) => r.id));
-    for (const h of hits) {
-      if (loaded.has(h.id)) continue;
-      entries.push({
-        row: {
-          id: h.id,
-          fullName: h.fullName,
-          firstName: h.firstName,
-          title: h.title,
-          company: h.company,
-          gist: null,
-          hasPhoto: h.hasPhoto,
-          fitCount: 0,
-          lastInteractionAt: h.lastInteractionAt,
-        },
-        snippet: h.snippet,
-        where: h.where,
-      });
-    }
-    if (sort === "recent") return entries; // the server's order, then the extras
-    const sorted = [...entries];
-    if (sort === "name") sorted.sort((a, b) => a.row.fullName.localeCompare(b.row.fullName));
-    // Most goals first; ties keep the server's recency order (Array.sort is stable).
-    else sorted.sort((a, b) => b.row.fitCount - a.row.fitCount);
-    return sorted;
-  }, [rows, hits, needle, sort]);
+  const indexedRows = useMemo(() => indexKnowledgePeople(rows), [rows]);
+
+  const visible = useMemo(
+    () => filterKnowledgePeople(indexedRows, hits, deferredNeedle, sort),
+    [indexedRows, hits, deferredNeedle, sort]
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
