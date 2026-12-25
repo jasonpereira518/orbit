@@ -82,6 +82,7 @@ import {
   snoozeReminderTo,
   unsnoozeReminder,
   type CompletionSnapshot,
+  type ClearedFollowUp,
   type DismissSnapshot,
   type SnoozeSnapshot,
 } from "@/lib/reminders";
@@ -134,8 +135,18 @@ function validSnoozeSnapshot(snap: SnoozeSnapshot): boolean {
   );
 }
 
+function validClearedFollowUp(cleared: ClearedFollowUp | undefined): boolean {
+  return (
+    cleared === undefined ||
+    (typeof cleared?.contactId === "string" &&
+      typeof cleared.previousNextFollowUpAt === "string" &&
+      !Number.isNaN(Date.parse(cleared.previousNextFollowUpAt)) &&
+      (cleared.previousFollowUpStatus === null ||
+        FOLLOW_UP_STATUSES.has(cleared.previousFollowUpStatus)))
+  );
+}
+
 function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
-  const cleared = snap?.clearedFollowUp;
   return (
     typeof snap?.reminderId === "string" &&
     REMINDER_STATUSES.has(snap.previousStatus) &&
@@ -143,12 +154,7 @@ function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
     Array.isArray(snap.closedActionItemIds) &&
     snap.closedActionItemIds.length <= 500 &&
     snap.closedActionItemIds.every((id) => typeof id === "string") &&
-    (cleared === undefined ||
-      (typeof cleared?.contactId === "string" &&
-        typeof cleared.previousNextFollowUpAt === "string" &&
-        !Number.isNaN(Date.parse(cleared.previousNextFollowUpAt)) &&
-        (cleared.previousFollowUpStatus === null ||
-          FOLLOW_UP_STATUSES.has(cleared.previousFollowUpStatus))))
+    validClearedFollowUp(snap.clearedFollowUp)
   );
 }
 
@@ -821,7 +827,7 @@ export async function completeFollowUpWithTouch(
   // Stamped before the touch is logged, so the card's acted_at never postdates it.
   const at = new Date();
   const { logInteraction } = await import("@/actions/contacts");
-  await logInteraction({
+  const touch = await logInteraction({
     contactId,
     interactionType: channel,
     source: "follow_up",
@@ -855,7 +861,9 @@ export async function completeFollowUpWithTouch(
   // sent from it: the card closes and a congratulations nudge retires.
   const { markContactReachedOutForUser } = await import("@/lib/radar/actions-core");
   await markContactReachedOutForUser(userId, contactId, at);
-  return clearFollowUpAs(userId, contactId, "touch");
+  // The touch's id is what lets chat's Log touch take it back (`deleteInteraction`, then
+  // `undoClearContactFollowUpAction` with the snapshot).
+  return { ...(await clearFollowUpAs(userId, contactId, "touch")), interactionId: touch.id };
 }
 
 export async function markReminderDone(id: string) {
@@ -967,13 +975,15 @@ export async function deleteReminderAction(id: string) {
   const userId = await requireUserId();
   const snapshot = await dismissReminder(userId, id);
   revalidateReminderPaths();
+  if (snapshot?.clearedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return snapshot;
 }
 
 function validDismissSnapshot(snap: DismissSnapshot): boolean {
   return (
     typeof snap?.reminderId === "string" &&
-    REMINDER_STATUSES.has(snap.previousStatus)
+    REMINDER_STATUSES.has(snap.previousStatus) &&
+    validClearedFollowUp(snap.clearedFollowUp)
   );
 }
 
@@ -986,6 +996,7 @@ export async function restoreReminderAction(rawSnapshot: DismissSnapshot) {
   if (!validDismissSnapshot(snapshot)) return { restored: false };
   const result = await restoreDismissedReminder(userId, snapshot);
   revalidateReminderPaths();
+  if (snapshot.clearedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return result;
 }
 

@@ -80,8 +80,6 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "every `nonInternal(...)` call passes a literal column name.",
   "src/lib/signup-session.ts :: SIGNUP_SESSION_WINDOW":
     "a string module constant (\"2 days\").",
-  "src/lib/work-history-sweep.ts :: `(work_history_misses < ${WORK_HISTORY_MAX_MISSES} OR work_history_miss_slug IS DISTINCT FROM linkedin_slug)`":
-    "a literal predicate; `WORK_HISTORY_MAX_MISSES` is a numeric module constant.",
   "src/lib/avatar-upgrade.ts :: `interval '${AVATAR_UPGRADE_COOLDOWN_DAYS} days'`":
     "`AVATAR_UPGRADE_COOLDOWN_DAYS` is a numeric module constant.",
   "src/lib/closeness-deep-inputs.ts :: sqlList(EXCHANGE_TOUCH_TYPES)":

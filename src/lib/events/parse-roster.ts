@@ -123,11 +123,13 @@ function finalize(rows: Array<Omit<ParsedAttendee, "identityKey">>): RosterParse
  * Parse a pasted list, one person per line.
  *
  * Handles the shapes people actually paste: bare names, `Name <email>`, `Name, Company`,
- * `Name — Title at Company`, tab-separated columns off a web table, and LinkedIn URLs mixed
- * in. Anything unrecognisable is counted as skipped rather than guessed at.
+ * `Name — Title at Company`, tab-separated columns off a web table (with or without their
+ * header row), and LinkedIn URLs mixed in. Anything unrecognisable is counted as skipped rather
+ * than guessed at.
  */
 export function parseRosterText(text: string): RosterParseResult {
   const rows: Array<Omit<ParsedAttendee, "identityKey">> = [];
+  let headers: string[] | null = null;
 
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -147,17 +149,40 @@ export function parseRosterText(text: string): RosterParseResult {
     // Angle brackets and separators left over from `Name <email>` shapes.
     remainder = remainder.replace(/[<>()]/g, " ").replace(/\s+/g, " ").trim();
 
-    // Tabs mean this came off a table; treat the columns as name / role / company.
+    // Tabs mean this came off a table.
     const columns = rawLine.includes("\t")
       ? rawLine.split("\t").map((c) => clean(c))
       : null;
 
     if (columns && columns.filter(Boolean).length > 1) {
-      const [rawName, second, third] = columns;
-      const name = personName(rawName);
+      if (!headers && columns.some((c) => c && HEADERS.fullName.includes(headerKey(c)))) {
+        headers = columns.map((c) => c ?? "");
+        continue;
+      }
+      if (headers) {
+        const named = rowFromHeaders(Object.fromEntries(headers.map((h, i) => [h, columns[i] ?? ""])));
+        rows.push({
+          ...named,
+          email: named.email ?? email,
+          linkedinUrl: named.linkedinUrl ?? linkedinUrl,
+          xHandle: named.xHandle ?? xHandle,
+        });
+        continue;
+      }
+      // No header row: name / role / company, once the cells that are something else are out — an
+      // address, a link, a handle, a row number, a phone. A blank cell keeps its place.
+      const [name, second, third] = columns.flatMap((cell) => {
+        if (!cell) return [null];
+        let rest = cell;
+        for (const claimed of [email, linkedinUrl, xHandle && `@${xHandle}`]) {
+          if (claimed) rest = rest.replace(claimed, " ");
+        }
+        const kept = personName(rest.replace(/[<>]/g, " "));
+        return kept ? [kept] : [];
+      });
       const role = splitRole(second ?? null);
       rows.push({
-        fullName: name,
+        fullName: name ?? null,
         email,
         company: third ?? role.company,
         title: role.title ?? (third ? second ?? null : null),
@@ -224,6 +249,24 @@ function pick(row: Record<string, string>, keys: string[]): string | null {
   return null;
 }
 
+/** One table row, read by its column headers. */
+function rowFromHeaders(row: Record<string, string>): Omit<ParsedAttendee, "identityKey"> {
+  let fullName = personName(pick(row, HEADERS.fullName));
+  const last = pick(row, ["last name", "surname", "family name"]);
+  if (last && fullName && !fullName.includes(" ")) fullName = `${fullName} ${last}`;
+  return {
+    fullName,
+    email: pick(row, HEADERS.email),
+    company: pick(row, HEADERS.company),
+    title: pick(row, HEADERS.title),
+    linkedinUrl: pick(row, HEADERS.linkedinUrl),
+    xHandle: pick(row, HEADERS.xHandle)?.replace(/^@/, "") ?? null,
+    // Never an identity key — a phone number is stored as a detail only, so a column of
+    // blank-ish values cannot silently key rows together.
+    phone: pick(row, HEADERS.phone),
+  };
+}
+
 /**
  * Parse a CSV export.
  *
@@ -240,24 +283,7 @@ export function parseRosterCsv(csvText: string): RosterParseResult {
     throw new Error(parsed.errors[0]?.message || "Could not read that CSV.");
   }
 
-  const rows = parsed.data.map((row) => {
-    let fullName = personName(pick(row, HEADERS.fullName));
-    const last = pick(row, ["last name", "surname", "family name"]);
-    if (last && fullName && !fullName.includes(" ")) fullName = `${fullName} ${last}`;
-    return {
-      fullName,
-      email: pick(row, HEADERS.email),
-      company: pick(row, HEADERS.company),
-      title: pick(row, HEADERS.title),
-      linkedinUrl: pick(row, HEADERS.linkedinUrl),
-      xHandle: pick(row, HEADERS.xHandle)?.replace(/^@/, "") ?? null,
-      // Never an identity key — a phone number is stored as a detail only, so a column of
-      // blank-ish values cannot silently key rows together.
-      phone: pick(row, HEADERS.phone),
-    };
-  });
-
-  return finalize(rows);
+  return finalize(parsed.data.map(rowFromHeaders));
 }
 
 /**

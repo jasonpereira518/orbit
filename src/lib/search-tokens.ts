@@ -24,12 +24,53 @@ export const FTS_STOPWORDS = new Set([
   "i", "me", "my", "we", "our", "you", "your", "they", "them", "their", "it", "its",
   "know", "knows", "anyone", "someone", "somebody", "people", "person", "contact", "contacts",
   "can", "could", "would", "should", "have", "has", "had", "that", "this", "these", "those",
+  // Two letters. `contentTokens` keeps those, for AI, VC, EY and 3M; these are the ones that
+  // say nothing, with the tails an apostrophe leaves behind ("they're", "I've", "I'll").
+  "am", "as", "by", "go", "he", "hi", "if", "im", "no", "oh", "ok", "so", "up", "us", "vs",
+  "ll", "re", "ve",
 ]);
 
-/** Content-bearing tokens from a natural-language query, for OR-expansion. */
+/**
+ * Content-bearing tokens from a natural-language query, for OR-expansion. Two letters is the
+ * floor, but not two digits: "20 people" is not about 20.
+ */
 export function contentTokens(query: string): string[] {
   return [...new Set(
     query.toLowerCase().split(/[^a-z0-9]+/)
-      .filter((t) => t.length >= 3 && !FTS_STOPWORDS.has(t))
+      .filter((t) => (t.length >= 3 || /^(?=.*[a-z])..$/.test(t)) && !FTS_STOPWORDS.has(t))
   )].slice(0, 8);
+}
+
+const LATIN_WORD_CHAR = /[a-z0-9\u00c0-\u024f]/;
+
+/**
+ * Whether `lowerText` contains `lowerWord` as a whole word (or run of words): what a NAME
+ * needs, where `mentionsTerm`'s running on would find Tom King in "Kingston" and Ana Adams in
+ * "Adam". The same Latin letters count as word characters, for the same reason.
+ */
+export function mentionsWord(lowerText: string, lowerWord: string): boolean {
+  if (!lowerWord) return false;
+  for (let at = lowerText.indexOf(lowerWord); at !== -1; at = lowerText.indexOf(lowerWord, at + 1)) {
+    if (!LATIN_WORD_CHAR.test(lowerText.charAt(at - 1)) && !LATIN_WORD_CHAR.test(lowerText.charAt(at + lowerWord.length))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `lowerText` (already lower-cased) mentions `term`, by word and not by letters: "ai"
+ * is not in "retail", "land" is not in "Brandless". A term has to START a word; one of five
+ * letters or more may also run on ("invest" finds "investor"), a shorter one must be the whole
+ * word, give or take a plural. Only Latin letters count as word characters, so a language
+ * written without spaces still matches anywhere.
+ */
+export function mentionsTerm(lowerText: string, term: string): boolean {
+  const word = term.trim().toLowerCase().replace(/(\p{L}{3}[^s\W])s$/u, "$1");
+  if (!word) return false;
+  const inWord = (i: number) => LATIN_WORD_CHAR.test(lowerText.charAt(i));
+  for (let at = lowerText.indexOf(word); at !== -1; at = lowerText.indexOf(word, at + 1)) {
+    if (inWord(at - 1)) continue;
+    const end = at + word.length;
+    if (word.length >= 5 || !inWord(end) || (lowerText.charAt(end) === "s" && !inWord(end + 1))) return true;
+  }
+  return false;
 }

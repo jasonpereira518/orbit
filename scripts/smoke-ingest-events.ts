@@ -19,6 +19,7 @@ import {
 } from "../src/lib/ingest/events";
 import { calendarExternalIdBase } from "../src/lib/ingest/external-id";
 import { pendingMeetingCount } from "../src/lib/embedding-backfill";
+import { occurrenceUid } from "../src/lib/recurrence";
 
 const USER = "ingest-smoke-user";
 
@@ -342,6 +343,24 @@ run(async () => {
       await db.execute(sql`SELECT count(*)::int AS n FROM reminders WHERE user_id = ${USER}`)
     )[0];
     check("exactly one reminder exists", Number(total.n) === 1, String(total.n));
+  }
+
+  // --- A series' meetings each count, and the one already stored under the bare id does not repeat ---
+  await reset();
+  {
+    const week1 = new Date("2026-10-06T15:00:00.000Z");
+    const week2 = new Date("2026-10-13T15:00:00.000Z");
+    const ada = [{ name: "Ada Lovelace", email: "ada@example.com" }];
+    const ctx = await openIngestContext(USER, { ...CALENDAR_OPTS, source: "calendar_sync" });
+    await ingestEvents(ctx, [meeting("weekly", week1, ada)]);
+    await ingestEvents(ctx, [
+      meeting(occurrenceUid("weekly", week1), week1, ada),
+      meeting(occurrenceUid("weekly", week2), week2, ada),
+    ]);
+    const dates = rowsOf<{ at: string }>(
+      await db.execute(sql`SELECT interaction_date::text AS at FROM interactions WHERE user_id = ${USER} ORDER BY interaction_date`)
+    );
+    check("two weeks of a standing meeting are two interactions", dates.length === 2, JSON.stringify(dates));
   }
 
   // --- Sync-written meetings are claimable by the embedding backfill -------------------------

@@ -77,7 +77,11 @@ const PRICES: Record<string, PriceEntry> = {
 
   // Anthropic. Claude 4.7 and later use a tokenizer that yields ~30% more tokens for the
   // same text, so compare models on measured tokens, never on these rates alone.
+  "claude-sonnet-5-6": { input: 2, output: 10, cachedInput: 0.1 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cachedInput: 0.1 },
   "claude-sonnet-5": { input: 2, output: 10, cachedInput: 0.2 },
+  "claude-opus-5-6": { input: 4, output: 20, cachedInput: 0.2 },
+  "claude-opus-5-5": { input: 4, output: 20, cachedInput: 0.2 },
   "claude-opus-5": { input: 5, output: 25, cachedInput: 0.5 },
   "claude-sonnet-4-6": { input: 3, output: 15, cachedInput: 0.3 },
   "claude-sonnet-4-5": { input: 3, output: 15, cachedInput: 0.3 },

@@ -29,6 +29,7 @@ import {
   vocabularyToWhisperPrompt,
   WHISPER_PROMPT_MAX_CHARS,
 } from "@/lib/transcription-vocabulary";
+import { reportError } from "@/lib/report-error";
 import { transcribeFile } from "@/lib/deepgram";
 import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { DEEPGRAM_MODEL, meetingTag, shortformTag } from "@/lib/deepgram-params";
@@ -55,7 +56,7 @@ import {
 import { anthropicSearchCount, reserveWebSearch, resumeMaxUses, settleWebSearch } from "@/lib/web-search-budget";
 import {
   AI_INCOMPLETE_MESSAGE,
-  aiProviderErrorMessage,
+  aiProviderError,
   asAiProviderError,
   aiProviderLabel,
   classifyAiError,
@@ -83,7 +84,7 @@ import {
 import { geminiThinkingConfig, openaiCompletionOptions } from "@/lib/ai-request-options";
 import { EMBEDDING_MODELS, modelForOperation } from "@/lib/ai-models";
 import type { ThinkingConfig } from "@google/genai";
-import { anthropicAcceptsTemperature, anthropicEffort } from "@/lib/ai-providers";
+import { anthropicAcceptsTemperature, anthropicEffort, anthropicMaxTokens } from "@/lib/ai-providers";
 import { createEvidenceLedger, type EvidenceSource } from "@/lib/chat-evidence";
 import {
   cleanSingleLine,
@@ -183,18 +184,24 @@ const nullNum = z
   .number()
   .nullish()
   .transform((v) => (v == null || Number.isNaN(v) ? null : v));
+/**
+ * Out of range (a 0, an 85, a "high") reads as no answer. These sit inside `people[]`, where a
+ * hard failure would lose everyone in the reply over one number.
+ */
 const nullScore = z
   .number()
   .min(1)
   .max(5)
   .nullish()
-  .transform((v) => (v == null || Number.isNaN(v) ? null : v));
+  .catch(null)
+  .transform((v) => v ?? null);
 const nullConfidence = z
   .number()
   .min(0)
   .max(1)
   .nullish()
-  .transform((v) => (v == null || Number.isNaN(v) ? null : v));
+  .catch(null)
+  .transform((v) => v ?? null);
 const strList = z
   .array(z.string())
   .nullish()
@@ -728,7 +735,7 @@ async function completeJsonOnce(
         const client = await anthropicClient(grant);
         const response = await client.messages.create({
           model,
-          max_tokens: maxOutputTokens,
+          max_tokens: anthropicMaxTokens(model, maxOutputTokens),
           // Claude 4.7 and later reject sampling parameters with a 400.
           ...(anthropicAcceptsTemperature(model) ? { temperature } : {}),
           // `effort` and `format` share one `output_config`; spreading both would drop the first.
@@ -751,7 +758,8 @@ async function completeJsonOnce(
         }, { signal: callSignal() });
         report(tokensFromAnthropic(response));
         assertUsableFinish(anthropicFinish(response.stop_reason));
-        const block = response.content.find((b) => b.type === "text");
+        // The last one: with a schema, an earlier text block can hold unfinished JSON.
+        const block = response.content.findLast((b) => b.type === "text");
         if (!block || block.type !== "text" || !block.text) {
           throw new Error("Empty AI response");
         }
@@ -770,7 +778,7 @@ async function completeJsonOnce(
         ) {
           throw new Error(AI_INCOMPLETE_MESSAGE);
         }
-        throw new Error(aiProviderErrorMessage(err, aiProviderLabel(provider)));
+        throw aiProviderError(err, aiProviderLabel(provider));
       }
     },
     { cancelSignal: input.signal },
@@ -1018,7 +1026,7 @@ async function completeMultimodalJsonInner(
     }
     const response = await client.messages.create({
       model,
-      max_tokens: maxOutputTokens,
+      max_tokens: anthropicMaxTokens(model, maxOutputTokens),
       // Claude 4.7 and later reject sampling parameters with a 400.
       ...(anthropicAcceptsTemperature(model) ? { temperature } : {}),
       ...anthropicEffort(model),
@@ -1045,7 +1053,7 @@ async function completeMultimodalJsonInner(
     ) {
       throw new Error(AI_INCOMPLETE_MESSAGE);
     }
-    throw new Error(aiProviderErrorMessage(err, aiProviderLabel(provider)));
+    throw aiProviderError(err, aiProviderLabel(provider));
   }
 }
 
@@ -1749,6 +1757,16 @@ Rules:
 
 const DETAIL_CONCURRENCY = 2;
 
+/**
+ * The model answered, but not with something usable: cut off, declined, or not the shape asked
+ * for. That is about THIS request, where a refused key or an outage is about all of them.
+ */
+const isUnreadableReply = (err: unknown) =>
+  err instanceof SyntaxError ||
+  err instanceof z.ZodError ||
+  err instanceof AiFinishError ||
+  (err instanceof Error && err.message === AI_INCOMPLETE_MESSAGE);
+
 const nameKey = (name: string | null | undefined) => (name ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
 /**
@@ -1909,10 +1927,16 @@ ${PERSON_FIELD_RULES}`,
    * array position, so a reply that reordered or dropped someone put one person's fields on
    * another — under the right name, on a review card nobody can tell is wrong. A person the
    * reply did not answer is asked about once more on their own; if that fails too they keep the
-   * identity pass's facts and nothing else, which is true if thin.
+   * identity pass's facts and nothing else, which is true if thin. A reply that could not be
+   * read at all (cut off, not the shape asked for) is asked for once more the same way.
    */
   const detailBatch = async (batch: Requested[]): Promise<ParsedPersonNote[]> => {
-    const answered = await callDetails(batch);
+    let unreadable: unknown = null;
+    const answered = await callDetails(batch).catch((err) => {
+      if (!isUnreadableReply(err)) throw err;
+      unreadable = err;
+      return [];
+    });
     const foundList = matchDetailResults(batch.map((p) => p.name), answered).map((m) =>
       m === null ? undefined : answered[m],
     );
@@ -1923,6 +1947,12 @@ ${PERSON_FIELD_RULES}`,
         if (m !== null) foundList[missing[k]] = again[m];
       });
     }
+    if (unreadable && !foundList.some(Boolean)) throw unreadable;
+    return withDetails(batch, foundList);
+  };
+
+  /** The identity pass's facts for each person, filled in with whatever details came back. */
+  function withDetails(batch: Requested[], foundList: ReadonlyArray<ParsedPersonNote | undefined>): ParsedPersonNote[] {
     return batch.map((requested, j) => {
       const found = foundList[j];
       const merged: ParsedPersonNote = {
@@ -1966,7 +1996,16 @@ ${PERSON_FIELD_RULES}`,
 
       return merged;
     });
-  };
+  }
+
+  // A batch that fails costs its own people their details, never everyone else's.
+  const failures: unknown[] = [];
+  const detailBatchOrFacts = (batch: Requested[]) =>
+    detailBatch(batch).catch((err) => {
+      failures.push(err);
+      // What the single pass already read about them, when that is what brought us here.
+      return withDetails(batch, batch.map((p) => known?.people.find((k) => k.name === p.name)));
+    });
 
   // The first batch alone, so a provider that caches the shared notes has written them before
   // the rest read them; the others two at a time, which is latency only (each call is
@@ -1974,16 +2013,31 @@ ${PERSON_FIELD_RULES}`,
   const batches: Requested[][] = [];
   for (let i = 0; i < peopleIds.length; i += DETAIL_BATCH_SIZE) batches.push(peopleIds.slice(i, i + DETAIL_BATCH_SIZE));
   const detailedBatches: ParsedPersonNote[][] = new Array(batches.length);
-  if (batches.length > 0) detailedBatches[0] = await detailBatch(batches[0]);
+  if (batches.length > 0) detailedBatches[0] = await detailBatchOrFacts(batches[0]);
+  // The first call refused outright (no credits, provider down): so would the rest be.
+  if (failures.length > 0 && !isUnreadableReply(failures[0])) {
+    if (known) return known;
+    throw failures[0];
+  }
   let nextBatch = 1;
   await Promise.all(
     Array.from({ length: Math.min(DETAIL_CONCURRENCY, Math.max(0, batches.length - 1)) }, async () => {
       while (nextBatch < batches.length) {
         const at = nextBatch++;
-        detailedBatches[at] = await detailBatch(batches[at]);
+        detailedBatches[at] = await detailBatchOrFacts(batches[at]);
       }
     }),
   );
+  if (failures.length > 0) {
+    // Nothing came back for anyone: that is a failed parse, not a page of bare names.
+    if (failures.length === batches.length && !known) throw failures[0];
+    reportError(failures[0], {
+      where: "capture.parse.details",
+      userId,
+      level: "warning",
+      extra: { failedBatches: failures.length, batches: batches.length },
+    });
+  }
   detailed.push(...detailedBatches.flat());
 
   // Excerpts that came back empty. The notes are already in hand, so look for the person's
@@ -2670,13 +2724,19 @@ Lay every answer out the same way, so it can be scanned:
   card already shows their role and company, so do not restate "title at company" in the words.
 - No markdown headings (#). A person profile may use short bold labels ("**Open:**") for its
   parts. End with at most one line starting "**Next:**" that names one concrete step.
-Write the answer as markdown in that layout. Blocks can sit between paragraphs; a ::people or ::list block is on a
+Write the answer as markdown in that layout. Blocks can sit between paragraphs; a :: block is on a
 line of its own and nothing else on that line:
 - ::people[<id>,<id>] shows up to 6 contacts as cards the user can act on (draft a message, set
   a reminder). Use it when the answer recommends specific people to reach out to or ask, after
   the sentence that says why. Ids come from the [id=…] values in the provided lists.
 - ::list[r1] shows a whole "Complete roster" section as a table with its exact count. Use it
   when the question asks who or how many — never type that list out yourself.
+- ::meeting[<meeting_id>] shows up to 3 meetings from "Your calendar" as cards with times, who is
+  coming and a Join link, when the answer is about a specific meeting.
+- ::reminder[<reminder_id>] shows up to 3 of the user's reminders as cards they can mark done or
+  snooze, when the answer points at reminders to act on.
+- ::company[r1] shows a company's "Complete roster" as one card (logo, count, faces) when the
+  answer is about the company itself rather than a list of its people.
 - A message the user asks you to draft goes in a draft block they can edit in place, never as
   plain prose or a quote, and never through the draft_email tool. An email is a line
   \`\`\`draft email to=<id>, then "Subject: …", a blank line, the body, and a closing line of
@@ -3027,7 +3087,7 @@ export async function webSearchJson(
         if (err instanceof Error && err.message.startsWith("Failed to parse AI JSON")) {
           throw new Error(AI_INCOMPLETE_MESSAGE);
         }
-        throw new Error(aiProviderErrorMessage(err, aiProviderLabel(provider)));
+        throw aiProviderError(err, aiProviderLabel(provider));
       }
     },
     { cancelSignal: input.signal },

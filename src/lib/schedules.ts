@@ -108,11 +108,31 @@ export function tickWindow(now: Date): { from: Date; to: Date } {
   return { from: new Date(to - TICK_MS), to: new Date(to) };
 }
 
-/** The jobs whose cron fires at any minute in (from, to]. */
-export function dueJobs(now: Date, table: readonly JobSchedule[] = JOB_SCHEDULES): JobSchedule[] {
+/** The furthest back a missed job is made up: one run of the monthly one. */
+const MAX_CATCH_UP_MS = 31 * 86_400_000;
+
+/** A job at one fixed hour. Miss its tick and it waits a day, a week or a month. */
+const runsOnceADayOrLess = (job: JobSchedule) => /^\d+$/.test(job.cron.trim().split(/\s+/)[1] ?? "");
+
+/**
+ * The jobs whose cron fires at any minute in (from, to].
+ *
+ * `lastTickAt` is when the previous tick arrived. When ticks went missing since then, the daily,
+ * weekly and monthly jobs that fell in the gap start now, once each. The hourly ones do not:
+ * their next run is minutes away and picks up the same work.
+ */
+export function dueJobs(
+  now: Date,
+  table: readonly JobSchedule[] = JOB_SCHEDULES,
+  lastTickAt: Date | null = null
+): JobSchedule[] {
   const { from, to } = tickWindow(now);
+  const gapFrom = lastTickAt
+    ? Math.max(to.getTime() - MAX_CATCH_UP_MS, Math.min(from.getTime(), tickWindow(lastTickAt).to.getTime()))
+    : from.getTime();
   return table.filter((job) => {
-    for (let t = from.getTime() + MINUTE_MS; t <= to.getTime(); t += MINUTE_MS) {
+    const start = runsOnceADayOrLess(job) ? gapFrom : from.getTime();
+    for (let t = start + MINUTE_MS; t <= to.getTime(); t += MINUTE_MS) {
       if (cronMatches(job.cron, new Date(t))) return true;
     }
     return false;

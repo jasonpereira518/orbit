@@ -164,10 +164,11 @@ export default async function AppLayout({
   // first bytes on a whole-network company/school scan (~120 ms DB at 25k). Serve empty on
   // miss and fill the memo in `after()` so the next navigation has colors.
   const brandHit = peekOrgBrandColors(userId);
-  const [{ plan, canUseMeetings }, visibility, linkedinReminder] = await Promise.all([
+  const [{ plan, canUseMeetings }, visibility, linkedinReminder, planConfig] = await Promise.all([
     getEntitlements(userId),
     resolveSurfaceVisibility(userId),
     getLinkedInReminderState(userId, settings),
+    getEffectivePlanConfig(),
   ]);
   const brandColors = brandHit ?? EMPTY_ORG_BRAND_COLORS;
   // The server-component realm has its own copy of the registry; the client component below
@@ -185,7 +186,6 @@ export default async function AppLayout({
 
   // Whether included AI can run on this deployment at all — see ViewerPlanProvider.
   const includedAiAvailable = Object.values(managedKeysConfigured()).some(Boolean);
-  const planConfig = await getEffectivePlanConfig();
   const aiReason = aiDenialFromSettings(userId, settings, planConfig);
   const creditsResetAt = planConfig[plan].monthlyCredits ? creditPeriodFor(settings).end.toISOString() : null;
   // The one-time "your AI credits are here" screen. Free: answered from the row already read.

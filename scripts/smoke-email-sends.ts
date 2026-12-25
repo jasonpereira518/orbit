@@ -229,6 +229,16 @@ async function main() {
     );
     check("a live lease is not stolen", (await dispatchEmailSend(held.id)) === "not_claimable");
 
+    // --- a send that kills its function every time (never settles) gives up like any other
+    const k = await must(enqueueEmail(USER, base));
+    await db.execute(
+      sql`UPDATE email_sends SET status = 'sending', claimed_by = gen_random_uuid(), lease_until = now() - interval '1 second', attempts = 5 WHERE id = ${k.id}::uuid`
+    );
+    const beforeKiller = sent.length;
+    found = "miss";
+    check("a sixth attempt is not made", (await dispatchEmailSend(k.id)) === "failed" && sent.length === beforeKiller, `${sent.length - beforeKiller} more sent`);
+    check("…and the row says why", (await row(k.id)).failureKind === "exhausted", String((await row(k.id)).failureKind));
+
     // --- idempotency
     await resetBucket();
     const k1 = await enqueueEmail(USER, { ...base, idempotencyKey: "k-1", delayMs: 10_000 });
@@ -306,6 +316,14 @@ async function main() {
     check("claim leases on the DB clock", src.includes("lease_until = now() +"));
     check("claim takes lapsed leases only", src.includes("status = 'sending' AND lease_until < now()"));
     check("outbox never imports next/server directly", !/from "next\/server"/.test(src));
+    // The drain runs every half hour and stops 30s before its budget ends. It had 40s, so ten
+    // seconds of sending per run; anything else due waited for the next one.
+    const route = readFileSync("src/app/api/email/drain/route.ts", "utf8");
+    const seconds = Number(/maxDuration = (\d+)/.exec(route)?.[1]);
+    const budget = Number(/budgetMs: ([\d_]+)/.exec(route)?.[1]?.replaceAll("_", "")) / 1000;
+    check("the scheduled drain has minutes to send in, not seconds", budget - 30 >= 180, `${budget - 30}s`);
+    // The last send may start 30s before the budget ends and take 60s with files, plus the read.
+    check("…and room to finish the last one", seconds - budget >= 45, `${seconds - budget}s`);
   } finally {
     setProviderOverride("gmail", null);
     setProviderOverride("outlook", null);

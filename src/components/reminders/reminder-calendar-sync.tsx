@@ -103,7 +103,7 @@ export function ReminderCalendarSync({ initial }: { initial: CalendarSyncSummary
         side="right"
         align="end"
         sideOffset={8}
-        className="w-80 space-y-3 rounded-2xl border border-border/70 bg-card p-4 shadow-lg ring-0"
+        className="w-80 space-y-3 panel p-4 shadow-lg ring-0"
       >
         <div>
           <p className="text-sm font-medium">Reminders in your calendar</p>

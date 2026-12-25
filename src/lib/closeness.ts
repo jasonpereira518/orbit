@@ -5,6 +5,7 @@ import {
   EVIDENCE_FLOOR,
   MAX_RING_WITHOUT_EVIDENCE,
 } from "@/lib/closeness-evidence";
+import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";
 
 export type ClosenessContact = {
   relationshipScore?: number | null;
@@ -259,6 +260,19 @@ export function cadenceComponent(touchCount?: number | null) {
   return Math.min(1, Math.log1p(n) / Math.log1p(CADENCE_SATURATION_TOUCHES));
 }
 
+/** Words a goal is phrased with ("Land a role", "Meet founders") that say nothing about whom. */
+const GOAL_FILLER = new Set([
+  "land", "get", "find", "meet", "make", "build", "grow", "start", "want", "need", "help", "learn",
+  "become", "new", "more", "next", "role", "job", "work", "into", "about",
+]);
+
+const goalTerms = (goal: string) =>
+  goal
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}+#.]+/u)
+    .map((t) => t.replace(/^\.+|\.+$/g, ""))
+    .filter((t) => t.length > 2 && !FTS_STOPWORDS.has(t) && !GOAL_FILLER.has(t));
+
 export function goalRelevanceComponent(
   contact: ClosenessContact,
   activeGoals: string[]
@@ -285,15 +299,12 @@ export function goalRelevanceComponent(
 
   let hits = 0;
   for (const goal of goals) {
-    const tokens = goal
-      .toLowerCase()
-      .split(/[^a-z0-9+#.]+/i)
-      .filter((t) => t.length > 2);
+    const tokens = goalTerms(goal);
     if (tokens.length === 0) {
       if (haystack.includes(goal.toLowerCase())) hits++;
       continue;
     }
-    if (tokens.some((t) => haystack.includes(t))) hits++;
+    if (tokens.some((t) => mentionsTerm(haystack, t))) hits++;
   }
 
   return hits / goals.length;

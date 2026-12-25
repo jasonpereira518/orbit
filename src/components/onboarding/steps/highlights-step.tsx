@@ -179,7 +179,7 @@ export function HighlightsStep({
           <section
             aria-roledescription="carousel"
             aria-label="Orbit features"
-            className="relative overflow-hidden rounded-2xl border border-border/70 bg-card"
+            className="relative overflow-hidden panel"
           >
             {/* The frame never moves: the two panes and the divider between them are static,
                 and only what is inside them changes. The preview crossfades in its fixed-height

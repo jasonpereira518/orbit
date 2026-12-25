@@ -77,12 +77,13 @@ type GraphEvent = {
   attendees?: GraphAttendee[];
   organizer?: { emailAddress?: { name?: string; address?: string } };
   "@removed"?: { reason?: string };
-  // Read by the `calendar_events` window only (`toStoredEvent`); the delta sync never asks.
-  isAllDay?: boolean;
   isCancelled?: boolean;
+  /** The calendar owner's own answer. */
+  responseStatus?: { response?: GraphResponse };
+  // Read by the `calendar_events` window only (`toStoredEvent`).
+  isAllDay?: boolean;
   seriesMasterId?: string | null;
   onlineMeeting?: { joinUrl?: string } | null;
-  responseStatus?: { response?: GraphResponse };
   hideAttendees?: boolean;
   body?: { contentType?: string; content?: string };
 };
@@ -116,7 +117,8 @@ function parseWhen(when: GraphDateTimeTz | undefined): Date | null {
  *
  * `iCalUId` — never `id` — is the identity, exactly like Google's `iCalUID`: it is what
  * lets a user with both an ICS subscription and this connector end up with one interaction
- * per meeting instead of two.
+ * per meeting instead of two. Unlike Google's, it already differs for each occurrence of a
+ * recurring series, so an instance needs no id of its own.
  */
 export function toParsedEvent(raw: GraphEvent): ParsedCalendarEvent | null {
   const uid = raw.iCalUId || raw.id;
@@ -144,6 +146,9 @@ export function toParsedEvent(raw: GraphEvent): ParsedCalendarEvent | null {
           email: raw.organizer.emailAddress.address || "",
         }
       : null,
+    // What `classifyCalendarEvent` skips a meeting for: the owner said no, or it is off.
+    selfResponse: selfResponseOf(raw.responseStatus?.response),
+    status: raw.isCancelled ? "cancelled" : null,
   };
 }
 
@@ -277,6 +282,7 @@ const WINDOW_SELECT = [
   "iCalUId",
   "subject",
   "body",
+  "bodyPreview",
   "location",
   "start",
   "end",
@@ -386,6 +392,20 @@ export function toStoredEvent(raw: GraphEvent, ownerEmail: string): StoredCalend
     guestsHidden,
     selfResponse: selfResponseOf(raw.responseStatus?.response),
     organizerEmail: raw.organizer?.emailAddress?.address?.toLowerCase() || null,
+  };
+}
+
+/** The recurring instances in a window read, as parsed events, for `logStartedOccurrences`. */
+export function occurrencesOf(
+  items: GraphEvent[],
+  ownerEmail: string
+): { events: ParsedCalendarEvent[]; selfEmails: string[] } {
+  return {
+    events: items
+      .filter((raw) => raw.seriesMasterId && !raw.isCancelled && !raw["@removed"])
+      .map(toParsedEvent)
+      .filter((e): e is ParsedCalendarEvent => e !== null),
+    selfEmails: [ownerEmail.toLowerCase()],
   };
 }
 
