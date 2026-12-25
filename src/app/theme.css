@@ -19,13 +19,11 @@
   }
 }
 
-/* Landing layout gates decided by shape, not width alone. Keep each query in
- * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY,
- * HIW_PIN_QUERY): the CSS lays the page out, the hook gates the scrubs. */
+/* A landing layout gate decided by shape, not width alone. Keep the query in
+ * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY):
+ * the CSS lays the page out, the hook gates the scrubs. */
 /* Hero copy and solar system side by side: any landscape window from md up. */
 @custom-variant hero-split (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
-/* "How it works" pins the Earth orbit only where the ring fits with its labels clear. */
-@custom-variant hiw-pin (@media (min-width: 1024px) and (min-height: 720px));
 
 /* The desktop sidebar's wide form: the window is 64rem or wider AND the person has not closed
  * the sidebar to its icon rail (`data-collapsed` on `[data-app-sidebar]`, app-shell.tsx).
@@ -2728,12 +2726,11 @@ html[data-motion="reduce"] .constellation-starfield-drift {
 .scene-comets {
   --scene-size: 24rem;
 }
-/* The Earth-journey scene opts out of the skip entirely, so it needs no
- * --scene-size. Its height comes from the pin wrapper's explicit PIN_SVH
- * (how-it-works-choreography.ts), and contain-intrinsic-size would replace
- * exactly that with a guess while the section is off screen — the jump-past
- * hazard the sizes above exist to avoid. The pin only ever paints one
- * viewport, so there is nothing to save by skipping it. */
+/* The Earth story opts out of the skip entirely, so it needs no --scene-size.
+ * Its height is set in earth-story.css, and contain-intrinsic-size would
+ * replace exactly that with a guess while the section is off screen, the
+ * jump-past hazard the sizes above exist to avoid. The pin only ever paints
+ * one viewport, so there is nothing to save by skipping it. */
 .scene-how {
   content-visibility: visible;
 }
@@ -2797,8 +2794,8 @@ body:has(.landing-root) {
  * in rem, so raising the root size grows the whole composition instead of
  * leaving a small island in 700px gutters. Media queries ignore the root size,
  * so no breakpoint moves. The svh term stops short, wide windows from scaling
- * past what fits vertically (the "How it works" ring needs ~700 design px of
- * height). Continuous with 16px at 1600 wide; 22px from 2200 up. */
+ * past what fits vertically ("How it works" needs ~600 design px of height).
+ * Continuous with 16px at 1600 wide; 22px from 2200 up. */
 @media (min-width: 1600px) {
   html:has(.landing-root) {
     font-size: max(100%, min(1vw, 2.2svh, 22px));

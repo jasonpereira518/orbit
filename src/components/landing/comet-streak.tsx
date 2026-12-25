@@ -22,7 +22,7 @@ const ART = { dust, gas, haze, rock };
  */
 export function CometStreak() {
   return (
-    <ScrollPlay scene="comet" className="comet-sky pointer-events-none absolute inset-0 overflow-hidden">
+    <ScrollPlay aria-hidden scene="comet" className="comet-sky pointer-events-none absolute inset-0 overflow-hidden">
       <canvas className="absolute inset-0 size-full" />
       <div className="comet">
         <div className="comet-body">

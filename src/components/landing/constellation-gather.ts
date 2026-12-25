@@ -1,5 +1,5 @@
 import { LANDING_HEADER_SCROLL_OFFSET } from "@/components/landing/landing-sections";
-import { scrub01 } from "@/lib/motion";
+import { ease, scrub01 } from "@/lib/motion";
 
 /**
  * Moves the landing page's constellation (constellation-figure.tsx) with the scroll, and only with
@@ -13,12 +13,6 @@ import { scrub01 } from "@/lib/motion";
 const START = 1;
 const DONE = 0.53;
 const GLIDE = 0.1; // seconds; how softly it follows the scroll
-
-/** 0 before `a`, 1 after `b`, easing at both ends. */
-function ease(v: number, a: number, b: number) {
-  const t = scrub01(v, a, b);
-  return t * t * (3 - 2 * t);
-}
 
 /** Starts it in `root` (one drawing per screen size inside) and returns the function that ends it. */
 export function gatherStars(root: HTMLElement) {

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps } from "react";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
 const PLAY = {
   comet: () => import("@/components/landing/comet-flight").then((m) => m.flyComet),
   constellation: () => import("@/components/landing/constellation-gather").then((m) => m.gatherStars),
+  earth: () => import("@/components/landing/earth-story").then((m) => m.tellEarthStory),
 };
 
 /**
@@ -15,13 +16,8 @@ const PLAY = {
  */
 export function ScrollPlay({
   scene,
-  className,
-  children,
-}: {
-  scene: keyof typeof PLAY;
-  className?: string;
-  children: ReactNode;
-}) {
+  ...props
+}: { scene: keyof typeof PLAY } & Omit<ComponentProps<"div">, "ref">) {
   const box = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReducedMotion();
   useEffect(() => {
@@ -41,9 +37,5 @@ export function ScrollPlay({
     };
   }, [reduced, scene]);
 
-  return (
-    <div ref={box} aria-hidden className={className}>
-      {children}
-    </div>
-  );
+  return <div ref={box} {...props} />;
 }

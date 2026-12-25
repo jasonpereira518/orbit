@@ -42,7 +42,7 @@ for (const size of SIZES) {
   test.describe(`${size.width}x${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("hero, How it works and finale fit the window", async ({ page }) => {
+    test("hero and finale fit the window", async ({ page }) => {
       await page.goto("/");
       await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
 
@@ -64,32 +64,6 @@ for (const size of SIZES) {
       expect(Math.abs(demo.top - solid.top), "hero buttons share a line").toBeLessThan(2);
       expect(demo.left, "Watch demo sits to the right").toBeGreaterThan(solid.right);
       expect(demo.right, "hero buttons stay in the column").toBeLessThanOrEqual(column.right);
-
-      // Mid-pin, every step label sits between the header and the bottom of the window
-      // (at 1280x600 step 01 ran under the header and step 03 off the bottom). Shorter
-      // windows get the timeline instead, and then there is no pin to check.
-      const pin = page.locator("[data-hiw-pin]");
-      if (await pin.isVisible()) {
-        const { top, height } = await pin.evaluate((el) => ({
-          top: el.getBoundingClientRect().top + window.scrollY,
-          height: el.getBoundingClientRect().height,
-        }));
-        await scrollTo(page, top + (height - size.height) * 0.5);
-        await expect(async () => {
-          const bar = await rect(page, "header > div");
-          const labels = await page.locator("[data-step-label]").evaluateAll((els) =>
-            els.map((el) => {
-              const r = el.getBoundingClientRect();
-              return { top: r.top, bottom: r.bottom };
-            })
-          );
-          expect(labels).toHaveLength(4);
-          for (const label of labels) {
-            expect(label.top, "step label clears the header").toBeGreaterThanOrEqual(bar.bottom);
-            expect(label.bottom, "step label stays on screen").toBeLessThanOrEqual(size.height);
-          }
-        }).toPass({ timeout: 10_000 });
-      }
 
       // The fixed waitlist pill used to sit on the finale's buttons (1100x700, 1280x600).
       const pill = page.getByRole("complementary", { name: "Early access" }).locator('a[href="/interest"]');
@@ -263,6 +237,90 @@ for (const size of [
       await page.waitForTimeout(1000);
       expect((await labels(page)).every((label) => label.shown === 1), "everyone is named").toBe(true);
       expect(await sky(page).locator("[data-star][style]").count(), "no star has moved").toBe(0);
+    });
+  });
+}
+
+/** Laptops, a big screen, a landscape tablet, and a phone with its browser's bars showing. */
+for (const size of [
+  { width: 1280, height: 600 },
+  { width: 1024, height: 768 },
+  { width: 2560, height: 1440 },
+  { width: 900, height: 700 },
+  { width: 390, height: 664, screen: 844 },
+]) {
+  test.describe(`How it works at ${size.width}x${size.height}`, () => {
+    test.use({
+      viewport: { width: size.width, height: size.height },
+      screen: { width: size.width, height: size.screen ?? size.height },
+    });
+
+    test("the story plays with the scroll and only with it, one step at a time", async ({ page }) => {
+      await page.goto("/");
+      test.skip(
+        !(await page.evaluate(() => Boolean(document.createElement("canvas").getContext("webgl2")))),
+        "this browser cannot draw the Earth, so it shows the story all at once"
+      );
+      /** Scrolls this far through it (0 to 1), and returns how everything looks once it rests. */
+      const holdAt = (through: number) =>
+        page.locator(".earth-story").evaluate(async (root, to) => {
+          const moving = Array.from(root.querySelectorAll("[data-step], [data-card], [data-who], [data-note]"));
+          const look = () => moving.map((el) => el.getAttribute("style")).join("|");
+          let was = "";
+          for (let still = 0; still < 12; ) {
+            const { top, height } = root.getBoundingClientRect();
+            const stage = root.querySelector("[data-stage]")!.clientHeight;
+            const off = Math.round(top + to * (height - stage));
+            if (off) window.scrollBy(0, off); // again if the sections above changed height
+            await new Promise(requestAnimationFrame);
+            still = look() === was ? still + 1 : 0;
+            was = look();
+          }
+          return was;
+        }, through);
+
+      await holdAt(0);
+      // Its motion loads after the page.
+      await expect(page.locator("[data-card]")).toHaveAttribute("style", /translate/, { timeout: 20_000 });
+
+      const looks: string[] = [];
+      for (const [step, through] of [0.1, 0.42, 0.6, 0.8, 1].entries()) {
+        looks.push(await holdAt(through));
+        const shown = await page
+          .locator("[data-step]")
+          .evaluateAll((els) => els.map((el) => Number(getComputedStyle(el).opacity)));
+        expect(shown, `only step ${step + 1} shows`).toEqual(shown.map((_, i) => (i === step ? 1 : 0)));
+        const words = await rect(page, `[data-step] >> nth=${step}`);
+        expect(words.top, "the words clear the header").toBeGreaterThanOrEqual((await rect(page, "header > div")).bottom);
+        expect(words.bottom, "the words stay on screen").toBeLessThanOrEqual(size.height);
+        if (!step) continue;
+        const card = await rect(page, "[data-card]");
+        expect(card.left, "the card stays on screen").toBeGreaterThanOrEqual(0);
+        expect(card.right, "the card stays on screen").toBeLessThanOrEqual(size.width);
+        expect(card.bottom, "the card stays on screen").toBeLessThanOrEqual(size.height);
+        expect(card.left > words.right || card.top > words.bottom, "the card clears the words").toBe(true);
+      }
+      expect(await holdAt(0.42), "scrolling back undoes it").toBe(looks[1]);
+
+      // Out of the pin first, where the link has somewhere to go.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.goto("/#how");
+      await expect(async () => {
+        expect(Math.abs((await rect(page, ".earth-story")).top), "its link lands where it starts").toBeLessThan(2);
+      }).toPass({ timeout: 10_000 });
+    });
+
+    test("with motion turned down the whole story shows at once", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      const how = page.locator(".earth-story");
+      await how.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(1000);
+      for (const step of await how.locator("[data-step]").all()) await expect(step).toHaveCSS("opacity", "1");
+      await expect(how.locator("img")).toBeVisible();
+      await expect(how.locator("[data-card]")).toBeVisible();
+      await expect(how.locator("canvas").first()).toBeHidden();
+      expect(await how.locator("[data-step][style], [data-card][style]").count(), "nothing has moved").toBe(0);
     });
   });
 }

@@ -47,7 +47,7 @@ const APP = [
 ];
 const ADMIN = ["/admin", "/admin/users", "/admin/billing/costs", "/admin/growth", "/admin/health"];
 // The landscape tablet runs the marketing pages only: it is where the landing page switches
-// to its side-by-side hero and timeline layouts (theme.css hero-split, hiw-pin).
+// to its side-by-side hero (theme.css hero-split).
 const WIDTHS = [
   { name: "phone", width: 360, height: 780, touch: true, marketingOnly: false },
   { name: "laptop", width: 1280, height: 900, touch: false, marketingOnly: false },

@@ -99,7 +99,7 @@ const RAYS = [[0, 7.2, 1], [90, 7.2, 1], [45, 4.8, 0.75], [135, 4.8, 0.75], [22.
 
 export function ConstellationFigure({ className }: { className?: string }) {
   return (
-    <ScrollPlay scene="constellation" className={cn("pointer-events-none", className)}>
+    <ScrollPlay aria-hidden scene="constellation" className={cn("pointer-events-none", className)}>
       <Sky phone={false} className="aspect-[640/618] max-sm:hidden" />
       <Sky phone className="mx-auto aspect-[342/560] max-w-96 sm:hidden" />
     </ScrollPlay>
