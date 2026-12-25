@@ -304,9 +304,10 @@ function namesIn(text: string): string[] {
 
 /**
  * What the examples say that `context` (the whole prompt without them) doesn't: a run or a name
- * the person typed, or that this recipient's own history holds, is fine to write.
+ * the person typed, or that this recipient's own history holds, is fine to write. `said` is the
+ * part of it that is on their screen or asked for now.
  */
-export function avoidFrom(userId: string, examples: VoiceExample[], context: string): Avoid {
+export function avoidFrom(userId: string, examples: VoiceExample[], context: string, said = ""): Avoid {
   if (!examples.length) return { runs: [], names: [] };
   const typed = new Set(textKeys(context));
   // "She will send it" is no mention of a friend called Will: those names need their capital.
@@ -319,8 +320,9 @@ export function avoidFrom(userId: string, examples: VoiceExample[], context: str
   const names = examples
     .flatMap((example) => namesIn(namingPartOf(example.text).split(NAME).join(" ")))
     .filter((name) => !known.has(name));
-  // What stands for a name in the examples is nobody's either, unless they have a {name} of their own.
-  if (!NAME.test(context)) names.push("{name}");
+  // What stands for a name in the examples is nobody's either, unless they have a {name} of their
+  // own. Not from the rest of the context: the learned description writes its greetings that way.
+  if (!NAME.test(said)) names.push("{name}");
   const hashed = (all: string[]) => [...new Set(all)].map((one) => hashRun(userId, one));
   return { runs: hashed(runs), names: hashed(names) };
 }

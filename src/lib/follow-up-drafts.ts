@@ -416,7 +416,7 @@ ${senderBlock ? "- Write from the sender's own background where it makes the ask
     contactName,
     senderFullName: habits?.signOff ? null : senderFullName,
     // Their own name, company and school are in their messages too, and theirs to write.
-    avoid: avoidFrom(input.userId, examples, [system, user, said, senderFullName, textIn(you)].join("\n")),
+    avoid: avoidFrom(input.userId, examples, [system, user, said, senderFullName, textIn(you)].join("\n"), said),
     purpose: givenPurpose,
     operation,
   };

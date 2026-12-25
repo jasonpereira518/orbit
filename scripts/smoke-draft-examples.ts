@@ -453,6 +453,8 @@ function habits() {
   check("two emails signed the same way", habitsOf([email(30, "Cheers,\nJay"), email(40, "cheers\nJay")], INNER)!.signOff === "Cheers,\nJay");
   check("signed differently: the full name stays", habitsOf([email(30, "Cheers,\nJay"), email(40, "Best,\nJay")], INNER)!.signOff === null);
   check("two of three is enough", habitsOf([email(30, "Best,\nJay"), email(40, "Cheers,\nJay"), email(35, "cheers\nJay")], INNER)!.signOff === "Cheers,\nJay");
+  const toSam = ["ferry", "museum"].map((topic) => ({ ...email(30), ...cleanExample(`${said(topic)}\n\nCheers,\nSam`, SAM)! }));
+  check("signed with a name the recipient has too: none, never {name}", toSam.every((e) => e.text.endsWith("Cheers,\n{name}")) && !habitsOf(toSam, INNER)?.signOff);
   check("no exclamation mark is carried over", habitsOf([email(30, "Thanks!\nJay"), email(40, "Thanks!\nJay")], INNER)!.signOff === "Thanks\nJay");
   check("a LinkedIn draft has no sign-off", habitsOf([email(30, "Cheers,\nJay"), email(40, "Cheers,\nJay")], DM) === null);
 }
@@ -501,6 +503,8 @@ const CAREER: CareerProfile = { role: { title: "Engineer", company: "Larkspur" }
 type Setup = {
   messages?: Record<string, Message>;
   replies?: Array<Reply | typeof FAIL>;
+  /** What Sam wrote to them before. */
+  history?: string;
   /** Sam's ring. */
   tier?: ClosenessTier | null;
   channel?: "email" | "linkedin" | "sms";
@@ -515,12 +519,13 @@ type Setup = {
   signal?: AbortSignal;
 };
 /** One draft to Sam at Finch, and every prompt it took. */
-async function draft({ messages = past(), replies = [CLEAN], tier = "inner", channel = "email", profile, notes, career = null, ...options }: Setup = {}) {
+async function draft({ messages = past(), replies = [CLEAN], history, tier = "inner", channel = "email", profile, notes, career = null, ...options }: Setup = {}) {
   const db = await getDb();
   await seed(messages);
   await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${USER}`));
   await db.update(userSettings).set({ writingStyleProfile: profile ?? null, writingInstructions: notes ?? null, careerProfile: career }).where(eq(userSettings.userId, USER));
   const [sam] = await db.insert(contacts).values({ userId: USER, fullName: "Sam Lee", company: "Finch", closenessTier: tier }).returning();
+  if (history) await db.insert(interactions).values({ userId: USER, contactId: sam!.id, interactionType: "email", direction: "in", rawNotes: history, interactionDate: daysAgo(1) });
   answers = replies;
   asked = [];
   let value: Awaited<ReturnType<typeof generateContactFollowUpDraft>> | undefined;
@@ -598,6 +603,15 @@ async function drafting() {
   check("...in the subject and in Orbit's purpose too", (await draft({ replies: [{ ...CLEAN, subject: "For {Name}" }, CLEAN] })).calls === 2 && (await draft({ replies: [{ ...CLEAN, purpose: "Hear how {name}’s hiring is going" }, CLEAN] })).calls === 2);
   const noExamples = await draft({ messages: {}, replies: [toNobody, CLEAN] });
   check("...and left as it is when there were none", noExamples.calls === 1 && noExamples.body === toNobody.body);
+  // The learned description writes its placeholders that way (`cleanProfile`).
+  const OPENS = 'Opens with "Hey {name},"';
+  const described = await draft({ profile: OPENS, replies: [toNobody, CLEAN] });
+  check("a description with a {name} in it excuses none", call(described, 0).user.includes(OPENS) && described.calls === 2 && fences(call(described, 1).user) === 0 && described.body === CLEAN.body);
+  const describedOnly = await draft({ messages: {}, profile: OPENS, replies: [toNobody, CLEAN] });
+  check("...and refuses none without examples", describedOnly.calls === 1 && describedOnly.body === toNobody.body);
+  const STILL: Reply = { ...CLEAN, body: "Hey {name}, how is Finch these days?" };
+  const mailMerged = await draft({ history: "Hi {name}, we are hiring at Finch again", replies: [toNobody, STILL, CLEAN] });
+  check("one in this contact's own history costs a second draft, which is kept", call(mailMerged, 0).user.includes("Hi {name}, we are hiring") && mailMerged.calls === 2 && mailMerged.body === STILL.body);
 
   console.log("\nwhat is the person's own is no copy");
   const about = { hello: email("Hey Priya, this is Jason, since I joined Larkspur in March the whole Quillfeather crew has doubled in size.", daysAgo(3), { tier: "inner" }) };
@@ -628,6 +642,7 @@ async function drafting() {
   check("what the text already says is no copy", (await draft({ revise: { ...warmer, body: `Hi Sam, ${kept}.` }, replies: [COPIED, CLEAN] })).calls === 1);
   check("...nor what they ask for", (await draft({ revise: { ...warmer, how: "custom", instruction: `say ${kept}` }, replies: [COPIED, CLEAN] })).calls === 1);
   check("...nor a {name} of their own", (await draft({ revise: { ...warmer, body: "Hi {name}, how is Finch?" }, replies: [toNobody, CLEAN] })).calls === 1);
+  check("...or one they ask for", (await draft({ revise: { ...warmer, how: "custom", instruction: "open with Hey {name}" }, replies: [toNobody, CLEAN] })).calls === 1);
   const NAMED_SUBJECT: Reply = { ...CLEAN, subject: "Marcus and Finch" };
   const sameSubject = await draft({ revise: warmer, replies: [NAMED_SUBJECT, CLEAN] });
   check("a subject nobody will see refuses nothing, and theirs stays", sameSubject.calls === 1 && sameSubject.body === CLEAN.body && sameSubject.value?.subject === NOW_ON_SCREEN.subject);

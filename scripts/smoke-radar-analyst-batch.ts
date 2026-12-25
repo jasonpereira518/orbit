@@ -141,6 +141,10 @@ async function overnight(user: string) {
   const signed = await submit();
   t.check("with a sign-off of their own, the job stores no name to put back", signed.items[0]?.senderFullName === null && (await apply(signed, `${CLEAN}\n\nCheers,\nJason`)) === 1 && Boolean((await cardDraft())?.body.endsWith("Cheers,\nJason")));
 
+  await db.update(userSettings).set({ writingStyleProfile: 'Opens with "Hey {name},"' }).where(eq(userSettings.userId, user));
+  const described = await submit();
+  t.check("a description with a {name} in it excuses none", batched.includes("Hey {name},") && batched.includes("<<<EXAMPLE_") && (await apply(described, TO_NOBODY)) === 0 && (await cardDraft()) === null);
+
   await empty();
   const written = await draftTodayForRun(user, await resolveAiAccess(user), { deadline: Date.now() + 60_000 });
   t.check("a draft written in the run itself keeps its voice too", written === 1 && fromBoth((await cardDraft())?.voice));
