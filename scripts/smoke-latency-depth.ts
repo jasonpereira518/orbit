@@ -4,9 +4,10 @@
  * On neon-http every statement is its own HTTPS round trip, so a page's server time is
  * roughly (statements awaited one after another) × RTT. Depth is counted exactly, not timed:
  * every statement that starts while no other is in flight begins a new round trip, and
- * statements issued together (a `Promise.all`) share one. This fails when a change adds a
- * sequential round trip to one of these paths. The ceilings are today's depths with this
- * fixture; lower one when a change removes a round trip.
+ * statements issued together (a `Promise.all`) share one. A path that leaves work running when
+ * it is done (`rest`) is counted by the longest row of statements each sent after the one before
+ * had answered. This fails when a change adds a sequential round trip to one of these paths. The
+ * ceilings are today's depths with this fixture; lower one when a change removes a round trip.
  *
  * Runs against a throwaway PGlite. Run: npx tsx scripts/smoke-latency-depth.ts
  */
@@ -30,11 +31,6 @@ function check(label: string, ok: boolean, detail = "") {
   if (!ok) failures++;
 }
 
-/**
- * Ceilings: today's depths. Before the DB-6/DB-15 fix (the count awaited after the page, the
- * lexical arms awaited after the embedding) this meter read 2, 2 and 5 for the three
- * contacts paths.
- */
 type Path = {
   name: string;
   max: number;
@@ -51,6 +47,10 @@ type Path = {
 const NOBODY_IN_FULL = "engineer at acme zanzibar";
 let ranking: ReturnType<typeof startContactRanking> | undefined;
 
+/**
+ * Ceilings: today's depths. Before the DB-6/DB-15 fix (the count awaited after the page, the
+ * lexical arms awaited after the embedding) this meter read 2, 2 and 5 for the first three.
+ */
 const PATHS: Path[] = [
   { name: "contacts first page", max: 1, run: () => listContactsPage(USER, { limit: 50 }) },
   { name: "contacts search 'hop' (prefix)", max: 1, run: () => listContactsPage(USER, { q: "ho", limit: 50 }) },

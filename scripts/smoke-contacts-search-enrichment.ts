@@ -324,7 +324,10 @@ run(async () => {
   check("a search with literal matches starts with the same page", j(await matchedSearch.page) === j(await listContactsPage(U, matched, { search: "lexical" })));
   await matchedSearch.enrichment;
 
-  // A ranking that fails costs the first list its people, and nothing else.
+  // A ranking that fails costs the first list its people, and nothing else. Both failures are
+  // reported, which would fill this log with errors made on purpose.
+  const { warn } = console;
+  console.warn = () => {};
   resetRankInFlight();
   await withStatements(
     (statement) => {
@@ -342,6 +345,7 @@ run(async () => {
   resetRankInFlight();
   const refused = await listContactsPage(U, partial, { search: "lexical", instant: () => Promise.reject(new Error("no ranking")) });
   check("…whichever way it fails", refused.items.length === 0 && refused.searchPending === true, j(refused));
+  console.warn = warn;
 
   // The first answer comes with the run it belongs to, and never leaves anybody waiting.
   const running = startContactRanking(U, "fintech new york", 80);
