@@ -16,7 +16,7 @@ import { run } from "./smoke/_env";
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { activatedSql } from "../src/lib/activity";
-import { growthSnapshot, userTotalsTrend, activationTrend, rollingActiveTrend } from "../src/lib/admin-trends";
+import { featureAdoption, growthSnapshot, userTotalsTrend, activationTrend, rollingActiveTrend } from "../src/lib/admin-trends";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -37,7 +37,7 @@ run(async () => {
   const ago = (ms: number) => new Date(now - ms);
   const savedAdmins = process.env.ADMIN_USER_IDS;
 
-  const users = ["dormant-sync", "dormant-ai", "hand", "admin", "kind-internal", "kind-tester", "tour", "activated", "contact-only", "two-captures"].map((k) => P + k);
+  const users = ["dormant-sync", "dormant-ai", "hand", "admin", "kind-internal", "kind-tester", "tour", "activated", "contact-only", "two-captures", "tour-reminder"].map((k) => P + k);
   const clean = async () => {
     for (const t of ["capture_jobs", "interactions", "contacts", "reminders", "chat_messages", "product_events", "usage_events", "user_settings", "chat_threads"]) {
       await db.execute(sql`DELETE FROM ${sql.raw(t)} WHERE user_id IN (${sql.join(users.map((u) => sql`${u}`), sql`, `)})`);
@@ -95,6 +95,21 @@ run(async () => {
   const sys = await growthSnapshot(7);
   check("the same event written by the system does not", sys.dau === viaMcp.dau);
 
+  // Starting the tour plants reminders on its example people, stored as the person's own
+  // (`created_by = 'user'`), and an unfinished tour keeps them for good.
+  await signup("tour-reminder", 5 * DAY);
+  const reminderBars = async () => (await featureAdoption()).find((r) => r.key === "reminders")!.count;
+  const barBefore = await reminderBars();
+  const example = await contactRow("tour-reminder", "tour-example", ago(HOUR));
+  const planted = rowsOf<{ id: string }>(await db.execute(sql`INSERT INTO reminders (user_id, contact_id, title, created_by, created_at) VALUES (${P + "tour-reminder"}, ${example}, 'x', 'user', ${ago(HOUR)}) RETURNING id`))[0]!.id;
+  const toured = await growthSnapshot(7);
+  check("the tour's own reminder on an example person does not make an account active", toured.dau === sys.dau && toured.wau === sys.wau, `${sys.dau}/${sys.wau} -> ${toured.dau}/${toured.wau}`);
+  check("nor put it on the Reminders bar", (await reminderBars()) === barBefore);
+  await db.execute(sql`UPDATE reminders SET contact_id = NULL WHERE id = ${planted}`);
+  const unattached = await growthSnapshot(7);
+  check("a reminder about nobody in particular still counts", unattached.dau === sys.dau + 1 && (await reminderBars()) === barBefore + 1, `${sys.dau} -> ${unattached.dau}`);
+  await db.execute(sql`UPDATE reminders SET contact_id = ${example} WHERE id = ${planted}`);
+
   console.log("\nwhat counts as activated");
   const check7 = async (id: string) => {
     const r = await db.execute(sql`SELECT ${activatedSql(sql`s.user_id`, sql`s.created_at`)} AS a FROM user_settings s WHERE s.user_id = ${P + id}`);
@@ -105,6 +120,11 @@ run(async () => {
   const th = rowsOf<{ id: string }>(await db.execute(sql`INSERT INTO chat_threads (user_id) VALUES (${P + "tour"}) RETURNING id`))[0]!.id;
   await db.execute(sql`INSERT INTO chat_messages (thread_id, user_id, role, content, created_at) VALUES (${th}, ${P + "tour"}, 'user', 'hi', ${ago(10 * DAY - 2 * HOUR)})`);
   check("tour examples plus a chat question is not activated", !(await check7("tour")));
+
+  const own = await contactRow("tour-reminder", null, ago(HOUR));
+  check("a contact of its own plus the tour's reminder is not activated", !(await check7("tour-reminder")));
+  await db.execute(sql`UPDATE reminders SET contact_id = ${own} WHERE id = ${planted}`);
+  check("the same reminder on that contact is", await check7("tour-reminder"));
 
   await signup("contact-only", 10 * DAY);
   await contactRow("contact-only", null, ago(10 * DAY - HOUR));
