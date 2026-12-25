@@ -223,7 +223,7 @@ function namingPartOf(message: string): string {
   return isClosing(first) ? `${body}\n${first.replace(/,[^,]*$/, "")}` : body;
 }
 
-const NAME = /\{name\}(?:['’]s)?/;
+const NAME = /\{name\}(?:['’]s)?/i;
 
 /**
  * An example's runs of words. The name is cut out, and a run that went over it says after how
@@ -319,6 +319,8 @@ export function avoidFrom(userId: string, examples: VoiceExample[], context: str
   const names = examples
     .flatMap((example) => namesIn(namingPartOf(example.text).split(NAME).join(" ")))
     .filter((name) => !known.has(name));
+  // What stands for a name in the examples is nobody's either, unless they have a {name} of their own.
+  if (!NAME.test(context)) names.push("{name}");
   const hashed = (all: string[]) => [...new Set(all)].map((one) => hashRun(userId, one));
   return { runs: hashed(runs), names: hashed(names) };
 }
@@ -329,7 +331,8 @@ export function copies(userId: string, draft: string, avoid: Avoid): "words" | "
   if (runs.size && textKeys(bodyOf(draft)).some((key) => runs.has(hashRun(userId, key)))) return "words";
   const names = new Set(avoid.names);
   // All of the draft: a wrong name greets or signs too.
-  return namesIn(draft).some((name) => names.has(hashRun(userId, name))) ? "name" : null;
+  const used = NAME.test(draft) ? [...namesIn(draft), "{name}"] : namesIn(draft);
+  return used.some((name) => names.has(hashRun(userId, name))) ? "name" : null;
 }
 
 /** The note for the second attempt. It quotes nothing: that attempt has no examples, and a quote would bring them back. */

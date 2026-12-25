@@ -15,7 +15,7 @@ process.env.ORBIT_AI_RESULT_CACHE = "off";
 import { inspect } from "node:util";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { appSurfaceFlags, contacts, draftEdits, draftFingerprints, interactions, rateLimitBuckets, userSettings, type CareerProfile, type ClosenessTier } from "../src/db/schema";
+import { aiResultCache, appSurfaceFlags, contacts, draftEdits, draftFingerprints, interactions, rateLimitBuckets, userSettings, type CareerProfile, type ClosenessTier } from "../src/db/schema";
 import { AiAccessError, isAiAccessError, resolveAiAccess, type AiAccess } from "../src/lib/ai-access";
 import { encrypt } from "../src/lib/crypto";
 import { recordDraftEdit } from "../src/lib/draft-edits";
@@ -167,6 +167,7 @@ async function cleanup() {
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, USER));
   await db.delete(draftEdits).where(eq(draftEdits.userId, USER));
+  await db.delete(aiResultCache).where(eq(aiResultCache.userId, USER));
   await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${USER}`));
   await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
   await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, [FLAG, VOICE_EXAMPLES_SURFACE_KEY]));
@@ -509,6 +510,7 @@ type Setup = {
   career?: CareerProfile | null;
   revise?: Revise;
   purpose?: string;
+  reuse?: boolean;
   access?: AiAccess;
   signal?: AbortSignal;
 };
@@ -590,6 +592,13 @@ async function drafting() {
   check("...or in the purpose Orbit picked", (await draft({ replies: [{ ...CLEAN, purpose: "Get an intro to Marcus" }, CLEAN] })).calls === 2);
   check("...but not in what the model says of one the person gave", (await draft({ purpose: "Hear about hiring", replies: [{ ...CLEAN, purpose: "Get an intro to Marcus" }, CLEAN] })).calls === 1);
 
+  const toNobody: Reply = { ...CLEAN, body: CLEAN.body.replace("Sam", "{name}") };
+  const unnamed = await draft({ replies: [toNobody, CLEAN] });
+  check("the examples' {name} for a name: written again without them", unnamed.calls === 2 && call(unnamed, 1).user.includes(copyNote("name")) && fences(call(unnamed, 1).user) === 0 && unnamed.body === CLEAN.body);
+  check("...in the subject and in Orbit's purpose too", (await draft({ replies: [{ ...CLEAN, subject: "For {Name}" }, CLEAN] })).calls === 2 && (await draft({ replies: [{ ...CLEAN, purpose: "Hear how {name}’s hiring is going" }, CLEAN] })).calls === 2);
+  const noExamples = await draft({ messages: {}, replies: [toNobody, CLEAN] });
+  check("...and left as it is when there were none", noExamples.calls === 1 && noExamples.body === toNobody.body);
+
   console.log("\nwhat is the person's own is no copy");
   const about = { hello: email("Hey Priya, this is Jason, since I joined Larkspur in March the whole Quillfeather crew has doubled in size.", daysAgo(3), { tier: "inner" }) };
   const theirs = (body: string): Reply => ({ ...CLEAN, body });
@@ -618,6 +627,12 @@ async function drafting() {
   const kept = "the demo at Lark went better than I hoped";
   check("what the text already says is no copy", (await draft({ revise: { ...warmer, body: `Hi Sam, ${kept}.` }, replies: [COPIED, CLEAN] })).calls === 1);
   check("...nor what they ask for", (await draft({ revise: { ...warmer, how: "custom", instruction: `say ${kept}` }, replies: [COPIED, CLEAN] })).calls === 1);
+  check("...nor a {name} of their own", (await draft({ revise: { ...warmer, body: "Hi {name}, how is Finch?" }, replies: [toNobody, CLEAN] })).calls === 1);
+  const NAMED_SUBJECT: Reply = { ...CLEAN, subject: "Marcus and Finch" };
+  const sameSubject = await draft({ revise: warmer, replies: [NAMED_SUBJECT, CLEAN] });
+  check("a subject nobody will see refuses nothing, and theirs stays", sameSubject.calls === 1 && sameSubject.body === CLEAN.body && sameSubject.value?.subject === NOW_ON_SCREEN.subject);
+  const newSubject = await draft({ revise: { ...warmer, how: "custom", instruction: "a better subject" }, replies: [NAMED_SUBJECT, CLEAN] });
+  check("...but one they asked for counts", newSubject.calls === 2 && newSubject.value?.subject === CLEAN.subject);
   const redone = await draft({ revise: warmer, replies: [COPIED, CLEAN] });
   check("a change that copies is made again without examples", redone.calls === 2 && redone.body === CLEAN.body && fences(call(redone, 1).user) === 0 && call(redone, 1).user.includes("<<<CURRENTDRAFT_"));
   const undone = await draft({ revise: warmer, replies: [COPIED, FAIL] });
@@ -636,6 +651,39 @@ async function drafting() {
   const cancelled = await draft({ revise: warmer, replies: [COPIED, FAIL], signal: stop.signal });
   onCall = () => {};
   check("...or it was cancelled, which stays that", cancelled.value === undefined && !unchanged(cancelled) && cancelled.threw instanceof Error);
+
+  console.log("\nwhat is stored of a reply");
+  /** One draft with the cache on and empty, and everything the cache holds after it. */
+  const cached = async (setup: Setup) => {
+    await db.delete(aiResultCache).where(eq(aiResultCache.userId, USER));
+    process.env.ORBIT_AI_RESULT_CACHE = "on";
+    try {
+      const made = await draft(setup);
+      const rows = await db.select().from(aiResultCache).where(eq(aiResultCache.userId, USER));
+      return { ...made, rows: rows.map((row) => JSON.stringify(row.result)) };
+    } finally {
+      process.env.ORBIT_AI_RESULT_CACHE = "off";
+    }
+  };
+  const holds = (rows: string[], words: RegExp) => rows.some((row) => words.test(row));
+  for (const [label, setup] of [
+    ["a new draft", { reuse: true }],
+    ["“Draft again”", {}],
+    ["a change to the text", { revise: warmer }],
+  ] as Array<[string, Setup]>) {
+    const o = await cached({ ...setup, replies: [COPIED, CLEAN] });
+    check(`${label}: a caught copy isn't, its second attempt is`, o.calls === 2 && o.body === CLEAN.body && o.rows.length === 1 && holds(o.rows, /spring hiring/) && !holds(o.rows, /Lark/));
+  }
+  const unseen = await cached({ revise: warmer, replies: [NAMED_SUBJECT] });
+  check("a copy in a part nobody will see isn't either", unseen.calls === 1 && unseen.body === CLEAN.body && !holds(unseen.rows, /Marcus/));
+  const extra = await cached({ replies: [{ ...CLEAN, notes: "the demo at Lark went better than I hoped" } as Reply] });
+  check("...nor one in a part nobody asked for", extra.calls === 1 && extra.body === CLEAN.body && !holds(extra.rows, /Lark/));
+  const first = await cached({ reuse: true });
+  process.env.ORBIT_AI_RESULT_CACHE = "on";
+  const second = await draft({ reuse: true, replies: [FAIL] }).finally(() => {
+    process.env.ORBIT_AI_RESULT_CACHE = "off";
+  });
+  check("a clean draft is, and asking again makes no call", first.calls === 1 && first.rows.length === 1 && fences(first.first) === 3 && second.calls === 0 && second.body === CLEAN.body && usedOf(second.voice) === "examples");
 
   console.log("\npicking fails");
   const { warn } = console;

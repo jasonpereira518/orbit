@@ -271,9 +271,9 @@ type DraftInput = {
 const textIn = (value: unknown): string =>
   value && typeof value === "object" ? Object.values(value).map(textIn).join("\n") : String(value ?? "");
 
-/** What a draft repeats of the examples it was shown. Each part on its own, so no run goes over two. */
-const copiedIn = (userId: string, draft: { body: string; subject: string; purpose: string }, avoid: Avoid) =>
-  [draft.body, draft.subject, draft.purpose].map((text) => copies(userId, text, avoid)).find(Boolean) ?? null;
+/** What a reply repeats of the examples it was shown. Each part on its own, so no run goes over two. */
+const copiedIn = (userId: string, parts: string[], avoid: Avoid) =>
+  parts.map((text) => copies(userId, text, avoid)).find(Boolean) ?? null;
 
 /**
  * The prompt for a follow-up, and what it was built from. The one builder for a click and for
@@ -476,7 +476,12 @@ async function draftFromContext(input: DraftInput & {
     }, {
       ttlDays: 7,
       fresh: Boolean(revise) || !input.reuse,
-      accept: (raw) => Boolean(parseDraft(raw).body),
+      accept: (raw) => {
+        const { body, subject, purpose } = parseDraft(raw);
+        // The reply is stored whole, so a copy counts in any part of it, also one nobody will see.
+        // A second attempt was shown nothing to copy.
+        return Boolean(body) && (retry !== null || !copiedIn(input.userId, [body, subject, purpose, raw], avoid));
+      },
     }).catch((err) => {
       // The copied first attempt can't be shown, so nothing changes. No AI access and a cancelled
       // request are not about the text, and stay what they are.
@@ -491,8 +496,10 @@ async function draftFromContext(input: DraftInput & {
     senderFullName,
     attachmentClaimed,
     reject: (first) => {
-      // A purpose the person gave is theirs, and the one returned.
-      const found = copiedIn(input.userId, givenPurpose ? { ...first, purpose: "" } : first, avoid);
+      // Only what will be shown: a purpose they gave is the one returned, and only a change in
+      // their own words may touch the subject.
+      const subject = revise && revise.how !== "custom" ? "" : first.subject;
+      const found = copiedIn(input.userId, [first.body, subject, givenPurpose ? "" : first.purpose], avoid);
       return found && copyNote(found);
     },
   });
@@ -701,7 +708,7 @@ export async function finalizeFollowUpDraft(
   // The clicked draft's cleanup, without its retry: a batch reply gets no second call.
   const kind = followUpKind(meta.channel ?? undefined);
   const scrubbed = scrubDraft(parsed.body, kind);
-  if (retryNote(scrubbed, kind) || (meta.avoid && copiedIn(userId, parsed, meta.avoid))) {
+  if (retryNote(scrubbed, kind) || (meta.avoid && copiedIn(userId, [parsed.body, parsed.subject, parsed.purpose], meta.avoid))) {
     throw new Error("This batch draft needed a second attempt");
   }
   const draft = finishDraft(parsed, scrubbed.text, kind, meta.senderFullName);

@@ -110,6 +110,8 @@ async function overnight(user: string) {
   t.check("the job stores the sender's name", off.items[0]?.senderFullName === "Jason Pereira");
   t.check("no examples are asked with, and none are said to be", !batched.includes("EXAMPLE") && !off.items[0]?.voice);
   t.check("a clean draft reaches the card", (await apply(off, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN && !(await cardDraft())?.voice);
+  const TO_NOBODY = CLEAN.replace("there", "{name}");
+  t.check("...and one with a {name}, which no example gave it", (await apply(off, TO_NOBODY)) === 1 && (await cardDraft())?.body === TO_NOBODY);
   for (const [label, body] of [
     ["flattery", "Hi there,\n\nWhat an amazing year for Finch."],
     ["a false claim that something is attached", "Hi there,\n\nI've attached my notes on Finch."],
@@ -130,6 +132,7 @@ async function overnight(user: string) {
   t.check("...and keeps hashes, never a message", Boolean(item?.avoid?.runs.length && item.avoid.names.length) && [...item!.avoid!.runs, ...item!.avoid!.names].every((h) => /^[0-9a-f]{16}$/.test(h)) && !/demo at|Lark|Marcus|shed roof/i.test(JSON.stringify(payload)));
   t.check("a copied draft is dropped", (await apply(payload, COPIED)) === 0 && (await cardDraft()) === null);
   t.check("...for its subject alone too", (await apply(payload, CLEAN, { subject: "Marcus and Finch" })) === 0 && (await cardDraft()) === null);
+  t.check("...and for the examples' {name}", (await apply(payload, TO_NOBODY)) === 0 && (await cardDraft()) === null);
   t.check("a clean one keeps its voice", (await apply(payload, CLEAN)) === 1 && fromBoth((await cardDraft())?.voice));
   const old = { ...payload, items: payload.items.map(({ avoid: _avoid, voice: _voice, ...rest }) => rest) };
   t.check("a job queued before this still applies", (await apply(old, CLEAN)) === 1 && (await cardDraft())?.body === CLEAN);
