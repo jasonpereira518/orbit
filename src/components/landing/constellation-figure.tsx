@@ -92,8 +92,10 @@ const PEOPLE: [star: string, name: string, wide: [number, number], phone: [numbe
   ["merak", "Dan Kowalski", [0, 20], [-4, 16]],
   ["dubhe", "Maya Patel", [0, -42], [-4, -36]],
 ];
-/** The one the comet below is about, so this star turns gold. */
-const GOLD = { star: "phecda", name: "Priya Raman", note: "spoke 3 weeks ago", at: 0.86, below: [27, 24] };
+/** The one to ask first, so this star turns gold. */
+const GOLD = { star: "phecda", name: "Leila Haddad", note: "spoke 3 weeks ago", at: 0.86, below: [27, 24] };
+/** Its fine rays, each crossing the star: turn in degrees, length in star radii, opacity. */
+const RAYS = [[0, 7.2, 1], [90, 7.2, 1], [45, 4.8, 0.75], [135, 4.8, 0.75], [22.5, 3.4, 0.5], [67.5, 3.4, 0.5], [112.5, 3.4, 0.5], [157.5, 3.4, 0.5]];
 
 export function ConstellationFigure({ className }: { className?: string }) {
   return (
@@ -183,16 +185,17 @@ function Sky({ phone, className }: { phone: boolean; className: string }) {
                       {body}
                     </g>
                     <g data-in={GOLD.at}>
-                      <circle r={r * 13} fill={`url(#${id}-gold)`} />
-                      {[0, 90].map((turn) => (
+                      <circle r={r * 11} fill={`url(#${id}-gold)`} />
+                      {RAYS.map(([turn, length, opacity]) => (
                         <path
                           key={turn}
-                          d={`M0 ${-r * 11.5}L${r * 0.62} 0L0 ${r * 11.5}L${-r * 0.62} 0Z`}
+                          d={`M0 ${-r * length}L${r * 0.3} 0L0 ${r * length}L${-r * 0.3} 0Z`}
                           transform={`rotate(${turn})`}
                           fill={`url(#${id}-ray)`}
+                          opacity={opacity}
                         />
                       ))}
-                      <circle r={r * 1.45} fill="#fff4d4" />
+                      <circle r={r * 1.5} fill="#fff4d4" />
                     </g>
                   </>
                 ) : (

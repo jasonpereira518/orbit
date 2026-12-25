@@ -13,7 +13,7 @@ Loose stars drift together as the section scrolls in and settle into three group
 - **Amazon Web Services, 7 people you know:** the Big Dipper, all seven named.
 - **MIT, 5 classmates:** Cassiopeia, smaller and fainter.
 - **Airbnb, 6 from your old team:** Cygnus, smaller and fainter.
-- **The gold star:** Priya Raman, "spoke 3 weeks ago". The comet below picks that story up.
+- **The gold star:** Leila Haddad, "spoke 3 weeks ago": the one to ask first. Fine rays, lined up straight.
 
 Places, brightness and rough colour are the real stars'. Phones get their own layout, with first names only.
 
