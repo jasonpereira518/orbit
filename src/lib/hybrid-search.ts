@@ -6,11 +6,22 @@ import {
   rowsOf,
 } from "@/db";
 import { contacts, contactEmbeddings } from "@/db/schema";
-import { normalizeCompanyKey } from "@/lib/company-name";
-import { applyNameMatchPolicy } from "@/lib/contact-search-rank";
+import {
+  applyNameMatchPolicy,
+  nameMatchTier,
+  nameMatchTierSql,
+  NO_NAME_MATCH,
+  normalizeSearchQuery,
+} from "@/lib/contact-search-rank";
 import { formatVectorLiteral } from "@/lib/pgvector";
-import { contentTokens } from "@/lib/search-tokens";
 import { cosineSimilarity } from "@/lib/ai";
+import { reportAndContinue } from "@/lib/report-error";
+import { loadSearchContext } from "@/lib/search-context";
+import { contenders, fitOf, goalMatcher, MEANING_FLOOR, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
+import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
+import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
+import { fitsCloserLook, saidInNotes, wordsArm, type WordHit } from "@/lib/search-words-arm";
+import { trigramCheck } from "@/lib/trigram-check";
 
 export type SearchFilters = {
   companies?: string[];
@@ -24,9 +35,9 @@ export type SearchFilters = {
 export type HybridSearchOptions = {
   query: string;
   /**
-   * The query's embedding, or a promise of it. Pending is fine: the lexical arms start at
-   * once and only the semantic arm waits for it, so a slow embedding no longer delays the
-   * other three (LATENCY_PLAN DB-6).
+   * The query's embedding, or a promise of it. Pending is fine: the word and name arms start
+   * at once and only the semantic arm waits for it (LATENCY_PLAN DB-6). One that rejects
+   * counts as none.
    */
   embedding?: number[] | null | Promise<number[] | null>;
   filters?: SearchFilters | null;
@@ -34,16 +45,31 @@ export type HybridSearchOptions = {
   limit?: number;
   /**
    * `false` hydrates without `notes` and `opportunities` (returned as `null` and `[]`).
-   * Ranking never reads either, so the order and every other field are unchanged; a caller
-   * that discards them — the MCP surface, a name lookup — stops paying for multi-KB of
-   * free text per candidate. Defaults to `true`.
+   * The order and every other field are the same without them: what ranking asks of the notes,
+   * the database answers. A caller that discards them — the MCP surface, a name lookup — stops
+   * paying for multi-KB of free text per candidate. Defaults to `true`.
    */
   withProse?: boolean;
+  /**
+   * The user's goals and projects, which decide between people who fit about equally, as
+   * closeness does. `false` leaves both out, for a caller that means one particular person.
+   * Late or failed counts as none. Defaults to `loadSearchContext`. A request for nobody in
+   * particular ("who should I talk to this week") is answered from them alone, where they have a
+   * word to look for and the caller gave no `expansionTerms`. It waits for them however late.
+   */
+  context?: false | (() => Promise<SearchRequest[]>);
+  /**
+   * Called once with the ids of a first answer, best first, as soon as the word and name arms
+   * are in. The results can still differ: meaning and goals come after it, and so does leaving
+   * out people whose notes merely mention a name. One that throws is ignored.
+   */
+  onInstant?: (ids: string[]) => void;
 };
 
 /**
- * One retrieval arm. `experience` reads `contact_experiences` — the only arm that can
- * produce a contact whose match lives in her history rather than on her contact row.
+ * How a contact was found. `fts` is their own text or a tag; `experience` is the history in
+ * `contact_experiences`, often the only place an old employer is recorded. One query reads
+ * both (`wordsArm`).
  */
 export type ArmName = "fts" | "trigram" | "semantic" | "experience";
 
@@ -75,9 +101,14 @@ export type RankedContact = {
   howMet?: string | null;
   dateMet?: Date | null;
   nextFollowUpAt?: Date | null;
+  /** 0–100, for ranking only: `closenessTier` is what callers show. */
+  closeness?: number | null;
   tags: string[];
   rrfScore: number;
+  /** Their score as a share of the first row's, so only comparable within one search. */
   relevance: number;
+  /** How well they fit what was typed, 0–1, for ranking only. Unlike `relevance`, not rescaled. */
+  fit?: number;
   matchedArms: ArmName[];
   /**
    * True for every row produced by a run whose filters this row satisfied
@@ -98,13 +129,17 @@ export type RankedContact = {
  */
 export const RRF_K = 60;
 /** Below this cosine similarity a semantic hit is noise (matches pgvectorSearchContacts). */
-export const SEMANTIC_SIMILARITY_FLOOR = 0.25;
+export const SEMANTIC_SIMILARITY_FLOOR = MEANING_FLOOR;
 /** ANN over-fetch multiplier: several embedding rows collapse into one contact. */
 const OVERSCAN_FOR_DEDUPE = 4;
 /** Ceiling on the JS cosine fallback scan (1,536 floats per row). */
 const IN_MEMORY_EMBEDDING_SCAN_LIMIT = 2000;
 /** A filtered result set smaller than limit/4 triggers the unfiltered recall guard. */
 const RECALL_GUARD_DIVISOR = 4;
+/** Read besides those who can make the page, for whoever is deleted before that. */
+const SPARES = 3;
+/** How long a search whose arms are all in still waits for goals that would only nudge its order. */
+const CONTEXT_WAIT_MS = 50;
 
 type ArmResult = { arm: ArmName; ids: string[] };
 
@@ -128,8 +163,8 @@ function anyLike(column: SQL, values: string[]): SQL {
 }
 
 /**
- * Match a stored LinkedIn experience. Companion to `experienceArm` — the arm finds these
- * contacts, this keeps a filter from throwing them away again.
+ * Match a stored LinkedIn experience. Companion to `wordsArm`, which finds these contacts:
+ * this keeps a filter from throwing them away again.
  *
  * An `exists` subquery rather than a term in `search_tsv`: that column is GENERATED, and a
  * generated column may only read its own row. Mirrors the tag subquery below.
@@ -343,51 +378,58 @@ export async function listContactsMatching(
   };
 }
 
-async function ftsArm(
-  userId: string,
-  query: string,
-  expansionTerms: string[],
-  filter: SQL | null,
-  armLimit: number,
-  places: readonly string[] = []
-): Promise<string[]> {
-  const db = await getDb();
-  // websearch_to_tsquery understands OR; expansion terms widen recall without
-  // touching precision (RRF ranks the primary-term matches higher anyway).
-  //
-  // websearch_to_tsquery ANDs every word within a single alternative, and the
-  // generated search_tsv column intentionally uses the 'simple' config (see
-  // SCALE_DDL) so names/companies aren't stemmed — but 'simple' also carries no
-  // stopword dictionary. A full-sentence question ("who do I know at Stripe?")
-  // therefore requires the row to contain "who", "do", "i", "know" and "at" as
-  // literal lexemes, which it almost never does, so the raw-query alternative is
-  // effectively dead for anything but a name typed verbatim. For queries with 3+
-  // tokens, OR in each individual content-bearing token (stopwords stripped) as
-  // its own alternative so the query becomes lexically reachable again; ts_rank_cd
-  // still ranks the fuller (raw-query) match higher when it does hit, and RRF
-  // fusion bounds how much noise the loosened single-token alternatives can add.
-  const tokens = query.trim().split(/\s+/).filter(Boolean);
-  const extraTerms = tokens.length >= 3 ? contentTokens(query) : [];
-  const tsQuery = [query, ...expansionTerms.slice(0, 4), ...extraTerms, ...places]
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .join(" OR ");
-  if (!tsQuery) return [];
-  const result = await db.execute(sql`
-    select contacts.id
-    from contacts
-    where contacts.user_id = ${userId}
-      and contacts.search_tsv @@ websearch_to_tsquery('simple', ${tsQuery})
-      ${filter ? sql`and ${filter}` : sql``}
-    order by ts_rank_cd(contacts.search_tsv, websearch_to_tsquery('simple', ${tsQuery})) desc,
-      -- Equal ranks are common (two people at the company searched for). Left to the plan,
-      -- their order followed whichever index scanned the user's rows and flipped when one
-      -- was added; closer first, then id, keeps the fused ranking stable.
-      contacts.closeness desc nulls last, contacts.id
-    limit ${armLimit}
-  `);
-  return rowsOf<{ id: string }>(result).map((r) => r.id);
+/**
+ * The words the filter already answers: those found, by stem, in one of its values, and those
+ * for which one of its values is another way of saying them ("SF" for San Francisco).
+ */
+function creditedWords(words: RequestWord[], filters: SearchFilters): number[] {
+  const values = Object.values(filters).flatMap((list) => list ?? []);
+  const stems = new Set(values.flatMap((value) => parseSearchRequest(value).words.map((word) => word.stem)));
+  const asWritten = new Set(values.map((value) => value.trim().toLowerCase()));
+  return words.flatMap((word, i) => (stems.has(word.stem) || word.alts.some((form) => asWritten.has(form)) ? [i] : []));
 }
+
+/**
+ * What to look for, and which of its words everyone passing the filter matches in full. A
+ * country is filtered on as itself plus its cities, so "Canada" counts for the Toronto contact
+ * who says it nowhere.
+ *
+ * A place can also be filtered on under a name nobody typed: "the valley" as "San Jose". It is
+ * looked for as well then, or nothing would find the people there for the filter to keep. One
+ * word is enough, since everyone there is credited with it, and it is added to what was typed
+ * rather than taking a typed word's room. Each place is read on its own, because "US" within a
+ * sentence may be only "us".
+ *
+ * When all that was typed is words of asking, the place is the whole request. Left beside it,
+ * the sentence would be a word nobody has, and would make everyone there look like a poor fit.
+ * A company can be named like that too ("Connect"), so what reads as a name is kept.
+ */
+function readRequest(
+  query: string,
+  filters: SearchFilters | null | undefined
+): { request: SearchRequest; credited: number[] } {
+  const request = parseSearchRequest(query);
+  if (!filters) return { request, credited: [] };
+  const credited = creditedWords(request.words, filters);
+  if (credited.length) return { request, credited };
+  const [place] = (filters.locations ?? []).flatMap((value) => wordsInFull(parseSearchRequest(value).words).slice(0, 1));
+  if (!place) return { request, credited };
+  const typed = request.onlyAsking && !request.looksLikeName ? [] : request.words;
+  return { request: { ...request, words: [...typed, place] }, credited: [typed.length] };
+}
+
+/** A name typed on its own, or the start of one, which puts whoever has that name first. */
+function isOneWord(query: string): boolean {
+  return !normalizeSearchQuery(query).includes(" ");
+}
+
+type NameRow = {
+  id: string;
+  closeness: number | null;
+  full_name: string;
+  preferred_name: string | null;
+  company: string | null;
+};
 
 /**
  * Fuzzy arm: spec mandates trigram similarity PLUS prefix LIKE. Prefix-LIKE
@@ -398,199 +440,57 @@ async function ftsArm(
  * that, similarity scores are too noisy to be useful) and only when the
  * extension is installed; it exists to catch typos that prefix matching can't
  * ("Ada Lovelase").
+ *
+ * For one word, names come before companies, or forty people at "Law Group" would leave no
+ * room for a Lawrence.
  */
-async function trigramArm(
-  userId: string,
-  query: string,
-  filter: SQL | null,
-  armLimit: number
-): Promise<string[]> {
+export function namesLike(query: string, people: SQL, armLimit: number): SQL | null {
   const q = query.trim().toLowerCase();
-  if (!q) return [];
+  if (!q) return null;
   const trigramActive = q.length >= 3 && isTrigramAvailable();
   const prefixPattern = `${escapeLikeValue(q)}%`;
-  const db = await getDb();
-  const predicate = trigramActive
-    ? sql`(lower(contacts.full_name) like ${prefixPattern}
-        or lower(coalesce(contacts.company, '')) like ${prefixPattern}
-        or lower(contacts.full_name) % ${q}
-        or lower(coalesce(contacts.company, '')) % ${q})`
-    : sql`(lower(contacts.full_name) like ${prefixPattern}
-        or lower(coalesce(contacts.company, '')) like ${prefixPattern})`;
+  const check = trigramActive ? trigramCheck(q) : null;
+  // The groups hold only letters, digits and spaces, so they need no escaping.
+  const oneOf = check && `{${check.oneOf.map((letters) => `"%${letters}%"`).join(",")}}`;
+  // Whoever starts with the text has all of its groups but the last, and so passes as well.
+  const mayBeAlike = (column: SQL) =>
+    check
+      ? sql`octet_length(${column}) >= ${check.minBytes}
+          and (lower(' ' || ${column} || ' ') like any(${oneOf}::text[]) or ${column} ~ '[^A-Za-z0-9 ]') and `
+      : sql``;
+  // As `contacts_name_trgm` has them, or it could not be used.
+  const [name, company] = [sql`lower(contacts.full_name)`, sql`lower(coalesce(contacts.company, ''))`];
+  const isAlike = (lowered: SQL) =>
+    trigramActive ? sql`(${lowered} like ${prefixPattern} or ${lowered} % ${q})` : sql`${lowered} like ${prefixPattern}`;
+  const predicate = sql`((${mayBeAlike(sql`contacts.full_name`)}${isAlike(name)})
+        or (${mayBeAlike(sql`contacts.company`)}${isAlike(company)}))`;
+  const namesFirst = isOneWord(query) ? sql`${nameMatchTierSql(query)}, ` : sql``;
   const orderBy = trigramActive
     ? sql`greatest(
         similarity(lower(contacts.full_name), ${q}),
         similarity(lower(coalesce(contacts.company, '')), ${q})
       ) desc, lower(contacts.full_name) asc`
     : sql`lower(contacts.full_name) asc`;
-  const result = await db.execute(sql`
-    select contacts.id
-    from contacts
-    where contacts.user_id = ${userId}
-      and ${predicate}
-      ${filter ? sql`and ${filter}` : sql``}
-    order by ${orderBy}
-    limit ${armLimit}
-  `);
-  return rowsOf<{ id: string }>(result).map((r) => r.id);
+  return sql`
+    select contacts.id, contacts.closeness, contacts.full_name, contacts.preferred_name, contacts.company
+    from ${people} and ${predicate}
+    order by ${namesFirst}${orderBy}
+    limit ${armLimit}`;
 }
 
-/**
- * Candidates whose stored LinkedIn history names the query.
- *
- * This is an ARM, not a filter, and the distinction is the whole point. `filterCondition`
- * narrows what the other arms already found; a contact who left Google in 2019 has no
- * "google" in `search_tsv`, in her name, or in `contacts.company`, so no filter can reach
- * her. Only a query that reads `contact_experiences` can put her in the candidate set.
- *
- * Terms are matched against `organization_normalized` (see `normalizeCompanyKey`), which is
- * lowercased and stripped of punctuation to single spaces — so "Google, LLC" is stored as
- * `google llc` and the term `google` reaches it by prefix. Query terms go through the SAME
- * function before they are compared, which is why it was hoisted into `@/lib/company-name`
- * in the first place: lowercasing alone left `AT&T` looking for `at&t` in a column that
- * stores `at t`, so the punctuated employers this arm exists to find — AT&T, L'Oréal,
- * Ernst & Young, Procter & Gamble — were reachable only by typing the mangled form.
- *
- * Matching is word-anchored in four tiers (whole value / first word / interior word / last
- * word), scored exact 3 > prefix 2 > word-boundary 1. There is deliberately no `%term%`
- * tier: an unanchored substring made the term "art" match "startup ventures", and eight
- * unrelated contacts flooded positions 2-9 of every "art" search, displacing real lexical
- * hits. Note the prefix tier is a prefix of the *value*, not of a word, so "meta" still
- * reaches "metabase" at the same tier as "meta platforms inc"; only a value stored exactly
- * as "meta" outranks it.
- *
- * Indexing, measured with EXPLAIN against 60k experience rows across 120 tenants rather
- * than assumed — `contact_experiences_org_idx` is `(user_id, organization_normalized)`:
- *   - This query uses it for its LEADING COLUMN ONLY. The plan is a bitmap index scan with
- *     `Index Cond: (user_id = ...)`, which scopes 60k rows down to the tenant's 500, and
- *     all four patterns are then applied as a post-index `Filter`.
- *   - Each of the exact and prefix tiers *is* independently index-servable (in isolation
- *     the planner emits a BitmapOr of two index scans on the second column). OR-ing them
- *     with the two word-boundary patterns, which have leading wildcards and cannot be
- *     indexed, is what collapses the whole disjunction to a filter.
- *   - The prefix tier's range rewrite (`>= 'google' AND < 'googlf'`) additionally requires
- *     a C-collation database. Verified both ways on one table: a C-collation column uses
- *     the index for `like 'google%'`, an `en_US.utf8` column seq-scans it. Local PGlite is
- *     C; a managed Postgres usually is not, so on Neon even the isolated prefix tier would
- *     need a `text_pattern_ops` index. Equality is collation-independent either way.
- * Tenant scoping is therefore the only indexing this arm can currently rely on. That is
- * bounded and fine at present sizes; `gin_trgm_ops` on `organization_normalized` is the
- * fix if it ever stops being.
- */
-/**
- * Legal-entity suffixes, which every company ending in one shares. As a whole search term
- * such a word carries no signal — "inc" matched every "… Inc" in the table through the
- * arm's word-boundary tier, which is precise but not selective.
- *
- * Applied per TERM, not per query: "Acme Inc" still searches `acme`, and only the bare
- * `inc` component is dropped. A query that is nothing BUT a legal suffix therefore yields
- * no terms and no candidates, which is the correct answer.
- *
- * Deliberately NOT folded into `normalizeCompanyKey`: `organization_normalized` is already
- * written for every stored row by `saveContactProfile`, so changing normalization would
- * require re-normalizing the table. This is a query-time concern only.
- */
-const LEGAL_SUFFIXES = new Set([
-  "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "plc",
-  "sa", "ag", "bv", "nv", "pty", "llp",
-]);
-
-async function experienceArm(
-  userId: string,
-  query: string,
-  expansionTerms: string[],
-  filter: SQL | null,
-  armLimit: number
-): Promise<string[]> {
-  // Single-word queries are used whole; longer ones contribute their content tokens, the
-  // same widening `ftsArm` does and for the same reason — "who did I meet from Google"
-  // must reach `google`.
-  const raw = query.trim().toLowerCase();
-  const tokens = raw.split(/\s+/).filter(Boolean);
-  const terms = [
-    ...(raw ? [raw] : []),
-    ...(tokens.length >= 2 ? contentTokens(query).map((t) => t.toLowerCase()) : []),
-    ...expansionTerms.slice(0, 4).map((t) => t.trim().toLowerCase()),
-  ]
-    // Normalize BEFORE the filters below, not after: `normalizeCompanyKey` is what turns
-    // "AT&T" into the stored `at t`, and both the length floor and the stoplist have to
-    // judge the string that will actually be compared. (It can also empty a term out
-    // entirely — "&" normalizes to "" — which the length floor then drops.)
-    .map((t) => normalizeCompanyKey(t))
-    // Two characters is the floor because the tiers below are word-anchored: "ge" can
-    // only match the whole value, a whole first word, or a whole interior word, never
-    // the "ge" inside "Regeneron". A single character is still too little to mean
-    // anything, and "3M"/"GE"/"HP"/"BP" are real employers.
-    .filter((t) => t.length >= 2)
-    .filter((t) => !LEGAL_SUFFIXES.has(t));
-  const unique = [...new Set(terms)].slice(0, 6);
-  if (!unique.length) return [];
-
-  const db = await getDb();
-  // Word-anchored tiers, never a bare `%term%`. An unanchored substring made "art"
-  // match "startup ventures" and flood the fused ranking with unrelated contacts,
-  // displacing real lexical hits — the tiers below can only match whole words.
-  //
-  // `organization_normalized` is punctuation-stripped to single spaces, so word
-  // boundaries are exactly spaces and these four patterns are total: the value itself,
-  // its first word, an interior word, its last word.
-  const tiers = (t: string) => {
-    const e = escapeLikeValue(t);
-    return {
-      // Not escaped: `=` is not a pattern match, so `%` and `_` are already literal.
-      exact: sql`ce.organization_normalized = ${t}`,
-      prefix: sql`ce.organization_normalized like ${`${e}%`}`,
-      interior: sql`ce.organization_normalized like ${`% ${e} %`}`,
-      suffix: sql`ce.organization_normalized like ${`% ${e}`}`,
-    };
-  };
-  const matches = sql.join(
-    unique.map((t) => {
-      const { exact, prefix, interior, suffix } = tiers(t);
-      return sql`(${exact} or ${prefix} or ${interior} or ${suffix})`;
-    }),
-    sql` or `
-  );
-  const score = sql.join(
-    unique.map((t) => {
-      const { exact, prefix, interior, suffix } = tiers(t);
-      return sql`case
-        when ${exact} then 3
-        when ${prefix} then 2
-        when ${interior} or ${suffix} then 1
-        else 0 end`;
-    }),
-    sql` + `
-  );
-
-  const result = await db.execute(sql`
-    select
-      contacts.id,
-      max(${score}) as match_score,
-      bool_or(ce.is_current) as any_current,
-      max(ce.end_year) as latest_end
-    from contacts
-    join contact_experiences ce
-      on ce.contact_id = contacts.id and ce.user_id = contacts.user_id
-    where contacts.user_id = ${userId}
-      and (${matches})
-      ${filter ? sql`and ${filter}` : sql``}
-    group by contacts.id
-    -- RRF reads only the ordinal, so this ordering IS the arm's ranking contribution.
-    -- After match quality, prefer the person who still works there, then the most
-    -- recent departure (a null end_year is ongoing or unknown, so it sorts first).
-    -- contacts.id is the final tiebreak only, for a stable page — never a signal.
-    order by match_score desc, any_current desc, latest_end desc nulls first, contacts.id
-    limit ${armLimit}
-  `);
-  return rowsOf<{ id: string }>(result).map((r) => String(r.id));
+async function trigramArm(userId: string, query: string, filter: SQL | null, armLimit: number): Promise<NameRow[]> {
+  const people = sql`contacts where contacts.user_id = ${userId}${filter ? sql` and ${filter}` : sql``}`;
+  const names = namesLike(query, people, armLimit);
+  return names ? rowsOf<NameRow>(await (await getDb()).execute(names)) : [];
 }
+
+type MeaningHit = { id: string; similarity: number };
 
 async function semanticArm(
   userId: string,
   embedding: number[],
   armLimit: number
-): Promise<string[]> {
+): Promise<MeaningHit[]> {
   const db = await getDb();
 
   if (isPgvectorAvailable()) {
@@ -601,7 +501,7 @@ async function semanticArm(
     // Contact-level filters are NOT applied here — an ANN scan cannot filter on
     // the contacts table; filtering happens at hydration.
     const result = await db.execute(sql`
-      select contact_id
+      select contact_id as id, 1 - best as similarity
       from (
         select contact_id, min(distance) as best
         from (
@@ -618,7 +518,7 @@ async function semanticArm(
       order by best asc
       limit ${armLimit}
     `);
-    return rowsOf<{ contact_id: string }>(result).map((r) => r.contact_id);
+    return rowsOf<MeaningHit>(result).map((r) => ({ id: r.id, similarity: Number(r.similarity) }));
   }
 
   // Bounded JS fallback: project only what cosine needs, hard row cap.
@@ -641,18 +541,24 @@ async function semanticArm(
     .filter(([, sim]) => sim > SEMANTIC_SIMILARITY_FLOOR)
     .sort((a, b) => b[1] - a[1])
     .slice(0, armLimit)
-    .map(([contactId]) => contactId);
+    .map(([id, similarity]) => ({ id, similarity }));
 }
 
+/** Nobody, where the lookup fails: words and names can still answer the search. */
+function meantBy(userId: string, embedding: number[], armLimit: number): Promise<MeaningHit[]> {
+  return semanticArm(userId, embedding, armLimit).catch(
+    reportAndContinue<MeaningHit[]>({ where: "search.meaning", userId }, [])
+  );
+}
+
+type Fused = Map<string, { score: number; arms: ArmName[] }>;
+
 /**
- * Reciprocal-rank fusion. Every arm contributes at the same weight — there is no
- * per-arm coefficient here, and `experience` deliberately does not introduce one: a
- * stored employer is an exact recorded fact, so it belongs at `fts` parity, which in an
- * unweighted table means simply joining it. Rank position inside each arm (its own
- * exact > prefix > substring ordering, for `experience`) is what separates the hits.
+ * Reciprocal-rank fusion, every arm at the same weight. `orderCandidates` decides the order;
+ * this gives `rrfScore`, `matchedArms`, and who comes first among people it finds equal.
  */
-function fuse(results: ArmResult[]): Map<string, { score: number; arms: ArmName[] }> {
-  const fused = new Map<string, { score: number; arms: ArmName[] }>();
+function fuse(results: ArmResult[]): Fused {
+  const fused: Fused = new Map();
   for (const { arm, ids } of results) {
     ids.forEach((id, index) => {
       const entry = fused.get(id) ?? { score: 0, arms: [] };
@@ -664,145 +570,390 @@ function fuse(results: ArmResult[]): Map<string, { score: number; arms: ArmName[
   return fused;
 }
 
-async function runArms(
-  userId: string,
-  options: HybridSearchOptions,
-  filter: SQL | null,
-  armLimit: number
-): Promise<ArmResult[]> {
-  const [fts, trgm, vec, exp] = await Promise.all([
-    // A location filter's places are searched for too, not only filtered on: "Canada" is
-    // parsed into its cities, which appear nowhere in the question, so no arm would
-    // otherwise produce the Toronto contact for the filter to keep.
-    ftsArm(userId, options.query, options.expansionTerms ?? [], filter, armLimit, options.filters?.locations ?? []),
-    trigramArm(userId, options.query, filter, armLimit),
-    Promise.resolve(options.embedding ?? null).then((embedding) =>
-      embedding?.length ? semanticArm(userId, embedding, armLimit) : []
-    ),
-    experienceArm(userId, options.query, options.expansionTerms ?? [], filter, armLimit),
-  ]);
-  return [
-    { arm: "fts" as const, ids: fts },
-    { arm: "trigram" as const, ids: trgm },
-    { arm: "semantic" as const, ids: vec },
-    { arm: "experience" as const, ids: exp },
-  ];
+/** Still there first, then whoever left last. Someone who left in an unknown year counts as recent. */
+function byDeparture(a: WordHit, b: WordHit): number {
+  const year = (hit: WordHit) => hit.leftIn ?? Number.MAX_SAFE_INTEGER;
+  return Number(b.current) - Number(a.current) || year(b) - year(a);
 }
 
+/** What the arms brought back. */
+type Found = { hits: WordHit[]; weights: number[]; named: NameRow[]; meant: MeaningHit[] };
+
+type FoundPerson = Candidate & {
+  fit: number;
+  /** `nameMatchTier` for a one-word search. The semantic arm does not know their name. */
+  nameTier: number;
+  /** Only the semantic arm found them, and it does not look at the filter. */
+  byMeaningOnly: boolean;
+};
+
+/**
+ * Everyone any arm found, with what is known of them before their profile is read.
+ * `guaranteed` is what the filter alone makes of each request word: 1 where it covers it.
+ *
+ * What a typed name has besides the request's words, such as an initial ("priya r"), is one more
+ * word at the end of `places` and of the returned `weights`, which only a name can match. It
+ * weighs `least`, the least any word that counts in full does, and is left out when it fits
+ * nobody found.
+ */
+function gather(
+  query: string,
+  request: SearchRequest,
+  guaranteed: number[],
+  found: Found
+): { people: FoundPerson[]; fused: Fused; weights: number[]; least: number } {
+  const { hits, named, meant } = found;
+  const idsOf = (rows: Array<{ id: string }>) => rows.map((row) => row.id);
+  const fused = fuse([
+    // Someone with neither was found through the filter, whose values are in their own text.
+    { arm: "fts", ids: idsOf(hits.filter((hit) => hit.viaText || !hit.viaHistory)) },
+    { arm: "trigram", ids: idsOf(named) },
+    { arm: "semantic", ids: idsOf(meant) },
+    { arm: "experience", ids: idsOf(hits.filter((hit) => hit.viaHistory).sort(byDeparture)) },
+  ]);
+
+  const hitOf = new Map(hits.map((hit) => [hit.id, hit]));
+  const nameOf = new Map(named.map((row) => [row.id, row]));
+  const similarityOf = new Map(meant.map((hit) => [hit.id, hit.similarity]));
+  // One word is always worth trying as a name: "an" is a common word, and the start of "Ann".
+  const oneWord = isOneWord(query);
+  const maybeName = request.looksLikeName || oneWord;
+  const likenessOf = (row: NameRow) =>
+    Math.max(...[row.full_name, row.preferred_name, row.company].map((name) => nameLikeness(query, name ?? "")));
+
+  const personOf = (id: string) => {
+    const row = nameOf.get(id);
+    return hitOf.get(id) ?? (row && { fullName: row.full_name, preferredName: row.preferred_name });
+  };
+  // "Do" is a word of asking in most requests, so "Thao Do" does not look like a name. It is one
+  // all the same where it is all of somebody's, who is then the only one it is asking for.
+  const rest = nameRestMatcher(query, request.words);
+  const fitsRest = rest && !request.looksLikeName ? wholeNameMatcher(query) : rest;
+  const fitting = new Set(
+    fitsRest &&
+      [...fused.keys()].filter((id) => {
+        const name = personOf(id);
+        return name && [name.fullName, name.preferredName ?? ""].some(fitsRest);
+      })
+  );
+  const inFull = new Set(wordsInFull(request.words));
+  const least = Math.min(...found.weights.filter((_, i) => inFull.has(request.words[i])));
+  const weights = fitting.size ? [...found.weights, least] : found.weights;
+
+  const people = [...fused]
+    .sort(([, a], [, b]) => b.score - a.score)
+    .map(([id], tieRank) => {
+      const hit = hitOf.get(id);
+      const row = nameOf.get(id);
+      const name = personOf(id);
+      // The word arm stops at 200 people, and those the name arm adds have passed the filter too.
+      const places = hit?.places ?? (row ? guaranteed : []);
+      const person: Candidate = {
+        id,
+        places: fitting.has(id) ? [...places, 1] : places,
+        extra: hit?.extra ?? 0,
+        seesTo: hit?.seesTo.some(Boolean),
+        likeness: maybeName && row ? likenessOf(row) : 0,
+        similarity: similarityOf.get(id) ?? null,
+        closeness: hit?.closeness ?? row?.closeness ?? null,
+        goalMatch: 0,
+        tieRank,
+      };
+      const fit = fitOf(person, weights);
+      // Someone whose name is only faintly like what was typed is kept, but comes last, by how
+      // alike it is. Closeness and goals would put them past a nearer name, so they do not count.
+      return {
+        ...person,
+        fit,
+        closeness: fit > 0 ? person.closeness : null,
+        nameTier: oneWord && name ? nameMatchTier(name.fullName, name.preferredName, query) : NO_NAME_MATCH,
+        byMeaningOnly: !name,
+      };
+    });
+  return { people, fused, weights, least };
+}
+
+type Goals = {
+  /** The read itself, for a request that nothing but the goals can answer. */
+  all: Promise<SearchRequest[]>;
+  /**
+   * For once the arms are in: none, if they are late. The wait is counted from the first time of
+   * asking, and later ones get the same answer.
+   */
+  inTime: () => Promise<SearchRequest[]>;
+};
+
+/** Starts reading the user's goals. Neither way to ask for them ever rejects. */
+function readGoals(userId: string, context: HybridSearchOptions["context"]): Goals {
+  if (context === false) return { all: Promise.resolve([]), inTime: async () => [] };
+  // Async, so that one that throws rather than rejects is caught too.
+  const all = (async () => (context ? context() : loadSearchContext(userId)))().catch(
+    reportAndContinue<SearchRequest[]>({ where: "search.goals", userId }, [])
+  );
+  const orNone = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<SearchRequest[]>((resolve) => {
+      timer = setTimeout(() => resolve([]), CONTEXT_WAIT_MS);
+    });
+    try {
+      return await Promise.race([all, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let given: Promise<SearchRequest[]> | undefined;
+  return { all, inTime: () => (given ??= orNone()) };
+}
+
+/**
+ * Relevance by `valueOf`, as a share of the first row's and never above the row before. The
+ * name rules can move someone up past a better score, so the values alone may rise.
+ */
+function withRelevance(rows: RankedContact[], valueOf: (row: RankedContact) => number): RankedContact[] {
+  if (!rows.length) return rows;
+  // With only faint name matches nobody scores, and how the arms placed them is all there is.
+  const value = valueOf(rows[0]) > 0 ? valueOf : (row: RankedContact) => row.rrfScore;
+  const first = value(rows[0]);
+  let above = 1;
+  return rows.map((row) => {
+    above = Math.min(above, value(row) / first);
+    return { ...row, relevance: above };
+  });
+}
+
+/**
+ * What to look for when nobody in particular was asked for ("who should I talk to this week"): the
+ * goals' own words, those of the newest goal first, as many as a request has. Without what only
+ * starts like them, so that whoever is found has a word of a goal.
+ */
+function requestOf(goals: SearchRequest[]): SearchRequest {
+  const byStem = new Map<string, RequestWord>();
+  for (const word of goalMatcher(goals, { words: [], looksLikeName: false }).words) {
+    if (byStem.has(word.stem) || SAYS_NOT_WHO.has(word.text)) continue;
+    byStem.set(word.stem, { ...word, alike: undefined, goal: goals.findIndex(({ words }) => words.includes(word)) });
+  }
+  return { words: [...byStem.values()].slice(0, MAX_WORDS), looksLikeName: false };
+}
+
+/** What the second run of an over-narrow search takes from the first. */
+type Shared = { embedding: Promise<number[] | null>; goals: Goals };
+
+/** Without the NUL byte, which Postgres refuses in any text. It can come with a paste or from a model. */
+const withoutNul = (text: string) => text.replaceAll("\u0000", "");
+
+function filtersWithoutNul(filters: SearchFilters): SearchFilters {
+  return Object.fromEntries(Object.entries(filters).map(([field, values]) => [field, values?.map(withoutNul)]));
+}
+
+/**
+ * The people who best fit a request typed in plain words, best first.
+ *
+ * The word, name and meaning arms run together, beside a read of the user's goals. Everyone
+ * they find is scored on how much of the request they match (`fitOf`), the best are read in
+ * full, and among those closeness and goals add a small nudge (`orderCandidates`). A one-word
+ * search then puts names first (`applyNameMatchPolicy`).
+ */
 export async function hybridSearchContacts(
   userId: string,
   options: HybridSearchOptions
 ): Promise<RankedContact[]> {
+  const { query, filters, expansionTerms, context, embedding } = options;
+  const clean = {
+    ...options,
+    query: withoutNul(query),
+    filters: filters && filtersWithoutNul(filters),
+    expansionTerms: expansionTerms?.map(withoutNul),
+  };
+  return search(userId, clean, {
+    goals: readGoals(userId, context),
+    embedding: Promise.resolve(embedding ?? null).catch(() => null),
+  });
+}
+
+/** Gives the first answer. Whoever wanted it early may be gone, which is no reason to lose the results. */
+function tellFirst(onInstant: HybridSearchOptions["onInstant"], ids: string[]): void {
+  try {
+    onInstant?.(ids);
+  } catch {}
+}
+
+/** The word and name arms: one statement where there are few people, and two side by side where there are many. */
+async function wordsAndNames(
+  userId: string,
+  request: SearchRequest,
+  { query, expansionTerms = [] }: HybridSearchOptions,
+  { filter, credited, armLimit }: { filter: SQL | null; credited: number[]; armLimit: number }
+): Promise<Omit<Found, "meant">> {
+  const options = { filter, credited, expansionTerms };
+  if (request.words.length && fitsCloserLook(userId)) {
+    const names = namesLike(query, sql`everyone contacts where true`, armLimit);
+    const { named, ...words } = await wordsArm(userId, request, { ...options, everyone: { names } });
+    return { ...words, named: named as NameRow[] };
+  }
+  const [words, named] = await Promise.all([wordsArm(userId, request, options), trigramArm(userId, query, filter, armLimit)]);
+  return { ...words, named };
+}
+
+/** `given` is what to look for in place of what was typed. */
+async function search(
+  userId: string,
+  options: HybridSearchOptions,
+  shared: Shared,
+  given?: SearchRequest
+): Promise<RankedContact[]> {
   const limit = Math.min(Math.max(options.limit ?? 12, 1), 80);
+  /** For each arm but the words, and for how many of the people found are read in full. */
   const armLimit = Math.max(limit * 2, 40);
   const filter = filterCondition(userId, options.filters);
+  const { request, credited } = given ? { request: given, credited: [] } : readRequest(options.query, options.filters);
+  const guaranteed = request.words.map((_, i) => (credited.includes(i) ? 1 : 0));
+  const useContext = options.context !== false;
 
-  const fused = fuse(await runArms(userId, options, filter, armLimit));
-  // The semantic arm is unfiltered (ANN can't see contact columns), so the
-  // filter is re-applied at hydration; over-fetch so post-filter still fills a
-  // page. Always over-fetch, filtered or not — the recall guard below also
-  // needs more candidates than a single page to backfill from.
-  const orderedIds = [...fused.entries()]
-    .sort((a, b) => b[1].score - a[1].score)
-    .slice(0, limit * 2)
-    .map(([id]) => id);
-
-  const withProse = options.withProse ?? true;
-  let hydrated = await hydrate(userId, orderedIds, fused, filter, withProse);
-  hydrated = hydrated.slice(0, limit);
-
-  const normalizeToOwnMax = (rows: RankedContact[]): RankedContact[] => {
-    const max = rows.reduce((m, h) => Math.max(m, h.rrfScore), 0);
-    return rows.map((h) => ({ ...h, relevance: max > 0 ? h.rrfScore / max : 0 }));
-  };
-
-  // Name matches first for a one-word lookup, and a note that merely mentions the name
-  // does not sit beside the person it names. See `applyNameMatchPolicy`.
-  let results = applyNameMatchPolicy(normalizeToOwnMax(hydrated), options.query);
-
-  // Recall guard: an over-narrow filter should widen, not starve. Filtered
-  // hits stay first (spec-mandated order); backfill is appended after them,
-  // each segment normalized against its own max so the merged array stays
-  // monotonic non-increasing in relevance rather than jumbling two unrelated
-  // scales together.
-  if (filter && results.length < Math.ceil(limit / RECALL_GUARD_DIVISOR)) {
-    const unfiltered = await hybridSearchContacts(userId, {
-      ...options,
-      filters: null,
-    });
-    const seen = new Set(results.map((h) => h.id));
-    const backfillRaw = unfiltered
-      .filter((h) => !seen.has(h.id))
-      .slice(0, limit - results.length);
-
-    if (backfillRaw.length > 0) {
-      const backfillNormalized = normalizeToOwnMax(backfillRaw);
-      const minFilteredRelevance = results.length
-        ? Math.min(...results.map((h) => h.relevance))
-        : 0;
-      // No filtered rows at all: backfill just normalizes to (0,1] directly.
-      // Otherwise scale it to sit strictly below the lowest filtered relevance.
-      const scale = results.length > 0 ? minFilteredRelevance * 0.9 : 1;
-      const backfillSegment = backfillNormalized.map((h) => ({
-        ...h,
-        relevance: h.relevance * scale,
-        filterMatched: false,
-      }));
-      results = [...results, ...backfillSegment];
+  // A caller with terms of its own, even none, has had the request read by more than its words.
+  if (request.forAnyone && useContext && !filter && !options.expansionTerms) {
+    // Everybody fits what was typed equally, so only the goals are asked, and no name or meaning.
+    // They are the request, so they are waited for as the arms are.
+    const byGoals = requestOf(await shared.goals.all);
+    if (byGoals.words.length) {
+      tellFirst(options.onInstant, []);
+      const goalsAlone = { goals: { ...shared.goals, inTime: () => shared.goals.all }, embedding: Promise.resolve(null) };
+      return search(userId, { ...options, query: "", onInstant: undefined }, goalsAlone, byGoals);
     }
   }
 
-  return results.slice(0, limit);
+  const lexical = wordsAndNames(userId, request, options, { filter, credited, armLimit }).then(({ named, ...words }) => {
+    if (options.onInstant) {
+      const { people, weights, least } = gather(options.query, request, guaranteed, { ...words, named, meant: [] });
+      const tierOf = new Map(people.map(({ id, nameTier }) => [id, nameTier]));
+      const ids = orderCandidates(people, weights, useContext, least)
+        .map(({ id }) => id)
+        .sort((a, b) => tierOf.get(a)! - tierOf.get(b)!)
+        .slice(0, limit);
+      tellFirst(options.onInstant, ids);
+    }
+    return { ...words, named };
+  });
+  const [{ named, ...words }, meant] = await Promise.all([
+    lexical,
+    shared.embedding.then((embedding) => (embedding?.length ? meantBy(userId, embedding, armLimit) : [])),
+  ]);
+  const { people, fused, weights, least } = gather(options.query, request, guaranteed, { ...words, named, meant });
+
+  let results: RankedContact[] = [];
+  if (people.length) {
+    // By name first, as `applyNameMatchPolicy` will have it: it can only move up who is read.
+    people.sort((a, b) => a.nameTier - b.nameTier || b.fit - a.fit || (b.closeness ?? -1) - (a.closeness ?? -1));
+    // The semantic arm is unfiltered (ANN can't see contact columns), so the filter is applied
+    // again here. Those it alone found are read besides the rest rather than instead of them,
+    // or a crowd who do not pass the filter could push out everyone who does.
+    const unchecked = (person: FoundPerson) => filter !== null && person.byMeaningOnly;
+    const best = [
+      ...people.filter((person) => !unchecked(person)).slice(0, armLimit),
+      ...people.filter(unchecked).slice(0, armLimit),
+    ];
+    // Asked for before the arms began, so they are nearly always in by now.
+    const goals = goalMatcher(await shared.goals.inTime(), request);
+    // Who makes the page is settled for most before anything is read about them. Not so where some
+    // may not pass the filter, or where one word may be a name, which decides more than the order.
+    const isOpen = best.some((person) =>
+      unchecked(person) || (isOneWord(options.query) && (person.byMeaningOnly || person.nameTier < NO_NAME_MATCH)));
+    const atBest = (person: FoundPerson) =>
+      person.fit > 0 ? { ...person, closeness: person.byMeaningOnly ? 100 : person.closeness, goalMatch: goals.most } : person;
+    const toRead = isOpen ? best : contenders(best, limit + SPARES, atBest, weights, useContext, least);
+    const { profiles, inNotes } = await hydrate(
+      userId, toRead.map(({ id }) => id), fused, filter, options.withProse ?? true, goals.words
+    );
+    const profileOf = new Map(profiles.map((row) => [row.id, row]));
+    const read = toRead.flatMap((person) => {
+      const row = profileOf.get(person.id);
+      if (!row) return []; // filtered out, or deleted between arm and hydrate
+      // Being here means they pass the filter, so its words are theirs whoever found them.
+      const places = person.byMeaningOnly ? guaranteed : person.places;
+      return person.fit > 0
+        ? { ...person, places, closeness: row.closeness ?? null, goalMatch: goals.match(row, inNotes.get(row.id)) }
+        : person;
+    });
+    const ordered = orderCandidates(read, weights, useContext, least);
+    const scoreOf = new Map(ordered.map(({ id, score }) => [id, score]));
+    // Name matches first for a one-word lookup, and a note that merely mentions the name
+    // does not sit beside the person it names. See `applyNameMatchPolicy`. Before the cut to a
+    // page, so that a page of better matches cannot leave the name out.
+    const rows = applyNameMatchPolicy(
+      ordered.map(({ id, fit }) => ({ ...profileOf.get(id)!, fit })),
+      options.query,
+      wordsInFull(request.words).flatMap((word) => [...word.alts, ...(word.who ?? [])])
+    ).slice(0, limit);
+    results = withRelevance(rows, (row) => scoreOf.get(row.id)!);
+  }
+
+  // Recall guard: an over-narrow filter should widen, not starve. Filtered hits stay first
+  // (spec-mandated order); backfill is appended after them on a scale of its own, strictly
+  // below the lowest filtered relevance, so that the merged array never rises.
+  if (filter && results.length < Math.ceil(limit / RECALL_GUARD_DIVISOR)) {
+    const unfiltered = await search(userId, { ...options, filters: null, onInstant: undefined }, shared);
+    const seen = new Set(results.map((h) => h.id));
+    const backfill = unfiltered.filter((h) => !seen.has(h.id)).slice(0, limit - results.length);
+    const lowest = results.at(-1)?.relevance;
+    const scale = lowest === undefined ? 1 : lowest * 0.9;
+    results = [
+      ...results,
+      ...withRelevance(backfill, (h) => h.relevance).map((h) => ({
+        ...h,
+        relevance: h.relevance * scale,
+        filterMatched: false,
+      })),
+    ];
+  }
+
+  return results;
 }
 
 async function hydrate(
   userId: string,
-  orderedIds: string[],
-  fused: Map<string, { score: number; arms: ArmName[] }>,
+  ids: string[],
+  fused: Fused,
   filter: SQL | null,
-  withProse = true
-): Promise<RankedContact[]> {
-  if (orderedIds.length === 0) return [];
+  withProse: boolean,
+  goalWords: RequestWord[]
+): Promise<{ profiles: RankedContact[]; inNotes: Map<string, string> }> {
   const db = await getDb();
-  const rows = await db.query.contacts.findMany({
-    where: filter
-      ? and(eq(contacts.userId, userId), inArray(contacts.id, orderedIds), filter)
-      : and(eq(contacts.userId, userId), inArray(contacts.id, orderedIds)),
-    columns: {
-      id: true,
-      fullName: true,
-      preferredName: true,
-      company: true,
-      school: true,
-      title: true,
-      location: true,
-      email: true,
-      industry: true,
-      notes: withProse,
-      aiSummary: true,
-      keyFacts: true,
-      opportunities: withProse,
-      relationshipScore: true,
-      priorityLevel: true,
-      closenessTier: true,
-      phone: true,
-      linkedinUrl: true,
-      howMet: true,
-      dateMet: true,
-      nextFollowUpAt: true,
-    },
-    with: { contactTags: { with: { tag: true } } },
-  });
-  // A runtime column switch leaves Drizzle unable to type the two prose columns as present,
-  // so they are read as optional: absent exactly when `withProse` is false.
-  type HydratedRow = (typeof rows)[number] & { notes?: string | null; opportunities?: string[] | null };
-  const byId = new Map((rows as HydratedRow[]).map((r) => [r.id, r]));
-  const out: RankedContact[] = [];
-  for (const id of orderedIds) {
-    const row = byId.get(id);
-    if (!row) continue; // filtered out at hydration, or deleted between arm and hydrate
-    const entry = fused.get(id)!;
-    out.push({
+  // A plain select: with the tags as a relation, reading a page of people took a fifth longer.
+  const rows = await db
+    .select({
+      id: contacts.id,
+      fullName: contacts.fullName,
+      preferredName: contacts.preferredName,
+      company: contacts.company,
+      school: contacts.school,
+      title: contacts.title,
+      location: contacts.location,
+      email: contacts.email,
+      industry: contacts.industry,
+      aiSummary: contacts.aiSummary,
+      keyFacts: contacts.keyFacts,
+      relationshipScore: contacts.relationshipScore,
+      priorityLevel: contacts.priorityLevel,
+      closeness: contacts.closeness,
+      closenessTier: contacts.closenessTier,
+      phone: contacts.phone,
+      linkedinUrl: contacts.linkedinUrl,
+      howMet: contacts.howMet,
+      dateMet: contacts.dateMet,
+      nextFollowUpAt: contacts.nextFollowUpAt,
+      ...(withProse && { notes: contacts.notes, opportunities: contacts.opportunities }),
+      // Which of the goals' words the notes have. Bringing the notes back to look would cost every
+      // caller their text, and the order would depend on `withProse`.
+      inNotes: saidInNotes(goalWords),
+      tags: sql<Array<string | null> | null>`(
+        select json_agg((select tags.name from tags where tags.id = link.tag_id and tags.user_id = ${userId}))
+        from contact_tags link where link.contact_id = contacts.id)`,
+    })
+    .from(contacts)
+    .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids), filter ?? undefined));
+  const inNotes = new Map(rows.map((row) => [row.id, row.inNotes]));
+  const profiles = rows.map((row) => {
+    const entry = fused.get(row.id)!;
+    return {
       id: row.id,
       fullName: row.fullName,
       preferredName: row.preferredName,
@@ -818,24 +969,25 @@ async function hydrate(
       opportunities: row.opportunities ?? [],
       relationshipScore: row.relationshipScore ?? 0,
       priorityLevel: row.priorityLevel ?? 0,
+      closeness: row.closeness,
       closenessTier: row.closenessTier,
       phone: row.phone,
       linkedinUrl: row.linkedinUrl,
       howMet: row.howMet,
       dateMet: row.dateMet,
       nextFollowUpAt: row.nextFollowUpAt,
-      tags: row.contactTags?.map((ct) => ct.tag.name) ?? [],
+      tags: row.tags?.filter((name) => name !== null) ?? [],
       rrfScore: entry.score,
-      relevance: 0, // normalized by caller
+      relevance: 0, // set by the caller, once the order is known
       matchedArms: entry.arms,
       // The WHERE clause above already enforces `filter` when one is given (and is
       // vacuously satisfied when it isn't), so every row hydrate() returns satisfied
       // whatever filter this call ran with. The caller is responsible for marking
       // recall-guard backfill rows false when it merges them in from elsewhere.
       filterMatched: true,
-    });
-  }
-  return out;
+    };
+  });
+  return { profiles, inNotes };
 }
 
 /** How `queryContacts` can split its total. */

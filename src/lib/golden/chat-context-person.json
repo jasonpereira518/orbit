@@ -242,11 +242,13 @@
   "retrieved": [
     {
       "aiSummary": null,
+      "closeness": null,
       "closenessTier": null,
       "company": "Acme",
       "dateMet": null,
       "email": "ada@acme.test",
       "filterMatched": true,
+      "fit": 0.8333333333333335,
       "fullName": "Ada Lovelace",
       "howMet": null,
       "id": "<id:2>",

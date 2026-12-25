@@ -6,8 +6,8 @@
  * there. Delete this file once the comparison is no longer wanted.
  *
  * Some things are still shared with the live code, and changing any of them changes "today"
- * too: `contentTokens`, `applyNameMatchPolicy`, `normalizeCompanyKey`, `formatVectorLiteral`,
- * `cosineSimilarity`, and how the `search_tsv` column is built.
+ * too: `applyNameMatchPolicy`, `normalizeCompanyKey`, `formatVectorLiteral`, `cosineSimilarity`,
+ * and how the `search_tsv` column is built.
  */
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
@@ -22,7 +22,24 @@ import { normalizeCompanyKey } from "../../src/lib/company-name";
 import { applyNameMatchPolicy } from "../../src/lib/contact-search-rank";
 import type { ArmName, HybridSearchOptions, RankedContact, SearchFilters } from "../../src/lib/hybrid-search";
 import { formatVectorLiteral } from "../../src/lib/pgvector";
-import { contentTokens } from "../../src/lib/search-tokens";
+
+/** As `src/lib/search-tokens.ts` had them, copied because that list is free to change. */
+const FTS_STOPWORDS = new Set([
+  "the", "a", "an", "and", "or", "but", "of", "to", "in", "on", "at", "for", "with", "from",
+  "who", "whom", "whose", "what", "which", "where", "when", "why", "how",
+  "do", "does", "did", "is", "are", "was", "were", "be", "been", "being",
+  "i", "me", "my", "we", "our", "you", "your", "they", "them", "their", "it", "its",
+  "know", "knows", "anyone", "someone", "somebody", "people", "person", "contact", "contacts",
+  "can", "could", "would", "should", "have", "has", "had", "that", "this", "these", "those",
+]);
+
+/** Content-bearing tokens from a natural-language query, for OR-expansion. */
+function contentTokens(query: string): string[] {
+  return [...new Set(
+    query.toLowerCase().split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 3 && !FTS_STOPWORDS.has(t))
+  )].slice(0, 8);
+}
 
 /** Reciprocal-rank fusion's damping constant. */
 const RRF_K = 60;

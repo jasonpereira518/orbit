@@ -44,6 +44,7 @@ With random ids, two runs of the same search gave 0.267 and 0.133 for best perso
 
 Not measured yet: the computer was overloaded by other work, so any time recorded then would have
 been wrong. Each search issued at most 4 SQL statements at 340 and at 5,000 people.
+It has been measured since, beside the new search: [the new ranking](2026-12-22-people-search-ranking.md#speed).
 
 | People | Median ms | p95 ms | Statements (most) |
 | ---: | --- | --- | ---: |

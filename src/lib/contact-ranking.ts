@@ -57,7 +57,7 @@ export async function rankContacts(
   userId: string,
   query: string,
   limit: number,
-  options: { embedTimeoutMs?: number } = {}
+  options: { embedTimeoutMs?: number; onInstant?: (ids: string[]) => void } = {}
 ): Promise<RankedContact[]> {
   const q = query.trim();
   if (!q) return [];
@@ -70,8 +70,19 @@ export async function rankContacts(
       ? embeddingWithSoftTimeout(userId, q, options.embedTimeoutMs ?? EMBED_SOFT_TIMEOUT_MS)
       : null;
 
-  return hybridSearchContacts(userId, { query: q, embedding, limit });
+  return hybridSearchContacts(userId, { query: q, embedding, limit, onInstant: options.onInstant });
 }
+
+/** One run of the ranking, from which both can be had. */
+export type RankRun = {
+  /**
+   * The ids of its first answer, best first, as soon as the word and name arms are in: before
+   * the embedding is, and before anyone's profile is read (`onInstant`). Never rejects. Empty
+   * when the run fails, or ends without one.
+   */
+  instant: Promise<string[]>;
+  final: Promise<RankedContact[]>;
+};
 
 /**
  * `rankContacts`, shared while in flight — never remembered once it settles.
@@ -84,30 +95,42 @@ export async function rankContacts(
  * invalidate from, and a remembered ranking would keep a just-edited contact in (or out of)
  * the results. Keyed by account + normalised query + limit + embedding wait.
  */
-type RankEntry = { promise: Promise<RankedContact[]> };
-const globalForRank = globalThis as unknown as { orbitRankInFlight?: Map<string, RankEntry> };
+const globalForRank = globalThis as unknown as { orbitRankInFlight?: Map<string, RankRun> };
 
-function inFlight(): Map<string, RankEntry> {
+function inFlight(): Map<string, RankRun> {
   return (globalForRank.orbitRankInFlight ??= new Map());
 }
 
+export function startContactRanking(
+  userId: string,
+  query: string,
+  limit: number,
+  options: { embedTimeoutMs?: number } = {}
+): RankRun {
+  const running = inFlight();
+  const key = `${userId}\n${normalizeQuery(query)}\n${limit}\n${options.embedTimeoutMs ?? EMBED_SOFT_TIMEOUT_MS}`;
+  const hit = running.get(key);
+  if (hit) return hit;
+  const { promise: instant, resolve: answer } = Promise.withResolvers<string[]>();
+  const final = rankContacts(userId, query, limit, { embedTimeoutMs: options.embedTimeoutMs, onInstant: answer });
+  const run: RankRun = { instant, final };
+  running.set(key, run);
+  const settle = () => {
+    if (running.get(key) === run) running.delete(key);
+    answer([]); // Does nothing when there was a first answer.
+  };
+  final.then(settle, settle);
+  return run;
+}
+
+/** The ranking alone, for a caller with no use for a first answer. */
 export function rankContactsShared(
   userId: string,
   query: string,
   limit: number,
   options: { embedTimeoutMs?: number } = {}
 ): Promise<RankedContact[]> {
-  const running = inFlight();
-  const key = `${userId}\n${normalizeQuery(query)}\n${limit}\n${options.embedTimeoutMs ?? EMBED_SOFT_TIMEOUT_MS}`;
-  const hit = running.get(key);
-  if (hit) return hit.promise;
-  const entry: RankEntry = { promise: rankContacts(userId, query, limit, options) };
-  running.set(key, entry);
-  const forget = () => {
-    if (running.get(key) === entry) running.delete(key);
-  };
-  entry.promise.then(forget, forget);
-  return entry.promise;
+  return startContactRanking(userId, query, limit, options).final;
 }
 
 /** Test seam. */

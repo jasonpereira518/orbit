@@ -54,6 +54,7 @@ import {
   type ImportRevertStats,
 } from "@/db/schema";
 import { markCohortDirty } from "@/lib/closeness-materialize";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import {
   REVERT_REFUSAL_MESSAGE,
   describeRevert,
@@ -246,6 +247,7 @@ export async function revertImport(
           // Bare `.returning()`, not a field selector: this project's Drizzle version types
           // `delete().returning()` as zero-argument. The rows are only counted.
           .returning();
+        contactCountChanged(userId);
         stats.contactsDeleted = deleted.length;
       }
     }

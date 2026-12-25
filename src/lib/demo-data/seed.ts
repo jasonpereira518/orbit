@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { sha256Hex } from "@/lib/crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -224,6 +225,7 @@ async function seedNetwork(
     });
   }
   await db.insert(contacts).values(rows);
+  contactCountChanged(userId);
   summary.contacts = rows.length;
 
   const identityRows = people.flatMap((p) =>

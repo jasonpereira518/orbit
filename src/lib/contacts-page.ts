@@ -166,9 +166,9 @@ export type ContactsPage = {
   total: number | null;
   /**
    * Set on a first-page search answered in `lexical` mode: these are the literal matches, in
-   * the order the full search would put them, and the exact total, the matches found by meaning
-   * or work history, their labels and the final order are still to come from
-   * `enrichContactsSearch`, which streams in the same response.
+   * the order the full search would put them (or see `rankedFirst`), and the exact total, the
+   * matches found by meaning or work history, their labels and the final order are still to come
+   * from `enrichContactsSearch`, which streams in the same response.
    */
   searchPending?: boolean;
   /**
@@ -177,6 +177,12 @@ export type ContactsPage = {
    * instead of running the literal search a second time. Server-side only in practice.
    */
   lexicalOverflow?: boolean;
+  /**
+   * With `searchPending`: nobody matches every word literally, so `items` are the people the
+   * ranking put first instead. They show while the search goes on and count for nothing in where
+   * it ends: the final page may leave some of them out.
+   */
+  rankedFirst?: boolean;
 };
 
 /**
@@ -191,7 +197,7 @@ export type ContactsSearchEnrichment = {
    * (nothing to widen with or rank by), so the client keeps its list.
    */
   order: string[] | null;
-  /** Only the rows in `order` the lexical page did not already carry. */
+  /** Only the rows in `order` the first page did not already carry. */
   rows: ContactListRow[];
   /** Contact id -> why it matched, for the non-obvious matches (work history, meaning). */
   matchReasons: Record<string, string>;

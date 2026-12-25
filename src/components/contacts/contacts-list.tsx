@@ -247,10 +247,11 @@ export function ContactsList({
   availableLetters: string[];
   activeLetter: string | null;
   /**
-   * Set when `initialItems` are a search's literal matches only (`listContactsPage`'s
-   * `search: "lexical"`). Resolves, in the same response stream, to the rest of the search: the
-   * exact total, the matches found by meaning or work history, their labels and the final
-   * order. Null if it failed, and then this list asks the one-shot search itself.
+   * Set when `initialItems` are a search's literal matches only, or where there are none the
+   * people ranked first (`listContactsPage`'s `search: "lexical"`). Resolves, in the same
+   * response stream, to the rest of the search: the exact total, the matches found by meaning or
+   * work history, their labels and the final order. Null if it failed, and then this list asks
+   * the one-shot search itself.
    */
   enrichment?: Promise<ContactsSearchEnrichment | null> | null;
 }) {
@@ -613,13 +614,13 @@ export function ContactsList({
   }
 
   if (contacts.length === 0 && enriching) {
-    // No literal match, and the search by meaning and work history is still out: say so rather
-    // than flashing "No contacts match" and then filling in.
+    // Nobody by their words, name or work history, and what meaning and the user's goals bring is
+    // still out: say so rather than flashing "No contacts match" and then filling in.
     return (
       <EmptyState
         art="telescope"
         title="Still looking"
-        description="Checking work history and meaning for matches."
+        description="Looking beyond the words you typed."
       />
     );
   }
