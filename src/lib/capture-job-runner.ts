@@ -18,14 +18,19 @@ import { combineCaptureResults, splitDecisions } from "@/lib/capture/combine-res
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { captureJobs, contacts, noteBatches, type CaptureSourceKind } from "@/db/schema";
 import { runCaptureParse } from "@/lib/capture-parse";
 import {
   claimCaptureJob,
+  claimCaptureReview,
+  closeDiscardedBatches,
   getCaptureJobById,
+  getCaptureJobRow,
   heartbeatCaptureJob,
+  releaseCaptureReview,
   settleCaptureJob,
   type CaptureJobRow,
 } from "@/lib/capture-jobs";
@@ -35,6 +40,7 @@ import {
   opportunityChecked,
   opportunityKey,
   opportunityKindFor,
+  peopleDecisions,
   reminderFactsFor,
   reminderTitleOverride,
   saveTimeMergeTarget,
@@ -55,9 +61,11 @@ import { reportAndContinue, reportedFailure } from "@/lib/report-error";
 import { upsertIgnoredPeople, type IgnoredPersonInput } from "@/lib/ignored-people";
 import { getMeetingSession, getNoteBatchForUser, markMeetingSessionSaved, toNoteBatchMeeting } from "@/lib/meeting-sessions";
 import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
-import { captureSourceKinds } from "@/lib/note-batches";
+import { captureSourceKinds, planNameKey } from "@/lib/note-batches";
 import { attachCapturePhotos } from "@/lib/capture-photos";
+import { undoBatchPeople } from "@/lib/note-batch-people";
 import {
+  deleteNoteBatchForUser,
   saveNoteBatch,
   type MeetingExtraReminderInput,
   type NoteBatchCommitmentInput,
@@ -289,45 +297,40 @@ async function runSave(id: string, deps: CaptureRunnerDeps): Promise<CaptureJobR
       return getCaptureJobById(id);
     }
 
-    // (a) A batch this corpus already produced — the previous attempt got that far. The
-    //     window is the job's whole life, not the current claim: the batch predates the
-    //     re-claim by definition. A `saved` batch is the answer; a `failed` one is an
-    //     attempt that threw part-way and is RESUMED, never reported as the result — that
-    //     is how a save that lost people on participant two used to read as "saved" with
-    //     one person (audit H-05). A `saving` batch belongs to a runner still writing; the
-    //     claim above is what rules that out, so it is treated as an attempt to resume.
+    // (a) What this job has saved already: the people written as they were checked, or a
+    //     batch an attempt from before that left behind for this corpus. The window is the
+    //     job's whole life, not the current claim: the batch predates the re-claim by
+    //     definition. A `saved` batch is the answer; an open one is ADDED TO, never reported
+    //     as the result — that is how a save that lost people on participant two used to
+    //     read as "saved" with one person (audit H-05). The claim above is what rules out
+    //     anybody else still writing it.
     const existing = row.noteBatchId
-      ? await getNoteBatchForUser(userId, row.noteBatchId)
-      : await findBatchForCorpus(userId, row.sourceHash, row.createdAt);
+      ? await takeBackChanged(row, row.noteBatchId)
+      : await findBatchForCorpus(userId, row.sourceHash, row.createdAt, row.id);
 
     let out: SaveNoteBatchOutput;
-    // Who this save pulled from LinkedIn. Empty on the resumed path: that batch's first
-    // attempt already kicked them, and the Experience section's button covers a miss.
+    // Who this save pulled from LinkedIn. Empty when the batch was already finished: the
+    // attempt that finished it kicked them, and the Experience section's button covers a miss.
     let linkedInContactIds: string[] = [];
-    if (existing && existing.status === "saved") {
+    if (existing?.status === "saved") {
       out = summarizeExistingBatch(existing);
-    } else if (existing && (existing.status === "failed" || existing.status === "saving")) {
-      if (existing.status === "saving") {
-        // Nobody else holds the job, so the writer died. Mark it so the resume path applies.
-        const db = await getDb();
-        await db.update(noteBatches).set({ status: "failed" }).where(eq(noteBatches.id, existing.id));
-      }
-      const input = await buildSaveInput(row);
-      out = await save(userId, input, { resumeBatchId: existing.id });
     } else {
+      const open = existing && isOpen(existing) ? existing : null;
       // A job in the review flow: the person ticked these reminders, so each is a follow-up they set.
-      const input = { ...(await buildSaveInput(row)), trackFollowUps: true };
-      out = await save(userId, input);
+      const input = { ...(await buildSaveInput(row, open)), trackFollowUps: true };
+      out = await save(userId, input, open ? { resumeBatchId: open.id } : !existing && row.noteBatchId ? { batchId: row.noteBatchId } : {});
+      const contactByKey = contactIdsByCard(row, out);
+      const contactIdOf = (p: NoteBatchParticipantInput) => (p.key && contactByKey[p.key]) || "";
       // A card looked up while it was extracted already holds their career: write it from
       // the cached brief rather than paying for the same search again.
       const fromWeb = new Set<string>();
-      for (const [i, p] of input.participants.entries()) {
-        const contactId = out.contactIds[i];
+      for (const p of input.participants) {
+        const contactId = contactIdOf(p);
         if (!p.webResearchKey || !contactId) continue;
         const written = await writeResearchedProfile(userId, contactId, p.webResearchKey).catch(() => false);
         if (written) fromWeb.add(contactId);
       }
-      linkedInContactIds = linkedInCaptureContactIds(input.participants, out.contactIds).filter((id) => !fromWeb.has(id));
+      linkedInContactIds = linkedInCaptureContactIds(input.participants, input.participants.map(contactIdOf)).filter((id) => !fromWeb.has(id));
     }
 
     const saved = savedSummary(row, out);
@@ -399,6 +402,159 @@ async function runSave(id: string, deps: CaptureRunnerDeps): Promise<CaptureJobR
   return getCaptureJobById(id);
 }
 
+// ---------------------------------------------------------------------------------------
+// Saving people as they are checked
+
+type NoteBatchRow = NonNullable<Awaited<ReturnType<typeof getNoteBatchForUser>>>;
+
+/** Still being added to. `saved` and `undone` are finished. */
+const isOpen = (batch: NoteBatchRow) => batch.status === "saving" || batch.status === "failed";
+
+/** Who is kept, and as of when: what the batch has to match. Edits on an open card don't count. */
+const verdicts = (row: CaptureJobRow) =>
+  JSON.stringify(Object.entries(peopleDecisions(row.decisions)).map(([key, d]) => [key, d.decision, d.decidedAt]));
+
+/**
+ * Make what is saved match the cards decided so far, while the rest are still being checked.
+ * Kicked after every decision, so somebody kept is in contacts before the next card is read,
+ * and Back takes them out again.
+ *
+ * One runner per job, and it looks again before it stops, so a card decided while it was
+ * writing is picked up by it and not by a second one beside it. A failure is reported and
+ * costs nothing: the next card's run, or the last save, brings along whoever is missing.
+ */
+export async function saveCheckedPeople(id: string, deps: CaptureRunnerDeps = {}): Promise<void> {
+  for (;;) {
+    const claim = await claimCaptureReview(id, { now: deps.now });
+    if (!claim) return;
+    const { row, token } = claim;
+    let failed = false;
+    try {
+      await writeCheckedPeople(row, deps);
+    } catch (err) {
+      failed = true;
+      reportAndContinue({ where: "job.capture.save.checked", userId: row.userId, extra: { jobId: id } }, null)(err);
+    }
+    const now = (await releaseCaptureReview(id, token)) ?? (await getCaptureJobById(id));
+    // Start over came in the middle: what was saved stays, as a finished capture.
+    if (now?.status === "discarded") return closeDiscardedBatches(row.userId);
+    // Save came in the middle, and is waiting for the claim just released.
+    if (now?.status === "saving") return void (await runSave(id, deps));
+    if (!now || failed || verdicts(now) === verdicts(row)) return;
+  }
+}
+
+/** One pass: take back who is no longer kept, then save who is and isn't in yet. */
+async function writeCheckedPeople(row: CaptureJobRow, deps: CaptureRunnerDeps): Promise<void> {
+  if (!row.result || !row.sourceText || !row.sourceHash) return;
+  if (row.result.parts?.length) {
+    // An upload reviewed together: each file keeps its own capture, as the last save does.
+    const parts = await partRows(row);
+    for (const [n, part] of parts.entries()) {
+      if (part?.result) await writeCheckedPeople({ ...part, decisions: splitDecisions(row.decisions, n, part.result.items) }, deps);
+    }
+    return;
+  }
+
+  const { userId } = row;
+  const batch = row.noteBatchId ? await takeBackChanged(row, row.noteBatchId) : null;
+  if (batch && !isOpen(batch)) return;
+  const saved = new Set(batch?.result.participants.map((p) => p.key));
+  const cards = acceptedPeople(row.result.items, row.decisions).filter(({ item }) => !saved.has(item.key));
+  if (!cards.length) {
+    // Everybody was taken back: no trace of a capture that holds nobody.
+    if (batch && !saved.size) await deleteNoteBatchForUser(userId, batch.id);
+    return;
+  }
+
+  // The id is on the job before the batch exists, so a crash between the two orphans nothing.
+  const batchId = row.noteBatchId ?? randomUUID();
+  if (!row.noteBatchId) {
+    const db = await getDb();
+    await db.update(captureJobs).set({ noteBatchId: batchId }).where(eq(captureJobs.id, row.id));
+  }
+
+  const only = Object.fromEntries(cards.map(({ item, decision }) => [item.key, decision]));
+  const input = await buildSaveInput({ ...row, decisions: { ...row.decisions, people: only } }, batch);
+  // The dates that are theirs, under the name their card has now. What is about nobody here,
+  // the people only mentioned and the meeting's own items belong to the note as a whole, and
+  // wait for the last save.
+  const owners = cards.map(({ item, decision }) => {
+    const name = decision.edits?.name?.trim() || item.parsed.name || "";
+    return { name, keys: [name, item.parsed.name].map(planNameKey) };
+  });
+  const commitments = input.commitments.flatMap((c) => {
+    const said = planNameKey(c.personName);
+    const owner = said ? owners.find((o) => o.keys.includes(said)) : undefined;
+    return owner ? [{ ...c, personName: owner.name }] : [];
+  });
+  await (deps.save ?? saveNoteBatch)(
+    userId,
+    { ...input, commitments, mentions: [], meeting: input.meeting && { ...input.meeting, extraReminders: [] }, trackFollowUps: true },
+    { ...(batch ? { resumeBatchId: batch.id } : { batchId }), partial: true }
+  );
+}
+
+/** The job's batch, less anybody whose card has changed since: set aside, reopened, or decided again. */
+async function takeBackChanged(row: CaptureJobRow, batchId: string): Promise<NoteBatchRow | null> {
+  const batch = await getNoteBatchForUser(row.userId, batchId);
+  if (!batch || !isOpen(batch)) return batch;
+  const decided = peopleDecisions(row.decisions);
+  const { batch: now } = await undoBatchPeople(row.userId, batch.id, ({ key, stamp }) => {
+    const card = key ? decided[key] : undefined;
+    return Boolean(key) && (card?.decision !== "accept" || card.decidedAt !== stamp);
+  });
+  return now;
+}
+
+/** An upload's files, in the order its cards were numbered. */
+async function partRows(row: CaptureJobRow): Promise<(CaptureJobRow | undefined)[]> {
+  const ids = row.result!.parts!;
+  const db = await getDb();
+  const rows = await db.select().from(captureJobs).where(and(eq(captureJobs.userId, row.userId), inArray(captureJobs.id, ids)));
+  return ids.map((id) => rows.find((r) => r.id === id));
+}
+
+/**
+ * Undo on the saved page: take one person back out of a finished capture. Null when they are
+ * not in it (any more). `kept` says they stay with whatever somebody has changed since.
+ */
+export async function undoSavedPerson(userId: string, jobId: string, contactId: string): Promise<{ row: CaptureJobRow; kept: boolean } | null> {
+  const row = await getCaptureJobRow(userId, jobId);
+  const saved = row?.result?.saved;
+  if (!row?.result || !saved || row.status !== "saved" || !saved.contactIds.includes(contactId)) return null;
+
+  // Last file first: a later one may have updated the contact an earlier one added.
+  const batchIds = row.result.parts?.length ? (await partRows(row)).map((p) => p?.noteBatchId).reverse() : [row.noteBatchId];
+  const outs = [];
+  for (const id of batchIds) if (id) outs.push(await undoBatchPeople(userId, id, (p) => p.contactId === contactId));
+  const taken = outs.flatMap((o) => o.taken);
+  const kept = outs.some((o) => o.kept.length > 0);
+  const outcome = kept ? "kept" : outs.some((o) => o.removed.length > 0) ? "removed" : "restored";
+
+  const reminders = saved.reminders?.filter((r) => r.contactId !== contactId);
+  const next: CaptureSavedSummary = {
+    ...saved,
+    created: Math.max(0, saved.created - taken.filter((p) => p.created).length),
+    updated: Math.max(0, saved.updated - taken.filter((p) => !p.created).length),
+    remindersCreated: reminders?.length ?? saved.remindersCreated,
+    reminders,
+    contactIds: saved.contactIds.filter((id) => id !== contactId),
+    contactIdByKey: Object.fromEntries(Object.entries(saved.contactIdByKey).filter(([, id]) => id !== contactId)),
+    takenBack: {
+      ...saved.takenBack,
+      ...Object.fromEntries(Object.entries(saved.contactIdByKey).filter(([, id]) => id === contactId).map(([key]) => [key, { outcome, contactId }])),
+    },
+  };
+  const db = await getDb();
+  const [updated] = await db
+    .update(captureJobs)
+    .set({ result: { ...row.result, saved: next }, updatedAt: new Date() })
+    .where(and(eq(captureJobs.id, jobId), eq(captureJobs.userId, userId)))
+    .returning();
+  return updated ? { row: updated, kept } : null;
+}
+
 /** Statuses a part can be (re)saved from: untouched since the merge, or a save that stopped. */
 const PART_SAVABLE = new Set<CaptureJobStatus>(["merged", "failed", "saving"]);
 
@@ -418,21 +574,21 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
   const result = row.result!;
   const partIds = result.parts!;
   const db = await getDb();
-  const rows = await db
-    .select()
-    .from(captureJobs)
-    .where(and(eq(captureJobs.userId, row.userId), inArray(captureJobs.id, partIds)));
-  const byId = new Map(rows.map((r) => [r.id, r]));
+  const parts = await partRows(row);
 
   const summaries: CaptureSavedSummary[] = [];
   const contactIdByKey: Record<string, string> = {};
   for (const [n, partId] of partIds.entries()) {
-    let part = byId.get(partId);
+    let part = parts[n];
     if (!part?.result) continue;
     if (PART_SAVABLE.has(part.status)) {
       const decisions = splitDecisions(row.decisions, n, part.result.items);
       const keptReminders = decisions.reminders ? decisions.reminders.checked.length : part.result.suggestedReminders.length;
-      if (!acceptedPeople(part.result.items, decisions).length && !keptReminders) continue;
+      if (!acceptedPeople(part.result.items, decisions).length && !keptReminders) {
+        // Nothing to save, but somebody kept and then set aside may still be in it.
+        await writeCheckedPeople({ ...part, decisions }, deps);
+        continue;
+      }
       await db
         .update(captureJobs)
         .set({ decisions, status: "saving", error: null, claimToken: null, updatedAt: new Date() })
@@ -453,6 +609,7 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
     created: sum((s) => s.created),
     updated: sum((s) => s.updated),
     remindersCreated: sum((s) => s.remindersCreated),
+    reminders: summaries.flatMap((s) => s.reminders ?? []),
     contactIds: [...new Set(summaries.flatMap((s) => s.contactIds))],
     contactIdByKey,
   };
@@ -464,15 +621,18 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
  * The batch for this exact corpus, created since this job began: finished (`saved`) or an
  * attempt that did not finish (`failed`, or `saving` from a writer that died). An `undone`
  * batch is excluded on purpose — the person reverted it, and a resume must not bring it back.
+ * So is one another job points at: the same notes read twice are two captures, and this one
+ * must not finish (or report as its own) a batch the other is still adding people to.
  */
-async function findBatchForCorpus(userId: string, sourceHash: string, since: Date) {
+async function findBatchForCorpus(userId: string, sourceHash: string, since: Date, jobId: string) {
   const db = await getDb();
   const row = await db.query.noteBatches.findFirst({
     where: and(
       eq(noteBatches.userId, userId),
       eq(noteBatches.sourceHash, sourceHash),
       inArray(noteBatches.status, ["saved", "failed", "saving"]),
-      gte(noteBatches.createdAt, since)
+      gte(noteBatches.createdAt, since),
+      sql`NOT EXISTS (SELECT 1 FROM capture_jobs j WHERE j.note_batch_id = ${noteBatches.id} AND j.id <> ${jobId}::uuid)`
     ),
     orderBy: [desc(noteBatches.createdAt)],
   });
@@ -503,6 +663,11 @@ export type ParseSaveContext = {
   seedContactId: string | null;
   inputSources: CaptureSourceKind[];
   meetingSessionId: string | null;
+  /**
+   * Contacts this capture itself added, earlier in the review. Left out of the duplicate
+   * look-up: two cards the reader saw as two people stay two, however soon apart they save.
+   */
+  addedHere?: readonly string[];
 };
 
 /**
@@ -526,7 +691,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
       where: eq(contacts.userId, ctx.userId),
       columns: { id: true, fullName: true, email: true, linkedinUrl: true, xHandle: true, company: true, title: true },
     });
-    index = buildDuplicateIndex(existing);
+    index = buildDuplicateIndex(ctx.addedHere?.length ? existing.filter((c) => !ctx.addedHere!.includes(c.id)) : existing);
   }
 
   // Absent means "the defaults", exactly like the reminder ticks below: a job whose
@@ -738,8 +903,10 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
   };
 }
 
-export async function buildSaveInput(row: CaptureJobRow): Promise<SaveNoteBatchInput> {
-  return saveInputFromParse({
+/** `batch`: the job's own, when it already holds some of its people. */
+export async function buildSaveInput(row: CaptureJobRow, batch: NoteBatchRow | null = null): Promise<SaveNoteBatchInput> {
+  const cards = acceptedPeople(row.result!.items, row.decisions);
+  const input = await saveInputFromParse({
     userId: row.userId,
     // `CaptureJobResult` is `CaptureParseResult` minus the corpus (stored separately on the
     // row as `sourceText`/`sourceHash`); put the corpus back so the shared shape is whole.
@@ -756,19 +923,25 @@ export async function buildSaveInput(row: CaptureJobRow): Promise<SaveNoteBatchI
       ...(row.sourceKind === "voice" ? ["voice"] : []),
     ]),
     meetingSessionId: row.meetingSessionId,
+    addedHere: batch?.result.participants.filter((p) => p.created).map((p) => p.contactId),
   });
+  // One participant per accepted card, in card order.
+  return { ...input, participants: input.participants.map((p, i) => ({ ...p, key: cards[i].item.key, stamp: cards[i].decision.decidedAt })) };
 }
 
-function savedSummary(row: CaptureJobRow, out: SaveNoteBatchOutput): CaptureSavedSummary {
-  // Map card → contact by name: `saveNoteBatch` reports participants in the order it
-  // wrote them, which is the accepted-card order.
+/** Which contact each card became: by key, or by order in a batch from before cards had one. */
+function contactIdsByCard(row: CaptureJobRow, out: SaveNoteBatchOutput): Record<string, string> {
   const accepted = acceptedPeople(row.result!.items, row.decisions);
   const contactIdByKey: Record<string, string> = {};
   out.result.participants.forEach((p, i) => {
-    const card = accepted[i];
-    if (card) contactIdByKey[card.item.key] = p.contactId;
+    const key = p.key ?? accepted[i]?.item.key;
+    if (key) contactIdByKey[key] = p.contactId;
   });
-  return savedSummaryOf(out, contactIdByKey);
+  return contactIdByKey;
+}
+
+function savedSummary(row: CaptureJobRow, out: SaveNoteBatchOutput): CaptureSavedSummary {
+  return savedSummaryOf(out, contactIdsByCard(row, out));
 }
 
 function savedSummaryOf(out: SaveNoteBatchOutput, contactIdByKey: Record<string, string>): CaptureSavedSummary {
@@ -777,6 +950,7 @@ function savedSummaryOf(out: SaveNoteBatchOutput, contactIdByKey: Record<string,
     created: out.created,
     updated: out.updated,
     remindersCreated: out.remindersCreated,
+    reminders: (out.result?.reminders ?? []).map(({ contactId, title, dueIso }) => ({ contactId, title, dueIso })),
     contactIds: out.contactIds,
     contactIdByKey,
   };

@@ -11,7 +11,7 @@ process.env.CLERK_SECRET_KEY ||= "sk_test_smoke-capture-jobs";
 
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { captureJobs, contactOpportunities, contacts, ignoredPeople, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
+import { actionItems, captureJobs, contactIdentities, contactOpportunities, contacts, contactTags, eventAttendees, events, ignoredPeople, interactionMentions, interactions, noteBatches, reminders, tags, userSettings } from "../src/db/schema";
 import {
   CAPTURE_CLAIM_STALE_MS,
   claimCaptureJob,
@@ -21,6 +21,7 @@ import {
   recordCaptureChoicesRow,
   recordCaptureDecisionRow,
   restoreCaptureJobRow,
+  resumeStalledCaptureJobs,
   queueCaptureJobRow,
   appendIngestedBlocks,
   appendSourceFileHashes,
@@ -32,11 +33,14 @@ import {
   markCaptureJobTranscribed,
   captureJobLooksStuck,
   settleCaptureJob,
+  startCaptureSaveRow,
   mergeCaptureBatchRows,
 } from "../src/lib/capture-jobs";
 import { randomUUID } from "node:crypto";
 import { saveNoteBatch, type SaveNoteBatchInput, type SaveNoteBatchOptions } from "../src/lib/note-batch-save";
-import { assembleCaptureCorpus, runCaptureJobById, type CaptureRunnerDeps } from "../src/lib/capture-job-runner";
+import { assembleCaptureCorpus, runCaptureJobById, saveCheckedPeople, undoSavedPerson, type CaptureRunnerDeps } from "../src/lib/capture-job-runner";
+import { insertOpportunities, updateOpportunityForUser } from "../src/lib/contact-opportunities";
+import { createContactForUser, logInteractionForUser, updateContactForUser } from "../src/lib/contact-writes";
 import type { CaptureParseResult } from "../src/lib/capture/types";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { splitDecisions } from "../src/lib/capture/combine-results";
@@ -453,6 +457,360 @@ async function main() {
     check("and says when", viaBatch?.capturedAt.getTime() === batch!.createdAt.getTime());
     await db.update(noteBatches).set({ status: "undone" }).where(eq(noteBatches.id, batch!.id));
     check("an undone batch is not: the person took that capture back", (await findPriorCapture(USER, hash)) === null);
+  }
+
+  console.log("\nEach person is saved as they are checked…");
+  {
+    // Alan is already in Orbit, with things of his own a save could write over.
+    const seedAlan = () =>
+      createContactForUser(
+        USER,
+        { fullName: "Alan Turing", company: "Bletchley", title: "Codebreaker", email: "alan@old.example", keyFacts: ["Runs marathons"], tagNames: ["mathematics"], relationshipScore: 5, source: "manual" },
+        { skipRevalidate: true, skipEmbedding: true, skipSummary: true }
+      );
+    const dated = (key: string, title: string, dueDateIso: string, personName: string | null) => ({
+      key, title, description: null, rawDatePhrase: "then", dueDateIso, yearInferred: false, personName, actionKind: "follow_up" as const,
+      confidenceScore: 80, sourceExcerpt: title, dateBasis: "absolute" as const, anchorIso: "2026-09-01", origin: "explicit" as const, rationale: null,
+    });
+    const rich = (corpus: string): CaptureParseResult => {
+      const base = fakeParse(corpus);
+      const [adaCard, graceCard, alanCard] = base.items;
+      return {
+        ...base,
+        items: [
+          // Her action item says what a dated reminder already says, so only the dated one is made.
+          { ...adaCard!, parsed: person("Ada Lovelace", { action_items: ["Send Ada the engine notes"], tags: ["engines"] }) },
+          { ...graceCard!, parsed: person("Grace Hopper", { relationship_score_suggestion: 5, action_items: ["Ask Grace about compilers"] }) },
+          { ...alanCard!, parsed: person("Alan Turing", { company: "Manchester", role: "Professor", email: "alan@new.example", key_facts: ["Building a chess program"], tags: ["computing"] }) },
+        ],
+        suggestedReminders: [
+          dated("r-ada", "Send Ada the engine notes", "2026-09-10", "Ada Lovelace"),
+          dated("r-alan", "Lunch with Alan", "2026-09-12", "Alan Turing"),
+          dated("r-none", "Demo day applications close", "2026-09-20", null),
+        ],
+        mentions: [{ text: "Charles Babbage", context: "her collaborator", nearPerson: "Ada Lovelace", contactId: null, confidence: 0, matchedBy: null }],
+      };
+    };
+    const richDeps: CaptureRunnerDeps = { parse: async (_u, corpus) => rich(corpus), enrich: false };
+    const KEYS = { ada: "0-Ada Lovelace", grace: "1-Grace Hopper", alan: "2-Alan Turing" };
+    let tick = 0;
+    /** One card, decided the way the page does it. A later decision always carries a later stamp. */
+    const verdict = (decision: "accept" | "skip", over: Record<string, unknown> = {}) => ({
+      decision, index: 0, mergeContactId: null as string | null, relationshipScore: 3, tagNames: [] as string[], decidedAt: new Date(Date.UTC(2026, 8, 1) + 1000 * ++tick).toISOString(), ...over,
+    });
+    const jobRow = async (id: string) => (await db.query.captureJobs.findFirst({ where: eq(captureJobs.id, id) }))!;
+    const batchesNow = () => db.query.noteBatches.findMany({ where: eq(noteBatches.userId, USER) });
+    const peopleNow = async () => (await db.query.contacts.findMany({ where: eq(contacts.userId, USER) })).sort((x, y) => x.fullName.localeCompare(y.fullName));
+    const namesNow = async () => (await peopleNow()).map((p) => p.fullName).join();
+    const begin = async () => {
+      await reset();
+      const alan = await seedAlan();
+      const job = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Demo day with Ada, Grace and Alan." });
+      await runCaptureJobById(job.id, richDeps);
+      return { id: job.id, alan };
+    };
+    const check1 = async (id: string, key: string, decision: "accept" | "skip" | "back", over: Record<string, unknown> = {}, deps1 = richDeps) => {
+      const card = (await jobRow(id)).decisions.people?.[key];
+      await recordCaptureDecisionRow(USER, id, key, decision === "back" ? clearVerdict(card!) : verdict(decision, over));
+      await saveCheckedPeople(id, deps1);
+    };
+    const finish = async (id: string, deps1 = richDeps) => {
+      await startCaptureSaveRow(USER, id);
+      await runCaptureJobById(id, deps1);
+      return jobRow(id);
+    };
+    /** Everything the save wrote, by name instead of by id, so two runs can be compared. */
+    const written = async (job: Awaited<ReturnType<typeof jobRow>>) => {
+      const people = await peopleNow();
+      const nameOf = (id: string | null) => people.find((p) => p.id === id)?.fullName ?? null;
+      const batch = (await batchesNow())[0]!;
+      const sorted = <T,>(rows: T[]) => rows.map((r) => JSON.stringify(r)).sort();
+      return {
+        people: people.map((p) => [p.fullName, p.company, p.title, p.email, p.keyFacts, p.sharedInterests, p.relationshipScore, p.statedCloseness, p.opportunities, p.nextFollowUpAt?.toISOString().slice(0, 10), p.lastInteractionAt?.toISOString().slice(0, 10)]),
+        tags: sorted((await db.select({ c: contactTags.contactId, t: tags.name }).from(contactTags).innerJoin(tags, eq(tags.id, contactTags.tagId)).where(eq(tags.userId, USER))).map((r) => [nameOf(r.c), r.t])),
+        identities: sorted((await db.select().from(contactIdentities).where(eq(contactIdentities.userId, USER))).map((r) => [nameOf(r.contactId), r.kind, r.value])),
+        conversations: sorted((await db.query.interactions.findMany({ where: eq(interactions.userId, USER) })).map((r) => [nameOf(r.contactId), r.rawNotes, r.noteBatchId === batch.id])),
+        reminders: sorted((await db.query.reminders.findMany({ where: eq(reminders.userId, USER) })).map((r) => [nameOf(r.contactId), r.title, r.dueDate?.toISOString().slice(0, 10), r.status])),
+        opportunities: sorted((await db.query.contactOpportunities.findMany({ where: eq(contactOpportunities.userId, USER) })).map((r) => [nameOf(r.contactId), r.label, r.kind, r.status])),
+        mentions: (await db.select().from(interactionMentions).where(eq(interactionMentions.userId, USER))).length,
+        ignored: sorted((await db.query.ignoredPeople.findMany({ where: eq(ignoredPeople.userId, USER) })).map((r) => [r.displayName, r.reason])),
+        batch: [batch.status, sorted(batch.result.participants.map((p) => [p.name, p.created])), sorted(batch.result.reminders.map((r) => r.title)), sorted(batch.result.actionItems.map((a) => [a.text, Boolean(a.reminderId)])), batch.result.unresolvedMentions],
+        saved: [job.status, job.noteBatchId === batch.id, job.result?.saved?.created, job.result?.saved?.updated, job.result?.saved?.remindersCreated, sorted((job.result?.saved?.reminders ?? []).map((r) => r.title)), sorted(Object.entries(job.result?.saved?.contactIdByKey ?? {}).map(([k, id]) => [k, nameOf(id)]))],
+      };
+    };
+
+    // All at once, the way it was: the answer the new way has to match.
+    const whole = await begin();
+    const toAlan = { mergeContactId: whole.alan.id, relationshipScore: 4, closenessChosen: true };
+    await recordCaptureDecisionRow(USER, whole.id, KEYS.ada, verdict("accept"));
+    await recordCaptureDecisionRow(USER, whole.id, KEYS.grace, verdict("skip"));
+    await recordCaptureDecisionRow(USER, whole.id, KEYS.alan, verdict("accept", toAlan));
+    const atOnce = await written(await finish(whole.id));
+    check("control: the fixture saves two people and leaves one", atOnce.people.length === 2 && atOnce.reminders.length === 3, JSON.stringify(atOnce.reminders));
+
+    const one = await begin();
+    const alanBefore = (await peopleNow())[0]!;
+    await check1(one.id, KEYS.ada, "accept");
+    check("checking a person puts them in contacts at once", (await namesNow()) === "Ada Lovelace,Alan Turing", await namesNow());
+    const midway = await jobRow(one.id);
+    check("  while the capture is still being checked", midway.status === "reviewing" && midway.claimToken === null && Boolean(midway.noteBatchId), `${midway.status} ${midway.claimToken}`);
+    check("  with only their own reminder", (await db.query.reminders.findMany({ where: eq(reminders.userId, USER) })).map((r) => r.title).join() === "Send Ada the engine notes");
+    check("  and the capture not yet in the history", (await batchesNow()).map((b) => b.status).join() === "saving");
+    check("  nor closed for the people left", firstPendingIndex(midway.result!.items, midway.decisions) === 1);
+    await saveCheckedPeople(one.id, richDeps);
+    check("running it again writes nobody twice", (await namesNow()) === "Ada Lovelace,Alan Turing" && (await batchesNow()).length === 1);
+    await check1(one.id, KEYS.grace, "skip");
+    await check1(one.id, KEYS.alan, "accept", { ...toAlan, mergeContactId: one.alan.id });
+    const oneByOne = await written(await finish(one.id));
+    for (const part of Object.keys(atOnce) as (keyof typeof atOnce)[]) {
+      check(`one by one ends the same as all at once: ${part}`, JSON.stringify(oneByOne[part]) === JSON.stringify(atOnce[part]), `\n${JSON.stringify(oneByOne[part])}\n${JSON.stringify(atOnce[part])}`);
+    }
+
+    console.log("\nTaking one person back…");
+    const doneJob = await jobRow(one.id);
+    const adaId = doneJob.result!.saved!.contactIdByKey[KEYS.ada]!;
+    check("another account cannot take them back", (await undoSavedPerson("someone-else", one.id, adaId)) === null);
+    const undoneAlan = await undoSavedPerson(USER, one.id, one.alan.id);
+    const alanAfter = (await peopleNow()).find((p) => p.id === one.alan.id)!;
+    check("someone who was already here stays", undoneAlan?.kept === false && Boolean(alanAfter));
+    for (const field of ["company", "title", "email", "keyFacts", "relationshipScore", "statedCloseness", "nextFollowUpAt", "lastInteractionAt", "fieldSources", "howMet", "aiSummary"] as const) {
+      check(`  with their ${field} as it was`, JSON.stringify(alanAfter[field]) === JSON.stringify(alanBefore[field]), `${JSON.stringify(alanAfter[field])} / ${JSON.stringify(alanBefore[field])}`);
+    }
+    const afterAlan = await written(await jobRow(one.id));
+    check("  their own tags and address only", afterAlan.tags.join() === '["Ada Lovelace","engines"],["Alan Turing","mathematics"]' && afterAlan.identities.join().includes("alan@old.example") && !afterAlan.identities.join().includes("alan@new.example"), `${afterAlan.tags.join()} ${afterAlan.identities.join()}`);
+    check("  and none of this capture's reminders or conversation", !afterAlan.reminders.join().includes("Lunch with Alan") && afterAlan.conversations.length === 1);
+    check("  the saved page and the history both say so", afterAlan.saved[2] === 1 && afterAlan.saved[3] === 0 && afterAlan.batch[1]!.length === 1, JSON.stringify([afterAlan.saved, afterAlan.batch]));
+    const undoneAda = await undoSavedPerson(USER, one.id, adaId);
+    check("someone this capture added is removed", undoneAda?.kept === false && (await namesNow()) === "Alan Turing", await namesNow());
+    check("  the reminder about nobody stays", (await db.query.reminders.findMany({ where: eq(reminders.userId, USER) })).map((r) => r.title).join() === "Demo day applications close");
+    check("taking them back twice does nothing", (await undoSavedPerson(USER, one.id, adaId)) === null);
+
+    const touched = await begin();
+    await check1(touched.id, KEYS.ada, "accept");
+    await check1(touched.id, KEYS.grace, "accept");
+    await check1(touched.id, KEYS.alan, "skip");
+    const touchedJob = await finish(touched.id);
+    const touchedAda = touchedJob.result!.saved!.contactIdByKey[KEYS.ada]!;
+    await updateContactForUser(USER, touchedAda, { company: "Royal Society" }, { by: "user", skipRevalidate: true, skipEmbedding: true, skipSummary: true });
+    const keptAda = await undoSavedPerson(USER, touched.id, touchedAda);
+    check("someone added here but edited since is kept", keptAda?.kept === true && (await namesNow()) === "Ada Lovelace,Alan Turing,Grace Hopper", await namesNow());
+    check("  without this capture's conversation or reminders", !(await db.query.interactions.findMany({ where: eq(interactions.contactId, touchedAda) })).length && !(await db.query.reminders.findMany({ where: eq(reminders.contactId, touchedAda) })).length);
+
+    console.log("\nWhat a person did since is never taken back…");
+    const QUIETLY = { skipRevalidate: true, skipEmbedding: true, skipSummary: true };
+    /** A finished capture of all three, with one opportunity on Ada. */
+    const saveAll = async () => {
+      const b = await begin();
+      await check1(b.id, KEYS.ada, "accept");
+      await check1(b.id, KEYS.grace, "accept");
+      await check1(b.id, KEYS.alan, "accept", { ...toAlan, mergeContactId: b.alan.id });
+      const byKey = (await finish(b.id)).result!.saved!.contactIdByKey;
+      return { id: b.id, ada: byKey[KEYS.ada]!, grace: byKey[KEYS.grace]!, alan: b.alan.id };
+    };
+    const notesOf = (contactId: string) => db.query.interactions.findMany({ where: eq(interactions.contactId, contactId) });
+    const remindersOf = (contactId: string) => db.query.reminders.findMany({ where: eq(reminders.contactId, contactId) });
+
+    const edited = await saveAll();
+    await db.update(interactions).set({ rawNotes: "A page of my own about Ada." }).where(eq(interactions.contactId, edited.ada));
+    const [graceReminder] = await remindersOf(edited.grace);
+    await db.update(reminders).set({ dueDate: new Date("2027-03-01T12:00:00Z") }).where(eq(reminders.id, graceReminder!.id));
+    await db.update(interactions).set({ aiSummary: "My own words about Alan." }).where(eq(interactions.contactId, edited.alan));
+    const [adaOut, graceOut, alanOut] = [await undoSavedPerson(USER, edited.id, edited.ada), await undoSavedPerson(USER, edited.id, edited.grace), await undoSavedPerson(USER, edited.id, edited.alan)];
+    check("a conversation edited since stays, and so do they", adaOut?.kept === true && (await notesOf(edited.ada))[0]?.rawNotes === "A page of my own about Ada." && (await namesNow()).includes("Ada Lovelace"), await namesNow());
+    check("  the untouched reminder still goes", (await remindersOf(edited.ada)).length === 0);
+    check("a reminder moved since stays, and so do they", graceOut?.kept === true && (await remindersOf(edited.grace)).map((r) => r.id).join() === graceReminder!.id && (await namesNow()).includes("Grace Hopper"), await namesNow());
+    check("  the untouched conversation still goes", (await notesOf(edited.grace)).length === 0);
+    check("someone already here goes back, keeping the conversation edited since", alanOut?.kept === true && (await notesOf(edited.alan)).length === 1 && (await peopleNow()).find((p) => p.id === edited.alan)!.company === "Bletchley");
+    check("  and none of it belongs to the capture any more", (await notesOf(edited.alan))[0]!.noteBatchId === null && (await remindersOf(edited.grace))[0]!.noteBatchId === null);
+
+    const used = await saveAll();
+    await db.update(contacts).set({ cadenceDays: 90, cadenceSource: "user", cadenceSetAt: new Date() }).where(eq(contacts.id, used.ada));
+    const later = await logInteractionForUser(USER, { contactId: used.alan, rawNotes: "Alan says Grace is moving.", interactionType: "note" }, QUIETLY);
+    await db.insert(interactionMentions).values({ userId: USER, interactionId: later.id, contactId: used.grace, mentionText: "Grace", confidence: 1, matchedBy: "user_pick" });
+    await db.update(contacts).set({ aiSummary: "Newer than the capture." }).where(eq(contacts.id, used.alan));
+    check("a rhythm chosen since keeps them", (await undoSavedPerson(USER, used.id, used.ada))?.kept === true && (await namesNow()).includes("Ada Lovelace"));
+    check("a later note that names them keeps them", (await undoSavedPerson(USER, used.id, used.grace))?.kept === true && (await db.query.interactionMentions.findMany({ where: eq(interactionMentions.contactId, used.grace) })).length === 1);
+    await undoSavedPerson(USER, used.id, used.alan);
+    check("a summary written from a later note stays", (await peopleNow()).find((p) => p.id === used.alan)!.aiSummary === "Newer than the capture.");
+
+    const ticked = await saveAll();
+    await db.update(actionItems).set({ status: "done", completedAt: new Date() }).where(eq(actionItems.contactId, ticked.ada));
+    check("an action item ticked off since keeps its conversation", (await undoSavedPerson(USER, ticked.id, ticked.ada))?.kept === true && (await notesOf(ticked.ada)).length === 1);
+    const [chance] = await insertOpportunities(USER, [{ contactId: ticked.grace, kind: "referral", label: "Compiler team", direction: "they_offer", sourceInteractionId: null, noteBatchId: (await batchesNow())[0]!.id, sourceExcerpt: null, dueDate: null, rawDatePhrase: null, confidenceScore: 80, createdBy: "ai", itemHash: "smoke-chance" }]);
+    await updateOpportunityForUser(USER, chance!.id, { status: "in_progress" });
+    check("an opportunity being pursued stays, and so do they", (await undoSavedPerson(USER, ticked.id, ticked.grace))?.kept === true && (await db.query.contactOpportunities.findMany({ where: eq(contactOpportunities.contactId, ticked.grace) })).length === 1);
+
+    // The next card's save rewrites the list of reminders: an edit before it is still an edit.
+    const partly = await begin();
+    await check1(partly.id, KEYS.ada, "accept");
+    const [adaNow] = (await peopleNow()).filter((p) => p.fullName === "Ada Lovelace");
+    await db.update(reminders).set({ title: "Send Ada the engine notes and the drawings" }).where(eq(reminders.contactId, adaNow!.id));
+    await check1(partly.id, KEYS.grace, "accept");
+    await check1(partly.id, KEYS.grace, "back");
+    await check1(partly.id, KEYS.ada, "back");
+    check("Back keeps a reminder reworded before the next card was saved", (await remindersOf(adaNow!.id)).map((r) => `${r.title}:${r.status}`).join() === "Send Ada the engine notes and the drawings:pending", (await remindersOf(adaNow!.id)).map((r) => `${r.title}:${r.status}`).join());
+    check("  and leaves no empty capture behind", (await batchesNow()).length === 0);
+    await check1(partly.id, KEYS.ada, "accept", { mergeContactId: adaNow!.id });
+    await check1(partly.id, KEYS.ada, "back");
+    check("  even when they are saved and taken back again", (await remindersOf(adaNow!.id)).length === 1 && (await namesNow()) === "Ada Lovelace,Alan Turing", await namesNow());
+
+    // They were on an event's list before the capture: that row is the event's, not the capture's.
+    const [event] = await db.insert(events).values({ userId: USER, title: "Demo day", startsAt: new Date("2026-09-01T09:00:00Z") }).returning();
+    await db.insert(eventAttendees).values({ userId: USER, eventId: event!.id, fullName: "Ada Lovelace", identityKey: "name:ada lovelace", createdAt: new Date("2026-08-01T00:00:00Z") });
+    const atEvent = await begin();
+    await db.update(captureJobs).set({ eventId: event!.id }).where(eq(captureJobs.id, atEvent.id));
+    await check1(atEvent.id, KEYS.ada, "accept");
+    await check1(atEvent.id, KEYS.grace, "accept");
+    await check1(atEvent.id, KEYS.alan, "skip");
+    const metThere = (await finish(atEvent.id)).result!.saved!.contactIdByKey;
+    const rosterNow = async () => (await db.query.eventAttendees.findMany({ where: eq(eventAttendees.eventId, event!.id) })).map((a) => `${a.fullName}:${a.contactId ? "met" : "listed"}`).sort().join();
+    check("control: the capture marks both as met there", (await rosterNow()) === "Ada Lovelace:met,Grace Hopper:met", await rosterNow());
+    await undoSavedPerson(USER, atEvent.id, metThere[KEYS.ada]!);
+    await undoSavedPerson(USER, atEvent.id, metThere[KEYS.grace]!);
+    check("undoing them leaves the event's own list as it was", (await rosterNow()) === "Ada Lovelace:listed" && (await namesNow()) === "Alan Turing", await rosterNow());
+    await db.delete(events).where(eq(events.id, event!.id));
+
+    // A function can be killed between two people. Whoever is in is on the record by then.
+    const killed = await begin();
+    await recordCaptureDecisionRow(USER, killed.id, KEYS.ada, verdict("accept"));
+    await recordCaptureDecisionRow(USER, killed.id, KEYS.grace, verdict("accept"));
+    const onRecord: Promise<string>[] = [];
+    await saveCheckedPeople(killed.id, {
+      ...richDeps,
+      save: (userId, input, opts) => {
+        const second = input.participants[1]!;
+        const { parsed } = second;
+        Object.defineProperty(second, "parsed", { get: () => { onRecord.push(batchesNow().then((b) => b.flatMap((x) => x.result.participants).map((p) => p.name).join())); return parsed; } });
+        return saveNoteBatch(userId, input, opts);
+      },
+    });
+    check("each person is on the capture's record before the next is written", (await Promise.all(onRecord)).includes("Ada Lovelace"), (await Promise.all(onRecord)).join(" | "));
+
+    // Start over, and the runner that was still writing died before it could close the capture.
+    await discardCaptureJobRow(USER, killed.id);
+    await db.update(noteBatches).set({ status: "saving" }).where(eq(noteBatches.userId, USER));
+    await resumeStalledCaptureJobs({ runner: async () => {} });
+    check("the hourly sweep closes a discarded capture left open", (await batchesNow()).map((b) => b.status).join() === "saved");
+
+    console.log("\nBack, after they were saved…");
+    const again = await begin();
+    await check1(again.id, KEYS.alan, "accept", { ...toAlan, mergeContactId: again.alan.id });
+    check("control: the save changed Alan", (await peopleNow())[0]!.company === "Manchester");
+    await check1(again.id, KEYS.alan, "back");
+    check("Back takes that save back", (await peopleNow())[0]!.company === "Bletchley" && !(await db.query.interactions.findMany({ where: eq(interactions.userId, USER) })).length);
+    check("  leaving no empty capture behind", (await batchesNow()).length === 0);
+    await check1(again.id, KEYS.alan, "accept", { ...toAlan, mergeContactId: again.alan.id, edits: { company: "NPL" } });
+    check("and saving again writes what is on the card now", (await peopleNow())[0]!.company === "NPL" && (await db.query.reminders.findMany({ where: eq(reminders.userId, USER) })).map((r) => r.title).join() === "Lunch with Alan");
+    // Back and Save again before the first save's follow-up ran: only the stamp tells them apart.
+    await recordCaptureDecisionRow(USER, again.id, KEYS.alan, verdict("accept", { ...toAlan, mergeContactId: again.alan.id, edits: { company: "King's College" } }));
+    await recordCaptureDecisionRow(USER, again.id, KEYS.ada, verdict("skip"));
+    await recordCaptureDecisionRow(USER, again.id, KEYS.grace, verdict("skip"));
+    const changedMind = await finish(again.id);
+    check("a changed card is saved as changed, once", changedMind.status === "saved" && (await peopleNow())[0]!.company === "King's College" && (await db.query.interactions.findMany({ where: eq(interactions.userId, USER) })).length === 1, `${changedMind.status} ${changedMind.error}`);
+
+    const nobody = await begin();
+    await check1(nobody.id, KEYS.ada, "accept");
+    await check1(nobody.id, KEYS.ada, "back");
+    await check1(nobody.id, KEYS.ada, "skip");
+    await check1(nobody.id, KEYS.grace, "skip");
+    await check1(nobody.id, KEYS.alan, "skip");
+    const datesOnly = await finish(nobody.id);
+    check("skipping someone after Back leaves nobody, and the dates still save", datesOnly.status === "saved" && (await namesNow()) === "Alan Turing" && datesOnly.result?.saved?.contactIds.length === 0 && (await batchesNow()).length === 1, `${datesOnly.status} ${datesOnly.error} ${await namesNow()}`);
+
+    console.log("\nTwo at once, and a save that fails…");
+    const race = await begin();
+    await recordCaptureDecisionRow(USER, race.id, KEYS.ada, verdict("accept"));
+    await recordCaptureDecisionRow(USER, race.id, KEYS.grace, verdict("accept"));
+    await Promise.all([saveCheckedPeople(race.id, richDeps), saveCheckedPeople(race.id, richDeps), saveCheckedPeople(race.id, richDeps)]);
+    check("three runners save each person once", (await namesNow()) === "Ada Lovelace,Alan Turing,Grace Hopper" && (await batchesNow()).length === 1, await namesNow());
+
+    // Save is pressed while the last person is still being written.
+    let entered!: () => void;
+    let release!: () => void;
+    const inside = new Promise<void>((r) => (entered = r));
+    const gate = new Promise<void>((r) => (release = r));
+    const slowDeps: CaptureRunnerDeps = {
+      ...richDeps,
+      save: async (userId, input, opts) => {
+        entered();
+        await gate;
+        return saveNoteBatch(userId, input, opts);
+      },
+    };
+    await recordCaptureDecisionRow(USER, race.id, KEYS.alan, verdict("accept", { ...toAlan, mergeContactId: race.alan.id }));
+    const slow = saveCheckedPeople(race.id, slowDeps);
+    await inside;
+    await startCaptureSaveRow(USER, race.id);
+    await runCaptureJobById(race.id, richDeps);
+    check("the final save waits for a person still being written", (await jobRow(race.id)).status === "saving");
+    release();
+    await slow;
+    const raced = await jobRow(race.id);
+    check("  and then finishes by itself", raced.status === "saved" && raced.result?.saved?.contactIds.length === 3 && (await batchesNow()).length === 1, `${raced.status} ${raced.error}`);
+    check("  each person once", (await namesNow()) === "Ada Lovelace,Alan Turing,Grace Hopper" && (await db.query.interactions.findMany({ where: eq(interactions.userId, USER) })).length === 3);
+
+    const flaky = await begin();
+    const brokenDeps: CaptureRunnerDeps = { ...richDeps, save: async () => { throw new Error("neon went away"); } };
+    await check1(flaky.id, KEYS.ada, "accept", {}, brokenDeps);
+    check("a person who could not be saved does not stop the review", (await jobRow(flaky.id)).status === "reviewing" && (await jobRow(flaky.id)).claimToken === null);
+    await check1(flaky.id, KEYS.grace, "accept");
+    check("  the next one brings them along", (await namesNow()) === "Ada Lovelace,Alan Turing,Grace Hopper", await namesNow());
+
+    console.log("\nStart over, after some are saved…");
+    await discardCaptureJobRow(USER, flaky.id);
+    const [closed] = await batchesNow();
+    check("the people already saved stay, as a finished capture", closed?.status === "saved" && closed.result.participants.length === 2 && (await namesNow()).includes("Grace Hopper"), closed?.status);
+    const back = await restoreCaptureJobRow(USER, flaky.id);
+    check("bringing the capture back opens it again", back?.status === "reviewing" && (await batchesNow())[0]!.status === "saving");
+    await check1(flaky.id, KEYS.alan, "accept", { ...toAlan, mergeContactId: flaky.alan.id });
+    const resumed = await finish(flaky.id);
+    check("  and finishing it is still one capture", resumed.status === "saved" && resumed.result?.saved?.contactIds.length === 3 && (await batchesNow()).length === 1, `${resumed.status} ${resumed.error}`);
+
+    // Start over while a person is mid-write: they land, and the capture is still closed.
+    const cut = await begin();
+    let inCut!: () => void;
+    let letCut!: () => void;
+    const insideCut = new Promise<void>((r) => (inCut = r));
+    const gateCut = new Promise<void>((r) => (letCut = r));
+    await recordCaptureDecisionRow(USER, cut.id, KEYS.ada, verdict("accept"));
+    const cutting = saveCheckedPeople(cut.id, { ...richDeps, save: async (u, i, o) => { inCut(); await gateCut; return saveNoteBatch(u, i, o); } });
+    await insideCut;
+    await discardCaptureJobRow(USER, cut.id);
+    letCut();
+    await cutting;
+    check("Start over during a save still closes the capture", (await jobRow(cut.id)).status === "discarded" && (await batchesNow()).map((b) => b.status).join() === "saved");
+
+    console.log("\nSeveral files, checked in one go…");
+    await reset();
+    const drop = randomUUID();
+    const fileDeps: CaptureRunnerDeps = {
+      parse: async (_u, corpus) => {
+        const base = fakeParse(corpus);
+        const card = (key: string, name: string) => ({ ...base.items[1]!, key, notes: `${name}: ${corpus}`, parsed: person(name) });
+        return { ...base, items: corpus.includes("Leo") ? [card("0-Maya Chen", "Maya Chen"), card("1-Leo Park", "Leo Park")] : [card("0-Maya Chen", "Maya Chen")], suggestedReminders: [], mentions: [], mentionedOnly: [] };
+      },
+      enrich: false,
+    };
+    for (const text of ["Met Maya at the summit.", "Coffee with Maya and Leo."]) {
+      const file = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: text, batchGroupId: drop, sourceLabel: text });
+      await runCaptureJobById(file.id, fileDeps);
+    }
+    const folder = (await mergeCaptureBatchRows(USER, drop))!;
+    const [mayaOne, mayaTwo, leo] = folder.result!.items.map((i) => i.key) as [string, string, string];
+    await check1(folder.id, mayaOne, "accept", {}, fileDeps);
+    check("a card from one file is saved into that file's capture", (await namesNow()) === "Maya Chen" && (await batchesNow()).length === 1);
+    await check1(folder.id, mayaTwo, "accept", {}, fileDeps);
+    check("the same person from another file joins them", (await namesNow()) === "Maya Chen" && (await batchesNow()).length === 2, await namesNow());
+    await check1(folder.id, leo, "accept", {}, fileDeps);
+    await check1(folder.id, leo, "back", {}, fileDeps);
+    check("Back reaches the right file", (await namesNow()) === "Maya Chen" && (await batchesNow()).map((b) => b.result.participants.length).join() === "1,1");
+    await check1(folder.id, leo, "accept", {}, fileDeps);
+    const folderSaved = await finish(folder.id, fileDeps);
+    check("the files finish as two captures", folderSaved.status === "saved" && (await batchesNow()).map((b) => b.status).join() === "saved,saved" && folderSaved.result?.saved?.contactIds.length === 2, `${folderSaved.status} ${folderSaved.error}`);
+    const mayaId = folderSaved.result!.saved!.contactIdByKey[mayaOne]!;
+    const undoneMaya = await undoSavedPerson(USER, folder.id, mayaId);
+    check("taking back someone two files named takes back both", undoneMaya?.kept === false && (await namesNow()) === "Leo Park" && (await jobRow(folder.id)).result?.saved?.contactIds.length === 1, await namesNow());
+    check("  and the file with nobody left reads as undone", (await batchesNow()).map((b) => b.status).sort().join() === "saved,undone");
   }
 
   console.log("\nAn upload is reviewed together…");

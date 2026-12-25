@@ -9,29 +9,36 @@
  */
 import { formatDay } from "@/lib/dates";
 import { motion } from "motion/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { discardStaleDraft } from "@/actions/capture-jobs";
 import { clearCaptureJob, useCaptureJob } from "@/lib/capture/job-store";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { PlanetBadge } from "@/components/capture/review/planet-badge";
+import { firstNameOf, joinNames } from "@/lib/capture/review-copy";
 
 export function CaptureResumeNotice({
-  count,
+  names,
   sourceLabel,
+  lead,
   onReview,
   onStartOver,
 }: {
-  count: number;
+  /** Everyone found, in card order. */
+  names: readonly string[];
   /** "your notes", "a voice note", "a meeting" */
   sourceLabel: string;
+  /** The sentence over the card, drawn the way the host page draws its title. */
+  lead: (title: string, sub?: string) => React.ReactNode;
   onReview: () => void;
   onStartOver: () => void;
 }) {
+  const count = names.length;
   const shown = Math.min(count, 4);
   return (
     <motion.div
@@ -39,31 +46,31 @@ export function CaptureResumeNotice({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: DUR.base, ease: EASE_HOUSE }}
-      className="flex flex-col items-center gap-5 rounded-2xl border border-primary/30 bg-primary/[0.04] p-8 text-center"
+      className="space-y-6"
     >
-      <div className="flex -space-x-3">
-        {Array.from({ length: shown }).map((_, i) => (
-          <PlanetBadge key={i} index={i} size="sm" className="ring-2 ring-background" />
-        ))}
-        {count > shown && (
-          <span className="grid size-10 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground ring-2 ring-background">
-            +{count - shown}
-          </span>
-        )}
-      </div>
-      <div className="space-y-1">
-        <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">
-          {count} {count === 1 ? "person" : "people"} ready to review
-        </h2>
-        <p className="text-sm text-muted-foreground">Pulled from {sourceLabel}. Pick up where you left off.</p>
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button size="lg" className="bg-primary text-primary-foreground hover:bg-primary/90" onClick={onReview}>
-          Review {count === 1 ? "them" : "everyone"}
-        </Button>
-        <Button size="lg" variant="ghost" className="text-muted-foreground" onClick={onStartOver}>
-          Start over
-        </Button>
+      {lead(`${count} ${count === 1 ? "person" : "people"} ready to review`, `Pulled from ${sourceLabel}. Nothing is saved until you check ${count === 1 ? "them" : "each one"}.`)}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-4 rounded-[1.875rem] border border-border/70 bg-card p-5 shadow-md sm:px-7">
+        <div aria-hidden className="flex -space-x-3">
+          {Array.from({ length: shown }).map((_, i) => (
+            <PlanetBadge key={i} index={i} size="sm" className="ring-2 ring-card" />
+          ))}
+          {count > shown && (
+            <span className="grid size-10 place-items-center rounded-full bg-muted text-xs font-medium text-muted-foreground ring-2 ring-card">
+              +{count - shown}
+            </span>
+          )}
+        </div>
+        <p className="type-row min-w-0 flex-1 basis-40">
+          {joinNames(count > 3 ? [...names.slice(0, 3), `${count - 3} more`] : names)}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" className="h-11 rounded-full px-5 text-muted-foreground" onClick={onStartOver}>
+            Start over
+          </Button>
+          <Button className="h-11 rounded-full px-6" onClick={onReview}>
+            Review {count === 1 ? firstNameOf(names[0]) : "everyone"}
+          </Button>
+        </div>
       </div>
     </motion.div>
   );
@@ -71,7 +78,7 @@ export function CaptureResumeNotice({
 
 /**
  * A draft left for days: offered, never opened for you. Resume goes to `<path>?job=<id>`,
- * which the pages treat as an explicit ask (`shouldAutoOpenJob`), so it opens the summary.
+ * which the pages treat as an explicit ask (`shouldAutoOpenJob`), so it opens where it was left.
  */
 export function StaleDraftNotice({
   jobId,
@@ -84,7 +91,7 @@ export function StaleDraftNotice({
   kind: "meeting" | "notes";
   /** ISO time the draft was last touched. */
   updatedAt: string;
-  /** People already pulled out of the draft. */
+  /** People in the draft still to check. */
   itemCount: number;
   path: "/capture" | "/meetings";
 }) {
@@ -116,19 +123,20 @@ export function StaleDraftNotice({
     }
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/[0.04] px-4 py-3">
-      <p className="text-sm text-ink" suppressHydrationWarning>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-[1.375rem] border border-border/70 bg-card py-2.5 pr-2.5 pl-5">
+      <p className="text-base text-foreground" suppressHydrationWarning>
         Unsaved {kind} from {date}
         {itemCount > 0 ? ` · ${itemCount} ${itemCount === 1 ? "person" : "people"}` : ""}
       </p>
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => router.push(`${path}?job=${jobId}`)}>
+        {/* A link, not a button: this is the first thing pressed on a fresh page, and a link
+            still works when the press lands before React has loaded. */}
+        <Link href={`${path}?job=${jobId}`} className={buttonVariants({ className: "rounded-full" })}>
           Resume
-        </Button>
+        </Link>
         <Button
-          size="sm"
           variant="ghost"
-          className="text-muted-foreground"
+          className="rounded-full text-muted-foreground"
           disabled={busy}
           onClick={() => setConfirming(true)}
         >
@@ -139,7 +147,7 @@ export function StaleDraftNotice({
         open={confirming}
         onOpenChange={setConfirming}
         title="Discard this draft?"
-        description="It is deleted and can’t be recovered."
+        description="It is deleted and can’t be recovered. Anyone already saved from it stays."
         confirmLabel="Discard draft"
         destructive
         onConfirm={() => void discard()}

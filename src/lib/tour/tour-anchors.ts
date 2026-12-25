@@ -89,7 +89,7 @@ export const TOUR_ANCHOR_LABELS: Record<TourAnchorId, string> = {
   "contact.log-interaction": "Log interaction button",
   "capture.notes": "Notes box on Capture",
   "capture.extract": "Extract people button",
-  "capture.keep": "Keep this person button",
+  "capture.keep": "Save this person button",
   "reminders.row-done": "Mark a reminder done",
   "reminders.rail-today": "Today's reminders",
   "chat.suggestions": "Suggested questions in Chat",

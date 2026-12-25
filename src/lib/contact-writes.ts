@@ -433,23 +433,28 @@ async function attachTags(
  * Add tags to a contact without touching the ones it has — one statement per batch, no read
  * of the current list (audit M-13). `withExistingTagNames` + a replacing write lost a tag
  * whenever two saves onto the same contact interleaved; this cannot lose one. A link that
- * already exists is skipped by the NOT EXISTS, scoped to the caller's own contact.
+ * already exists is skipped by the NOT EXISTS, scoped to the caller's own contact. Returns
+ * the names it attached, so a capture can take back its own and nobody else's.
  */
-export async function addTagsForUser(userId: string, contactId: string, adding: readonly string[]): Promise<void> {
+export async function addTagsForUser(userId: string, contactId: string, adding: readonly string[]): Promise<string[]> {
   const names = cleanTagNames([...adding]);
-  if (names.length === 0) return;
+  if (names.length === 0) return [];
   const db = await getDb();
   const byLower = await tagsFor(userId, names);
+  const added: string[] = [];
   for (const name of names) {
     const tagId = byLower.get(name.toLowerCase())?.id;
     if (!tagId) continue;
-    await db.execute(sql`
+    const rows = await db.execute(sql`
       INSERT INTO contact_tags (contact_id, tag_id)
       SELECT ${contactId}::uuid, ${tagId}::uuid
        WHERE EXISTS (SELECT 1 FROM contacts WHERE id = ${contactId}::uuid AND user_id = ${userId})
          AND NOT EXISTS (SELECT 1 FROM contact_tags WHERE contact_id = ${contactId}::uuid AND tag_id = ${tagId}::uuid)
+      RETURNING tag_id
     `);
+    if (rowsOf(rows).length) added.push(name);
   }
+  return added;
 }
 
 /**

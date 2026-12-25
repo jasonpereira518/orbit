@@ -3,7 +3,10 @@
 /**
  * The capture page, as a view over one durable job.
  *
- *   input → extracting → (resume) → review → summary → saving → saved
+ *   input → extracting → (resume) → review → saving → saved
+ *
+ * Deciding the last person saves, so there is no page to confirm on. `summary` is what is left
+ * of one: every card decided (or none to decide) and nothing saved. `ReviewStep` draws it.
  *
  * The phase is derived from the job in the shared store (`lib/capture/job-store.ts`),
  * plus two local facts: "Extract was just pressed" (the animation must start on the
@@ -28,8 +31,6 @@ import {
 import { analyzeMeetingSession, type MeetingAnalysis } from "@/actions/meetings";
 import { CaptureResumeNotice } from "@/components/capture/capture-resume-notice";
 import { CaptureSaved } from "@/components/capture/capture-saved";
-import { CaptureSummary, choicesFromSuggestions, suggestionsFromChoices } from "@/components/capture/capture-summary";
-import type { OpportunityReviewItem } from "@/lib/capture/types";
 import { CAPTURE_MODES, CaptureTabs, capturePanelId, captureTabId, type CaptureMode } from "@/components/capture/capture-tabs";
 import { replaceSearchParam } from "@/components/ui/segmented-control";
 import { NotesLibraryUpload } from "@/components/capture/notes-library-upload";
@@ -41,15 +42,16 @@ import { MeetingCaptureTab } from "@/components/capture/meeting-capture-tab";
 import { useMeetingFlow } from "@/components/capture/meeting-session";
 import { MeetingSummaryCard, type SelectableMeetingItem } from "@/components/capture/meeting-summary-card";
 import { MessyNotesCapture } from "@/components/capture/messy-notes-capture";
-import { PersonDeck } from "@/components/capture/review/person-deck";
+import { ReviewStep } from "@/components/capture/review/review-step";
+import { PageHeader } from "@/components/layout/page-header";
 import { CloudNotesPicker } from "@/components/capture/cloud-notes-picker";
 import type { CloudNotesState } from "@/actions/cloud-notes";
 import { VoiceCapture } from "@/components/capture/voice-capture";
-import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
 import { ContactQuotaNotice } from "@/components/contacts/contact-quota-notice";
 import type { CaptureJobView } from "@/lib/capture-jobs";
 import { clearCaptureJob, refreshCaptureJob, seedCaptureJob, useCaptureJob } from "@/lib/capture/job-store";
-import { acceptedPeople, captureJobText, choicesFromOpportunities, clearVerdict, firstPendingIndex, initialPhaseFor, prefillJobFor, type CapturePhase } from "@/lib/capture/review-reducer";
+import { discardedMessage } from "@/lib/capture/review-copy";
+import { captureJobText, clearVerdict, initialPhaseFor, prefillJobFor, type CapturePhase } from "@/lib/capture/review-reducer";
 import type { CaptureDecision, CaptureDecisions, CaptureJobSource, CapturePendingCard } from "@/lib/capture/types";
 import { useCaptureIngest } from "@/lib/capture/use-capture-ingest";
 import { captureDraftKey, clearCaptureDraft } from "@/lib/capture-draft";
@@ -63,6 +65,7 @@ import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import type { NoteTool } from "@/components/capture/meeting-capture-panel";
 import { DUR, DUR_MS, EASE_HOUSE } from "@/lib/motion";
 import { runToastAction, toast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 
 const SOURCE_LABEL: Record<CaptureJobSource, string> = {
   messy: "your notes",
@@ -77,6 +80,8 @@ const SOURCE_LABEL: Record<CaptureJobSource, string> = {
 };
 
 export function CaptureFlow({
+  intro = null,
+  notice = null,
   initialJob,
   initialJobs = [],
   initialContactId = null,
@@ -104,6 +109,13 @@ export function CaptureFlow({
   onSaved,
   variant = "capture",
 }: {
+  /**
+   * What /capture opens with. The flow draws that page's header itself, because the sentence
+   * and the column's width change with the step. Hosts with a header of their own leave it out.
+   */
+  intro?: { lead: string; sub: string } | null;
+  /** An older draft on offer, under the header while the notes box is up. */
+  notice?: React.ReactNode;
   initialJob: CaptureJobView | null;
   /** Every reachable job, so a multi-file drop can render its queue. */
   initialJobs?: CaptureJobView[];
@@ -489,56 +501,45 @@ export function CaptureFlow({
     seedCaptureJob(res.job, { force: true });
   }, []);
 
-  const applyDecision = useCallback(
-    (key: string, decision: CaptureDecision | CapturePendingCard) => {
-      if (!job) return;
-      const people = { ...(job.decisions.people ?? {}), [key]: decision };
-      const decisions: CaptureDecisions = { ...job.decisions, people };
+  /**
+   * Decisions go on screen at once and to the server behind it. The reply is not put back in
+   * the store: it may be older than the next card's decision, and would flash that card back.
+   */
+  const applyDecisions = useCallback(
+    async (decided: Record<string, CaptureDecision | CapturePendingCard>): Promise<CaptureJobView | null> => {
+      if (!job) return null;
+      const decisions: CaptureDecisions = { ...job.decisions, people: { ...(job.decisions.people ?? {}), ...decided } };
       seedCaptureJob({ ...job, decisions, status: "reviewing", updatedAt: new Date().toISOString() }, { force: true });
-      void recordCaptureDecision(job.id, key, decision).then((res) => {
-        if (!res.ok) {
-          toast.error(res.error);
-          void refreshCaptureJob();
-          return;
-        }
-        // No auto-save, even for a one-person capture: the summary after the last card is
-        // where suggested reminders and opportunities are chosen, and saving straight from
-        // Keep skipped it — the page jumped to "Saved" before the person could look.
-        seedCaptureJob(res.job, { force: true });
+      const [[key, only], ...more] = Object.entries(decided);
+      const res = await (more.length
+        ? recordCaptureDecisionsBulk(job.id, decided as Record<string, CaptureDecision>)
+        : recordCaptureDecision(job.id, key, only)
+      ).catch((err: unknown) => {
+        reportRequestError(err);
+        return { ok: false as const, error: "Couldn’t reach Orbit, so that wasn’t kept — try again?" };
       });
-    },
-    [job]
-  );
-
-  const applyDecisionsBulk = useCallback(
-    (decisionsMap: Record<string, CaptureDecision>) => {
-      if (!job) return;
-      const people = { ...(job.decisions.people ?? {}), ...decisionsMap };
-      const decisions: CaptureDecisions = { ...job.decisions, people };
-      seedCaptureJob({ ...job, decisions, status: "reviewing", updatedAt: new Date().toISOString() }, { force: true });
-      void recordCaptureDecisionsBulk(job.id, decisionsMap).then((res) => {
-        if (!res.ok) {
-          toast.error(res.error);
-          void refreshCaptureJob();
-          return;
-        }
-        seedCaptureJob(res.job, { force: true });
-      });
+      if (res.ok) return res.job;
+      toast.error(res.error);
+      // Back to the card as it was, then to whatever the server has. The blank time lets that
+      // read win: the optimistic copy above is stamped by this device's clock.
+      seedCaptureJob({ ...job, updatedAt: "" }, { force: true });
+      void refreshCaptureJob();
+      return null;
     },
     [job]
   );
 
   /**
-   * Back, on a card or from the summary: the card is pending again, and everything edited
+   * Back, on a card or from the finish step: the card is pending again, and everything edited
    * on it stays (`clearVerdict`). Removing the entry, as this used to, threw the edits away
    * with the verdict — and the next Keep then saved the AI's original values.
    */
   const reopen = useCallback(
     (key: string) => {
       const card = job?.decisions.people?.[key];
-      if (card) applyDecision(key, clearVerdict(card));
+      if (card) void applyDecisions({ [key]: clearVerdict(card) });
     },
-    [job, applyDecision]
+    [job, applyDecisions]
   );
 
   /**
@@ -573,8 +574,9 @@ export function CaptureFlow({
       run: async () => {
         const res = await discardCaptureJob(discarded.id);
         if (!res.ok) throw new UserFacingError(res.error);
+        return res.saved;
       },
-      success: "Capture discarded",
+      success: discardedMessage,
       failure: "Couldn’t clear that capture — try again?",
       refresh: () => router.refresh(),
       undo: () => async () => {
@@ -629,9 +631,21 @@ export function CaptureFlow({
 
   // ── Render ──────────────────────────────────────────────────────────────────────────
   const items = job?.result?.items ?? [];
-  const reviewIndex = job ? firstPendingIndex(items, job.decisions) : -1;
   const inputLocked = phase !== "input";
   const blurb = CAPTURE_MODES.find((m) => m.id === mode)?.blurb;
+  // Checking someone sits beside their notes, and the saved page is a wide sky.
+  const wide = ["review", "summary", "saving", "saved"].includes(phase);
+
+  /** The sentence over a step: this page's title, or a heading under the host's own. */
+  function lead(title: string | null, sub?: string) {
+    if (intro) return <PageHeader title="Capture" lead={title} description={sub} />;
+    return title ? (
+      <div>
+        <h2 className="type-section">{title}</h2>
+        {sub && <p className="type-support mt-1">{sub}</p>}
+      </div>
+    ) : null;
+  }
 
   const meetingHeader =
     job?.meetingSessionId && meetingAnalysis ? (
@@ -639,7 +653,10 @@ export function CaptureFlow({
     ) : null;
 
   return (
-    <div className="space-y-6">
+    <div className={cn("space-y-6", intro && "mx-auto", intro && (wide ? "max-w-[64.5rem]" : "max-w-3xl"))}>
+      {intro && phase === "input" && lead(intro.lead, intro.sub)}
+      {intro && phase === "extracting" && lead(null)}
+      {phase === "input" && notice}
       {phase === "input" && quota && !initialContactId && <ContactQuotaNotice used={quota.used} limit={quota.limit} />}
 
       {phase === "input" && !onSaved && !meetingsHost && (
@@ -765,54 +782,34 @@ export function CaptureFlow({
         {phase === "resume" && job && (
           <CaptureResumeNotice
             key="resume"
-            count={items.length}
+            names={items.map((item) => item.parsed.name?.trim() || "Unnamed person")}
             sourceLabel={SOURCE_LABEL[job.sourceKind]}
+            lead={lead}
             onReview={() => setReviewOpened(true)}
             onStartOver={() => void startOver()}
           />
         )}
 
-        {phase === "review" && job && reviewIndex >= 0 && (
-          <motion.div key="review" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR.base }} className="space-y-4">
-            {meetingHeader}
-            {job.result?.skippedNonPeople?.length ? (
-              <p className="text-xs text-muted-foreground">
-                Skipped {job.result.skippedNonPeople.join(", ")}: {job.result.skippedNonPeople.length === 1 ? "reads" : "read"} as a company or group, not a person.
-              </p>
-            ) : null}
-            <PersonDeck
-              items={items}
-              decisions={job.decisions}
-              index={reviewIndex}
-              preferredContactId={initialContactId}
-              onDecide={applyDecision}
-              onDecideBulk={applyDecisionsBulk}
-              onBack={reopen}
-              onSaveDraft={saveDraft}
-              onStartOver={() => void startOver()}
-            />
-          </motion.div>
-        )}
-
-        {(phase === "summary" || phase === "saving") && job?.result && (
-          <SummaryStep
-            key={`summary-${job.id}`}
+        {(phase === "review" || phase === "summary" || phase === "saving") && job?.result && (
+          <ReviewStep
+            key={`review-${job.id}`}
             job={job}
             saving={phase === "saving"}
             headerSlot={meetingHeader}
-            onDecide={applyDecision}
-            onSave={() => save(job.id)}
+            lead={lead}
+            preferredContactId={initialContactId}
+            onDecide={applyDecisions}
+            onBack={reopen}
+            onSaveDraft={saveDraft}
+            onSave={save}
             onStartOver={() => void startOver()}
-            onBack={() => {
-              const last = acceptedPeople(items, job.decisions).at(-1) ?? null;
-              const lastKey = last?.item.key ?? items.at(-1)?.key ?? null;
-              if (lastKey) reopen(lastKey);
-            }}
           />
         )}
 
         {phase === "saved" && job?.result && !onSaved && (
-          <motion.div key="saved" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+          <motion.div key="saved" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+            {/* The sky says it in the open; the page still needs its title. */}
+            {intro && <PageHeader title="Capture" className="sr-only" />}
             {meetingsHost && job.meetingSessionId && (
               <Link
                 href={`/meetings/${job.meetingSessionId}`}
@@ -821,14 +818,14 @@ export function CaptureFlow({
                 Open this meeting →
               </Link>
             )}
+            <CaptureSaved job={job} onCaptureMore={() => void startOver()} />
             {meetingHeader}
-            <CaptureSaved result={job.result} decisions={job.decisions} onCaptureMore={() => void startOver()} />
           </motion.div>
         )}
       </AnimatePresence>
 
       {(phase === "input" || phase === "resume") && history}
-      {phase !== "review" && !onSaved && !meetingsHost && <IgnoredPeopleSection initialCount={ignoredCount} />}
+      {["input", "resume", "saved"].includes(phase) && !onSaved && !meetingsHost && <IgnoredPeopleSection initialCount={ignoredCount} />}
     </div>
   );
 }
@@ -845,111 +842,7 @@ function sourceMeta(job: CaptureJobView | null, fileName: string | null): string
   return null;
 }
 
-/** The summary owns the reminder ticks locally and writes them to the job as they change. */
-function SummaryStep({
-  job,
-  saving,
-  headerSlot,
-  onDecide,
-  onSave,
-  onStartOver,
-  onBack,
-}: {
-  job: CaptureJobView;
-  saving: boolean;
-  headerSlot: React.ReactNode;
-  onDecide: (key: string, decision: CaptureDecision) => void;
-  onSave: () => Promise<void>;
-  onStartOver: () => void;
-  onBack: () => void;
-}) {
-  const result = job.result!;
-  const [suggestions, setSuggestions] = useState<SuggestionReviewItem[]>(() => suggestionsFromChoices(result, job.decisions.reminders));
-  // The opportunity ticks are held as CHOICES rather than as rows, because the rows are
-  // derived from whoever is still accepted — see `opportunityRows`. Keeping rows here would
-  // mean re-deriving them every time a card was set aside.
-  const [opportunityChoices, setOpportunityChoices] = useState(() => job.decisions.opportunities);
-  const timer = useRef<number | null>(null);
-  const opportunityTimer = useRef<number | null>(null);
-  // "Saving…" from the click until the action replies; by then a successful save has
-  // already moved the job to "saving" (save() seeds it before returning).
-  const [pressed, setPressed] = useState(false);
-  const busy = saving || pressed;
-
-  function change(next: SuggestionReviewItem[]) {
-    setSuggestions(next);
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      void recordCaptureChoices(job.id, { reminders: choicesFromSuggestions(next, result.suggestedReminders) }).then((res) => {
-        if (res.ok) seedCaptureJob(res.job, { force: true });
-      });
-    }, 400);
-  }
-
-  function changeOpportunities(next: OpportunityReviewItem[]) {
-    const choices = choicesFromOpportunities(next, result.items, opportunityChoices);
-    setOpportunityChoices(choices);
-    if (opportunityTimer.current) window.clearTimeout(opportunityTimer.current);
-    opportunityTimer.current = window.setTimeout(() => {
-      void recordCaptureChoices(job.id, { opportunities: choices }).then((res) => {
-        if (res.ok) seedCaptureJob(res.job, { force: true });
-      });
-    }, 400);
-  }
-
-  /**
-   * Save flushes both debounces first.
-   *
-   * Without this, ticking a box and hitting Save inside 400ms saves the state from before
-   * the tick — the write the runner reads is the one in the database, not the one on screen.
-   */
-  async function saveNow() {
-    setPressed(true);
-    try {
-      const pending: Parameters<typeof recordCaptureChoices>[1] = {};
-      if (timer.current) {
-        window.clearTimeout(timer.current);
-        timer.current = null;
-        pending.reminders = choicesFromSuggestions(suggestions, result.suggestedReminders);
-      }
-      if (opportunityTimer.current) {
-        window.clearTimeout(opportunityTimer.current);
-        opportunityTimer.current = null;
-        pending.opportunities = opportunityChoices;
-      }
-      if (Object.keys(pending).length) {
-        const res = await recordCaptureChoices(job.id, pending);
-        if (res.ok) seedCaptureJob(res.job, { force: true });
-      }
-      await onSave();
-    } finally {
-      setPressed(false);
-    }
-  }
-
-  const meetingExtraCount = job.decisions.meeting?.extraReminderKeys.length ?? 0;
-  return (
-    <CaptureSummary
-      result={result}
-      decisions={job.decisions}
-      suggestions={suggestions}
-      onSuggestionsChange={change}
-      opportunityChoices={opportunityChoices}
-      onOpportunitiesChange={changeOpportunities}
-      onDecide={onDecide}
-      onSave={() => void saveNow()}
-      onStartOver={onStartOver}
-      onBack={onBack}
-      saving={busy}
-      error={job.status === "failed" ? job.error : null}
-      headerSlot={headerSlot}
-      hasMeeting={Boolean(job.meetingSessionId)}
-      meetingExtraCount={meetingExtraCount}
-    />
-  );
-}
-
-/** The meeting's digest above the cards and the summary, with its tickable items. */
+/** The meeting's digest above the cards, with its tickable items. */
 function MeetingHeader({ job, analysis, readOnly }: { job: CaptureJobView; analysis: MeetingAnalysis; readOnly: boolean }) {
   const extras = useMemo(() => meetingExtrasFromDigest(analysis.digest), [analysis]);
   const chosen = job.decisions.meeting;
@@ -975,9 +868,8 @@ function MeetingHeader({ job, analysis, readOnly }: { job: CaptureJobView; analy
     seedCaptureJob({ ...job, decisions: { ...job.decisions, meeting }, updatedAt: new Date().toISOString() }, { force: true });
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
-      void recordCaptureChoices(job.id, { meeting }).then((res) => {
-        if (res.ok) seedCaptureJob(res.job, { force: true });
-      });
+      // Already in the store above; a late reply would put back a card decided since.
+      void recordCaptureChoices(job.id, { meeting }).catch(() => null);
     }, 400);
   }
   return (
@@ -999,7 +891,7 @@ function MeetingHeader({ job, analysis, readOnly }: { job: CaptureJobView; analy
         sessionId={job.meetingSessionId ?? undefined}
       />
       {analysis.missingSeqs.length > 0 && (
-        <p className="text-xs text-amber-700 dark:text-warning">
+        <p className="text-xs text-warning">
           {analysis.missingSeqs.length} minute{analysis.missingSeqs.length === 1 ? "" : "s"} of this meeting never reached Orbit, so they are not in the summary.
         </p>
       )}

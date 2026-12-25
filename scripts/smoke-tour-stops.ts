@@ -104,7 +104,7 @@ function main() {
 
   console.log("\nstop copy (ONBOARD-14)");
   const runtime = readFileSync("src/components/tour/tour-runtime.tsx", "utf8");
-  check("the keep stop says Save follows the tick, whatever the card count (ONBOARD-14)", /then press Save/.test(TOUR_STOPS.find((s) => s.id === "capture.keep")!.tryThis ?? "") && !/more than one card/i.test(TOUR_STOPS.find((s) => s.id === "capture.keep")!.tryThis ?? ""));
+  check("the keep stop says Save comes on the last person, whatever the card count (ONBOARD-14)", /Save on the last person/.test(TOUR_STOPS.find((s) => s.id === "capture.keep")!.tryThis ?? "") && !/more than one card/i.test(TOUR_STOPS.find((s) => s.id === "capture.keep")!.tryThis ?? ""));
 
   console.log("\nresuming on a later visit (ONBOARD-9)");
   const open = TOUR_STOPS.find((s) => s.id === "contacts.open")!;

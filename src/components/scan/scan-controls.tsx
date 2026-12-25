@@ -110,6 +110,7 @@ export function ScanControls({
   onTranscript,
   onUploadClick,
   compact = false,
+  quiet = false,
 }: {
   /** The host's accept string, for the general picker. */
   accept: string;
@@ -119,6 +120,8 @@ export function ScanControls({
    * narrower than the ~430px the full-size labels need side by side (a side sheet).
    */
   compact?: boolean;
+  /** Desktop only: buttons with no outline, for a card whose one loud button is its own. */
+  quiet?: boolean;
   /** Text, calendar, email and audio files — passed through untouched. */
   onRawFiles: (files: File[]) => void;
   /** Images and PDF pages, already downscaled and re-encoded to JPEG. */
@@ -190,7 +193,8 @@ export function ScanControls({
   const busy = disabled || normalizing;
   // `flex-1` shares the row's width out evenly instead of leaving a gap after the last
   // button; the row never wraps, so all three stay on one line.
-  const compactButton = compact ? "h-7 flex-1 justify-center gap-1 px-2 text-xs" : undefined;
+  const compactButton = compact ? "h-7 flex-1 justify-center gap-1 px-2 text-xs" : quiet ? "rounded-full text-muted-foreground" : undefined;
+  const variant = quiet ? "ghost" : "outline";
   const iconSize = compact ? "size-3.5" : "size-4";
 
   return (
@@ -236,20 +240,20 @@ export function ScanControls({
       <div
         className={cn(
           "hidden items-center md:flex",
-          compact ? "gap-1.5" : "flex-wrap gap-2"
+          compact ? "gap-1.5" : quiet ? "flex-wrap gap-0.5" : "flex-wrap gap-2"
         )}
       >
-        <Button type="button" variant="outline" disabled={busy} className={compactButton}
+        <Button type="button" variant={variant} disabled={busy} className={compactButton}
           onClick={() => (onUploadClick ? onUploadClick() : fileRef.current?.click())}>
           <Upload className={iconSize} />
-          Upload notes / media
+          {quiet ? "Upload" : "Upload notes / media"}
         </Button>
-        <Button type="button" variant="outline" disabled={busy} className={compactButton}
+        <Button type="button" variant={variant} disabled={busy} className={compactButton}
           onClick={() => setMode("camera")}>
           <Camera className={iconSize} />
           Webcam
         </Button>
-        <Button type="button" variant="outline" disabled={busy} className={compactButton}
+        <Button type="button" variant={variant} disabled={busy} className={compactButton}
           onClick={() => setMode("qr")}>
           <Smartphone className={iconSize} />
           Use your phone

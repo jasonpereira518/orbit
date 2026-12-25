@@ -13,9 +13,8 @@ import { getDb } from "../src/db";
 import { captureJobs, contacts, ignoredPeople, noteBatches, reminders, userSettings } from "../src/db/schema";
 import { createCaptureJob, getCaptureJobById, recordCaptureChoicesRow, recordCaptureDecisionRow } from "../src/lib/capture-jobs";
 import { runCaptureJobById } from "../src/lib/capture-job-runner";
-import { defaultReminderKeys, plannedCaptureReminders, saveButtonLabel } from "../src/lib/capture/review-reducer";
+import { choicesFromSuggestions, defaultReminderKeys, plannedCaptureReminders, saveButtonLabel, suggestionsFromChoices } from "../src/lib/capture/review-reducer";
 import type { CaptureParseResult } from "../src/lib/capture/types";
-import { choicesFromSuggestions, suggestionsFromChoices } from "../src/components/capture/capture-summary";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { run } from "./smoke/_env";
@@ -115,6 +114,7 @@ run(async () => {
     const saved = await runCaptureJobById(job.id, deps);
     check("the save lands", saved?.status === "saved", `${saved?.status} ${saved?.error}`);
     check("the save writes exactly what the button promised", saved?.result?.saved?.remindersCreated === planned.length, JSON.stringify(saved?.result?.saved));
+    check("the saved page is told each reminder it wrote, no more", saved?.result?.saved?.reminders?.length === saved?.result?.saved?.remindersCreated, JSON.stringify(saved?.result?.saved));
     const rows = await db.query.reminders.findMany({ where: eq(reminders.userId, USER) });
     check(
       "the rows are the planned titles",

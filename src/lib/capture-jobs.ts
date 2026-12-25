@@ -289,7 +289,50 @@ export async function discardCaptureBatchRows(userId: string, batchGroupId: stri
     .returning();
   // The person threw these away: one `capture_discarded` per job that actually moved.
   for (const r of rows) trackCaptureDiscarded(r, r.result?.items?.length ?? 0);
+  if (rows.length) await closeDiscardedBatches(userId);
   return rows.length;
+}
+
+/** Who a capture has put in contacts so far. What its discard toast says stays. */
+export async function savedPeopleNames(userId: string, jobId: string): Promise<string[]> {
+  const row = await getCaptureJobRow(userId, jobId);
+  if (!row) return [];
+  const db = await getDb();
+  const batches = await db
+    .select({ result: noteBatches.result })
+    .from(captureJobs)
+    .innerJoin(noteBatches, eq(noteBatches.id, captureJobs.noteBatchId))
+    .where(and(eq(captureJobs.userId, userId), eq(noteBatches.userId, userId), inArray(captureJobs.id, [jobId, ...(row.result?.parts ?? [])])));
+  return [...new Map(batches.flatMap((b) => b.result.participants).map((p) => [p.contactId, p.name])).values()];
+}
+
+/**
+ * A discarded review leaves the people already saved from it where they are, so what it saved
+ * becomes a finished capture: listed in the history, with its notes, and undoable there. One
+ * statement over the account's discarded jobs, so every way of discarding can call it, and so
+ * can the runner that was still writing a person when it happened. The hourly sweep calls it for
+ * every account, in case that runner died first.
+ */
+export async function closeDiscardedBatches(userId?: string): Promise<void> {
+  const db = await getDb();
+  await db.execute(sql`
+    UPDATE note_batches b SET status = 'saved'
+     WHERE b.status IN ('saving', 'failed')
+       ${userId ? sql`AND b.user_id = ${userId}` : sql``}
+       AND jsonb_array_length(b.result->'participants') > 0
+       AND EXISTS (
+         SELECT 1 FROM capture_jobs j
+          WHERE j.user_id = b.user_id AND j.note_batch_id = b.id
+            AND (
+              j.status = 'discarded'
+              -- One file of an upload reviewed together: the review is the job that was discarded.
+              OR (j.status = 'merged' AND EXISTS (
+                SELECT 1 FROM capture_jobs whole
+                 WHERE whole.user_id = b.user_id AND whole.status = 'discarded' AND jsonb_exists(whole.result->'parts', j.id::text)
+              ))
+            )
+       )
+  `);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -663,6 +706,61 @@ export async function heartbeatCaptureJob(id: string, token: string): Promise<bo
   return rows.length > 0;
 }
 
+/**
+ * Take the job to save the people checked so far, while the rest are still being checked. The
+ * status stays `ready`/`reviewing`: what is claimed is the writing, not the review. Staleness
+ * is read off `claimed_at`, because `updated_at` moves with every card.
+ */
+export async function claimCaptureReview(id: string, opts: { now?: Date } = {}): Promise<{ row: CaptureJobRow; token: string } | null> {
+  const now = opts.now ?? new Date();
+  const token = newClaimToken();
+  const db = await getDb();
+  const [row] = await db
+    .update(captureJobs)
+    .set({ claimToken: token, claimedAt: now })
+    .where(
+      and(
+        eq(captureJobs.id, id),
+        inArray(captureJobs.status, ["ready", "reviewing"]),
+        or(isNull(captureJobs.claimToken), lt(captureJobs.claimedAt, new Date(now.getTime() - CAPTURE_CLAIM_STALE_MS)))
+      )
+    )
+    .returning();
+  return row ? { row, token } : null;
+}
+
+/** Let go, and see what happened to the job meanwhile. Null when the claim was already lost. */
+export async function releaseCaptureReview(id: string, token: string): Promise<CaptureJobRow | null> {
+  const db = await getDb();
+  const [row] = await db
+    .update(captureJobs)
+    .set({ claimToken: null })
+    .where(and(eq(captureJobs.id, id), eq(captureJobs.claimToken, token)))
+    .returning();
+  return row ?? null;
+}
+
+/** The claim of a runner still writing a person checked in review; null for any other. */
+const liveReviewClaim = (now: Date) =>
+  sql<string | null>`CASE WHEN ${captureJobs.status} IN ('ready', 'reviewing') AND ${gt(captureJobs.claimedAt, new Date(now.getTime() - CAPTURE_CLAIM_STALE_MS))} THEN ${captureJobs.claimToken} END`;
+
+/**
+ * Save pressed: the job moves to `saving` for `runSave` to take. A runner still writing the
+ * last person checked keeps its claim, and finishes the job when it lets go.
+ * ponytail: if that runner died, this save waits for its claim to go stale (5.5 minutes) and
+ * the stall sweep. A heartbeat would shorten it, if it ever happens to anyone.
+ */
+export async function startCaptureSaveRow(userId: string, id: string): Promise<CaptureJobRow | null> {
+  const now = new Date();
+  const db = await getDb();
+  const [row] = await db
+    .update(captureJobs)
+    .set({ status: "saving", error: null, claimToken: liveReviewClaim(now), updatedAt: now })
+    .where(and(eq(captureJobs.id, id), eq(captureJobs.userId, userId), inArray(captureJobs.status, ["ready", "reviewing", "failed"])))
+    .returning();
+  return row ?? null;
+}
+
 /** Write a phase's outcome — only if we still hold the claim. Returns whether it landed. */
 export async function settleCaptureJob(
   id: string,
@@ -806,9 +904,12 @@ export async function discardCaptureJobRow(
   opts: { tombstone?: boolean; /** Only discard a row in one of these statuses (default: any active one or failed). */ onlyStatuses?: CaptureJobStatus[] } = {}
 ): Promise<boolean> {
   const db = await getDb();
+  const now = new Date();
   const rows = await db
     .update(captureJobs)
-    .set({ status: "discarded", claimToken: null, updatedAt: new Date() })
+    // A person being written this moment is finished first, so an Undo cannot start a second
+    // runner beside that one.
+    .set({ status: "discarded", claimToken: liveReviewClaim(now), updatedAt: now })
     .where(
       and(
         eq(captureJobs.id, id),
@@ -821,6 +922,7 @@ export async function discardCaptureJobRow(
     // Stop pressed on a half-uploaded job is still the person discarding it; the id is the
     // dedupe key, so a repeated press is one event.
     trackCaptureDiscarded(rows[0], rows[0].result?.items?.length ?? 0);
+    await closeDiscardedBatches(userId);
     return true;
   }
   if (opts.tombstone) {
@@ -837,7 +939,8 @@ export async function discardCaptureJobRow(
  * Undo of Start over: a discarded capture that had already been read comes back for review,
  * with its decisions as they were. Only a row that holds a result — a job stopped mid-read,
  * or a Stop's tombstone, has nothing to review and stays discarded. `reviewing` rather than
- * `ready`, so the page opens on the cards (or the summary) instead of asking again.
+ * `ready`, so the page opens on the cards (or the summary) instead of asking again. What it
+ * had already saved is opened again with it, for the rest to join.
  */
 export async function restoreCaptureJobRow(userId: string, id: string): Promise<CaptureJobRow | null> {
   const db = await getDb();
@@ -853,7 +956,25 @@ export async function restoreCaptureJobRow(userId: string, id: string): Promise<
       )
     )
     .returning();
-  return row ?? null;
+  if (!row) return null;
+  const jobIds = [row.id, ...(row.result?.parts ?? [])];
+  await db
+    .update(noteBatches)
+    .set({ status: "saving" })
+    .where(
+      and(
+        eq(noteBatches.userId, userId),
+        eq(noteBatches.status, "saved"),
+        inArray(
+          noteBatches.id,
+          db
+            .select({ id: sql<string>`${captureJobs.noteBatchId}` })
+            .from(captureJobs)
+            .where(and(eq(captureJobs.userId, userId), inArray(captureJobs.id, jobIds), ne(captureJobs.status, "saved"), isNotNull(captureJobs.noteBatchId)))
+        )
+      )
+    );
+  return row;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -966,6 +1087,8 @@ export async function resumeStalledCaptureJobs(options: {
       reportError(err, { where: "job.capture.resume-stalled", extra: { jobId: job.id } });
     }
   }
+
+  await closeDiscardedBatches();
 
   // A capture sent in parts sits `ingesting` between its requests. If the tab closed
   // mid-way, nothing will ever send the final part, and the queue would show it collecting

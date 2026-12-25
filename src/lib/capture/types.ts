@@ -332,9 +332,17 @@ export type CaptureSavedSummary = {
   created: number;
   updated: number;
   remindersCreated: number;
+  /** The ones it wrote, which can be fewer than were planned: a repeat of one already set is skipped. */
+  reminders?: { contactId: string | null; title: string; dueIso: string }[];
   contactIds: string[];
   /** contact id by person key, so the saved state can link each card to its profile. */
   contactIdByKey: Record<string, string>;
+  /**
+   * People undone from the saved page, by person key, and what became of them: a contact this
+   * capture added is `removed`, one who was already here is `restored`, and either is `kept`
+   * when somebody has changed something about them since.
+   */
+  takenBack?: Record<string, { outcome: "removed" | "restored" | "kept"; contactId: string }>;
 };
 
 export type IgnoredPersonReason = "rejected" | "skipped" | "mentioned";

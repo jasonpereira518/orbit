@@ -8,7 +8,9 @@
  *   reminders     — `itemHash = sha256(sourceHash|dueIso|title)` (unique per user, NULLs allowed)
  *   undo          — marks reminders `dismissed`, never deletes, so the hash keeps blocking
  *   delete        — undo first, then the batch row itself; the hashes still block
+ *   one person    — `undoBatchPeople` (note-batch-people.ts) takes back a single card's writes
  */
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { actionItems, captureJobs, contactOpportunities, contacts, ignoredPeople, interactionMentions, interactions, meetingSessions, noteBatches, reminders, type CaptureSourceKind, type NoteBatchMeeting, type NoteBatchResult, type ReminderActionKind, type ReminderOrigin, type ReminderPriority, type ReminderCategory } from "@/db/schema";
@@ -41,7 +43,7 @@ import type { ExtractedOpportunity } from "@/lib/opportunity-extract";
 import { syncMemoryChunkMentions } from "@/lib/memory-chunks";
 import { enrichmentKeyFacts, takeawaysToSummary } from "@/lib/capture/person-enrichment";
 import { identityKeysFor } from "@/lib/duplicates";
-import { findIdentityOwners, withoutOthersPhone } from "@/lib/contact-identity";
+import { findIdentityOwners, identitiesForContact, withoutOthersPhone } from "@/lib/contact-identity";
 import { isHandle } from "@/lib/contact-name-guess";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { splitName } from "@/lib/names/parse";
@@ -56,6 +58,13 @@ import { trackFollowUpSet } from "@/lib/reminder-writes";
 
 export type NoteBatchParticipantInput = {
   notes: string;
+  /**
+   * The review card this is, and when it was decided. With them a batch can be added to one
+   * person at a time: a card already in it is skipped by key, and one decided again since is
+   * told apart by its stamp. Callers that save everybody in one go leave them out.
+   */
+  key?: string;
+  stamp?: string;
   /**
    * The cached web brief this card was filled from (`capture/web-lookup.ts`). Not read
    * here: the capture runner attaches the brief's work history after the save.
@@ -225,15 +234,69 @@ type ReminderDraft = {
   importanceReason: string | null;
 };
 
+/** The columns a card can change on somebody already in Orbit: what taking them back restores. */
+const CARD_COLUMNS = {
+  fullName: contacts.fullName,
+  firstName: contacts.firstName,
+  lastName: contacts.lastName,
+  nameGuess: contacts.nameGuess,
+  namePronunciation: contacts.namePronunciation,
+  company: contacts.company,
+  companyId: contacts.companyId,
+  title: contacts.title,
+  location: contacts.location,
+  school: contacts.school,
+  email: contacts.email,
+  phone: contacts.phone,
+  linkedinUrl: contacts.linkedinUrl,
+  xHandle: contacts.xHandle,
+  website: contacts.website,
+  industry: contacts.industry,
+  howMet: contacts.howMet,
+  aiSummary: contacts.aiSummary,
+  keyFacts: contacts.keyFacts,
+  sharedInterests: contacts.sharedInterests,
+  relationshipScore: contacts.relationshipScore,
+  statedCloseness: contacts.statedCloseness,
+  cadenceDays: contacts.cadenceDays,
+  cadencePhrase: contacts.cadencePhrase,
+  cadenceSource: contacts.cadenceSource,
+  cadenceSetAt: contacts.cadenceSetAt,
+  nextFollowUpAt: contacts.nextFollowUpAt,
+  fieldSources: contacts.fieldSources,
+  lastInteractionAt: contacts.lastInteractionAt,
+} as const;
+
+/** The columns only a person changes. One that differs from the save means somebody has been here. */
+export const OWNED_COLUMNS = [
+  "notes", "howMet", "metContext", "preferredName", "keyFacts", "sharedInterests", "relationshipScore", "priorityLevel", "constellationPin",
+] as const satisfies readonly (keyof typeof contacts.$inferSelect)[];
+
+/** What a person can edit on a conversation or a reminder. A fingerprint that moved means they did. */
+const NOTE_COLUMNS = ["rawNotes", "aiSummary", "actionItems", "interactionType", "interactionDate"] as const satisfies readonly (keyof typeof interactions.$inferSelect)[];
+const REMINDER_COLUMNS = ["title", "description", "dueDate", "listId", "priority", "category", "actionKind"] as const satisfies readonly (keyof typeof reminders.$inferSelect)[];
+
+type SavedUndo = NonNullable<NoteBatchResult["participants"][number]["undo"]>;
+
+const pick = (row: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]));
+const fingerprint = (row: Record<string, unknown>, keys: readonly string[]) => createHash("sha256").update(JSON.stringify(pick(row, keys))).digest("hex");
+export const noteFingerprint = (row: typeof interactions.$inferSelect) => fingerprint(row, NOTE_COLUMNS);
+export const reminderFingerprint = (row: typeof reminders.$inferSelect) => fingerprint(row, REMINDER_COLUMNS);
+
 export type SaveNoteBatchOptions = {
   /**
-   * Pick up a batch whose previous attempt threw part-way (`status = "failed"`). The
-   * participants that already landed are skipped — their contacts and interactions exist —
-   * and every later step re-runs on its own idempotency keys. The batch row is reused, so
-   * the history shows one capture, not one per attempt. See `runSave` in
-   * `capture-job-runner.ts`.
+   * Add to a batch that is not finished: one whose previous attempt threw part-way
+   * (`failed`), or one still being checked person by person (`saving`). The participants
+   * that already landed are skipped — their contacts and interactions exist — and every
+   * later step re-runs on its own idempotency keys. The batch row is reused, so the history
+   * shows one capture, not one per attempt. Only for a caller that knows nobody else is
+   * writing it: `capture-job-runner.ts` holds the job's claim.
    */
   resumeBatchId?: string;
+  /** The id for a new batch, when the caller wrote it down first so a crash cannot orphan it. */
+  batchId?: string;
+  /** More people may follow: leave the batch `saving`, so nothing reads it as a finished capture. */
+  partial?: boolean;
 };
 
 export async function saveNoteBatch(
@@ -267,24 +330,31 @@ export async function saveNoteBatch(
   // that finds `saving` is looking at a runner mid-write; `failed` is an attempt that threw,
   // with `result` holding exactly what landed.
   let batchId: string;
-  let skipParticipants = 0;
+  let toSave = input.participants;
+  // Kept from the save that made each one: by now the person may have edited it.
+  const savedReminders = new Map<string, string | undefined>();
   if (opts.resumeBatchId) {
     const prior = await db.query.noteBatches.findFirst({
       where: and(eq(noteBatches.id, opts.resumeBatchId), eq(noteBatches.userId, userId)),
     });
-    if (!prior || prior.status !== "failed") throw new Error("That capture cannot be resumed");
+    if (!prior || (prior.status !== "failed" && prior.status !== "saving")) throw new Error("That capture cannot be resumed");
     batchId = prior.id;
     result = { ...emptyNoteBatchResult(), ...prior.result, skipped: result.skipped, meeting: result.meeting };
+    result.skipped.duplicate = result.participants.filter((p) => p.duplicate).length;
     // Everything after the participant loop is rebuilt from scratch on its own keys.
     result.mentions = [];
     result.unresolvedMentions = [];
+    for (const r of result.reminders) savedReminders.set(r.id, r.saved);
     result.reminders = [];
-    skipParticipants = Math.min(result.participants.length, input.participants.length);
+    // By card where the batch says which cards it holds, else by count: they land in order.
+    const landed = new Set(result.participants.map((p) => p.key).filter(Boolean));
+    toSave = landed.size ? toSave.filter((p) => !p.key || !landed.has(p.key)) : toSave.slice(result.participants.length);
     await db.update(noteBatches).set({ status: "saving" }).where(eq(noteBatches.id, batchId));
   } else {
     const [batch] = await db
       .insert(noteBatches)
       .values({
+        ...(opts.batchId ? { id: opts.batchId } : {}),
         userId,
         sourceHash: input.sourceHash,
         sourceText: input.sourceText,
@@ -312,10 +382,17 @@ export async function saveNoteBatch(
   );
 
   const drafts: ReminderDraft[] = [];
+  // The reminders an earlier save of this batch wrote. Everything below that asks "does a
+  // reminder already say this?" asks them too, or a person saved on their own would be
+  // reminded twice about what one save of everybody reminds about once.
+  const earlier = opts.resumeBatchId
+    ? await db.select().from(reminders).where(and(eq(reminders.userId, userId), eq(reminders.noteBatchId, batchId)))
+    : [];
+  const landedInteractionIds = result.participants.map((p) => p.interactionId).filter((id): id is string => Boolean(id));
 
   try {
     // 1. Participants → contacts + interactions.
-    for (const p of input.participants.slice(skipParticipants)) {
+    for (const p of toSave) {
       const { parsed } = p;
       let contactId = p.mergeContactId || null;
       // A combined upload has one card per note, so the same new person can arrive twice.
@@ -324,6 +401,7 @@ export async function saveNoteBatch(
         contactId = contactIdByName.get(parsed.name.trim().toLowerCase()) ?? null;
       }
       let wasCreated = false;
+      let undo: SavedUndo | undefined;
       // Spec §3: a capture that asks for a reminder also moves the contact's own
       // follow-up stamp, on create AND on merge — the profile's "next follow-up" and
       // the follow-up queue read this column, not the reminder rows.
@@ -394,22 +472,7 @@ export async function saveNoteBatch(
         // outranks one a note happened to mention. Key facts accumulate — writing the note's
         // list outright would delete everything earlier notes taught Orbit about them.
         const [current] = await db
-          .select({
-            fullName: contacts.fullName,
-            phone: contacts.phone,
-            xHandle: contacts.xHandle,
-            website: contacts.website,
-            school: contacts.school,
-            industry: contacts.industry,
-            keyFacts: contacts.keyFacts,
-            company: contacts.company,
-            title: contacts.title,
-            location: contacts.location,
-            email: contacts.email,
-            linkedinUrl: contacts.linkedinUrl,
-            howMet: contacts.howMet,
-            aiSummary: contacts.aiSummary,
-          })
+          .select(CARD_COLUMNS)
           .from(contacts)
           .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
           .limit(1);
@@ -431,7 +494,8 @@ export async function saveNoteBatch(
         const priorFacts = current?.keyFacts ?? [];
         const priorKeys = new Set(priorFacts.map((f) => f.trim().toLowerCase()));
         const addedFacts = noteFacts.filter((f) => !priorKeys.has(f.trim().toLowerCase()));
-        await updateContactForUser(
+        const priorIdentities = p.key ? new Set((await identitiesForContact(userId, contactId)).map((k) => `${k.kind}:${k.value}`)) : null;
+        const after = await updateContactForUser(
           userId,
           contactId,
           {
@@ -451,7 +515,19 @@ export async function saveNoteBatch(
           { ...WRITE_OPTS, by: p.fillOnly ? "unattended_capture" : "capture" }
         );
         // Added, never replaced, and without reading the current list first (audit M-13).
-        if (tagNames?.length) await addTagsForUser(userId, contactId, tagNames);
+        const tags = tagNames?.length ? await addTagsForUser(userId, contactId, tagNames) : [];
+        if (priorIdentities && current && after) {
+          const changed = Object.keys(CARD_COLUMNS).filter(
+            (k) => JSON.stringify(current[k as keyof typeof current]) !== JSON.stringify(after[k as keyof typeof after])
+          );
+          undo = {
+            // Moved by the conversation logged below, not by this update, so kept regardless.
+            before: { ...pick(current, changed), lastInteractionAt: current.lastInteractionAt },
+            after: pick(after, changed),
+            tags,
+            identities: identityKeysFor(fields).filter((k) => !priorIdentities.has(`${k.kind}:${k.value}`)),
+          };
+        }
         updated += 1;
       } else {
         if (!parsed.name) throw new Error("A name is required to create a contact");
@@ -471,6 +547,7 @@ export async function saveNoteBatch(
         contactId = row.id;
         created += 1;
         wasCreated = true;
+        if (p.key) undo = { before: null, after: pick(row, OWNED_COLUMNS), tags: p.tagNames, identities: [] };
       }
       contactIds.push(contactId);
       if (parsed.name) contactIdByName.set(parsed.name.trim().toLowerCase(), contactId);
@@ -496,7 +573,13 @@ export async function saveNoteBatch(
       );
       interactionIdByContact.set(contactId, row.id);
       if (!interactionCreated) result.skipped.duplicate += 1;
-      result.participants.push({ contactId, interactionId: row.id, name: parsed.name || "Unnamed", created: wasCreated, duplicate: !interactionCreated });
+      result.participants.push({
+        contactId, interactionId: row.id, name: parsed.name || "Unnamed", created: wasCreated, duplicate: !interactionCreated,
+        ...(p.key ? { key: p.key, stamp: p.stamp, undo: undo && interactionCreated ? { ...undo, note: noteFingerprint(row) } : undo } : {}),
+      });
+      // On the record before the next person: a function killed between two people must not
+      // leave somebody in contacts that Back and Undo know nothing about.
+      if (p.key) await db.update(noteBatches).set({ result }).where(eq(noteBatches.id, batchId));
 
       // 1c. Typed opportunities. After the interaction, so `source_interaction_id` can point
       //     at it. Hashed on (sourceHash, contactId, kind, label) so a re-paste creates
@@ -570,17 +653,11 @@ export async function saveNoteBatch(
     // 1a (resumed). The skipped participants' action items were written by the previous
     //     attempt, but their window drafts lived only in that attempt's memory. Rebuilt here
     //     from the rows, exactly as 1a builds them, so a resume reminds about the same things.
-    if (skipParticipants > 0) {
-      const priorInteractionIds = result.participants
-        .slice(0, skipParticipants)
-        .map((p) => p.interactionId)
-        .filter((id): id is string => Boolean(id));
-      const openItems = priorInteractionIds.length
-        ? await db
-            .select({ id: actionItems.id, text: actionItems.text, interactionId: actionItems.interactionId, contactId: actionItems.contactId })
-            .from(actionItems)
-            .where(and(eq(actionItems.userId, userId), inArray(actionItems.interactionId, priorInteractionIds), isNull(actionItems.reminderId)))
-        : [];
+    if (landedInteractionIds.length) {
+      const openItems = await db
+        .select({ id: actionItems.id, text: actionItems.text, interactionId: actionItems.interactionId, contactId: actionItems.contactId })
+        .from(actionItems)
+        .where(and(eq(actionItems.userId, userId), inArray(actionItems.interactionId, landedInteractionIds), isNull(actionItems.reminderId)));
       for (const item of openItems) {
         if (!item.contactId) continue;
         drafts.push({
@@ -688,7 +765,7 @@ export async function saveNoteBatch(
       if (!p.createReminder || !p.parsed.name) continue;
       const contactId = contactIdByName.get(p.parsed.name.trim().toLowerCase());
       if (!contactId) continue;
-      if (drafts.some((d) => d.contactId === contactId)) continue;
+      if ([...drafts, ...earlier].some((d) => d.contactId === contactId)) continue;
       const days = p.followUpDays || p.parsed.follow_up_days || DEFAULT_FOLLOW_UP_WINDOW_DAYS;
       const title = p.parsed.follow_up_recommendation || `Follow up with ${p.parsed.name}`;
       drafts.push({
@@ -720,7 +797,7 @@ export async function saveNoteBatch(
       if (!text) continue;
       const prefix = MEETING_REMINDER_PREFIX[extra.kind];
       const title = prefix && !text.toLowerCase().startsWith(prefix.trim().toLowerCase()) ? `${prefix}${text}` : text;
-      if (drafts.some((d) => titlesCollide(d.title, text) || titlesCollide(d.title, title))) continue;
+      if ([...drafts, ...earlier].some((d) => titlesCollide(d.title, text) || titlesCollide(d.title, title))) continue;
       const contactId = extra.ownerName ? contactIdByName.get(extra.ownerName.trim().toLowerCase()) ?? null : null;
       drafts.push({
         contactId,
@@ -751,7 +828,10 @@ export async function saveNoteBatch(
     //    one yields to a dated commitment for the same contact that says the same thing
     //    (see `dropSupersededWindowDrafts`), so one follow-up never becomes two reminders.
     //    The review's Save button counts with the same function (`planReminders`).
-    const windowKept = dropSupersededWindowDrafts(drafts, (d) => d.contactId);
+    const already = earlier.flatMap((r) => (r.dueDate ? [{ ...r, dueDate: r.dueDate }] : []));
+    const windowKept = dropSupersededWindowDrafts<ReminderDraft | (typeof already)[number]>([...drafts, ...already], (d) => d.contactId).filter(
+      (d): d is ReminderDraft => !("itemHash" in d)
+    );
 
     //    Across batches: a person's pending reminder from an earlier note already says it.
     //    Only window-dated drafts (a date Orbit chose) yield; a draft with a date the note
@@ -787,9 +867,10 @@ export async function saveNoteBatch(
     //    remaining idempotent across re-pastes — `action_items` rows are keyed by
     //    (interactionId, text) and the interaction by externalId, so a re-paste resolves to
     //    the same item id and therefore the same hash.
+    let inserted: (typeof reminders.$inferSelect)[] = [];
     if (kept.length) {
       const listId = await getInboxListId(userId);
-      const inserted = await db
+      inserted = await db
         .insert(reminders)
         .values(
           kept.map((d) => ({
@@ -822,18 +903,21 @@ export async function saveNoteBatch(
         )
         .onConflictDoNothing({ target: [reminders.userId, reminders.itemHash] })
         .returning();
-      remindersCreated = inserted.length;
       // Deterministic per (reminder, due day), so the resumed save of a crashed job is a no-op.
       if (input.trackFollowUps) {
         for (const r of inserted) trackFollowUpSet(userId, r, "capture");
       }
-      // A resumed save re-offers the drafts the failed attempt already inserted; the conflict
-      // on itemHash drops them from `inserted`, so the result would forget them. Fold the
-      // batch's existing rows back in so the result lists every reminder this capture made.
-      const landed = opts.resumeBatchId
-        ? await db.select().from(reminders).where(and(eq(reminders.userId, userId), eq(reminders.noteBatchId, batchId)))
-        : inserted;
+    }
+    // A resumed save re-offers the drafts an earlier one already inserted; the conflict on
+    // itemHash drops them from `inserted`, so the result would forget them. Fold the batch's
+    // existing rows back in so the result lists every reminder this capture made.
+    const landed = opts.resumeBatchId
+      ? await db.select().from(reminders).where(and(eq(reminders.userId, userId), eq(reminders.noteBatchId, batchId)))
+      : inserted;
+    remindersCreated = landed.length;
+    if (landed.length) {
       const reminderByActionItem = new Map<string, string>();
+      const byCard = result.participants.some((p) => p.key);
       for (const r of landed) {
         result.reminders.push({
           id: r.id, contactId: r.contactId, title: r.title, dueIso: isoDay(new Date(r.dueDate!)),
@@ -843,6 +927,7 @@ export async function saveNoteBatch(
           category: r.category,
           timingRationale: r.timingRationale,
           importanceReason: r.importanceReason,
+          ...(byCard ? { saved: savedReminders.get(r.id) ?? reminderFingerprint(r) } : {}),
         });
         if (r.actionItemId) {
           reminderByActionItem.set(r.actionItemId, r.id);
@@ -889,7 +974,7 @@ export async function saveNoteBatch(
   if (needStamp.length) {
     await db.update(contacts).set({ embeddingStaleAt: new Date() }).where(and(eq(contacts.userId, userId), inArray(contacts.id, needStamp)));
   }
-  await db.update(noteBatches).set({ result, status: "saved" }).where(eq(noteBatches.id, batchId));
+  await db.update(noteBatches).set({ result, status: opts.partial ? "saving" : "saved" }).where(eq(noteBatches.id, batchId));
   await markRadarDirty(userId, { contactIds });
   return { batchId, created, updated, contactIds, remindersCreated, result };
 }

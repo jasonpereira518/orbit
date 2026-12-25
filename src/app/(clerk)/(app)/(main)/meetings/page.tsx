@@ -21,6 +21,7 @@ import { featureDenial, getEntitlements } from "@/lib/entitlements";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { getResumableMeeting } from "@/lib/meeting-sessions";
 import { listMeetingsFor, type MeetingSourceFilter } from "@/lib/meetings-list";
+import { countDecisions } from "@/lib/capture/review-reducer";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Meetings" };
@@ -103,7 +104,7 @@ export default async function MeetingsPage({
         description="Record a call and Orbit summarizes it and pulls out the people. Everything you’ve recorded or synced is below."
       />
 
-      {stale && <StaleDraftNotice key={stale.id} jobId={stale.id} kind="meeting" updatedAt={stale.updatedAt} itemCount={stale.result?.items?.length ?? 0} path="/meetings" />}
+      {stale && <StaleDraftNotice key={stale.id} jobId={stale.id} kind="meeting" updatedAt={stale.updatedAt} itemCount={countDecisions(stale.result?.items ?? [], stale.decisions).pending} path="/meetings" />}
 
       <CaptureFlowLazy
         // Resume (`?job=`) remounts the flow so it opens that draft, as on /capture.

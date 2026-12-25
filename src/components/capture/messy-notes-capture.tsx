@@ -37,7 +37,6 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   FIELD_BARE,
-  FIELD_SHELL,
   MentionComposer,
 } from "@/components/composer/mention-composer";
 import { MarkdownToolbar } from "@/components/composer/markdown-toolbar";
@@ -117,7 +116,8 @@ export function MessyNotesCapture({
   const canExtract = !busy && !offline && Boolean(notes.trim()) && (ingest.hasApiKey || linkedInOnly);
   // From a person's page the note is about them, so the box asks about them by first name.
   const firstName = preferredContactName?.trim().split(/\s+/)[0];
-  const placeholder = firstName ? `What happened with ${firstName}?` : "Who did you meet? Jot it down messy.";
+  // The question itself is the page's opening line; the box shows what an answer looks like.
+  const placeholder = firstName ? `What you talked about, what ${firstName} asked for, what comes next…` : "Names, where you met, what you talked about, what you promised…";
   const [restored, setRestored] = useState(false);
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const mod = useModKeyLabel();
@@ -335,7 +335,7 @@ export function MessyNotesCapture({
       {...tourAnchor("capture.notes")}
       {...dropProps}
       className={cn(
-        "space-y-4 rounded-2xl border border-border/70 bg-card p-5 transition-colors sm:p-6",
+        "space-y-4 rounded-[1.375rem] border border-border/70 bg-card p-5 shadow-md transition-[border-color,box-shadow] duration-fast has-[#capture-notes:focus]:border-ring/60 sm:p-6",
         dragging && "border-dashed border-import-scan bg-import-scan/5"
       )}
     >
@@ -356,13 +356,17 @@ export function MessyNotesCapture({
         </p>
       )}
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="capture-notes">Your notes</Label>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Label htmlFor="capture-notes" className="sr-only">
+            Your notes
+          </Label>
+          {/* The formatting row and the tips share the card's top line; the notes start under it. */}
+          <MarkdownToolbar textareaRef={notesRef} disabled={extracting} className="-ml-1" />
+          <div className="ml-auto flex items-center gap-2">
             {restored && notes.trim() && (
               <button
                 type="button"
-                className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                className="type-meta underline-offset-2 hover:underline"
                 onClick={() => {
                   setNotes("");
                   setMentionPicks([]);
@@ -370,21 +374,58 @@ export function MessyNotesCapture({
                   if (draftKey) clearCaptureDraft(window.localStorage, draftKey);
                 }}
               >
-                Restored from your last visit · clear
+                Restored from your last visit. Clear
               </button>
             )}
-            {/* Above the box rather than inside it: the box's top-right is the tips button's,
-                and a row of buttons over the first line would need the text pushed down. */}
-            <MarkdownToolbar textareaRef={notesRef} disabled={extracting} />
+            <Popover>
+              <PopoverTrigger
+                aria-label="Show tips and examples"
+                className="tap-target relative flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <Info className="size-4" />
+              </PopoverTrigger>
+              <PopoverContent
+                side="bottom"
+                align="end"
+                // Below the button, or above it when there's no room: never beside it, and
+                // shifted rather than flipped along the edge, so scrolling only ever moves it
+                // between two spots.
+                collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
+                className="w-80 space-y-2 text-xs leading-relaxed">
+                <p className="text-sm font-medium text-foreground">Tips</p>
+                <p className="text-muted-foreground">
+                  Type <span className="font-medium text-foreground">@</span> to name someone already
+                  in your orbit, or paste a LinkedIn profile URL on its own to log someone.
+                </p>
+                <p className="text-muted-foreground">
+                  Drop a file anywhere on this card, or paste a screenshot.
+                </p>
+                <p className="text-muted-foreground">
+                  Markdown works: <span className="font-medium text-foreground">**bold**</span>,{" "}
+                  <span className="font-medium text-foreground">_italic_</span>,{" "}
+                  <span className="font-medium text-foreground"># heading</span>,{" "}
+                  <span className="font-medium text-foreground">- list</span>. {mod}+B and {mod}+I
+                  format the selection, Enter continues a list, Tab indents it.
+                </p>
+                <p className="pt-1 font-medium text-foreground">Example note</p>
+                <div className="space-y-1.5 rounded-lg bg-muted/50 p-2.5 text-muted-foreground">
+                  <p>AWS Summit afterparty — talked with a few people over drinks about AI tooling.</p>
+                  <p>Met Sarah Chen — she leads Codex partnerships at OpenAI.</p>
+                  <p>Also caught up with Marcus Lee (Stripe, recruiting). He offered an intro to their AI infra team.</p>
+                </div>
+                <p className="text-muted-foreground">
+                  Or paste nothing but a profile URL: linkedin.com/in/sarah-chen
+                </p>
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
         {/* `relative` so the `@` menu — which `MentionComposer` renders as a sibling of the
             field box — anchors to the notes box rather than to the whole card. Below it
             rather than above: this box is most of a screen tall and you type at the bottom
             of it, so a menu above the box would open a long way from the caret. */}
-        <div className="group/notes relative mt-2">
+        <div className="relative mt-3">
           <MentionComposer
-            className={FIELD_SHELL}
             textareaRef={notesRef}
             value={ingest.notes}
             onValueChange={ingest.setNotes}
@@ -397,12 +438,10 @@ export function MessyNotesCapture({
             menuEnabled={!extracting}
             markdown
             id="capture-notes"
-            // Short native placeholder for screen readers only; the visible one is the centered
-            // overlay below (a native placeholder can't be vertically centered).
             placeholder={placeholder}
-            // pr-10 keeps the first line clear of the tips button; same box feeds the highlights.
-            boxClassName="py-2 pl-2.5 pr-10 text-base md:text-sm"
-            textareaClassName={cn("min-h-[220px] placeholder:text-transparent", FIELD_BARE)}
+            // The card is the field: no box inside the box. Same type feeds the highlights.
+            boxClassName="p-0 text-lg leading-[1.6] md:text-lg"
+            textareaClassName={cn("min-h-[13.75rem]", FIELD_BARE)}
             disabled={extracting}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
@@ -410,110 +449,64 @@ export function MessyNotesCapture({
               if (canExtract) onExtract();
             }}
           />
-          {!ingest.notes && (
-            <p
-              aria-hidden
-              // Gone the moment the box is focused, not only once text arrives.
-              className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center px-10 text-center text-sm text-muted-foreground transition-opacity duration-fast group-has-[textarea:focus]/notes:opacity-0"
-            >
-              {placeholder}
-            </p>
-          )}
-          <Popover>
-            <PopoverTrigger
-              aria-label="Show tips and examples"
-              className="absolute right-1.5 top-1.5 z-[2] flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Info className="size-4" />
-            </PopoverTrigger>
-            <PopoverContent
-              side="bottom"
-              align="end"
-              // Below the button, or above it when there's no room: never beside it, and
-              // shifted rather than flipped along the edge, so scrolling only ever moves it
-              // between two spots.
-              collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "none" }}
-              className="w-80 space-y-2 text-xs leading-relaxed">
-              <p className="text-sm font-medium text-foreground">Tips</p>
-              <p className="text-muted-foreground">
-                Type <span className="font-medium text-foreground">@</span> to name someone already
-                in your orbit, or paste a LinkedIn profile URL on its own to log someone.
-              </p>
-              <p className="text-muted-foreground">
-                Markdown works: <span className="font-medium text-foreground">**bold**</span>,{" "}
-                <span className="font-medium text-foreground">_italic_</span>,{" "}
-                <span className="font-medium text-foreground"># heading</span>,{" "}
-                <span className="font-medium text-foreground">- list</span>. {mod}+B and {mod}+I
-                format the selection, Enter continues a list, Tab indents it.
-              </p>
-              <p className="pt-1 font-medium text-foreground">Example note</p>
-              <div className="space-y-1.5 rounded-lg bg-muted/50 p-2.5 text-muted-foreground">
-                <p>AWS Summit afterparty — talked with a few people over drinks about AI tooling.</p>
-                <p>Met Sarah Chen — she leads Codex partnerships at OpenAI.</p>
-                <p>Also caught up with Marcus Lee (Stripe, recruiting). He offered an intro to their AI infra team.</p>
-              </div>
-              <p className="text-muted-foreground">
-                Or paste nothing but a profile URL: linkedin.com/in/sarah-chen
-              </p>
-            </PopoverContent>
-          </Popover>
         </div>
       </div>
 
-      <div className="space-y-2">
-        <ScanControls
-          accept={CAPTURE_FILE_ACCEPT}
-          disabled={busy}
-          onRawFiles={ingest.handleFilesSelected}
-          onPages={ingest.ingestScanPages}
-          onFiles={(files) => void acceptDropped(files)}
-          onUploadClick={() => setUploadOpen(true)}
-          onTranscript={(text, sources, jobId) => ingest.onPhoneTranscript(text, sources, jobId ?? null)}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Each picked doc becomes its own job in this upload's queue, never box text —
-              the same rule as a multi-file drop. */}
-          <DriveCaptureButton
-            drive={drive}
-            canUseSync={canUseSync}
-            disabled={busy || !ingest.hasApiKey}
-            onQueued={(ids) => onQueued?.(ids)}
+      <div className="flex flex-col gap-3 border-t border-border/70 pt-4 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:gap-0.5">
+          <ScanControls
+            quiet
+            accept={CAPTURE_FILE_ACCEPT}
+            disabled={busy}
+            onRawFiles={ingest.handleFilesSelected}
+            onPages={ingest.ingestScanPages}
+            onFiles={(files) => void acceptDropped(files)}
+            onUploadClick={() => setUploadOpen(true)}
+            onTranscript={(text, sources, jobId) => ingest.onPhoneTranscript(text, sources, jobId ?? null)}
           />
-          {(ingest.busy || preparing) && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" /> Reading…
-              {ingest.busy && <StopReadingButton onStop={ingest.cancel} />}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Each picked doc becomes its own job in this upload's queue, never box text —
+                the same rule as a multi-file drop. */}
+            <DriveCaptureButton
+              drive={drive}
+              canUseSync={canUseSync}
+              disabled={busy || !ingest.hasApiKey}
+              onQueued={(ids) => onQueued?.(ids)}
+            />
+            {(ingest.busy || preparing) && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" /> Reading…
+                {ingest.busy && <StopReadingButton onStop={ingest.cancel} />}
+              </span>
+            )}
+            <IngestMeta fileName={ingest.fileName} sources={ingest.sources} />
+          </div>
+        </div>
+        <Button
+          {...tourAnchor("capture.extract")}
+          disabled={!canExtract}
+          aria-keyshortcuts="Meta+Enter Control+Enter"
+          className="h-11 w-full shrink-0 rounded-full px-6 md:w-auto"
+          onClick={onExtract}
+        >
+          {offline
+            ? "Offline"
+            : linkedInOnly
+              ? extracting
+                ? "Looking up…"
+                : pastedProfiles.length === 1
+                  ? "Look up profile"
+                  : `Look up ${pastedProfiles.length} profiles`
+              : extracting
+                ? "Reading…"
+                : "Extract people"}
+          {canExtract && (
+            <span aria-hidden className="ml-1 hidden text-xs opacity-70 md:inline">
+              {mod === "⌘" ? "⌘↵" : "Ctrl ↵"}
             </span>
           )}
-          <IngestMeta fileName={ingest.fileName} sources={ingest.sources} />
-        </div>
-        <p className="hidden text-xs text-muted-foreground md:block">Drop a file anywhere on this card, or paste a screenshot.</p>
+        </Button>
       </div>
-
-      <Button
-        {...tourAnchor("capture.extract")}
-        disabled={!canExtract}
-        aria-keyshortcuts="Meta+Enter Control+Enter"
-        className="w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto"
-        onClick={onExtract}
-      >
-        {offline
-          ? "Offline"
-          : linkedInOnly
-            ? extracting
-              ? "Looking up…"
-              : pastedProfiles.length === 1
-                ? "Look up profile"
-                : `Look up ${pastedProfiles.length} profiles`
-            : extracting
-              ? "Reading…"
-              : "Extract people"}
-        {canExtract && (
-          <span aria-hidden className="ml-1 hidden text-xs opacity-70 md:inline">
-            {mod === "⌘" ? "⌘↵" : "Ctrl ↵"}
-          </span>
-        )}
-      </Button>
 
       <UploadFilesDialog
         open={uploadOpen}

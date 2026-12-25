@@ -116,7 +116,7 @@ export function CaptureSourceCard({
   const current = viewing === null ? null : photos[viewing] ?? null;
 
   return (
-    <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+    <section className="space-y-4 rounded-[1.375rem] border border-border/70 bg-card p-5 shadow-md sm:p-6">
       {photos.length > 0 && (
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Photos">
           {photos.map((photo, index) => (
@@ -146,7 +146,7 @@ export function CaptureSourceCard({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-medium text-ink">
+          <h2 className="type-section">
             {readText ? "The text Orbit read" : "Your notes"}
           </h2>
           <Button variant="ghost" size="sm" onClick={copyNotes}>
@@ -156,16 +156,16 @@ export function CaptureSourceCard({
         </div>
         <div
           className={cn(
-            "relative overflow-hidden rounded-xl border border-border/60 bg-muted/30 px-3 py-2",
+            "relative overflow-hidden",
             !expanded && "max-h-56"
           )}
         >
           {readText ? (
-            <p className="text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground">
+            <p className="text-base leading-relaxed break-words whitespace-pre-wrap text-foreground">
               {sourceText}
             </p>
           ) : (
-            <div className="text-sm leading-relaxed break-words text-foreground">
+            <div className="text-base leading-relaxed break-words text-foreground">
               <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={NOTES_MARKDOWN} disallowedElements={NO_IMAGES}>
                 {sourceText}
               </ReactMarkdown>

@@ -9,6 +9,7 @@ import type { CaptureParseHints } from "@/lib/ai";
 import {
   bumpCaptureStallResumes,
   captureJobLooksStuck,
+  closeDiscardedBatches,
   createCaptureJob,
   discardCaptureBatchRows,
   discardCaptureJobRow,
@@ -24,15 +25,19 @@ import {
   recordCaptureDecisionRow,
   recordCaptureDecisionsBulkRow,
   restoreCaptureJobRow,
+  savedPeopleNames,
+  startCaptureSaveRow,
   mergeCaptureBatchRows,
   toCaptureJobView,
+  type CaptureJobRow,
   type CaptureJobView,
 } from "@/lib/capture-jobs";
-import { runCaptureJobById } from "@/lib/capture-job-runner";
+import { runCaptureJobById, saveCheckedPeople, undoSavedPerson } from "@/lib/capture-job-runner";
 import { getDb } from "@/db";
 import { captureJobs } from "@/db/schema";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
+import { acceptedPeople, firstPendingIndex } from "@/lib/capture/review-reducer";
 import { ACTIVE_CAPTURE_JOB_STATUSES } from "@/lib/capture/types";
 import type {
   CaptureDecision,
@@ -75,6 +80,21 @@ const DUPLICATE_NOTES_COPY = "You’ve already captured these notes";
 
 function kick(id: string) {
   after(() => runCaptureJobById(id).catch(() => null));
+}
+
+/**
+ * Save who has been checked so far, after the answer: the next card never waits for it. Only
+ * a verdict that changes somebody's place in contacts asks for it. An edit on an open card,
+ * or a skip before anybody was kept, has nothing to write; nor has the last card, which the
+ * page follows with Save itself.
+ */
+function kickPeople(row: CaptureJobRow, verdicts: (CaptureDecision | CapturePendingCard | null)[]) {
+  const items = row.result?.items ?? [];
+  if (firstPendingIndex(items, row.decisions) === -1 && acceptedPeople(items, row.decisions).length) return;
+  const kept = verdicts.some((d) => d && "decision" in d && d.decision === "accept");
+  // An upload's files each hold their own batch, so the review itself cannot say.
+  if (!kept && !row.noteBatchId && !row.result?.parts?.length) return;
+  after(() => saveCheckedPeople(row.id).catch(() => null));
 }
 
 const JOB_ID = /^[0-9a-f-]{36}$/i;
@@ -298,6 +318,8 @@ export async function queueCaptureJob(input: {
               ne(captureJobs.sourceKind, "api")
             )
           );
+        // Whoever was already checked in it is in contacts, and stays.
+        await closeDiscardedBatches(userId);
       }
       row = await createCaptureJob(userId, {
         // `"api"` is reserved for src/app/api/v1/notes/route.ts alone — see the type's own
@@ -354,6 +376,7 @@ export async function recordCaptureDecision(
       parsed.value.decision
     );
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
+    kickPeople(row, [parsed.value.decision]);
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
     return { ok: false, error: await actionFailure(err, "Couldn’t save that decision — it’ll be asked again", "capture-jobs.record-capture-decision") };
@@ -376,6 +399,7 @@ export async function recordCaptureDecisionsBulk(
     ({ jobId, decisions } = parsed.value);
     const row = await recordCaptureDecisionsBulkRow(userId, jobId, decisions);
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
+    kickPeople(row, Object.values(decisions));
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
     return { ok: false, error: await actionFailure(err, "Couldn’t save decisions — try again?", "capture-jobs.record-capture-decisions-bulk") };
@@ -411,18 +435,7 @@ export async function recordCaptureChoices(
 export async function saveCaptureJob(jobId: string): Promise<Ok | Fail> {
   try {
     const userId = await requireUserId();
-    const db = await getDb();
-    const [moved] = await db
-      .update(captureJobs)
-      .set({ status: "saving", error: null, claimToken: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(captureJobs.id, jobId),
-          eq(captureJobs.userId, userId),
-          inArray(captureJobs.status, ["ready", "reviewing", "failed"])
-        )
-      )
-      .returning();
+    const moved = await startCaptureSaveRow(userId, jobId);
     const row = moved ?? (await getCaptureJobRow(userId, jobId));
     if (!row) return { ok: false, error: "That capture no longer exists" };
     if (moved) {
@@ -442,12 +455,30 @@ export async function saveCaptureJob(jobId: string): Promise<Ok | Fail> {
 }
 
 /**
+ * Undo beside one name on the saved page. `outcome` is what became of them: `kept` when
+ * something about them has been changed since, and so was left as it is.
+ */
+export async function undoCapturedPerson(jobId: string, contactId: string): Promise<Ok | Fail> {
+  try {
+    const userId = await requireUserId();
+    const known = [jobId, contactId].every((id) => typeof id === "string" && JOB_ID.test(id));
+    const undone = known ? await undoSavedPerson(userId, jobId, contactId) : null;
+    if (!undone) return { ok: false, error: "They’re no longer part of this capture" };
+    revalidatePath("/contacts");
+    revalidatePath("/reminders");
+    return { ok: true, job: toCaptureJobView(undone.row) };
+  } catch (err) {
+    return { ok: false, error: await actionFailure(err, "Couldn’t undo that — try again?", "capture-jobs.undo-captured-person") };
+  }
+}
+
+/**
  * Throw a job away. `opts.stopping` is Stop pressed on an upload whose request may not have
  * created the row yet: the id was minted in the browser, so a miss leaves a discarded
  * tombstone under it and the late insert gives up (see `discardCaptureJobRow`). Only a
  * well-formed uuid can be tombstoned — anything else is not an id this app ever minted.
  */
-export async function discardCaptureJob(jobId: string, opts?: { stopping?: boolean }): Promise<{ ok: true } | Fail> {
+export async function discardCaptureJob(jobId: string, opts?: { stopping?: boolean }): Promise<{ ok: true; /** Already in contacts from it, and staying. */ saved: string[] } | Fail> {
   try {
     const userId = await requireUserId();
     const parsed = parseInput(discardCaptureJobSchema, { jobId, opts }, "capture-jobs.discard-capture-job");
@@ -455,9 +486,11 @@ export async function discardCaptureJob(jobId: string, opts?: { stopping?: boole
     ({ jobId, opts } = parsed.value);
     const tombstone =
       opts?.stopping === true && typeof jobId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId);
-    await discardCaptureJobRow(userId, jobId, { tombstone });
+    const discarded = await discardCaptureJobRow(userId, jobId, { tombstone });
     revalidatePath("/capture");
-    return { ok: true };
+    // ponytail: somebody still being written this second is missing from the sentence, not
+    // from contacts. Wait for the runner here if anyone ever notices.
+    return { ok: true, saved: discarded ? await savedPeopleNames(userId, jobId) : [] };
   } catch (err) {
     return { ok: false, error: await actionFailure(err, "Couldn’t clear that capture — try again?", "capture-jobs.discard-capture-job") };
   }

@@ -18,36 +18,32 @@ export const CAPTURE_MODES: ReadonlyArray<{ id: CaptureTab; label: string; blurb
     id: "messy",
     icon: NotebookPen,
     label: "Messy notes",
-    blurb:
-      "Paste notes about one person or many — typed, photographed, or a PDF. Orbit pulls each person out and you review them one card at a time.",
+    // The page's own opening line already covers this one.
+    blurb: "",
   },
   {
     id: "voice",
     icon: Mic,
     label: "Voice",
-    blurb:
-      "Just finished a conversation? Say who you met and what you agreed — Orbit transcribes it, then pulls out the people.",
+    blurb: "Say who you met and what you agreed. Orbit writes it down and pulls out the people.",
   },
   {
     id: "library",
     icon: Library,
     label: "Notes library",
-    blurb:
-      "Backfilling? Drop a folder of meeting notes and each file becomes its own meeting — its own date, its own people, its own entry on their timeline.",
+    blurb: "Drop a folder of meeting notes. Each file becomes its own meeting, with its own date and people.",
   },
   {
     id: "cloud",
     icon: Cloud,
     label: "Drive & OneDrive",
-    blurb:
-      "Pick meeting notes straight from Google Drive or OneDrive — one or a stack of them. Each becomes its own capture to review.",
+    blurb: "Pick meeting notes from Google Drive or OneDrive. Each becomes its own capture to review.",
   },
   {
     id: "imports",
     icon: Upload,
     label: "Imports",
-    blurb:
-      "Bring in your exports and accounts — a LinkedIn ZIP, contacts files, calendars, Google and Outlook. Once they're in, browse everything in Knowledge.",
+    blurb: "",
   },
 ];
 
@@ -107,7 +103,6 @@ export function CaptureTabs({
  */
 export function ImportsTabBar({ showCloud = false }: { showCloud?: boolean }) {
   const router = useRouter();
-  const blurb = CAPTURE_MODES.find((m) => m.id === "imports")?.blurb;
   return (
     <div className="space-y-2">
       <CaptureTabs
@@ -118,7 +113,6 @@ export function ImportsTabBar({ showCloud = false }: { showCloud?: boolean }) {
           if (next !== "imports") router.push(`/capture?mode=${next}`);
         }}
       />
-      {blurb && <p className="text-sm text-muted-foreground">{blurb}</p>}
     </div>
   );
 }

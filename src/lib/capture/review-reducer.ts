@@ -12,8 +12,10 @@ import type {
   CaptureJobStatus,
   CaptureOpportunityChoices,
   CapturePendingCard,
+  CaptureReminderChoices,
   OpportunityReviewItem,
 } from "@/lib/capture/types";
+import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
 import { clampCloseness } from "@/lib/capture/closeness";
 import {
   followUpDaysFor,
@@ -315,6 +317,65 @@ export function reminderTitleOverride(edited: unknown, parsed: string): string |
   if (typeof edited !== "string") return undefined;
   const t = edited.trim().slice(0, REMINDER_TITLE_MAX);
   return t && t !== parsed ? t : undefined;
+}
+
+/** The dated commitments as the review shows them: the parse's, with the stored ticks and edits on top. */
+export function suggestionsFromChoices(result: Pick<CaptureJobResult, "suggestedReminders">, choices: CaptureReminderChoices | undefined): SuggestionReviewItem[] {
+  const checked = new Set(choices?.checked ?? defaultReminderKeys(result.suggestedReminders));
+  return result.suggestedReminders.map((s) => {
+    const o = choices?.overrides?.[s.key];
+    return {
+      ...s,
+      title: reminderTitleOverride(o?.title, s.title) ?? s.title,
+      dueDateIso: o?.dueDateIso ?? s.dueDateIso,
+      checked: checked.has(s.key),
+      personNameOverride: o?.personName === undefined ? null : o.personName,
+    };
+  });
+}
+
+export function choicesFromSuggestions(items: readonly SuggestionReviewItem[], base: readonly { key: string; dueDateIso: string; title: string }[]): CaptureReminderChoices {
+  const overrides: CaptureReminderChoices["overrides"] = {};
+  for (const it of items) {
+    const original = base.find((b) => b.key === it.key);
+    const o: { personName?: string | null; dueDateIso?: string; title?: string } = {};
+    if (it.personNameOverride !== null) o.personName = it.personNameOverride;
+    if (original && it.dueDateIso !== original.dueDateIso) o.dueDateIso = it.dueDateIso;
+    const title = original ? reminderTitleOverride(it.title, original.title) : undefined;
+    if (title) o.title = title;
+    if (Object.keys(o).length) overrides[it.key] = o;
+  }
+  return { checked: items.filter((i) => i.checked).map((i) => i.key), overrides };
+}
+
+type ReminderOwner = Pick<SuggestionReviewItem, "personName" | "personNameOverride">;
+type NamedCard = { key: string; parsed: { name: string | null } };
+
+/** `name` is the card's name as it stands now, which may be a correction of the note's. */
+export function reminderBelongsTo(reminder: ReminderOwner, item: NamedCard, name: string): boolean {
+  const owner = planNameKey(reminder.personNameOverride ?? reminder.personName);
+  if (!owner) return false;
+  return owner === planNameKey(name) || (!reminder.personNameOverride && owner === planNameKey(item.parsed.name));
+}
+
+/**
+ * The reminders as they go to the save, once every card is decided. Reminders are ticked on
+ * their person's card, so a skipped person takes theirs with them; one that is about nobody
+ * here keeps its tick. A corrected name is written onto the reminder, because the save finds
+ * the contact by name.
+ */
+export function remindersToSave<R extends ReminderOwner & { checked: boolean }>(
+  reminders: readonly R[],
+  people: readonly { item: NamedCard; name: string; kept: boolean }[]
+): R[] {
+  return reminders.map((r) => {
+    const owners = people.filter((p) => reminderBelongsTo(r, p.item, p.name));
+    const owner = owners.find((p) => p.kept) ?? owners[0];
+    if (!owner) return r;
+    if (!owner.kept) return { ...r, checked: false };
+    const said = planNameKey(r.personNameOverride ?? r.personName);
+    return said === planNameKey(owner.name) ? r : { ...r, personNameOverride: owner.name };
+  });
 }
 
 /**
