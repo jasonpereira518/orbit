@@ -23,7 +23,7 @@ import { checker } from "./smoke/check";
 
 const USER = "smoke-draft-examples-user";
 const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
-const { check, rejects, done } = checker();
+const { check, done } = checker();
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 const JOINED = daysAgo(357);
@@ -285,7 +285,7 @@ async function main() {
     check("...nor everybody's", ids(await pick()) === "old-long", ids(await pick()));
 
     console.log("\nwhat a failure does");
-    await rejects("an error reaches the caller", () => pickExamples("smoke-draft-examples\0", {}));
+    check("an error reaches the caller", await pickExamples("smoke-draft-examples\0", {}).then(() => false, () => true));
 
     console.log("\npreferences deleted");
     await purgeUserData(USER, { keepSettings: true, only: ["preferences"] });
