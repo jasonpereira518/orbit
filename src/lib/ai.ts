@@ -84,7 +84,7 @@ import {
 import { geminiThinkingConfig, openaiCompletionOptions } from "@/lib/ai-request-options";
 import { EMBEDDING_MODELS, modelForOperation } from "@/lib/ai-models";
 import type { ThinkingConfig } from "@google/genai";
-import { anthropicAcceptsTemperature, anthropicEffort } from "@/lib/ai-providers";
+import { anthropicAcceptsTemperature, anthropicEffort, anthropicMaxTokens } from "@/lib/ai-providers";
 import { createEvidenceLedger, type EvidenceSource } from "@/lib/chat-evidence";
 import {
   cleanSingleLine,
@@ -735,7 +735,7 @@ async function completeJsonOnce(
         const client = await anthropicClient(grant);
         const response = await client.messages.create({
           model,
-          max_tokens: maxOutputTokens,
+          max_tokens: anthropicMaxTokens(model, maxOutputTokens),
           // Claude 4.7 and later reject sampling parameters with a 400.
           ...(anthropicAcceptsTemperature(model) ? { temperature } : {}),
           // `effort` and `format` share one `output_config`; spreading both would drop the first.
@@ -758,7 +758,8 @@ async function completeJsonOnce(
         }, { signal: callSignal() });
         report(tokensFromAnthropic(response));
         assertUsableFinish(anthropicFinish(response.stop_reason));
-        const block = response.content.find((b) => b.type === "text");
+        // The last one: with a schema, an earlier text block can hold unfinished JSON.
+        const block = response.content.findLast((b) => b.type === "text");
         if (!block || block.type !== "text" || !block.text) {
           throw new Error("Empty AI response");
         }
@@ -1025,7 +1026,7 @@ async function completeMultimodalJsonInner(
     }
     const response = await client.messages.create({
       model,
-      max_tokens: maxOutputTokens,
+      max_tokens: anthropicMaxTokens(model, maxOutputTokens),
       // Claude 4.7 and later reject sampling parameters with a 400.
       ...(anthropicAcceptsTemperature(model) ? { temperature } : {}),
       ...anthropicEffort(model),
