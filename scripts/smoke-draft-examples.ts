@@ -198,12 +198,14 @@ const cleaned = (text: string, fullName: string, preferredName: string | null = 
 function cleaning() {
   console.log("cleaning");
   const c = cleanExample("Hey Priya, great seeing you. Call me on +1 919 555 0100 or a@b.co, notes at https://x.co\n\nThanks,\nJay\n\nOn Tue, Nov 11, 2026 at 3:02 PM Sam <s@x.co> wrote:\n> Priya said hi", { fullName: "Priya Raman", preferredName: null })!;
-  check("name, contact details and the quoted reply are gone", c.text.startsWith("Hey {name},") && !/priya|919|@|https/i.test(c.text), JSON.stringify(c));
+  check("name, contact details and the quoted reply are gone", c.text.startsWith("Hey {Name},") && !/priya|919|@|https/i.test(c.text), JSON.stringify(c));
   check("words are counted before the cut", cleanExample("word ".repeat(200), SAM)!.words === 200 && cleanExample("word ".repeat(200), SAM)!.text.length <= 600);
   check("the cut never leaves half a word", /^(?:word )+word$/.test(cleanExample("word ".repeat(200), SAM)!.text));
   const today = "今日は".repeat(199);
   const cut = cleanExample(`${today}山田さんと話しました。`, { fullName: "山田 太郎", preferredName: null })!.text;
   check("...nor half a placeholder where there are no spaces", cut === today, cut.slice(-8));
+  const cutAt = (name: string) => cleanExample(`${"word ".repeat(118)}abc ${name} and more after it`, SAM)!.text;
+  check("...nor half of either spelling at the end of a cut", cutAt("Sam").endsWith("word abc") && cutAt("sam lee").endsWith("word abc"), cutAt("Sam").slice(-12));
   check("under eight words: nothing", cleanExample("Lunch on Friday works for me", SAM) === null);
   check("only links, or only a quoted reply: nothing", cleanExample(EVERY["only-links"]!.text!, SAM) === null && cleanExample(EVERY["only-a-quote"]!.text!, SAM) === null);
   const ja = "昨日の発表、すごくよかったよ！今度ゆっくり話を聞かせてほしいな。";
@@ -211,61 +213,64 @@ function cleaning() {
 
   console.log("\nthe recipient's name");
   const names: [label: string, got: string | undefined, want: string][] = [
-    ["full name, once", cleaned("Hi Priya Raman,", "Priya Raman"), "Hi {name},"],
+    ["full name, once", cleaned("Hi Priya Raman,", "Priya Raman"), "Hi {Name},"],
     ["the full name, in any case", cleaned("hi, this is for priya raman,", "Priya Raman"), "hi, this is for {name},"],
-    ["a part with a capital, anywhere", cleaned("hi PRIYA, or Ms Raman, not raman,", "Priya Raman"), "hi {name}, or Ms {name}, not raman,"],
+    ["a part with a capital, anywhere", cleaned("hi PRIYA, or Ms Raman, not raman,", "Priya Raman"), "hi {Name}, or Ms {Name}, not raman,"],
     ["opened in lower case: that part goes throughout", cleaned("hey priya, so good, thanks priya,", "Priya Raman"), "hey {name}, so good, thanks {name},"],
     ["...also when it opened with the full name", cleaned("hey priya raman, thanks priya,", "Priya Raman"), "hey {name}, thanks {name},"],
     ["...with both parts it opened with", cleaned("hey mary ann, thanks ann,", "Mary Ann Smith"), "hey {name}, thanks {name},"],
     ["in lower case further on, it opens nothing", cleaned("so good to see will there,", "Will Smith"), "so good to see will there,"],
     ["...and with the accent typed only once", cleaned("hola jose, gracias josé,", "José Nuñez"), "hola {name}, gracias {name},"],
-    ["a name that is also a word: only the name goes", cleaned("Hi Will, I will be in town,", "Will Smith"), "Hi {name}, I will be in town,"],
-    ["...right after it", cleaned("Hi Will, will you be in town,", "Will Smith"), "Hi {name}, will you be in town,"],
-    ["...with no last name", cleaned("Hi Will, I will be in town,", "Will"), "Hi {name}, I will be in town,"],
+    ["a name that is also a word: only the name goes", cleaned("Hi Will, I will be in town,", "Will Smith"), "Hi {Name}, I will be in town,"],
+    ["...right after it", cleaned("Hi Will, will you be in town,", "Will Smith"), "Hi {Name}, will you be in town,"],
+    ["...with no last name", cleaned("Hi Will, I will be in town,", "Will"), "Hi {Name}, I will be in town,"],
     ["...a last name that opens nothing", cleaned("hey tom, long time no see,", "Tom Long"), "hey {name}, long time no see,"],
-    ["...and with a capital it goes, name or not", cleaned("Hi Will, great chat. Will you be in town, or will Ann,", "Will Smith"), "Hi {name}, great chat. {name} you be in town, or will Ann,"],
+    ["...and with a capital it goes, name or not", cleaned("Hi Will, great chat. Will you be in town, or will Ann,", "Will Smith"), "Hi {Name}, great chat. {Name} you be in town, or will Ann,"],
     ["known gap: all in lower case", cleaned("hi will, i will be in town,", "Will Smith"), "hi {name}, i {name} be in town,"],
-    ["a nickname", cleaned("Hey Bob, Sam says hi,", "Robert Hale"), "Hey {name}, Sam says hi,"],
-    ["a nickname of the preferred name", cleaned("Hey Bob,", "R. J. Hale", "Rob"), "Hey {name},"],
+    ["a nickname", cleaned("Hey Bob, Sam says hi,", "Robert Hale"), "Hey {Name}, Sam says hi,"],
+    ["a nickname of the preferred name", cleaned("Hey Bob,", "R. J. Hale", "Rob"), "Hey {Name},"],
     ["a nickname opened in lower case", cleaned("hey bob, thanks bob,", "Robert Hale"), "hey {name}, thanks {name},"],
-    ["a nickname that is also a word, both ways", cleaned("Hi Drew, loved what you drew,", "Andrew Lane"), "Hi {name}, loved what you drew,"],
-    ["...and another", cleaned("Hi Bill, the bill is paid and I will come,", "William Lane"), "Hi {name}, the bill is paid and I will come,"],
-    ["preferred name", cleaned("Hi Pri,", "Priya Raman", "Pri"), "Hi {name},"],
-    ["possessive", cleaned("loved Priya's talk and Priya’s slides,", "Priya Raman"), "loved {name}'s talk and {name}’s slides,"],
-    ["whole words only", cleaned("same sample, Sam,", "Sam Lee"), "same sample, {name},"],
+    ["a nickname that is also a word, both ways", cleaned("Hi Drew, loved what you drew,", "Andrew Lane"), "Hi {Name}, loved what you drew,"],
+    ["...and another", cleaned("Hi Bill, the bill is paid and I will come,", "William Lane"), "Hi {Name}, the bill is paid and I will come,"],
+    ["preferred name", cleaned("Hi Pri,", "Priya Raman", "Pri"), "Hi {Name},"],
+    ["possessive", cleaned("loved Priya's talk and Priya’s slides,", "Priya Raman"), "loved {Name}'s talk and {Name}’s slides,"],
+    ["whole words only", cleaned("same sample, Sam,", "Sam Lee"), "same sample, {Name},"],
     ["one-letter and empty parts change nothing", cleaned("a plan b a", "A B", " "), "a plan b a"],
-    ["an initial is skipped, the last name isn't", cleaned("Hi J, a Raman", "J. Raman"), "Hi J, a {name}"],
-    ["a middle name goes too", cleaned("Hi Ann,", "Mary Ann Smith"), "Hi {name},"],
-    ["a particle on its own stays", cleaned("la casa de Juan,", "Juan de la Cruz"), "la casa de {name},"],
-    ["letters after a name", cleaned("Hi John Smith,", "John Smith, MBA"), "Hi {name},"],
-    ["characters a pattern would read", cleaned("Hi Cee (C+) Lee,", "Cee (C+) Lee"), "Hi {name},"],
-    ["an unclosed bracket", cleaned("Hi Cee,", "Cee (Lee"), "Hi {name},"],
-    ["either apostrophe", cleaned("Hi O’Brien,", "Sean O'Brien"), "Hi {name},"],
-    ["accents, typed or not", cleaned("Hola José, Jose, Núñez,", "José Nuñez"), "Hola {name}, {name}, {name},"],
-    ["accents stored as two characters", cleaned("Hola José,", "José Núñez".normalize("NFD")), "Hola {name},"],
-    ["an accent is part of the word", cleaned("Évariste, Éva,", "Éva Kiss"), "Évariste, {name},"],
-    ["Cyrillic", cleaned("Привет, Иван, Иванов,", "Иван Петров"), "Привет, {name}, Иванов,"],
-    ["Japanese, with nothing around the name", cleaned("山田太郎さん、山田さん、", "山田 太郎"), "{name}さん、{name}さん、"],
-    ["Korean, with an ending on the name", cleaned("민수씨,", "김 민수"), "{name}씨,"],
-    ["Korean, never part of a syllable", cleaned("수집, 수직, 수지씨,", "김 수지"), "수집, 수직, {name}씨,"],
-    ["Japanese, where a voiced sound is another letter", cleaned("バナナ、ハナさん、", "佐藤 ハナ"), "バナナ、{name}さん、"],
-    ["a degree is not a name", cleaned("Hi John, how is the PhD going,", "John Smith PhD"), "Hi {name}, how is the PhD going,"],
+    ["an initial is skipped, the last name isn't", cleaned("Hi J, a Raman", "J. Raman"), "Hi J, a {Name}"],
+    ["a middle name goes too", cleaned("Hi Ann,", "Mary Ann Smith"), "Hi {Name},"],
+    ["a particle on its own stays", cleaned("la casa de Juan,", "Juan de la Cruz"), "la casa de {Name},"],
+    ["letters after a name", cleaned("Hi John Smith,", "John Smith, MBA"), "Hi {Name},"],
+    ["characters a pattern would read", cleaned("Hi Cee (C+) Lee,", "Cee (C+) Lee"), "Hi {Name},"],
+    ["an unclosed bracket", cleaned("Hi Cee,", "Cee (Lee"), "Hi {Name},"],
+    ["either apostrophe", cleaned("Hi O’Brien,", "Sean O'Brien"), "Hi {Name},"],
+    ["accents, typed or not", cleaned("Hola José, Jose, Núñez,", "José Nuñez"), "Hola {Name}, {Name}, {Name},"],
+    ["accents stored as two characters", cleaned("Hola José,", "José Núñez".normalize("NFD")), "Hola {Name},"],
+    ["an accent is part of the word", cleaned("Évariste, Éva,", "Éva Kiss"), "Évariste, {Name},"],
+    ["Cyrillic", cleaned("Привет, Иван, Иванов,", "Иван Петров"), "Привет, {Name}, Иванов,"],
+    ["Japanese, with nothing around the name", cleaned("山田太郎さん、山田さん、", "山田 太郎"), "{Name}さん、{Name}さん、"],
+    ["Korean, with an ending on the name", cleaned("민수씨,", "김 민수"), "{Name}씨,"],
+    ["Korean, never part of a syllable", cleaned("수집, 수직, 수지씨,", "김 수지"), "수집, 수직, {Name}씨,"],
+    ["Japanese, where a voiced sound is another letter", cleaned("バナナ、ハナさん、", "佐藤 ハナ"), "バナナ、{Name}さん、"],
+    ["a degree is not a name", cleaned("Hi John, how is the PhD going,", "John Smith PhD"), "Hi {Name}, how is the PhD going,"],
     ["...and the name without it is still the full name", cleaned("hi, this is for john smith,", "John Smith PhD"), "hi, this is for {name},"],
     ["the full name as stored", cleaned("hi, this is for john smith phd,", "John Smith PhD"), "hi, this is for {name},"],
-    ["a title is not a first name", cleaned("Hey Bob,", "Dr. Robert Hale"), "Hey {name},"],
-    ["...and takes no other doctor's title with it", cleaned("Hi Robert, ask Dr. Patel about it,", "Dr. Robert Hale"), "Hi {name}, ask Dr. Patel about it,"],
-    ["stored last name first", cleaned("Hey Bob,", "Hale, Robert"), "Hey {name},"],
-    ["a company after the name is not a name", cleaned("Hi Jane, how is Acme,", "Jane Doe | Acme"), "Hi {name}, how is Acme,"],
-    ["a nickname when a comma moved the first name", cleaned("Hey Bob,", "Robert Hale, Stanford"), "Hey {name},"],
-    ["a name in brackets", cleaned("Hi Victor,", "Wei Zhang (Victor)"), "Hi {name},"],
-    ["...with the rest in another script", cleaned("Hi Kevin, 王小明你好,", "王小明 (Kevin)"), "Hi {name}, {name}你好,"],
-    ["...in full-width brackets", cleaned("Hi Kevin, 王小明你好,", "王小明（Kevin）"), "Hi {name}, {name}你好,"],
-    ["...a short form", cleaned("Hi Sasha,", "Alexandra Petrova [Sasha]"), "Hi {name},"],
-    ["a name stored in half-width kana", cleaned("ﾊﾅさん、", "ﾊﾅ"), "{name}さん、"],
-    ["pronouns in brackets are no name", cleaned("Hey Jane, Maya is in. She said so.", "Jane Doe (she / her)"), "Hey {name}, Maya is in. She said so."],
-    ["...all in lower case, when the whole name is", cleaned("Hi Victor,", "wei zhang (victor)"), "Hi {name},"],
+    ["a title is not a first name", cleaned("Hey Bob,", "Dr. Robert Hale"), "Hey {Name},"],
+    ["...and takes no other doctor's title with it", cleaned("Hi Robert, ask Dr. Patel about it,", "Dr. Robert Hale"), "Hi {Name}, ask Dr. Patel about it,"],
+    ["stored last name first", cleaned("Hey Bob,", "Hale, Robert"), "Hey {Name},"],
+    ["a company after the name is not a name", cleaned("Hi Jane, how is Acme,", "Jane Doe | Acme"), "Hi {Name}, how is Acme,"],
+    ["a nickname when a comma moved the first name", cleaned("Hey Bob,", "Robert Hale, Stanford"), "Hey {Name},"],
+    ["a name in brackets", cleaned("Hi Victor,", "Wei Zhang (Victor)"), "Hi {Name},"],
+    ["...with the rest in another script", cleaned("Hi Kevin, 王小明你好,", "王小明 (Kevin)"), "Hi {Name}, {Name}你好,"],
+    ["...in full-width brackets", cleaned("Hi Kevin, 王小明你好,", "王小明（Kevin）"), "Hi {Name}, {Name}你好,"],
+    ["...a short form", cleaned("Hi Sasha,", "Alexandra Petrova [Sasha]"), "Hi {Name},"],
+    ["a name stored in half-width kana", cleaned("ﾊﾅさん、", "ﾊﾅ"), "{Name}さん、"],
+    ["pronouns in brackets are no name", cleaned("Hey Jane, Maya is in. She said so.", "Jane Doe (she / her)"), "Hey {Name}, Maya is in. She said so."],
+    ["...all in lower case, when the whole name is", cleaned("Hi Victor,", "wei zhang (victor)"), "Hi {Name},"],
     ["nothing left of the name once it is tidied", cleaned("Hi Jane,", "(unknown)"), "Hi Jane,"],
-    ["other accents are left as they were", cleaned("café, Sam,", "Sam Lee"), "café, {name},"],
+    ["each as it was typed", cleaned("hey priya, Priya says thanks priya,", "Priya Raman"), "hey {name}, {Name} says thanks {name},"],
+    ["two in a row are one, spelled as the first", cleaned("Hi Bob hale,", "Robert Hale"), "Hi {Name},"],
+    ["...the other way round too", cleaned("hi bob Hale,", "Robert Hale"), "hi {name},"],
+    ["other accents are left as they were", cleaned("café, Sam,", "Sam Lee"), "café, {Name},"],
   ];
   for (const [label, got, want] of names) check(label, got === want, got === want ? "" : `${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 
@@ -280,6 +285,12 @@ function cleaning() {
     ["a closing with an exclamation mark", "Thanks!\nJay", "Thanks!\nJay"],
     ["...which only a closing may have", "Congrats!", null],
     ["...so the line above a name is left out", "Congrats!\nJay", "Jay"],
+    ["a closing no list knows", "later,\nJ", "later,\nJ"],
+    ["...of two words, with a blank line between", "big hug,\n\nJay", "big hug,\nJay"],
+    ["...but not of three", "see you there,\nJ", "J"],
+    ["...nor without its comma", "so good\nJ", "J"],
+    ["...nor above anything but a name", "later,\nsee you", null],
+    ["...nor with the recipient's name in it", "later Sam,\nJ", "J"],
     ["a short sentence is not one", "See you there", null],
     ["a line with a number or a link is not one", "Room 12", null],
     ["none", "and tell me how you pitched it to them", null],
@@ -298,7 +309,7 @@ const copied = (draft: string, messages: string | string[], context = CONTEXT) =
 
 function copying() {
   console.log("\ncopying");
-  const said = "Hey {name}, the demo at Lark went better than I hoped. Marcus wants to run it again in Boston. Thanks for pushing me on it.";
+  const said = "Hey {Name}, the demo at Lark went better than I hoped. Marcus wants to run it again in Boston. Thanks for pushing me on it.";
   const avoid = avoidFrom(USER, [example(said)], CONTEXT);
   check("six words in a row", copies(USER, "Hi Sam, the demo at Lark went better today.", avoid) === "words");
   check("five is fine", copies(USER, "Hi Sam, that call went better than I hoped it would.", avoid) === null);
@@ -377,6 +388,15 @@ function copying() {
   check("the name's possessive goes with it", copied("Hi Sam, we all loved Sam's talk at the summit.", summit) === "words");
   check("...whatever stands there", copied("Hi Sam, we all loved your talk at the summit.", summit) === "words");
 
+  for (const [label, text] of [["six words around it", around], ["its possessive", summit]]) {
+    check(`${label} make the same hashes in either spelling`, JSON.stringify(avoidFrom(USER, [example(text)], CONTEXT)) === JSON.stringify(avoidFrom(USER, [example(text.replaceAll("{name}", "{Name}"))], CONTEXT)));
+  }
+  for (const spelled of ["{name}", "{Name}"]) {
+    check(`"Yo ${spelled}" greets nobody else`, copied("Yo Sam, been ages.", `Yo ${spelled}, lunch on Friday?`) === null);
+    check(`${spelled} in a draft is refused`, ["Hey {name}, lunch?", "Hey {Name}, lunch?"].every((line) => copied(line, `Hey ${spelled}, how is it going?`) === "name"));
+    check(`a long closing to ${spelled} is still a closing`, copied("How is Finch?\n\nThanks for having me over last weekend Sam,\nJay Pereira", `Lunch soon?\n\nThanks for having me over last weekend ${spelled},\nJay`, `${CONTEXT}\nJay Pereira`) === null);
+  }
+
   console.log("\n...everyday words");
   const stock = [
     "It was great to meet you", "Let me know if you have", "Looking forward to hearing from you", "Hope you had a great weekend",
@@ -394,6 +414,9 @@ function copying() {
   check("a short closing's name is read", copied("How is Farah doing?", `${lunch}Thanks to Farah,\nJay`) === "name");
   check("...up to its last comma", copied("How is Marcus?", `${lunch}Best to Marcus,\nJay`) === "name");
   check("...and what follows is the signature", copied("Ask Jay.", `${lunch}Thanks, Jay`) === null);
+  check("a closing no list knows is no wording of theirs", copied("How is Finch?\n\nlater,\nJay", `${lunch}later,\nJay`, `${CONTEXT}\nJay`) === null);
+  check("...but a name in it is read", copied("How is Marcus?", `${lunch}later Marcus,\nJay`) === "name");
+  check("a greeting alone on its line, above one line, is no closing", copied("Ask Marcus.", "yo there,\nMarcus") === null);
 
   console.log("\n...capitals that are no names");
   const opened: [label: string, draft: string, message: string][] = [
@@ -442,6 +465,14 @@ function copying() {
   check("a note for each kind, quoting nothing", /wording/.test(copyNote("words")) && /name/.test(copyNote("name")));
 }
 
+function theRule() {
+  console.log("\nthe rule");
+  const bullets = EXAMPLES_RULE.split("\n");
+  check("layout stays with the format rules, whatever the examples look like", bullets.some((line) => /layout/i.test(line) && /line breaks/i.test(line) && /greeting/i.test(line) && /sign-off/i.test(line) && /rules above/i.test(line)));
+  check("it says what {name} and {Name} mean", bullets.some((line) => /\{name\}[^.]*lower case/.test(line) && /\{Name\}[^.]*capital/.test(line)));
+  check("no long dash, no exclamation mark", !/[—–!]/.test(EXAMPLES_RULE));
+}
+
 function habits() {
   console.log("\nhabits");
   const past = (channel: "email" | "linkedin") => (words: number, signOff: string | null = null): VoiceExample => ({ ...example(""), channel, words, signOff });
@@ -469,7 +500,9 @@ function habits() {
   check("signed differently: the full name stays", habitsOf([email(30, "Cheers,\nJay"), email(40, "Best,\nJay")], INNER)!.signOff === null);
   check("two of three is enough", habitsOf([email(30, "Best,\nJay"), email(40, "Cheers,\nJay"), email(35, "cheers\nJay")], INNER)!.signOff === "Cheers,\nJay");
   const toSam = ["ferry", "museum"].map((topic) => ({ ...email(30), ...cleanExample(`${said(topic)}\n\nCheers,\nSam`, SAM)! }));
-  check("signed with a name the recipient has too: none, never {name}", toSam.every((e) => e.text.endsWith("Cheers,\n{name}")) && !habitsOf(toSam, INNER)?.signOff);
+  const later = ["ferry", "museum"].map((topic) => ({ ...email(30), ...cleanExample(`${said(topic)}\n\nlater,\nJ`, SAM)! }));
+  check("a closing no list knows is a habit, with the name under it", habitsOf(later, INNER)!.signOff === "later,\nJ");
+  check("signed with a name the recipient has too: none, never {name}", toSam.every((e) => e.text.endsWith("Cheers,\n{Name}")) && !habitsOf(toSam, INNER)?.signOff);
   check("no exclamation mark is carried over", habitsOf([email(30, "Thanks!\nJay"), email(40, "Thanks!\nJay")], INNER)!.signOff === "Thanks\nJay");
   check("a LinkedIn draft has no sign-off", habitsOf([email(30, "Cheers,\nJay"), email(40, "Cheers,\nJay")], DM) === null);
 }
@@ -584,7 +617,7 @@ async function drafting() {
   const on = await draft();
   check("on: three fenced examples and the rule", fences(on.first) === 3 && call(on, 0).system.includes(EXAMPLES_RULE));
   check("...after everything else that was there", call(on, 0).user.startsWith(call(none, 0).user) && call(on, 0).user.length > call(none, 0).user.length);
-  check("...without the name of whoever got them", !on.first.includes("Priya") && on.first.includes("Hey {name}, the demo at Lark"));
+  check("...without the name of whoever got them", !on.first.includes("Priya") && on.first.includes("Hey {Name}, the demo at Lark"));
   check("one draft, one call", on.calls === 1 && on.body === CLEAN.body);
   const picked = ids(await pick({ channel: "email", tier: "inner" }));
   check("says what was used", on.voice?.kind === "examples" && on.voice.close && on.voice.ids.length === 3 && picked === "demo,shed,books");
@@ -743,6 +776,7 @@ async function drafting() {
 }
 
 async function main() {
+  theRule();
   habits();
   cleaning();
   copying();

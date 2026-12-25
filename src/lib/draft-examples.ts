@@ -57,9 +57,10 @@ function spelling(name: string): string | null {
 const isLower = (name: string) => /^\p{Ll}/u.test(name);
 
 /**
- * The recipient's names as `{name}`: the full name in any case, a part of it or a nickname only
- * with a capital, because "will" and "long" are words too. Somebody who opens with it in lower
- * case ("hey priya,") writes names that way, so then that part goes throughout.
+ * The recipient's names as `{name}` where one stood in lower case and `{Name}` anywhere else, so
+ * that how this person types a name still shows. The full name goes in any case, a part of it or a
+ * nickname only with a capital, because "will" and "long" are words too. Somebody who opens with it
+ * in lower case ("hey priya,") writes names that way, so then that part goes throughout.
  * ponytail: "hi will, i will be in town", all in lower case, loses both; telling them apart takes
  * grammar.
  */
@@ -91,9 +92,11 @@ function withoutName(text: string, { fullName, preferredName }: { fullName: stri
   const opened = new Set(opening.split(/\s+/).filter(isLower).flatMap((part) => nameTokens(part)));
   return sent
     .replace(new RegExp(name, "giu"), (part: string, whole?: string) =>
-      whole || !isLower(part) || nameTokens(part).every((token) => opened.has(token)) ? "{name}" : part
+      whole || !isLower(part) || nameTokens(part).every((token) => opened.has(token))
+        ? isLower(part) ? "{name}" : "{Name}"
+        : part
     )
-    .replace(/\{name\}(?:[ \t]*\{name\})+/g, "{name}")
+    .replace(/(\{name\})(?:[ \t]*\{name\})+/gi, "$1")
     .normalize("NFC");
 }
 
@@ -104,12 +107,19 @@ const isNameLike = (line: string) => line.split(" ").every((word) => /^[\p{Lu}&]
 const canSignOff = (line: string) =>
   /^[\p{L}\p{M} ,.'’&-]+$/u.test(isClosing(line) ? line.replace(/!+$/, "") : line) && plainWords(line).length <= 4;
 
-/** Where the sign-off starts: among the last three lines that fit, at the closing ("Thanks,") or else a name. -1 for none. */
+/**
+ * Where the sign-off starts: among the last three lines that fit, at the closing ("Thanks,") or
+ * else a name. -1 for none. Right above a name in the last line, one or two words and a comma are
+ * a closing no list knows ("later,"), but not in the first line: that greets.
+ */
 function signOffAt(lines: string[], fits: (line: string) => boolean): number {
   const tail = Math.max(0, lines.length - 3);
   const from = tail + lines.slice(tail).findLastIndex((line) => !fits(line)) + 1;
   const closing = lines.findIndex((line, i) => i >= from && isClosing(line));
-  return closing >= 0 ? closing : lines.findIndex((line, i) => i >= from && isNameLike(line));
+  if (closing >= 0) return closing;
+  const above = lines.length - 2;
+  const unlisted = above > 0 && /^\S+(?: \S+)?,$/.test(lines[above]) && isNameLike(lines[above + 1]) ? above : -1;
+  return lines.findIndex((line, i) => i >= from && (i === unlisted || isNameLike(line)));
 }
 
 /** How a message is signed: its last one to three short lines. */
@@ -141,7 +151,8 @@ export const examplesBlock = (examples: VoiceExample[]): string =>
 /** Goes with `examplesBlock`, after the house rules. It quotes no sentence of ours, which a model would copy. */
 export const EXAMPLES_RULE = `- Between the EXAMPLE markers are messages this person wrote to other people. They show how this person writes: match how they greet, how long their sentences are, how direct they are and which words they reach for.
 - The examples decide the greeting, tone and wording only, and win over the rules above on those. Length, sign-off, the ask and the bans stay with the rules above.
-- Never reuse a sentence, fact or name from an example: none of it has to do with this message. {name} stands for whoever they wrote to. Never write it: use the name of the person this message is to.
+- Layout stays with the rules above too: the line breaks, and in an email the greeting and the sign-off on lines of their own, even where the examples run everything together.
+- Never reuse a sentence, fact or name from an example: none of it has to do with this message. {name} and {Name} stand for whoever they wrote to: {name} where this person typed the name in lower case, {Name} where they typed it with a capital. Never write either: use the name of the person this message is to, typed the way they type names.
 - When a message is already written, the examples only guide words that you add to it.`;
 
 /* ---------------------------------------------------------------------- habits ---- */
@@ -187,7 +198,7 @@ export type Avoid = { runs: string[]; names: string[] };
 
 /** Words in a row that make a draft a copy. */
 const COPY_WORDS = 6;
-/** The most words a name can stand as, where an example has `{name}`. */
+/** The most words a name can stand as, where an example has `{name}` or `{Name}`. */
 const NAME_WORDS = 3;
 
 /** "Hi Sam," at the start, whether the message goes on after it or not. */
@@ -219,8 +230,9 @@ const bodyOf = (message: string) => splitSignOff(message.trim().replace(GREETING
  * Not a first word right before `{name}`: that greets, in whatever language ("Yo {name}").
  */
 function namingPartOf(message: string): string {
-  const { body, first } = splitSignOff(message.trim().replace(/^[\p{L}\p{M}'’]+[^\S\n]+(?=\{name\})/u, ""));
-  return isClosing(first) ? `${body}\n${first.replace(/,[^,]*$/, "")}` : body;
+  const { body, first } = splitSignOff(message.trim().replace(/^[\p{L}\p{M}'’]+[^\S\n]+(?=\{name\})/iu, ""));
+  // Not like a name either: a closing no list knows.
+  return isClosing(first) || !isNameLike(first) ? `${body}\n${first.replace(/,[^,]*$/, "")}` : body;
 }
 
 const NAME = /\{name\}(?:['’]s)?/i;
