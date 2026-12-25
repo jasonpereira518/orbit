@@ -14,6 +14,7 @@ import {
   computeRawCloseness,
   NO_INTERACTION_RECENCY,
   recencyComponent,
+  goalRelevanceComponent,
   type ClosenessContact,
   type RawClosenessBreakdown,
 } from "../src/lib/closeness";
@@ -25,6 +26,7 @@ import {
   PRIOR_MIN,
   publicEmailDomain,
 } from "../src/lib/closeness-evidence";
+import { mentionsTerm } from "../src/lib/search-tokens";
 import { selectTriageCandidates } from "../src/lib/triage-candidates";
 import { depthComponent, overlapAffinity } from "../src/lib/closeness-depth";
 
@@ -336,6 +338,17 @@ console.log("\n5. Spread beats the old formula");
     "  nothing pins to 0 or 1",
     Math.min(...newVals) > 0 && Math.max(...newVals) < 1
   );
+}
+
+console.log("\n5b. Goals match whole words, not letters inside them");
+{
+  const fit = (contact: Partial<ClosenessContact>, goal: string) => goalRelevanceComponent(contact as ClosenessContact, [goal]);
+  check("  Brandless does not fit \"Land a role\"", fit({ company: "Brandless", title: "Office Budget Analyst" }, "Land a role and meet founders") === 0);
+  check("  a founder does", fit({ company: "Brandless", title: "Founder" }, "Land a role and meet founders") === 1);
+  check("  \"ai\" is not in retail", !mentionsTerm("retail manager", "AI") && mentionsTerm("ai/ml engineer", "AI"));
+  check("  a longer term still finds its longer forms", mentionsTerm("angel investor", "invest") && mentionsTerm("rust engineers", "engineer"));
+  check("  phrases, plurals and symbols match", mentionsTerm("venture capitalist", "venture capital") && mentionsTerm("two pms", "PM") && mentionsTerm("c++ developer", "C++"));
+  check("  a script written without spaces still matches", mentionsTerm("風險投資人", "投資"));
 }
 
 console.log("\n6. No active goals renormalizes instead of penalizing");

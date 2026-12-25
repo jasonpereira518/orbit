@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { activatedSql } from "@/lib/activity";
+import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 import { SURVEY_COOLDOWN_DAYS, type SurveyId } from "@/lib/surveys";
 
 /**
@@ -77,6 +78,22 @@ export function chooseSurvey(f: SurveyFacts, now: Date): SurveyId | null {
   return null;
 }
 
+/**
+ * What the person did themselves, for the two "you just did X" surveys: "your first capture"
+ * must not be the tour's note about an example person, nor a follow-up ticked on one.
+ *
+ * Only the tour's own act is left out, not all that happened while it was open. That can be
+ * weeks, and somebody with twenty captures must not be told they just saved their first. For
+ * captures the tour's own is taken to be the first one made during it.
+ */
+const OWN_CAPTURES = sql`FROM capture_jobs j WHERE j.user_id = s.user_id AND j.status = 'saved'
+  AND j.id IS DISTINCT FROM (
+    SELECT t.id FROM capture_jobs t WHERE t.user_id = s.user_id AND t.status = 'saved' AND t.created_at >= s.tour_started_at
+      AND t.created_at <= coalesce(s.tour_completed_at, s.tour_exited_at, 'infinity'::timestamptz)
+    ORDER BY t.created_at, t.id LIMIT 1)`;
+const OWN_COMPLETIONS = sql`FROM reminders r WHERE r.user_id = s.user_id AND r.completed_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM contacts tc WHERE tc.id = r.contact_id AND tc.source = ${TOUR_EXAMPLE_SOURCE})`;
+
 export async function loadSurveyFacts(userId: string, now: Date): Promise<SurveyFacts | null> {
   const db = await getDb();
   const res = await db.execute(sql`
@@ -84,10 +101,10 @@ export async function loadSurveyFacts(userId: string, now: Date): Promise<Survey
       s.created_at,
       s.account_kind,
       ${activatedSql(sql`s.user_id`, sql`s.created_at`)} AS activated,
-      (SELECT min(created_at) FROM capture_jobs WHERE user_id = s.user_id AND status = 'saved') AS first_capture_at,
-      (SELECT count(*)::int FROM capture_jobs WHERE user_id = s.user_id AND status = 'saved') AS captures,
-      (SELECT min(completed_at) FROM reminders WHERE user_id = s.user_id AND completed_at IS NOT NULL) AS first_completion_at,
-      (SELECT count(*)::int FROM reminders WHERE user_id = s.user_id AND completed_at IS NOT NULL) AS completions,
+      (SELECT min(j.created_at) ${OWN_CAPTURES}) AS first_capture_at,
+      (SELECT count(*)::int ${OWN_CAPTURES}) AS captures,
+      (SELECT min(r.completed_at) ${OWN_COMPLETIONS}) AS first_completion_at,
+      (SELECT count(*)::int ${OWN_COMPLETIONS}) AS completions,
       (SELECT max(occurred_at) FROM product_events WHERE user_id = s.user_id AND name = 'survey_shown') AS last_shown_at
     FROM user_settings s
     WHERE s.user_id = ${userId}

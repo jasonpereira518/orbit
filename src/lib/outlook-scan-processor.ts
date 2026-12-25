@@ -5,7 +5,6 @@ import {
   outlookConnections,
   imports,
   importJobRows,
-  userRecruiterLinks,
   isOutlookSenderRow,
   type OutlookSenderRowPayload,
   type ImportStats,
@@ -38,7 +37,7 @@ import {
   senderRowPage,
   type SenderRowEntry,
 } from "@/lib/gmail-scan-processor";
-import { ensureUserLink, isViewerSharing, upsertCanonicalRecruiter } from "@/lib/recruiters";
+import { isViewerSharing, saveScannedRecruiter, upsertCanonicalRecruiter } from "@/lib/recruiters";
 import { reportError } from "@/lib/report-error";
 
 export { OUTLOOK_SCAN_IMPORT_TYPE } from "@/lib/outlook-scan-type";
@@ -299,38 +298,15 @@ async function processSender(
     { contributePii: await isViewerSharing(userId), createdByUserId: userId }
   );
 
-  await ensureUserLink({
+  await saveScannedRecruiter({
     userId,
     recruiterId: recruiter.id,
-    status: "contacted",
     source: "outlook",
-    // From THIS user's mailbox: it belongs on their own link whether or not they share.
     email: payload.email,
-    linkedinUrl: result.linkedinUrl,
+    found: result,
+    dates: messages.map((m) => m.internalDate).filter((d): d is number => typeof d === "number"),
+    messageCount: payload.messageIds.length,
   });
-
-  const dates = messages
-    .map((m) => m.internalDate)
-    .filter((d): d is number => typeof d === "number");
-  const db = await getDb();
-  await db
-    .update(userRecruiterLinks)
-    .set({
-      aiSummary: result.summary,
-      companiesMentioned: result.companiesMentioned,
-      rolesDiscussed: result.rolesDiscussed,
-      roleInterviewingFor: result.roleInterviewingFor,
-      emailCount: payload.messageIds.length,
-      firstEmailAt: dates.length ? new Date(Math.min(...dates)) : null,
-      lastEmailAt: dates.length ? new Date(Math.max(...dates)) : null,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(userRecruiterLinks.userId, userId),
-        eq(userRecruiterLinks.recruiterId, recruiter.id)
-      )
-    );
 
   return "recruiter";
 }

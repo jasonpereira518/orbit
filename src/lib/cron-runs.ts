@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { cronRuns } from "@/db/schema";
 import { toUserFacingError } from "@/lib/errors";
@@ -23,6 +23,7 @@ export type CronJobName =
   | "contacts.monthly-upkeep"
   | "contacts.name-sweep"
   | "credits.notices"
+  | "cron.tick"
   | "email-intel.sweep"
   | "email.drain"
   | "imports.process-stalled"
@@ -105,6 +106,23 @@ export async function startCronRun(
     // route exists to run — but say so: a job with no ledger row looks like it never ran.
     reportError(err, { where: "job.cron-ledger.start", level: "warning", extra: { job } });
     return { id: null, startedAt };
+  }
+}
+
+/** When `job` last started, or null: never, or the ledger could not be read. */
+export async function lastCronRunStart(job: CronJobName): Promise<Date | null> {
+  try {
+    const db = await getDb();
+    const [row] = await db
+      .select({ startedAt: cronRuns.startedAt })
+      .from(cronRuns)
+      .where(eq(cronRuns.job, job))
+      .orderBy(desc(cronRuns.startedAt))
+      .limit(1);
+    return row?.startedAt ?? null;
+  } catch (err) {
+    reportError(err, { where: "job.cron-ledger.last", level: "warning" });
+    return null;
   }
 }
 

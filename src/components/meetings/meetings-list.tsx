@@ -165,7 +165,7 @@ export function MeetingsList({
             <Link
               {...tourAnchor("meetings.row")}
               href={meetingHref(m, q)}
-              className={cn("flex gap-3 rounded-2xl border border-border/70 bg-card p-4", CARD_HOVER, PRESS)}
+              className={cn("flex gap-3 panel p-4", CARD_HOVER, PRESS)}
             >
               <MeetingKind m={m} />
               <div className="min-w-0 flex-1">

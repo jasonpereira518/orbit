@@ -37,6 +37,8 @@ check("a different person with the same first name is not a match", JSON.stringi
 const PEOPLE = ["Alice Ng", "Bob Ray", "Cara Lee", "Dan Fox", "Eve Poe"];
 const COMPANY: Record<string, string> = { "Alice Ng": "A-Co", "Bob Ray": "B-Co", "Cara Lee": "C-Co", "Dan Fox": "D-Co", "Eve Poe": "E-Co" };
 const detailCalls: string[][] = [];
+/** How the stub misbehaves: which detail replies come back cut off mid-JSON. */
+let cutOff: "never" | "first-reply" | "first-batch" | "always" = "never";
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -49,21 +51,34 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const system = (body.systemInstruction?.parts ?? []).map((p) => p.text ?? "").join("");
   const user = (body.contents ?? []).flatMap((c) => (c.parts ?? []).map((p) => p.text ?? "")).join("");
   let reply: unknown = {};
+  let broken = false;
   if (/identify every distinct person/.test(system)) {
     reply = { shared_notes: [], interaction_date: null, people: PEOPLE.map((name) => ({ name, presence: "participant" })), mentions: [] };
   } else if (/structured contact fields for a batch/.test(system)) {
     const asked = PEOPLE.filter((n) => new RegExp(`\\d\\. ${n}`).test(user.split("EXTRACT FULL DETAILS")[1] ?? ""));
     detailCalls.push(asked);
+    broken =
+      cutOff === "always" || (cutOff === "first-batch" && asked.length === 4) || (cutOff === "first-reply" && detailCalls.length === 1);
     const entry = (name: string) => ({ name, company: COMPANY[name], source_excerpt: `${name} said hello` });
-    if (asked.length === 4) {
+    if (asked.length === 4 && cutOff === "never") {
       // The wrong answer: reversed, and Cara left out.
       reply = { people: asked.filter((n) => n !== "Cara Lee").reverse().map(entry) };
     } else {
       reply = { people: asked.map(entry) };
     }
+  } else if (/structured contact data from networking notes/.test(system)) {
+    reply = {
+      shared_notes: [],
+      interaction_date: null,
+      mentions: [],
+      people: [
+        { name: "Alice Ng", company: "A-Co", relationship_score_suggestion: 85, relevance: "high", confidence: 92 },
+        { name: "Bob Ray", company: "B-Co", relationship_score_suggestion: 4, relevance: 3, confidence: 0.9 },
+      ],
+    };
   }
   return Response.json({
-    candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(reply) }] }, finishReason: "STOP" }],
+    candidates: [{ content: { role: "model", parts: [{ text: broken ? '{"people": [{"name": "Al' : JSON.stringify(reply) }] }, finishReason: "STOP" }],
     usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
   });
 }) as typeof fetch;
@@ -81,6 +96,34 @@ async function main() {
   check("everyone is in the result, in the order they were found", JSON.stringify(out.people.map((p) => p.name)) === JSON.stringify(PEOPLE), JSON.stringify(out.people.map((p) => p.name)));
   check("each person has their OWN company, not their neighbour's", PEOPLE.every((n) => companyOf(n) === COMPANY[n]), JSON.stringify(PEOPLE.map(companyOf)));
   check("the skipped person was asked about once more, on their own", detailCalls.some((c) => c.length === 1 && c[0] === "Cara Lee"), JSON.stringify(detailCalls));
+
+  console.log("\nA reply that cannot be read costs as little as it can");
+  const parseWith = async (mode: typeof cutOff) => {
+    cutOff = mode;
+    detailCalls.length = 0;
+    return parseMultiPersonNotesWithAI(USER, notes).catch((err: unknown) => err as Error);
+  };
+  const companies = (r: Awaited<ReturnType<typeof parseWith>>) =>
+    r instanceof Error ? r.message : r.people.map((p) => `${p.name}=${p.company ?? "-"}`).join();
+  const everyone = PEOPLE.map((n) => `${n}=${COMPANY[n]}`).join();
+  const once = await parseWith("first-reply");
+  check("cut off once: asked again, and nobody loses anything", companies(once) === everyone, companies(once));
+  const batchLost = await parseWith("first-batch");
+  check(
+    "one batch never readable: its people keep their names, the other batch its details",
+    companies(batchLost) === "Alice Ng=-,Bob Ray=-,Cara Lee=-,Dan Fox=-,Eve Poe=E-Co",
+    companies(batchLost)
+  );
+  check("nothing readable at all is still a failed parse, not a page of bare names", (await parseWith("always")) instanceof Error);
+
+  cutOff = "never";
+  const scored = await parseMultiPersonNotesWithAI(USER, "Met Alice Ng and Bob Ray.").catch((err: unknown) => err as Error);
+  check(
+    "a score out of range is no score, not a lost note",
+    !(scored instanceof Error) && scored.people.length === 2 && scored.people[0].relationship_score_suggestion === null &&
+      scored.people[0].company === "A-Co" && scored.people[1].relationship_score_suggestion === 4,
+    scored instanceof Error ? scored.message.slice(0, 160) : JSON.stringify(scored.people.map((p) => [p.name, p.relationship_score_suggestion]))
+  );
 
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
   if (failures) {

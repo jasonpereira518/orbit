@@ -100,7 +100,10 @@ test("the guided tour walks the real pages with example people, then removes the
   // The finish card ticks what was done, from saved rows (ONBOARD-7).
   await expect(rail.getByText("Logged an interaction").locator("..")).toContainText("done", { timeout: 15_000 });
   await expect(rail.getByText("Cleared a reminder").locator("..")).toContainText("done");
+  // Finishing ends with a full page load; leaving before it can drop the action while it is still queued.
+  const reloaded = page.waitForEvent("load");
   await rail.getByRole("button", { name: "Go to your dashboard" }).click();
+  await reloaded;
 
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 });
   await expect(page.locator("[data-tour-rail]")).toHaveCount(0, { timeout: 30_000 });

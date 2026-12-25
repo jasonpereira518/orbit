@@ -177,7 +177,12 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
   }
 
   if (variant === "compact") {
-    return <p className={cn("text-xs text-muted-foreground", className)}>{summary}</p>;
+    return (
+      <p className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", className)}>
+        <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span className="truncate">{summary}</span>
+      </p>
+    );
   }
 
   return (
@@ -186,9 +191,10 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
         type="button"
         onClick={() => setFinalOpen((v) => !v)}
         aria-expanded={finalOpen}
-        className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+        // One quiet line once the work is done: the answer comes first, the how is a click away.
+        className="group relative -mx-1 inline-flex max-w-full tap-target items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
       >
-        <CircleDashed className="size-3.5 shrink-0" aria-hidden="true" />
+        <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
         <span className="truncate">{summary}</span>
         <ChevronDown
           className={cn("size-3.5 shrink-0 transition-transform", finalOpen && "rotate-180")}

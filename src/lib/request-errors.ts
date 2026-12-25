@@ -4,7 +4,7 @@ import { shouldRecordThrottled } from "@/lib/throttle-latch";
 import { notifySlack } from "@/lib/ops-notify";
 import { sendSlackDM } from "@/lib/slack-dm";
 import { toUserFacingError } from "@/lib/errors";
-import { scrubText } from "@/lib/sentry-scrub";
+import { scrubText, scrubUrl } from "@/lib/sentry-scrub";
 
 type Args = Parameters<Instrumentation.onRequestError>;
 
@@ -39,7 +39,8 @@ export async function reportRequestError(err: Args[0], request: Args[1], context
   if (!shouldRecordThrottled(`unhandled:${context.routePath}`)) return;
 
   const message = scrubText(toUserFacingError(err, "Unknown error").message).slice(0, 300);
-  const text = `:x: *Unhandled ${context.routeType} error* on \`${context.routePath}\` (${request.method} ${request.path})\n${message}`;
+  // The request path can BE a credential (calendar feed, scan handoff, MCP key).
+  const text = `:x: *Unhandled ${context.routeType} error* on \`${context.routePath}\` (${request.method} ${scrubUrl(request.path)})\n${message}`;
   if (dmConfigured) {
     await sendSlackDM(text).catch(() => {});
   } else {

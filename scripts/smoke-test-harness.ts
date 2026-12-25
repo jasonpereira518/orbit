@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { checker, EXIT_KNOWN_BUG } from "./smoke/check";
 import { fakeUserId, makeCalendarEvent, makeContact, makeEmail, seeded } from "./smoke/factories";
 import { hang, json, mockFetch, networkError, notJson, route, status } from "./smoke/http-mock";
+import { runScript } from "./smoke/run-script";
 
 const t = checker();
 
@@ -104,6 +105,35 @@ async function main() {
       () => fetch("https://api.example.com/real"),
       (e) => /smoke runs are offline: a real request to https:\/\/api\.example\.com/.test(String(e))
     );
+  }
+
+  console.log("\nrunner: a script that finished but cannot exit is not a script that hung");
+  if (!process.env.NODE_OPTIONS?.includes("hermetic.mjs")) {
+    console.log("  (skipped — run through scripts/run-smoke.ts, which preloads it)");
+  } else {
+    const timed = (name: string, body: string, timeout: number) => {
+      const file = join(dir, `${name}.ts`);
+      writeFileSync(file, body);
+      return runScript(file, process.env, timeout);
+    };
+    // Node joins its thread pool on the way out, so a busy pool thread wedges the exit itself,
+    // after `process.exit()` was called: the shape of the CI hang, on every platform.
+    const wedge = `import { pbkdf2 } from "node:crypto";\npbkdf2("a", "b", 2 ** 31 - 1, 64, "sha512", () => {});\n`;
+    const passed = timed("passed-then-stuck", `${wedge}process.exit(0);`, 10_000);
+    t.check("finished with 0, then stuck exiting → its own 0", passed.timedOut && passed.status === 0, `status ${passed.status}`);
+    const failed = timed("failed-then-stuck", `${wedge}process.exit(1);`, 10_000);
+    t.check("finished with 1, then stuck exiting → its own 1", failed.timedOut && failed.status === 1, `status ${failed.status}`);
+    // The child process it runs exits 0; that must not be read as the script finishing.
+    const stalled = timed(
+      "stalled",
+      `import { spawnSync } from "node:child_process";\nspawnSync(process.execPath, ["-e", "process.exit(0)"]);\nsetInterval(() => {}, 1000);`,
+      4_000
+    );
+    t.check("never finished → timed out, no exit code", stalled.timedOut && stalled.status === null, `status ${stalled.status}`);
+    // What a SIGTERM handler that exits 0 leaves when the runner kills a stalled script. The clock
+    // is faked because the real thing races tsx's SIGKILL, 30ms behind the SIGTERM.
+    const late = timed("late", `${wedge}const now = Date.now();\nDate.now = () => now + 60_000;\nprocess.exit(0);`, 4_000);
+    t.check("exited 0 only after the deadline → timed out, no exit code", late.timedOut && late.status === null, `status ${late.status}`);
   }
 
   t.done("test harness");

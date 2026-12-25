@@ -38,6 +38,27 @@ for (const [raw, want] of [
   ["PATRICK O'BRIEN", "Patrick O'Brien"],
   ["ludwig van beethoven", "Ludwig van Beethoven"],
   ["DeShawn McKinsey", "DeShawn McKinsey"],
+  // Letters and pronouns after a comma are not a first name.
+  ["Jane Doe, LCSW", "Jane Doe"],
+  ["Jane Doe, SHRM-CP", "Jane Doe"],
+  ["Jane Doe, MBA, CSM", "Jane Doe"],
+  ["Jane Doe, DO", "Jane Doe"],
+  ["Jane Doe, EdD", "Jane Doe"],
+  ["Paul Edd", "Paul Edd"],
+  ["Jane Doe, she/her", "Jane Doe"],
+  ["Sam Lee, They/Them/Theirs", "Sam Lee"],
+  ["Jane Doe she/her", "Jane Doe"],
+  ["Van Dyke, Dick", "Dick Van Dyke"],
+  ["Van Dyke, J.", "J. Van Dyke"],
+  ["Van Dyke, JJ", "JJ Van Dyke"],
+  ["De Luca, MARIA", "MARIA De Luca"],
+  ["Doe, JANE", "JANE Doe"],
+  // A particle that ends the name is the surname.
+  ["KEVIN LE", "Kevin Le"],
+  ["MINH DO", "Minh Do"],
+  ["do, minh", "Minh Do"],
+  ["KEVIN LE JR", "Kevin Le Jr."],
+  ["MARIA DE LA CRUZ", "Maria de la Cruz"],
   ["李伟", "李伟"],
 ] as const) {
   const got = formatPersonName(raw)?.fullName;
