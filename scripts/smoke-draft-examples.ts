@@ -470,6 +470,7 @@ function theRule() {
   const bullets = EXAMPLES_RULE.split("\n");
   check("layout stays with the format rules, whatever the examples look like", bullets.some((line) => /layout/i.test(line) && /line breaks/i.test(line) && /greeting/i.test(line) && /sign-off/i.test(line) && /rules above/i.test(line)));
   check("it says what {name} and {Name} mean", bullets.some((line) => /\{name\}[^.]*lower case/.test(line) && /\{Name\}[^.]*capital/.test(line)));
+  check("theirs wins over a greeting the format rules spell out, and over their capital letters", bullets.some((line) => /win over the rules above/.test(line) && /capital letters/.test(line) && /words of the greeting/.test(line)));
   check("no long dash, no exclamation mark", !/[—–!]/.test(EXAMPLES_RULE));
 }
 
@@ -628,6 +629,15 @@ async function drafting() {
   const pushedOut = await draft({ messages: {}, profile: "- Short", notes: fill });
   check("...but not one their own notes left no room for", pushedOut.first.includes(STYLE_HEADING) && pushedOut.value?.voice === null);
   check("neither: null", none.value?.voice === null);
+
+  const onLinkedIn = Object.fromEntries(Object.entries(PAST).map(([key, text], i) => [key, linkedin(text, daysAgo(420 + i), daysAgo(350), { tier: "inner" })]));
+  const afterThem = async (setup: Setup) => {
+    const { user } = call(await draft(setup), 0);
+    return fences(user) ? user.slice(user.lastIndexOf("EXAMPLE_")) : "no examples";
+  };
+  check("an email from LinkedIn messages: its layout is said again, right after them", /not emails[^]*greeting[^]*first line[^]*lines of their own/.test(await afterThem({ messages: onLinkedIn })));
+  check("...also when only one of them is no email", /not emails/.test(await afterThem({ messages: { ...past(), demo: onLinkedIn.demo! } })));
+  check("...but not from emails, nor for a LinkedIn message", !/emails/.test(await afterThem({})) && !/emails/.test(await afterThem({ messages: onLinkedIn, channel: "linkedin" })));
 
   console.log("\na draft that copies");
   const caught = await draft({ replies: [COPIED, CLEAN] });

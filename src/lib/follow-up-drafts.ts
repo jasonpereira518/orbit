@@ -404,7 +404,7 @@ ${senderBlock ? "- Write from the sender's own background where it makes the ask
     ? plain
     : {
         system: `${system}\n${EXAMPLES_RULE}`,
-        user: `${user}\n\n${examplesBlock(examples)}`,
+        user: `${user}\n\n${examplesBlock(examples, to.channel)}`,
         voice: { kind: "examples", ids: examples.map((e) => e.id), close: examples.every((e) => e.close) },
       };
   return {

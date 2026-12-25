@@ -145,14 +145,21 @@ export function cleanExample(
 
 /* ------------------------------------------------------------------- the prompt ---- */
 
-export const examplesBlock = (examples: VoiceExample[]): string =>
-  examples.map((example) => fenceUntrusted("EXAMPLE", example.text)).join("\n\n");
+/** `EXAMPLES_RULE` has this too, but with chat messages right above it a model runs an email together like one. */
+const EMAIL_LAYOUT =
+  "Some of these messages were not emails: take their words, never their layout. This message is an email. Its greeting stands alone on the first line, the text starts below it, and a closing and a name, if it has them, stand on lines of their own at the end.";
+
+export function examplesBlock(examples: VoiceExample[], channel: ComposeChannel | null): string {
+  const blocks = examples.map((example) => fenceUntrusted("EXAMPLE", example.text));
+  if (channel === "email" && examples.some((example) => example.channel !== "email")) blocks.push(EMAIL_LAYOUT);
+  return blocks.join("\n\n");
+}
 
 /** Goes with `examplesBlock`, after the house rules. It quotes no sentence of ours, which a model would copy. */
-export const EXAMPLES_RULE = `- Between the EXAMPLE markers are messages this person wrote to other people. They show how this person writes: match how they greet, how long their sentences are, how direct they are and which words they reach for.
-- The examples decide the greeting, tone and wording only, and win over the rules above on those. Length, sign-off, the ask and the bans stay with the rules above.
+export const EXAMPLES_RULE = `- Between the EXAMPLE markers are messages this person wrote to other people. They show how this person writes: match how they greet, whether they start sentences with a capital letter, how long their sentences are, how direct they are and which words they reach for.
+- The examples decide the greeting, capital letters, tone and wording only, and win over the rules above on those: where a rule above gives the words of the greeting, use this person's instead. Length, sign-off, the ask and the bans stay with the rules above.
 - Layout stays with the rules above too: the line breaks, and in an email the greeting and the sign-off on lines of their own, even where the examples run everything together.
-- Never reuse a sentence, fact or name from an example: none of it has to do with this message. {name} and {Name} stand for whoever they wrote to: {name} where this person typed the name in lower case, {Name} where they typed it with a capital. Never write either: use the name of the person this message is to, typed the way they type names.
+- Never reuse a sentence, fact or name from an example: none of it has to do with this message. {name} and {Name} stand for whoever they wrote to: {name} where this person typed the name in lower case, {Name} where they typed it with a capital. Never write either: use the name of the person this message is to, in lower case if the examples have {name} and with its capital if they have {Name}.
 - When a message is already written, the examples only guide words that you add to it.`;
 
 /* ---------------------------------------------------------------------- habits ---- */
