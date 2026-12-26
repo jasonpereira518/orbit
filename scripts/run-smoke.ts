@@ -125,6 +125,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-toast-copy": "pure",
   "smoke-toast-dedupe": "pure",
   "smoke-drive-picker-token": "pure",
+  "smoke-search-tsv-guard": "pglite",
   "smoke-settle-once": "pure",
   "smoke-vercel-ignore-build": "pure",
   "smoke-admin-gate": "pure",

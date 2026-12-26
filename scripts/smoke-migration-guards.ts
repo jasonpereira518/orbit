@@ -172,9 +172,10 @@ async function failFastChecks() {
   } catch (err) {
     threw = err === quota;
   }
-  // Two expression reads swallow their own errors; the third call is the first DDL statement.
+  // Three expression reads (linkedin_slug, sort_key, search_tsv) swallow their own errors;
+  // the fourth call is the first DDL statement.
   check("a 402 aborts the sweep", threw, `threw=${threw}`);
-  check("a 402 stops after the first DDL statement", calls <= 3, `calls=${calls}`);
+  check("a 402 stops after the first DDL statement", calls <= 4, `calls=${calls}`);
 
   const sqlErr = Object.assign(new Error("column does not exist"), { code: "42703" });
   const failed: SchemaFailure[] = [];
