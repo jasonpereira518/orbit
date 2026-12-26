@@ -7,6 +7,7 @@ import {
   REQUIRED_IN_PRODUCTION,
   checkMigrationTarget,
   databaseHost,
+  endpointHost,
   validateEnv,
 } from "@/lib/env";
 
@@ -264,6 +265,41 @@ describe("databaseHost", () => {
     assert.equal(databaseHost("not a url"), null);
     assert.equal(databaseHost("  "), null);
     assert.equal(databaseHost(undefined), null);
+  });
+});
+
+describe("endpointHost", () => {
+  it("drops Neon's -pooler suffix from the endpoint label", () => {
+    assert.equal(endpointHost("ep-cool-123-pooler.us-east-2.aws.neon.tech"), "ep-cool-123.us-east-2.aws.neon.tech");
+    assert.equal(endpointHost("EP-Cool-123.us-east-2.aws.neon.tech "), "ep-cool-123.us-east-2.aws.neon.tech");
+  });
+  it("leaves other hosts alone, and only touches the first label", () => {
+    assert.equal(endpointHost("db.prod.example.net"), "db.prod.example.net");
+    assert.equal(endpointHost("ep-x.pooler-region.example.net"), "ep-x.pooler-region.example.net");
+    assert.equal(endpointHost(""), null);
+    assert.equal(endpointHost(undefined), null);
+  });
+  it("a preview on the pooled URL is refused when the guard names the direct host", () => {
+    const v = checkMigrationTarget(
+      { VERCEL: "1", DATABASE_URL: "postgres://u:p@ep-prod-1-pooler.us-east-2.aws.neon.tech/x", PRODUCTION_DB_HOST: "ep-prod-1.us-east-2.aws.neon.tech" },
+      { vercelEnv: "preview" }
+    );
+    assert.equal(v.allowed, false);
+    assert.equal(v.unarmed, undefined);
+  });
+  it("...and the reverse", () => {
+    const v = checkMigrationTarget(
+      { VERCEL: "1", DATABASE_URL: "postgres://u:p@ep-prod-1.us-east-2.aws.neon.tech/x", PRODUCTION_DB_HOST: "ep-prod-1-pooler.us-east-2.aws.neon.tech" },
+      { vercelEnv: "preview" }
+    );
+    assert.equal(v.allowed, false);
+  });
+  it("a preview on its own branch's endpoint is still allowed", () => {
+    const v = checkMigrationTarget(
+      { VERCEL: "1", DATABASE_URL: "postgres://u:p@ep-branch-9-pooler.us-east-2.aws.neon.tech/x", PRODUCTION_DB_HOST: "ep-prod-1.us-east-2.aws.neon.tech" },
+      { vercelEnv: "preview" }
+    );
+    assert.equal(v.allowed, true);
   });
 });
 
