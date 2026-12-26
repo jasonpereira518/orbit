@@ -83,11 +83,14 @@ export const contactsPageFiltersSchema = z
  * Written against `contacts.id` literally: drizzle renders a column inside a select-list
  * `sql` fragment unqualified, which a correlated subquery would read as the inner table's.
  */
-const tagNamesSql = sql<string[] | string>`coalesce((
-  select jsonb_agg(t.name order by t.name)
-  from contact_tags ct join tags t on t.id = ct.tag_id
-  where ct.contact_id = contacts.id
-), '[]'::jsonb)`;
+function tagNamesSql(userId: string) {
+  return sql<string[] | string>`coalesce((
+    select jsonb_agg(t.name order by t.name)
+    from contact_tags ct join tags t on t.id = ct.tag_id
+    where ct.contact_id = contacts.id
+      and t.user_id = ${userId}
+  ), '[]'::jsonb)`;
+}
 
 function tagNamesOf(row: { tagNames: string[] | string | null }): string[] {
   const v = row.tagNames;
@@ -224,7 +227,7 @@ async function prepare(userId: string, filters?: ContactsPageFilters) {
     );
   }
 
-  return { sort, limit, q, cursor, base, tier, importIds };
+  return { userId, sort, limit, q, cursor, base, tier, importIds };
 }
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
@@ -236,7 +239,7 @@ type Prepared = Awaited<ReturnType<typeof prepare>>;
  */
 function selectPage(db: Awaited<ReturnType<typeof getDb>>, p: Prepared, where: SQL[], rankedIds: readonly string[]) {
   return db
-    .select({ ...contactsListSelection, nameTier: p.tier ?? sql<number>`2`, tagNames: tagNamesSql })
+    .select({ ...contactsListSelection, nameTier: p.tier ?? sql<number>`2`, tagNames: tagNamesSql(p.userId) })
     .from(contacts)
     .where(and(...p.base, ...where))
     .orderBy(...contactsOrderBy(p.sort, p.tier, rankedIds))
