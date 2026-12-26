@@ -5,12 +5,13 @@
  * don't add up to one, that only keyed hashes are kept, also while the key changes, when recording
  * starts and carries on, that a failure on a send path is reported, never thrown, and
  * what each way out (sent, copied, marked as sent) records on the message it logs, and that what
- * the extension suggests is remembered as Orbit's.
+ * Radar and the extension suggest is remembered as Orbit's.
  *
  * Local PGlite, a fake Gmail, stubbed Gemini. Run: npx tsx scripts/smoke-own-words.ts
  */
 import "./smoke/_env";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -464,7 +465,8 @@ async function main() {
     check("marked as sent, Orbit's draft", (await markSent({ notes: DRAFT, written: { aiBody: DRAFT } })).ownWords === null && (await rowsFor(DRAFT)) === 1);
     check("marked with no message: nothing to note", (await markSent({})).ownWords === null && (await rows()) === 0);
 
-    console.log("\nsuggested in the extension");
+    console.log("\nsuggested by Radar, and in the extension");
+    check("copying a Radar card's opener reports it as Orbit's", /writeText\(note\.opener\)\.then\(\s*\(\) => \{\s*noteDraftLeft\(note\.opener\);/.test(readFileSync("src/components/radar/recommendation-card.tsx", "utf8")));
     await db.update(userSettings).set({ aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") }).where(eq(userSettings.userId, USER));
     await onlyKnown([]);
     const OPENERS = ["how is the spring hiring at Finch going so far, still looking for designers?", "saw that Finch opened a second studio, what made you pick that part of town?"];

@@ -7,7 +7,8 @@
  *   - from between joining and the start of recording (`@/lib/own-words-store`): nobody can say,
  *     so never;
  *   - from after that: theirs unless it matches a fingerprint.
- * Everything else counts only when it was marked as theirs on its way out.
+ * Everything else counts only when it was marked as theirs on its way out. One whose text was
+ * changed in Orbit since never counts, imported or not.
  *
  * Only LinkedIn messages from after the start are held against the fingerprints. Orbit's drafts
  * are modelled on the others, and would take away the very ones they follow best.
@@ -95,6 +96,7 @@ export async function pickExamples(
           imports
             ? and(
                 eq(interactions.source, "linkedin_messages"),
+                sql`${interactions.ownWords} is not false`,
                 // A date that couldn't be read is stored as the time of the import, on either side of
                 // joining: the settings row can be younger than their first import.
                 lt(interactions.interactionDate, sql`${interactions.createdAt} - interval '1 hour'`),

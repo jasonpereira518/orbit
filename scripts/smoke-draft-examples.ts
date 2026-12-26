@@ -122,6 +122,9 @@ const EVERY: Record<string, Message> = {
   "before-joining": linkedin(said("bakery"), daysAgo(420), daysAgo(350)),
   "june-2026": linkedin(said("marathon"), daysAgo(190), daysAgo(180)),
   "dec-10-own": linkedin(said("museum"), daysAgo(14), daysAgo(5)),
+  // They changed the text in Orbit since, so it isn't what they sent.
+  "before-joining-edited": linkedin(said("aquarium"), daysAgo(420), daysAgo(350), { ownWords: false }),
+  "email-edited": email(said("chapel"), daysAgo(8), { ownWords: false }),
   // The name is in every run of this one, so it only matches as it was sent.
   "draft-full-of-their-name": linkedin(NAMED_DRAFT, daysAgo(12), daysAgo(5)),
   "dec-12-pasted-draft": linkedin(DRAFT.replace("so far", "").replace("this month", "soon"), daysAgo(12), daysAgo(5)),
@@ -967,6 +970,7 @@ async function main() {
     check("...nor after a second import", !(await has("undated-imported-again")));
     check("received messages: never", !(await has("incoming")) && !(await has("sender-unknown")));
     check("Orbit-sent with own_words: used; without: never", (await has("email-own")) && !(await has("email-unmarked")));
+    check("edited since, imported or sent from Orbit: never", !(await has("before-joining-edited")) && !(await has("email-edited")));
     check("older than two years: never", !(await has("nov-2024")));
     check("under 8 words: never", !(await has("ok-thanks")));
     check("no text, only links, only a quoted reply: never", !(await has("no-text")) && !(await has("only-links")) && !(await has("only-a-quote")));

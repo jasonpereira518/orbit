@@ -12,6 +12,7 @@
  */
 import "./smoke/_env";
 process.env.ORBIT_AI_RESULT_CACHE = "off";
+import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, draftFingerprints, emailSends, gmailConnections, interactions, rateLimitBuckets, userSettings } from "../src/db/schema";
@@ -20,6 +21,7 @@ import { pickExamples } from "../src/lib/draft-examples-store";
 import { keepFingerprint, keepOwnSamples, orbitSentRuns } from "../src/lib/own-words-store";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS, VOICE_EXAMPLES_SURFACE_KEY } from "../src/lib/surfaces";
+import { purgeUserData } from "../src/lib/user-data";
 import { STYLE_PROFILE_MAX, withStyleProfile } from "../src/lib/writing-instructions";
 import { loadOwnWritingInstructions, loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { buildStyleProfile, cleanProfile, cleanSentBody, maybeBuildStyleProfile } from "../src/lib/writing-style-profile";
@@ -148,10 +150,11 @@ async function main() {
   const off = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
   check("turned off: the lazy build never runs", off?.writingStyleProfile === "" && off?.writingStyleProfileUpdatedAt === null);
 
-  await db.update(userSettings).set({ writingStyleProfile: null }).where(eq(userSettings.userId, USER));
-  const res = await buildStyleProfile(USER);
+  const claimed = daysAgo(1);
+  await db.update(userSettings).set({ writingStyleProfile: null, writingStyleProfileUpdatedAt: claimed }).where(eq(userSettings.userId, USER));
+  const res = await buildStyleProfile(USER, claimed);
   const tried = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
-  check("no mailbox: says so, stores nothing, stamps the attempt", res.status === "no_mailbox" && tried?.writingStyleProfile === null && tried?.writingStyleProfileUpdatedAt instanceof Date);
+  check("no mailbox: says so, stores nothing, stamps the attempt", res.status === "no_mailbox" && tried?.writingStyleProfile === null && +tried.writingStyleProfileUpdatedAt! > +claimed);
   const before = tried?.writingStyleProfileUpdatedAt?.getTime();
   await maybeBuildStyleProfile(USER);
   const again = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
@@ -162,7 +165,7 @@ async function main() {
   // The action runs as this user when Clerk is not configured.
   (process.env as Record<string, string>).NODE_ENV = "development";
   process.env.ORBIT_DEMO_DATA = "off";
-  const { getWritingInstructions, saveStyleProfile, turnOnStyle } = await import("../src/actions/settings");
+  const { getWritingInstructions, refreshStyleProfile, saveStyleProfile, turnOnStyle } = await import("../src/actions/settings");
   const demo = () => db.query.userSettings.findFirst({ where: eq(userSettings.userId, DEMO) });
   const profile = async () => (await demo())?.writingStyleProfile;
   const mark = async () => (await demo())?.writingStyleProfileAuto;
@@ -182,11 +185,11 @@ async function main() {
   try {
     await db.insert(userSettings).values({ userId: DEMO, ...withKey });
     await connect();
-    const built = await buildStyleProfile(DEMO);
+    const built = await refreshStyleProfile();
     check("a profile Orbit built is marked as Orbit's", built.status === "built" && (await mark()) === true, JSON.stringify(built));
     await saveStyleProfile("- Opens with Hello");
     check("an edit by hand makes it theirs", (await mark()) === false);
-    await buildStyleProfile(DEMO);
+    await refreshStyleProfile();
     check("pressing Refresh makes it Orbit's again", (await mark()) === true);
 
     console.log("\nmade again after 60 days");
@@ -275,7 +278,7 @@ async function main() {
       await voice(on);
       mail = sent;
       asked = [];
-      const { status } = await buildStyleProfile(DEMO);
+      const { status } = await refreshStyleProfile();
       return { status, sawOrbits: asked.some((body) => body.includes("the new role at Finch")), sawTheirs: asked.some((body) => body.includes("payments roadmap")) };
     };
     const mixed = await learn(true, [SENT_DRAFT, ...inbox(5)]);
@@ -335,7 +338,7 @@ async function main() {
     whileAsked = async () => {};
     refusing = false;
     const kept = await demo();
-    check("refused after they wrote their own: theirs stays, and so does its date", crossed.status === "failed" && kept?.writingStyleProfile === "- My words" && kept.writingStyleProfileUpdatedAt !== null, JSON.stringify([crossed, kept?.writingStyleProfile, kept?.writingStyleProfileUpdatedAt]));
+    check("refused after they wrote their own: theirs stays, with its date, and is handed back", same([crossed.status, "profile" in crossed ? String(crossed.profile) : ""], ["changed", "- My words"]) && kept?.writingStyleProfile === "- My words" && kept.writingStyleProfileUpdatedAt !== null, JSON.stringify([crossed, kept?.writingStyleProfile, kept?.writingStyleProfileUpdatedAt]));
 
     // A screen from before they turned it on, and edited it, somewhere else.
     await fresh({ writingStyleProfile: "- My words", writingStyleProfileUpdatedAt: daysAgo(3), ...withKey });
@@ -343,7 +346,7 @@ async function main() {
     asked = [];
     const stale = await turnOnStyle();
     const theirText = await demo();
-    check("already on, with their own text: it is kept and handed back", theirText?.writingStyleProfile === "- My words" && theirText.writingStyleProfileAuto === false && same([stale.status, "profile" in stale ? stale.profile : ""], ["already_on", "- My words"]), JSON.stringify([stale, theirText?.writingStyleProfile]));
+    check("already on, with their own text: it is kept and handed back", theirText?.writingStyleProfile === "- My words" && theirText.writingStyleProfileAuto === false && same([stale.status, "profile" in stale ? String(stale.profile) : ""], ["already_on", "- My words"]), JSON.stringify([stale, theirText?.writingStyleProfile]));
     const unspent = await db.select().from(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${DEMO}`));
     check("...with no model call and no draft spent", asked.length === 0 && unspent.length === 0, JSON.stringify([asked.length, unspent.length]));
 
@@ -352,10 +355,44 @@ async function main() {
     whileAsked = () => saveStyleProfile("");
     const undone = await turnOnStyle();
     whileAsked = async () => {};
-    check("turned off again while it is learned: it stays off", undone.status === "failed" && (await profile()) === "", JSON.stringify(undone));
+    check("turned off again while it is learned: it stays off, and the screen is told", undone.status === "changed" && undone.profile === "" && (await profile()) === "", JSON.stringify(undone));
     check("with a mailbox: learned right away, and Orbit's", (await turnOnStyle()).status === "built" && (await profile()) === NEW && (await mark()) === true);
     const [spent] = await db.select().from(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${DEMO}`));
     check("...and each one counts as a draft", spent?.count === 2, String(spent?.count));
+
+    console.log("\nrefreshed, and changed somewhere else meanwhile");
+    /** Somebody whose description is three days old presses Refresh. */
+    const press = async (during: () => Promise<unknown> = async () => {}, stored = OLD) => {
+      const at = daysAgo(3);
+      await fresh({ writingStyleProfile: stored, writingStyleProfileAuto: true, writingStyleProfileUpdatedAt: at, ...withKey });
+      await connect();
+      whileAsked = during;
+      const answer = await refreshStyleProfile().catch(() => ({ status: "threw" }));
+      whileAsked = async () => {};
+      const row = await demo();
+      return { said: [answer.status, "profile" in answer ? answer.profile : undefined], profile: row?.writingStyleProfile, auto: row?.writingStyleProfileAuto, dated: row?.writingStyleProfileUpdatedAt?.getTime() === at.getTime() };
+    };
+    const says = (r: { said: unknown[] }, status: string, text?: string | null) => r.said[0] === status && r.said[1] === text;
+    const offMeanwhile = await press(() => saveStyleProfile(""));
+    check("turned off: it stays off, and the screen is told", offMeanwhile.profile === "" && says(offMeanwhile, "changed", ""), JSON.stringify(offMeanwhile));
+    const editedMeanwhile = await press(() => saveStyleProfile("- My words"));
+    check("edited: the edit stays, still theirs", editedMeanwhile.profile === "- My words" && editedMeanwhile.auto === false && says(editedMeanwhile, "changed", "- My words"), JSON.stringify(editedMeanwhile));
+    const deletedMeanwhile = await press(() => purgeUserData(DEMO, { only: ["preferences"] }));
+    check("preferences deleted: it stays deleted", deletedMeanwhile.profile === null && says(deletedMeanwhile, "changed", null), JSON.stringify(deletedMeanwhile));
+    refusing = true;
+    const refusedRefresh = await press();
+    const refusedAndOff = await press(() => saveStyleProfile(""));
+    refusing = false;
+    check("the model refuses: the old one stays, with its old date", refusedRefresh.profile === OLD && refusedRefresh.dated && says(refusedRefresh, "threw"), JSON.stringify(refusedRefresh));
+    check("...and turned off before it did: it stays off, and the screen is told", refusedAndOff.profile === "" && !refusedAndOff.dated && says(refusedAndOff, "changed", ""), JSON.stringify(refusedAndOff));
+    const alone = await press();
+    check("nothing changed: replaced", alone.profile === NEW && says(alone, "built", NEW), JSON.stringify(alone));
+    await voice(false);
+    const cleared = await press(undefined, "");
+    check("switch off: pressing it on a cleared one turns it back on", cleared.profile === NEW && says(cleared, "built", NEW), JSON.stringify(cleared));
+
+    console.log("\nsaying no before the first reading");
+    check("with nothing learned and no messages to follow, \"Turn off\" is there", /profile \|\| \(profile === null && examples\.on\) \?/.test(readFileSync("src/components/chat/writing-instructions-field.tsx", "utf8")));
   } finally {
     await voice(false);
     await forget(DEMO);

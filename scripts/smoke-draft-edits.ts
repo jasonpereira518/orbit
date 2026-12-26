@@ -1,7 +1,8 @@
 /**
  * Learning the changes a user keeps making to Orbit's drafts (`src/lib/draft-edits.ts`):
  * what counts as an edit, one pair per draft however often it leaves, the newest-30 cap, the off switch, when a learning pass is due, what
- * a pass stores (stubbed model), and that drafts are then told the rules.
+ * a pass stores (stubbed model), that what the user changes while it runs stays, and that drafts
+ * are then told the rules.
  *
  * Local PGlite, stubbed Gemini. Run: npx tsx scripts/smoke-draft-edits.ts
  */
@@ -18,6 +19,7 @@ import {
   learnFromEdits,
   recordDraftEdit,
 } from "../src/lib/draft-edits";
+import { purgeUserData } from "../src/lib/user-data";
 import { withStyleProfile } from "../src/lib/writing-instructions";
 import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
 
@@ -32,6 +34,8 @@ function check(label: string, ok: boolean, detail?: string) {
 }
 
 let modelCalls = 0;
+/** What happens while the model answers. */
+let whileAsked: () => Promise<unknown> = async () => {};
 let lastPrompt = "";
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -39,6 +43,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!/generativelanguage/.test(url)) return realFetch(input, init);
   modelCalls++;
   lastPrompt = typeof init?.body === "string" ? init.body : "";
+  await whileAsked();
   const seen = [1, 2, 3];
   const reply = JSON.stringify({
     rules: [
@@ -129,6 +134,23 @@ async function main() {
   check("nothing more is recorded", (await recordDraftEdit(USER, { ...pair, finalText: `${EDITED} off` })) === false && (await db.select().from(draftEdits).where(eq(draftEdits.userId, USER))).length === before);
   check("no learning pass runs", (await learnFromEdits(USER)) === null && modelCalls === 1);
   check("drafts are told nothing from edits", !((await loadWritingInstructions(USER)) ?? "").includes("Changes they keep making"));
+
+  console.log("\nchanged while a pass runs");
+  /** A pass over the kept pairs, with the rules and their date from before. */
+  const pass = async (rules: string | null, at: Date | null, during: () => Promise<unknown>) => {
+    await db.update(userSettings).set({ writingEditLessons: rules, writingEditLessonsUpdatedAt: at, aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") }).where(eq(userSettings.userId, USER));
+    whileAsked = during;
+    await learnFromEdits(USER);
+    whileAsked = async () => {};
+    return (await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) }))?.writingEditLessons;
+  };
+  const theirs = (text: string) => () => db.update(userSettings).set({ writingEditLessons: text, writingEditLessonsUpdatedAt: new Date() }).where(eq(userSettings.userId, USER));
+  const turnedOff = await pass("- Old rule", new Date(Date.now() - 86_400_000), theirs(""));
+  check("turned off: it stays off", turnedOff === "", String(turnedOff));
+  const edited = await pass("- Old rule", new Date(Date.now() - 86_400_000), theirs("- My rule"));
+  check("edited: the edit stays", edited === "- My rule", String(edited));
+  const deleted = await pass(null, null, () => purgeUserData(USER, { only: ["preferences"] }));
+  check("preferences deleted during the first one: nothing comes back", deleted === null, String(deleted));
 
   await db.delete(draftEdits).where(eq(draftEdits.userId, USER));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));

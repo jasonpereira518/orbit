@@ -18,7 +18,7 @@ import { setCity } from "@/lib/career-profile-server";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { encrypt } from "@/lib/crypto";
 import { loadOwnWritingInstructions, saveWritingInstructionsFor } from "@/lib/writing-instructions-store";
-import { STYLE_PROFILE_MAX, buildStyleProfile, type StyleProfileResult } from "@/lib/writing-style-profile";
+import { STYLE_PROFILE_MAX, buildStyleProfile, settleStyleProfile, type StyleProfileResult } from "@/lib/writing-style-profile";
 import { pickExamples } from "@/lib/draft-examples-store";
 import { voiceOn } from "@/lib/own-words-store";
 import { USED_TEXT_MAX } from "@/lib/compose-text";
@@ -483,11 +483,28 @@ export async function saveEditLessons(text: string | null) {
  * Re-read the user's sent mail and rewrite the learned style (`@/lib/writing-style-profile`).
  * Also how a cleared profile is turned back on while `feature.voice-examples` is off. One model
  * call, so it spends a `draft` unit.
+ *
+ * Claimed whatever the column holds, since they pressed the button. What they change after that
+ * stays, and comes back as `changed`.
  */
-export async function refreshStyleProfile() {
+export async function refreshStyleProfile(): Promise<StyleProfileResult> {
   const userId = await requireUserId();
   await consumeBucket("draft", userId, RATE_LIMITS.draft);
-  return buildStyleProfile(userId);
+  const db = await getDb();
+  const before = await db.query.userSettings.findFirst({
+    where: eq(userSettings.userId, userId),
+    columns: { writingStyleProfileUpdatedAt: true },
+  });
+  const claimed = new Date();
+  await db.update(userSettings).set({ writingStyleProfileUpdatedAt: claimed }).where(eq(userSettings.userId, userId));
+  try {
+    return await buildStyleProfile(userId, claimed);
+  } catch (err) {
+    // The old time goes back, or a Refresh that failed would put off the next rebuild.
+    const changed = await settleStyleProfile(userId, claimed, { writingStyleProfileUpdatedAt: before?.writingStyleProfileUpdatedAt ?? null });
+    if (changed) return changed;
+    throw err;
+  }
 }
 
 /**
@@ -512,15 +529,11 @@ export async function turnOnStyle(): Promise<StyleProfileResult | { status: "alr
   }
   try {
     await consumeBucket("draft", userId, RATE_LIMITS.draft);
-    return await buildStyleProfile(userId, { ifUnchangedSince: at });
+    return await buildStyleProfile(userId, at);
   } catch (err) {
     reportUnlessQuiet(err, { where: "settings.turn-on-style", userId });
     // Not a try that found too little mail: the next draft makes it, not one a week from now.
-    await db
-      .update(userSettings)
-      .set({ writingStyleProfileUpdatedAt: null })
-      .where(and(eq(userSettings.userId, userId), eq(userSettings.writingStyleProfileUpdatedAt, at)));
-    return { status: "failed" };
+    return (await settleStyleProfile(userId, at, { writingStyleProfileUpdatedAt: null })) ?? { status: "failed" };
   }
 }
 

@@ -243,6 +243,16 @@ async function main() {
   });
   const note = await db.query.interactions.findFirst({ where: eq(interactions.id, interactionId) });
   check("updateInteraction: the detail sheet's edit lands", note?.interactionType === "meeting" && note?.rawNotes === "Coffee on Tuesday, edited.", note?.interactionType);
+  // A message in their own words, as sent: the sheet sends its text back trimmed, whatever was edited.
+  const SENT = "Hey, the talk was great\r\nCoffee soon?\n";
+  await db.update(interactions).set({ ownWords: true, rawNotes: SENT }).where(eq(interactions.id, interactionId));
+  const mark = async () => (await db.query.interactions.findFirst({ where: eq(interactions.id, interactionId) }))?.ownWords;
+  await updateInteraction(interactionId, { aiSummary: "Coffee again", rawNotes: SENT.trim() });
+  const untouched = await mark();
+  await updateInteraction(interactionId, { aiSummary: "Only the summary" });
+  check("updateInteraction: a message whose text stays is still in their own words", untouched === true && (await mark()) === true, untouched);
+  await updateInteraction(interactionId, { rawNotes: `${SENT.trim()} He said Thursday.` });
+  check("updateInteraction: ...and one whose text changes isn't", (await mark()) === false, await mark());
   await refused("updateInteraction(interactionType: number)", "throws", () =>
     updateInteraction(interactionId, { interactionType: 5 } as never));
   await refused("updateInteraction(contactId: move it)", "throws", () =>

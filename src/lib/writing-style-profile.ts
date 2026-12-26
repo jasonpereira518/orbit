@@ -139,8 +139,12 @@ export async function distillStyleProfile(userId: string, samples: string[]): Pr
   return parsed.success ? cleanProfile(parsed.data.profile) : null;
 }
 
+/** They changed it while it was being made: what is stored now, "" (off) and null (nothing) included. */
+export type StyleProfileChanged = { status: "changed"; profile: string | null };
+
 export type StyleProfileResult =
   | { status: "built"; profile: string }
+  | StyleProfileChanged
   | { status: "no_mailbox" | "too_few" | "failed" };
 
 /** That nobody has written the column since it was read with this time: an edit and "Turn off" both move it, and a purge drops the row. */
@@ -148,33 +152,44 @@ const unchangedSince = (at: Date | null) =>
   at ? eq(userSettings.writingStyleProfileUpdatedAt, at) : isNull(userSettings.writingStyleProfileUpdatedAt);
 
 /**
+ * Write how a build ended, only while the column still has the time it was `claimed` with. What
+ * the person did meanwhile stays, and comes back as `changed`; null when the write landed.
+ */
+export async function settleStyleProfile(
+  userId: string,
+  claimed: Date,
+  set: Partial<typeof userSettings.$inferInsert>
+): Promise<StyleProfileChanged | null> {
+  const db = await getDb();
+  const [stored] = await db
+    .update(userSettings)
+    .set(set)
+    .where(and(eq(userSettings.userId, userId), unchangedSince(claimed)))
+    .returning();
+  if (stored) return null;
+  const now = await db.query.userSettings.findFirst({
+    where: eq(userSettings.userId, userId),
+    columns: { writingStyleProfile: true },
+  });
+  return { status: "changed", profile: now?.writingStyleProfile ?? null };
+}
+
+/**
  * Read the sent mail, distill the profile, store it. Stores the attempt time either way, so a
  * mailbox with too little mail is not re-read after every draft.
  *
- * `ifUnchangedSince`: store it only while the column still has this time, so what the person did
- * while the model was answering stays. Left out, as when they press Refresh, it always replaces.
+ * `claimed`: the time the caller wrote to the column before starting (`settleStyleProfile`).
  */
-export async function buildStyleProfile(userId: string, opts: { ifUnchangedSince?: Date | null } = {}): Promise<StyleProfileResult> {
-  const db = await getDb();
+export async function buildStyleProfile(userId: string, claimed: Date): Promise<StyleProfileResult> {
   const samples = await loadSentSamples(userId);
-  const { ifUnchangedSince: since } = opts;
-  const stamp = async (profile?: string) =>
-    db
-      .update(userSettings)
-      .set({ writingStyleProfileUpdatedAt: new Date(), ...(profile !== undefined ? { writingStyleProfile: profile, writingStyleProfileAuto: true } : {}) })
-      .where(and(eq(userSettings.userId, userId), since === undefined ? undefined : unchangedSince(since)))
-      .returning();
+  const settle = (set: Partial<typeof userSettings.$inferInsert> = {}) =>
+    settleStyleProfile(userId, claimed, { writingStyleProfileUpdatedAt: new Date(), ...set });
   if (!samples || samples.length < SAMPLE_MIN) {
-    await stamp();
-    return { status: samples ? "too_few" : "no_mailbox" };
+    return (await settle()) ?? { status: samples ? "too_few" : "no_mailbox" };
   }
   const profile = await distillStyleProfile(userId, samples);
-  if (!profile) {
-    await stamp();
-    return { status: "failed" };
-  }
-  const [stored] = await stamp(profile);
-  return stored ? { status: "built", profile } : { status: "failed" };
+  if (!profile) return (await settle()) ?? { status: "failed" };
+  return (await settle({ writingStyleProfile: profile, writingStyleProfileAuto: true })) ?? { status: "built", profile };
 }
 
 /**
@@ -205,7 +220,7 @@ export async function maybeBuildStyleProfile(userId: string): Promise<void> {
       .set({ writingStyleProfileUpdatedAt: claimed })
       .where(and(eq(userSettings.userId, userId), unchangedSince(at)))
       .returning();
-    if (mine) await buildStyleProfile(userId, { ifUnchangedSince: claimed });
+    if (mine) await buildStyleProfile(userId, claimed);
   } catch {
     // Best-effort: no mailbox token, a provider hiccup or no AI access leaves drafts as they were.
   }

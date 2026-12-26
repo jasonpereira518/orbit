@@ -143,6 +143,13 @@ const REFRESH_COPY = {
   failed: "Couldn’t read your style this time — try again?",
 } as const;
 
+/** What is stored now is on screen. */
+const SHOWN_COPY = {
+  built: "Learned how you write",
+  already_on: "Already on — here’s your current style",
+  changed: "This changed while Orbit was reading — nothing was replaced",
+} as const;
+
 /** Turned back on, but with no description to show for it. */
 const ON_AGAIN_COPY = {
   no_mailbox: "On again — connect Gmail or Outlook with mail access to describe your style too",
@@ -167,7 +174,8 @@ function styleHint(profile: string | null, examples: Examples): string {
  * The style profile Orbit distilled from the user's own sent email
  * (`@/lib/writing-style-profile`). Editable (their edit is then their text), refreshable, and Turn
  * off clears it and stops Orbit learning it again on its own. The same switch stops drafts from
- * following their past messages, so it shows for anyone who has some, description or not.
+ * following their past messages, so with those on it is there from the start: they can say no
+ * before anything is read.
  */
 function LearnedStyle({ profile, examples, onChange }: { profile: string | null; examples: Examples; onChange: (p: string | null) => void }) {
   const id = useId();
@@ -183,8 +191,8 @@ function LearnedStyle({ profile, examples, onChange }: { profile: string | null;
       const res = await (turningOn ? turnOnStyle() : refreshStyleProfile());
       if ("profile" in res) {
         onChange(res.profile);
-        setDraft(res.profile);
-        toast.success(res.status === "built" ? "Learned how you write" : "Already on — here’s your current style");
+        setDraft(res.profile ?? "");
+        toast[res.status === "changed" ? "message" : "success"](SHOWN_COPY[res.status]);
       } else if (turningOn) {
         onChange(null);
         toast.success(ON_AGAIN_COPY[res.status]);
@@ -239,7 +247,7 @@ function LearnedStyle({ profile, examples, onChange }: { profile: string | null;
         />
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {profile || (profile === null && examples.any) ? (
+        {profile || (profile === null && examples.on) ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => store("", "off")} disabled={busy !== null}>
             {busy === "off" ? <Loader2 className="size-4 animate-spin" /> : "Turn off"}
           </Button>
