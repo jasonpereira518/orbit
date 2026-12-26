@@ -3673,6 +3673,26 @@ html[data-celebration-handoff] [data-app-logo] {
 }
 /* end who spoke */
 
+/* ── Sound wave ──
+ * The floating recorder (components/capture/sound-wave.tsx). You are teal in both themes, as in
+ * "Who spoke"; the call is gold, because gray and teal look the same to some colour-blind people. */
+.sound-wave {
+  --wave-you: #0b9480;
+  --wave-call: #c4861a;
+  /* Plain colours, all of them: a canvas reads these, and not every browser's can mix. */
+  --wave-quiet: rgba(87, 96, 102, 0.4);
+}
+.dark .sound-wave {
+  --wave-you: #38b499;
+  --wave-call: #bf9506;
+  --wave-quiet: rgba(200, 208, 214, 0.35);
+}
+/* The oldest sound fades out instead of being cut off. */
+.sound-wave canvas {
+  mask-image: linear-gradient(to right, transparent, black 16%);
+}
+/* end sound wave */
+
 /* How much room the contacts A-Z rail reserves beside the content column. The rail
  * is thinner below `md` (28px on phones) than on desktop (36px), so the gutter follows
  * it: the rail publishes `var(--content-rail-gutter-size)` rather than a number, and
