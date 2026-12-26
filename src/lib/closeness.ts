@@ -537,6 +537,13 @@ export function closenessTierChipClass(tier: ClosenessBreakdown["tier"]) {
   return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
 }
 
+/** What an orbit is called beside its mark. */
+export const ORBIT_NAME: Record<ClosenessBreakdown["tier"], string> = {
+  inner: "Inner orbit",
+  mid: "Mid orbit",
+  outer: "Outer orbit",
+};
+
 /** The same three orbit colours for a drawn mark and for its name beside it. */
 export const ORBIT_COLOR: Record<ClosenessBreakdown["tier"], { mark: string; text: string }> = {
   inner: { mark: "text-emerald-600 dark:text-emerald-400", text: "text-emerald-700 dark:text-emerald-300" },

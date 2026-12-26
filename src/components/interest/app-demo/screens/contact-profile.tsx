@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { daysLabel, firstName, personById, tierOf } from "../demo-cast";
 import { useDemo } from "../demo-context";
 import { closenessOf, followUpOf, lastTouchOf, timelineOf } from "../demo-state";
-import { Avatar, BTN, BTN_GHOST, BTN_PRIMARY, DISPLAY, SourceBadge, interactionOf } from "../demo-ui";
+import { Avatar, BTN, BTN_GHOST, BTN_PRIMARY, DISPLAY, ORBIT, OrbitMark, SourceBadge, interactionOf } from "../demo-ui";
 
 /**
  * The real contact profile (`contact-profile-hero.tsx`, `contact-brief-card.tsx`,
@@ -22,29 +22,6 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 function dateOf(daysAgo: number) {
   const d = new Date(DEMO_TODAY - daysAgo * 86_400_000);
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
-
-const ORBIT = {
-  inner: { label: "Inner orbit", ring: 4.2, tone: "text-emerald-300" },
-  mid: { label: "Mid orbit", ring: 7.2, tone: "text-sky-300" },
-  outer: { label: "Outer orbit", ring: 10.2, tone: "text-amber-300" },
-} as const;
-
-/** The app's `ClosenessMark`: their ring coloured, with them on it. */
-function OrbitMark({ ring, className }: { ring: number; className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      {[4.2, 7.2, 10.2].map((r) =>
-        r === ring ? (
-          <circle key={r} cx="12" cy="12" r={r} fill="currentColor" fillOpacity={0.16} stroke="currentColor" strokeWidth={1.9} />
-        ) : (
-          <circle key={r} cx="12" cy="12" r={r} className="stroke-muted-foreground/30" />
-        )
-      )}
-      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-      <circle cx={12 + ring * 0.75} cy={12 - ring * 0.66} r="2.7" fill="currentColor" className="stroke-background" />
-    </svg>
-  );
 }
 
 const ACTION = "inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline [&_svg]:size-4";

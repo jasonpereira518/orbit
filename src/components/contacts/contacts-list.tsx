@@ -21,7 +21,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { CalendarClock, Trash2, Users } from "lucide-react";
+import { CalendarClock, Ellipsis, Mail, NotebookPen, Trash2, Users } from "lucide-react";
 import { DUR_MS } from "@/lib/motion";
 import { toast } from "@/lib/toast";
 import { deleteContact, listContactsPage } from "@/actions/contacts";
@@ -29,15 +29,23 @@ import { CONTACTS_PAGE_SIZE, type ContactSort, type ContactsSearchEnrichment, ty
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { CompanyRoleLine } from "@/components/contacts/company-role-line";
 import { ContactAvatarPreview } from "@/components/contacts/contact-preview-card";
-import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
+import { ClosenessMark } from "@/components/contacts/closeness-mark";
+import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { mergeSearchEnrichment } from "@/lib/contacts-search-merge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClearContactFiltersContext } from "@/components/contacts/contacts-filters";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
-import { FollowUpDraftSheetLazy } from "@/components/follow-up/follow-up-draft-sheet-lazy";
+import { FollowUpDraftSheetLazy, preloadFollowUpDraftSheet } from "@/components/follow-up/follow-up-draft-sheet-lazy";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { LinkedInGlyph } from "@/components/ui/linkedin-glyph";
 import {
   Popover,
   PopoverContent,
@@ -49,10 +57,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  closenessPercentChipClass,
-  closenessTierChipClass,
-} from "@/lib/closeness";
+import { ORBIT_COLOR, ORBIT_NAME } from "@/lib/closeness";
 import { buildLinkedInUrl } from "@/lib/outreach-channels";
 import { ExampleTag } from "@/components/onboarding/example-tag";
 import { ContactName } from "@/components/contacts/contact-name";
@@ -156,12 +161,6 @@ function overdueFollowUpLabel(nextFollowUpAt?: string | Date | null) {
   );
   return `Overdue ${days} day${days === 1 ? "" : "s"}`;
 }
-
-const TIER_TOOLTIP: Record<"inner" | "mid" | "outer", string> = {
-  inner: "Inner orbit",
-  mid: "Mid orbit",
-  outer: "Outer orbit",
-};
 
 export type ContactsListFilters = {
   q?: string;
@@ -273,7 +272,8 @@ export function ContactsList({
   const [loadError, setLoadError] = useState(false);
   const [exitingId, setExitingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [draftContact, setDraftContact] = useState<{ id: string; name: string } | null>(null);
+  const [draft, setDraft] = useState<{ id: string; name: string; open: boolean } | null>(null);
+  const openDraft = useCallback((contact: { id: string; name: string }) => setDraft({ ...contact, open: true }), []);
   const [activeLetter, setActiveLetter] = useState<string | null>(seekLetter);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -638,20 +638,18 @@ export function ContactsList({
   return (
     <TooltipProvider>
       <>
-        <ul ref={listRef} className="divide-y divide-border/60 overflow-hidden rounded-2xl">
+        <ul ref={listRef} className="divide-y divide-border/70 overflow-hidden rounded-2xl">
           {sections.map((section) => (
             <li key={section.letter ?? "all"} className="list-none">
               {section.letter !== null && (
-                <div
+                <p
                   id={`contact-letter-${section.letter}`}
-                  className="sticky top-0 z-10 border-b border-border/50 bg-card/95 px-4 py-1.5 backdrop-blur sm:px-5"
+                  className="border-b border-border/70 px-4 pt-3.5 pb-2.5 font-heading text-lg/6 font-medium text-ink sm:px-6"
                 >
-                  <p className="text-xs font-semibold tracking-wide text-muted-foreground">
-                    {section.letter}
-                  </p>
-                </div>
+                  {section.letter}
+                </p>
               )}
-              <ul className="divide-y divide-border/60">
+              <ul className="divide-y divide-border/70">
                 {section.contacts.map((c) => (
                   <ContactRow
                     key={c.id}
@@ -661,7 +659,7 @@ export function ContactsList({
                     marked={Boolean(c.fromImport && !importSeen.has(c.id))}
                     importKey={importKey}
                     deleteDisabled={pending || exitingId === c.id}
-                    onOpenDraft={setDraftContact}
+                    onOpenDraft={openDraft}
                     onRequestDelete={setConfirmId}
                   />
                 ))}
@@ -691,15 +689,16 @@ export function ContactsList({
           )
         )}
 
-        {/* One draft sheet for the whole list — see FollowUpRowButton. */}
-        <FollowUpDraftSheetLazy
-          open={draftContact !== null}
-          onOpenChange={(open) => {
-            if (!open) setDraftContact(null);
-          }}
-          contactId={draftContact?.id ?? ""}
-          contactName={draftContact?.name ?? ""}
-        />
+        {/* One draft sheet for the whole list — see RowActions. */}
+        {draft && (
+          <FollowUpDraftSheetLazy
+            open={draft.open}
+            onOpenChange={(open) => setDraft({ ...draft, open })}
+            contactId={draft.id}
+            contactName={draft.name}
+            title={`Write to ${draft.name}`}
+          />
+        )}
 
         {/* Hidden under a non-name sort: jumping to "M" is meaningless in a list ordered
             by closeness or recency, and the rail would scroll to a letter that is not
@@ -750,7 +749,8 @@ type ContactRowMeta = {
   scheduledLabel: string | null;
   overdueText: string | null;
   lastTouch: string | null;
-  details: string;
+  /** School and city. */
+  place: string;
 };
 
 /**
@@ -769,16 +769,12 @@ const rowMetaCache = new WeakMap<ContactListItem, ContactRowMeta>();
 function rowMetaFor(c: ContactListItem): ContactRowMeta {
   const cached = rowMetaCache.get(c);
   if (cached) return cached;
-  const overdueText = overdueFollowUpLabel(c.nextFollowUpAt);
-  const lastTouch = lastTouchLabel(c.lastInteractionAt);
   const meta: ContactRowMeta = {
     overdue: isOverdue(c.nextFollowUpAt),
     scheduledLabel: dueLabel(c.nextFollowUpAt),
-    overdueText,
-    lastTouch,
-    details: [detailLine(c.school, c.location), overdueText, lastTouch]
-      .filter(Boolean)
-      .join(" · "),
+    overdueText: overdueFollowUpLabel(c.nextFollowUpAt),
+    lastTouch: lastTouchLabel(c.lastInteractionAt),
+    place: detailLine(c.school, c.location),
   };
   rowMetaCache.set(c, meta);
   return meta;
@@ -809,7 +805,8 @@ const ContactRow = memo(function ContactRow({
   // The guided tour's "open a person" stop is about its example lead (Priya), and only her row is
   // highlighted and only opening her moves the tour on — a real Priya Patel is not her.
   const isTourLead = isTourExampleSource(c.source) && c.fullName === TOUR_LEAD_NAME;
-  const { overdue, scheduledLabel, overdueText, lastTouch, details } = meta;
+  const { overdueText, lastTouch, place } = meta;
+  const name = c.preferredName || c.fullName;
 
   function seeMarked() {
     if (marked) markImportPersonSeen(importKey, c.id);
@@ -848,12 +845,12 @@ const ContactRow = memo(function ContactRow({
       className={cn(
         // content-visibility skips layout/paint for offscreen
         // rows — the browser remembers real heights after
-        // first render (`auto` keyword), 74px is the estimate.
-        "contact-row grid [contain-intrinsic-size:auto_74px] [content-visibility:auto]",
+        // first render (`auto` keyword); these are the estimates: four lines on a phone, three above.
+        "contact-row group/row grid [contain-intrinsic-size:auto_112px] [content-visibility:auto] sm:[contain-intrinsic-size:auto_89px]",
         "transition-[grid-template-rows,opacity] duration-slow ease-house",
         // The row is a plain list item; its name is the link. Keyboard focus on that link
         // lights the whole row, as focusing the row itself used to.
-        "has-[a[data-row-link]:focus-visible]:bg-muted/40 has-[a[data-row-link]:focus-visible]:ring-2 has-[a[data-row-link]:focus-visible]:ring-ring/40 has-[a[data-row-link]:focus-visible]:ring-inset",
+        "has-[a[data-row-link]:focus-visible]:ring-2 has-[a[data-row-link]:focus-visible]:ring-ring/40 has-[a[data-row-link]:focus-visible]:ring-inset",
         exiting
           ? "grid-rows-[0fr] opacity-0"
           : "grid-rows-[1fr] opacity-100"
@@ -864,7 +861,9 @@ const ContactRow = memo(function ContactRow({
           className={cn(
             // `relative`: the name link's ::after stretches over this box, so a click
             // anywhere on the row opens the person (and middle-click opens a tab).
-            "relative flex items-center gap-3 px-4 py-3.5 transition-[background-color,translate] duration-slow ease-house hover:bg-muted/40 sm:px-5",
+            "relative flex items-center gap-3 px-4 py-3.25 transition-[background-color,translate] duration-slow ease-house sm:gap-4.5 sm:px-6",
+            // Solid, not see-through: the row's buttons lie over its text and take this colour.
+            "[--row-tint:color-mix(in_oklab,var(--secondary)_50%,var(--card))] group-hover/row:bg-(--row-tint) group-has-[:focus-visible]/row:bg-(--row-tint) group-has-[[aria-expanded=true]]/row:bg-(--row-tint)",
             // New from the import the list was opened from: a light yellow
             // that fades out once the row is hovered, focused or opened.
             marked && "bg-amber-100/45 dark:bg-amber-300/10",
@@ -889,7 +888,7 @@ const ContactRow = memo(function ContactRow({
                 firstName={c.firstName}
                 fullName={c.fullName}
                 profileImageUrl={c.profileImageUrl}
-                size="lg"
+                className="size-11 sm:size-12"
                 // Rows you are actually looking at fill in first, instead of
                 // waiting for the background backfill to reach them in id
                 // order. `loading="lazy"` on the underlying <img> means only
@@ -901,8 +900,8 @@ const ContactRow = memo(function ContactRow({
           </Link>
 
           <div className="min-w-0 flex-1">
-            <p className="truncate font-medium text-ink">
-              <ContactName contactId={c.id} name={c.preferredName || c.fullName} guess={openNameGuess(c)}>
+            <p className="type-row truncate text-ink">
+              <ContactName contactId={c.id} name={name} guess={openNameGuess(c)}>
               <Link
                 href={href}
                 prefetch={false}
@@ -918,129 +917,57 @@ const ContactRow = memo(function ContactRow({
                 // without moving anything: an inline box's padding fits inside the 24px line.
                 className="py-0.5 outline-none after:absolute after:inset-0"
               >
-                <bdi>{c.preferredName || c.fullName}</bdi>
+                <bdi>{name}</bdi>
               </Link>
               </ContactName>
               {isTourExampleSource(c.source) && (
                 <ExampleTag className="ml-1.5 align-[2px]" />
               )}
             </p>
-            <div className="mt-0.5 flex min-w-0 items-center gap-2">
-              <p className="min-w-0 truncate text-sm">
-                <CompanyRoleLine
-                  title={c.title}
-                  company={c.company}
-                />
-              </p>
-              {c.closenessTier && (
-                <>
-                  {/* On a phone the word badge ("INNER ORBIT") took ~90px
-                      of a 375px row and cut the role to "VP Engin…". The
-                      colour is the part that scans at a glance, and the
-                      percentage chip on the right already carries the
-                      number, so below sm the tier is just its dot. */}
-                  <ClosenessTierBadge
-                    tier={c.closenessTier}
-                    dotOnly
-                    className="sm:hidden"
-                  />
-                  <ClosenessTierBadge
-                    tier={c.closenessTier}
-                    className="hidden shrink-0 sm:inline-flex"
-                  />
-                </>
-              )}
-            </div>
-            {details && (
-              <p className="mt-0.5 truncate text-xs text-muted-foreground-subtle">
-                {overdueText ? (
-                  <>
-                    {detailLine(c.school, c.location) && (
-                      <>
-                        {detailLine(c.school, c.location)}
-                        <span className="mx-1.5">·</span>
-                      </>
-                    )}
-                    <span className="font-medium text-warning">
-                      {overdueText}
-                    </span>
-                    {lastTouch && (
-                      <>
-                        <span className="mx-1.5">·</span>
-                        {lastTouch}
-                      </>
-                    )}
-                  </>
-                ) : (
-                  details
+            {/* Two lines on a phone, where the role would otherwise end after a word or two. */}
+            <p className="line-clamp-2 text-[0.9375rem]/5.25 sm:line-clamp-1">
+              <CompanyRoleLine
+                title={c.title}
+                company={c.company}
+                className={c.title || c.company ? "text-foreground" : undefined}
+              />
+            </p>
+            {/* One line on a wide screen, where only the school and city give way; a phone puts
+                the last touch on a line of its own. */}
+            {(place || lastTouch || overdueText) && (
+              <div className="type-support min-w-0 sm:flex">
+                {place && <p className="truncate">{place}</p>}
+                {(lastTouch || overdueText) && (
+                  <p className="sm:shrink-0">
+                    {place && <Dot className="max-sm:hidden" />}
+                    {lastTouch}
+                    {lastTouch && overdueText && <Dot />}
+                    {overdueText && <span className="font-medium whitespace-nowrap text-warning">{overdueText}</span>}
+                  </p>
                 )}
-              </p>
+              </div>
             )}
             {c.matchReason && (
               // Only set for the "non-obvious" hits — a past role, or a
               // semantic match with no literal keyword overlap — so this
               // line is rare, not a fixture of every search result.
-              <p className="mt-0.5 truncate text-2xs font-medium text-primary/70">
+              <p className="type-meta mt-0.5 truncate font-medium text-primary">
                 {c.matchReason}
               </p>
             )}
           </div>
 
-          {/* `relative z-10`: these sit above the stretched name link, so they take their
-              own clicks instead of opening the person. */}
-          <div className="relative z-10 flex shrink-0 items-center gap-1 pointer-coarse:gap-4">
-            <ClosenessChip
-              closeness={c.closeness}
-              relationshipScore={c.relationshipScore}
-              closenessTier={c.closenessTier}
-            />
-
-            {/* Phones give this width to the name: LinkedIn, follow-up and delete all
-                live on the contact page, one tap away. */}
-            <div className="hidden items-center gap-1 pointer-coarse:gap-4 md:flex">
-              {c.linkedinUrl ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Open ${c.fullName} on LinkedIn`}
-                  title={`Open ${c.fullName} on LinkedIn`}
-                  className="tap-target relative shrink-0 text-muted-foreground"
-                  onClick={(e: MouseEvent<HTMLButtonElement>) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    window.open(
-                      buildLinkedInUrl(c.linkedinUrl!),
-                      "_blank",
-                      "noopener,noreferrer"
-                    );
-                  }}
-                >
-                  <LinkedInIcon className="size-4" />
-                </Button>
-              ) : null}
-
-              <FollowUpRowButton
-                contactId={c.id}
-                contactName={c.preferredName || c.fullName}
-                nextFollowUpAt={c.nextFollowUpAt}
-                overdue={overdue}
-                scheduledLabel={scheduledLabel}
-                onOpenDraft={onOpenDraft}
-              />
-
-              <DeleteRowButton
-                name={c.fullName}
-                disabled={deleteDisabled}
-                onClick={() => onRequestDelete(c.id)}
-              />
-            </div>
-          </div>
+          <ClosenessColumn closeness={c.closeness} relationshipScore={c.relationshipScore} tier={c.closenessTier} />
+          <RowActions c={c} name={name} meta={meta} deleteDisabled={deleteDisabled} onOpenDraft={onOpenDraft} onRequestDelete={onRequestDelete} />
         </div>
       </div>
     </li>
   );
 });
+
+function Dot({ className }: { className?: string }) {
+  return <span className={cn("mx-0.75", className)}>·</span>;
+}
 
 function nearestSectionEl(letter: string, available: Set<string>) {
   const idx = ALPHABET.indexOf(letter);
@@ -1276,193 +1203,193 @@ function AlphabetScrubber({
   );
 }
 
-function ClosenessChip({
+/** How close they are: which orbit, drawn and named, and the percent. A phone keeps the drawing and the percent. */
+function ClosenessColumn({
   closeness,
   relationshipScore,
-  closenessTier,
+  tier,
 }: {
   closeness?: number;
   relationshipScore: number;
-  closenessTier?: "inner" | "mid" | "outer";
+  tier?: "inner" | "mid" | "outer";
 }) {
-  const label =
-    typeof closeness === "number"
-      ? `Closeness ${Math.round(closeness * 100)}%`
-      : `Score ${relationshipScore}`;
-
-  const chipClass =
-    typeof closeness === "number"
-      ? closenessPercentChipClass(closeness)
-      : closenessTier
-        ? closenessTierChipClass(closenessTier)
-        : "bg-muted text-muted-foreground";
-
-  const tierHint = closenessTier ? ` (${TIER_TOOLTIP[closenessTier]})` : "";
-  // Spelled out, and starting with the visible text: the chip alone reads as a bare "62%",
-  // and a speech-input user says what they see.
-  const accessibleLabel =
-    typeof closeness === "number"
-      ? `${label}${tierHint}. Show what this means.`
-      : `${label}, relationship strength${tierHint}. Show what this means.`;
+  const orbit = tier ? ORBIT_NAME[tier] : null;
+  const value = typeof closeness === "number" ? `${Math.round(closeness * 100)}%` : `Score ${relationshipScore}`;
 
   return (
     <Tooltip>
       <TooltipTrigger
         type="button"
-        aria-label={accessibleLabel}
+        // Starts with what is on screen: someone using speech input says what they see.
+        aria-label={`${value}${orbit ? ` ${orbit}` : ""}: how close you are. Show what this means.`}
         className={cn(
-          "rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring/50",
-          chipClass
+          // Above the stretched name link, so it takes its own clicks.
+          "relative z-10 flex shrink-0 flex-col items-center gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-32 sm:flex-row sm:gap-3 sm:text-left",
+          tier ? ORBIT_COLOR[tier].text : "text-muted-foreground"
         )}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
       >
-        {label}
+        {tier && <ClosenessMark tier={tier} className="size-8 sm:size-8.5" />}
+        <span className="flex flex-col text-sm font-medium">
+          <span className="tabular-nums sm:text-base/5.25 sm:text-foreground">{value}</span>
+          {orbit && <span className="hidden leading-4.5 sm:block">{orbit}</span>}
+        </span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[240px] text-left leading-snug">
         Closeness: how close Orbit thinks you are, from how recently and how often
-        you talk, plus relationship strength and fit with your goals{tierHint}.
+        you talk, plus relationship strength and fit with your goals{orbit ? ` (${orbit})` : ""}.
       </TooltipContent>
     </Tooltip>
   );
 }
 
+const MENU_ITEM = "gap-2.5 px-2.5 py-1.5 pointer-coarse:py-3 pointer-coarse:text-base";
+
 /**
- * The follow-up control on a row.
+ * What can be done to someone without opening them. With a mouse, five buttons that show on
+ * hover or keyboard focus, lying over the end of the row's text. On a touch screen or in a
+ * narrow window, the last of them, a menu holding all of it, always in view.
  *
- * The popover stays per-row because it anchors to this button. The draft sheet does not —
- * it is a full-screen dialog, identical for every contact, and only ever open for one at a
- * time. Instantiating one per row meant a network of 3,000 contacts mounted 3,000 dialog
- * roots that would never open, so it is raised to a single instance the list owns and this
- * button merely requests.
+ * The follow-up popover belongs to the row because it opens beside it. The draft sheet and the
+ * delete question do not: they are full-screen, the same for everyone, and open for one person
+ * at a time, so the list owns one of each and a row only asks for it.
  */
-function FollowUpRowButton({
-  contactId,
-  contactName,
-  nextFollowUpAt,
-  overdue,
-  scheduledLabel,
-  onOpenDraft,
-}: {
-  contactId: string;
-  contactName: string;
-  nextFollowUpAt?: string | Date | null;
-  overdue: boolean;
-  scheduledLabel: string | null;
-  onOpenDraft: (contact: { id: string; name: string }) => void;
-}) {
-  const [popoverOpen, setPopoverOpen] = useState(false);
-
-  return (
-    <>
-      <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-        <PopoverTrigger
-          type="button"
-          aria-label={
-            overdue
-              ? `Follow-up overdue${scheduledLabel ? ` since ${scheduledLabel}` : ""}`
-              : scheduledLabel
-                ? `Follow-up due ${scheduledLabel}`
-                : "Set follow-up"
-          }
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "icon-sm" }),
-            "tap-target relative shrink-0 text-muted-foreground",
-            overdue && "text-warning hover:text-warning"
-          )}
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          <CalendarClock className="size-4" />
-          {overdue && (
-            <span
-              aria-hidden
-              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning ring-2 ring-card"
-            />
-          )}
-        </PopoverTrigger>
-        <PopoverContent
-          className="space-y-2"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Easy follow-up
-            </p>
-            {scheduledLabel && (
-              <p
-                className={cn(
-                  "text-xs",
-                  overdue ? "font-medium text-warning" : "text-muted-foreground"
-                )}
-              >
-                {overdue ? "Overdue" : "Due"} {scheduledLabel}
-              </p>
-            )}
-          </div>
-          <EasyFollowUp
-            contactId={contactId}
-            contactName={contactName}
-            nextFollowUpAt={nextFollowUpAt}
-            compact
-            embedDraftSheet={false}
-            onFollowUpClick={() => {
-              setPopoverOpen(false);
-              onOpenDraft({ id: contactId, name: contactName });
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-    </>
-  );
-}
-
-function DeleteRowButton({
+function RowActions({
+  c,
   name,
-  disabled,
-  onClick,
+  meta: { overdue, scheduledLabel },
+  deleteDisabled,
+  onOpenDraft,
+  onRequestDelete,
 }: {
+  c: ContactListItem;
   name: string;
-  disabled?: boolean;
-  onClick: () => void;
+  meta: ContactRowMeta;
+  deleteDisabled: boolean;
+  onOpenDraft: (contact: { id: string; name: string }) => void;
+  onRequestDelete: (id: string) => void;
 }) {
+  const hidden = useHiddenSurfaces();
+  const clusterRef = useRef<HTMLDivElement>(null);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const linkedIn = c.linkedinUrl ? { href: buildLinkedInUrl(c.linkedinUrl), target: "_blank", rel: "noopener noreferrer" } : null;
+  const write = () => onOpenDraft({ id: c.id, name });
+  const remove = () => onRequestDelete(c.id);
+  const followUpLabel = overdue
+    ? `Follow-up overdue${scheduledLabel ? ` since ${scheduledLabel}` : ""}`
+    : scheduledLabel
+      ? `Follow-up due ${scheduledLabel}`
+      : "Schedule a follow-up";
+
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      disabled={disabled}
-      aria-label={`Delete ${name}`}
-      title={`Delete ${name}`}
-      onClick={(e: MouseEvent<HTMLButtonElement>) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onClick();
-      }}
+    <div
+      ref={clusterRef}
       className={cn(
-        "tap-target relative shrink-0 text-muted-foreground",
-        "hover:bg-destructive/10 hover:text-destructive",
-        "focus-visible:bg-destructive/10 focus-visible:text-destructive"
+        "relative z-10 flex shrink-0 items-center gap-0.5",
+        // Right of the text, left of the closeness column: its width and the row's padding.
+        "md:pointer-fine:absolute md:pointer-fine:inset-y-0 md:pointer-fine:right-38 md:pointer-fine:bg-inherit md:pointer-fine:px-4 md:pointer-fine:opacity-0 md:pointer-fine:transition-opacity md:pointer-fine:duration-fast",
+        // Text that runs under the buttons fades out before them.
+        "before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:hidden before:w-10 before:bg-linear-to-r before:from-transparent before:to-(--row-tint) md:pointer-fine:before:block",
+        "group-hover/row:opacity-100! has-[:focus-visible]:opacity-100! has-[[aria-expanded=true]]:opacity-100!"
       )}
     >
-      <Trash2 className="size-4" />
-    </Button>
-  );
-}
+      <div className="hidden items-center gap-0.5 md:pointer-fine:flex">
+        {linkedIn && (
+          <a
+            {...linkedIn}
+            aria-label={`Open ${c.fullName} on LinkedIn`}
+            title={`Open ${c.fullName} on LinkedIn`}
+            className={buttonVariants({ variant: "ghost", size: "icon-lg" })}
+          >
+            <LinkedInGlyph className="size-4.5" />
+          </a>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          aria-label={`Write to ${name}`}
+          title={`Write to ${name}`}
+          onPointerEnter={preloadFollowUpDraftSheet}
+          onFocus={preloadFollowUpDraftSheet}
+          onClick={write}
+        >
+          <Mail aria-hidden className="size-4.5" />
+        </Button>
+        <Popover open={followUpOpen} onOpenChange={setFollowUpOpen}>
+          <PopoverTrigger
+            render={<Button type="button" variant="ghost" size="icon-lg" className={cn(overdue && "text-warning hover:text-warning")} />}
+            aria-label={followUpLabel}
+            title={followUpLabel}
+          >
+            <CalendarClock aria-hidden className="size-4.5" />
+          </PopoverTrigger>
+          {/* Beside the row's buttons, not its own: the menu opens it too, where its own is not drawn. */}
+          <PopoverContent anchor={clusterRef} className="w-96 max-w-[calc(100vw-2rem)] space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-sm font-medium">Schedule a follow-up</p>
+              {scheduledLabel && (
+                <p className={cn("text-xs", overdue ? "font-medium text-warning" : "text-muted-foreground")}>
+                  {overdue ? "Overdue" : "Due"} {scheduledLabel}
+                </p>
+              )}
+            </div>
+            <EasyFollowUp
+              contactId={c.id}
+              contactName={name}
+              nextFollowUpAt={c.nextFollowUpAt}
+              compact
+              embedDraftSheet={false}
+              onFollowUpClick={() => {
+                setFollowUpOpen(false);
+                write();
+              }}
+            />
+          </PopoverContent>
+        </Popover>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          disabled={deleteDisabled}
+          aria-label={`Delete ${name}`}
+          title={`Delete ${name}`}
+          onClick={remove}
+          className="hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive"
+        >
+          <Trash2 aria-hidden className="size-4.5" />
+        </Button>
+      </div>
 
-function LinkedInIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden
-      className={className}
-    >
-      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-    </svg>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button type="button" variant="ghost" size="icon-lg" />}
+          aria-label={`More actions for ${name}`}
+          title="More actions"
+        >
+          <Ellipsis aria-hidden className="size-4.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-52">
+          {linkedIn && (
+            <DropdownMenuItem className={MENU_ITEM} render={<a {...linkedIn} />}>
+              <LinkedInGlyph className="size-4" /> Open on LinkedIn
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem className={MENU_ITEM} onClick={write}>
+            <Mail aria-hidden /> Write a message
+          </DropdownMenuItem>
+          <DropdownMenuItem className={MENU_ITEM} onClick={() => setFollowUpOpen(true)}>
+            <CalendarClock aria-hidden /> Schedule a follow-up
+          </DropdownMenuItem>
+          {!hidden.has("page.capture") && (
+            <DropdownMenuItem className={MENU_ITEM} render={<Link href={`/capture?contactId=${c.id}`} prefetch={false} />}>
+              <NotebookPen aria-hidden /> Log a note
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem className={MENU_ITEM} variant="destructive" disabled={deleteDisabled} onClick={remove}>
+            <Trash2 aria-hidden /> Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

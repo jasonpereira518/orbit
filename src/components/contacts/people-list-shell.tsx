@@ -15,7 +15,7 @@ import {
 } from "@/lib/people-nav";
 
 const OPTIONS = [
-  { key: "contacts" as const, href: "/contacts", label: "Contacts" },
+  { key: "contacts" as const, href: "/contacts", label: "People" },
   { key: "recruiters" as const, href: "/recruiters", label: "Recruiters" },
 ];
 
@@ -28,7 +28,7 @@ function PeopleViewToggle({
 }) {
   return (
     <div
-      className="relative flex w-[11.5rem] shrink-0 rounded-lg border border-border/70 bg-card p-0.5 text-sm"
+      className="relative flex shrink-0 rounded-lg bg-muted p-[3px] text-[0.9375rem]"
       role="tablist"
       aria-label="People view"
     >
@@ -47,16 +47,14 @@ function PeopleViewToggle({
               onNavigate(opt.key, opt.href);
             }}
             className={cn(
-              "relative z-10 flex-1 rounded-md px-2 py-1.5 text-center transition-colors",
-              selected
-                ? "text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
+              "relative z-10 flex h-9.5 items-center rounded-md px-3.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 sm:h-7",
+              selected ? "font-medium text-ink" : "text-muted-foreground hover:text-foreground"
             )}
           >
             {selected && (
               <motion.span
                 layoutId="people-view-pill"
-                className="absolute inset-0 -z-10 rounded-md bg-primary shadow-sm"
+                className="absolute inset-0 -z-10 rounded-md bg-card shadow-sm"
                 transition={SPRING_PILL}
               />
             )}
@@ -71,6 +69,7 @@ function PeopleViewToggle({
 export function PeopleListShell({
   active,
   title,
+  count,
   subtitle,
   actions,
   pending = false,
@@ -78,7 +77,10 @@ export function PeopleListShell({
 }: {
   active: "contacts" | "recruiters";
   title: string;
-  subtitle: React.ReactNode;
+  /** How many the list holds, beside the title. */
+  count?: React.ReactNode;
+  subtitle?: React.ReactNode;
+  /** At most an icon button and the page's main button: they share the title's line. */
   actions?: React.ReactNode;
   /**
    * Set by the route's loading fallback. It draws this same header while the other view's
@@ -120,41 +122,20 @@ export function PeopleListShell({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-4">
-        {/*
-          The title and the toggle share a row of their own, and nothing else does. The
-          actions used to sit in this row too, so the toggle's place depended on how many
-          buttons the page had: Contacts and Recruiters wrapped differently, and the toggle
-          moved when you switched. Now the only thing that decides where it sits is the title
-          block's floor, which is the same on both pages.
-
-          A floor on the title block, not `min-w-0`. With a zero minimum the row never
-          wraps: the title just gives up width to the toggle and a long subtitle breaks into a
-          sliver. With a 16rem floor, flex-wrap sends the toggle to its own line before the
-          title gives anything up.
-        */}
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-64 flex-1">
-            <motion.h1
-              key={title}
-              initial={settled ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: DUR.base, ease: EASE_HOUSE }}
-              className="font-[family-name:var(--font-display)] text-3xl text-ink"
-            >
-              {title}
-            </motion.h1>
-            <motion.p
-              key={String(subtitle)}
-              initial={settled ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: DUR.base, delay: 0.04, ease: EASE_HOUSE }}
-              className="mt-1 text-muted-foreground"
-            >
-              {subtitle}
-            </motion.p>
-          </div>
+    <div className="space-y-5">
+      {/* Laid out by the room the column has, not the screen's: the sidebar takes a share. */}
+      <div className="@container/people space-y-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-3.5">
+          <motion.div
+            key={title}
+            initial={settled ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: DUR.base, ease: EASE_HOUSE }}
+            className="flex min-w-0 flex-1 basis-36 flex-wrap items-baseline gap-x-3.5"
+          >
+            <h1 className="font-heading text-3xl/10 tracking-[-0.013em] text-ink @2xl/people:text-4xl/11">{title}</h1>
+            {count && <p className="text-muted-foreground tabular-nums">{count}</p>}
+          </motion.div>
           {/*
             One shared element across the page swap. Each view is its own route, so the toggle
             is unmounted with one page and mounted with the next; naming it lets the browser
@@ -162,13 +143,27 @@ export function PeopleListShell({
             leaving and the new one arriving.
           */}
           <ViewTransition name="people-view-toggle" enter="none" exit="none" update="none" share="auto">
-            <PeopleViewToggle visual={visual} onNavigate={navigateTo} />
+            <div className="order-last flex w-full @2xl/people:order-none @2xl/people:w-auto">
+              <PeopleViewToggle visual={visual} onNavigate={navigateTo} />
+            </div>
           </ViewTransition>
+          {/* One width on both pages, and while either loads, so the toggle to its left never
+              moves under the pointer that just pressed it. */}
+          {actions || pending ? (
+            <div className="flex min-h-10 items-center justify-end gap-2.5 @2xl/people:min-w-49">{actions}</div>
+          ) : null}
         </div>
-        {/* Reserved while the page loads, so the actions arriving don't push the list down. */}
-        {actions || pending ? (
-          <div className="flex min-h-10 flex-wrap items-center gap-2">{actions}</div>
-        ) : null}
+        {subtitle && (
+          <motion.p
+            key={String(subtitle)}
+            initial={settled ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: DUR.base, delay: 0.04, ease: EASE_HOUSE }}
+            className="text-muted-foreground"
+          >
+            {subtitle}
+          </motion.p>
+        )}
       </div>
 
       <ViewTransition
