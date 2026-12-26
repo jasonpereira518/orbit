@@ -298,6 +298,54 @@ async function main() {
   });
   check("a weekly feed event yields its occurrences minus EXDATE", fromFeed.length === 2, `got ${fromFeed.length}`);
 
+  // --- Outlook's zone names. The series follows New York's clocks (they change on 8 March 2026),
+  //     and each repeat keeps the id it was logged under when the zone was read as UTC, so the
+  //     next sync corrects the stored meeting instead of logging a second one. ---
+  for (const zone of ["Eastern Standard Time", '"Eastern Standard Time"', '"America/New_York"']) {
+    const outlook = expandIcsEvents(
+      parseIcsEvents(
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          "UID:outlook-1",
+          "SUMMARY:1:1 with Priya",
+          `DTSTART;TZID=${zone}:20260303T090000`,
+          `DTEND;TZID=${zone}:20260303T093000`,
+          "RRULE:FREQ=WEEKLY;COUNT=4",
+          `EXDATE;TZID=${zone}:20260317T090000`,
+          "END:VEVENT",
+          "BEGIN:VEVENT",
+          "UID:outlook-1",
+          `RECURRENCE-ID;TZID=${zone}:20260324T090000`,
+          "SUMMARY:1:1 with Priya (moved)",
+          `DTSTART;TZID=${zone}:20260325T140000`,
+          `DTEND;TZID=${zone}:20260325T143000`,
+          "END:VEVENT",
+          "BEGIN:VEVENT",
+          "UID:outlook-orphan",
+          `RECURRENCE-ID;TZID=${zone}:20260311T100000`,
+          "SUMMARY:Moved, without its series",
+          `DTSTART;TZID=${zone}:20260312T100000`,
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n")
+      ),
+      WINDOW
+    );
+    const outlookRows = outlook.map((e) => `${e.uid} ${e.start?.toISOString()}`).sort().join("\n");
+    check(
+      `a series in ${zone} meets at the right hour, under the ids it already had`,
+      outlookRows ===
+        [
+          "outlook-1 2026-03-03T14:00:00.000Z",
+          "outlook-1_2026-03-10T09:00:00.000Z 2026-03-10T13:00:00.000Z",
+          "outlook-1_2026-03-24T09:00:00.000Z 2026-03-25T18:00:00.000Z",
+          "outlook-orphan_2026-03-11T10:00:00.000Z 2026-03-12T14:00:00.000Z",
+        ].join("\n"),
+      `got\n${outlookRows}`
+    );
+  }
+
   // --- REGRESSION 1: RECURRENCE-ID overrides ---
   //
   // A real feed for a recurring meeting with one moved instance sends two VEVENTs sharing a
