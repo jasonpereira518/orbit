@@ -85,6 +85,11 @@ export type OpsSnapshot = {
   missingExpectedEnv: string[];
   /** The app role's statement_timeout ("20s", "0" = none). Production only. */
   statementTimeout: string | null;
+  /**
+   * Database size and the plan's storage limit, both in bytes. Null or absent when unprobed
+   * (not production) or when `DB_STORAGE_LIMIT_GB` is unset.
+   */
+  dbStorage?: { usedBytes: number; limitBytes: number } | null;
   /** stripe.unattributed rows in the last day: checkout fulfilments vs everything else. */
   stripeUnattributed24h: { fulfilments: number; other: number };
   /** Accounts with an embedding flag older than EMBEDDING_BACKLOG_STALE_HOURS, and the oldest flag. */
@@ -147,6 +152,10 @@ export type ManagedAiOpsFacts = {
 };
 
 /** How often a persisting condition is repeated. Info is said once. */
+/** `db.storage` opens at this share of the plan's storage limit, and goes critical at the second. */
+export const DB_STORAGE_WARN = 0.7;
+export const DB_STORAGE_CRITICAL = 0.85;
+
 export const REMIND_AFTER_MS: Record<OpsSeverity, number | null> = {
   critical: 6 * 60 * 60 * 1000,
   warning: 24 * 60 * 60 * 1000,
@@ -680,6 +689,21 @@ export function evaluateOpsConditions(s: OpsSnapshot, now: Date): OpsCondition[]
       detail: "SLACK_OPS_WEBHOOK_URL is unset in production, so every alert stays on /admin/health until someone looks.",
       href: "/admin/health",
     });
+  }
+
+  if (s.dbStorage && s.dbStorage.limitBytes > 0) {
+    const { usedBytes, limitBytes } = s.dbStorage;
+    const used = usedBytes / limitBytes;
+    if (used >= DB_STORAGE_WARN) {
+      const gb = (n: number) => (n / 1024 ** 3).toFixed(2);
+      out.push({
+        id: "db.storage",
+        severity: used >= DB_STORAGE_CRITICAL ? "critical" : "warning",
+        title: `The database is ${Math.round(used * 100)}% full`,
+        detail: `${gb(usedBytes)} GB of the ${gb(limitBytes)} GB plan limit. At the limit every write fails. Raise the plan, or find what is growing: docs/RUNBOOK.md → Alert → what to do (db.storage).`,
+        href: "/admin/health",
+      });
+    }
   }
 
   if (s.statementTimeout === "0") {

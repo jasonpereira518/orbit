@@ -1,5 +1,5 @@
 import { oldestDueAgeMs } from "@/lib/provider-connections";
-import { probeStatementTimeout } from "@/lib/health";
+import { probeDatabaseSize, probeStatementTimeout } from "@/lib/health";
 import { and, desc, eq, gt, inArray, isNotNull, like, lt, or, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, cronRuns, errorEvents, imports, opsAlertState, dataPurgeRuns, rateLimitBuckets } from "@/db/schema";
@@ -45,6 +45,12 @@ export type { OpsDelivery } from "@/lib/ops-notify";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
+/** `DB_STORAGE_LIMIT_GB` (the plan's limit) in bytes; null when unset or not a positive number. */
+export function dbStorageLimitBytes(env: NodeJS.ProcessEnv = process.env): number | null {
+  const gb = Number(env.DB_STORAGE_LIMIT_GB);
+  return Number.isFinite(gb) && gb > 0 ? Math.round(gb * 1024 ** 3) : null;
+}
+
 export type DeployFacts = { mainSha: string; mainCommittedAt: Date } | null;
 
 export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<OpsSnapshot> {
@@ -76,6 +82,7 @@ export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<O
     managedAi,
     [stuckPurgeRow],
     statementTimeout,
+    dbSizeBytes,
     syncOldestDueAgeMs,
     [aiSecurityRow],
     spend,
@@ -200,6 +207,10 @@ export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<O
       // Production only: PGlite and preview branches report Postgres's default of 0, which
       // would open this condition in every local sweep and smoke run.
       process.env.VERCEL_ENV === "production" ? probeStatementTimeout().catch(reportAndContinue({ where: "ops.sweep.statement-timeout-probe" }, null)) : null,
+      // Production only, and only meaningful with the plan's limit to compare against.
+      process.env.VERCEL_ENV === "production" && dbStorageLimitBytes() !== null
+        ? probeDatabaseSize().catch(reportAndContinue({ where: "ops.sweep.db-size-probe" }, null))
+        : null,
       oldestDueAgeMs("google", now).catch(reportAndContinue({ where: "ops.sweep.oldest-due-age" }, null)),
       // `ai.security` events and the accounts they span — see AI_SECURITY_ALERT_EVENTS.
       db
@@ -317,6 +328,10 @@ export async function loadOpsSnapshot(now: Date, deploy: DeployFacts): Promise<O
     missingRequiredEnv: getEnvReport().missingRequired,
     missingExpectedEnv: getEnvReport().missingExpected,
     statementTimeout,
+    dbStorage: (() => {
+      const limitBytes = dbStorageLimitBytes();
+      return dbSizeBytes != null && limitBytes !== null ? { usedBytes: dbSizeBytes, limitBytes } : null;
+    })(),
     syncOldestDueAgeMs,
     calendarDisarmed: Number(rowsOf<{ n: number }>(disarmedRes)[0]?.n ?? 0),
     sharedBudgets: {
