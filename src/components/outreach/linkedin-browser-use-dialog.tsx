@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bot, Check, Copy, Download, Loader2, Play, ShieldAlert, Sparkles } from "lucide-react";
+import { Bot, Check, Copy, Download, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
 import { copyText } from "@/lib/clipboard";
@@ -24,8 +24,6 @@ export function LinkedInBrowserUseDialog({
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [taskConfig, setTaskConfig] = useState<BrowserUseTaskConfig | null>(null);
-  const [executing, setExecuting] = useState(false);
-  const [progressIndex, setProgressIndex] = useState(0);
   const [copied, setCopied] = useState(false);
 
   async function handleOpen() {
@@ -70,24 +68,6 @@ export function LinkedInBrowserUseDialog({
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Downloaded browser-use task JSON");
-  }
-
-  function handleSimulateRun() {
-    if (!taskConfig || !taskConfig.targets.length) return;
-    setExecuting(true);
-    setProgressIndex(0);
-
-    const interval = setInterval(() => {
-      setProgressIndex((prev) => {
-        if (prev + 1 >= taskConfig.targets.length) {
-          clearInterval(interval);
-          setExecuting(false);
-          toast.success("Browser Use sequence simulation complete — all targets queued");
-          return prev + 1;
-        }
-        return prev + 1;
-      });
-    }, 2000);
   }
 
   return (
@@ -142,39 +122,27 @@ export function LinkedInBrowserUseDialog({
               {/* Target Preview */}
               <div className="space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Prospects & Personalized Notes Queue
+                  Prospects and their notes
                 </div>
                 <div className="max-h-48 overflow-y-auto space-y-2 rounded-xl border border-border/70 p-3 bg-card">
                   {taskConfig.targets.map((target, idx) => (
                     <div
                       key={target.prospectId}
-                      className={`rounded-lg border p-2.5 text-xs transition ${
-                        executing && idx === progressIndex
-                          ? "border-primary bg-primary/5"
-                          : executing && idx < progressIndex
-                            ? "border-emerald-500/30 bg-emerald-500/5 opacity-80"
-                            : "border-border/50 bg-background"
-                      }`}
+                      className="rounded-lg border border-border/50 bg-background p-2.5 text-xs"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-ink">
-                          {idx + 1}. {target.fullName} — <span className="text-muted-foreground">{target.title} at {target.company}</span>
+                          {idx + 1}. {target.fullName}
+                          {(target.title || target.company) && (
+                            <span className="text-muted-foreground">
+                              {" "}
+                              — {[target.title, target.company].filter(Boolean).join(" at ")}
+                            </span>
+                          )}
                         </span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-3xs text-muted-foreground">
-                            {Array.from(target.personalizedNote).length}/{LINKEDIN_NOTE_MAX} chars
-                          </span>
-                          {executing && idx === progressIndex && (
-                            <Badge className="bg-primary/20 text-primary border-primary/30 text-3xs animate-pulse">
-                              Connecting...
-                            </Badge>
-                          )}
-                          {executing && idx < progressIndex && (
-                            <Badge className="bg-emerald-500/20 text-emerald-600 border-emerald-500/30 text-3xs">
-                              Done
-                            </Badge>
-                          )}
-                        </div>
+                        <span className="text-3xs text-muted-foreground">
+                          {Array.from(target.personalizedNote).length}/{LINKEDIN_NOTE_MAX} chars
+                        </span>
                       </div>
                       <p className="mt-1 text-muted-foreground italic line-clamp-2">
                         &quot;{target.personalizedNote}&quot;
@@ -209,26 +177,19 @@ export function LinkedInBrowserUseDialog({
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col gap-1">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={handleDownloadJson}
-                    className="text-xs gap-1.5"
+                    className="text-xs gap-1.5 self-start"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download JSON
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleSimulateRun}
-                    disabled={executing}
-                    className="text-xs gap-1.5"
-                  >
-                    <Play className="h-3.5 w-3.5 text-primary" />
-                    {executing ? "Simulating..." : "Test Simulation"}
-                  </Button>
+                  <p className="text-3xs text-muted-foreground">
+                    Orbit doesn&rsquo;t send these itself. Run the prompt in your own Browser Use agent.
+                  </p>
                 </div>
 
                 <div className="flex items-center gap-2">

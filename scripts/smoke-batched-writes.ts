@@ -40,11 +40,15 @@ import {
 import { generateRecruiterDrafts, listRecruiterDrafts } from "../src/actions/recruiter-messages";
 import { getChatThread } from "../src/actions/chat";
 import { generateDueFollowUps, refreshOutreachSuggestions } from "../src/lib/reminders";
+import { mockFetch, route } from "./smoke/http-mock";
 
 delete process.env.RESEND_API_KEY;
 delete process.env.TWILIO_ACCOUNT_SID;
 delete process.env.TWILIO_AUTH_TOKEN;
-delete process.env.APOLLO_API_KEY; // forces the demo prospect search
+delete process.env.APOLLO_API_KEY;
+// The prospect search below runs against a stubbed Bright Data page: with no provider it now
+// finds nobody (it used to invent a sample), and there would be nothing to upsert.
+process.env.BRIGHTDATA_API_KEY = "smoke-brightdata-key";
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
 process.env.ORBIT_DEMO_DATA = "off";
@@ -144,6 +148,17 @@ run(async () => {
       sequenceSteps: [{ delayDays: 3, intent: "Gentle nudge" }],
     })
     .returning();
+  const serp = `<html><body>${["ada-search", "bea-search", "cy-search"]
+    .map(
+      (slug) =>
+        `<div class="result results_links results_links_deep web-result "><a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(
+          `https://www.linkedin.com/in/${slug}`
+        )}&amp;rut=smoke">LinkedIn</a><a class="result__snippet" href="#">Engineer at Acme · Location: Austin, Texas</a></div>`
+    )
+    .join("")}</body></html>`;
+  const http = mockFetch([
+    route("POST", "https://api.brightdata.com/request", () => new Response(serp, { status: 200, headers: { "content-type": "text/html" } })),
+  ]);
   await outsideRequest(searchProspects(campaign.id));
   const firstSearch = await db.query.outreachProspects.findMany({ where: eq(outreachProspects.campaignId, campaign.id) });
   check("the search stored prospects", firstSearch.length > 0, String(firstSearch.length));
@@ -157,6 +172,7 @@ run(async () => {
     (await distinctCreatedAt("outreach_prospects", sql`campaign_id = ${campaign.id}`)) === firstSearch.length
   );
   await outsideRequest(searchProspects(campaign.id));
+  http.restore();
   const secondSearch = await db.query.outreachProspects.findMany({ where: eq(outreachProspects.campaignId, campaign.id) });
   check("a re-run upserts instead of duplicating", secondSearch.length === firstSearch.length, `${firstSearch.length} → ${secondSearch.length}`);
   check(

@@ -68,7 +68,7 @@ export function generateLinkedInBrowserUsePrompt(
     .map(
       (t, idx) => `[Target #${idx + 1}]
 Name: ${t.fullName}
-Role: ${t.title || "Professional"} at ${t.company || "Company"}
+Role: ${[t.title, t.company].filter(Boolean).join(" at ") || "not known"}
 LinkedIn Profile: ${t.linkedinUrl}
 Personalized Connection Note (${Array.from(t.personalizedNote).length}/${LINKEDIN_NOTE_MAX} chars):
 "${t.personalizedNote}"`
