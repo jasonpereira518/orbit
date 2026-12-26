@@ -406,6 +406,7 @@ export function ContactProfileHero({
             contactId={contactId}
             name={displayName}
             initial={formInitial}
+            fromLink
           />
         </div>
 

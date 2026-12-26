@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ContactFollowUpSection } from "@/components/contacts/contact-follow-up-section";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -10,7 +11,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import type { ContactFollowUpSendOptions } from "@/actions/contacts";
 
 export function ContactRelatedReachOut({
   contactId,
@@ -28,17 +28,7 @@ export function ContactRelatedReachOut({
   phone?: string | null;
 }) {
   const [open, setOpen] = useState(false);
-
-  const sendOptions: ContactFollowUpSendOptions = {
-    hasEmail: Boolean(email?.trim()),
-    hasLinkedIn: Boolean(linkedinUrl?.trim()),
-    email: email?.trim() || null,
-    linkedinUrl: linkedinUrl?.trim() || null,
-    canSendEmail: false,
-    sendBlock: null,
-    sendBlockProvider: null,
-    outlookAvailable: false,
-  };
+  const composeLive = useComposeLive();
 
   return (
     <>
@@ -58,16 +48,20 @@ export function ContactRelatedReachOut({
           <SheetHeader>
             <SheetTitle>Reach out to {contactName}</SheetTitle>
             <SheetDescription>
-              Schedule a reminder, or pick a channel to draft a message from
-              your history.
+              {composeLive
+                ? "Schedule a reminder, or pick a channel to draft a message from your history."
+                : "Schedule a reminder."}
             </SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-6">
             <ContactFollowUpSection
               contactId={contactId}
-              contactName={contactName}
-              sendOptions={sendOptions}
-              phone={phone}
+              details={{
+                email: Boolean(email?.trim()),
+                linkedin: Boolean(linkedinUrl?.trim()),
+                sms: Boolean(phone?.trim()),
+              }}
+              onOpenComposer={() => setOpen(false)}
               initialIntent={`Ask ${contactName} for an intro or insight related to ${subjectName}`}
               bare
             />

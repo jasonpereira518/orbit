@@ -1,10 +1,10 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
-import { Mail, MessageSquare, RefreshCw } from "lucide-react";
+import { Mail, MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
 
 function LinkedInGlyph({ className }: { className?: string }) {
@@ -21,18 +21,13 @@ function LinkedInGlyph({ className }: { className?: string }) {
 }
 import { toast } from "@/lib/toast";
 import {
-  draftContactFollowUp,
-  sendContactFollowUpEmail,
-  type ContactFollowUpSendOptions,
-} from "@/actions/contacts";
-import {
   clearContactFollowUp,
-  completeFollowUpWithTouch,
   scheduleContactFollowUp,
   scheduleContactFollowUpAt,
   setKeepInTouchCadence,
 } from "@/actions/reminders";
-import { showUndoSendToast } from "@/components/email/undo-send-toast";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -41,32 +36,20 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DatePickerButton, toLocalYmd } from "@/components/ui/date-picker";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { DraftPurposeRow, editedPurpose } from "@/components/follow-up/draft-purpose-row";
+import type { ChannelDetails } from "@/lib/compose-channels";
+import { openCompose } from "@/lib/compose-events";
+import type { ComposeChannel } from "@/lib/compose-text";
 import { KEEP_IN_TOUCH_PRESETS } from "@/lib/keep-in-touch";
-import { buildLinkedInUrl } from "@/lib/outreach-channels";
 import { promptNotificationsAfterFollowUpAction } from "@/lib/browser-notifications";
 import { cn } from "@/lib/utils";
-import { AiKeyNotice } from "@/components/ai-key-notice";
-import { aiDenialFromMessage } from "@/lib/ai-access-copy";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { recordDraftOutcome } from "@/actions/settings";
-
-type Platform = "email" | "linkedin" | "sms";
 
 const REMIND_PRESETS = [
   { days: 1, label: "1d" },
   { days: 3, label: "3d" },
   { days: 7, label: "7d" },
 ] as const;
-
-function smsHref(phone: string, body: string) {
-  const digits = phone.replace(/[^\d+]/g, "");
-  const encoded = encodeURIComponent(body);
-  return `sms:${digits}${encoded ? `?&body=${encoded}` : ""}`;
-}
 
 function dueYmd(value: string | Date | null | undefined): string | null {
   if (!value) return null;
@@ -79,21 +62,21 @@ function dueYmd(value: string | Date | null | undefined): string | null {
 
 export function ContactFollowUpSection({
   contactId,
-  contactName,
   nextFollowUpAt,
   keepInTouchDays,
-  sendOptions,
-  phone,
+  details,
+  onOpenComposer,
   initialIntent,
   bare = false,
 }: {
   contactId: string;
-  contactName: string;
   nextFollowUpAt?: string | Date | null;
   /** The interval the user set for this contact, or null if they never did. */
   keepInTouchDays?: number | null;
-  sendOptions: ContactFollowUpSendOptions;
-  phone?: string | null;
+  /** What is saved for reaching them: a channel with nothing has its button off. */
+  details: ChannelDetails;
+  /** For a container that should get out of the composer's way (the "Reach out" sheet). */
+  onOpenComposer?: () => void;
   /** Prefill intent for intro/reach-out drafts (e.g. related person). */
   initialIntent?: string | null;
   /** Skip the outer Card chrome and "Follow up" header — for use inside a
@@ -101,20 +84,7 @@ export function ContactFollowUpSection({
   bare?: boolean;
 }) {
   const router = useRouter();
-  const [platform, setPlatform] = useState<Platform | null>(null);
-  const [draft, setDraft] = useState("");
-  /** The draft as Orbit wrote it, compared with what is used (`recordDraftOutcome`). */
-  const [aiDraft, setAiDraft] = useState("");
-  /** Email only: the draft's own subject, editable before it goes. */
-  const [subject, setSubject] = useState("");
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [purpose, setPurpose] = useState("");
-  const [pickedPurpose, setPickedPurpose] = useState("");
-  // The contact the person edited the purpose for: a different contact starts un-overridden.
-  const [purposeEditedFor, setPurposeEditedFor] = useState<string | null>(null);
-  const [pending, start] = useGuardedTransition();
-  const [sending, startSend] = useTransition();
-  const [marking, startMark] = useGuardedTransition();
+  const composeLive = useComposeLive();
   const [scheduling, startSchedule] = useGuardedTransition();
   const [cadencePending, startCadence] = useGuardedTransition();
   // Optimistic, because the whole control is four buttons and a round-trip through
@@ -188,116 +158,20 @@ export function ContactFollowUpSection({
     });
   }
 
-  function draftFor(p: Platform) {
-    setPlatform(p);
-    start(async () => {
-      try {
-        const result = await draftContactFollowUp(contactId, {
-          channel: p,
-          // A prefill (the related-person reach-out) stays a hint; the purpose is Orbit's
-          // pick unless the person edited the line.
-          intent: initialIntent?.trim() || undefined,
-          purpose: editedPurpose(purpose, purposeEditedFor === contactId),
-        });
-        if (!result.ok) {
-          setAiError(result.error);
-          return;
-        }
-        setAiError(null);
-        setDraft(result.body);
-        setAiDraft(result.body);
-        setSubject(result.subject);
-        setPurpose(result.purpose);
-        setPickedPurpose(result.purpose);
-        toast.success("Draft ready");
-      } catch (err) {
-        toast.error(
-          friendlyError(err, TOAST_COPY.draftFollowUpFailed)
-        );
-      }
-    });
-  }
-
-  /** Orbit's draft next to the text used, to learn edits made again and again. */
-  function recordUse() {
-    if (!aiDraft || !draft.trim()) return;
-    const kind = platform === "email" ? "email" : platform === "linkedin" ? "linkedin" : "other";
-    void recordDraftOutcome({ surface: "follow_up", kind, aiText: aiDraft, finalText: draft }).catch(() => {});
-  }
-
-  function openNative() {
-    if (!draft.trim() || !platform) return;
-    recordUse();
-    if (platform === "email" && sendOptions.email) {
-      const subjectParam = encodeURIComponent(subject.trim() || `Hi ${contactName}`);
-      const body = encodeURIComponent(draft);
-      window.open(
-        `mailto:${sendOptions.email}?subject=${subjectParam}&body=${body}`,
-        "_blank"
-      );
-      return;
-    }
-    if (platform === "linkedin" && sendOptions.linkedinUrl) {
-      void navigator.clipboard.writeText(draft);
-      toast.success("Copied — paste it into LinkedIn");
-      window.open(
-        buildLinkedInUrl(sendOptions.linkedinUrl),
-        "_blank",
-        "noopener,noreferrer"
-      );
-      return;
-    }
-    if (platform === "sms" && phone) {
-      window.location.href = smsHref(phone, draft);
-      return;
-    }
-    toast.error("This contact has no details for that channel yet");
-  }
-
-  function sendEmail() {
-    if (!draft.trim()) return;
-    startSend(async () => {
-      try {
-        const res = await sendContactFollowUpEmail(contactId, draft, subject.trim() || undefined);
-        if (!res.ok) {
-          toast.error(res.message);
-          return;
-        }
-        recordUse();
-        showUndoSendToast({ sendId: res.sendId, recipientLabel: contactName, onUndone: () => router.refresh() });
-        router.refresh();
-      } catch (err) {
-        toast.error(friendlyError(err, "That email didn’t send — try again?"));
-      }
-    });
-  }
-
-  function markSent() {
-    const channel =
-      platform === "email"
-        ? "email"
-        : platform === "linkedin"
-          ? "linkedin_message"
-          : "note";
-    recordUse();
-    startMark(async () => {
-      try {
-        await completeFollowUpWithTouch(contactId, {
-          channel,
-          notes: draft.trim() || undefined,
-        });
-        toast.success("Follow-up marked sent");
-        router.refresh();
-      } catch (err) {
-        toast.error(
-          friendlyError(err, "Couldn’t mark that follow-up sent — try again?")
-        );
-      }
+  function draftFor(channel: ComposeChannel) {
+    onOpenComposer?.();
+    openCompose({
+      contactId,
+      channel,
+      draft: true,
+      origin: "follow_up",
+      about: initialIntent ?? undefined,
+      reason: dueLabel ? `Follow-up due ${dueLabel}` : undefined,
     });
   }
 
   const platforms: Array<{
-    id: Platform;
+    id: ComposeChannel;
     label: string;
     icon: ReactNode;
     available: boolean;
@@ -306,19 +180,19 @@ export function ContactFollowUpSection({
       id: "email",
       label: "Email",
       icon: <Mail className="size-3.5" />,
-      available: sendOptions.hasEmail,
+      available: details.email,
     },
     {
       id: "linkedin",
       label: "LinkedIn",
       icon: <LinkedInGlyph className="size-3.5" />,
-      available: sendOptions.hasLinkedIn,
+      available: details.linkedin,
     },
     {
       id: "sms",
       label: "Text",
       icon: <MessageSquare className="size-3.5" />,
-      available: Boolean(phone?.trim()),
+      available: details.sms,
     },
   ];
 
@@ -420,104 +294,32 @@ export function ContactFollowUpSection({
           </p>
         </div>
 
-        <div>
-          <p className="mb-2 text-xs font-medium text-muted-foreground">
-            Draft for
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {platforms.map((p) => (
-              <Button
-                key={p.id}
-                type="button"
-                size="sm"
-                variant={platform === p.id ? "default" : "outline"}
-                disabled={pending || !p.available}
-                className={cn("h-8 gap-1.5", !p.available && "opacity-40")}
-                title={
-                  p.available
-                    ? `Draft ${p.label} follow-up`
-                    : `Add ${p.label} on this contact first`
-                }
-                onClick={() => draftFor(p.id)}
-              >
-                {p.icon}
-                {p.label}
-              </Button>
-            ))}
-            {draft ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={pending || !platform}
-                className="h-8 gap-1.5"
-                onClick={() => platform && draftFor(platform)}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${pending ? "animate-spin" : ""}`}
-                />
-                Regenerate
-              </Button>
-            ) : null}
-          </div>
-        </div>
-
-        {aiError && <AiKeyNotice feature="draft" reason={aiDenialFromMessage(aiError)} compact />}
-
-        {pending && !draft ? (
-          <p className="text-sm text-muted-foreground">Drafting…</p>
-        ) : null}
-
-        {draft ? (
-          <div className="space-y-3">
-            {pickedPurpose ? (
-              <DraftPurposeRow
-                value={purpose}
-                onChange={(v) => {
-                  setPurpose(v);
-                  setPurposeEditedFor(v.trim() ? contactId : null);
-                }}
-              />
-            ) : null}
-            {platform === "email" ? (
-              <Input
-                aria-label="Subject"
-                placeholder="Subject"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                className="text-sm"
-              />
-            ) : null}
-            <Textarea
-              rows={7}
-              aria-label="Follow-up draft"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              className="resize-y text-sm"
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={openNative}>
-                Open {platform === "sms" ? "Messages" : platform === "linkedin" ? "LinkedIn" : "Mail"}
-              </Button>
-              {platform === "email" && sendOptions.canSendEmail ? (
+        {composeLive ? (
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">
+              Draft for
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {platforms.map((p) => (
                 <Button
+                  key={p.id}
                   type="button"
                   size="sm"
-                  disabled={sending || marking}
-                  onClick={sendEmail}
+                  variant="outline"
+                  disabled={!p.available}
+                  className={cn("h-8 gap-1.5", !p.available && "opacity-40")}
+                  title={
+                    p.available
+                      ? `Draft ${p.label} follow-up`
+                      : `Add ${p.label} on this contact first`
+                  }
+                  onPointerEnter={preloadComposer}
+                  onClick={() => draftFor(p.id)}
                 >
-                  {sending ? "Sending…" : "Send email"}
+                  {p.icon}
+                  {p.label}
                 </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={marking}
-                onClick={markSent}
-              >
-                {marking ? "Saving…" : "Mark sent"}
-              </Button>
+              ))}
             </div>
           </div>
         ) : null}
@@ -531,8 +333,9 @@ export function ContactFollowUpSection({
       <CardHeader>
         <CardTitle as="h2">Follow up</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Schedule a reminder, or pick a channel to draft a message from your
-          history.
+          {composeLive
+            ? "Schedule a reminder, or pick a channel to draft a message from your history."
+            : "Schedule a reminder."}
         </p>
       </CardHeader>
       <CardContent>{content}</CardContent>

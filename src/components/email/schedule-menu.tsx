@@ -1,17 +1,8 @@
 "use client";
 
-import { tourAnchor } from "@/lib/tour/tour-anchors";
-import { ChevronDown, Clock, Loader2, Send } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MonthCalendar, toLocalYmd } from "@/components/ui/date-picker";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SCHEDULE_MAX_LEAD_MS, SCHEDULE_MIN_LEAD_MS } from "@/lib/email/config";
 import { atLocal, formatScheduled, schedulePresets, timeOptions } from "@/lib/email/schedule-presets";
@@ -20,64 +11,7 @@ function timeLabel(hhmm: string) {
   return new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(atLocal("2000-01-01", hhmm));
 }
 
-/**
- * Send, as a split button: the main half sends now (after the undo window); the chevron offers
- * a later time. "Pick date & time" asks the composer to show `SchedulePicker` on its own row,
- * rather than a popover — the composer is itself a dialog, and a bottom sheet on phones.
- */
-export function ScheduleMenu({
-  disabled,
-  sending,
-  onSendNow,
-  onSchedule,
-  onPickCustom,
-}: {
-  disabled: boolean;
-  sending: boolean;
-  onSendNow: () => void;
-  onSchedule: (at: Date) => void;
-  onPickCustom: () => void;
-}) {
-  const presets = useMemo(() => schedulePresets(new Date()), []);
-  const now = new Date();
-
-  return (
-    <div className="flex items-center">
-      <Button {...tourAnchor("compose.send")} type="button" size="sm" onClick={onSendNow} disabled={disabled} className="rounded-r-none">
-        {sending ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
-        Send
-      </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              size="sm"
-              disabled={disabled}
-              aria-label="Send later"
-              className="rounded-l-none border-l border-primary-foreground/25 px-2"
-            >
-              <ChevronDown className="size-3.5" aria-hidden />
-            </Button>
-          }
-        />
-        <DropdownMenuContent align="end" className="w-auto min-w-56">
-          <DropdownMenuItem onClick={() => onSchedule(presets.tomorrowMorning)}>
-            <Clock className="size-3.5" aria-hidden />
-            Send {formatScheduled(presets.tomorrowMorning, now).replace(/^around /, "")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onSchedule(presets.mondayMorning)}>
-            <Clock className="size-3.5" aria-hidden />
-            Send {formatScheduled(presets.mondayMorning, now).replace(/^around /, "")}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={onPickCustom}>Pick date &amp; time…</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-}
-
+/** "Pick date & time", on its own row of the composer rather than in the send menu's popover. */
 export function SchedulePicker({
   disabled,
   onCancel,

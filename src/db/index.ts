@@ -5059,6 +5059,12 @@ export function rowsOf<T>(result: unknown): T[] {
   return ((result as { rows?: T[] } | null)?.rows ?? []);
 }
 
+/** Postgres unique_violation, as either driver (PGlite, Neon) surfaces it, cause included. */
+export function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+}
+
 export function isPgvectorAvailable() {
   return Boolean(globalForDb.orbitPgvector);
 }

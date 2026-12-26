@@ -5,9 +5,13 @@ import { useEffect, useState } from "react";
 import { COMPOSE_EVENT, type ComposeRequest } from "@/lib/compose-events";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 
-const ComposeDialog = dynamic(() => import("@/components/email/compose-dialog").then((m) => m.ComposeDialog), {
-  ssr: false,
-});
+const load = () => import("@/components/email/compose-dialog");
+const ComposeDialog = dynamic(() => load().then((m) => m.ComposeDialog), { ssr: false });
+
+/** Fetches the composer's code ahead of a press, so the window opens at once. */
+export function preloadComposer(): void {
+  load().catch(() => {});
+}
 
 /**
  * Mounted once in the app shell. Loads the composer only when something asks for it, and

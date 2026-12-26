@@ -60,11 +60,11 @@ export { jobChangeSentence };
 
 /**
  * Retire a contact's pending congratulations nudge once the person has written to them, so
- * the panel and chat stop asking after the email went out.
+ * the panel and chat stop asking after the email went out. Returns the nudges it retired.
  */
-export async function settleJobChangeCongratsForUser(userId: string, contactId: string) {
+export async function settleJobChangeCongratsForUser(userId: string, contactId: string): Promise<string[]> {
   const db = await getDb();
-  await db
+  const settled = await db
     .update(aiSuggestions)
     .set({ status: "dismissed" })
     .where(
@@ -72,6 +72,25 @@ export async function settleJobChangeCongratsForUser(userId: string, contactId: 
         eq(aiSuggestions.userId, userId),
         eq(aiSuggestions.suggestionType, JOB_CHANGE_SUGGESTION_TYPE),
         eq(aiSuggestions.status, "pending"),
+        sql`${aiSuggestions.relatedContactIds} ->> 0 = ${contactId}`
+      )
+    )
+    .returning();
+  return settled.map((s) => s.id);
+}
+
+/** Undo for `settleJobChangeCongratsForUser`: the named nudges, if they are this contact's and still retired. */
+export async function restoreJobChangeCongratsForUser(userId: string, contactId: string, ids: string[]) {
+  const db = await getDb();
+  await db
+    .update(aiSuggestions)
+    .set({ status: "pending" })
+    .where(
+      and(
+        inArray(aiSuggestions.id, ids),
+        eq(aiSuggestions.userId, userId),
+        eq(aiSuggestions.suggestionType, JOB_CHANGE_SUGGESTION_TYPE),
+        eq(aiSuggestions.status, "dismissed"),
         sql`${aiSuggestions.relatedContactIds} ->> 0 = ${contactId}`
       )
     );

@@ -100,9 +100,12 @@ import {
   reminderListPatchSchema,
   remindersPageFiltersSchema,
   snoozeSnapshotSchema,
+  touchSnapshotSchema,
   updateReminderInputSchema,
-  type FOLLOW_UP_TOUCH_CHANNELS,
+  type FollowUpTouchChannel,
 } from "@/lib/reminder-input";
+import { boundaryId } from "@/lib/contact-input";
+import type { TouchSnapshot } from "@/lib/follow-up-touch";
 
 /*
  * Undo snapshots come back from the client, so they are input like any other. Each Undo
@@ -153,6 +156,17 @@ function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
     snap.closedActionItemIds.length <= 500 &&
     snap.closedActionItemIds.every((id) => typeof id === "string") &&
     validClearedFollowUp(snap.clearedFollowUp)
+  );
+}
+
+function validClearFollowUpSnapshot(snap: ClearFollowUpSnapshot): boolean {
+  return (
+    typeof snap?.contactId === "string" &&
+    isIsoOrNull(snap.previousNextFollowUpAt) &&
+    (snap.previousFollowUpStatus === null || FOLLOW_UP_STATUSES.has(snap.previousFollowUpStatus)) &&
+    Array.isArray(snap.completions) &&
+    snap.completions.length <= BULK_REMINDER_LIMIT &&
+    snap.completions.every(validCompletionSnapshot)
   );
 }
 
@@ -745,12 +759,7 @@ export async function setKeepInTouchCadence(
 
 export async function clearContactFollowUp(contactId: string) {
   const userId = await requireUserId();
-  return clearFollowUpAs(userId, contactId, "list");
-}
-
-/** The body of `clearContactFollowUp`, with the control that closed the reminders named. */
-async function clearFollowUpAs(userId: string, contactId: string, via: "list" | "touch") {
-  const { remindersClosed, snapshot } = await clearContactFollowUpForUser(userId, contactId, via);
+  const { remindersClosed, snapshot } = await clearContactFollowUpForUser(userId, contactId, "list");
   // The count is load-bearing, not telemetry: clearing a follow-up also marks every
   // pending reminder for the contact done (and completes their linked action items),
   // which the caller has to be able to say out loud. The snapshot is what lets it offer Undo.
@@ -763,77 +772,50 @@ export async function undoClearContactFollowUpAction(rawSnapshot: ClearFollowUpS
   if (!parsed.ok) return { restored: false };
   const snapshot: ClearFollowUpSnapshot = parsed.value;
   const userId = await requireUserId();
-  if (
-    typeof snapshot?.contactId !== "string" ||
-    !isIsoOrNull(snapshot.previousNextFollowUpAt) ||
-    !(snapshot.previousFollowUpStatus === null || FOLLOW_UP_STATUSES.has(snapshot.previousFollowUpStatus)) ||
-    !Array.isArray(snapshot.completions) ||
-    snapshot.completions.length > BULK_REMINDER_LIMIT ||
-    !snapshot.completions.every(validCompletionSnapshot)
-  ) {
-    return { restored: false };
-  }
+  if (!validClearFollowUpSnapshot(snapshot)) return { restored: false };
   const result = await undoClearContactFollowUpForUser(userId, snapshot);
   revalidateReminderPaths(snapshot.contactId);
   revalidatePathIfRequestScoped("/contacts");
   return result;
 }
 
-export type FollowUpTouchChannel = (typeof FOLLOW_UP_TOUCH_CHANNELS)[number];
-
-/** Log a touch and clear the due follow-up (used after send / mark sent). */
+/** "I sent it": log the message and close what a send closes (`completeTouchForUser`). */
 export async function completeFollowUpWithTouch(
   contactId: string,
   rawOptions?: {
     channel?: FollowUpTouchChannel;
     notes?: string;
   }
-) {
+): Promise<{ ok: true; remindersClosed: number; snapshot: TouchSnapshot }> {
+  const parsedId = parseInput(boundaryId, contactId, "reminders.completeFollowUpWithTouch");
+  if (!parsedId.ok) throw new UserFacingError(parsedId.error);
   const parsed = parseInput(followUpTouchOptionsSchema, rawOptions, "reminders.completeFollowUpWithTouch");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
-  const options = parsed.value;
   const userId = await requirePageUser("page.reminders");
-  const channel = options?.channel ?? "note";
-  // Stamped before the touch is logged, so the card's acted_at never postdates it.
-  const at = new Date();
-  const { logInteraction } = await import("@/actions/contacts");
-  const touch = await logInteraction({
-    contactId,
-    interactionType: channel,
-    source: "follow_up",
-    // Orbit only ever logs a follow-up the user sent, so this is always outbound. Set
-    // explicitly rather than left NULL: NULL means "sender unknown" and would push the
-    // contact onto the legacy volume fallback in constellation eligibility.
-    // Orbit only ever logs a follow-up the user sent, so this is always outbound — on every
-    // channel, not just LinkedIn.
-    //
-    // This used to set it for `linkedin_message` alone, for a reason that turns out to apply
-    // only there: NULL means "sender unknown", which pushes a contact onto the legacy volume
-    // fallback in constellation eligibility. Since Oct 2026 those counts cover email and chat
-    // messages too (`constellationSignalAggregates` in `closeness-cohort.ts`), so recording
-    // `out` here is what makes a sent follow-up count as the outbound half of an exchange —
-    // correctly. A call row is a meeting there; its direction is still invisible.
-    //
-    // Recording it for every channel is what makes "waiting on a reply" possible at all: the
-    // job seeker's follow-ups are emails, and an email touch that recorded no direction was
-    // indistinguishable from a note someone typed about a conversation they had. See
-    // `@/lib/awaiting-reply`.
-    direction: "out",
-    rawNotes: options?.notes,
-    aiSummary:
-      channel === "email"
-        ? "Sent follow-up email"
-        : channel === "linkedin_message"
-          ? "Sent LinkedIn follow-up"
-          : "Completed follow-up",
+  // It writes to the contact's timeline too, so it needs what `logInteraction` needs.
+  await requirePageUser("page.contacts");
+  const { completeTouchForUser } = await import("@/lib/follow-up-touch");
+  const { remindersClosed, snapshot } = await completeTouchForUser(userId, parsedId.value, {
+    channel: parsed.value?.channel ?? "note",
+    notes: parsed.value?.notes,
   });
-  // A message sent outside Orbit (LinkedIn has no send API) answers Radar like an email
-  // sent from it: the card closes and a congratulations nudge retires.
-  const { markContactReachedOutForUser } = await import("@/lib/radar/actions-core");
-  await markContactReachedOutForUser(userId, contactId, at);
-  // The touch's id is what lets chat's Log touch take it back (`deleteInteraction`, then
-  // `undoClearContactFollowUpAction` with the snapshot).
-  return { ...(await clearFollowUpAs(userId, contactId, "touch")), interactionId: touch.id };
+  revalidateReminderPaths(parsedId.value);
+  revalidatePathIfRequestScoped("/contacts");
+  return { ok: true, remindersClosed, snapshot };
+}
+
+/** Undo for `completeFollowUpWithTouch`. The snapshot comes back from the client: validated. */
+export async function undoFollowUpTouchAction(raw: TouchSnapshot): Promise<{ restored: boolean }> {
+  const parsed = parseInput(touchSnapshotSchema, raw, "reminders.undoFollowUpTouchAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: TouchSnapshot = parsed.value;
+  const userId = await requireUserId();
+  if (!validClearFollowUpSnapshot(snapshot.cleared)) return { restored: false };
+  const { undoTouchForUser } = await import("@/lib/follow-up-touch");
+  const result = await undoTouchForUser(userId, snapshot);
+  revalidateReminderPaths(snapshot.cleared.contactId);
+  revalidatePathIfRequestScoped("/contacts");
+  return result;
 }
 
 export async function markReminderDone(id: string) {

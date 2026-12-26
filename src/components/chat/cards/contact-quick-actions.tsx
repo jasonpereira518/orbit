@@ -8,7 +8,7 @@ import {
   completeFollowUpWithTouch,
   createReminder,
   deleteReminderAction,
-  undoClearContactFollowUpAction,
+  undoFollowUpTouchAction,
 } from "@/actions/reminders";
 import { CardAction, ChatButton, UndoLine, chatButton } from "@/components/chat/cards/chat-card";
 import { MonthCalendar, toLocalYmd } from "@/components/ui/date-picker";
@@ -102,8 +102,8 @@ export function PersonActions({
       return {
         text: `Logged that you talked today${closed ? ` · closed ${closed} ${closed === 1 ? "reminder" : "reminders"}` : ""}`,
         undo: async () => {
-          await deleteInteraction(res.interactionId);
-          await undoClearContactFollowUpAction(res.snapshot);
+          const { restored } = await undoFollowUpTouchAction(res.snapshot);
+          if (!restored) toast.message("That was already undone", { keep: false });
         },
       };
     });

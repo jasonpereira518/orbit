@@ -1657,6 +1657,8 @@ export async function reopenReminder(
       .where(
         and(
           eq(actionItems.userId, userId),
+          // The ids come from the client: only this reminder's items, as completing it closed.
+          eq(actionItems.reminderId, snap.reminderId),
           inArray(actionItems.id, snap.closedActionItemIds)
         )
       );
