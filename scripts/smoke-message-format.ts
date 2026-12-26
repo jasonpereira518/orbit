@@ -100,6 +100,31 @@ async function main() {
   const dm = await draftWithFormat("linkedin_dm", async () => ({ body: "Good seeing you.\nJason" }), { senderFullName: "Jason Pereira" });
   check("but not to a DM", dm.body.endsWith("\nJason"));
 
+  console.log("closing");
+  const jonah = async (body: string, kind: "email_warm" | "linkedin_dm" = "email_warm") =>
+    (await draftWithFormat(kind, async () => ({ body }), { senderFullName: "Jonah Pike" })).body;
+  const runOn = "Hi Sam,\n\nIf you do, let me know and we can talk details. thanks,\n\nJonah Pike";
+  const housed = "Hi Sam,\n\nIf you do, let me know and we can talk details.\n\nthanks,\nJonah Pike";
+  eq("a closing run on from the last sentence gets its own line", await jonah(runOn), housed);
+  eq("also with the name on the very next line", await jonah(runOn.replace(",\n\nJonah", ",\nJonah")), housed);
+  eq("also above a bare first name, which becomes the full name", await jonah(runOn.replace("Jonah Pike", "Jonah")), housed);
+  eq("also with four words", await jonah("Hi Sam,\n\nTell me? Thanks so much again,\nJonah Pike"), "Hi Sam,\n\nTell me?\n\nThanks so much again,\nJonah Pike");
+  eq("also with a middle initial in the name", await jonah("Hi Sam,\n\nSee you. Best,\nJonah R. Pike"), "Hi Sam,\n\nSee you.\n\nBest,\nJonah R. Pike");
+  eq("\\r\\n line ends stay \\r\\n", await jonah(runOn.replace(/\n/g, "\r\n")), housed.replace(/\n/g, "\r\n"));
+  for (const [label, body] of [
+    ["a closing already on its own line", housed],
+    ["no closing", "Hi Sam,\n\nTell me what you think.\n\nJonah Pike"],
+    ["no name", "Hi Sam,\n\nTell me what you think. Thanks,"],
+    ["one line", "Tell me what you think. Thanks,"],
+    ["a greeting", "Hi Dr. Lee,\nJonah Pike"],
+    ["five words before the comma", "Hi Sam,\n\nTell me. Thanks so much once again,\nJonah Pike"],
+    ["a list of names", "Hi Sam,\n\nI asked around. So far I have Ana,\nBen Ortiz,\nCara"],
+    ["a last line that is a sentence", "Hi Sam,\n\nGood seeing you. If you are free,\nsay when. I will book it"],
+    ["a long last line", "Hi Sam,\n\nGood seeing you. If you are free,\nsend me a couple of times that work"],
+    ["a postal address", "Hi Sam,\n\nSend it to 12 Main St. Suite 4,\nBoston MA 02110"],
+  ]) eq(`unchanged: ${label}`, await jonah(body), body);
+  eq("a LinkedIn message is left alone", await jonah(runOn, "linkedin_dm"), runOn);
+
   console.log("habits");
   const habits = { words: [25, 45] as [number, number], signOff: "Cheers,\nJay" };
   const jason = { senderFullName: "Jason Pereira" };

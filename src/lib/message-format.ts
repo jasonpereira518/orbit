@@ -383,14 +383,40 @@ export function fullNameSignOff(body: string, fullName: string | null | undefine
   return lines.join("\n");
 }
 
-/** A scrubbed body put back on its draft: an email's sign-off made whole, the subject tidied. */
+/** A sentence end, then one to four words and a comma, closing the line. */
+const RUN_ON_CLOSING = /^(.*[.?!]["'”’)]?)[ \t]+((?:[^\s.?!,:;]+[ \t]+){0,3}[^\s.?!,:;]+,)[ \t]*$/;
+
+/**
+ * "…talk details. thanks," above the name: the closing gets its own line, as the house layout
+ * has it. The prompt already asks, but examples that are LinkedIn messages won over it. The
+ * place decides, not the word, so there is no list of closings.
+ *
+ * ponytail: a name is up to five words with no digit and no sentence end (initials and titles
+ * aside), so a phone number or a job title under the name leaves the closing where it was.
+ */
+function closingOnOwnLine(body: string): string {
+  const lines = body.trimEnd().split(/\r?\n/);
+  const name = lines[lines.length - 1].trim();
+  const words = name.replace(/\b(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|Jr|Sr)\./gu, "");
+  if (/[.?!\d]|[,:;]$/.test(words) || name.split(/\s+/).length > 5) return body;
+  let above = lines.length - 2;
+  while (above >= 0 && !lines[above].trim()) above--;
+  // The first line is the greeting: "Hi Dr. Lee," is never split.
+  if (above <= lines.findIndex((l) => l.trim())) return body;
+  const match = RUN_ON_CLOSING.exec(lines[above]);
+  if (!match) return body;
+  lines.splice(above, lines.length, match[1], "", match[2], name);
+  return lines.join(body.includes("\r\n") ? "\r\n" : "\n");
+}
+
+/** A scrubbed body put back on its draft: an email's closing and sign-off made whole, the subject tidied. */
 export function finishDraft<T extends { body: string; subject?: string | null }>(
   draft: T,
   scrubbed: string,
   kind: MessageKind,
   senderFullName: string | null | undefined
 ): T {
-  const body = kind.startsWith("email") ? fullNameSignOff(scrubbed, senderFullName) : scrubbed;
+  const body = kind.startsWith("email") ? fullNameSignOff(closingOnOwnLine(scrubbed), senderFullName) : scrubbed;
   return typeof draft.subject === "string"
     ? { ...draft, body, subject: scrubPunctuation(draft.subject).replace(/\.+$/, "").trim() }
     : { ...draft, body };
