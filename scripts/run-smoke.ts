@@ -49,6 +49,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-friendly-error": "pure",
   "smoke-smart-reminders-engine": "pure",
   "smoke-scroll-restore": "pure",
+  "smoke-person-lookup": "pglite",
   "smoke-plain-text": "pure",
   "smoke-markdown-shortcuts": "pure",
   "smoke-meeting-row-details": "pure",
