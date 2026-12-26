@@ -46,6 +46,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-contacts-search-enrichment": "pglite",
   // pure ------------------------------------------------------------------------------
   "smoke-test-harness": "pure", // the fixtures, fetch mock and known-bug exit codes themselves
+  "smoke-export-coverage": "pglite",
   "smoke-friendly-error": "pure",
   "smoke-smart-reminders-engine": "pure",
   "smoke-scroll-restore": "pure",
