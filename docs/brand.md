@@ -62,7 +62,8 @@ One name for each thing. A page or sheet title uses the same words as the button
 | The toast after adding | Added to your orbit (`TOAST_COPY.contactAdded`). With a name: "Added Ada to your orbit", "Already in your orbit — updated Ada" | to your contacts, to your network |
 | Adding a recruiter | Log recruiter | Add a recruiter, Log a recruiter |
 | The chat page | Chat | Orbit AI, Orbit AI Chat |
-| The ask bar and the chat box | Ask your network (placeholder "Ask your network…") | Ask about your network |
+| The ask bar | Ask your network (placeholder "Ask your network…") | Ask about your network |
+| Chat's message box | "Type your question" on a new chat, "Ask a follow-up" after that | Ask your network… |
 | Voice | Cosmo, as in "Talk to Cosmo" | Talk with Cosmo |
 | The knowledge page | Knowledge | Knowledge Base |
 | Capture's tab for many files | Notes library | Notes Library |
@@ -126,7 +127,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
-- The dashboard alone gets the large title.
+- The dashboard and Chat get the large title.
 
 ## Loading
 

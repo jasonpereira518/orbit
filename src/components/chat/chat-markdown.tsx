@@ -39,6 +39,10 @@ function normalizeChatMarkdown(text: string) {
     .join("");
 }
 
+/** A name in an answer: the app's ink, set apart by its weight and a thin line. */
+const NAME_LINK =
+  "font-medium text-ink underline decoration-ink/30 decoration-1 underline-offset-4 transition-colors hover:decoration-ink";
+
 /** A person the answer may name, and where their page is. */
 export type ChatPerson = { name: string; href: string };
 
@@ -88,7 +92,7 @@ function linkNames(children: ReactNode, matcher: NameMatcher | null): ReactNode 
         <Link
           key={`${i}-${part}`}
           href={href}
-          className="underline decoration-muted-foreground/60 decoration-dotted underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+          className={NAME_LINK}
         >
           {part}
         </Link>
@@ -140,24 +144,25 @@ function linkEvidence(children: ReactNode, matcher: NameMatcher | null, evidence
 
 function buildComponents(matcher: NameMatcher | null, evidence: EvidenceContext | null): Components {
   return {
-    p: ({ children }) => <p className="mb-2 last:mb-0">{linkEvidence(children, matcher, evidence)}</p>,
+    // Gaps and small text in `em`: /chat sets answers at 17px, the ask bar at 14px.
+    p: ({ children }) => <p className="mb-[0.7em] last:mb-0">{linkEvidence(children, matcher, evidence)}</p>,
     strong: ({ children }) => (
       <strong className="font-semibold text-foreground">{linkEvidence(children, matcher, evidence)}</strong>
     ),
     em: ({ children }) => <em className="italic">{linkEvidence(children, matcher, evidence)}</em>,
     ul: ({ children }) => (
-      <ul className="mb-2 list-disc space-y-1 pl-4 last:mb-0">{children}</ul>
+      <ul className="mb-[0.7em] list-disc space-y-1 pl-[1.2em] last:mb-0">{children}</ul>
     ),
     ol: ({ children }) => (
-      <ol className="mb-2 list-decimal space-y-1 pl-4 last:mb-0">{children}</ol>
+      <ol className="mb-[0.7em] list-decimal space-y-1 pl-[1.4em] last:mb-0">{children}</ol>
     ),
-    li: ({ children }) => <li className="leading-relaxed">{linkEvidence(children, matcher, evidence)}</li>,
+    li: ({ children }) => <li>{linkEvidence(children, matcher, evidence)}</li>,
     // GitHub-style tables (remark-gfm). The wrapper is what scrolls: a wide table must scroll
     // sideways inside the answer rather than stretch the whole chat column, which on a phone is
     // the difference between a readable answer and a page that scrolls in two directions.
     table: ({ children }) => (
       <div className="mb-2 max-w-full overflow-x-auto rounded-lg border border-border/60 last:mb-0">
-        <table className="min-w-full border-collapse text-left text-xs">{children}</table>
+        <table className="min-w-full border-collapse text-left text-[0.88em]/normal">{children}</table>
       </div>
     ),
     thead: ({ children }) => <thead className="bg-muted/60">{children}</thead>,
@@ -184,7 +189,7 @@ function buildComponents(matcher: NameMatcher | null, evidence: EvidenceContext 
       // tab, like every other link to a profile in the app.
       if (safe.startsWith("/")) {
         return (
-          <Link href={safe} className="font-medium text-primary underline underline-offset-2">
+          <Link href={safe} className={NAME_LINK}>
             {children}
           </Link>
         );
@@ -205,18 +210,18 @@ function buildComponents(matcher: NameMatcher | null, evidence: EvidenceContext 
       <code className="rounded bg-muted px-1 py-0.5 text-[0.9em]">{children}</code>
     ),
     pre: ({ children }) => (
-      <pre className="mb-2 overflow-x-auto rounded-lg bg-muted/80 p-2.5 text-xs last:mb-0">
+      <pre className="mb-2 overflow-x-auto rounded-lg bg-muted/80 p-2.5 text-[0.88em]/normal last:mb-0">
         {children}
       </pre>
     ),
     h1: ({ children }) => (
-      <h1 className="mb-2 text-base font-semibold last:mb-0">{children}</h1>
+      <h1 className="mb-2 text-[1.12em] font-semibold last:mb-0">{children}</h1>
     ),
     h2: ({ children }) => (
-      <h2 className="mb-2 text-sm font-semibold last:mb-0">{children}</h2>
+      <h2 className="mb-2 font-semibold last:mb-0">{children}</h2>
     ),
     h3: ({ children }) => (
-      <h3 className="mb-1.5 text-sm font-semibold last:mb-0">{children}</h3>
+      <h3 className="mb-1.5 font-semibold last:mb-0">{children}</h3>
     ),
   };
 }
@@ -236,7 +241,7 @@ const DISALLOWED_ELEMENTS = ["img"];
 const PLAIN_COMPONENTS = buildComponents(null, null);
 
 export const ChatMarkdown = memo(function ChatMarkdown({
-  children,
+  children: answer,
   className,
   people,
   messageId,
@@ -252,7 +257,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   people?: readonly ChatPerson[];
   /** The saved row `SourceChip` fetches a snippet from; until then the chips do not open. */
   messageId?: string;
-  /** This answer's citations, keyed by `[eN]` id — see `@/lib/chat-evidence`. */
+  /** This answer's citations, keyed by `[eN]` id — see `@/lib/chat-evidence`. Without them its markers are left out. */
   evidence?: Readonly<Record<string, EvidenceSource>>;
   /** What `::list` blocks show — see `@/lib/chat-directives`. A list it lacks renders nothing. */
   blocks?: ChatBlocks | null;
@@ -266,6 +271,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
    */
   renderDraft?: (draft: Extract<AnswerSegment, { kind: "draft" }>) => ReactNode;
 }) {
+  const children = evidence ? answer : answer.replace(/[ \t]*\[e\d+\]/g, "");
   // Keyed on the names and hrefs, not the array's identity: the caller builds a fresh array
   // each render, and rebuilding the components would remount every rendered node.
   // JSON is an unambiguous encoding of the pairs with no special characters to get mangled;

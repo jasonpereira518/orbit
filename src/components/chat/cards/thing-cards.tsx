@@ -101,7 +101,7 @@ function FacesLine({ people, children }: { people: ChatCardFace[]; children: Rea
               fullName={p.name}
               profileImageUrl={p.photoUrl}
               size="sm"
-              className={cn("size-5.5 ring-2 ring-card dark:ring-muted", i > 0 && "-ml-1.5")}
+              className={cn("size-5.5 ring-2 ring-card", i > 0 && "-ml-1.5")}
             />
           ))}
         </span>

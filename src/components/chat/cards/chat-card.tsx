@@ -7,10 +7,10 @@ import { CompanyMark } from "@/components/recruiters/company-chip";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { cn } from "@/lib/utils";
 
-/** The one surface every chat card and panel sits on. Dark steps down from the chat's own panel. */
-const SURFACE = "rounded-[18px] border bg-card dark:bg-muted";
+/** The one surface every chat card and panel sits on: the chat's own white, set apart by its border. */
+export const SURFACE = "rounded-[18px] border bg-card";
 
-/** One thing on its own surface: a message draft. Everything else shares a `ChatPanel`, in rows. */
+/** One thing on its own surface: a person, a message draft. Everything else shares a `ChatPanel`, in rows. */
 export function ChatCard({
   mark,
   title,
@@ -33,7 +33,7 @@ export function ChatCard({
         {mark}
         <div className="min-w-0 flex-1">
           {title && <div className="min-w-0 text-base leading-snug font-medium text-foreground">{title}</div>}
-          {subtitle && <div className="truncate text-sm text-muted-foreground">{subtitle}</div>}
+          {subtitle && <div className="text-sm break-words text-muted-foreground">{subtitle}</div>}
         </div>
         {trailing}
       </div>
@@ -119,10 +119,10 @@ export function PersonMark({
         fullName={name}
         profileImageUrl={photoUrl}
         size="sm"
-        className="size-11"
+        className="size-11.5"
       />
       {company && (
-        <CompanyMark name={company} size="badge" className="absolute -right-1 -bottom-0.5 ring-2 ring-card dark:ring-muted" />
+        <CompanyMark name={company} size="badge" className="absolute -right-1 -bottom-0.5 ring-2 ring-card" />
       )}
     </span>
   );
@@ -142,7 +142,7 @@ export function KindMark({
   tone?: keyof typeof KIND_TONE;
 }) {
   return (
-    <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", KIND_TONE[tone])}>
+    <span className={cn("flex size-11.5 shrink-0 items-center justify-center rounded-xl", KIND_TONE[tone])}>
       <Icon className="size-5" aria-hidden />
     </span>
   );
@@ -156,14 +156,14 @@ const BUTTON_KIND = {
 } as const;
 
 /**
- * Every button on a chat card, one size: 34px, and a real 44px on touch, so neighbours can sit
+ * Every button on a chat card, one size: 32px, and a real 44px on touch, so neighbours can sit
  * 8px apart without their hit areas meeting. An icon and a word; `icon` is for the few that
  * are only an icon, which need an `aria-label`.
  */
 export function chatButton(kind: keyof typeof BUTTON_KIND = "line", icon = false) {
   return cn(
-    "relative inline-flex h-8.5 shrink-0 items-center justify-center gap-1.5 rounded-[10px] text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none disabled:opacity-60 pointer-coarse:h-11 [&_svg]:size-4 [&_svg]:shrink-0",
-    icon ? "w-8.5 pointer-coarse:w-11" : kind === "bare" ? "px-2" : "px-3",
+    "relative inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[10px] text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none disabled:opacity-60 pointer-coarse:h-11 [&_svg]:size-4 [&_svg]:shrink-0",
+    icon ? "w-8 pointer-coarse:w-11" : kind === "bare" ? "px-2" : "px-3",
     BUTTON_KIND[kind]
   );
 }

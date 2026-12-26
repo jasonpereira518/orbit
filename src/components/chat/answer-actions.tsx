@@ -75,14 +75,14 @@ export function AnswerActions({
   }
 
   return (
-    <div className={cn("flex items-center gap-0.5", className)}>
+    <div className={cn("-ml-2 flex items-center gap-0.5 pointer-coarse:-ml-3.25", className)}>
       <ActionButton label={copied ? "Copied" : "Copy answer"} onClick={copy}>
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        {copied ? <Check className="size-4.5" /> : <Copy className="size-4.5" />}
       </ActionButton>
 
       {onRetry && (
         <ActionButton label={retryLabel} onClick={onRetry}>
-          <RefreshCw className="size-3.5" />
+          <RefreshCw className="size-4.5" />
         </ActionButton>
       )}
 
@@ -93,14 +93,14 @@ export function AnswerActions({
             pressed={feedback === "up"}
             onClick={() => void rate("up")}
           >
-            <ThumbsUp className={cn("size-3.5", feedback === "up" && "fill-current")} />
+            <ThumbsUp className={cn("size-4.5", feedback === "up" && "fill-current")} />
           </ActionButton>
           <ActionButton
             label="Bad answer"
             pressed={feedback === "down"}
             onClick={() => void rate("down")}
           >
-            <ThumbsDown className={cn("size-3.5", feedback === "down" && "fill-current")} />
+            <ThumbsDown className={cn("size-4.5", feedback === "down" && "fill-current")} />
           </ActionButton>
         </>
       )}
@@ -127,7 +127,7 @@ function ActionButton({
       title={label}
       aria-pressed={pressed}
       className={cn(
-        "rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+        "grid size-8.5 place-items-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none pointer-coarse:size-11 dark:hover:bg-foreground/5",
         pressed && "text-primary hover:text-primary"
       )}
     >

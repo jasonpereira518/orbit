@@ -476,7 +476,7 @@ function ProposedActionsBundle({
                   fullName={nameById.get(id) ?? ""}
                   profileImageUrl={photoById?.get(id)}
                   size="sm"
-                  className={cn("size-9 ring-2 ring-card dark:ring-muted", i > 0 && "-ml-2.5")}
+                  className={cn("size-9 ring-2 ring-card", i > 0 && "-ml-2.5")}
                 />
               ))}
             </span>
