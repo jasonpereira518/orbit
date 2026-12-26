@@ -16,7 +16,7 @@ import {
   outlookConnections,
   userSettings,
 } from "@/db/schema";
-import { aiReadyFromSettings } from "@/lib/ai-access";
+import { aiReadyFromSettings, embeddingReadyFromSettings } from "@/lib/ai-access";
 import { resolveAiProvider } from "@/lib/ai-providers";
 import {
   IMPORT_ALERT_WINDOW_MS,
@@ -357,6 +357,7 @@ export async function loadAccountHealthInput(
     aiProvider: provider,
     // The gate's own policy, presence-only: a Lifetime account on Orbit's key is not missing one.
     hasAiKey: aiReadyFromSettings(userId, settings),
+    hasEmbeddingKey: embeddingReadyFromSettings(userId, settings),
     onboardingCompletedAt: toDate(settings.onboardingCompletedAt),
     tourActive: tourRailVisible(settings),
 
