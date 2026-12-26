@@ -176,6 +176,7 @@ export async function endMeetingSession(
   }
 }
 
+/** The meeting page's title and guest editor (`MeetingDetailsEditor`), and chat's rename. */
 export async function saveMeetingDetails(
   id: string,
   input: { title?: string | null; attendees?: MeetingAttendee[] }
