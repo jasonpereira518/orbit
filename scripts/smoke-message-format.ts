@@ -109,7 +109,14 @@ async function main() {
   eq("also with the name on the very next line", await jonah(runOn.replace(",\n\nJonah", ",\nJonah")), housed);
   eq("also above a bare first name, which becomes the full name", await jonah(runOn.replace("Jonah Pike", "Jonah")), housed);
   eq("also with four words", await jonah("Hi Sam,\n\nTell me? Thanks so much again,\nJonah Pike"), "Hi Sam,\n\nTell me?\n\nThanks so much again,\nJonah Pike");
-  eq("also with a middle initial in the name", await jonah("Hi Sam,\n\nSee you. Best,\nJonah R. Pike"), "Hi Sam,\n\nSee you.\n\nBest,\nJonah R. Pike");
+  for (const name of ["Jonah P.", "J", "- Jonah P"]) {
+    eq(`also above "${name}"`, await jonah(runOn.replace("Jonah Pike", name)), housed.replace("Jonah Pike", name));
+  }
+  eq("also above a bare first name in small letters", await jonah(runOn.replace("Jonah Pike", "jonah")), housed);
+  const accented = async (senderFullName?: string) =>
+    (await draftWithFormat("email_warm", async () => ({ body: "Hi Sam,\n\nSee you. Ciao,\nZOE\u0308 P." }), { senderFullName })).body;
+  eq("also when the accent is typed another way", await accented("Zo\u00eb Pike"), "Hi Sam,\n\nSee you.\n\nCiao,\nZOE\u0308 P.");
+  eq("unchanged: no sender's name known", await accented(), "Hi Sam,\n\nSee you. Ciao,\nZOE\u0308 P.");
   eq("\\r\\n line ends stay \\r\\n", await jonah(runOn.replace(/\n/g, "\r\n")), housed.replace(/\n/g, "\r\n"));
   for (const [label, body] of [
     ["a closing already on its own line", housed],
@@ -119,10 +126,13 @@ async function main() {
     ["a greeting", "Hi Dr. Lee,\nJonah Pike"],
     ["five words before the comma", "Hi Sam,\n\nTell me. Thanks so much once again,\nJonah Pike"],
     ["a list of names", "Hi Sam,\n\nI asked around. So far I have Ana,\nBen Ortiz,\nCara"],
-    ["a title before the comma", "Hi Sam,\n\nI spoke with Dr. Jones,\nAna Li"],
+    ["somebody else's name", "Hi Sam,\n\nTell me what you think. Thanks,\nAna Li"],
+    ["a name that is only partly theirs", "Hi Sam,\n\nTell me what you think. Thanks,\nJonah Li"],
+    ["a list after a sentence", "Hi Sam,\n\nAsk me anything. Two names,\nAna Li"],
     ["a last line that is a sentence", "Hi Sam,\n\nGood seeing you. If you are free,\nsay when. I will book it"],
     ["a long last line", "Hi Sam,\n\nGood seeing you. If you are free,\nsend me a couple of times that work"],
     ["a postal address", "Hi Sam,\n\nSend it to 12 Main St. Suite 4,\nBoston MA 02110"],
+    ["a hand-wrapped last line", "Hi Sam,\n\nAll good. If you are free,\nlet me know"],
   ]) eq(`unchanged: ${label}`, await jonah(body), body);
   eq("a LinkedIn message is left alone", await jonah(runOn, "linkedin_dm"), runOn);
 

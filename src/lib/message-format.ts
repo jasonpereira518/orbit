@@ -383,22 +383,29 @@ export function fullNameSignOff(body: string, fullName: string | null | undefine
   return lines.join("\n");
 }
 
-/** A sentence end (not a title's or an initial's period), then one to four words and a comma. */
-const RUN_ON_CLOSING = /^(.*(?<!\b(?:Dr|Mr|Mrs|Ms|Prof|St|[A-Z]))[.?!]["'”’)]?)[ \t]+((?:[^\s.?!,:;]+[ \t]+){0,3}[^\s.?!,:;]+,)[ \t]*$/;
+/** A sentence end, then one to four words and a comma, closing the line. */
+const RUN_ON_CLOSING = /^(.*[.?!]["'”’)]?)[ \t]+((?:[^\s.?!,:;]+[ \t]+){0,3}[^\s.?!,:;]+,)[ \t]*$/;
+
+const nameWords = (text: string): string[] =>
+  text.normalize("NFC").toLowerCase().split(/\s+/).map((w) => w.replace(/\.$/, "")).filter(Boolean);
+
+/** Whether a line is the sender signing: nothing but words of their name, or initials of them. */
+function signsAs(line: string, fullName: string): boolean {
+  const own = nameWords(fullName);
+  const words = nameWords(line.trim().replace(/^[-–—]\s*/, ""));
+  return words.length > 0 && words.every((w) => own.some((o) => w === o || w === Array.from(o)[0]));
+}
 
 /**
- * "…talk details. thanks," above the name: the closing gets its own line, as the house layout
- * has it. The prompt already asks, but examples that are LinkedIn messages won over it. The
- * place decides, not the word, so there is no list of closings.
- *
- * ponytail: a name is up to five words with no digit and no sentence end (initials and titles
- * aside), so a phone number or a job title under the name leaves the closing where it was.
+ * "…talk details. thanks," above the sender's name: the closing gets its own line, as the house
+ * layout has it. The prompt already asks, but examples that are LinkedIn messages won over it.
+ * The place decides, not the word, so there is no list of closings; the name below must be the
+ * sender's own, so a list or a hand-wrapped sentence is never taken for a signature.
  */
-function closingOnOwnLine(body: string): string {
+function closingOnOwnLine(body: string, fullName: string | null | undefined): string {
   const lines = body.trimEnd().split(/\r?\n/);
   const name = lines[lines.length - 1].trim();
-  const words = name.replace(/\b(?:\p{L}|Dr|Mr|Mrs|Ms|Prof|Jr|Sr)\./gu, "");
-  if (/[.?!\d]|[,:;]$/.test(words) || name.split(/\s+/).length > 5) return body;
+  if (!fullName || !signsAs(name, fullName)) return body;
   let above = lines.length - 2;
   while (above >= 0 && !lines[above].trim()) above--;
   // The first line is the greeting: "Hi Dr. Lee," is never split.
@@ -416,7 +423,7 @@ export function finishDraft<T extends { body: string; subject?: string | null }>
   kind: MessageKind,
   senderFullName: string | null | undefined
 ): T {
-  const body = kind.startsWith("email") ? fullNameSignOff(closingOnOwnLine(scrubbed), senderFullName) : scrubbed;
+  const body = kind.startsWith("email") ? fullNameSignOff(closingOnOwnLine(scrubbed, senderFullName), senderFullName) : scrubbed;
   return typeof draft.subject === "string"
     ? { ...draft, body, subject: scrubPunctuation(draft.subject).replace(/\.+$/, "").trim() }
     : { ...draft, body };
