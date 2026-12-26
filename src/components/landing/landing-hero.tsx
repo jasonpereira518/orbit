@@ -34,11 +34,11 @@ export function LandingHeroCopy({
         Orbit
       </p>
       <h1 data-intro-step="2" className="mx-auto mt-3 max-w-xl font-[family-name:var(--font-display)] text-xl leading-snug tracking-tight text-balance text-[#e8f3f1] sm:mt-6 sm:text-2xl md:mt-8 md:text-4xl hero-split:mx-0">
-        Keep your connections in Orbit.
+        Keep your connections <span className="text-[#f8d987]">in Orbit.</span>
       </h1>
       <p data-intro-step="2" className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#9aada8] sm:mt-4 sm:text-base md:text-lg hero-split:mx-0">
-        Orbit remembers every conversation and tells you who to follow up with
-        — so a good connection doesn&apos;t go cold before it becomes an
+        Orbit remembers every conversation and tells you who to follow up with,
+        so a good connection doesn&apos;t go cold before it becomes an
         opportunity.
       </p>
       {/* Hidden below md — the fixed header carries Sign in and Get Started at every width, and

@@ -1,300 +1,254 @@
-"use client";
-
-import { useRef, useState, type MouseEvent } from "react";
-import {
-  motion,
-  useScroll,
-  useTransform,
-  type MotionValue,
-} from "motion/react";
-import { scrub01 } from "@/lib/motion";
+import { ScrollPlay } from "@/components/landing/scroll-play";
 import { cn } from "@/lib/utils";
-import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
-import {
-  DIPPER_CHAINS,
-  DIPPER_FIELD_STARS,
-  DIPPER_STARS,
-  dipperChainPath,
-} from "@/lib/big-dipper-figure";
-
-const CLUSTER_NAME = "Amazon Web Services (AWS)";
-const CLUSTER_BRAND = "#ff9900";
-const VIEW_W = 280;
-const VIEW_H = 220;
-/** Hover radius in viewBox units — generous so the small stars are easy to hit. */
-const HOVER_R2 = 22 * 22;
-
-/** Scroll-progress linger after a line crosses a node (0–1 scrub range). */
-const NAME_FADE_IN = 0.012;
-const NAME_HOLD = 0.16;
-const NAME_FADE_OUT = 0.055;
-
-/** Demo people, one per figure star (landing-only; the shared Big Dipper data
- * in src/lib/big-dipper-figure.ts stays name-free). */
-const STAR_NAMES: Record<string, string> = {
-  dubhe: "Maya Patel",
-  merak: "Dan Kowalski",
-  phecda: "Priya Raman",
-  megrez: "Marcus Webb",
-  alioth: "Sarah Chen",
-  mizar: "Nina Shah",
-  alkaid: "Elena Petrova",
-};
-
-const FADE = {
-  transitionDuration: "var(--transition-duration-base)",
-  transitionTimingFunction: "var(--ease-house)",
-} as const;
-
-/** Overlapping draw windows — compact so the figure completes quickly. */
-const CHAIN_WINDOWS = [
-  [0, 0.36],
-  [0.18, 0.64],
-  [0.42, 1],
-] as const;
-
-/** Every time a chain stroke reaches a node — junction stars included,
- * and the same star may appear more than once (Megrez closes the bowl and
- * starts the handle, so it fires three times). */
-const CROSSINGS_BY_STAR: Record<string, number[]> = (() => {
-  const map: Record<string, number[]> = {};
-  DIPPER_CHAINS.forEach((chain, i) => {
-    const [a, b] = CHAIN_WINDOWS[i];
-    const segs = Math.max(1, chain.length - 1);
-    chain.forEach((id, j) => {
-      const t = a + (j / segs) * (b - a);
-      (map[id] ??= []).push(t);
-    });
-  });
-  return map;
-})();
-
-function crossingOpacity(v: number, times: number[]) {
-  let max = 0;
-  const window = NAME_FADE_IN + NAME_HOLD + NAME_FADE_OUT;
-
-  for (const t of times) {
-    const dt = v - t;
-    if (dt < 0 || dt > window) continue;
-    if (dt <= NAME_FADE_IN) {
-      max = Math.max(max, dt / NAME_FADE_IN);
-    } else if (dt <= NAME_FADE_IN + NAME_HOLD) {
-      max = Math.max(max, 1);
-    } else {
-      max = Math.max(
-        max,
-        1 - (dt - NAME_FADE_IN - NAME_HOLD) / NAME_FADE_OUT
-      );
-    }
-  }
-
-  return max;
-}
-
-function nearestStarId(x: number, y: number): string | null {
-  let best: string | null = null;
-  let bestD = HOVER_R2;
-  for (const star of DIPPER_STARS) {
-    const d = (star.x - x) ** 2 + (star.y - y) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = star.id;
-    }
-  }
-  return best;
-}
 
 /**
- * Scene B centerpiece: the Big Dipper draws itself in as the section
- * scrolls through the viewport — scrubbed and reversible, Apple-style.
- * Each chain crossing triggers that node's name; junction stars fire on
- * every line that reaches them. Names hold, then fade. Hover near a star
- * to pin its name. This component is the scene's reduced-motion gate.
+ * Scene B centerpiece: three groups of people as three constellations, with a company up front.
+ * The markup is the finished picture. constellation-gather.ts scatters the stars and gathers them
+ * again as the section scrolls in, going by the data attributes written here:
+ *   data-star  x, y, loose x, loose y, sets off, lands, opacity once settled
+ *   data-line  starts, ends
+ *   data-in / data-out  fades in / out from here
+ * Times run from 0 (all loose) to 1 (finished).
  */
+
+type Place = [x: number, y: number, radius: number, looseX: number, looseY: number];
+
+/**
+ * The real stars, from their J2000 positions on a flat sky chart (east left), tilted to fit.
+ * Radius follows brightness, colour the star's own: [colour, wide layout, phone layout].
+ */
+const STARS: Record<string, [tint: keyof typeof TINTS, wide: Place, phone: Place]> = {
+  dubhe: ["orange", [592, 181, 4.4, 306, 257], [309, 233, 3.6, 155, 309]],
+  merak: ["white", [614, 297, 3.6, 645, 212], [321, 296, 3, 66, 282]],
+  phecda: ["white", [454, 363, 3.5, 45, 377], [235, 331, 2.9, 214, 442]],
+  megrez: ["white", [394, 286, 2.4, 655, 451], [203, 289, 1.9, 35, 163]],
+  alioth: ["white", [278, 286, 4.4, 451, 284], [140, 290, 3.6, 34, 452]],
+  mizar: ["white", [183, 279, 3.8, 117, 106], [88, 286, 3.1, 236, 14]],
+  alkaid: ["blue", [58, 361, 4.3, 2, 211], [21, 330, 3.5, 222, 341]],
+  caph: ["cream", [193, 33, 2.3, 297, 392], [114, 30, 2, 157, 149]],
+  schedar: ["orange", [160, 78, 2.3, 309, 123], [91, 61, 2.1, 260, 218]],
+  gammaCas: ["blue", [123, 40, 2.4, 188, 24], [66, 34, 2.1, 308, 258]],
+  ruchbah: ["white", [85, 53, 2, -20, 90], [39, 44, 1.8, 28, 349]],
+  segin: ["blue", [43, 18, 1.4, 33, 291], [10, 19, 1.3, 264, 144]],
+  deneb: ["white", [586, 524, 3.2, 655, 352], [317, 480, 2.8, 191, 245]],
+  sadr: ["cream", [523, 534, 2.3, 199, 412], [272, 488, 2.1, 106, 494]],
+  gienah: ["orange", [486, 462, 2.1, 595, 296], [246, 436, 1.9, 74, 215]],
+  rukh: ["blue", [545, 618, 1.8, 394, 404], [288, 548, 1.6, 289, 356]],
+  eta: ["orange", [455, 563, 1, 122, 444], [223, 509, 0.9, 38, 554]],
+  albireo: ["orange", [366, 594, 1.6, 8, 450], [159, 531, 1.4, 128, 248]],
+};
+
+/** Star, then its glow. */
+const TINTS = {
+  white: ["#eef6ff", "#bcd9ff"],
+  blue: ["#dcebff", "#9cc4ff"],
+  cream: ["#fdfcf6", "#eef0f4"],
+  orange: ["#ffe3c2", "#ffc48f"],
+} as const;
+
+/** `from`: its first star sets off. `draw`: its lines. `title`: where its name goes, wide and phone. */
+const GROUPS = [
+  {
+    name: "Amazon Web Services",
+    note: "7 people you know",
+    stars: ["dubhe", "merak", "phecda", "megrez", "alioth", "mizar", "alkaid"],
+    lines: ["alkaid mizar", "mizar alioth", "alioth megrez", "megrez phecda", "phecda merak", "merak dubhe", "dubhe megrez"],
+    from: 0,
+    draw: [0.5, 0.78],
+    named: 0.56,
+    title: [[76, 372], [0, 132]],
+    front: true,
+  },
+  {
+    name: "MIT",
+    note: "5 classmates",
+    stars: ["caph", "schedar", "gammaCas", "ruchbah", "segin"],
+    lines: ["segin ruchbah", "ruchbah gammaCas", "gammaCas schedar", "schedar caph"],
+    from: 0.07,
+    draw: [0.62, 0.84],
+    named: 0.74,
+    title: [[214, 28], [132, 18]],
+    front: false,
+  },
+  {
+    name: "Airbnb",
+    note: "6 from your old team",
+    stars: ["deneb", "sadr", "gienah", "rukh", "eta", "albireo"],
+    lines: ["deneb sadr", "sadr eta", "eta albireo", "gienah sadr", "sadr rukh"],
+    from: 0.13,
+    draw: [0.68, 0.9],
+    named: 0.8,
+    title: [[204, 520], [0, 456]],
+    front: false,
+  },
+] as const;
+
+/** Demo people. The label's middle, in px from the star, wide and phone; in the order they appear. */
+const PEOPLE: [star: string, name: string, wide: [number, number], phone: [number, number]][] = [
+  ["alkaid", "Elena Petrova", [-18, -44], [6, 16]],
+  ["mizar", "Nina Shah", [-6, -42], [-4, -34]],
+  ["alioth", "Sarah Chen", [0, 20], [0, 14]],
+  ["megrez", "Marcus Webb", [-24, -40], [-14, -34]],
+  ["merak", "Dan Kowalski", [0, 20], [-4, 16]],
+  ["dubhe", "Maya Patel", [0, -42], [-4, -36]],
+];
+/** The one to ask first, so this star turns gold. */
+const GOLD = { star: "phecda", name: "Leila Haddad", note: "spoke 3 weeks ago", at: 0.86, below: [27, 24] };
+/** Its fine rays, each crossing the star: turn in degrees, length in star radii, opacity. */
+const RAYS = [[0, 7.2, 1], [90, 7.2, 1], [45, 4.8, 0.75], [135, 4.8, 0.75], [22.5, 3.4, 0.5], [67.5, 3.4, 0.5], [112.5, 3.4, 0.5], [157.5, 3.4, 0.5]];
+
 export function ConstellationFigure({ className }: { className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const reduced = usePrefersReducedMotion();
-  const [figureHovered, setFigureHovered] = useState(false);
-  const [hoveredStar, setHoveredStar] = useState<string | null>(null);
+  return (
+    <ScrollPlay aria-hidden scene="constellation" className={cn("pointer-events-none", className)}>
+      <Sky phone={false} className="aspect-[640/618] max-sm:hidden" />
+      <Sky phone className="mx-auto aspect-[342/560] max-w-96 sm:hidden" />
+    </ScrollPlay>
+  );
+}
 
-  // Completes with the figure's centre a third of the way up the viewport
-  // rather than at the midpoint — the draw kept finishing while there was
-  // still a good deal of the scene left to scroll past.
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ["start 0.78", "center 0.3"],
+function Sky({ phone, className }: { phone: boolean; className: string }) {
+  const [w, h] = phone ? [342, 560] : [640, 618];
+  const layout = phone ? 1 : 0;
+  const place = (star: string) => STARS[star][phone ? 2 : 1];
+  /** Where a label goes: a point in the drawing, then px off it that grow with the text. */
+  const at = (x: number, y: number, dx = 0, dy = 0) => ({
+    left: `calc(${(x / w) * 100}% + ${dx / 16}rem)`,
+    top: `calc(${(y / h) * 100}% + ${dy / 16}rem)`,
   });
-
-  const chainProgress = [
-    useTransform(scrollYProgress, (v) =>
-      scrub01(v, CHAIN_WINDOWS[0][0], CHAIN_WINDOWS[0][1])
-    ),
-    useTransform(scrollYProgress, (v) =>
-      scrub01(v, CHAIN_WINDOWS[1][0], CHAIN_WINDOWS[1][1])
-    ),
-    useTransform(scrollYProgress, (v) =>
-      scrub01(v, CHAIN_WINDOWS[2][0], CHAIN_WINDOWS[2][1])
-    ),
-  ];
-
-  function onMove(e: MouseEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * VIEW_W;
-    const y = ((e.clientY - rect.top) / rect.height) * VIEW_H;
-    const id = nearestStarId(x, y);
-    setHoveredStar((prev) => (prev === id ? prev : id));
-  }
+  const byStar = (star: string, [dx, dy]: readonly number[]) => at(place(star)[0], place(star)[1], dx, dy);
+  const id = phone ? "gather-phone" : "gather"; // both drawings are in the page, so their glows need their own ids
 
   return (
-    <div
-      ref={ref}
-      aria-hidden
-      className={cn("relative aspect-[4/3] w-full overflow-visible", className)}
-      onMouseEnter={() => setFigureHovered(true)}
-      onMouseMove={onMove}
-      onMouseLeave={() => {
-        setFigureHovered(false);
-        setHoveredStar(null);
-      }}
-    >
-      <svg
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        className="absolute inset-0 h-full w-full overflow-visible"
-      >
-        {DIPPER_FIELD_STARS.map(([x, y], i) => (
-          <circle
-            key={`field-${i}`}
-            cx={x}
-            cy={y}
-            r={0.85}
-            fill="rgba(232,243,241,0.26)"
-          />
+    <div className={cn("relative w-full whitespace-nowrap", className)}>
+      <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 size-full overflow-visible">
+        <defs>
+          {Object.entries(TINTS).map(([tint, [, glow]]) => (
+            <Glow key={tint} id={`${id}-${tint}`} color={glow} strength={0.6} />
+          ))}
+          <Glow id={`${id}-gold`} color="#ffcf5e" strength={0.9} />
+          <radialGradient id={`${id}-ray`}>
+            <stop offset="0" stopColor="#fff3d0" stopOpacity="0.95" />
+            <stop offset="0.4" stopColor="#ffdf94" stopOpacity="0.6" />
+            <stop offset="1" stopColor="#ffcf5e" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {GROUPS.map(({ name, lines, draw: [from, to], front }) => (
+          <g key={name} stroke="#cfe0ea" strokeOpacity={front ? 0.46 : 0.26} strokeWidth={front ? 1.15 : 0.9} strokeLinecap="round">
+            {lines.map((line, i) => {
+              const [a, b] = line.split(" ").map(place);
+              const each = (to - from) / lines.length;
+              // Lines stop short of their stars.
+              const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+              const off = (radius: number) => (radius * 1.5 + (front ? 8 : 5)) / d;
+              const along = (t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t].map(round);
+              const [x1, y1] = along(off(a[2]));
+              const [x2, y2] = along(1 - off(b[2]));
+              return (
+                <line
+                  key={line}
+                  data-line={[from + i * each, from + (i + 1) * each].map(round).join(" ")}
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  pathLength={1}
+                  strokeDasharray={1}
+                />
+              );
+            })}
+          </g>
         ))}
 
-        {DIPPER_CHAINS.map((chain, i) => (
-          <motion.path
-            key={i}
-            d={dipperChainPath(chain)}
-            fill="none"
-            stroke="rgba(89,157,231,0.55)"
-            strokeWidth={1.2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            style={reduced ? { pathLength: 1 } : { pathLength: chainProgress[i] }}
-          />
-        ))}
-
-        {DIPPER_STARS.map((star, i) => (
-          <motion.circle
-            key={star.id}
-            cx={star.x}
-            cy={star.y}
-            r={star.r}
-            fill={star.hotspot ? "#e8f3f1" : "#c5d4d1"}
-            initial={reduced ? false : { opacity: 0 }}
-            animate={reduced ? { opacity: 1 } : { opacity: [0.72, 1, 0.72] }}
-            transition={
-              reduced
-                ? { duration: 0 }
-                : {
-                    duration: 2.4 + (i % 3) * 0.3,
-                    repeat: Infinity,
-                    ease: "easeInOut",
-                    delay: i * 0.05,
-                  }
-            }
-          />
-        ))}
+        {GROUPS.flatMap(({ stars, from, front }) =>
+          stars.map((star, i) => {
+            const [tint] = STARS[star];
+            const [x, y, r, looseX, looseY] = place(star);
+            const leaves = from + i * 0.02;
+            const rest = front ? 1 : 0.72;
+            const body = (
+              <>
+                <circle r={r * 7.5} fill={`url(#${id}-${tint})`} />
+                <circle r={r} fill={TINTS[tint][0]} />
+              </>
+            );
+            return (
+              <g
+                key={star}
+                data-star={[x, y, looseX, looseY, leaves, leaves + 0.46, rest].map(round).join(" ")}
+                transform={`translate(${x} ${y})`}
+                opacity={rest}
+              >
+                {star === GOLD.star ? (
+                  <>
+                    <g data-out={GOLD.at} opacity={0}>
+                      {body}
+                    </g>
+                    <g data-in={GOLD.at}>
+                      <circle r={r * 11} fill={`url(#${id}-gold)`} />
+                      {RAYS.map(([turn, length, opacity]) => (
+                        <path
+                          key={turn}
+                          d={`M0 ${-r * length}L${r * 0.3} 0L0 ${r * length}L${-r * 0.3} 0Z`}
+                          transform={`rotate(${turn})`}
+                          fill={`url(#${id}-ray)`}
+                          opacity={opacity}
+                        />
+                      ))}
+                      <circle r={r * 1.5} fill="#fff4d4" />
+                    </g>
+                  </>
+                ) : (
+                  body
+                )}
+              </g>
+            );
+          })
+        )}
       </svg>
 
-      {DIPPER_STARS.map((star) => {
-        const name = STAR_NAMES[star.id];
-        const crossings = CROSSINGS_BY_STAR[star.id];
-        if (!name || !crossings?.length) return null;
-        return (
-          <StarNameLabel
-            key={`name-${star.id}`}
-            star={star}
-            name={name}
-            crossings={crossings}
-            scrollYProgress={scrollYProgress}
-            reduced={reduced}
-            hovered={hoveredStar === star.id}
-          />
-        );
-      })}
-
-      {/* Cluster name — the /graph cluster-label treatment: white text over
-          a brand-color copy offset by 0.75px. Centered over the figure's
-          own width (not the tilt-skewed box) rather than the bowl, so the
-          name reads as the cluster's title instead of a callout on Dubhe. */}
-      <div
-        className={cn(
-          "pointer-events-none absolute left-1/2 top-[2%] -translate-x-1/2 text-center transition-opacity",
-          // Always on below md: hover never fires on touch, so the cluster
-          // name was invisible to every phone visitor.
-          figureHovered ? "opacity-100" : "opacity-100 md:opacity-0"
-        )}
-        style={FADE}
-      >
-        <span className="relative inline-block whitespace-nowrap text-center text-2xs font-semibold tracking-[0.08em]">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-0 translate-x-[0.75px] translate-y-[0.75px] select-none"
-            style={{ color: CLUSTER_BRAND }}
-          >
-            {CLUSTER_NAME}
-          </span>
-          <span className="relative text-white">{CLUSTER_NAME}</span>
-        </span>
-        <span className="mt-1 block whitespace-nowrap text-3xs font-normal tracking-[0.06em] text-white">
-          The Big Dipper
-        </span>
+      {PEOPLE.map(([star, name, ...offsets], i) => (
+        <p
+          key={star}
+          data-in={round(0.6 + i * 0.035)}
+          className="absolute -translate-x-1/2 text-[0.9375rem] leading-5 text-[#d6e3e0]"
+          style={byStar(star, offsets[layout])}
+        >
+          {phone ? name.split(" ")[0] : name}
+        </p>
+      ))}
+      <div data-in={GOLD.at} className="absolute -translate-x-1/2 text-center" style={byStar(GOLD.star, [0, GOLD.below[layout]])}>
+        <p className="text-[1.0625rem] leading-snug font-medium text-[#f2c14e]">{GOLD.name}</p>
+        <p className="text-sm text-[#b7c6c2]">{GOLD.note}</p>
       </div>
+
+      {GROUPS.map(({ name, note, title, named, front }) => (
+        <div key={name} data-in={named} className="absolute" style={at(title[layout][0], title[layout][1])}>
+          <p
+            className={cn(
+              "font-[family-name:var(--font-display)] tracking-[-0.01em]",
+              front ? "text-2xl leading-tight text-[#e8f3f1]" : "text-xl leading-tight text-[#c3d2ce]"
+            )}
+          >
+            {name}
+          </p>
+          <p className={front ? "text-base text-[#a3b5b0]" : "text-sm text-[#93a6a1]"}>{note}</p>
+        </div>
+      ))}
     </div>
   );
 }
 
-function StarNameLabel({
-  star,
-  name,
-  crossings,
-  scrollYProgress,
-  reduced,
-  hovered,
-}: {
-  star: (typeof DIPPER_STARS)[number];
-  name: string;
-  crossings: number[];
-  scrollYProgress: MotionValue<number>;
-  reduced: boolean;
-  hovered: boolean;
-}) {
-  const scrollOpacity = useTransform(scrollYProgress, (v) =>
-    reduced ? 0 : crossingOpacity(v, crossings)
-  );
-
-  // Centring a nowrap label on a star near the viewBox edge pushes it outside
-  // the figure — measured 12-16px for Alkaid at phone widths. Anchor the outer
-  // stars by their inner edge instead; md: restores centring, where the box is
-  // wide enough (520px) that nothing overflows anyway.
-  const pct = (star.x / VIEW_W) * 100;
-
+function Glow({ id, color, strength }: { id: string; color: string; strength: number }) {
   return (
-    <motion.div
-      className={cn(
-        "pointer-events-none absolute whitespace-nowrap text-3xs font-medium tracking-wide text-white/95 md:text-2xs",
-        pct < 20 && "translate-x-0 md:-translate-x-1/2",
-        pct > 80 && "-translate-x-full md:-translate-x-1/2",
-        pct >= 20 && pct <= 80 && "-translate-x-1/2"
-      )}
-      style={{
-        left: `${(star.x / VIEW_W) * 100}%`,
-        top: `${((star.y + star.r + 8) / VIEW_H) * 100}%`,
-        opacity: hovered ? 1 : scrollOpacity,
-      }}
-    >
-      {name}
-    </motion.div>
+    <radialGradient id={id}>
+      {[[0, 1], [0.22, 0.34], [0.55, 0.07], [1, 0]].map(([offset, share]) => (
+        <stop key={offset} offset={offset} stopColor={color} stopOpacity={round(strength * share)} />
+      ))}
+    </radialGradient>
   );
+}
+
+function round(n: number) {
+  return Math.round(n * 1000) / 1000;
 }

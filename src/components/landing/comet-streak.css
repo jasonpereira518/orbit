@@ -1,35 +1,71 @@
-/* Comet streak: one GPU layer for the scrubbed wrapper; sparks flicker via
- * CSS so scroll doesn’t drive per-particle MotionValues (was janky). */
-.comet-streak {
-  will-change: transform, opacity;
+/* The landing page's comet (comet-streak.tsx). `.comet` is a point: where the rock rests with
+ * motion turned down, and a place on its path otherwise. The path, both tails and the dust all
+ * lie along one line through it, tilted by --tilt. Everything is sized in --u, which grows with
+ * the window. The numbers further down are printed by scripts/brand/landing-comet-tails.py. */
+.comet {
+  --tilt: 10deg;
+  --u: calc(0.35rem + 1vw);
+  --in: max(7.5rem, 50vw - 30.9rem); /* from the window's right side */
+  position: absolute;
+  left: calc(100% - var(--in));
+  top: calc(100% - 5 * var(--u) - 7rem);
+}
+@media (width >= 64rem) {
+  .comet {
+    --u: clamp(0.7rem, 1.1vw, 1.5rem);
+    /* Its line meets the right side at the same height in every window. */
+    top: calc(54% - var(--in) * tan(var(--tilt)));
+  }
 }
 
-@keyframes comet-spark-flicker {
-  0%,
-  100% {
-    opacity: 0.55;
-    transform: translate(0, 0) scale(0.9);
-  }
-  40% {
-    opacity: 1;
-    transform: translate(1px, -1.5px) scale(1.15);
-  }
-  70% {
-    opacity: 0.7;
-    transform: translate(-1px, 1px) scale(1);
-  }
+.comet-body {
+  position: absolute;
+}
+/* The tails are either drawn live by comet-gl.ts or shown as still pictures, never both. */
+.comet-sky[data-live] :is(.comet-dust, .comet-gas),
+.comet-sky:not([data-live]) canvas {
+  display: none;
 }
 
-.comet-spark {
-  animation: comet-spark-flicker 0.9s ease-in-out infinite;
+.comet-art {
+  position: absolute;
+  max-width: none;
+  left: calc(var(--u) * var(--l));
+  top: calc(var(--u) * var(--t));
+  width: calc(var(--u) * var(--w));
+  height: calc(var(--u) * var(--h));
+  transform-origin: calc(var(--u) * -1 * var(--l)) calc(var(--u) * -1 * var(--t));
+}
+:is(.comet-dust, .comet-gas, .comet-haze) {
+  rotate: var(--tilt);
+}
+.comet-dust {
+  --l: -45.94;
+  --t: -5.9;
+  --w: 46.88;
+  --h: 13.28;
+}
+.comet-gas {
+  --l: -55.86;
+  --t: -1.68;
+  --w: 56.99;
+  --h: 3.52;
+}
+.comet-haze {
+  --l: -7.93;
+  --t: -6.05;
+  --w: 12.77;
+  --h: 12.07;
+}
+.comet-rock {
+  --l: -1.44;
+  --t: -1.44;
+  --w: 2.88;
+  --h: 2.88;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .comet-streak {
-    will-change: auto;
-  }
-
-  .comet-spark {
-    animation: none;
-  }
+.comet-name {
+  position: absolute;
+  top: calc(var(--u) * 5);
+  translate: -50% 0;
 }
