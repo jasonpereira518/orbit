@@ -60,7 +60,7 @@ async function HiddenList() {
       <p className="mt-2 text-xs text-muted-foreground">
         Non-professional parties and events you’ve hidden are kept here. Click &ldquo;Add back&rdquo; on any card to restore it to your schedule.
       </p>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {hidden.map((event) => (
           <EventCard key={event.id} event={event} hidden />
         ))}
@@ -84,7 +84,7 @@ function EventGrid({
     return <EmptyState art="cluster" title={emptyTitle} description={empty} />;
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {events.map((event) => (
         <EventCard key={event.id} event={event} past={past} />
       ))}

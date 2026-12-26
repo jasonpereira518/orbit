@@ -17,7 +17,7 @@ import {
   hslToHex,
   worstContrast,
 } from "../src/lib/contrast";
-import { eventGradient, eventThemeVars, resolveThemeColor } from "../src/lib/events/theme";
+import { eventSky, eventThemeVars, resolveThemeColor } from "../src/lib/events/theme";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -108,7 +108,7 @@ function main() {
     check("the dark tint is deep", hexToHsl(vars["--event-tint-dark"]).l < 0.3);
     check("an invalid stored colour still yields vars", /^#[0-9a-f]{6}$/.test(eventThemeVars("nonsense")["--event-accent-light"]));
   }
-  check("the gradient is a CSS gradient", eventGradient("#7c3aed").startsWith("linear-gradient("));
+  check("a cover-less event has a sky, over an opaque base", /, linear-gradient\(135deg, #[^t]+\)$/.test(eventSky("#7c3aed")));
 
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed.`);

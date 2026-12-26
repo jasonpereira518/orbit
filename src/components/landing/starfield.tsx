@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { STAR_GOLD, STAR_WHITE, paintSpace } from "@/lib/sky-palette";
 import {
@@ -33,6 +33,7 @@ import {
   warpShareAlpha,
   warpStarAlpha,
 } from "@/lib/landing-intro";
+import { starHandoff } from "@/lib/sky-handoff";
 
 // Opaque fills with the alpha on `globalAlpha`: an `rgba(…, alpha)` string per star per
 // frame was ~1,400 strings a frame for the canvas to allocate and parse, all session long.
@@ -223,7 +224,10 @@ export function Starfield({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduced = usePrefersReducedMotion();
 
-  useEffect(() => {
+  // Before paint, so a sky carried over from the last page is there in this page's first frame.
+  useLayoutEffect(() => {
+    /** The last page's stars, for the first build only (`lib/sky-handoff.ts`). */
+    let carried = starHandoff.take(performance.now());
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -398,9 +402,14 @@ export function Starfield({
           d1: warping ? Math.random() * WARP_EXTRA_SPAN : 0,
         };
       };
-      stars = Array.from({ length: count }, () =>
-        makeStar(Math.random() * width, Math.random() * fieldH)
-      );
+      // The same window shows the same sky. The first-visit warp scatters its own.
+      const same = carried && !warping && carried.width === width && carried.height === height;
+      stars = same
+        ? (carried!.stars as Star[])
+        : Array.from({ length: count }, () =>
+            makeStar(Math.random() * width, Math.random() * fieldH)
+          );
+      carried = null;
       edgeStars = [];
       if (warping) {
         // The vanishing point is the solar system's centre, so the sky comes out of the place
@@ -1157,6 +1166,7 @@ export function Starfield({
     nextShot = Math.max(performance.now(), warpEnd) + 800;
     draw(performance.now());
     return () => {
+      starHandoff.leave({ stars, width, height }, performance.now());
       window.removeEventListener("resize", onResize);
       cancelAnimationFrame(resizeFrame);
       document.removeEventListener("visibilitychange", onVisibility);

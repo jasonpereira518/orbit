@@ -18,6 +18,7 @@ import { getTierRules } from "@/lib/surface-visibility";
 import { CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
 import { isCheckoutConfigured } from "@/lib/stripe-config";
 import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { SHARE_CARD } from "@/lib/share-card";
 
 const PRO_PRICE = formatPlanPrice(PLAN_CONFIG.orbit.monthlyPriceCents ?? 0);
 const MAX_PRICE = formatPlanPrice(PLAN_CONFIG.max.monthlyPriceCents ?? 0);
@@ -35,6 +36,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const limit = (await getEffectivePlanConfig()).free.contactLimit;
   const free = limit === null ? "Orbit is free" : `Orbit is free for your first ${limit} contacts`;
   return {
+    ...SHARE_CARD,
     title: "Pricing",
     description: `${free}. Orbit Pro is ${PRO_PRICE} a month and Orbit Max ${MAX_PRICE} a month, both with AI included. ${AI_POSITIONING}`,
   };

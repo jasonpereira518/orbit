@@ -50,6 +50,11 @@ npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
 ```bash
 npx tsx scripts/brand/pack-solar-system.ts /tmp/solar-system
 ```
+- **Link picture:** `public/brand/orbit-share-1.jpg`, what an app shows when someone shares an Orbit link. Sunrise over the East Coast at night, with city lights, thin gold arcs between cities, and "Keep your connections in Orbit." under the name. `SHARE_CARD` in `src/lib/share-card.ts` puts it on every public page; it never goes in the root layout, the `(site)` layout or an `opengraph-image` file, because all three would reach the waitlist. Apps remember a picture by its address, so a changed picture gets the next number in its file name and in `SHARE_CARD`. It is drawn by a script from the Earth map in `public/landing/earth`, with no Blender. The script fails over 300 KB, or if a word leaves the middle square that some apps crop to. `--draft` is quicker for trying a change:
+
+```bash
+npx tsx scripts/brand/render-share-card.ts --out public/brand/orbit-share-2.jpg
+```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
 ## Names and wording
@@ -77,7 +82,31 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 ## First impressions
 
-Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
+Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins. The frame is `src/app/(clerk)/(auth)/layout.tsx`; a page in that group draws only its own card.
+
+## Star maps
+
+An event with no cover photo wears a night sky in its own color (`src/components/events/event-star-map.tsx`; the placing rules are in `src/lib/events/star-map.ts`). The same sky in light and dark mode, as a photo would be.
+
+- Every star but the faint starting shape and the background dust is a guest. Gold ones are people already in the network, joined by a gold line; white ones are everyone else. The gold count is the "11 of 42 connected" printed beside it, so the two never disagree.
+- The shape is worked out from the event's id: seven faint stars to start, up to fourteen. A star never moves once it is there. Connecting with someone lights one or adds one.
+- Gold stars light one after another when the event page opens, once, in under a second. Cards on a list stay still.
+- A real cover photo always wins.
+
+## Meetings
+
+**Who spoke** is a panel of star trails on a meeting's page (`src/components/meetings/meeting-trails.tsx`; the rules are in `src/lib/meeting-trails.ts`): one trail per voice, brighter and wider where they talked, on a night sky in both modes.
+
+- You are always teal. The others are gold, violet, rose and silver, in that order, and keep their color when a voice is renamed. From the sixth voice on, they share one silver trail.
+- Every trail has its name and share beside it, so color is never the only way to tell who is who.
+- Pointing at a turn shows its words, and pressing it goes to that place in the transcript.
+- The trails draw in once, in under a second. The panel isn't there for one voice, or when nobody was told apart.
+
+**The sound wave** is on the floating recorder (`src/components/capture/sound-wave.tsx`; the rules are in `src/lib/sound-wave.ts`): the last few seconds of a recording, teal when you are louder and gold when the call is.
+
+- It only shows what Orbit really hears. Silence is a row of dots, and a muted microphone never draws as you.
+- Paused, it holds still and fades. With reduced motion it steps once a second instead of sliding.
+- Its colors are `--wave-you` and `--wave-call` in `src/app/theme.css`. Not gray and teal, which look alike to some color-blind people.
 
 ## Page frame
 

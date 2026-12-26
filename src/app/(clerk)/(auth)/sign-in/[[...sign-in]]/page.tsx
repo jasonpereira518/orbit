@@ -1,7 +1,7 @@
 import { SignIn } from "@clerk/nextjs";
 import { isClerkConfigured, redirectIfAuthenticated } from "@/lib/auth";
-import { clerkAppearance } from "@/lib/clerk-appearance";
-import { OrbitLogo } from "@/components/orbit-logo";
+import { clerkAuthAppearance } from "@/lib/clerk-appearance";
+import { AuthPageSkeleton } from "@/components/loading/page-skeletons";
 
 export const metadata = { title: "Sign in" };
 
@@ -13,25 +13,18 @@ export default async function SignInPage() {
 
   if (!isClerkConfigured()) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6">
-        <OrbitLogo size="lg" />
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-          Orbit
-        </h1>
-        <p className="max-w-md text-center text-muted-foreground">
-          Authentication is not configured for this environment.
-        </p>
-      </div>
+      <p className="w-full max-w-[25rem] rounded-xl border border-border bg-card p-8 text-center text-muted-foreground">
+        Authentication is not configured for this environment.
+      </p>
     );
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <SignIn
-        appearance={clerkAppearance}
-        forceRedirectUrl="/dashboard"
-        signUpForceRedirectUrl="/onboarding"
-      />
-    </div>
+    <SignIn
+      appearance={clerkAuthAppearance}
+      fallback={<AuthPageSkeleton />}
+      forceRedirectUrl="/dashboard"
+      signUpForceRedirectUrl="/onboarding"
+    />
   );
 }

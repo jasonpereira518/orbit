@@ -11,6 +11,8 @@ import { requireUserId } from "@/lib/auth";
 import { formatElapsed } from "@/lib/format-elapsed";
 import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
 import { speakerDisplayNames } from "@/lib/speaker-display";
+import { meetingTrails, saidId } from "@/lib/meeting-trails";
+import { WhoSpoke } from "@/components/meetings/meeting-trails";
 import { MeetingVoices } from "@/components/meetings/speaker-voices";
 import { getMeetingTranscript } from "@/lib/meeting-sessions";
 import { MeetingRecapButton } from "@/components/meetings/meeting-recap-button";
@@ -120,6 +122,8 @@ export default async function MeetingDetailPage({
   );
 
   const paragraphs = groupSegmentsIntoParagraphs(segments, voices);
+  // Null for a transcript that doesn't tell voices apart: some recordings can't.
+  const trails = meetingTrails(paragraphs, session.durationMs);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -150,6 +154,8 @@ export default async function MeetingDetailPage({
       </div>
 
       {digest && <MeetingRecapButton sessionId={session.id} composeLive={composeLive} />}
+
+      {trails && <WhoSpoke trails={trails} />}
 
       {digest && hasSummary ? (
         <div className="space-y-5 panel p-6">
@@ -236,9 +242,10 @@ export default async function MeetingDetailPage({
         {paragraphs.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing was transcribed.</p>
         ) : (
-          <div className="space-y-4 panel p-5 text-sm">
+          <div className="space-y-1 panel px-5 py-3.5 text-sm">
             {paragraphs.map((p, i) => (
-              <div key={i} className="space-y-1">
+              // Padded past its words, so the glow a jump leaves on it isn't tight against them.
+              <div key={i} id={saidId(i)} tabIndex={-1} className="-mx-3 space-y-1 px-3 py-1.5 outline-none">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs tabular-nums text-muted-foreground">
                     {formatElapsed(p.startMs)}

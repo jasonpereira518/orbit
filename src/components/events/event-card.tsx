@@ -2,7 +2,8 @@ import { formatDay } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import Link from "next/link";
 import { CalendarDays, MapPin, NotebookPen, Sparkles, Users } from "lucide-react";
-import { eventGradient, eventThemeVars } from "@/lib/events/theme";
+import { eventThemeVars } from "@/lib/events/theme";
+import { EventStarMap } from "@/components/events/event-star-map";
 import { DISCOVERY_LABEL, RSVP_LABEL } from "@/components/events/event-provenance";
 import { DismissEventButton } from "@/components/events/dismiss-event-button";
 import type { EventListRow } from "@/lib/events/store";
@@ -47,13 +48,6 @@ export function EventCard({
           // 5:2 rather than a fixed 96px strip: platform covers are mostly square (Luma's
           // always are), and a strip showed the middle sixth of one — half a word of its title.
           className="relative aspect-[5/2] w-full overflow-hidden bg-muted"
-          // Every event has a theme colour from creation (the hash rung guarantees it), so a
-          // card is never a grey rectangle waiting on enrichment.
-          style={
-            event.coverImageUrl
-              ? undefined
-              : { backgroundImage: eventGradient(accent) }
-          }
         >
           {event.coverImageUrl ? (
             /* Covers are arbitrary remote or Blob URLs, which next/image's loader config
@@ -65,7 +59,17 @@ export function EventCard({
               className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
               loading="lazy"
             />
-          ) : null}
+          ) : (
+            // Every event has a theme colour from creation (the hash rung guarantees it), so a
+            // card is never a grey rectangle waiting on enrichment.
+            <EventStarMap
+              id={event.id}
+              color={accent}
+              guests={event.attendeeCount}
+              known={event.connectedCount}
+              shape="card"
+            />
+          )}
           {event.role === "hosted" ? (
             <span className="absolute left-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-2xs font-medium text-white">
               Hosted
