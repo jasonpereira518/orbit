@@ -1,5 +1,9 @@
 # Orbit chat strategy
 
+## V7 configuration
+
+The [restoration report](ai-evals/v7-restoration.md) records the original settings and the fresh comparison. Use `ORBIT_STRATEGY=on` and `ORBIT_STRATEGY_FAST_RANK=on` with no dedicated ranker for V7 compact ranking. In development these can go in `.env.development.local`. Keep any existing account allowlist. The [synthetic evaluation profile](../scripts/eval-fixtures/v7.env) scopes tests to eval-ai-user and must not be used as a production account list.
+
 ## Rollout
 
 Use the existing build migration through schema 264. Set the pilot list **before deploying** to restrict chat and background discovery. Leaving it unset enables these features for all otherwise eligible accounts. No provider key is needed for the role index or relationship matching.

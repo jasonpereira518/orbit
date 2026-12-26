@@ -71,6 +71,11 @@ async function main() {
     e1: { kind: "interaction" as const, sourceId: interaction!.id, contactId: contact!.id, date: "2026-08-15" },
     e2: { kind: "contact" as const, contactId: contact!.id },
   };
+  // Persisted evidence includes the exact source spans in the answer below.
+  const expected = {
+    e1: { ...evidence.e1, uses: [{ start: 0, marker: 20, end: 24 }] },
+    e2: { ...evidence.e2, uses: [{ start: 25, marker: 57, end: 61 }] },
+  };
   const saved = await persistAssistantTurn(USER, thread!.id, null, "who do I know at Ramp?", {
     answer: "Ada joined in March [e1] and is a strong contact overall [e2].",
     recommendations: [],
@@ -79,12 +84,12 @@ async function main() {
   check("a real message id came back", typeof saved.messageId === "string");
 
   const stored = await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, saved.messageId!) });
-  check("evidence is stored exactly as given", sameJson(stored?.evidence, evidence), JSON.stringify(stored?.evidence));
+  check("stored sources and citation spans match", sameJson(stored?.evidence, expected), JSON.stringify(stored?.evidence));
 
   console.log("reading through getChatThread");
   const loaded = (await getChatThread(thread!.id))!;
   const row = loaded.messages.find((m) => m.id === saved.messageId);
-  check("the thread returns the evidence column", sameJson(row?.evidence, evidence), JSON.stringify(row?.evidence));
+  check("the thread returns the evidence column", sameJson(row?.evidence, expected), JSON.stringify(row?.evidence));
 
   console.log("getEvidenceSnippet: interaction");
   const snip = await getEvidenceSnippet(saved.messageId!, "e1");
