@@ -696,9 +696,10 @@ export default function PrivacyPage() {
             also runs in the background; the next paragraphs say what it reads and keeps. You can
             turn that reading off with &ldquo;Read imported messages&rdquo; in Settings →
             Integrations → AI provider: the messages stay on their timelines and what Orbit already
-            learned stays, but nothing new is read in the background until you turn it back on, and
-            LinkedIn messages you wrote are not used as examples of your style. A draft to someone
-            can still include your recent messages with them. Settings → Integrations → AI provider
+            learned stays, but Orbit stops reading new ones for summaries, follow-ups and how you
+            met until you turn it back on, and LinkedIn messages you wrote are not used as examples
+            of your style. New messages are still indexed for search, and a draft to someone,
+            including one Radar prepares ahead, can still include your recent messages with them. Settings → Integrations → AI provider
             shows every call from the last 30 days and its estimated cost.
           </p>
           <p>

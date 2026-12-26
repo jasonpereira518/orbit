@@ -40,11 +40,13 @@ let mail: string[] = [];
 let asked: string[] = [];
 let whileAsked: () => Promise<unknown> = async () => {};
 let refusing = false;
+/** How often the Sent folder was listed. */
+let reads = 0;
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (/gmail\/v1\/users\/me\/messages\?/.test(url)) return Response.json({ messages: mail.map((_, n) => ({ id: `m${n}`, threadId: `t${n}` })) });
+  if (/gmail\/v1\/users\/me\/messages\?/.test(url)) return reads++, Response.json({ messages: mail.map((_, n) => ({ id: `m${n}`, threadId: `t${n}` })) });
   const one = /gmail\/v1\/users\/me\/messages\/m(\d+)/.exec(url);
   if (one) {
     return Response.json({ id: `m${one[1]}`, threadId: "t", internalDate: "1", payload: { mimeType: "text/plain", headers: [], body: { data: Buffer.from(mail[Number(one[1])]!).toString("base64url") } } });
@@ -221,6 +223,25 @@ async function main() {
     const twice = await age(61, { auto: true, drafts: 2 });
     check("two drafts at once: one rebuild is paid for", twice.rebuilt && twice.calls === 1, JSON.stringify(twice));
     check("turned off while the very first one is made: it stays off", (await age(400, { auto: false, profile: null, during: () => saveStyleProfile("") })).profile === "");
+
+    const never = async () => {
+      await db.update(userSettings).set({ writingStyleProfile: null, writingStyleProfileUpdatedAt: null }).where(eq(userSettings.userId, DEMO));
+      mail = inbox(5);
+      asked = [];
+      reads = 0;
+    };
+    await never();
+    refusing = true;
+    await maybeBuildStyleProfile(DEMO);
+    const tries = [asked.length, reads];
+    asked = [];
+    reads = 0;
+    await maybeBuildStyleProfile(DEMO);
+    refusing = false;
+    check("never built and the model refuses: the next draft makes no call and reads no mail", tries[0]! > 0 && tries[1] === 1 && asked.length === 0 && reads === 0, JSON.stringify([tries, asked.length, reads]));
+    await never();
+    await Promise.all([maybeBuildStyleProfile(DEMO), maybeBuildStyleProfile(DEMO)]);
+    check("never built, two drafts at once: one call", asked.length === 1 && reads === 1 && (await profile()) === NEW, JSON.stringify([asked.length, reads]));
 
     console.log("\nwhat is learned from");
     await voice(true);

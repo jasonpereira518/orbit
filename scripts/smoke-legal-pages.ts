@@ -128,6 +128,8 @@ check("a style turned off is said to stay off", said.includes("it stays off"));
 check("the page says up to forty emails are read", said.includes("reads up to forty"));
 check("\u201cRead imported messages\u201d off is said to cover examples", said.includes("are not used as examples of your style"));
 check("the gmail.readonly row says up to forty", gmailRead.includes("up to forty"));
+check("imported messages are said to be still indexed with reading off", said.includes("still indexed for search"));
+check("…and no longer said to go unread", !said.includes("read in the background until"));
 
 console.log("Terms");
 check("subscriptions are no longer said to run through Clerk", !terms.includes("Clerk&apos;s billing") && !terms.includes("Clerk's billing"));

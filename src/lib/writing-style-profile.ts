@@ -192,13 +192,13 @@ export async function maybeBuildStyleProfile(userId: string): Promise<void> {
     if (!row || row.writingStyleProfile === "") return;
     const at = row.writingStyleProfileUpdatedAt;
     const age = Date.now() - (at?.getTime() ?? 0);
-    if (row.writingStyleProfile === null) {
-      if (age >= RETRY_AFTER_MS) await buildStyleProfile(userId, { ifUnchangedSince: at });
-      return;
-    }
-    if (!row.writingStyleProfileAuto || age <= REBUILD_AFTER_MS || !(await voiceOn(userId))) return;
-    // Claimed first, so two drafts at once don't both pay. Whatever comes of it, the next try is
-    // in 60 days: the one they have is only a little old.
+    const due =
+      row.writingStyleProfile === null
+        ? age >= RETRY_AFTER_MS
+        : row.writingStyleProfileAuto && age > REBUILD_AFTER_MS && (await voiceOn(userId));
+    if (!due) return;
+    // Claimed first, so two drafts at once don't both pay and a failed try isn't repeated at the
+    // next draft: a first one waits a week, a rebuild 60 days.
     const claimed = new Date();
     const [mine] = await db
       .update(userSettings)
