@@ -35,6 +35,8 @@
     "test:unit": "node --import tsx --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "check:cycles": "node scripts/check-cycles.mjs",
     "check:sources": "node scripts/list-source-readers.mjs",
+    "check:push": "npm run typecheck && npm run lint && npm run check:cycles && npm run check:sources && npm run test:unit",
+    "fix:generated": "UPDATE_GOLDEN=1 UPDATE_SNAPSHOT=1 npm run test:unit && node scripts/list-source-readers.mjs --update && npm run css:site",
     "knip": "npx --yes knip@5.88.1 --no-exit-code",
     "docs:mcp": "tsx scripts/gen-mcp-docs.ts"
   },
