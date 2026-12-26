@@ -612,6 +612,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-health-token": "pglite",
   "smoke-health": "pglite",
   "smoke-hybrid-search": "pglite",
+  "smoke-people-search-ranking": "pglite",
   "smoke-chat-import-engine": "pglite",
   "smoke-chat-import-actions": "pglite",
   "smoke-import-engine": "pglite",

@@ -1,0 +1,272 @@
+[
+  {
+    "id": "h-name-1", "kind": "name", "question": "reid ramsay",
+    "grades": { "d258@distractor.example": 3 }
+  },
+  {
+    "id": "h-name-2", "kind": "name", "question": "theo marketti",
+    "grades": { "theo@wavelet.example": 3 }
+  },
+  {
+    "id": "h-name-3", "kind": "name", "question": "mensah kofi",
+    "grades": { "kofi@flutterwave.example": 3 }
+  },
+  {
+    "id": "h-name-4", "kind": "name", "question": "Tolliver",
+    "grades": {
+      "d024@distractor.example": 3, "d050@distractor.example": 3, "d091@distractor.example": 3, "d099@distractor.example": 3, "d176@distractor.example": 3,
+      "d184@distractor.example": 3, "d194@distractor.example": 3, "d210@distractor.example": 3, "d238@distractor.example": 3, "d285@distractor.example": 3,
+      "d292@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-name-5", "kind": "name", "question": "is jade osbourne in here?",
+    "grades": { "d198@distractor.example": 3 }
+  },
+  {
+    "id": "h-org-1", "kind": "org", "question": "who do i know at alder education?",
+    "grades": {
+      "d004@distractor.example": 3, "d015@distractor.example": 3, "d018@distractor.example": 3, "d076@distractor.example": 3, "d081@distractor.example": 3,
+      "d082@distractor.example": 3, "d096@distractor.example": 3, "d115@distractor.example": 3, "d167@distractor.example": 3, "d184@distractor.example": 3,
+      "d192@distractor.example": 3, "d194@distractor.example": 3, "d197@distractor.example": 3, "d199@distractor.example": 3, "d204@distractor.example": 3,
+      "d206@distractor.example": 3, "d219@distractor.example": 3, "d224@distractor.example": 3, "d237@distractor.example": 3, "d241@distractor.example": 3,
+      "d255@distractor.example": 3, "d278@distractor.example": 3, "d296@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-org-2", "kind": "org", "question": "chicago",
+    "grades": { "raj@coinbase.example": 3, "callum@oakline.example": 3 }
+  },
+  {
+    "id": "h-org-3", "kind": "org", "question": "who went to the U of Utah",
+    "grades": {
+      "elena@bluefin.example": 3, "d008@distractor.example": 3, "d015@distractor.example": 3, "d041@distractor.example": 3, "d060@distractor.example": 3,
+      "d074@distractor.example": 3, "d077@distractor.example": 3, "d082@distractor.example": 3, "d086@distractor.example": 3, "d096@distractor.example": 3,
+      "d101@distractor.example": 3, "d119@distractor.example": 3, "d138@distractor.example": 3, "d152@distractor.example": 3, "d174@distractor.example": 3,
+      "d197@distractor.example": 3, "d222@distractor.example": 3, "d267@distractor.example": 3, "d270@distractor.example": 3, "d272@distractor.example": 3,
+      "d283@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-org-4", "kind": "org", "question": "anyone who was at Coinbase before?",
+    "grades": { "gareth@pennyharbour.example": 3, "raj@coinbase.example": 1 }
+  },
+  {
+    "id": "h-org-5", "kind": "org", "question": "northwind",
+    "grades": {
+      "d024@distractor.example": 3, "d030@distractor.example": 3, "d031@distractor.example": 3, "d043@distractor.example": 3, "d067@distractor.example": 3,
+      "d069@distractor.example": 3, "d074@distractor.example": 3, "d075@distractor.example": 3, "d093@distractor.example": 3, "d126@distractor.example": 3,
+      "d143@distractor.example": 3, "d152@distractor.example": 3, "d156@distractor.example": 3, "d198@distractor.example": 3, "d252@distractor.example": 3,
+      "d284@distractor.example": 3, "d285@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-conditions-1", "kind": "conditions", "question": "supply chain managers who went to Iowa State",
+    "grades": {
+      "d067@distractor.example": 3, "d094@distractor.example": 3, "d118@distractor.example": 3, "d290@distractor.example": 3, "d002@distractor.example": 1,
+      "d044@distractor.example": 1, "d047@distractor.example": 1, "d117@distractor.example": 1, "d139@distractor.example": 1, "d147@distractor.example": 1,
+      "d168@distractor.example": 1, "d169@distractor.example": 1, "d181@distractor.example": 1, "d254@distractor.example": 1, "d257@distractor.example": 1,
+      "d258@distractor.example": 1, "d267@distractor.example": 1, "d277@distractor.example": 1, "d179@distractor.example": 1
+    }
+  },
+  {
+    "id": "h-conditions-2", "kind": "conditions", "question": "copperleaf project manager raleigh",
+    "grades": {
+      "d183@distractor.example": 3, "d298@distractor.example": 3, "d073@distractor.example": 1, "d130@distractor.example": 1, "d261@distractor.example": 1
+    }
+  },
+  {
+    "id": "h-conditions-3", "kind": "conditions", "question": "engineers in Europe",
+    "grades": { "erik@spotify.example": 3, "anselm@halbmond.example": 3 }
+  },
+  {
+    "id": "h-conditions-4", "kind": "conditions", "question": "finance person who used to work at Stripe",
+    "grades": { "yolanda@tidewater.example": 3, "stellan@morganreed.example": 1 }
+  },
+  {
+    "id": "h-conditions-5", "kind": "conditions", "question": "backend engineers at Harborview Health",
+    "grades": {
+      "d037@distractor.example": 3, "d061@distractor.example": 3, "d100@distractor.example": 3, "d111@distractor.example": 3, "d195@distractor.example": 3,
+      "d091@distractor.example": 2, "d242@distractor.example": 2, "d005@distractor.example": 1, "d006@distractor.example": 1, "d012@distractor.example": 1,
+      "d022@distractor.example": 1, "d023@distractor.example": 1, "d024@distractor.example": 1, "d048@distractor.example": 1, "d054@distractor.example": 1,
+      "d097@distractor.example": 1, "d101@distractor.example": 1, "d110@distractor.example": 1, "d141@distractor.example": 1, "d144@distractor.example": 1,
+      "d148@distractor.example": 1, "d162@distractor.example": 1, "d163@distractor.example": 1, "d170@distractor.example": 1, "d205@distractor.example": 1,
+      "d219@distractor.example": 1, "d229@distractor.example": 1, "d230@distractor.example": 1, "d249@distractor.example": 1, "d259@distractor.example": 1,
+      "d264@distractor.example": 1, "d275@distractor.example": 1, "d284@distractor.example": 1, "d289@distractor.example": 1, "d291@distractor.example": 1,
+      "d299@distractor.example": 1
+    }
+  },
+  {
+    "id": "h-topic-1", "kind": "topic", "question": "who knows about small business taxes?",
+    "grades": { "stellan@morganreed.example": 3, "yolanda@tidewater.example": 1 }
+  },
+  {
+    "id": "h-topic-2", "kind": "topic", "question": "podcasts",
+    "grades": { "ngozi@canalside.example": 3, "erik@spotify.example": 2 }
+  },
+  {
+    "id": "h-topic-3", "kind": "topic", "question": "customer success people",
+    "grades": {
+      "d008@distractor.example": 3, "d009@distractor.example": 3, "d011@distractor.example": 3, "d017@distractor.example": 3, "d019@distractor.example": 3,
+      "d029@distractor.example": 3, "d034@distractor.example": 3, "d038@distractor.example": 3, "d041@distractor.example": 3, "d052@distractor.example": 3,
+      "d078@distractor.example": 3, "d082@distractor.example": 3, "d083@distractor.example": 3, "d102@distractor.example": 3, "d123@distractor.example": 3,
+      "d130@distractor.example": 3, "d135@distractor.example": 3, "d136@distractor.example": 3, "d161@distractor.example": 3, "d188@distractor.example": 3,
+      "d192@distractor.example": 3, "d204@distractor.example": 3, "d207@distractor.example": 3, "d234@distractor.example": 3, "d236@distractor.example": 3,
+      "d243@distractor.example": 3, "d263@distractor.example": 3, "d283@distractor.example": 3, "d293@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-topic-4", "kind": "topic", "question": "who's in real estate?",
+    "grades": {
+      "d000@distractor.example": 3, "d261@distractor.example": 3, "d266@distractor.example": 3, "d273@distractor.example": 3, "d002@distractor.example": 2,
+      "d014@distractor.example": 2, "d020@distractor.example": 2, "d029@distractor.example": 2, "d030@distractor.example": 2, "d037@distractor.example": 2,
+      "d059@distractor.example": 2, "d067@distractor.example": 2, "d072@distractor.example": 2, "d073@distractor.example": 2, "d099@distractor.example": 2,
+      "d111@distractor.example": 2, "d130@distractor.example": 2, "d153@distractor.example": 2, "d155@distractor.example": 2, "d157@distractor.example": 2,
+      "d159@distractor.example": 2, "d170@distractor.example": 2, "d175@distractor.example": 2, "d183@distractor.example": 2, "d187@distractor.example": 2,
+      "d188@distractor.example": 2, "d191@distractor.example": 2, "d196@distractor.example": 2, "d203@distractor.example": 2, "d212@distractor.example": 2,
+      "d214@distractor.example": 2, "d225@distractor.example": 2, "d229@distractor.example": 2, "d249@distractor.example": 2, "d259@distractor.example": 2,
+      "d264@distractor.example": 2, "d286@distractor.example": 2, "d287@distractor.example": 2, "d288@distractor.example": 2, "d292@distractor.example": 2,
+      "d293@distractor.example": 2, "d295@distractor.example": 2, "d296@distractor.example": 2, "d298@distractor.example": 2
+    }
+  },
+  {
+    "id": "h-topic-5", "kind": "topic", "question": "concert security",
+    "grades": { "gordon@brightgate.example": 3 }
+  },
+  {
+    "id": "h-synonym-1", "kind": "synonym", "question": "front desk at the gym",
+    "grades": { "loretta@fernhill.example": 3 }
+  },
+  {
+    "id": "h-synonym-2", "kind": "synonym", "question": "sales reps",
+    "grades": {
+      "marcus@tallgrass.example": 3, "d032@distractor.example": 3, "d043@distractor.example": 3, "d050@distractor.example": 3, "d080@distractor.example": 3,
+      "d085@distractor.example": 3, "d089@distractor.example": 3, "d107@distractor.example": 3, "d126@distractor.example": 3, "d129@distractor.example": 3,
+      "d137@distractor.example": 3, "d151@distractor.example": 3, "d153@distractor.example": 3, "d154@distractor.example": 3, "d184@distractor.example": 3,
+      "d191@distractor.example": 3, "d202@distractor.example": 3, "d206@distractor.example": 3, "d208@distractor.example": 3, "d252@distractor.example": 3,
+      "d265@distractor.example": 3, "d266@distractor.example": 3, "d292@distractor.example": 3, "d294@distractor.example": 3, "d297@distractor.example": 3,
+      "d010@distractor.example": 2, "d042@distractor.example": 2, "d063@distractor.example": 2, "d065@distractor.example": 2, "d066@distractor.example": 2,
+      "d069@distractor.example": 2, "d084@distractor.example": 2, "d092@distractor.example": 2, "d109@distractor.example": 2, "d133@distractor.example": 2,
+      "d138@distractor.example": 2, "d156@distractor.example": 2, "d157@distractor.example": 2, "d164@distractor.example": 2, "d174@distractor.example": 2,
+      "d199@distractor.example": 2, "d241@distractor.example": 2
+    }
+  },
+  {
+    "id": "h-synonym-3", "kind": "synonym", "question": "anyone in the Twin Cities?",
+    "grades": {
+      "d014@distractor.example": 3, "d034@distractor.example": 3, "d035@distractor.example": 3, "d037@distractor.example": 3, "d070@distractor.example": 3,
+      "d079@distractor.example": 3, "d082@distractor.example": 3, "d106@distractor.example": 3, "d108@distractor.example": 3, "d119@distractor.example": 3,
+      "d137@distractor.example": 3, "d178@distractor.example": 3, "d197@distractor.example": 3, "d199@distractor.example": 3, "d203@distractor.example": 3,
+      "d205@distractor.example": 3, "d208@distractor.example": 3, "d253@distractor.example": 3, "d255@distractor.example": 3, "d279@distractor.example": 3,
+      "d289@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-synonym-4", "kind": "synonym", "question": "fiddle player",
+    "grades": { "morgan@lakeshore.example": 3 }
+  },
+  {
+    "id": "h-synonym-5", "kind": "synonym", "question": "who could draw a birthday card for my mum",
+    "grades": { "desmond@paperwren.example": 3 }
+  },
+  {
+    "id": "h-notes-1", "kind": "notes", "question": "need a drummer",
+    "grades": { "rosalind@cedarstreet.example": 3 }
+  },
+  {
+    "id": "h-notes-2", "kind": "notes", "question": "does anyone speak portuguese",
+    "grades": { "elena@bluefin.example": 3 }
+  },
+  {
+    "id": "h-notes-3", "kind": "notes", "question": "who used to live in New York?",
+    "grades": { "callum@oakline.example": 3 }
+  },
+  {
+    "id": "h-notes-4", "kind": "notes", "question": "my old neighbors",
+    "grades": {
+      "d009@distractor.example": 3, "d017@distractor.example": 3, "d033@distractor.example": 3, "d051@distractor.example": 3, "d056@distractor.example": 3,
+      "d062@distractor.example": 3, "d065@distractor.example": 3, "d069@distractor.example": 3, "d075@distractor.example": 3, "d076@distractor.example": 3,
+      "d088@distractor.example": 3, "d089@distractor.example": 3, "d090@distractor.example": 3, "d093@distractor.example": 3, "d097@distractor.example": 3,
+      "d123@distractor.example": 3, "d125@distractor.example": 3, "d127@distractor.example": 3, "d138@distractor.example": 3, "d139@distractor.example": 3,
+      "d145@distractor.example": 3, "d149@distractor.example": 3, "d153@distractor.example": 3, "d163@distractor.example": 3, "d179@distractor.example": 3,
+      "d180@distractor.example": 3, "d191@distractor.example": 3, "d193@distractor.example": 3, "d198@distractor.example": 3, "d207@distractor.example": 3,
+      "d208@distractor.example": 3, "d228@distractor.example": 3, "d229@distractor.example": 3, "d237@distractor.example": 3, "d238@distractor.example": 3,
+      "d242@distractor.example": 3, "d244@distractor.example": 3, "d252@distractor.example": 3, "d255@distractor.example": 3, "d277@distractor.example": 3,
+      "d279@distractor.example": 3, "d288@distractor.example": 3, "d290@distractor.example": 3, "d291@distractor.example": 3, "d298@distractor.example": 3
+    }
+  },
+  {
+    "id": "h-notes-5", "kind": "notes", "question": "who have I worked with before?",
+    "grades": {
+      "nadia@corvid.example": 3, "d000@distractor.example": 3, "d005@distractor.example": 3, "d007@distractor.example": 3, "d008@distractor.example": 3,
+      "d013@distractor.example": 3, "d034@distractor.example": 3, "d057@distractor.example": 3, "d064@distractor.example": 3, "d095@distractor.example": 3,
+      "d096@distractor.example": 3, "d099@distractor.example": 3, "d107@distractor.example": 3, "d109@distractor.example": 3, "d112@distractor.example": 3,
+      "d113@distractor.example": 3, "d115@distractor.example": 3, "d118@distractor.example": 3, "d124@distractor.example": 3, "d129@distractor.example": 3,
+      "d144@distractor.example": 3, "d167@distractor.example": 3, "d175@distractor.example": 3, "d177@distractor.example": 3, "d190@distractor.example": 3,
+      "d194@distractor.example": 3, "d200@distractor.example": 3, "d202@distractor.example": 3, "d203@distractor.example": 3, "d204@distractor.example": 3,
+      "d213@distractor.example": 3, "d214@distractor.example": 3, "d226@distractor.example": 3, "d247@distractor.example": 3, "d250@distractor.example": 3,
+      "d251@distractor.example": 3, "d253@distractor.example": 3, "d257@distractor.example": 3, "d265@distractor.example": 3, "d269@distractor.example": 3,
+      "d276@distractor.example": 3, "d282@distractor.example": 3, "d286@distractor.example": 3, "d287@distractor.example": 3, "d296@distractor.example": 3,
+      "omar@stripe.example": 1
+    }
+  },
+  {
+    "id": "h-context-1", "kind": "context", "question": "who could help with our marketing?",
+    "goals": ["Get our granola bars onto grocery store shelves"],
+    "grades": { "mateo@sunpeel.example": 3, "prisha@ramp.example": 2, "colette@jasper.example": 1 }
+  },
+  {
+    "id": "h-context-2", "kind": "context", "question": "who could help with our marketing?",
+    "projects": [{ "title": "Banking app for small businesses", "topics": ["fintech", "getting sign-ups"] }],
+    "grades": { "prisha@ramp.example": 3, "mateo@sunpeel.example": 2, "colette@jasper.example": 1 }
+  },
+  {
+    "id": "h-context-3", "kind": "context", "question": "who could help with our marketing?",
+    "goals": ["Find the right words for our hiking boot ads", "Sleep eight hours a night"],
+    "grades": { "colette@jasper.example": 3, "mateo@sunpeel.example": 2, "prisha@ramp.example": 2 }
+  },
+  {
+    "id": "h-context-4", "kind": "context", "question": "who should I talk to at Juniper?",
+    "goals": ["Get a first job working with data and dashboards"],
+    "grades": {
+      "d193@distractor.example": 3, "d262@distractor.example": 3, "d005@distractor.example": 1, "d014@distractor.example": 1, "d033@distractor.example": 1,
+      "d036@distractor.example": 1, "d040@distractor.example": 1, "d042@distractor.example": 1, "d047@distractor.example": 1, "d070@distractor.example": 1,
+      "d090@distractor.example": 1, "d092@distractor.example": 1, "d094@distractor.example": 1, "d097@distractor.example": 1, "d106@distractor.example": 1,
+      "d128@distractor.example": 1, "d132@distractor.example": 1, "d159@distractor.example": 1, "d161@distractor.example": 1, "d164@distractor.example": 1,
+      "d174@distractor.example": 1, "d185@distractor.example": 1, "d207@distractor.example": 1, "d214@distractor.example": 1, "d225@distractor.example": 1,
+      "d233@distractor.example": 1, "d238@distractor.example": 1, "d297@distractor.example": 1
+    }
+  },
+  {
+    "id": "h-context-5", "kind": "context", "question": "who should I talk to at Juniper?",
+    "projects": [{ "title": "Bug tracker", "topics": ["software testing", "bug reports"] }],
+    "grades": {
+      "d036@distractor.example": 3, "d106@distractor.example": 3, "d132@distractor.example": 3, "d005@distractor.example": 2, "d097@distractor.example": 2,
+      "d233@distractor.example": 2, "d014@distractor.example": 1, "d033@distractor.example": 1, "d040@distractor.example": 1, "d042@distractor.example": 1,
+      "d047@distractor.example": 1, "d070@distractor.example": 1, "d090@distractor.example": 1, "d092@distractor.example": 1, "d094@distractor.example": 1,
+      "d128@distractor.example": 1, "d159@distractor.example": 1, "d161@distractor.example": 1, "d164@distractor.example": 1, "d174@distractor.example": 1,
+      "d185@distractor.example": 1, "d193@distractor.example": 1, "d207@distractor.example": 1, "d214@distractor.example": 1, "d225@distractor.example": 1,
+      "d238@distractor.example": 1, "d262@distractor.example": 1, "d297@distractor.example": 1
+    }
+  },
+  {
+    "id": "h-tie-1", "kind": "tie", "question": "animal doctor",
+    "grades": { "dorothea@saltmarsh.example": 3, "magnus@saltmarsh.example": 2 }
+  },
+  {
+    "id": "h-tie-2", "kind": "tie", "question": "racket sports",
+    "grades": { "renata@lanternfish.example": 3, "philippa@lanternfish.example": 2 }
+  },
+  {
+    "id": "h-tie-3", "kind": "tie", "question": "who might take in an old racing dog?",
+    "grades": { "dorothea@saltmarsh.example": 3, "magnus@saltmarsh.example": 2 }
+  },
+  {
+    "id": "h-tie-4", "kind": "tie", "question": "analytics at a media company",
+    "grades": { "renata@lanternfish.example": 3, "philippa@lanternfish.example": 2, "amelia@nyt.example": 1 }
+  },
+  {
+    "id": "h-tie-5", "kind": "tie", "question": "who do I know in Austin that works in streaming",
+    "grades": { "renata@lanternfish.example": 3, "philippa@lanternfish.example": 2 }
+  }
+]
