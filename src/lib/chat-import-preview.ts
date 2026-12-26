@@ -24,6 +24,7 @@ import {
 } from "@/db/schema";
 import { getAiConfig } from "@/lib/ai";
 import { estimateCostMicros } from "@/lib/ai-pricing";
+import { MICROS_PER_CREDIT } from "@/lib/credits/grants";
 import { findIdentityOwners } from "@/lib/contact-identity";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
@@ -86,7 +87,12 @@ export type ChatPreviewResult = {
       candidates: ChatCandidate[];
     }>;
   }>;
-  estimate: { micros: number; model: string } | null;
+  /**
+   * `payer`: whose account the reading runs on. "user" = their own key (cost in dollars);
+   * "orbit" = Orbit's included AI, which spends the plan's AI credits; `credits` is that cost
+   * in credits (1 credit = $0.01 of model cost, `MICROS_PER_CREDIT`), at least 1.
+   */
+  estimate: { micros: number; model: string; payer: "user" | "orbit"; credits: number } | null;
   /**
    * Whether Orbit's AI will read these once imported (Settings → AI, "Read imported messages";
    * `relationship_engine_enabled`). False: no estimate, and the screen says the messages are
@@ -394,8 +400,11 @@ async function estimateFor(
   shares: Array<{ inputTokens: number }>,
 ): Promise<ChatPreviewResult["estimate"]> {
   let model: string;
+  let payer: "user" | "orbit";
   try {
-    model = (await getAiConfig(userId, "relationship.digest")).model;
+    const config = await getAiConfig(userId, "relationship.digest");
+    model = config.model;
+    payer = config.keyOwner;
   } catch {
     return null;
   }
@@ -415,7 +424,7 @@ async function estimateFor(
     if (cost == null) return null;
     micros += cost;
   }
-  return { micros, model };
+  return { micros, model, payer, credits: Math.max(1, Math.ceil(micros / MICROS_PER_CREDIT)) };
 }
 
 // ── Staging ──────────────────────────────────────────────────────────────────────────
