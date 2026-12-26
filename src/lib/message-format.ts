@@ -383,8 +383,8 @@ export function fullNameSignOff(body: string, fullName: string | null | undefine
   return lines.join("\n");
 }
 
-/** A sentence end, then one to four words and a comma, closing the line. */
-const RUN_ON_CLOSING = /^(.*[.?!]["'”’)]?)[ \t]+((?:[^\s.?!,:;]+[ \t]+){0,3}[^\s.?!,:;]+,)[ \t]*$/;
+/** A sentence end (not a title's or an initial's period), then one to four words and a comma. */
+const RUN_ON_CLOSING = /^(.*(?<!\b(?:Dr|Mr|Mrs|Ms|Prof|St|[A-Z]))[.?!]["'”’)]?)[ \t]+((?:[^\s.?!,:;]+[ \t]+){0,3}[^\s.?!,:;]+,)[ \t]*$/;
 
 /**
  * "…talk details. thanks," above the name: the closing gets its own line, as the house layout

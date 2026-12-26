@@ -119,6 +119,7 @@ async function main() {
     ["a greeting", "Hi Dr. Lee,\nJonah Pike"],
     ["five words before the comma", "Hi Sam,\n\nTell me. Thanks so much once again,\nJonah Pike"],
     ["a list of names", "Hi Sam,\n\nI asked around. So far I have Ana,\nBen Ortiz,\nCara"],
+    ["a title before the comma", "Hi Sam,\n\nI spoke with Dr. Jones,\nAna Li"],
     ["a last line that is a sentence", "Hi Sam,\n\nGood seeing you. If you are free,\nsay when. I will book it"],
     ["a long last line", "Hi Sam,\n\nGood seeing you. If you are free,\nsend me a couple of times that work"],
     ["a postal address", "Hi Sam,\n\nSend it to 12 Main St. Suite 4,\nBoston MA 02110"],
