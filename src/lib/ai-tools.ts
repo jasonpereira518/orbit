@@ -40,7 +40,7 @@ import { geminiThinking, translatingProviderErrors } from "@/lib/ai";
 import { modelForOperation } from "@/lib/ai-models";
 import type { AiOperationId } from "@/lib/ai-operations";
 import { aiOperationThinking } from "@/lib/ai-operations";
-import { anthropicAcceptsTemperature, anthropicEffort } from "@/lib/ai-providers";
+import { anthropicAcceptsTemperature, anthropicEffort, anthropicMaxTokens } from "@/lib/ai-providers";
 import { readAnthropicText, readGeminiRound, readOpenAiRound } from "@/lib/ai-tools-stream";
 import { openaiCompletionOptions } from "@/lib/ai-request-options";
 import { aiProviderLabel } from "@/lib/errors";
@@ -150,7 +150,7 @@ export function anthropicRoundParams(p: {
 }) {
   return {
     model: p.model,
-    max_tokens: p.maxOutputTokens,
+    max_tokens: anthropicMaxTokens(p.model, p.maxOutputTokens),
     ...(anthropicAcceptsTemperature(p.model) ? { temperature: p.temperature } : {}),
     system: [{ type: "text" as const, text: p.system, cache_control: { type: "ephemeral" as const } }],
     cache_control: { type: "ephemeral" as const },

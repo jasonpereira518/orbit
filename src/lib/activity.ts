@@ -36,7 +36,8 @@ const HAND_CONTACT_SOURCES = ["capture", "ai_capture", "manual", "extension", "m
  * EXCLUDED, on purpose: `usage_events` (an AI call is a consequence of an action, and the
  * nightly Radar, recruiter and relationship jobs write them for people who did nothing),
  * interactions that came from a calendar sync or an import (`external_id`, `import_id`),
- * the guided tour's example people, reminders Orbit or a sync created, outreach (behind a
+ * the guided tour's example people and the reminders planted on them (stored as the person's
+ * own, so the tour can show them as due), reminders Orbit or a sync created, outreach (behind a
  * coming-soon screen, and keyed through a campaign rather than a user), and every account the
  * operator marked internal or tester.
  *
@@ -59,8 +60,10 @@ export function intentionalActionsSince(since: SQL): SQL {
         WHERE created_at >= ${since}
           AND (source IS NULL OR source IN (${handSources}))
           AND source IS DISTINCT FROM ${TOUR_EXAMPLE_SOURCE}
-      UNION ALL SELECT user_id, created_at FROM reminders
-        WHERE created_at >= ${since} AND created_by IN ('user', 'extension')
+      UNION ALL SELECT r.user_id, r.created_at FROM reminders r
+        WHERE r.created_at >= ${since} AND r.created_by IN ('user', 'extension')
+          AND NOT EXISTS (SELECT 1 FROM contacts tc
+                          WHERE tc.id = r.contact_id AND tc.source = ${TOUR_EXAMPLE_SOURCE})
       UNION ALL SELECT user_id, created_at FROM chat_messages
         WHERE created_at >= ${since} AND role = 'user'
       UNION ALL SELECT user_id, created_at FROM imports
@@ -101,7 +104,9 @@ export function activatedSql(userId: SQL, signedUpAt: SQL): SQL {
     AND (
       EXISTS (SELECT 1 FROM reminders r
               WHERE r.user_id = ${userId} AND r.created_by IN ('user', 'extension')
-                AND r.created_at < ${signedUpAt} + ${window})
+                AND r.created_at < ${signedUpAt} + ${window}
+                AND NOT EXISTS (SELECT 1 FROM contacts tc
+                                WHERE tc.id = r.contact_id AND tc.source = ${TOUR_EXAMPLE_SOURCE}))
       OR EXISTS (SELECT 1 FROM chat_messages m
                  WHERE m.user_id = ${userId} AND m.role = 'user'
                    AND m.created_at < ${signedUpAt} + ${window})

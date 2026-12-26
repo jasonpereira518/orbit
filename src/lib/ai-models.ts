@@ -44,7 +44,7 @@ export const FAST_MODELS: Record<AiProvider, string> = {
 export const VISION_MODELS: Record<AiProvider, string> = {
   gemini: "gemini-3.8-flash",
   openai: "gpt-4o",
-  anthropic: "claude-sonnet-4-5",
+  anthropic: "claude-sonnet-5-6",
   openrouter: "google/gemini-3.8-flash",
 };
 
