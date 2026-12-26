@@ -57,6 +57,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-interaction-edit": "pure",
   "smoke-inbox-search": "pure",
   "smoke-contact-name-guess": "pure",
+  "smoke-neon-fetch": "pure",
   "smoke-names": "pure",
   "smoke-contact-fields": "pure",
   "smoke-granola": "pure",

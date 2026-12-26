@@ -412,7 +412,9 @@ runner. The first real drill needs the secrets set.
 ## Neon one-time settings
 
 - `ALTER ROLE <app role> SET statement_timeout = '20s';` — bounds a runaway query; the
-  HTTP driver cannot set this per session. **Verify it**: `curl -H "Authorization: Bearer $HEALTH_TOKEN" /api/health`
+  HTTP driver cannot set this per session. The app also gives each statement a client-side
+  deadline (`DB_QUERY_TIMEOUT_MS`, 30 s; schema statements `DB_DDL_TIMEOUT_MS`, 280 s) and
+  retries a plain read once on a 502/503/504 or dropped connection (`src/db/neon-fetch.ts`). **Verify it**: `curl -H "Authorization: Bearer $HEALTH_TOKEN" /api/health`
   reports `config.statementTimeout`. `"0"` means unbounded — the ALTER ROLE never ran, or ran
   on the wrong role.
 - Verify the restore window under Project → Settings.
