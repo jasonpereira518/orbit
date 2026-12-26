@@ -769,6 +769,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-meeting-gate": "pglite",
   "smoke-ops-snapshot": "pglite",
   "smoke-no-silent-data-loss": "pglite",
+  "smoke-ops-notify": "pure",
   "smoke-ops-sweep": "pglite",
   "smoke-admin-analytics": "pglite",
   "smoke-product-events": "pglite",
