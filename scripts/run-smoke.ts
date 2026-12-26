@@ -578,6 +578,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-about-you-save": "pglite",
   "smoke-people-to-meet": "pglite",
   "smoke-people-to-meet-gate": "pure",
+  "smoke-disconnect-parity": "pglite",
   "smoke-discovery-engine": "pure",
   "smoke-contacts-sort-key": "pglite",
   "smoke-capture-review-quality": "pglite",
