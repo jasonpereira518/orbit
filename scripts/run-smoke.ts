@@ -432,6 +432,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-meeting-early-stop": "pure",
   "smoke-meeting-digest": "pure",
   "smoke-meeting-calendar": "pure",
+  "smoke-meeting-calendar-card": "pure",
   "smoke-meeting-nudge": "pure",
   "smoke-meeting-upload-queue": "pure",
   "smoke-meeting-live-coverage": "pure",
