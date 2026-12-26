@@ -115,21 +115,20 @@ export async function pickExamples(
     .orderBy(desc(ranked.sameChannel), desc(ranked.sameRing), desc(ranked.date), ranked.id)
     .limit(CANDIDATES);
 
-  const candidates = rows.flatMap((row) => {
-    const raw = row.raw ?? "";
-    const example = cleanExample(raw, row);
-    // Compared as it was sent: with the name taken out, a draft of Orbit's no longer matches.
-    return example ? [{ row, example, runs: messageRuns(raw) }] : [];
-  });
+  // Compared as it was sent: with the name taken out, a draft of Orbit's no longer matches.
+  const candidates = rows.map((row) => ({ row, runs: messageRuns(row.raw ?? "") }));
   const inDoubt = candidates.filter(({ row }) => !row.ownWords && since && row.date >= since);
   const matches = await matchingFingerprints(userId, inDoubt.map((c) => c.runs));
   const drafted = new Set(inDoubt.filter((_, i) => matches[i].length).map((c) => c.row.id));
   const picked = new Map<string, VoiceExample>();
   // One message sent round to several people, lightly changed or not, shows one thing once.
   const shown = new Set<string>();
-  for (const { row, example, runs } of candidates) {
+  for (const { row, runs } of candidates) {
     if (picked.size === EXAMPLES) break;
     if (picked.has(row.contactId) || drafted.has(row.id) || matchesRuns(runs, shown)) continue;
+    // Cleaned only now: each name costs a new pattern, several milliseconds apiece.
+    const example = cleanExample(row.raw ?? "", row);
+    if (!example) continue;
     for (const run of runs) shown.add(run);
     picked.set(row.contactId, {
       id: row.id,

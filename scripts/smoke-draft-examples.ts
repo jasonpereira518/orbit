@@ -165,6 +165,21 @@ async function withhold() {
   invalidateHiddenSurfaceKeys();
 }
 
+/** How many messages `cleanExample` is given: a second copy of the store, loaded over a counting one. */
+async function countingCleans() {
+  const examples = require.cache[require.resolve("../src/lib/draft-examples")]!;
+  const store = require.resolve("../src/lib/draft-examples-store");
+  const [real, loaded] = [examples.exports, require.cache[store]];
+  let cleans = 0;
+  examples.exports = { ...real, cleanExample: (...args: Parameters<typeof cleanExample>) => (cleans++, cleanExample(...args)) };
+  delete require.cache[store];
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const counting: typeof pickExamples = require(store).pickExamples;
+  examples.exports = real;
+  require.cache[store] = loaded;
+  return { result: await counting(USER, {}), cleans };
+}
+
 /** Without the warning `parseInput` gives for each thing it refuses. */
 async function quietly<T>(call: () => Promise<T>): Promise<T> {
   const { warn } = console;
@@ -1009,6 +1024,18 @@ async function main() {
     const drafted = Object.fromEntries(Array.from({ length: 40 }, (_, n) => [`drafted-${n}`, imported(DRAFT, 1 + n / 2)]));
     await seed({ ...drafted, "old-own": email(said("lagoon"), daysAgo(90)) });
     check("someone who drafts with Orbit every day still gets their own", ids(await pick()) === "old-own", ids(await pick()));
+
+    // Six words once the link is gone, so it is turned down, and a later message has its every run.
+    const short = "lunch on Friday works for me";
+    await seed({
+      "turned-down": email(`${short} https://example.com/a/long/path`, daysAgo(1), { person: "priya" }),
+      "same-words": email(`${short}, see you then`, daysAgo(2)),
+      "their-next": email(said("glacier"), daysAgo(3), { person: "priya" }),
+    });
+    check("a message that is turned down takes no place, and doesn't count as shown", ids(await pick()) === "same-words,their-next", ids(await pick()));
+    await seed(Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`to-${n}`, email(said(`jetty${n}`), daysAgo(n + 1))])));
+    const counted = await countingCleans();
+    check("only the messages a draft uses are cleaned", counted.result.length === 3 && counted.cleans === 3, `${counted.cleans} cleaned`);
 
     // Drafts are written after the examples, so the closer they get, the more they look like them.
     const learnedFrom = { bakery: linkedin(said("bakery"), daysAgo(420), daysAgo(350)), garden: email(said("garden"), daysAgo(8)), museum: email(said("museum"), daysAgo(9)) };
