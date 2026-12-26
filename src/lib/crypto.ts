@@ -124,14 +124,41 @@ export function decrypt(payload: string): string {
   return decryptWithStatus(payload).plaintext;
 }
 
-/** Decrypt a stored secret, returning null for missing or undecryptable values. */
+/**
+ * Decrypt a stored secret, returning null for missing or undecryptable values.
+ *
+ * A null for a value that IS present means no configured secret opens it (a mistyped or
+ * rotated `ENCRYPTION_SECRET`), and every saved key then reads as "not set". That was
+ * invisible; it now leaves a throttled `crypto.decrypt_failed` error event, which the ops
+ * sweep's error-burst alert surfaces if it happens at scale.
+ */
 export function decryptOrNull(encrypted?: string | null): string | null {
   if (!encrypted) return null;
   try {
     return decrypt(encrypted);
   } catch {
+    noteDecryptFailure();
     return null;
   }
+}
+
+/**
+ * Record (throttled, deployed environments only) that a present value could not be decrypted.
+ * Fire-and-forget and import-light: reporting must never turn a null into a throw, and this
+ * module stays free of database imports.
+ */
+export function noteDecryptFailure(): void {
+  if (!process.env.VERCEL) return;
+  void (async () => {
+    try {
+      const { shouldRecordThrottled } = await import("./throttle-latch");
+      if (!shouldRecordThrottled("crypto.decrypt_failed")) return;
+      const { ERROR_SOURCES, recordErrorEvent } = await import("./error-events");
+      await recordErrorEvent({ source: ERROR_SOURCES.cryptoDecryptFailed, kind: "decrypt" });
+    } catch {
+      // Best effort.
+    }
+  })();
 }
 
 /** True when `payload` is v2 under the current secret (nothing to re-encrypt). */
