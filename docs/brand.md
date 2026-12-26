@@ -93,6 +93,21 @@ An event with no cover photo wears a night sky in its own color (`src/components
 - Gold stars light one after another when the event page opens, once, in under a second. Cards on a list stay still.
 - A real cover photo always wins.
 
+## Meetings
+
+**Who spoke** is a panel of star trails on a meeting's page (`src/components/meetings/meeting-trails.tsx`; the rules are in `src/lib/meeting-trails.ts`): one trail per voice, brighter and wider where they talked, on a night sky in both modes.
+
+- You are always teal. The others are gold, violet, rose and silver, in that order, and keep their color when a voice is renamed. From the sixth voice on, they share one silver trail.
+- Every trail has its name and share beside it, so color is never the only way to tell who is who.
+- Pointing at a turn shows its words, and pressing it goes to that place in the transcript.
+- The trails draw in once, in under a second. The panel isn't there for one voice, or when nobody was told apart.
+
+**The sound wave** is on the floating recorder (`src/components/capture/sound-wave.tsx`; the rules are in `src/lib/sound-wave.ts`): the last few seconds of a recording, teal when you are louder and gold when the call is.
+
+- It only shows what Orbit really hears. Silence is a row of dots, and a muted microphone never draws as you.
+- Paused, it holds still and fades. With reduced motion it steps once a second instead of sliding.
+- Its colors are `--wave-you` and `--wave-call` in `src/app/theme.css`. Not gray and teal, which look alike to some color-blind people.
+
 ## Page frame
 
 - A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.

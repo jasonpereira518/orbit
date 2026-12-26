@@ -362,6 +362,11 @@
   "smoke-meeting-gate.ts": [
     "src/actions/meetings.ts"
   ],
+  "smoke-meeting-trails.ts": [
+    "src/app/(clerk)/(app)/(main)/meetings/[id]/page.tsx",
+    "src/app/theme.css",
+    "src/lib/meeting-trails.ts"
+  ],
   "smoke-merge-coverage.ts": [
     "src/lib/contact-merge.ts"
   ],
@@ -561,6 +566,12 @@
     "src/components/brand/solar-system.module.css",
     "src/components/graph/graph-canvas-flow.tsx",
     "src/components/graph/network-graph.tsx"
+  ],
+  "smoke-sound-wave.ts": [
+    "src/app/theme.css",
+    "src/components/contacts/contacts-list.tsx",
+    "src/components/jobs/global-job-progress-bar.tsx",
+    "src/lib/sound-wave.ts"
   ],
   "smoke-speech-quota.ts": [
     "src/app/api/speech/token/route.ts",

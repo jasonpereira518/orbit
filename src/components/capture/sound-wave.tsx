@@ -21,8 +21,8 @@ import { cn } from "@/lib/utils";
 
 const BAR_WIDTH = 3;
 const BAR_STEP = 5;
-/** No faster than 60 a second, on a screen that would run at 240. */
-const FRAME_MS = 1000 / 60 - 2;
+/** Thirty times a second: a meeting is long, often on a battery, and this moves slowly. */
+const FRAME_MS = 1000 / 30 - 2;
 /** With reduced motion the wave steps once a second instead of sliding. */
 const CALM_BARS = 1000 / BAR_MS;
 /** After a gap like this the tab was hidden, and what was on the wave is no longer the last five seconds. */
