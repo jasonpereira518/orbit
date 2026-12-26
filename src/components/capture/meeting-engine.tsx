@@ -59,6 +59,7 @@ import {
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { formatElapsed } from "@/lib/format-elapsed";
+import { friendlyError } from "@/lib/errors";
 import { MAX_MEETING_MS } from "@/lib/meeting-chunking";
 import { MeetingUploadQueue, type QueueFatal } from "@/lib/meeting-upload-queue";
 import {
@@ -189,6 +190,15 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   }, []);
 
   const sessionIdRef = useRef<string | null>(null);
+  /**
+   * The meeting this recording belongs to, once the server has answered its start or resume;
+   * null if it said no. Audio is recorded from the click, so a pause, a finish or a share that
+   * ends can all come before that answer. They wait here: reading `sessionIdRef` instead would
+   * find nothing (or the meeting before this one) and lose what was recorded.
+   */
+  const openingRef = useRef<Promise<string | null>>(Promise.resolve(null));
+  /** False from the moment a pause or an end begins, so a late answer opens no live socket. */
+  const hearingRef = useRef(false);
   const startedAtRef = useRef<string | null>(null);
   const queueRef = useRef<MeetingUploadQueue | null>(null);
   const recorderIdRef = useRef<string>("");
@@ -412,22 +422,28 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   /** Flush → close the live socket → end the session → drain the queue → analyze. */
   const finishMeeting = useCallback(
     async (total: number) => {
-      const id = sessionIdRef.current;
+      setPhase("finishing");
+      setDrainStuck(null);
+      const id = await openingRef.current;
       if (!id) {
-        // Stopped before the session was even created: nothing reached the server.
+        // The server never took the meeting, and `openMeeting` has said why.
         liveClose();
         setPhase("setup");
         return;
       }
-      setPhase("finishing");
-      setDrainStuck(null);
       // Before anything else: flush Deepgram's last sentence, store it, and hand back any
       // chunk it never covered so the drain below picks it up. This also closes the socket
       // — the one exit path where the meeting ends normally.
       await liveFinish();
       await endMeetingSession(id, total);
       const drained = (await queueRef.current?.drain(DRAIN_TIMEOUT_MS)) ?? true;
-      if (!mountedRef.current || fatalRef.current) return;
+      if (!mountedRef.current) return;
+      if (fatalRef.current) {
+        // The last of it was refused (signed out, out of hours). The meeting is kept, and the
+        // setup page is where the reason and the way to carry on are shown.
+        setPhase("setup");
+        return;
+      }
       if (!drained) {
         setDrainStuck({ backlog: queueRef.current?.backlog ?? 0 });
         return;
@@ -437,88 +453,110 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     [liveClose, liveFinish, runAnalysis]
   );
 
-  /** The recorder is down but the meeting is not over: flush, mark ended, wait. */
+  /** Nothing is being recorded but the meeting is not over: flush, mark ended, wait. */
   const pauseMeeting = useCallback(
     async (total: number) => {
-      const id = sessionIdRef.current;
+      setPhase("pausing");
+      const id = await openingRef.current;
       if (!id) {
         liveClose();
         setPhase("setup");
         return;
       }
-      setPhase("pausing");
       try {
+        // The last chunk has already reached the live path; now the socket flushes its last
+        // sentence and closes.
         await liveFinish();
         await endMeetingSession(id, total);
       } finally {
-        if (mountedRef.current && !fatalRef.current) setPhase("paused");
+        if (mountedRef.current) setPhase(fatalRef.current ? "setup" : "paused");
       }
     },
     [liveClose, liveFinish]
   );
 
+  /**
+   * Ask the server for this recording's meeting, new or resumed, and connect the two when it
+   * answers. Chunks cut before then wait in `bufferRef`.
+   */
+  const openMeeting = useCallback(
+    (ask: () => ReturnType<typeof createMeetingSession>, resumed: { reload: boolean } | null) => {
+      if (resumed) {
+        // The old queue holds the old recorder id, which the server is about to replace. Its
+        // unsent parts are still in the IndexedDB outbox and come back with `restore`.
+        queueRef.current?.dispose();
+        queueRef.current = null;
+      }
+      hearingRef.current = true;
+      openingRef.current = (async () => {
+        const res = await ask().catch((err: unknown) => ({
+          ok: false as const,
+          error: friendlyError(err, resumed ? "Couldn’t resume the meeting" : "Couldn’t start the meeting"),
+        }));
+        if (!res.ok) {
+          fatalRef.current = true;
+          setFatal(res.error);
+          stopForFatal.current();
+          return null;
+        }
+        const id = res.id;
+        startedAtRef.current = res.startedAtIso;
+        sessionIdRef.current = id;
+        if (resumed?.reload) {
+          void showTranscript(id);
+          // Before setSessionId, in the same batch: the persist effect must not write the empty
+          // list over notes an earlier tab saved for this meeting.
+          setSideNotes(readNotes(id));
+        }
+        setSessionId(id);
+        const queue = openQueue(id);
+        if (resumed) await queue.restore();
+        const early = bufferRef.current;
+        bufferRef.current = [];
+        for (const chunk of early) uploadChunk(chunk);
+
+        // Last, so the numbering reads in the order things happened: anything cut before the
+        // session existed is numbered first, then the live sentences. Not at all once the
+        // recording has stopped: an open Deepgram stream bills for as long as it lives, and
+        // the chunks above already carry everything that was said.
+        if (hearingRef.current) liveStart(id);
+        return id;
+      })();
+    },
+    [liveStart, openQueue, showTranscript, uploadChunk]
+  );
+
   const handleStarted = useCallback(
-    async ({ surface, micActive, callKind }: { surface: MeetingSurface; micActive: boolean; callKind: CallKind | null }) => {
+    ({ surface, micActive, callKind }: { surface: MeetingSurface; micActive: boolean; callKind: CallKind | null }) => {
       setPhase("live");
       setFatal(null);
       fatalRef.current = false;
       setMicLost(includeMic && !micActive);
 
       const target = resumeRef.current;
-      let id: string;
-      if (target) {
-        const res = await resumeMeetingSession(target.id, recorderIdRef.current);
-        if (!res.ok) {
-          fatalRef.current = true;
-          setFatal(res.error);
-          stopForFatal.current();
-          return;
-        }
-        id = res.id;
-        startedAtRef.current = res.startedAtIso;
-        if (target.reload) void showTranscript(id);
-      } else {
-        const res = await createMeetingSession({
-          title: title.trim() || null,
-          attendees: parseAttendees(attendeesText, attendeeEmailsRef.current),
-          includesMic: micActive,
-          captureSurface: packSurface(surface, callKind),
-          recorderId: recorderIdRef.current,
-          calendarEventKey,
-          calendarSeriesId,
-          calendarAgenda,
-        });
-        if (!res.ok) {
-          fatalRef.current = true;
-          setFatal(res.error);
-          stopForFatal.current();
-          return;
-        }
-        id = res.id;
-        startedAtRef.current = res.startedAtIso;
-      }
-
-      sessionIdRef.current = id;
-      // Before setSessionId, in the same batch: the persist effect must not write the empty
-      // list over notes an earlier tab saved for this meeting.
-      if (target?.reload) setSideNotes(readNotes(id));
-      setSessionId(id);
-      const queue = openQueue(id);
-      if (target) await queue.restore();
-      // Anything cut before the session existed — a very short meeting, in practice.
-      const early = bufferRef.current;
-      bufferRef.current = [];
-      for (const chunk of early) uploadChunk(chunk);
-
-      // Last, so the numbering reads in the order things happened: anything cut before the
-      // session existed is numbered first, then the live sentences.
-      liveStart(id);
+      openMeeting(
+        () =>
+          target
+            ? resumeMeetingSession(target.id, recorderIdRef.current)
+            : createMeetingSession({
+                title: title.trim() || null,
+                attendees: parseAttendees(attendeesText, attendeeEmailsRef.current),
+                includesMic: micActive,
+                captureSurface: packSurface(surface, callKind),
+                recorderId: recorderIdRef.current,
+                calendarEventKey,
+                calendarSeriesId,
+                calendarAgenda,
+              }),
+        target
+      );
     },
-    [attendeeEmailsRef, attendeesText, calendarAgenda, calendarEventKey, calendarSeriesId, includeMic, liveStart, openQueue, showTranscript, title, uploadChunk]
+    [attendeeEmailsRef, attendeesText, calendarAgenda, calendarEventKey, calendarSeriesId, includeMic, openMeeting, title]
   );
 
   const handleEnd = useCallback(
     (reason: MeetingRecorderEndReason, elapsedMs: number) => {
+      hearingRef.current = false;
       if (!mountedRef.current) return;
       // The share ended while paused with it kept — "Stop sharing" in Chrome's bar, or the
       // Stop sharing button. The meeting is already flushed and marked ended; all that changes is
@@ -566,7 +604,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     // The point of the whole task: audio reaches Deepgram frame by frame rather than a
     // minute at a time.
     onFrame: live.pushFrame,
-    onStarted: (info) => void handleStarted(info),
+    onStarted: handleStarted,
     onEnd: handleEnd,
     onError: () => {
       liveClose();
@@ -638,22 +676,21 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     setQuotaWarnMinutes(null);
     quotaStoppedRef.current = false;
     liveNoticedRef.current = false;
-    if (target) {
-      offsetRef.current = target.offsetMs;
-      // After everything the last recorder stored AND everything it left unsent, so a
-      // resumed meeting never reuses a number the server already has.
-      seqRef.current = target.startSeq;
-      totalMsRef.current = Math.max(totalMsRef.current, target.offsetMs);
-    } else {
+    if (!target || target.reload) {
+      // Not the meeting this tab had last: nothing of that one may show, or be written to,
+      // while the server is still answering for this one.
       sessionIdRef.current = null;
       setSessionId(null);
       setSegments({});
       setSideNotes("");
       setReconnectSeqs([]);
-      offsetRef.current = 0;
       totalMsRef.current = 0;
-      seqRef.current = 0;
     }
+    offsetRef.current = target?.offsetMs ?? 0;
+    // After everything the last recorder stored AND everything it left unsent, so a
+    // resumed meeting never reuses a number the server already has.
+    seqRef.current = target?.startSeq ?? 0;
+    totalMsRef.current = Math.max(totalMsRef.current, offsetRef.current);
     setOffsetMs(offsetRef.current);
     setTotalMs(totalMsRef.current);
     recorder.reset();
@@ -674,32 +711,22 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
    * them go instead (the "choose a different tab" route, and Stop sharing while paused).
    */
   const pause = (opts: { release?: boolean } = {}) => {
-    const id = sessionIdRef.current;
-    if (opts.release || !id || !recorder.recording) {
+    if (opts.release || !recorder.recording) {
       endIntentRef.current = "pause";
       recorder.stop();
       return;
     }
+    hearingRef.current = false;
     // `recorder.pause()` emits the last partial chunk now; the clock stops with it.
     const total = offsetRef.current + recorder.pause();
     totalMsRef.current = total;
     setTotalMs(total);
     setShareKept(true);
-    setPhase("pausing");
-    void (async () => {
-      try {
-        // Same order as a stop: the chunk above reaches the live path first, then the
-        // socket flushes its last sentence and closes.
-        await liveFinish();
-        await endMeetingSession(id, total);
-      } finally {
-        if (mountedRef.current && !fatalRef.current) setPhase("paused");
-      }
-    })();
+    void pauseMeeting(total);
   };
 
   /** Carry on after a pause that kept the share: no picker, a fresh clock at the meeting's total. */
-  const resumeKeptShare = async (id: string) => {
+  const resumeKeptShare = (id: string) => {
     setFatal(null);
     fatalRef.current = false;
     setQuotaWarnMinutes(null);
@@ -709,36 +736,18 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     bufferRef.current = [];
     offsetRef.current = totalMsRef.current;
     setOffsetMs(offsetRef.current);
-    // The old queue holds the old recorder id, which `resumeMeetingSession` is about to
-    // replace; chunks cut meanwhile wait in `bufferRef` for the new one. Its unsent parts
-    // are still in the IndexedDB outbox and come back with `restore`.
-    queueRef.current?.dispose();
-    queueRef.current = null;
     liveReset({ speakerOffset: 0 });
     recorder.resume({ startSeq: seqRef.current, startOffsetMs: offsetRef.current });
     setPhase("live");
     setShareKept(false);
-    const res = await resumeMeetingSession(id, recorderIdRef.current);
-    if (!res.ok) {
-      fatalRef.current = true;
-      setFatal(res.error);
-      stopForFatal.current();
-      return;
-    }
-    startedAtRef.current = res.startedAtIso;
-    const queue = openQueue(id);
-    await queue.restore();
-    const early = bufferRef.current;
-    bufferRef.current = [];
-    for (const chunk of early) uploadChunk(chunk);
-    liveStart(id);
+    openMeeting(() => resumeMeetingSession(id, recorderIdRef.current), { reload: false });
   };
 
   const resume = () => {
     const id = sessionIdRef.current;
     if (!id) return;
     if (recorder.state === "paused") {
-      void resumeKeptShare(id);
+      resumeKeptShare(id);
       return;
     }
     startRecording({ id, startSeq: seqRef.current, offsetMs: totalMsRef.current, reload: false }, sourceRef.current);
@@ -795,6 +804,8 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         setShareKept(false);
         recorder.stop();
       }
+      // A resume still being answered would otherwise reopen the queue after the delete.
+      await openingRef.current;
       // Nothing from here on is stored, so the socket has no reason to stay open — and an
       // open Deepgram stream bills for as long as it lives. `close()` also empties the
       // coverage gate: a discarded meeting's held chunks have nowhere to go.

@@ -213,7 +213,8 @@ export class MeetingUploadQueue {
   }
 
   private isIdle() {
-    return !this.pumping && [...this.pending.keys()].every((seq) => this.failed.has(seq));
+    // After a fatal answer nothing more is ever sent, so there is nothing to wait for either.
+    return !this.pumping && (this.fatal !== null || [...this.pending.keys()].every((seq) => this.failed.has(seq)));
   }
 
   private resolveIdle() {

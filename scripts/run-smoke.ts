@@ -429,6 +429,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-voice-recording": "pure",
   "smoke-meeting-chunking": "pure",
   "smoke-meeting-chunk-errors": "pure",
+  "smoke-meeting-early-stop": "pure",
   "smoke-meeting-digest": "pure",
   "smoke-meeting-calendar": "pure",
   "smoke-meeting-nudge": "pure",
