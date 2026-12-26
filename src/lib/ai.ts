@@ -53,7 +53,7 @@ import {
   tokensFromAnthropic,
   type TokenCounts,
 } from "@/lib/usage-events";
-import { anthropicSearchCount, reserveWebSearch, resumeMaxUses, settleWebSearch } from "@/lib/web-search-budget";
+import { anthropicSearchCount, reserveWebSearch, settleWebSearch } from "@/lib/web-search-budget";
 import {
   AI_INCOMPLETE_MESSAGE,
   aiProviderError,
@@ -2835,8 +2835,8 @@ const WEB_FETCH_MAX_USES = 2;
 const WEB_SEARCH_TIMEOUT_MS = 120_000;
 
 /**
- * Server-tool turns Anthropic may pause mid-search; each resume is one more request, and one
- * more chance to search (`resumeMaxUses`). One is enough to finish a lookup.
+ * Server-tool turns Anthropic may pause mid-search; each resume is one more request. One is
+ * enough to finish a lookup.
  */
 const MAX_WEB_SEARCH_RESUMES = 1;
 
@@ -3004,8 +3004,30 @@ export async function webSearchJson(
 
         const client = await anthropicClient(grant);
         const messages: Anthropic.MessageParam[] = [{ role: "user", content: input.user }];
+        // Built once: a resume that changes the tools invalidates the thinking in the paused
+        // turn, and the API can refuse it. The full `max_uses` is still the call's budget, since
+        // Anthropic counts it over the whole turn, resumes included.
+        // ponytail: not for dynamic filtering, where each request counts afresh. Searches run on
+        // the fast tier (Haiku), which has none; a bigger model could search twice its budget.
+        const searchType = anthropicWebSearchToolType(model);
+        const tools: Anthropic.ToolUnion[] = [
+          { type: searchType, name: "web_search", max_uses: maxSearches },
+          ...(input.fetchDomains?.length
+            ? [
+                {
+                  // The dynamic-filtering fetch pairs with the dynamic-filtering search.
+                  type: searchType === "web_search_20260209" ? ("web_fetch_20260209" as const) : ("web_fetch_20250910" as const),
+                  name: "web_fetch" as const,
+                  allowed_domains: input.fetchDomains,
+                  max_uses: WEB_FETCH_MAX_USES,
+                },
+              ]
+            : []),
+        ];
         const totals = { input: 0, output: 0, cached: 0 };
         let response: Anthropic.Message | null = null;
+        // Every round's blocks: a resumed reply holds only what is new, not the pages already found.
+        const blocks: Anthropic.ContentBlock[] = [];
         // Each resume is another billed round on the same grant; it reserves its own credits
         // (audit L-15), released once the call is done — the settle releases only the first.
         const stepHolds: string[] = [];
@@ -3026,24 +3048,9 @@ export async function webSearchJson(
               ...anthropicEffort(model),
               system,
               messages,
-              tools: [
-                { type: anthropicWebSearchToolType(model), name: "web_search", max_uses: resumeMaxUses(maxSearches, searches) },
-                ...(input.fetchDomains?.length
-                  ? [
-                      {
-                        // The dynamic-filtering fetch pairs with the dynamic-filtering search.
-                        type:
-                          anthropicWebSearchToolType(model) === "web_search_20260209"
-                            ? ("web_fetch_20260209" as const)
-                            : ("web_fetch_20250910" as const),
-                        name: "web_fetch" as const,
-                        allowed_domains: input.fetchDomains,
-                        max_uses: WEB_FETCH_MAX_USES,
-                      },
-                    ]
-                  : []),
-              ],
+              tools,
             }, { signal: callSignal() });
+            blocks.push(...response.content);
             const t = tokensFromAnthropic(response);
             totals.input += t.inputTokens ?? 0;
             totals.output += t.outputTokens ?? 0;
@@ -3072,7 +3079,7 @@ export async function webSearchJson(
           .join("");
         if (!text.trim()) throw new Error("Empty AI response");
         const sources: WebSource[] = [];
-        for (const block of response.content) {
+        for (const block of blocks) {
           if (block.type === "web_fetch_tool_result" && block.content.type === "web_fetch_result") {
             sources.push({ url: block.content.url, title: null });
             continue;
