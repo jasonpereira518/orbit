@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { withEmailDeadline } from "@/lib/email-deadline";
 import { revealUnsubscribeToken } from "@/lib/interest-list-tokens";
 import { getDb } from "@/db";
 import {
@@ -198,7 +199,7 @@ async function deliver(input: {
     // Loaded on send, inside the same try: the SDK stays off cold starts that send nothing.
     const { Resend } = await import("resend");
     const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({
+    const { error } = await withEmailDeadline(resend.emails.send({
       from,
       to: input.to,
       subject: input.subject,
@@ -209,7 +210,7 @@ async function deliver(input: {
         "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
-    });
+    }));
     if (error) return { ok: false, error: error.message };
     return { ok: true };
   } catch (err) {
