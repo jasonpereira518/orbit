@@ -446,6 +446,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-account-deletion": "pglite",
   "smoke-money-correctness": "pglite",
   "smoke-ai-access": "pglite",
+  "smoke-ai-retention": "pure",
   "smoke-jev-client": "pglite",
   "smoke-jev-recruiter-scan": "pglite",
   "smoke-decision-engine": "pglite",
