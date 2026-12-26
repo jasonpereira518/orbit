@@ -244,12 +244,23 @@ function PanelBody({
         ) : s.drainStuck ? (
           <div role="alert" className="space-y-3">
             <p className="font-medium text-foreground">
-              {s.drainStuck.backlog} part{s.drainStuck.backlog === 1 ? "" : "s"} of the meeting haven&apos;t uploaded yet
+              {s.drainStuck.backlog} part{s.drainStuck.backlog === 1 ? "" : "s"} of the meeting{" "}
+              {s.drainStuck.backlog === 1 ? "hasn" : "haven"}&apos;t uploaded yet
             </p>
-            <p className="text-sm text-muted-foreground">
-              They are saved in this browser and will keep trying. You can wait, or summarize what has
-              arrived so far.
-            </p>
+            {s.fatal ? (
+              // Refused, not slow: waiting changes nothing, and the reason says what would.
+              <>
+                <p className="text-sm text-foreground">{s.fatal}</p>
+                <p className="text-sm text-muted-foreground">
+                  Nothing is lost: what’s left is saved in this browser. You can retry, or summarize what has arrived so far.
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                They are saved in this browser and will keep trying. You can wait, or summarize what has
+                arrived so far.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={s.retryUpload}>
                 Retry upload

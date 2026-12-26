@@ -145,17 +145,35 @@ async function main() {
     [422, "transcription-refused", { error: "OpenAI says your account is out of credit — top up with them, then try again", code: "transcription-quota" }],
     [401, "signed-out", { error: "no" }],
   ] as const) {
-    const f = stubFetch(() => ({ status, body }));
-    const { queue, fatals, messages } = makeQueue();
+    let refuse = true;
+    const f = stubFetch(() => (refuse ? { status, body } : { status: 200 }));
+    const { queue, results, statuses, fatals, messages } = makeQueue();
     await queue.enqueue(chunk(0));
     await queue.enqueue(chunk(1));
+    const started = Date.now();
     await queue.drain(2_000);
+    check(`${status} ends the wait at once`, Date.now() - started < 1_000);
     check(`${status} stops the queue as "${code}"`, fatals.join() === code && f.requests.length === 1, `${fatals} after ${f.requests.length}`);
     check(`…and keeps the chunks for a later recorder`, queue.backlog === 2);
     if (code === "transcription-refused") {
       check("…passing the server's copy through", messages.at(-1) === body.error, String(messages.at(-1)));
     }
+    await queue.enqueue(chunk(2));
+    check("…which all read as not uploaded, even one cut afterwards", queue.failedCount === 3 && statuses.at(-1) === "2:failed", statuses.join(" "));
+    refuse = false;
+    queue.retryFailed();
+    check("…until a retry sends them", (await queue.drain(2_000)) && results.join() === "0,1,2", results.join());
     queue.dispose();
+  }
+
+  // ── An answer that arrives after the queue was put away ─────────────────────────────
+  {
+    stubFetch(() => ({ status: 409, body: { error: "no" } }));
+    const { queue, fatals } = makeQueue();
+    await queue.enqueue(chunk(0));
+    queue.dispose();
+    await new Promise((r) => setTimeout(r, 30));
+    check("a refusal of the old recorder does not stop the new one", fatals.length === 0, fatals.join());
   }
 
   // ── "Retry" skips the backoff wait ──────────────────────────────────────────────────

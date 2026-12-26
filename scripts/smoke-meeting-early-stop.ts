@@ -7,7 +7,9 @@
  * listening", no message, and an empty meeting left on the server.
  *
  * This renders the REAL engine, recorder, live path and upload queue. Only the edges are
- * stand-ins: the browser's audio, `fetch`, the server actions and the toasts. No jsdom, as in
+ * stand-ins: the browser's audio and IndexedDB, `fetch`, the server actions and the toasts. The
+ * server keeps the two rules that matter here: actions run one at a time, as Next sends them, and
+ * while a meeting is recording only its current recorder may upload. No jsdom, as in
  * `smoke-capture-fanout-hook.ts`.
  *
  * Run: npx tsx scripts/smoke-meeting-early-stop.ts
@@ -84,7 +86,7 @@ class Worklet {
 let shared: Stream | null = null;
 /** Play `ms` of a steady tone into the recorder. */
 function hear(ms: number) {
-  const size = 1_536;
+  const size = 1_600;
   for (let sent = 0; sent < (ms / 1000) * RATE; sent += size) {
     input?.onmessage?.({ data: Float32Array.from({ length: size }, (_, i) => 0.3 * Math.sin((sent + i) / 12)) });
   }
@@ -115,6 +117,44 @@ Object.defineProperty(navigator, "mediaDevices", {
   },
 });
 
+/** The upload queue's outbox: the few IndexedDB calls it makes, over a Map. */
+type Row = { sessionId: string; seq: number };
+const outbox = new Map<string, Row>();
+const rows = {
+  put: (row: Row) => ({ result: outbox.set(`${row.sessionId} ${row.seq}`, row) }),
+  get: ([id, seq]: [string, number]) => ({ result: outbox.get(`${id} ${seq}`) }),
+  delete: (key: [string, number] | { all: string }) => {
+    for (const [k, row] of outbox) if ("all" in key ? row.sessionId === key.all : k === `${key[0]} ${key[1]}`) outbox.delete(k);
+    return { result: undefined };
+  },
+  index: () => ({
+    openCursor: (id: string) => {
+      const found = [...outbox.values()].filter((r) => r.sessionId === id);
+      const req = { result: null as unknown, onsuccess: null as (() => void) | null };
+      const step = () => {
+        const value = found.shift();
+        req.result = value ? { value, continue: step } : null;
+        req.onsuccess?.();
+      };
+      setTimeout(step);
+      return req;
+    },
+  }),
+};
+g.IDBKeyRange = { bound: ([id]: [string]) => ({ all: id }) };
+g.indexedDB = {
+  open: () => {
+    const transaction = () => {
+      const t = { objectStore: () => rows, oncomplete: null as (() => void) | null };
+      setTimeout(() => t.oncomplete?.(), 3);
+      return t;
+    };
+    const req = { result: { transaction }, onsuccess: null as (() => void) | null };
+    setTimeout(() => req.onsuccess?.());
+    return req;
+  },
+};
+
 // ── The server ───────────────────────────────────────────────────────────────────────
 
 /** Everything that reached the server, in order. */
@@ -123,8 +163,12 @@ let sent: string[] = [];
 let held: { answer: () => void; wait: Promise<void> } | null = null;
 let answerWith: "ok" | "refuse" | "offline" = "ok";
 let nextId = 0;
-/** What an audio upload is answered with. */
-let uploadStatus = 200;
+let signedOut = false;
+/** How long audio takes to arrive. */
+let uploadMs = 5;
+/** Actions that never get through. */
+let broken: string[] = [];
+const meetings = new Map<string, { status: "recording" | "ended" | "discarded"; recorder: string | null }>();
 function hold() {
   let answer = noop;
   const wait = new Promise<void>((r) => (answer = r));
@@ -135,49 +179,76 @@ async function answer() {
   held = null;
   await settle();
 }
-async function opened(id: string) {
+/** Next sends server actions one at a time: the next waits for the last one's answer. */
+let line: Promise<unknown> = Promise.resolve();
+function action<T>(name: string, run: () => Promise<T>): Promise<T> {
+  const turn = line.then(async () => {
+    await sleep(3);
+    if (signedOut || broken.includes(name)) throw new TypeError("Failed to fetch");
+    return run();
+  });
+  line = turn.catch(noop);
+  return turn;
+}
+async function open(id: string, recorder: string) {
+  const how = answerWith;
+  if (how === "ok") meetings.set(id, { status: "recording", recorder });
   await held?.wait;
-  if (answerWith === "offline") throw new TypeError("Failed to fetch");
+  if (how === "offline" || answerWith === "offline") throw new TypeError("Failed to fetch");
   if (answerWith === "refuse") return { ok: false, error: "Those hours are gone" };
   return { ok: true, id, startedAtIso: "2026-12-26T10:00:00.000Z", lastSeq: -1, durationMs: 0 };
 }
 const actions = {
-  createMeetingSession: async () => {
-    const id = `m${++nextId}`;
-    sent.push(`create ${id}`);
-    return opened(id);
-  },
-  resumeMeetingSession: async (id: string) => {
-    sent.push(`resume ${id}`);
-    return opened(id);
-  },
-  endMeetingSession: async (id: string, ms: number) => {
-    sent.push(`end ${id} ${Math.round(ms / 100) * 100}`);
-    await sleep(20);
-    return { ok: true };
-  },
-  analyzeMeetingSession: async (id: string) => {
-    sent.push(`analyze ${id}`);
-    return { ok: true, analysis: {} };
-  },
-  discardMeetingSession: async (id: string) => {
-    sent.push(`discard ${id}`);
-    return { ok: true };
-  },
+  createMeetingSession: (input: { recorderId: string }) =>
+    action("create", () => {
+      const id = `m${++nextId}`;
+      sent.push(`create ${id}`);
+      return open(id, input.recorderId);
+    }),
+  resumeMeetingSession: (id: string, recorder: string) =>
+    action("resume", () => {
+      sent.push(`resume ${id}`);
+      return open(id, recorder);
+    }),
+  endMeetingSession: (id: string, ms: number) =>
+    action("end", async () => {
+      sent.push(`end ${id} ${Math.round(ms / 100) * 100}`);
+      if (meetings.get(id)?.status === "recording") meetings.set(id, { status: "ended", recorder: null });
+      await sleep(20);
+      return { ok: true };
+    }),
+  analyzeMeetingSession: (id: string) =>
+    action("analyze", async () => {
+      sent.push(`analyze ${id}`);
+      return { ok: true, analysis: {} };
+    }),
+  discardMeetingSession: (id: string) =>
+    action("discard", async () => {
+      sent.push(`discard ${id}`);
+      meetings.set(id, { status: "discarded", recorder: null });
+      return { ok: true };
+    }),
   loadMeetingTranscript: async () => ({ ok: false }),
   relabelMeetingSpeaker: async () => ({ ok: false }),
   saveMeetingNotes: async () => ({ ok: true }),
 };
-g.fetch = async (url: string) => {
-  await sleep(5);
+g.fetch = async (url: string, init?: { headers?: Record<string, string> }) => {
   const [, id, what] = /meetings\/([^/]+)\/([a-z-]+)/.exec(url)!;
   if (what === "stream-token") {
     sent.push(`live ${id}`);
     return new Response("{}", { status: 503 });
   }
+  await sleep(uploadMs);
+  const refuse = (status: number) => {
+    sent.push(`refused ${id} ${status}`);
+    return Response.json({ error: "no" }, { status });
+  };
+  if (signedOut) return refuse(401);
+  const meeting = meetings.get(id);
+  if (!meeting || meeting.status === "discarded") return refuse(404);
+  if (meeting.status === "recording" && meeting.recorder !== init?.headers?.["x-orbit-recorder"]) return refuse(409);
   const q = new URL(url, "http://x").searchParams;
   sent.push(`audio ${id} ${q.get("seq")} ${Math.round(Number(q.get("startMs")) / 100) * 100}-${Math.round(Number(q.get("endMs")) / 100) * 100}`);
-  if (uploadStatus !== 200) return Response.json({ error: "no" }, { status: uploadStatus });
   return Response.json({ seq: Number(q.get("seq")), text: "hello" });
 };
 
@@ -185,6 +256,8 @@ g.fetch = async (url: string) => {
 
 let slice!: MeetingEngineSlice;
 let hasPending = false;
+/** The meeting page is on screen, so a reason is shown there. */
+let panelOpen = true;
 const toasts: string[] = [];
 const say = (m: string) => void toasts.push(m);
 const req = createRequire(__filename);
@@ -201,6 +274,7 @@ plant("next/navigation", { useRouter: () => ({ refresh: noop }), usePathname: ()
 plant("../src/actions/meetings.ts", actions);
 plant("../src/lib/toast.tsx", { toast: { info: say, error: say, success: say } });
 plant("../src/components/capture/meeting-session.tsx", {
+  useMeetingFlow: () => ({ panelOpen }),
   publishEngine: (v: { slice: MeetingEngineSlice; flow: { hasPendingAnalysis: boolean } } | null) => {
     if (!v) return;
     slice = v.slice;
@@ -225,7 +299,13 @@ async function scenario(name: string, run: (page: { leave: () => Promise<void> }
   toasts.length = 0;
   held = null;
   answerWith = "ok";
-  uploadStatus = 200;
+  signedOut = false;
+  uploadMs = 5;
+  broken = [];
+  panelOpen = true;
+  line = Promise.resolve();
+  meetings.clear();
+  outbox.clear();
   nextId = 0;
   const root = createRoot(container());
   root.render(createElement(StrictMode, null, createElement(MeetingEngine, { form })));
@@ -242,6 +322,12 @@ async function scenario(name: string, run: (page: { leave: () => Promise<void> }
 /** Start a new meeting whose answer is held back, and talk for a second. */
 async function startHeld() {
   hold();
+  slice.startRecording(null, "display");
+  await settle();
+  hear(1000);
+}
+/** Record a second of a meeting that is already under way. */
+async function startMeeting() {
   slice.startRecording(null, "display");
   await settle();
   hear(1000);
@@ -335,10 +421,16 @@ async function main() {
     }
   }
 
+  await scenario("the start fails while another page is open", async () => {
+    panelOpen = false;
+    await startHeld();
+    answerWith = "offline";
+    await answer();
+    check("a message says why, since the recorder is gone", toasts.some((t) => t.includes("Couldn’t reach Orbit")), toasts);
+  });
+
   await scenario("Pause before a Resume is answered", async () => {
-    slice.startRecording(null, "display");
-    await settle();
-    hear(1000);
+    await startMeeting();
     slice.pause();
     await settle();
     sent = [];
@@ -350,38 +442,61 @@ async function main() {
     await settle();
     check("it waits", slice.phase === "pausing" && count("end") === 0, [slice.phase, sent]);
     await answer();
-    check("paused again", slice.phase === "paused" && slice.shareKept, slice.phase);
+    check("paused again", slice.phase === "paused" && slice.shareKept && !slice.fatal, [slice.phase, slice.fatal]);
     check("the new stretch is on the server", count("audio m1 1 1000-2000") === 1 && count("end m1 2000") === 1, sent);
     check("no live connection is opened for a paused meeting", count("live") === 0, sent);
   });
 
-  await scenario("a Resume that fails after Pause", async () => {
-    slice.startRecording(null, "display");
-    await settle();
-    hear(1000);
+  for (const stop of [true, false]) {
+    await scenario(`a Resume that never gets through, ${stop ? "after Pause" : "still recording"}`, async () => {
+      await startMeeting();
+      slice.pause();
+      await settle();
+      hold();
+      answerWith = "offline";
+      slice.resume();
+      await settle();
+      hear(1000);
+      if (stop) slice.pause();
+      await answer();
+      check("back to Paused, and it says why", slice.phase === "paused" && Boolean(slice.fatal?.includes("Couldn’t reach Orbit")), [slice.phase, slice.fatal]);
+      check("what was said meanwhile is kept", count("audio m1 1 1000-2000") === 1, sent);
+      answerWith = "ok";
+      slice.resume();
+      await settle();
+      hear(1000);
+      slice.pause();
+      await settle();
+      check("Resume then carries on", slice.phase === "paused" && !slice.fatal && count("audio m1 2 2000-3000") === 1, [slice.phase, slice.fatal, sent]);
+    });
+  }
+
+  await scenario("Pause and Resume while the last part is still on its way", async () => {
+    uploadMs = 150;
+    await startHeld();
     slice.pause();
-    await settle();
-    hold();
-    answerWith = "offline";
+    await answer();
     slice.resume();
     await settle();
     hear(1000);
+    await sleep(250);
+    await settle();
+    check("still recording", slice.phase === "live" && !slice.fatal, [slice.phase, slice.fatal, sent]);
     slice.pause();
-    await answer();
-    check("not stuck on saving, and it says why", slice.phase === "setup" && Boolean(slice.fatal), [slice.phase, slice.fatal]);
-    check("the share is let go", released());
+    await sleep(400);
+    await settle();
+    check("both parts arrived", count("audio m1 0 0-1000") === 1 && count("audio m1 1 1000-2000") === 1 && outbox.size === 0, sent);
   });
 
   await scenario("Pause before another meeting's Resume is answered", async () => {
-    slice.startRecording(null, "display");
-    await settle();
-    hear(1000);
+    await startMeeting();
     slice.finish();
     await settle();
     sent = [];
     hold();
     slice.startRecording({ id: "old", startSeq: 5, offsetMs: 60_000, reload: true }, "display");
     await settle();
+    check("nothing of the last meeting shows", slice.sessionId === null && slice.segments.length === 0, [slice.sessionId, slice.segments]);
     hear(1000);
     slice.pause();
     await answer();
@@ -391,9 +506,7 @@ async function main() {
   });
 
   await scenario("Discard before a Resume is answered", async () => {
-    slice.startRecording(null, "display");
-    await settle();
-    hear(1000);
+    await startMeeting();
     slice.pause();
     await settle();
     sent = [];
@@ -409,18 +522,110 @@ async function main() {
     check("no live connection is opened", count("live") === 0, sent);
   });
 
-  for (const stop of ["pause", "finish"] as const) {
-    await scenario(`signed out by the time ${stop} saves the last of it`, async () => {
-      slice.startRecording(null, "display");
-      await settle();
-      hear(1000);
-      uploadStatus = 401;
-      slice[stop]();
-      await settle();
-      check("not stuck on saving, and it says why", slice.phase === "setup" && Boolean(slice.fatal), [slice.phase, slice.fatal]);
-      check("the share is let go", released());
-    });
-  }
+  await scenario("Discard while a pause is being saved", async () => {
+    await startMeeting();
+    slice.pause();
+    await settle();
+    hold();
+    slice.resume();
+    await settle();
+    hear(1000);
+    shared!.getAudioTracks()[0].onended?.();
+    void slice.discard("m1");
+    await answer();
+    check("gone, not a dead Paused screen", slice.phase === "setup" && slice.sessionId === null, [slice.phase, slice.sessionId]);
+    await startMeeting();
+    slice.pause();
+    await settle();
+    check("the next meeting works", slice.phase === "paused" && count("audio m2 0 0-1000") === 1, [slice.phase, sent]);
+  });
+
+  await scenario("a start pressed twice", async () => {
+    await startMeeting();
+    slice.startRecording(null, "display");
+    await settle();
+    check("the recording under way goes on", slice.phase === "live" && slice.sessionId === "m1", [slice.phase, slice.sessionId]);
+    slice.pause();
+    await settle();
+    check("and is kept", slice.phase === "paused" && count("audio m1 0 0-1000") === 1 && count("create") === 1, sent);
+  });
+
+  await scenario("signed out by the time Pause saves the last of it", async () => {
+    await startMeeting();
+    signedOut = true;
+    slice.pause();
+    await settle();
+    check("Paused, and it says why", slice.phase === "paused" && Boolean(slice.fatal?.includes("signed out")), [slice.phase, slice.fatal]);
+    signedOut = false;
+    slice.finish();
+    await settle();
+    check("signed in again, Finish offers to send the rest", slice.drainStuck?.backlog === 1, [slice.phase, slice.drainStuck]);
+    slice.retryUpload();
+    await settle();
+    check("and then the summary is ready", hasPending && !slice.fatal && count("audio m1 0 0-1000") === 1, [slice.phase, slice.fatal, sent]);
+  });
+
+  await scenario("signed out at Pause, signed in again, and the parts sent from there", async () => {
+    panelOpen = false;
+    await startMeeting();
+    signedOut = true;
+    slice.pause();
+    await settle();
+    check("the part reads as not uploaded, not as still saving", slice.failedCount === 1 && slice.pendingCount === 0, [slice.failedCount, slice.pendingCount]);
+    signedOut = false;
+    slice.retryFailedParts();
+    await settle();
+    check("the part arrives and the reason goes", !slice.fatal && count("audio m1 0 0-1000") === 1, [slice.phase, slice.fatal, sent]);
+    slice.finish();
+    await settle();
+    check("Finish goes on to the summary, with no old warning", hasPending && !slice.fatal && !toasts.some((t) => t.includes("signed out")), [slice.phase, slice.fatal, toasts]);
+  });
+
+  await scenario("signed out by the time Finish saves the last of it", async () => {
+    await startMeeting();
+    signedOut = true;
+    slice.finish();
+    await settle();
+    check("not stuck: it says why and offers a way on", slice.drainStuck?.backlog === 1 && Boolean(slice.fatal?.includes("signed out")), [slice.phase, slice.drainStuck, slice.fatal]);
+    slice.summarize();
+    await settle();
+    check("a summary that can't be asked for says so", Boolean(slice.analysisError), [slice.phase, slice.analysisError]);
+  });
+
+  await scenario("the connection drops for a moment as Finish ends the meeting", async () => {
+    await startMeeting();
+    broken = ["end"];
+    slice.finish();
+    await settle();
+    check("the summary is ready all the same", hasPending && slice.phase === "setup" && count("audio m1 0 0-1000") === 1, [slice.phase, sent]);
+  });
+
+  await scenario("the meeting was taken over by the time Finish saves the last of it", async () => {
+    await startMeeting();
+    meetings.set("m1", { status: "recording", recorder: "another tab" });
+    broken = ["end"];
+    slice.finish();
+    await settle();
+    check("back to the start, with the reason", slice.phase === "setup" && Boolean(slice.fatal?.includes("another tab")), [slice.phase, slice.fatal]);
+  });
+
+  await scenario("Summarize it now, with a part that is refused", async () => {
+    signedOut = false;
+    meetings.set("old", { status: "ended", recorder: null });
+    outbox.set("old 3", { sessionId: "old", seq: 3, startMs: 0, endMs: 1000, silent: true, wav: null } as Row);
+    const real = actions.endMeetingSession;
+    // The upload is what is refused, not the action before it.
+    actions.endMeetingSession = async (id, ms) => {
+      const res = await real(id, ms);
+      signedOut = true;
+      return res;
+    };
+    void slice.adoptForAnalysis({ id: "old", startedAtIso: "2026-12-26T09:00:00.000Z", durationMs: 1000 } as never);
+    await settle();
+    await settle();
+    actions.endMeetingSession = real;
+    check("not stuck: it says why and offers a way on", slice.drainStuck?.backlog === 1 && Boolean(slice.fatal), [slice.phase, slice.drainStuck, slice.fatal]);
+  });
 
   await scenario("leaving before the answer", async ({ leave }) => {
     await startHeld();

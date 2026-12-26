@@ -75,6 +75,7 @@ import { packSurface, type CallKind } from "@/lib/call-kind";
 import { monthWindow } from "@/lib/speech-limits";
 import {
   publishEngine,
+  useMeetingFlow,
   type MeetingEngineSlice,
   type MeetingFormState,
   type MeetingPhase,
@@ -210,7 +211,8 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   const sourceRef = useRef<"display" | "mic">("display");
   /** Why the recorder is being stopped — only an explicit Finish goes on to analysis. */
   const endIntentRef = useRef<"pause" | "finish">("pause");
-  const fatalRef = useRef(false);
+  /** "lost": the meeting is no longer this tab's to pause or finish. */
+  const fatalRef = useRef<false | "refused" | "lost">(false);
   /** Mirrors of state the recorder's end callback needs to read at call time. */
   const phaseRef = useRef<MeetingPhase>("setup");
   const shareKeptRef = useRef(false);
@@ -365,7 +367,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         onResult: (r) => setSegment(r.seq, { text: r.text, status: "done", detail: undefined }),
         onStatus: (seq, status, detail) => setSegment(seq, { status, detail }),
         onFatal: (code, message) => {
-          fatalRef.current = true;
+          fatalRef.current = code === "gone" || code === "taken-over" ? "lost" : "refused";
           // A refused key's message is the provider-specific copy from the server.
           setFatal(code === "transcription-refused" ? `${message}. ${FATAL_COPY[code]}` : FATAL_COPY[code] ?? message);
           stopForFatal.current();
@@ -398,7 +400,10 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       force,
       localDateIso,
       notes: notesRef.current,
-    });
+    }).catch((err: unknown) => ({
+      ok: false as const,
+      error: friendlyError(err, "Couldn’t summarize the meeting"),
+    }));
     if (!mountedRef.current) return;
     if (!res.ok) {
       setAnalysisError(res.error);
@@ -435,12 +440,12 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       // chunk it never covered so the drain below picks it up. This also closes the socket
       // — the one exit path where the meeting ends normally.
       await liveFinish();
-      await endMeetingSession(id, total);
+      // A connection that drops here costs nothing: the summary does not need the mark, and the
+      // next recording closes any meeting left open.
+      await endMeetingSession(id, total).catch(() => null);
       const drained = (await queueRef.current?.drain(DRAIN_TIMEOUT_MS)) ?? true;
       if (!mountedRef.current) return;
-      if (fatalRef.current) {
-        // The last of it was refused (signed out, out of hours). The meeting is kept, and the
-        // setup page is where the reason and the way to carry on are shown.
+      if (fatalRef.current === "lost") {
         setPhase("setup");
         return;
       }
@@ -467,9 +472,13 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         // The last chunk has already reached the live path; now the socket flushes its last
         // sentence and closes.
         await liveFinish();
-        await endMeetingSession(id, total);
+        await endMeetingSession(id, total).catch(() => null);
       } finally {
-        if (mountedRef.current) setPhase(fatalRef.current ? "setup" : "paused");
+        // Not if it was discarded meanwhile: the screen already belongs to whatever came next.
+        // A refused last part still rests here, with the reason beside Resume and Finish.
+        if (mountedRef.current && sessionIdRef.current === id) {
+          setPhase(fatalRef.current === "lost" ? "setup" : "paused");
+        }
       }
     },
     [liveClose, liveFinish]
@@ -478,9 +487,12 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   /**
    * Ask the server for this recording's meeting, new or resumed, and connect the two when it
    * answers. Chunks cut before then wait in `bufferRef`.
+   *
+   * A resume that never gets through is a pause, not a loss: the meeting is known, so what was
+   * said since goes to its outbox and it comes back to rest on Paused with the reason.
    */
   const openMeeting = useCallback(
-    (ask: () => ReturnType<typeof createMeetingSession>, resumed: { reload: boolean } | null) => {
+    (ask: () => ReturnType<typeof createMeetingSession>, resumed: { id: string; reload: boolean } | null) => {
       if (resumed) {
         // The old queue holds the old recorder id, which the server is about to replace. Its
         // unsent parts are still in the IndexedDB outbox and come back with `restore`.
@@ -489,21 +501,25 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       }
       hearingRef.current = true;
       openingRef.current = (async () => {
-        const res = await ask().catch((err: unknown) => ({
-          ok: false as const,
-          error: friendlyError(err, resumed ? "Couldn’t resume the meeting" : "Couldn’t start the meeting"),
-        }));
-        if (!res.ok) {
-          fatalRef.current = true;
-          setFatal(res.error);
+        let unreached = false;
+        const res = await ask().catch((err: unknown) => {
+          unreached = true;
+          return {
+            ok: false as const,
+            error: friendlyError(err, resumed ? "Couldn’t resume the meeting" : "Couldn’t start the meeting"),
+          };
+        });
+        if (!res.ok) setFatal(res.error);
+        if (!res.ok && !(resumed && unreached)) {
+          fatalRef.current = "lost";
           stopForFatal.current();
           return null;
         }
-        const id = res.id;
-        startedAtRef.current = res.startedAtIso;
+        const id = res.ok ? res.id : resumed!.id;
+        if (res.ok) startedAtRef.current = res.startedAtIso;
         sessionIdRef.current = id;
         if (resumed?.reload) {
-          void showTranscript(id);
+          void showTranscript(id).catch(() => {});
           // Before setSessionId, in the same batch: the persist effect must not write the empty
           // list over notes an earlier tab saved for this meeting.
           setSideNotes(readNotes(id));
@@ -519,7 +535,10 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         // session existed is numbered first, then the live sentences. Not at all once the
         // recording has stopped: an open Deepgram stream bills for as long as it lives, and
         // the chunks above already carry everything that was said.
-        if (hearingRef.current) liveStart(id);
+        if (hearingRef.current) {
+          if (res.ok) liveStart(id);
+          else stopRecorder.current();
+        }
         return id;
       })();
     },
@@ -596,6 +615,17 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     [finishMeeting, liveClose, pauseMeeting]
   );
 
+  // The recorder only shows itself while a meeting is under way, so on any other page a reason
+  // that sends it back to setup would vanish with it.
+  const panelOpen = useMeetingFlow()?.panelOpen ?? false;
+  const panelOpenRef = useRef(panelOpen);
+  useEffect(() => {
+    panelOpenRef.current = panelOpen;
+  }, [panelOpen]);
+  useEffect(() => {
+    if (fatal && phase === "setup" && !panelOpenRef.current) toast.error(fatal);
+  }, [fatal, phase]);
+
   const recorder = useMeetingRecorder({
     // Every chunk goes to the live path first, which decides whether it is needed: binned
     // while the socket is healthy, uploaded when it covers a gap, and always uploaded when
@@ -666,6 +696,9 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
 
   // No source given (the nudge, a calendar suggestion): share where this browser can, else the mic.
   const startRecording = (target: ResumeTarget | null, source: "display" | "mic" = isMeetingCaptureSupported() ? "display" : "mic") => {
+    // The recorder ignores a second start, so this must too: the reset below would leave the
+    // recording under way with no meeting to save to.
+    if (recorder.recording || recorder.state === "paused" || busyAction !== null) return;
     resumeRef.current = target;
     sourceRef.current = source;
     endIntentRef.current = "pause";
@@ -684,6 +717,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       setSegments({});
       setSideNotes("");
       setReconnectSeqs([]);
+      startedAtRef.current = null;
       totalMsRef.current = 0;
     }
     offsetRef.current = target?.offsetMs ?? 0;
@@ -721,6 +755,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     const total = offsetRef.current + recorder.pause();
     totalMsRef.current = total;
     setTotalMs(total);
+    shareKeptRef.current = true;
     setShareKept(true);
     void pauseMeeting(total);
   };
@@ -739,8 +774,9 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     liveReset({ speakerOffset: 0 });
     recorder.resume({ startSeq: seqRef.current, startOffsetMs: offsetRef.current });
     setPhase("live");
+    shareKeptRef.current = false;
     setShareKept(false);
-    openMeeting(() => resumeMeetingSession(id, recorderIdRef.current), { reload: false });
+    openMeeting(() => resumeMeetingSession(id, recorderIdRef.current), { id, reload: false });
   };
 
   const resume = () => {
@@ -761,6 +797,8 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       setShareKept(false);
       recorder.stop();
     } else {
+      // A reason left by a resume that failed is not about this. A refused upload's still is.
+      if (!fatalRef.current) setFatal(null);
       void finishMeeting(totalMsRef.current);
     }
   };
@@ -783,7 +821,12 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       if (found >= 0) {
         setPhase("finishing");
         const drained = await queue.drain(DRAIN_TIMEOUT_MS);
-        if (!mountedRef.current || fatalRef.current) return;
+        if (!mountedRef.current) return;
+        // Cast: TypeScript still sees the `false` set above, not what the queue set since.
+        if ((fatalRef.current as false | "refused" | "lost") === "lost") {
+          setPhase("setup");
+          return;
+        }
         if (!drained) {
           setDrainStuck({ backlog: queue.backlog });
           return;
@@ -799,7 +842,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     setBusyAction("discard");
     try {
       if (recorder.recording || recorder.state === "paused") {
-        fatalRef.current = true; // suppress the pause that Stop would otherwise start
+        fatalRef.current = "lost"; // suppress the pause that Stop would otherwise start
         shareKeptRef.current = false;
         setShareKept(false);
         recorder.stop();
@@ -822,6 +865,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       setSegments({});
       setSideNotes("");
       setDrainStuck(null);
+      setFatal(null);
       setPhase("setup");
       fatalRef.current = false;
       router.refresh();
@@ -834,8 +878,6 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
   const summarize = (force = false) => {
     if (sessionIdRef.current) void runAnalysis(sessionIdRef.current, force);
   };
-
-  const retryFailedParts = () => queueRef.current?.retryFailed();
 
   const relabelSpeaker = async (from: string, to: string) => {
     const id = sessionIdRef.current;
@@ -874,9 +916,16 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     };
   };
 
+  const retryFailedParts = () => {
+    // Whatever refused them last time may be put right: if not, the queue says so again.
+    setFatal(null);
+    fatalRef.current = false;
+    queueRef.current?.retryFailed();
+  };
+
   const retryUpload = () => {
     setDrainStuck(null);
-    queueRef.current?.retryFailed();
+    retryFailedParts();
     void (async () => {
       const drained = await queueRef.current?.drain(DRAIN_TIMEOUT_MS);
       if (!mountedRef.current) return;
