@@ -564,6 +564,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-knowledge": "pglite",
   "smoke-constellation-admin": "pglite",
   "smoke-site-access": "pglite",
+  "smoke-sign-ups-closed": "pglite",
   "smoke-invite-ledger": "pglite",
   "smoke-attribution-chain": "pglite",
   "smoke-metrics-rollup": "pglite", // metrics_daily: idempotent, agrees with direct counts

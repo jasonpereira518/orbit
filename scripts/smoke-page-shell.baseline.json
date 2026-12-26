@@ -21,6 +21,7 @@
   "src/components/admin/site-access.tsx": {"palette":2,"hex":0,"font":0,"dashed":0,"h1":0},
   "src/components/admin/surface-toggles.tsx": {"palette":1,"hex":0,"font":0,"dashed":0,"h1":0},
   "src/components/auth/invite-signed-in-notice.tsx": {"palette":0,"hex":0,"font":1,"dashed":0,"h1":1},
+  "src/components/auth/sign-ups-closed-notice.tsx": {"palette":0,"hex":0,"font":0,"dashed":0,"h1":1},
   "src/components/calendar/meeting-prep-card.tsx": {"palette":1,"hex":0,"font":0,"dashed":0,"h1":0},
   "src/components/capture/capture-flow.tsx": {"palette":1,"hex":0,"font":0,"dashed":0,"h1":0},
   "src/components/capture/capture-history-list.tsx": {"palette":0,"hex":0,"font":0,"dashed":2,"h1":0},

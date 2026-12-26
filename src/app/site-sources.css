@@ -311,11 +311,13 @@
 @source "../lib/search.ts";
 @source "../lib/secret-patterns.ts";
 @source "../lib/secrets.ts";
+@source "../lib/security-headers.ts";
 @source "../lib/sentry-browser.ts";
 @source "../lib/sentry-lazy.ts";
 @source "../lib/sentry-scrub.ts";
 @source "../lib/settled.ts";
 @source "../lib/shared-avatars.ts";
+@source "../lib/signup-mode.ts";
 @source "../lib/site-access.ts";
 @source "../lib/sky-figures.ts";
 @source "../lib/sky-palette.ts";
