@@ -7,9 +7,15 @@
  * rest is geometry that has to survive any meeting: one turn or a thousand, two minutes or five
  * hours, timings that run past the end.
  */
+import React from "react";
 import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { WhoSpoke } from "../src/components/meetings/meeting-trails";
+import { contrastRatio } from "../src/lib/contrast";
 import {
+  TRAIL_COLORS,
   TRAIL_ROW_HEIGHT,
+  TRAIL_SKY,
   meetingTrails,
   nearestTurn,
   trailTicks,
@@ -190,8 +196,32 @@ function main() {
     check("never crowded, for any length up to five hours", bad.length === 0, bad[0]);
   }
 
+  console.log("\nthe panel");
+  {
+    const trails = must(meetingTrails(roundRobin(["you", "Maya", null], 9), 90 * S));
+    const html = renderToStaticMarkup(React.createElement(WhoSpoke, { trails }));
+    const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    check("one Tab stop, however many turns", (html.match(/tabindex="0"/gi) ?? []).length === 1 && !html.includes("<button"));
+    check("it is a slider over the turns", /role="slider"[^>]*aria-valuemin="1"[^>]*aria-valuemax="9"[^>]*aria-valuenow="1"/.test(html), html.slice(0, 400));
+    check("a screen reader hears name, share and turns together", /Maya , 33% of the talking, 3 turns/.test(text), text);
+    check("one turn is not \"1 turns\"", !/\b1 turns/.test(renderToStaticMarkup(React.createElement(WhoSpoke, { trails: must(meetingTrails(roundRobin(["you", "Maya"], 2), 20 * S)) }))));
+    const tiny = must(meetingTrails([said("you", 0, 3_000), said("Maya", 3_001, 3_002)], 3_002 * S));
+    check("a sliver of talking is not \"0%\"", renderToStaticMarkup(React.createElement(WhoSpoke, { trails: tiny })).includes("&lt;1%"));
+
+    const dim = Object.entries(TRAIL_COLORS).filter(([, color]) => TRAIL_SKY.some((sky) => contrastRatio(color, sky) < 3));
+    check("every trail stands out from the sky, 3:1 or better", dim.length === 0, show(dim));
+    const css = readFileSync("src/app/theme.css", "utf8");
+    const ink = ["night-ink", "night-muted"].map((t) => css.match(new RegExp(`--color-${t}: (#[0-9a-f]{6})`))![1]);
+    check("and its words are 4.5:1 or better", ink.every((c) => TRAIL_SKY.every((sky) => contrastRatio(c, sky) >= 4.5)));
+    const block = css.slice(css.indexOf("/* ── Who spoke ──"), css.indexOf("/* end who spoke */"));
+    check("the sky in the stylesheet is the one checked here", TRAIL_SKY.every((sky) => block.includes(sky)));
+    check("the trails draw in under a second", Number(block.match(/trail-draw (\d+)ms/)?.[1]) < 1000);
+  }
+
   console.log("\nthe page");
   {
+    const page = readFileSync("src/app/(clerk)/(app)/(main)/meetings/[id]/page.tsx", "utf8");
+    check("every transcript paragraph can be jumped to", page.includes("id={saidId(i)}"));
     const source = readFileSync("src/lib/meeting-trails.ts", "utf8");
     check("meeting-trails.ts stays client-safe", !/@\/db|next\/|from "react"/.test(source));
   }

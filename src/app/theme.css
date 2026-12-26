@@ -3648,6 +3648,31 @@ html[data-celebration-handoff] [data-app-logo] {
 }
 /* end event star maps */
 
+/* ── Who spoke ──
+ * The night panel on a meeting's page (components/meetings/meeting-trails.tsx), the same in light
+ * and dark mode. Its colours are TRAIL_SKY in lib/meeting-trails.ts, where each trail is checked
+ * against them. */
+.trail-sky {
+  background: radial-gradient(120% 140% at 70% 0%, #12264a 0%, #0a1020 60%, #070b16 100%);
+}
+
+/* The trails draw in from the start of the meeting to its end, once. The negative insets leave
+ * room for their glow. */
+@keyframes trail-draw {
+  from {
+    clip-path: inset(-14px 100% -14px -14px);
+  }
+  to {
+    clip-path: inset(-14px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trail-draw {
+    animation: trail-draw 900ms var(--ease-house);
+  }
+}
+/* end who spoke */
+
 /* How much room the contacts A-Z rail reserves beside the content column. The rail
  * is thinner below `md` (28px on phones) than on desktop (36px), so the gutter follows
  * it: the rail publishes `var(--content-rail-gutter-size)` rather than a number, and

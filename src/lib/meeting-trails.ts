@@ -43,6 +43,24 @@ export type MeetingTrails = {
 
 export const TRAIL_ROW_HEIGHT = 34;
 
+/** The panel's sky, lightest first: the same night in light and dark mode. */
+export const TRAIL_SKY = ["#12264a", "#0a1020", "#070b16"];
+
+/**
+ * Told apart by every pair with full and with colour-blind vision, on every part of the sky.
+ * Silver is the exception, being nobody in particular: its row is named beside it, as they all are.
+ */
+export const TRAIL_COLORS: Record<TrailTone, string> = {
+  you: "#38b499",
+  gold: "#c4961a",
+  violet: "#897cdc",
+  rose: "#c93a60",
+  gray: "#b3bdc9",
+};
+
+/** The id of a paragraph on the meeting's page, for a turn to jump to. */
+export const saidId = (paragraph: number) => `said-${paragraph}`;
+
 const OTHER_TONES: TrailTone[] = ["gold", "violet", "rose"];
 const UNSURE = "Not sure who";
 
