@@ -35,7 +35,7 @@ import {
 import { runLeasedRecalibration } from "@/lib/closeness-cohort";
 import { findStaleCohorts } from "@/lib/closeness-materialize";
 import { accountCanEmbed, kickEmbeddingBackfill, runEmbeddingBackfill } from "@/lib/embedding-backfill";
-import { usersWithPendingMemoryWork } from "@/lib/memory-backfill";
+import { pruneOrphanedMemoryChunksForAll, usersWithPendingMemoryWork } from "@/lib/memory-backfill";
 import {
   kickLinkedInTimelineBackfill,
   usersWithPendingTimelineEvents,
@@ -219,6 +219,8 @@ export async function GET(request: Request) {
     speechUsagePruned: 0,
     /** Pre-v206 interest-list rows moved to hashed + encrypted tokens (audit L-05). */
     interestTokensBackfilled: 0,
+    /** Search passages whose note no longer exists, so chat could still quote it (privacy audit F-03). */
+    orphanPassagesPruned: 0,
   };
   /** Wall-clock ms per stage (`ms.<stage>`) and the skipped ones (`skipped.<stage>`), for `cron_runs.stats`. */
   const stageStats: Record<string, number | boolean> = {};
@@ -314,6 +316,13 @@ export async function GET(request: Request) {
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.retention" });
+    }
+
+    if (stage("orphan-passages")) try {
+      stats.orphanPassagesPruned = await pruneOrphanedMemoryChunksForAll();
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.orphan-passages" });
     }
 
     if (stage("interest-tokens")) try {
