@@ -3,8 +3,8 @@
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useRouter } from "next/navigation";
-import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Building2, Check, ChevronDown, GraduationCap, X } from "lucide-react";
+import { createContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { Check, ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -22,7 +22,6 @@ import {
   CONTACT_SORTS,
   QUIET_OPTIONS,
   SAME_SCHOOL_AS_ME,
-  type ContactSort,
 } from "@/lib/contacts-page";
 import { cn } from "@/lib/utils";
 
@@ -176,29 +175,24 @@ export function ContactsFilters({
     }, SEARCH_DEBOUNCE_MS);
   }
 
-  const closenessLabel =
-    CLOSENESS_OPTIONS.find((o) => o.value === minScore)?.label ?? "Any";
-  const sortLabel =
-    CONTACT_SORTS.find((o) => o.value === (sort as ContactSort))?.label ?? "Name";
-  const quietActive = Boolean(quiet);
-  const quietLabel =
-    QUIET_OPTIONS.find((o) => String(o.value) === quiet)?.label ?? "";
+  const labelOf = (options: ReadonlyArray<{ value: string | number; label: string }>, value: string) =>
+    options.find((o) => String(o.value) === value)?.label;
   const companyActive = Boolean(company.trim());
-  const schoolActive = Boolean(school.trim());
-  const schoolLabel = school === SAME_SCHOOL_AS_ME ? "Same school as me" : school;
-  const pickSchool = (next: string) => {
-    setSchool(next);
-    apply({ school: next });
+  const applyCompany = (next: string) => {
+    setCompany(next);
+    setCompanyDraft(next);
+    setCompanyOpen(false);
+    apply({ company: next });
   };
-  const closenessActive = minScore !== "any";
+  const filtersOn = [companyActive, minScore !== "any", Boolean(school.trim()), Boolean(quiet)].filter(Boolean).length;
+  // A phone keeps the filters behind one button, open from the start when any is on.
+  const [filtersOpen, setFiltersOpen] = useState(filtersOn > 0);
 
   return (
     <div className="space-y-6">
       {followUp === "due" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
-          <p className="text-sm text-amber-900 dark:text-amber-200">
-            Showing contacts with due follow-ups
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-surface px-3 py-2">
+          <p className="text-sm">Showing contacts with due follow-ups</p>
           <Button
             type="button"
             variant="ghost"
@@ -214,322 +208,241 @@ export function ContactsFilters({
         </div>
       )}
 
-      <div className="mx-auto w-full max-w-xl">
-        <SearchPill
-          q={q}
-          company={company}
-          companyDraft={companyDraft}
-          companyOpen={companyOpen}
-          minScore={minScore}
-          closenessLabel={closenessLabel}
-          companyActive={companyActive}
-          closenessActive={closenessActive}
-          onQChange={(value) => {
-            setQ(value);
-            scheduleSearch(value);
-            if (value.trim()) emitTourEvent("contacts.searched");
-          }}
-          onClearQ={() => {
-            setQ("");
-            scheduleSearch("");
-          }}
-          onCompanyOpenChange={(open) => {
-            setCompanyOpen(open);
-            if (open) setCompanyDraft(company);
-          }}
-          onCompanyDraftChange={setCompanyDraft}
-          onCompanyApply={(next) => {
-            setCompany(next);
-            setCompanyOpen(false);
-            apply({ company: next });
-          }}
-          onCompanyClear={() => {
-            setCompany("");
-            setCompanyDraft("");
-            setCompanyOpen(false);
-            apply({ company: "" });
-          }}
-          onMinScoreChange={(val) => {
-            setMinScore(val);
-            apply({ minScore: val });
-          }}
-        />
-      </div>
-
-      {/* Ordering and "gone quiet" sit outside the search pill on purpose: the pill answers
-          "which people", these answer "in what order" and "how stale". The sorts existed for
-          a while with no control at all — they could only be reached by typing ?sort= into
-          the address bar. */}
-      <div className="mx-auto flex w-full max-w-xl flex-wrap items-center justify-center gap-2">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            {...tourAnchor("contacts.sort")}
-            render={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 gap-1.5"
-              />
-            }
-          >
-            Sort:{" "}
-            <span className="font-medium text-foreground">{sortLabel}</span>
-            <ChevronDown className="size-3.5 opacity-60" aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {CONTACT_SORTS.map((option) => (
-              <DropdownMenuItem
-                key={option.value}
-                onClick={() => {
-                  setSort(option.value);
-                  apply({ sort: option.value });
-                }}
-              >
-                {option.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant={quietActive ? "default" : "outline"}
-                size="sm"
-                className="h-8 gap-1.5"
-              />
-            }
-          >
-            {quietActive ? `Quiet ${quietLabel}` : "Gone quiet"}
-            <ChevronDown className="size-3.5 opacity-60" aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem
+      {/* One line where it fits. Where it does not, the search box takes the line and the
+          filters go under it. */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-0 flex-1 sm:min-w-56">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-4.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="text"
+            placeholder="Search contacts…"
+            value={q}
+            aria-label="Search contacts"
+            autoComplete="off"
+            {...tourAnchor("contacts.search")}
+            className="h-11 border-border bg-card pr-11 pl-11 sm:h-10 md:text-[0.9375rem] dark:bg-card"
+            onChange={(e) => {
+              const value = e.target.value;
+              setQ(value);
+              scheduleSearch(value);
+              if (value.trim()) emitTourEvent("contacts.searched");
+            }}
+          />
+          {q && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground"
               onClick={() => {
-                setQuiet("");
-                apply({ quiet: "" });
+                setQ("");
+                scheduleSearch("");
               }}
             >
-              Any
-            </DropdownMenuItem>
-            {QUIET_OPTIONS.map((option) => (
-              <DropdownMenuItem
-                key={option.value}
-                onClick={() => {
-                  const next = String(option.value);
-                  setQuiet(next);
-                  apply({ quiet: next });
-                }}
+              <X aria-hidden />
+            </Button>
+          )}
+        </div>
+
+        <FilterButton
+          active={filtersOn > 0}
+          aria-label={filtersOn > 0 ? `Filters, ${filtersOn} on` : "Filters"}
+          aria-expanded={filtersOpen}
+          aria-controls="contacts-filters"
+          className="size-11 px-0 sm:hidden"
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          <SlidersHorizontal aria-hidden className="size-4.5" />
+        </FilterButton>
+
+        <div
+          id="contacts-filters"
+          className={cn("w-full flex-wrap gap-2.5 sm:flex sm:w-auto", filtersOpen ? "flex" : "hidden")}
+        >
+          <Popover
+            open={companyOpen}
+            onOpenChange={(open) => {
+              setCompanyOpen(open);
+              if (open) setCompanyDraft(company);
+            }}
+          >
+            <PopoverTrigger {...tourAnchor("contacts.company")} render={<FilterButton active={companyActive} />}>
+              <span className="max-w-40 truncate">{companyActive ? company : "Company"}</span>
+              <FilterChevron />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-64 space-y-2 p-3">
+              <label
+                htmlFor="contacts-company-filter"
+                className="block text-xs font-medium text-muted-foreground"
               >
-                {option.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {(schoolActive || schoolOptions.mine.length > 0 || schoolOptions.network.length > 0) && (
+                Exact company
+              </label>
+              <Input
+                id="contacts-company-filter"
+                autoFocus
+                placeholder="e.g. Acme"
+                value={companyDraft}
+                onChange={(e) => setCompanyDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyCompany(companyDraft.trim());
+                  }
+                }}
+              />
+              <div className="flex justify-end gap-1.5">
+                {companyActive ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => applyCompany("")}>
+                    Clear
+                  </Button>
+                ) : null}
+                <Button type="button" size="sm" onClick={() => applyCompany(companyDraft.trim())}>
+                  Apply
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          {/* The control filters on `minScore`, which is CLOSENESS — the blended score — not
+              the 1-5 rating the profile calls "Your rating". */}
+          <FilterMenu
+            name="Closeness"
+            value={minScore}
+            none="any"
+            options={CLOSENESS_OPTIONS}
+            onPick={(next) => {
+              setMinScore(next);
+              apply({ minScore: next });
+            }}
+          />
+
+          {(school.trim() || schoolOptions.mine.length > 0 || schoolOptions.network.length > 0) && (
+            <FilterMenu
+              name="School"
+              value={school}
+              // The school says what it is; "School" in front of it would say it twice.
+              chosen={school === SAME_SCHOOL_AS_ME ? "Same school as me" : school}
+              options={[
+                { value: "", label: "Any school" },
+                ...(schoolOptions.mine.length > 0 ? [{ value: SAME_SCHOOL_AS_ME, label: "Same school as me" }] : []),
+                ...schoolOptions.network.map((name) => ({ value: name, label: name })),
+              ]}
+              onPick={(next) => {
+                setSchool(next);
+                apply({ school: next });
+              }}
+            />
+          )}
+
+          <FilterMenu
+            name="Gone quiet"
+            value={quiet}
+            chosen={quiet && `Quiet ${labelOf(QUIET_OPTIONS, quiet) ?? ""}`}
+            options={[{ value: "", label: "Any" }, ...QUIET_OPTIONS]}
+            onPick={(next) => {
+              setQuiet(next);
+              apply({ quiet: next });
+            }}
+          />
+
+          {/* Not a filter: it says its order at all times, and never counts as one being on. */}
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant={schoolActive ? "default" : "outline"}
-                  size="sm"
-                  className="h-8 max-w-56 gap-1.5"
-                />
-              }
-            >
-              <GraduationCap className="size-3.5" aria-hidden />
-              <span className="truncate">{schoolActive ? schoolLabel : "School"}</span>
-              <ChevronDown className="size-3.5 opacity-60" aria-hidden />
+            <DropdownMenuTrigger {...tourAnchor("contacts.sort")} render={<FilterButton />}>
+              <span className="text-muted-foreground">Sort</span>
+              {labelOf(CONTACT_SORTS, sort) ?? "Name"}
+              <FilterChevron />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-              <DropdownMenuItem onClick={() => pickSchool("")}>Any school</DropdownMenuItem>
-              {schoolOptions.mine.length > 0 && (
-                <DropdownMenuItem onClick={() => pickSchool(SAME_SCHOOL_AS_ME)}>
-                  Same school as me
-                </DropdownMenuItem>
-              )}
-              {schoolOptions.network.map((name) => (
-                <DropdownMenuItem key={name} onClick={() => pickSchool(name)}>
-                  {name}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
+            <FilterOptions
+              options={CONTACT_SORTS}
+              value={sort}
+              onPick={(next) => {
+                setSort(next);
+                apply({ sort: next });
+              }}
+            />
           </DropdownMenu>
-        )}
+        </div>
       </div>
 
-      <div className="overflow-hidden panel">
+      <div className="overflow-hidden panel shadow-sm">
         <ClearContactFiltersContext.Provider value={clearAll}>{children}</ClearContactFiltersContext.Provider>
       </div>
     </div>
   );
 }
 
-function SearchPill({
-  q,
-  company,
-  companyDraft,
-  companyOpen,
-  minScore,
-  closenessLabel,
-  companyActive,
-  closenessActive,
-  onQChange,
-  onClearQ,
-  onCompanyOpenChange,
-  onCompanyDraftChange,
-  onCompanyApply,
-  onCompanyClear,
-  onMinScoreChange,
+type Option = { value: string | number; label: string };
+
+function FilterButton({ active = false, className, ...props }: { active?: boolean } & ComponentProps<typeof Button>) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      {...props}
+      className={cn(
+        "h-11 gap-2 bg-card px-3.5 text-[0.9375rem] font-normal sm:h-10 dark:border-border dark:bg-card",
+        active && "border-primary/40 bg-primary/10 font-medium text-ink dark:border-primary/40 dark:bg-primary/10",
+        className
+      )}
+    />
+  );
+}
+
+const FilterChevron = () => <ChevronDown aria-hidden className="size-3.5 opacity-60" />;
+
+/** One filter: its name until something is chosen, then the choice. */
+function FilterMenu({
+  name,
+  value,
+  none = "",
+  chosen,
+  options,
+  onPick,
 }: {
-  q: string;
-  company: string;
-  companyDraft: string;
-  companyOpen: boolean;
-  minScore: string;
-  closenessLabel: string;
-  companyActive: boolean;
-  closenessActive: boolean;
-  onQChange: (value: string) => void;
-  onClearQ: () => void;
-  onCompanyOpenChange: (open: boolean) => void;
-  onCompanyDraftChange: (value: string) => void;
-  onCompanyApply: (value: string) => void;
-  onCompanyClear: () => void;
-  onMinScoreChange: (value: string) => void;
+  name: string;
+  value: string;
+  /** The value that means "not filtering". */
+  none?: string;
+  /** What the button says for a choice, when the name and the option's label together would not read well. */
+  chosen?: string;
+  options: readonly Option[];
+  onPick: (value: string) => void;
+}) {
+  const active = value.trim() !== none;
+  const label = active ? chosen || `${name} ${options.find((o) => String(o.value) === value)?.label ?? ""}` : name;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<FilterButton active={active} />}>
+        <span className="max-w-40 truncate">{label}</span>
+        <FilterChevron />
+      </DropdownMenuTrigger>
+      <FilterOptions options={options} value={value} onPick={onPick} />
+    </DropdownMenu>
+  );
+}
+
+function FilterOptions({
+  options,
+  value,
+  onPick,
+}: {
+  options: readonly Option[];
+  value: string;
+  onPick: (value: string) => void;
 }) {
   return (
-    <div
-      className={cn(
-        "flex h-11 w-full items-center gap-1 rounded-full border border-border/70 bg-card pl-3.5 pr-1.5 shadow-sm",
-        "focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
-      )}
-    >
-      <input
-        type="text"
-        placeholder="Search contacts…"
-        value={q}
-        aria-label="Search contacts"
-        autoComplete="off"
-        {...tourAnchor("contacts.search")}
-        className={cn(
-          "h-full min-w-0 flex-1 bg-transparent text-sm outline-none",
-          "placeholder:text-muted-foreground"
-        )}
-        onChange={(e) => onQChange(e.target.value)}
-      />
-      {q ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Clear search"
-          className="shrink-0 rounded-full text-muted-foreground"
-          onClick={onClearQ}
+    <DropdownMenuContent align="end" className="max-h-[min(20rem,var(--available-height))] w-auto max-w-80 min-w-44">
+      {options.map((option) => (
+        <DropdownMenuItem
+          key={option.value}
+          className="gap-3 px-2.5 py-1.5 pointer-coarse:py-3 pointer-coarse:text-base"
+          onClick={() => onPick(String(option.value))}
         >
-          <X className="size-3.5" />
-        </Button>
-      ) : null}
-
-      <div className="mx-0.5 h-5 w-px shrink-0 bg-border/80" />
-
-      <Popover open={companyOpen} onOpenChange={onCompanyOpenChange}>
-        <PopoverTrigger
-          {...tourAnchor("contacts.company")}
-          type="button"
-          className={cn(
-            "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors sm:px-2.5",
-            "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-            companyActive
-              ? "bg-primary/10 text-primary"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground"
-          )}
-        >
-          <Building2 className="size-3.5" />
-          <span className="max-w-[5rem] truncate max-sm:sr-only">
-            {companyActive ? company : "Company"}
-          </span>
-          <ChevronDown className="size-3 opacity-60" />
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-64 space-y-2 p-3">
-          <label
-            htmlFor="contacts-company-filter"
-            className="block text-xs font-medium text-muted-foreground"
-          >
-            Exact company
-          </label>
-          <Input
-            id="contacts-company-filter"
-            autoFocus
-            placeholder="e.g. Acme"
-            value={companyDraft}
-            onChange={(e) => onCompanyDraftChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                onCompanyApply(companyDraft.trim());
-              }
-            }}
-          />
-          <div className="flex justify-end gap-1.5">
-            {companyActive ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onCompanyClear}
-              >
-                Clear
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => onCompanyApply(companyDraft.trim())}
-            >
-              Apply
-            </Button>
-          </div>
-        </PopoverContent>
-      </Popover>
-
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          type="button"
-          className={cn(
-            "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium transition-colors sm:px-2.5",
-            "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-            closenessActive
-              ? "bg-primary/10 text-primary"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground"
-          )}
-        >
-          <span className="truncate">
-            {/* The control filters on `minScore`, which is CLOSENESS — the blended
-                score — not the 1-5 rating the profile calls "Your rating". Labelling it
-                "Strength" made three different numbers share two names. */}
-            {closenessActive ? closenessLabel : "Closeness"}
-          </span>
-          <ChevronDown className="size-3 opacity-60" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-[8rem]">
-          {CLOSENESS_OPTIONS.map((opt) => (
-            <DropdownMenuItem
-              key={opt.value}
-              onClick={() => onMinScoreChange(opt.value)}
-            >
-              {opt.label}
-              {minScore === opt.value ? (
-                <Check aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
-              ) : null}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+          {option.label}
+          {String(option.value) === value && <Check aria-hidden className="ml-auto size-3.5 text-muted-foreground" />}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuContent>
   );
 }

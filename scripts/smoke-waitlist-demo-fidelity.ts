@@ -187,7 +187,7 @@ async function mainAsync() {
       "3 or more",
       "Constellation",
     ],
-    contacts: ["Contacts", "Search contacts…", "AI capture", "Add contact", "Recruiters"],
+    contacts: ["Contacts", "People", "Recruiters", "Add contact", "Search contacts…", "Company", "Closeness", "Gone quiet", "Last in touch"],
     profile: [
       "Where things stand",
       "Refresh where things stand",

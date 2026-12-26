@@ -1,11 +1,9 @@
 import { ClosenessMark } from "@/components/contacts/closeness-mark";
 import { ContactHealth } from "@/components/contacts/contact-health";
 import { ExplainPopover, Facts } from "@/components/contacts/explain-popover";
-import { ORBIT_COLOR, type ClosenessBreakdown } from "@/lib/closeness";
+import { ORBIT_COLOR, ORBIT_NAME, type ClosenessBreakdown } from "@/lib/closeness";
 import type { RelationshipHealth } from "@/lib/relationship-health";
 import { cn } from "@/lib/utils";
-
-const ORBIT_NAME = { inner: "Inner orbit", mid: "Mid orbit", outer: "Outer orbit" } as const;
 
 /** The top of the side column: how close someone is, and how the conversation is going. */
 export function ContactOrbit({

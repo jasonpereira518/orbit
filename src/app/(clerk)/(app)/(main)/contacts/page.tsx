@@ -19,6 +19,7 @@ import { ContactsFilters } from "@/components/contacts/contacts-filters";
 import { ContactsList } from "@/components/contacts/contacts-list";
 import { PeopleListShell } from "@/components/contacts/people-list-shell";
 import { RefreshContactsButton } from "@/components/contacts/refresh-contacts-button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { RememberBackHref } from "@/components/layout/back-link";
@@ -80,7 +81,7 @@ export default async function ContactsPage({
       quiet !== null
   );
 
-  // The duplicates button streams in behind the list (`DuplicatesButton` below): its count
+  // The duplicates item streams in behind the list (`DuplicatesItem` below): its count
   // is a self-join over the whole network, two round trips deep, and it was the slowest
   // thing in this `Promise.all`, so it decided when the list appeared. The quota notice
   // stays here — it renders a line above the list for every free account, and arriving
@@ -89,7 +90,7 @@ export default async function ContactsPage({
   // count in front of it). The rest of the one-shot search — matches found by meaning and work
   // history, their labels, the final order and the exact count — is computed beside it and
   // streams in the same response as a promise: `ContactsList` folds it in when it lands and
-  // the subtitle swaps "Showing matches" for the count. No second request, nothing removed.
+  // the count by the title replaces "Showing matches". No second request, nothing removed.
   const userIdPromise = requireUserId();
   const pagePromise = userIdPromise.then((userId) =>
     // One page, not the whole network. Filtering, searching and ordering all happen in
@@ -125,38 +126,41 @@ export default async function ContactsPage({
     <PeopleListShell
       active="contacts"
       title="Contacts"
-      subtitle={
+      count={
         page.searchPending && enrichmentPromise ? (
           <Suspense fallback="Showing matches">
-            <EnrichedSubtitle enrichmentPromise={enrichmentPromise} />
+            <EnrichedCount enrichmentPromise={enrichmentPromise} />
           </Suspense>
         ) : page.total === null
-          ? "Your network"
+          ? null
           : // `total` counts what the filters matched, not the network. Calling a filtered
-            // count "in your network" told someone with 24 contacts that they had 6 — and
+            // count plain "6 people" told someone with 24 contacts that they had 6 — and
             // the more prominent the filters get, the more often that reads as data loss.
             `${page.total.toLocaleString()} ${page.total === 1 ? "person" : "people"}${
-              filtersActive ? " match" : " in your network"
+              filtersActive ? " match" : ""
             }`
       }
       actions={
         <>
-          {/* No fallback: the button only exists when there are duplicates, so it arriving
-              a beat late is indistinguishable from it being there. */}
-          <Suspense fallback={null}>
-            <DuplicatesButton />
-          </Suspense>
-          <RefreshContactsButton />
+          <RefreshContactsButton
+            duplicates={
+              <Suspense fallback={null}>
+                <DuplicatesItem />
+              </Suspense>
+            }
+          />
           <Link
             {...tourAnchor("contacts.add")}
             href="/contacts/new"
             className={cn(
               buttonVariants(),
-              "bg-primary text-primary-foreground hover:bg-primary/90"
+              "h-9.5 gap-2 px-4 text-[0.9375rem]",
+              // A phone's title line has room for the plus alone.
+              "max-sm:size-11 max-sm:bg-transparent max-sm:px-0 max-sm:text-foreground max-sm:hover:bg-muted"
             )}
           >
-            <Plus className="mr-1 h-4 w-4" />
-            Add contact
+            <Plus aria-hidden className="size-4 max-sm:size-5" />
+            <span className="max-sm:sr-only">Add contact</span>
           </Link>
         </>
       }
@@ -205,7 +209,7 @@ export default async function ContactsPage({
 }
 
 /** "N people match" once the exact count is in; "Showing matches" if it never comes. */
-async function EnrichedSubtitle({
+async function EnrichedCount({
   enrichmentPromise,
 }: {
   enrichmentPromise: Promise<ContactsSearchEnrichment | null>;
@@ -217,15 +221,13 @@ async function EnrichedSubtitle({
 }
 
 /** Cheap and capped; decides whether the review entry point appears at all. */
-async function DuplicatesButton() {
+async function DuplicatesItem() {
   const duplicateCount = await countDuplicates().catch(() => 0);
   if (duplicateCount <= 0) return null;
   return (
-    <Link href="/contacts/duplicates" className={cn(buttonVariants({ variant: "outline" }))}>
-      <Copy className="mr-1 h-4 w-4" aria-hidden />
-      {duplicateCount >= 99
-        ? "99+ duplicates"
-        : `${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}`}
-    </Link>
+    <DropdownMenuItem render={<Link href="/contacts/duplicates" />}>
+      <Copy aria-hidden /> Review {duplicateCount >= 99 ? "99+" : duplicateCount}{" "}
+      {duplicateCount === 1 ? "duplicate" : "duplicates"}
+    </DropdownMenuItem>
   );
 }

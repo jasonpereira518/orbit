@@ -109,7 +109,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 ## Lists
 
-- A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts and Reminders pills, which carry their filters. No Search button and no Enter.
+- A list's search box filters as you type: `LiveSearch` (`src/components/ui/live-search.tsx`), or the Contacts search line and the Reminders pill, which carry their filters. No Search button and no Enter.
 - Paging is one button, `LoadMoreButton`. It says "Load more", and "Couldn’t load more — retry" when a load didn't work. A failed load is never only a toast.
 - A card you can click uses `CARD_HOVER` from `src/lib/interaction.ts`, or `CARD_HOVER_WITHIN` when its link sits beside another control. Event cards keep their own border colour.
 
@@ -117,6 +117,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 
 - A row of tabs is `SegmentedTabs` (`src/components/ui/segmented-control.tsx`): a bordered card, the chosen tab on a primary pill, arrow keys between tabs, labels in sentence case. `sm` in a panel or card, `md` on a page. The guard fails on a hand-made tab list.
 - A tab someone would want back after a reload or Back keeps its choice in the address (`replaceSearchParam`): Capture's `?mode=`, Events' `?tab=`. A tab inside a panel does not.
+- Contacts and Recruiters are two pages, so the switch between them is links, not tabs of one page: a muted track with the chosen one on a card (`people-list-shell.tsx`).
 - Choosing a setting's value is `SegmentedControl` in settings, a radio group, not tabs. Filters that narrow a list (Meetings' source pills) stay pills.
 
 ## Rules for signed-in pages
@@ -126,7 +127,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
-- The dashboard alone gets the large title.
+- The dashboard, Contacts and Recruiters get the large title. Contacts puts its count beside it.
 
 ## Loading
 
