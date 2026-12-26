@@ -24,6 +24,7 @@ import {
   type MeetingTrails,
 } from "@/lib/meeting-trails";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { whenStill } from "@/lib/when-still";
 
 /** How far from a turn the mouse may be and still mean it. A tap means the nearest, however far. */
 const MOUSE_REACH_PX = 14;
@@ -49,7 +50,8 @@ function openInTranscript(paragraph: number) {
   if (fold) fold.open = true;
   el.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
   el.focus({ preventScroll: true });
-  flashSection(el.id);
+  // The glow is brightest at the start, so not before the scroll has landed.
+  whenStill(el, () => flashSection(el.id));
 }
 
 export function WhoSpoke({ trails }: { trails: MeetingTrails }) {
@@ -88,6 +90,8 @@ export function WhoSpoke({ trails }: { trails: MeetingTrails }) {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    // The browser's own: Alt and the left arrow is Back.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const now = active ? chosen!.turn : 0;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -222,7 +226,8 @@ export function WhoSpoke({ trails }: { trails: MeetingTrails }) {
               <span className="max-w-[40%] shrink-0 truncate font-medium text-night-ink">{active.name}</span>
               <span className="shrink-0 tabular-nums">{formatElapsed(active.startMs)}</span>
               <span className="min-w-0 flex-1 truncate">{chosen!.words}</span>
-              {chosen!.by !== "mouse" && (
+              {/* A mouse clicks the turn and the keyboard has Enter; only a tap has nothing left. */}
+              {chosen!.by === "touch" && (
                 <button
                   type="button"
                   className="-my-1 shrink-0 rounded-md px-2 py-1 font-medium text-night-ink outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-white/70 pointer-coarse:min-h-11"

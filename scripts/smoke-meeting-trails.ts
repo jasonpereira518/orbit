@@ -23,6 +23,7 @@ import {
   type MeetingTrails,
 } from "../src/lib/meeting-trails";
 import type { TranscriptParagraph } from "../src/lib/transcript-paragraphs";
+import { whenStill } from "../src/lib/when-still";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -216,6 +217,29 @@ function main() {
     const block = css.slice(css.indexOf("/* ── Who spoke ──"), css.indexOf("/* end who spoke */"));
     check("the sky in the stylesheet is the one checked here", TRAIL_SKY.every((sky) => block.includes(sky)));
     check("the trails draw in under a second", Number(block.match(/trail-draw (\d+)ms/)?.[1]) < 1000);
+  }
+
+  // The glow lasts 1.6 seconds and is brightest at the start, so it has to wait for the scroll.
+  console.log("\ngoing to the transcript");
+  {
+    /** When the callback runs, for something that is at `top(ms)` on screen. */
+    const settledAt = (top: (ms: number) => number) => {
+      let now = 0;
+      let next: ((now: number) => void) | null = null;
+      let at: number | null = null;
+      whenStill({ getBoundingClientRect: () => ({ top: top(now) }) as DOMRect }, () => (at = now), (step) => (next = step));
+      for (; next && now < 10_000; now += 16) {
+        const step: (now: number) => void = next;
+        next = null;
+        step(now);
+      }
+      return at ?? Infinity;
+    };
+    const long = settledAt((ms) => 90_000 * Math.max(0, 1 - ms / 1500));
+    check("a long scroll is over before the glow starts", long >= 1500 && long <= 1700, String(long));
+    check("already there: no wait to speak of", settledAt(() => 40) <= 150, String(settledAt(() => 40)));
+    const never = settledAt((ms) => ms);
+    check("and it never waits for good", never <= 3100, String(never));
   }
 
   console.log("\nthe page");

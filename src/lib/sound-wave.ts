@@ -17,6 +17,15 @@ export type WaveBar = {
   voice: WaveVoice | null;
 };
 
+/** The recorder's two meters, 0 to 1, and what to make of them. */
+type Levels = {
+  mic: number;
+  call: number;
+  muted: boolean;
+  /** An in-person recording: one microphone, no call. */
+  micOnly: boolean;
+};
+
 /** How long each bar stands for. */
 export const BAR_MS = 125;
 /** Enough bars for the widest recorder, about six seconds. */
@@ -43,7 +52,7 @@ const WORD_SHAPE = 1.2;
  * A muted microphone counts as silent whatever it hears: the recording doesn't have it either.
  */
 export function waveBar(
-  levels: { mic: number; call: number; muted: boolean; micOnly: boolean },
+  levels: Levels,
   before: readonly WaveBar[]
 ): WaveBar {
   const mic = levels.muted && !levels.micOnly ? 0 : levels.mic;
@@ -68,4 +77,55 @@ export function pushBar(bars: readonly WaveBar[], bar: WaveBar): WaveBar[] {
 /** Whoever was heard in the last half second, so a breath between words doesn't end a turn. */
 export function talkingNow(bars: readonly WaveBar[]): WaveVoice | null {
   return bars.slice(-4).findLast((b) => b.voice)?.voice ?? null;
+}
+
+export type Wave = {
+  readonly bars: readonly WaveBar[];
+  /** One look at the meters. Returns how many bars it finished, usually none. */
+  hear(now: number, levels: Levels & { at: number }): number;
+  /** How far the next bar has come, from 0 to 1. */
+  progress(now: number): number;
+};
+
+/** After a gap this long the tab was hidden, and what was on the wave is no longer recent. */
+const AWAY_MS = 1000;
+/** The recorder measures about 30 times a second, silence included. Older than this, it has stopped. */
+const LOST_MS = 500;
+/** After a pause the meters start on the last thing they heard before it, and take this long to let go. */
+const SETTLE_MS = 500;
+
+/** The wave of one unbroken stretch of recording: start another after a pause. */
+export function createWave(): Wave {
+  let bars: readonly WaveBar[] = [];
+  let barAt = -Infinity;
+  let began: number | null = null;
+  // The loudest moment since the last bar, so a short word isn't missed between two looks.
+  let mic = 0;
+  let call = 0;
+  return {
+    get bars() {
+      return bars;
+    },
+    progress: (now) => Math.min(1, (now - barAt) / BAR_MS),
+    /** `at` is when the meters were last read: they keep their last level if sound stops arriving. */
+    hear(now, { at, ...levels }) {
+      began ??= now;
+      if (now - barAt > AWAY_MS) {
+        bars = [];
+        barAt = now;
+        mic = call = 0;
+      }
+      if (now - at <= LOST_MS && now - began >= SETTLE_MS) {
+        mic = Math.max(mic, levels.mic);
+        call = Math.max(call, levels.call);
+      }
+      if (now - barAt < BAR_MS) return 0;
+      const bar = waveBar({ ...levels, mic, call }, bars);
+      mic = call = 0;
+      // As many as are due, so the wave keeps time however late a look is.
+      let added = 0;
+      for (; now - barAt >= BAR_MS; barAt += BAR_MS, added++) bars = pushBar(bars, bar);
+      return added;
+    },
+  };
 }

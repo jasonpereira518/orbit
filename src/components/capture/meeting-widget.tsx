@@ -131,7 +131,7 @@ export function MeetingWidget() {
             callLevel={recorder.callLevel}
             micOnly={recorder.surface === "mic"}
             micOn={recorder.micActive}
-            callOn={recorder.surface !== null}
+            callOn={recorder.surface !== null && (phase === "live" || s.shareKept)}
             muted={recorder.micMuted}
             live={phase === "live"}
           />

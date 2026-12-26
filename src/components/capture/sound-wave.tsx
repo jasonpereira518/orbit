@@ -15,7 +15,7 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import type { MotionValue } from "motion/react";
-import { BAR_MS, pushBar, talkingNow, waveBar, type WaveBar, type WaveVoice } from "@/lib/sound-wave";
+import { BAR_MS, createWave, talkingNow, type Wave, type WaveVoice } from "@/lib/sound-wave";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { cn } from "@/lib/utils";
 
@@ -25,17 +25,20 @@ const BAR_STEP = 5;
 const FRAME_MS = 1000 / 30 - 2;
 /** With reduced motion the wave steps once a second instead of sliding. */
 const CALM_BARS = 1000 / BAR_MS;
-/** After a gap like this the tab was hidden, and what was on the wave is no longer the last five seconds. */
-const STALE_MS = 1000;
 
 const COLOR = { you: "--wave-you", call: "--wave-call", quiet: "--wave-quiet" } as const;
 
-function paint(canvas: HTMLCanvasElement, bars: readonly WaveBar[], slide: number) {
+/** `slide` is how far the newest bar has come in, from 0 to 1. */
+function paint(canvas: HTMLCanvasElement, wave: Wave | null, slide: number) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const bars = wave?.bars ?? [];
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  // Checked every time: zooming or changing screens changes the ratio and nothing else.
   const ratio = window.devicePixelRatio || 1;
-  const width = canvas.width / ratio;
-  const height = canvas.height / ratio;
+  if (canvas.width !== Math.round(width * ratio)) canvas.width = Math.round(width * ratio);
+  if (canvas.height !== Math.round(height * ratio)) canvas.height = Math.round(height * ratio);
   const style = getComputedStyle(canvas);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -73,65 +76,58 @@ export const SoundWave = memo(function SoundWave({
   micOnly: boolean;
   /** Your microphone is part of this recording. */
   micOn: boolean;
-  /** Something is shared. Not after a reload, until Resume. */
+  /** A call is being shared. */
   callOn: boolean;
   muted: boolean;
   /** Recording now. Paused, the wave holds still and fades. */
   live: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const bars = useRef<WaveBar[]>([]);
+  const wave = useRef<Wave | null>(null);
   const calm = usePrefersReducedMotion();
   const [talking, setTalking] = useState<WaveVoice | null>(null);
+  // Stopping lets go of the microphone and the call, but what is on the paused wave still came
+  // from them, so its names stay as they were.
+  const [names, setNames] = useState({ micOn, callOn });
+  if (live && (names.micOn !== micOn || names.callOn !== callOn)) setNames({ micOn, callOn });
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(() => {
-      const ratio = window.devicePixelRatio || 1;
-      canvas.width = Math.round(canvas.clientWidth * ratio);
-      canvas.height = Math.round(canvas.clientHeight * ratio);
-      paint(canvas, bars.current, 1);
-    });
+    const observer = new ResizeObserver(() => paint(canvas, wave.current, 1));
     observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
+
+  // A fresh one after a pause, or what you said before it would light your name again.
+  useEffect(() => {
+    if (live) wave.current = createWave();
+  }, [live]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !live) return;
     let request = 0;
-    let barAt = performance.now();
     let paintedAt = 0;
     let count = 0;
-    let mic = 0;
-    let call = 0;
 
     const frame = (now: number) => {
       request = requestAnimationFrame(frame);
-      if (now - barAt > STALE_MS) {
-        bars.current = [];
-        barAt = now;
-      }
-      // The loudest moment in each bar, so a short word isn't missed between two looks.
-      mic = Math.max(mic, micLevel.get());
-      call = Math.max(call, callLevel.get());
-
-      let stepped = false;
-      if (now - barAt >= BAR_MS) {
-        const bar = waveBar({ mic, call, muted, micOnly }, bars.current);
-        // As many as are due, so the wave keeps time however late a frame is.
-        for (; now - barAt >= BAR_MS; barAt += BAR_MS) {
-          bars.current = pushBar(bars.current, bar);
-          if (++count % CALM_BARS === 0) stepped = true;
-        }
-        mic = 0;
-        call = 0;
-      }
+      const heard = wave.current;
+      if (!heard) return;
+      const before = Math.floor(count / CALM_BARS);
+      count += heard.hear(now, {
+        mic: micLevel.get(),
+        call: callLevel.get(),
+        at: Math.max(micLevel.updatedAt, callLevel.updatedAt),
+        muted,
+        micOnly,
+      });
+      const stepped = Math.floor(count / CALM_BARS) > before;
       if (calm ? !stepped : now - paintedAt < FRAME_MS) return;
       paintedAt = now;
-      paint(canvas, bars.current, calm ? 1 : (now - barAt) / BAR_MS);
-      setTalking(talkingNow(bars.current));
+      paint(canvas, heard, calm ? 1 : heard.progress(now));
+      setTalking(talkingNow(heard.bars));
     };
     request = requestAnimationFrame(frame);
     return () => {
@@ -146,9 +142,9 @@ export const SoundWave = memo(function SoundWave({
         ref={canvasRef}
         className={cn("block h-6.5 w-full transition-opacity duration-slow ease-house", !live && "opacity-40")}
       />
-      {!micOnly && callOn && (
+      {!micOnly && names.callOn && (
         <div className="mt-1 flex gap-3 text-xs">
-          {micOn && <Voice voice="you" name="You" talking={talking === "you"} />}
+          {names.micOn && <Voice voice="you" name="You" talking={talking === "you"} />}
           <Voice voice="call" name="The call" talking={talking === "call"} />
         </div>
       )}

@@ -12,7 +12,7 @@ import { motionValue } from "motion/react";
 import { SoundWave } from "../src/components/capture/sound-wave";
 import { contrastRatio } from "../src/lib/contrast";
 import { ABSOLUTE_VOICE_RMS } from "../src/lib/meeting-chunking";
-import { WAVE_HISTORY, pushBar, talkingNow, waveBar, type WaveBar } from "../src/lib/sound-wave";
+import { BAR_MS, WAVE_HISTORY, createWave, pushBar, talkingNow, waveBar, type Wave, type WaveBar } from "../src/lib/sound-wave";
 import { rmsLevel } from "../src/lib/voice-recording";
 
 let failures = 0;
@@ -62,7 +62,7 @@ function main() {
   {
     check("a muted mic never shows as you", hear(0.9, 0, { muted: true }).height === 0);
     check("nor takes the call's colour", hear(0.9, 0.3, { muted: true }).voice === "call");
-    check("an in-person recording is all you", hear(0.5, 0, { micOnly: true }).voice === "you");
+    check("an in-person recording is all you", hear(0.4, 0.6, { micOnly: true }).voice === "you");
     check("and silence there is still nobody", hear(0, 0, { micOnly: true }).voice === null);
   }
 
@@ -79,6 +79,42 @@ function main() {
     check("a breath doesn't end it", talkingNow([you, you, none, none]) === "you");
     check("half a second of silence does", talkingNow([you, none, none, none, none]) === null);
     check("nobody at the start", talkingNow([]) === null);
+  }
+
+  // `at` is when the recorder last measured anything. It measures silence too, about 30 times a
+  // second, so an old one means sound has stopped arriving, not that the room is quiet.
+  console.log("\nkeeping time");
+  {
+    const FRAME = 1000 / 60;
+    const listen = (wave: Wave, from: number, ms: number, mic: number, at?: number) => {
+      for (let now = from; now < from + ms; now += FRAME)
+        wave.hear(now, { mic, call: 0, at: at ?? now, muted: false, micOnly: false });
+    };
+    const steady = createWave();
+    listen(steady, 5000, 3000, 0.6);
+    const due = 3000 / BAR_MS;
+    check("one bar for each eighth of a second", Math.abs(steady.bars.length - due) <= 1, String(steady.bars.length));
+    steady.hear(8000 + 4 * BAR_MS, { mic: 0.6, call: 0, at: 8000 + 4 * BAR_MS, muted: false, micOnly: false });
+    check("a late frame doesn't slow it down", Math.abs(steady.bars.length - due - 4) <= 1, String(steady.bars.length));
+
+    const away = createWave();
+    listen(away, 0, 2050, 0.6);
+    listen(away, 600_000, 1000, 0);
+    check("back from a hidden tab in silence, nothing old is shown", away.bars.length > 5 && away.bars.every((b) => b.voice === null), show(away.bars.slice(0, 2)));
+
+    // After a pause the meters start on the last thing they heard before it, and fade from there.
+    const resumed = createWave();
+    for (let now = 0; now < 2000; now += FRAME)
+      resumed.hear(now, { mic: 0.5 * 0.88 ** (now / 33), call: 0, at: now, muted: false, micOnly: false });
+    check("resumed in silence, what you said before the pause isn't heard again", resumed.bars.length > 10 && resumed.bars.every((b) => b.voice === null), show(resumed.bars.slice(0, 4)));
+    const eager = createWave();
+    listen(eager, 0, 1000, 0.6);
+    check("resumed while talking, it shows within a second", eager.bars.some((b) => b.voice === "you"));
+
+    const cut = createWave();
+    listen(cut, 0, 2000, 0.6);
+    listen(cut, 2000, 3000, 0.6, 2000);
+    check("sound that stops arriving becomes silence, not a held note", cut.bars.slice(-16).every((b) => b.voice === null) && cut.bars.some((b) => b.voice === "you"), show(cut.bars.slice(-1)));
   }
 
   console.log("\non the recorder");
