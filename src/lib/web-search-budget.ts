@@ -96,15 +96,6 @@ export async function settleWebSearch(userId: string, searches: number, now = ne
   ]);
 }
 
-/**
- * `max_uses` for an Anthropic `pause_turn` resume. Each resume is a new request that may run
- * `max_uses` searches again, so it gets what is left of the call's budget (never 0, which the
- * API rejects) — a call's ceiling is `maxSearches + 1`, not one full budget per resume.
- */
-export function resumeMaxUses(maxSearches: number, used: number): number {
-  return Math.max(1, maxSearches - used);
-}
-
 /** Searches one Anthropic response ran, from `usage.server_tool_use`. */
 export function anthropicSearchCount(response: unknown): number {
   const n = (response as { usage?: { server_tool_use?: { web_search_requests?: unknown } | null } } | null)?.usage
