@@ -12,13 +12,16 @@ import {
   saveRadarPushSubscription,
   saveRadarSteering,
   setRadarAutopilot,
+  setRadarAutoProjects,
   setRadarCaptureLinkedin,
+  setRadarDailyEnabled,
   setRadarDigest,
   setRadarMomentEmail,
   setRadarPaused,
   type RadarActionResult,
   type RadarV2Result,
 } from "@/actions/radar";
+import { RadarProjectsSection } from "@/components/radar/radar-projects-section";
 import { SW_PATH } from "@/lib/browser-notifications";
 import { friendlyError } from "@/lib/errors";
 import type { RadarSettingsView } from "@/lib/radar/page-data";
@@ -303,6 +306,32 @@ export function RadarSettingsSheet({ settings }: { settings: RadarSettingsView }
                   )
                 }
               />
+              <SwitchRow
+                id="radar-daily"
+                label="Refresh every morning"
+                hint="Radar's overnight check runs at 5:00 AM each day. Off: Monday mornings only, starting after the next run."
+                on={state.dailyEnabled}
+                disabled={pending || state.paused}
+                onChange={(on) => save((s) => ({ ...s, dailyEnabled: on }), () => setRadarDailyEnabled(on))}
+              />
+            </section>
+
+            <section className="space-y-1" aria-labelledby="radar-settings-projects">
+              <h3 id="radar-settings-projects" className="px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                Projects
+              </h3>
+              <p className="px-2 text-xs text-muted-foreground">
+                What you’re working on. Radar looks for people who fit these.
+              </p>
+              <SwitchRow
+                id="radar-auto-projects"
+                label="Find projects for me"
+                hint="Radar spots projects in your email, calendar and notes. Off: it uses only the ones you add."
+                on={state.autoProjects}
+                disabled={pending}
+                onChange={(on) => save((s) => ({ ...s, autoProjects: on }), () => setRadarAutoProjects(on))}
+              />
+              <RadarProjectsSection open={open} />
             </section>
 
             <section className="space-y-1" aria-labelledby="radar-settings-autopilot">
