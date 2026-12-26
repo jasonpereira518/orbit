@@ -12,6 +12,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -41,13 +42,10 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Popover,
   PopoverContent,
-  PopoverTrigger,
 } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
   closenessPercentChipClass,
@@ -275,6 +273,11 @@ export function ContactsList({
   const [exitingId, setExitingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [draftContact, setDraftContact] = useState<{ id: string; name: string } | null>(null);
+  const [activeTip, setActiveTip] = useState<ActiveClosenessTooltip | null>(null);
+  const [activeFollowUp, setActiveFollowUp] = useState<ActiveFollowUpPopover | null>(null);
+  const tipTimerRef = useRef<number | null>(null);
+  const tooltipId = useId();
+  const followUpPopoverId = useId();
   const [activeLetter, setActiveLetter] = useState<string | null>(seekLetter);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -345,7 +348,35 @@ export function ContactsList({
   useEffect(() => {
     return () => {
       if (exitTimer.current) window.clearTimeout(exitTimer.current);
+      if (tipTimerRef.current !== null) window.clearTimeout(tipTimerRef.current);
     };
+  }, []);
+
+  const showTip = useCallback((el: HTMLElement, tierHint: string, immediate?: boolean) => {
+    if (tipTimerRef.current !== null) {
+      window.clearTimeout(tipTimerRef.current);
+      tipTimerRef.current = null;
+    }
+    if (immediate) {
+      setActiveTip({ el, tierHint });
+      return;
+    }
+    tipTimerRef.current = window.setTimeout(() => {
+      tipTimerRef.current = null;
+      setActiveTip({ el, tierHint });
+    }, 300);
+  }, []);
+
+  const hideTip = useCallback((el?: HTMLElement) => {
+    if (tipTimerRef.current !== null) {
+      window.clearTimeout(tipTimerRef.current);
+      tipTimerRef.current = null;
+    }
+    setActiveTip((prev) => (!el || prev?.el === el ? null : prev));
+  }, []);
+
+  const toggleFollowUp = useCallback((next: ActiveFollowUpPopover) => {
+    setActiveFollowUp((prev) => (prev?.contactId === next.contactId ? null : next));
   }, []);
 
   useEffect(() => {
@@ -637,8 +668,7 @@ export function ContactsList({
   }
 
   return (
-    <TooltipProvider>
-      <>
+    <>
         <ul ref={listRef} className="divide-y divide-border/60 overflow-hidden rounded-2xl">
           {sections.map((section) => (
             <li key={section.letter ?? "all"} className="list-none">
@@ -662,7 +692,11 @@ export function ContactsList({
                     marked={Boolean(c.fromImport && !importSeen.has(c.id))}
                     importKey={importKey}
                     deleteDisabled={pending || exitingId === c.id}
-                    onOpenDraft={setDraftContact}
+                    followUpOpen={activeFollowUp?.contactId === c.id}
+                    followUpPopoverId={followUpPopoverId}
+                    onShowTip={showTip}
+                    onHideTip={hideTip}
+                    onToggleFollowUp={toggleFollowUp}
                     onRequestDelete={setConfirmId}
                   />
                 ))}
@@ -691,6 +725,72 @@ export function ContactsList({
             </div>
           )
         )}
+
+        {/* One tooltip and one popover for the whole list, anchored to the active row button. */}
+        <Tooltip
+          open={activeTip !== null}
+          onOpenChange={(open) => {
+            if (!open) setActiveTip(null);
+          }}
+        >
+          <TooltipContent
+            id={tooltipId}
+            anchor={activeTip?.el ?? null}
+            side="top"
+            className="max-w-[240px] text-left leading-snug"
+          >
+            Closeness: how close Orbit thinks you are, from how recently and how often
+            you talk, plus relationship strength and fit with your goals{activeTip?.tierHint ?? ""}.
+          </TooltipContent>
+        </Tooltip>
+
+        <Popover
+          open={activeFollowUp !== null}
+          onOpenChange={(open, details) => {
+            if (!open) {
+              const triggerEl = activeFollowUp?.el;
+              setActiveFollowUp(null);
+              if (details.reason === "escape-key") triggerEl?.focus();
+            }
+          }}
+        >
+          {activeFollowUp && (
+            <PopoverContent
+              id={followUpPopoverId}
+              anchor={activeFollowUp.el}
+              className="space-y-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Easy follow-up
+                </p>
+                {activeFollowUp.scheduledLabel && (
+                  <p
+                    className={cn(
+                      "text-xs",
+                      activeFollowUp.overdue ? "font-medium text-warning" : "text-muted-foreground"
+                    )}
+                  >
+                    {activeFollowUp.overdue ? "Overdue" : "Due"} {activeFollowUp.scheduledLabel}
+                  </p>
+                )}
+              </div>
+              <EasyFollowUp
+                contactId={activeFollowUp.contactId}
+                contactName={activeFollowUp.contactName}
+                nextFollowUpAt={activeFollowUp.nextFollowUpAt}
+                compact
+                embedDraftSheet={false}
+                onFollowUpClick={() => {
+                  const { contactId, contactName } = activeFollowUp;
+                  setActiveFollowUp(null);
+                  setDraftContact({ id: contactId, name: contactName });
+                }}
+              />
+            </PopoverContent>
+          )}
+        </Popover>
 
         {/* One draft sheet for the whole list — see FollowUpRowButton. */}
         <FollowUpDraftSheetLazy
@@ -741,8 +841,7 @@ export function ContactsList({
           destructive
           onConfirm={confirmDelete}
         />
-      </>
-    </TooltipProvider>
+    </>
   );
 }
 
@@ -785,6 +884,20 @@ function rowMetaFor(c: ContactListItem): ContactRowMeta {
   return meta;
 }
 
+type ActiveClosenessTooltip = {
+  el: HTMLElement;
+  tierHint: string;
+};
+
+type ActiveFollowUpPopover = {
+  el: HTMLElement;
+  contactId: string;
+  contactName: string;
+  nextFollowUpAt?: string | Date | null;
+  overdue: boolean;
+  scheduledLabel: string | null;
+};
+
 const TOUR_LEAD_NAME = examplePerson("priya").fullName;
 
 const ContactRow = memo(function ContactRow({
@@ -794,7 +907,11 @@ const ContactRow = memo(function ContactRow({
   marked,
   importKey,
   deleteDisabled,
-  onOpenDraft,
+  followUpOpen,
+  followUpPopoverId,
+  onShowTip,
+  onHideTip,
+  onToggleFollowUp,
   onRequestDelete,
 }: {
   c: ContactListItem;
@@ -804,7 +921,11 @@ const ContactRow = memo(function ContactRow({
   marked: boolean;
   importKey: string;
   deleteDisabled: boolean;
-  onOpenDraft: (contact: { id: string; name: string }) => void;
+  followUpOpen: boolean;
+  followUpPopoverId: string;
+  onShowTip: (el: HTMLElement, tierHint: string, immediate?: boolean) => void;
+  onHideTip: (el?: HTMLElement) => void;
+  onToggleFollowUp: (next: ActiveFollowUpPopover) => void;
   onRequestDelete: (id: string) => void;
 }) {
   // The guided tour's "open a person" stop is about its example lead (Priya), and only her row is
@@ -994,6 +1115,8 @@ const ContactRow = memo(function ContactRow({
               closeness={c.closeness}
               relationshipScore={c.relationshipScore}
               closenessTier={c.closenessTier}
+              onShowTip={onShowTip}
+              onHideTip={onHideTip}
             />
 
             {/* Phones give this width to the name: LinkedIn, follow-up and delete all
@@ -1027,7 +1150,9 @@ const ContactRow = memo(function ContactRow({
                 nextFollowUpAt={c.nextFollowUpAt}
                 overdue={overdue}
                 scheduledLabel={scheduledLabel}
-                onOpenDraft={onOpenDraft}
+                open={followUpOpen}
+                popoverId={followUpPopoverId}
+                onToggle={onToggleFollowUp}
               />
 
               <DeleteRowButton
@@ -1281,10 +1406,14 @@ function ClosenessChip({
   closeness,
   relationshipScore,
   closenessTier,
+  onShowTip,
+  onHideTip,
 }: {
   closeness?: number;
   relationshipScore: number;
   closenessTier?: "inner" | "mid" | "outer";
+  onShowTip: (el: HTMLElement, tierHint: string, immediate?: boolean) => void;
+  onHideTip: (el?: HTMLElement) => void;
 }) {
   const label =
     typeof closeness === "number"
@@ -1307,38 +1436,43 @@ function ClosenessChip({
       : `${label}, relationship strength${tierHint}. Show what this means.`;
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        type="button"
-        aria-label={accessibleLabel}
-        className={cn(
-          "rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring/50",
-          chipClass
-        )}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-      >
-        {label}
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-[240px] text-left leading-snug">
-        Closeness: how close Orbit thinks you are, from how recently and how often
-        you talk, plus relationship strength and fit with your goals{tierHint}.
-      </TooltipContent>
-    </Tooltip>
+    <button
+      type="button"
+      aria-label={accessibleLabel}
+      className={cn(
+        "rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums outline-none",
+        "focus-visible:ring-2 focus-visible:ring-ring/50",
+        chipClass
+      )}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "touch") onShowTip(e.currentTarget, tierHint);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== "touch") onHideTip(e.currentTarget);
+      }}
+      onFocus={(e) => onShowTip(e.currentTarget, tierHint, true)}
+      onBlur={(e) => onHideTip(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onHideTip(e.currentTarget);
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onShowTip(e.currentTarget, tierHint, true);
+      }}
+    >
+      {label}
+    </button>
   );
 }
 
 /**
  * The follow-up control on a row.
  *
- * The popover stays per-row because it anchors to this button. The draft sheet does not —
- * it is a full-screen dialog, identical for every contact, and only ever open for one at a
- * time. Instantiating one per row meant a network of 3,000 contacts mounted 3,000 dialog
- * roots that would never open, so it is raised to a single instance the list owns and this
- * button merely requests.
+ * Both the popover and the draft sheet are raised to a single instance the list owns —
+ * this button is a plain `<button>` that hands the list its element as the popover anchor.
+ * That keeps a page of 50 contacts from mounting 50 popover roots, 50 trigger wrappers,
+ * 50 state hooks, and 50 dialog roots.
  */
 function FollowUpRowButton({
   contactId,
@@ -1346,79 +1480,58 @@ function FollowUpRowButton({
   nextFollowUpAt,
   overdue,
   scheduledLabel,
-  onOpenDraft,
+  open,
+  popoverId,
+  onToggle,
 }: {
   contactId: string;
   contactName: string;
   nextFollowUpAt?: string | Date | null;
   overdue: boolean;
   scheduledLabel: string | null;
-  onOpenDraft: (contact: { id: string; name: string }) => void;
+  open: boolean;
+  popoverId: string;
+  onToggle: (next: ActiveFollowUpPopover) => void;
 }) {
-  const [popoverOpen, setPopoverOpen] = useState(false);
-
   return (
-    <>
-      <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-        <PopoverTrigger
-          type="button"
-          aria-label={
-            overdue
-              ? `Follow-up overdue${scheduledLabel ? ` since ${scheduledLabel}` : ""}`
-              : scheduledLabel
-                ? `Follow-up due ${scheduledLabel}`
-                : "Set follow-up"
-          }
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "icon-sm" }),
-            "tap-target relative shrink-0 text-muted-foreground",
-            overdue && "text-warning hover:text-warning"
-          )}
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          <CalendarClock className="size-4" />
-          {overdue && (
-            <span
-              aria-hidden
-              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning ring-2 ring-card"
-            />
-          )}
-        </PopoverTrigger>
-        <PopoverContent
-          className="space-y-2"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Easy follow-up
-            </p>
-            {scheduledLabel && (
-              <p
-                className={cn(
-                  "text-xs",
-                  overdue ? "font-medium text-warning" : "text-muted-foreground"
-                )}
-              >
-                {overdue ? "Overdue" : "Due"} {scheduledLabel}
-              </p>
-            )}
-          </div>
-          <EasyFollowUp
-            contactId={contactId}
-            contactName={contactName}
-            nextFollowUpAt={nextFollowUpAt}
-            compact
-            embedDraftSheet={false}
-            onFollowUpClick={() => {
-              setPopoverOpen(false);
-              onOpenDraft({ id: contactId, name: contactName });
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-    </>
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={open ? popoverId : undefined}
+      aria-haspopup="dialog"
+      data-popup-open={open ? "" : undefined}
+      aria-label={
+        overdue
+          ? `Follow-up overdue${scheduledLabel ? ` since ${scheduledLabel}` : ""}`
+          : scheduledLabel
+            ? `Follow-up due ${scheduledLabel}`
+            : "Set follow-up"
+      }
+      className={cn(
+        buttonVariants({ variant: "ghost", size: "icon-sm" }),
+        "tap-target relative shrink-0 text-muted-foreground",
+        overdue && "text-warning hover:text-warning"
+      )}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle({
+          el: e.currentTarget,
+          contactId,
+          contactName,
+          nextFollowUpAt,
+          overdue,
+          scheduledLabel,
+        });
+      }}
+    >
+      <CalendarClock className="size-4" />
+      {overdue && (
+        <span
+          aria-hidden
+          className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning ring-2 ring-card"
+        />
+      )}
+    </button>
   );
 }
 
