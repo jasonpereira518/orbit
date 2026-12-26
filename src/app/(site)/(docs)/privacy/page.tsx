@@ -441,7 +441,8 @@ export default function PrivacyPage() {
             <p>
               You can read, edit or turn these off under &ldquo;How I like things written&rdquo; in
               Chat. Turning them off deletes the rules and the kept drafts, and Orbit stops keeping
-              new ones. Deleting your preferences deletes both too.
+              new ones. Deleting your preferences deletes both too, and if you had turned them off,
+              they stay off.
             </p>
           </DocCallout>
           <DocCallout title="Matching your writing style">
@@ -483,13 +484,12 @@ export default function PrivacyPage() {
               about two years after its text was last used or suggested.
             </p>
             <p>
-              Once Orbit has a description of your writing, or messages of yours to follow, you can
-              turn this off under &ldquo;How I like things written&rdquo; in Chat, and read or edit
-              the description there. Turning it off deletes the description and stops Orbit using
-              your messages and sent mail this way. Orbit keeps the fingerprints and goes on making
-              them, so its drafts aren&rsquo;t mistaken for your writing if you turn it on again.
-              Deleting your preferences deletes the description, the fingerprints and the record of
-              when this began. If you had turned this off, it stays off.
+              You can turn this off under &ldquo;How I like things written&rdquo; in Chat, and read
+              or edit the description there. Turning it off deletes the description and stops Orbit
+              using your messages and sent mail this way. Orbit keeps the fingerprints and goes on
+              making them, so its drafts aren&rsquo;t mistaken for your writing if you turn it on
+              again. Deleting your preferences deletes the description, the fingerprints and the
+              record of when this began. If you had turned this off, it stays off.
             </p>
           </DocCallout>
         </DocSection>

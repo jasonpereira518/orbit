@@ -272,7 +272,8 @@ export function AiSettings({
           onSaved={() => {}}
         />
         {/* The relationship engine: reads imported conversations in the background on this
-            account's AI. Off stops new reads; the messages and what was learned stay. */}
+            account's AI. Off stops it, and style examples from imported messages; the messages
+            and what was learned stay. What else reads them: `saveMessageReadingEnabled`. */}
         <SwitchRow
           icon={<MessagesSquare />}
           tone="var(--primary)"
