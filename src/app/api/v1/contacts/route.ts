@@ -9,14 +9,14 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
-import { apiError, apiHandler, apiOk, readJson, deferTelemetry } from "@/lib/api/http";
+import { apiError, apiHandler, apiOk, readJson } from "@/lib/api/http";
+import { publicContact } from "@/lib/api/public-contact";
 import { contactCreateBody, contactsQuery, parseQuery } from "@/lib/api/schemas";
 import { hybridSearchContacts } from "@/lib/hybrid-search";
 import { trackSearchPerformed } from "@/lib/search-events";
 import { createContactForUser } from "@/lib/contact-writes";
 import { DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
 import { findConfidentDuplicate } from "@/lib/contact-resolve";
-import { enqueueWebhookEvent } from "@/lib/webhooks/dispatch";
 import { decodeIsoIdCursor, encodeIsoIdCursor } from "@/lib/cursor";
 import { auditUntrustedWrite, cleanAgentContactFields } from "@/lib/ai-security";
 
@@ -38,33 +38,6 @@ function decodeCursor(cursor: string): { createdAt: Date; id: string } | null {
   const createdAt = new Date(parts.iso);
   if (Number.isNaN(createdAt.getTime())) return null;
   return { createdAt, id: parts.id };
-}
-
-/** The one contact shape the API returns, shared by search, create and webhook payloads. */
-function publicContact(c: {
-  id: string;
-  fullName: string;
-  company?: string | null;
-  title?: string | null;
-  email?: string | null;
-  location?: string | null;
-  linkedinUrl?: string | null;
-  closenessTier?: string | null;
-  lastInteractionAt?: Date | string | null;
-}) {
-  return {
-    id: c.id,
-    name: c.fullName,
-    company: c.company ?? null,
-    title: c.title ?? null,
-    email: c.email ?? null,
-    location: c.location ?? null,
-    linkedinUrl: c.linkedinUrl ?? null,
-    closenessTier: c.closenessTier ?? null,
-    lastInteractionAt: c.lastInteractionAt
-      ? new Date(c.lastInteractionAt).toISOString()
-      : null,
-  };
 }
 
 export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (request, { caller }) => {
@@ -197,7 +170,7 @@ export const POST = apiHandler({ scope: "write", bucket: "apiWrite" }, async (re
     { skipRevalidate: true }
   );
 
-  const shaped = publicContact(created);
-  deferTelemetry(() => enqueueWebhookEvent(caller.userId, "contact.created", shaped));
-  return apiOk({ created: true, matched: false, contact: shaped }, { status: 201 });
+  // `createContactForUser` raises `contact.created` itself, for this path and every other one
+  // (`@/lib/webhooks/app-events`), so it is not enqueued again here.
+  return apiOk({ created: true, matched: false, contact: publicContact(created) }, { status: 201 });
 });
