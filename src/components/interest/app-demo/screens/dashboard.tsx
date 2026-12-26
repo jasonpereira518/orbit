@@ -34,7 +34,7 @@ function StatCard({
   return (
     <button type="button" onClick={onClick} className={cn(CARD, "p-4 text-left transition-colors hover:border-primary/40")}>
       <div className="flex items-center justify-between">
-        <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+        <p className="type-support">{label}</p>
         <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
       </div>
       <p className={cn(DISPLAY, "mt-3 text-3xl tabular-nums")}>{value}</p>
@@ -101,7 +101,7 @@ export function DashboardScreen() {
             Network depth
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">How close your network feels and how people connect to each other</p>
-          <p className="mt-4 text-xs uppercase tracking-wide text-muted-foreground">Relationship strength</p>
+          <p className="type-support mt-4 font-medium">Relationship strength</p>
           <div className="mt-2 flex h-2.5 overflow-hidden rounded-full" aria-hidden="true">
             {strength.map((t) => (
               <span key={t.label} className={t.dot} style={{ width: `${(t.v / n) * 100}%` }} />
@@ -123,7 +123,7 @@ export function DashboardScreen() {
             your network
           </p>
           <div className="mt-4 border-t border-border/60 pt-4">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Peer connections</p>
+            <p className="type-support font-medium">Peer connections</p>
             <dl className="mt-2 grid grid-cols-3 gap-3">
               {[
                 ["Contacts", n],
@@ -131,7 +131,7 @@ export function DashboardScreen() {
                 ["Avg links", ((links * 2) / n).toFixed(1)],
               ].map(([k, v]) => (
                 <div key={String(k)}>
-                  <dt className="text-2xs uppercase text-muted-foreground">{k}</dt>
+                  <dt className="type-meta">{k}</dt>
                   <dd className={cn(DISPLAY, "text-2xl tabular-nums")}>{v}</dd>
                 </div>
               ))}
