@@ -206,18 +206,27 @@ export async function claimPendingThreads(userId: string, limit: number, now: Da
   const token = randomUUID();
   const rows = rowsOf<{ id: string; thread_id: string; subject: string; participants: unknown }>(
     await db.execute(sql`
-      UPDATE email_threads
+      -- MATERIALIZED CTE with FOR UPDATE SKIP LOCKED, and the claim predicate repeated on the
+      -- UPDATE: concurrent claimers (a tick, a self-continuation, a post-connect kick) can no
+      -- longer take the same rows, and LIMIT means n rows (an IN-subquery may be re-run per
+      -- outer row). Same pattern as connectors/outbox.ts.
+      WITH due AS MATERIALIZED (
+        SELECT id FROM email_threads
+         WHERE user_id = ${userId}
+           AND status = 'pending_ai'
+           AND (claimed_at IS NULL OR claimed_at <= ${now})
+         ORDER BY processed_at DESC
+         LIMIT ${limit}
+         FOR UPDATE SKIP LOCKED
+      )
+      UPDATE email_threads AS t
          SET status = 'claimed', claim_token = ${token}::uuid, claimed_at = ${now}, updated_at = ${now}
-       WHERE user_id = ${userId}
-         AND id IN (
-           SELECT id FROM email_threads
-            WHERE user_id = ${userId}
-              AND status = 'pending_ai'
-              AND (claimed_at IS NULL OR claimed_at <= ${now})
-            ORDER BY processed_at DESC
-            LIMIT ${limit}
-         )
-      RETURNING id, thread_id, subject, participants
+        FROM due
+       WHERE t.id = due.id
+         AND t.user_id = ${userId}
+         AND t.status = 'pending_ai'
+         AND (t.claimed_at IS NULL OR t.claimed_at <= ${now})
+      RETURNING t.id, t.thread_id, t.subject, t.participants
     `)
   );
   return rows.map((r) => ({
