@@ -280,9 +280,10 @@ export async function saveChatAutoApply(enabled: boolean) {
 
 /**
  * The "Read imported messages" switch on the AI settings page (the relationship engine, see
- * `messageReadingEnabled` above). Off stops every new read: the runner, the hourly sweep and the
- * origin pass all check the column. Messages stay on the timelines and what was already learned
- * stays. Turned back on, the engine catches up on what arrived meanwhile.
+ * `messageReadingEnabled` above). Off stops the relationship engine (the runner, the hourly sweep
+ * and the origin pass) and style examples from imported messages. Search indexing, the LinkedIn
+ * timeline reader, the contact brief and drafts do not check it. Messages stay on the timelines and
+ * what was already learned stays. Turned back on, the engine catches up on what arrived meanwhile.
  */
 export async function saveMessageReadingEnabled(enabled: boolean) {
   const userId = await requireUserId();

@@ -286,7 +286,7 @@ export function AiSettings({
             return { ok: true };
           }}
           done={(on) =>
-            on ? "Orbit will read imported messages" : "Imported messages stay saved, and Orbit won’t summarize new ones"
+            on ? "Orbit will read imported messages" : "New imported messages won’t update conversation summaries or follow-ups"
           }
           onSaved={() => {}}
         />

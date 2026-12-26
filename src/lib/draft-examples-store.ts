@@ -61,7 +61,8 @@ export async function pickExamples(
   // "" is a style they turned off; NULL is one that was never built.
   if (!settings || (settings.writingStyleProfile === "" && !evenIfOff) || !(await voiceOn(userId))) return [];
   const since = await ownWordsSince(userId);
-  // "Read imported messages" off promises AI won't read them. What they sent from Orbit still counts.
+  // "Read imported messages" off: no imported message is a style example (search, the timeline
+  // reader, the brief and drafts don't check it). What they sent from Orbit still counts.
   const imports = settings.relationshipEngineEnabled !== 0;
 
   const sameChannel = sql<boolean>`${interactions.interactionType} = ${(to.channel && TYPE_OF[to.channel]) ?? ""}`;
