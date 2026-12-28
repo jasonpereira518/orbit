@@ -1,17 +1,21 @@
 "use client";
 
 /**
- * A past meeting's title and guest list, editable in place. Before this only chat could rename
- * a meeting or fix who was in it (`saveMeetingDetails` had no UI), so a mis-heard name stayed
- * on the page, and on the speaker labels the transcript derives from the guest list.
+ * A past meeting's header, with its title and guest list editable in place. Before this only
+ * chat could rename a meeting or fix who was in it (`saveMeetingDetails` had no UI), so a
+ * mis-heard name stayed on the page, and on the speaker labels the transcript derives from the
+ * guest list.
  */
 
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Users, X } from "lucide-react";
 import { saveMeetingDetails } from "@/actions/meetings";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { friendlyError } from "@/lib/errors";
 import type { MeetingAttendee } from "@/lib/meeting-sessions";
 import { useSingleFlight } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
@@ -29,13 +33,16 @@ export function MeetingDetailsEditor({
   title: string;
   attendees: MeetingAttendee[];
   /** The date and length line, shown under the title in both modes. */
-  children?: React.ReactNode;
+  children?: ReactNode;
 }) {
   const router = useRouter();
+  const editButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(title);
   const [guests, setGuests] = useState<MeetingAttendee[]>(attendees);
   const [newGuest, setNewGuest] = useState("");
+  const [guestError, setGuestError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const flight = useSingleFlight();
 
@@ -43,138 +50,158 @@ export function MeetingDetailsEditor({
     setDraftTitle(title);
     setGuests(attendees);
     setNewGuest("");
+    setGuestError(null);
+    setFormError(null);
     setEditing(true);
   }
 
-  function addGuest() {
+  function stopEditing() {
+    setEditing(false);
+    // The form that held focus is gone; put it back on the button that opened it.
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+
+  /** The list with the name in the box on it, or null (and says why) when the list is full. */
+  function withNewGuest(): MeetingAttendee[] | null {
     const name = newGuest.trim();
-    if (!name) return;
+    if (!name || guests.some((g) => g.name.toLowerCase() === name.toLowerCase())) return guests;
     if (guests.length >= MAX_GUESTS) {
-      toast.error(`A meeting can list up to ${MAX_GUESTS} guests`);
-      return;
+      setGuestError(`A meeting can list up to ${MAX_GUESTS} guests`);
+      return null;
     }
-    if (guests.some((g) => g.name.toLowerCase() === name.toLowerCase())) {
-      setNewGuest("");
-      return;
-    }
-    setGuests((prev) => [...prev, { name }]);
+    return [...guests, { name }];
+  }
+
+  function addGuest() {
+    const next = withNewGuest();
+    if (!next) return;
+    setGuests(next);
     setNewGuest("");
   }
 
   async function save() {
+    // A name still in the box counts: leaving it there and pressing Save means "add them".
+    const next = withNewGuest();
+    if (!next) return;
+    setFormError(null);
     setSaving(true);
-    const res = await saveMeetingDetails(sessionId, {
-      title: draftTitle.trim() || null,
-      // A name still in the box counts: leaving it there and pressing Save means "add them".
-      attendees: newGuest.trim() && !guests.some((g) => g.name.toLowerCase() === newGuest.trim().toLowerCase())
-        ? [...guests, { name: newGuest.trim() }]
-        : guests,
-    });
-    setSaving(false);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await saveMeetingDetails(sessionId, { title: draftTitle.trim() || null, attendees: next });
+      if (!res.ok) {
+        setFormError(res.error);
+        return;
+      }
+      stopEditing();
+      toast.success("Meeting updated");
+      router.refresh();
+    } catch (error) {
+      setFormError(friendlyError(error, "Couldn’t update the meeting — try again?"));
+    } finally {
+      setSaving(false);
     }
-    setEditing(false);
-    toast.success("Meeting updated");
-    router.refresh();
-  }
-
-  if (!editing) {
-    return (
-      <div className="space-y-2">
-        <div className="flex items-start gap-2">
-          <h1 className="min-w-0 flex-1 font-heading text-3xl text-ink">{title}</h1>
-          <Button type="button" variant="ghost" size="sm" className="mt-1 h-8 shrink-0" onClick={startEditing}>
-            <Pencil className="size-3.5" aria-hidden />
-            Edit
-          </Button>
-        </div>
-        {children}
-        {attendees.length > 0 ? (
-          <p className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Users className="size-4" aria-hidden /> {attendees.map((a) => a.name).join(", ")}
-          </p>
-        ) : null}
-      </div>
-    );
   }
 
   return (
-    <form
-      className="space-y-3 rounded-2xl border border-border/70 bg-card p-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void flight.run(save);
-      }}
-    >
-      <div className="space-y-1.5">
-        <label htmlFor="meeting-title" className="text-xs font-medium text-muted-foreground">
-          Title
-        </label>
-        <Input
-          id="meeting-title"
-          value={draftTitle}
-          onChange={(e) => setDraftTitle(e.target.value)}
-          maxLength={200}
-          placeholder="Untitled meeting"
-        />
-      </div>
-
-      <div className="space-y-1.5">
-        <span className="text-xs font-medium text-muted-foreground">Who was there</span>
-        {guests.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Guests">
-            {guests.map((g) => (
-              <li
-                key={g.name}
-                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background py-0.5 pr-1 pl-2.5 text-sm text-ink"
-              >
-                {g.name}
-                <button
-                  type="button"
-                  className="tap-target rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-ink"
-                  aria-label={`Remove ${g.name}`}
-                  onClick={() => setGuests((prev) => prev.filter((x) => x !== g))}
-                >
-                  <X className="size-3" aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-muted-foreground">No guests listed.</p>
-        )}
-        <div className="flex gap-2">
-          <Input
-            value={newGuest}
-            onChange={(e) => setNewGuest(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                addGuest();
-              }
-            }}
-            maxLength={120}
-            placeholder="Add a name"
-            aria-label="Add a guest"
-            className="h-8 text-sm"
-          />
-          <Button type="button" variant="outline" size="sm" className="h-8" onClick={addGuest} disabled={!newGuest.trim()}>
-            <Plus className="size-3.5" aria-hidden />
-            Add
-          </Button>
+    <div className="space-y-4">
+      <PageHeader
+        back={{ fallbackHref: "/meetings", label: "Meetings" }}
+        title={title}
+        actions={
+          editing ? null : (
+            <Button ref={editButton} type="button" variant="ghost" size="sm" onClick={startEditing}>
+              <Pencil className="size-3.5" aria-hidden />
+              Edit
+            </Button>
+          )
+        }
+      >
+        <div className="mt-2 space-y-2 text-sm text-muted-foreground">
+          {children}
+          {!editing && attendees.length > 0 ? (
+            <p className="flex items-start gap-1.5">
+              <Users className="mt-0.5 size-4 shrink-0" aria-hidden /> {attendees.map((a) => a.name).join(", ")}
+            </p>
+          ) : null}
         </div>
-      </div>
+      </PageHeader>
 
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={saving}>
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </Button>
-      </div>
-    </form>
+      {editing ? (
+        <form
+          aria-label="Edit meeting"
+          className="panel space-y-4 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void flight.run(save);
+          }}
+        >
+          <Field label="Title">
+            <Input
+              autoFocus
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              maxLength={200}
+              placeholder="Untitled meeting"
+            />
+          </Field>
+
+          <Field label="Who was there" error={guestError}>
+            {guests.length > 0 ? (
+              <ul className="flex flex-wrap gap-1.5" aria-label="Guests">
+                {guests.map((g) => (
+                  <li
+                    key={g.name}
+                    className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background py-0.5 pr-1 pl-2.5 text-sm text-ink"
+                  >
+                    {g.name}
+                    <button
+                      type="button"
+                      className="tap-target rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-ink"
+                      aria-label={`Remove ${g.name}`}
+                      onClick={() => {
+                        setGuests((prev) => prev.filter((x) => x !== g));
+                        setGuestError(null);
+                      }}
+                    >
+                      <X className="size-3" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex gap-2">
+              <Input
+                value={newGuest}
+                onChange={(e) => {
+                  setNewGuest(e.target.value);
+                  setGuestError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addGuest();
+                  }
+                }}
+                maxLength={120}
+                placeholder="Add a name"
+              />
+              <Button type="button" variant="outline" onClick={addGuest} disabled={!newGuest.trim()}>
+                <Plus className="size-3.5" aria-hidden />
+                Add
+              </Button>
+            </div>
+          </Field>
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <FormError className="mr-auto">{formError}</FormError>
+            <Button type="button" variant="ghost" size="sm" onClick={stopEditing} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </div>
   );
 }

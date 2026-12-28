@@ -3,7 +3,6 @@
   "src/app/(clerk)/(app)/(main)/events/page.tsx": {"palette":2,"hex":0,"font":0,"dashed":0,"h1":0},
   "src/app/(clerk)/(app)/(main)/graph/page.tsx": {"palette":0,"hex":0,"font":1,"dashed":0,"h1":1},
   "src/app/(clerk)/(app)/(main)/knowledge/page.tsx": {"palette":0,"hex":0,"font":0,"dashed":2,"h1":0},
-  "src/app/(clerk)/(app)/(main)/meetings/[id]/page.tsx": {"palette":0,"hex":0,"font":1,"dashed":0,"h1":1},
   "src/app/(clerk)/(app)/(main)/meetings/page.tsx": {"palette":0,"hex":0,"font":1,"dashed":0,"h1":0},
   "src/app/(clerk)/(app)/(main)/outreach/[id]/page.tsx": {"palette":0,"hex":0,"font":1,"dashed":0,"h1":1},
   "src/app/(clerk)/(app)/(main)/outreach/new/page.tsx": {"palette":0,"hex":0,"font":1,"dashed":0,"h1":1},

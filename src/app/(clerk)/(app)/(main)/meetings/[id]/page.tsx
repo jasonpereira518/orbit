@@ -1,10 +1,9 @@
 import { formatDayTime } from "@/lib/dates";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
-import Link from "next/link";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, Check, Circle, Clock } from "lucide-react";
+import { CalendarDays, Check, Circle, Clock } from "lucide-react";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { requireUserId } from "@/lib/auth";
@@ -129,15 +128,8 @@ export default async function MeetingDetailPage({
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <RenderStamp />
-      <Link
-        href={q ? `/meetings?q=${encodeURIComponent(q)}` : "/meetings"}
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-3.5" /> Meetings
-      </Link>
-
       <MeetingDetailsEditor sessionId={session.id} title={title} attendees={session.attendees ?? []}>
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays className="size-4" />
             {formatDayTime(session.startedAt)}
