@@ -49,7 +49,7 @@ const away = (b: Box, l: { x: number; y: number }) => Math.hypot(Math.max(b.x - 
 export function layoutNames(lights: NamedLight[], stage: Stage, sides: Map<number, number>, picked?: number | null): Map<number, PlacedName> {
   const frame = frameOf(stage);
   const right = stage.w - stage.side - 6;
-  const bottom = stage.h - stage.sheet - 8;
+  const bottom = frame.bottom + 6;
   const taken: Box[] = lights.map((l) => ({ x: l.x - LIGHT, y: l.y - LIGHT, w: LIGHT * 2, h: LIGHT * 2 }));
   const placed = new Map<number, PlacedName>();
   const first = lights.find((l) => l.id === picked);

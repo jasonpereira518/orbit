@@ -93,6 +93,19 @@ An event with no cover photo wears a night sky in its own color (`src/components
 - Gold stars light one after another when the event page opens, once, in under a second. Cards on a list stay still.
 - A real cover photo always wins.
 
+## Your people on Earth
+
+The Constellation's other view (`src/components/graph/earth/`; the rules are in `src/lib/earth/`): the Earth at night from low orbit, with a gold light on every city where you know someone. The page always opens on the sky.
+
+- One light per city, brighter with more people. Towns within 75 km share one, named after the largest: "Raleigh area". With hundreds of cities every light gets smaller, so they stay apart.
+- When names would touch, the city with fewer people loses its name, never its light. The Places list always has every city.
+- A place that is only a state, a country or "Remote" gets no light. Those people are counted under "no city yet", because a light in the wrong city is worse than none.
+- Gold lines go from your own city to the others, faint until you open one. No city of your own, no lines.
+- The land is quiet blue and unlit. The only lights on this Earth are people you know.
+- It glides down from the whole globe the first time in a visit, in about two seconds, and never again until the next. With reduced motion it is simply there.
+- The map is `public/graph/earth-night-1.webp`, made from the landing page's own Earth by `scripts/brand/render-earth-night.ts`. A changed map needs a new number in its name.
+- The city list is GeoNames, free to use with credit (CC BY 4.0). The credit sits at the foot of the Places list and has to stay.
+
 ## Meetings
 
 **Who spoke** is a panel of star trails on a meeting's page (`src/components/meetings/meeting-trails.tsx`; the rules are in `src/lib/meeting-trails.ts`): one trail per voice, brighter and wider where they talked, on a night sky in both modes.

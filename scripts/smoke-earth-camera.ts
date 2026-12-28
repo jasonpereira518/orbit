@@ -17,6 +17,7 @@ import {
   earthAt,
   frameOf,
   inFrame,
+  lightScale,
   opening,
   see,
   shortTurn,
@@ -143,6 +144,20 @@ check("nobody yet still opens somewhere", Number.isFinite(opening([], STAGES["a 
   check("2,000 cities don't hold it up", performance.now() - t0 < 200, Math.round(performance.now() - t0));
 }
 
+console.log("\nLights in a crowd");
+{
+  const [laptop, phone] = [STAGES["a laptop"], STAGES["a phone"]];
+  check("a few dozen cities are full size", lightScale(40, laptop, 1) === 1 && lightScale(12, phone, 1) === 1);
+  check("900 are small enough to tell apart", lightScale(900, laptop, 1) < 0.5, lightScale(900, laptop, 1));
+  check("smaller still on a phone", lightScale(900, phone, 1) < lightScale(900, laptop, 1));
+  check("but never too small to see", lightScale(20000, phone, WHOLE) >= 0.3);
+  check("and they grow as you come closer", lightScale(900, laptop, CLOSEST) > lightScale(900, laptop, 1));
+}
+
+/** The row of buttons along the bottom, when no sheet covers it. */
+const BUTTONS = 48;
+check("a city under the buttons is not in clear view", Object.values(STAGES).every((s) => s.sheet > 0 || !inFrame({ x: 100, y: s.h - 30, z: 1 }, s)));
+
 console.log("\nNames");
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 let worst = 0;
@@ -154,7 +169,7 @@ for (const [name, stage] of Object.entries(STAGES)) {
   const placed = layoutNames(lights, stage, new Map());
   const boxes = [...placed].map(([id, p]) => ({ id, x: p.x, y: p.y, w: lights[id].w, h: lights[id].h }));
   const clash = boxes.some((a, i) => boxes.some((b, j) => i < j && overlap(a, b)));
-  const out = boxes.some((b) => b.x < 0 || b.x + b.w > stage.w - stage.side || b.y < frame.top - 20 || b.y + b.h > stage.h - stage.sheet);
+  const out = boxes.some((b) => b.x < 0 || b.x + b.w > stage.w - stage.side || b.y < frame.top - 20 || b.y + b.h > stage.h - (stage.sheet || BUTTONS));
   const covers = boxes.some((b) => lights.some((l) => l.id !== b.id && overlap(b, { x: l.x - 2, y: l.y - 2, w: 4, h: 4 })));
   if (clash || out || covers) worst++;
   if (clash || out || covers) check(`names are clear of each other on ${name}`, false, { clash, out, covers });

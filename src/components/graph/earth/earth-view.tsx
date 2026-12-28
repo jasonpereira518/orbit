@@ -111,6 +111,7 @@ export function EarthView({ shown }: { shown: boolean }) {
   const empty = data !== null && data.places.length === 0;
   const showPanel = panel !== null && data !== null && (place === null || open !== undefined);
   const underSheet = narrow && showPanel;
+  const side = showPanel && !narrow ? PANEL_W + PANEL_GAP * 2 : 0;
 
   return (
     <div ref={rootRef} className="absolute inset-0 overflow-hidden rounded-2xl bg-night-sky text-white">
@@ -122,7 +123,7 @@ export function EarthView({ shown }: { shown: boolean }) {
       />
 
       {flat && data && (
-        <div className="absolute inset-0 overflow-y-auto px-3 pb-16 pt-16">
+        <div className="absolute inset-y-0 left-0 overflow-y-auto px-3 pb-16 pt-16" style={{ right: side }}>
           <p className="px-2.5 pb-1 text-sm text-white/70">This browser can’t draw the Earth, so here are your cities.</p>
           <EarthPlaces places={data.places} open={place} onPick={pick} />
         </div>
@@ -144,6 +145,7 @@ export function EarthView({ shown }: { shown: boolean }) {
         <EarthSearch
           places={data.places}
           narrow={narrow}
+          side={side}
           inputRef={searchRef}
           open={searching}
           onOpenChange={setSearching}
@@ -179,7 +181,7 @@ export function EarthView({ shown }: { shown: boolean }) {
             </button>
           )}
           {!flat && (
-            <div className="absolute bottom-3 z-20 flex gap-2 transition-[right] duration-base ease-house" style={{ right: showPanel ? PANEL_W + PANEL_GAP * 2 : PANEL_GAP }}>
+            <div className="absolute bottom-3 z-20 flex gap-2 transition-[right] duration-base ease-house" style={{ right: side || PANEL_GAP }}>
               <button type="button" aria-label={whole ? "Come closer" : "See the whole Earth"} title={whole ? "Come closer" : "Whole Earth"} onClick={() => scene.current?.setWhole(!whole)} className={EARTH_ROUND}>
                 {whole ? <ZoomIn className="size-4" aria-hidden /> : <Globe className="size-4" aria-hidden />}
               </button>

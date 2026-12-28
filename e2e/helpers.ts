@@ -52,12 +52,13 @@ export async function ensureOnboarded(page: Page): Promise<void> {
 }
 
 /** Creates a contact through /contacts/new and waits on its profile. */
-export async function createContact(page: Page, fullName: string): Promise<void> {
+export async function createContact(page: Page, fullName: string, location = ""): Promise<void> {
   await page.goto("/contacts/new");
   const name = page.getByLabel("Full name");
   const create = page.getByRole("button", { name: "Add contact", exact: true });
   await untilHydrated(
     async () => {
+      if (location) await page.getByLabel("Location").fill(location);
       await name.fill(fullName);
       await create.click();
     },

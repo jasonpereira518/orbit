@@ -28,6 +28,8 @@ const MIDDLE = 0.66;
 /** Room for the buttons along the top. */
 const TOOLBAR = 58;
 const EDGE = 14;
+/** The row of buttons along the bottom, with room to breathe. A sheet takes its place. */
+const BUTTONS = 54;
 
 /** Narrower than this and a panel goes along the bottom. */
 const NARROW = 640;
@@ -89,7 +91,16 @@ export function see(e: Earth, at: LatLon, lift = 1): Point {
 
 /** The part of the stage nothing covers. */
 export function frameOf(stage: Stage) {
-  return { left: EDGE, right: stage.w - stage.side - EDGE, top: Math.min(TOOLBAR, (stage.h - stage.sheet) * 0.24), bottom: stage.h - stage.sheet - EDGE };
+  return { left: EDGE, right: stage.w - stage.side - EDGE, top: Math.min(TOOLBAR, (stage.h - stage.sheet) * 0.24), bottom: stage.h - (stage.sheet ? stage.sheet + EDGE : BUTTONS) };
+}
+/**
+ * How big to draw each light, 1 being full size. Hundreds of full-size lights run together into
+ * one white blob, and a phone has less Earth to spread them over.
+ */
+export function lightScale(cities: number, stage: Stage, zoom: number): number {
+  const room = (stage.w * stage.h) / 540_000; // a laptop is 1
+  const crowd = cities / Math.max(0.1, room) / 2 ** Math.max(0, zoom - LOW_ORBIT);
+  return clamp((60 / Math.max(1, crowd)) ** 0.3, 0.3, 1);
 }
 /** In clear view: this side of the horizon, and not under a panel or the buttons. */
 export function inFrame(p: Point, stage: Stage): boolean {

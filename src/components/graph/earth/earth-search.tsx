@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 
 const WAIT_MS = 180;
 const CITIES = 4;
+/** Room for the Places button, on both sides so the box stays centered. */
+const PLACES_W = 152;
 /** Compared without capitals or accents, so "sao" finds São Paulo. */
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
@@ -34,6 +36,7 @@ function cityHits(places: EarthPlace[], text: string): EarthPlace[] {
 export function EarthSearch({
   places,
   narrow,
+  side,
   inputRef,
   open,
   onOpenChange,
@@ -43,6 +46,8 @@ export function EarthSearch({
   places: EarthPlace[];
   /** On a phone it is a button until it is needed. */
   narrow: boolean;
+  /** How much of the right side a city's panel covers. */
+  side: number;
   inputRef: RefObject<HTMLInputElement | null>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -98,7 +103,9 @@ export function EarthSearch({
     <div
       ref={boxRef}
       role="search"
-      className={cn("dark absolute top-3 z-30", narrow ? "inset-x-3" : "left-1/2 w-[min(44%,380px)] -translate-x-1/2")}
+      // Centered in what's left between Places and the city panel.
+      style={narrow ? undefined : { left: PLACES_W, right: Math.max(PLACES_W, side) }}
+      className={cn("dark absolute top-3 z-30", narrow ? "inset-x-3" : "mx-auto max-w-95")}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || (!text && !narrow)) return;
         e.stopPropagation();

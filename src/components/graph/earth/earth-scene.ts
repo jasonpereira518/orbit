@@ -1,6 +1,6 @@
 import { EARTH_MAP, EARTH_NAME, EARTH_TIP } from "@/components/graph/earth/earth-look";
 import { earthPainter, type EarthPainter } from "@/components/graph/earth/earth-painter";
-import { WHOLE, between, clampView, drag, earthAt, opening, see, turnTo, type Earth, type Stage, type View } from "@/lib/earth/camera";
+import { WHOLE, between, clampView, drag, earthAt, lightScale, opening, see, turnTo, type Earth, type Stage, type View } from "@/lib/earth/camera";
 import type { EarthData, EarthPlace, LatLon } from "@/lib/earth/earth-types";
 import { distanceKm } from "@/lib/earth/distance";
 import { layoutNames, type NamedLight } from "@/lib/earth/name-layout";
@@ -229,7 +229,8 @@ export function createScene(root: HTMLElement, events: SceneEvents): Scene | nul
 
   function drawLights(e: Earth) {
     seen = [];
-    const size = 0.72 + 0.28 * Math.min(1, view.zoom);
+    const crowd = lightScale(lights.length, stage, view.zoom);
+    const size = (0.72 + 0.28 * Math.min(1, view.zoom)) * crowd;
     for (const light of lights) {
       const p = see(e, light.place);
       const up = clamp01((p.z - 0.04) / 0.1) * on(light.order);
@@ -240,8 +241,9 @@ export function createScene(root: HTMLElement, events: SceneEvents): Scene | nul
     for (let i = seen.length - 1; i >= 0; i--) {
       const { light, x, y, lit: up } = seen[i];
       const r = light.core * size;
-      ctx.globalAlpha = up;
+      ctx.globalAlpha = up * Math.sqrt(crowd);
       ctx.drawImage(glow, x - r * 6.5, y - r * 6.5, r * 13, r * 13);
+      ctx.globalAlpha = up;
       ctx.drawImage(core, x - r * 1.25, y - r * 1.25, r * 2.5, r * 2.5);
     }
     ctx.globalCompositeOperation = "source-over";
