@@ -56,6 +56,10 @@ check(
   kept([{ ...priyaDated, dueDate: noon(10, 7) }, priyaAction]).length === 2
 );
 check(
+  "a window counted from today is compared on that day",
+  dropSupersededWindowDrafts([{ ...priyaDated, dueDate: noon(10, 20) }, priyaAction], (d) => d.contact, (d) => (d === priyaAction ? noon(10, 26) : d.dueDate)).length === 1
+);
+check(
   "two window drafts never supersede each other",
   kept([priyaAction, { ...priyaAction, title: "Follow up with Priya about the PM role" }]).length === 2
 );

@@ -129,10 +129,11 @@ async function leaseChecks() {
     ON CONFLICT (id) DO UPDATE SET holder = 'builder-that-died', expires_at = now() - interval '55 minutes'`);
   await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
 
-  const stealStarted = Date.now();
-  const stolen = await reconcileSchema();
+  // The lock tries every two seconds, so within one second it tries once: only a lease taken then
+  // can sweep. Not timed: a sweep takes one to three seconds, by what else the machine is running.
+  const stolen = await reconcileSchema({ lockWaitMs: 1000, onLockTimeout: "skip" });
   check("an expired lease is taken immediately, not waited out",
-    Date.now() - stealStarted < 2000 && stolen.applied === true, `${Date.now() - stealStarted}ms`);
+    stolen.applied === true && !stolen.lockTimedOut, JSON.stringify(stolen));
   check("nothing failed on the stolen sweep", stolen.failed.length === 0);
 
   // A runtime cold start meeting a builder's live lease must give up fast and not sweep.

@@ -54,7 +54,7 @@ import { createEventForUser, deleteEventForUser, getEventForUser, setSpokeToForU
 import { addCalendarMeeting, removeCalendarMeeting } from "@/lib/calendar-write";
 import { reportError } from "@/lib/report-error";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
-import { dueDayOf, wallTimeToUtc, ymdInZone } from "@/lib/reminder-due-bucket";
+import { addDaysYmd, dueDayOf, wallTimeToUtc, ymdInZone } from "@/lib/reminder-due-bucket";
 import { createReminderForUser, scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
 import {
   completeReminder,
@@ -71,14 +71,17 @@ import {
 
 export type { ChatWrite, CommitOutcome, ProposalScope, UndoStep } from "@/lib/tools/chat-write-kit";
 
-/** A due date inside the window `createReminderForUser` accepts, as ISO, or null. */
-function dueWithinYear(raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw) return null;
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return null;
-  const now = Date.now();
-  if (d.getTime() < now - 86_400_000 || d.getTime() > now + 365 * 86_400_000) return null;
-  return d.toISOString();
+/**
+ * A due date as ISO, refused outside the next year. Counted in the user's days, not hours: at 8 PM
+ * in New York, "today" is UTC midnight 25 hours ago. Yesterday passes, for a card accepted after
+ * midnight.
+ */
+async function dueWithinYear(userId: string, raw: unknown, refusal = "That date is outside the next year"): Promise<string> {
+  const tz = await viewerTimeZone(userId);
+  const day = dueDayOf(s(raw), tz);
+  const today = ymdInZone(new Date(), tz);
+  if (!day || day < addDaysYmd(today, -1) || day > addDaysYmd(today, 366)) throw new UserFacingError(refusal);
+  return new Date(s(raw)).toISOString();
 }
 
 /**
@@ -367,7 +370,8 @@ const CORE_WRITES: readonly ChatWrite[] = [
       title: z.string().min(1).max(200),
       contactId: uuid.optional(),
       description: z.string().max(2000).optional(),
-      due_date: z.string().max(40).optional().describe("YYYY-MM-DD, or YYYY-MM-DDTHH:mm in the user's time zone; within a year."),
+      // Refused here, "tonight" goes back to the model to fix; at the tap it would only fail.
+      due_date: z.string().max(40).regex(/^(?:$|\d{4}-\d{2}-\d{2})/, "Use YYYY-MM-DD or YYYY-MM-DDTHH:mm.").optional().describe("YYYY-MM-DD, or YYYY-MM-DDTHH:mm in the user's time zone; within a year."),
       asked_for: askedFor,
     },
     tier: "auto",
@@ -376,16 +380,16 @@ const CORE_WRITES: readonly ChatWrite[] = [
     normalize: (i, { timeZone }) => (i.due_date ? { ...i, due_date: atInstant(i.due_date, timeZone) } : i),
     preview(i, sc) {
       const at = wallLabel(i.due_date);
-      const due = at ? null : dueWithinYear(i.due_date);
+      const due = at ? null : dueDayOf(s(i.due_date), "UTC");
       const who = i.contactId ? ` — ${name(sc.contacts, i.contactId, "this contact")}` : "";
-      return `Remind you: ${text(i.title, 200)}${who}${at ? `, ${at}` : due ? ` by ${due.slice(0, 10)}` : ""}`;
+      return `Remind you: ${text(i.title, 200)}${who}${at ? `, ${at}` : due ? ` by ${due}` : ""}`;
     },
     async commit(userId, i) {
       const row = await createReminderForUser(userId, {
         title: text(i.title, 200),
         contactId: i.contactId ? s(i.contactId) : undefined,
         description: i.description ? text(i.description, 2000) : undefined,
-        dueDate: dueWithinYear(i.due_date) ?? undefined,
+        dueDate: i.due_date ? await dueWithinYear(userId, i.due_date) : undefined,
         reminderType: "manual",
         // A chat card the person accepted, which `followup_set` counts as a suggestion.
       }, { origin: "suggestion" });
@@ -423,8 +427,7 @@ const CORE_WRITES: readonly ChatWrite[] = [
       return `Add “${text(i.title, 200)}”${who}, ${at}${where}`;
     },
     async commit(userId, i) {
-      const startsAt = dueWithinYear(i.starts_at);
-      if (!startsAt) throw new UserFacingError("That time is outside the next year");
+      const startsAt = await dueWithinYear(userId, i.starts_at, "That time is outside the next year");
       const details = [
         i.location ? `Where: ${text(i.location, 200)}` : null,
         i.duration_min ? `${Number(i.duration_min)} min` : null,
@@ -497,8 +500,7 @@ const CORE_WRITES: readonly ChatWrite[] = [
     refs: (i) => ({ reminders: [s(i.reminderId)] }),
     preview: (i, sc) => `Move “${name(sc.reminders, i.reminderId, "this reminder")}” to ${s(i.due_date).slice(0, 10)}`,
     async commit(userId, i) {
-      const due = dueWithinYear(`${s(i.due_date).slice(0, 10)}T12:00:00Z`);
-      if (!due) throw new UserFacingError("That date is outside the next year");
+      const due = await dueWithinYear(userId, `${s(i.due_date).slice(0, 10)}T12:00:00Z`);
       const snap = await snoozeReminderTo(userId, s(i.reminderId), new Date(due));
       if (!snap) throw new UserFacingError("That reminder is gone — it may have been deleted");
       return { resultId: s(i.reminderId), href: "/reminders", undo: { tool: "unsnooze_reminder", input: { snapshot: snap } } };
@@ -553,7 +555,8 @@ const CORE_WRITES: readonly ChatWrite[] = [
       return `Add the event “${text(i.title, 200)}”${i.starts_on ? ` on ${s(i.starts_on).slice(0, 10)}` : ""}${where ? ` at ${where}` : ""}`;
     },
     async commit(userId, i) {
-      const startsAt = i.starts_on ? new Date(`${s(i.starts_on).slice(0, 10)}T12:00:00Z`) : null;
+      // As the add dialog stores a day: UTC midnight and no zone, which the event pages read as a date alone.
+      const startsAt = i.starts_on ? new Date(`${s(i.starts_on).slice(0, 10)}T00:00:00Z`) : null;
       const row = await createEventForUser(userId, {
         title: text(i.title, 200),
         startsAt: startsAt && !Number.isNaN(startsAt.getTime()) ? startsAt : null,

@@ -6,7 +6,6 @@ import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { History, X } from "lucide-react";
-import { addDays } from "date-fns";
 import { longRelativeLabel } from "@/lib/relative-date";
 import { toast } from "@/lib/toast";
 import { useCornerClearanceAbove } from "@/lib/corner-clearance";
@@ -52,6 +51,8 @@ import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import type { SaveNoteBatchOutput } from "@/lib/note-batch-save";
 import {
   pickLockedParticipant,
+  windowDueDate,
+  windowFromToday,
   withLockedSeedPerson,
   type PreviewMention,
 } from "@/lib/note-batches";
@@ -1416,8 +1417,9 @@ export function BulkNotesPanel({
           {(() => {
             const itemCount = accepted.reduce((n, i) => n + i.parsed.action_items.length, 0);
             if (itemCount === 0) return null;
+            const anchorDay = new Date(`${anchorIso}T12:00:00`);
             const dueLabel = anchorIso
-              ? formatDay(addDays(new Date(`${anchorIso}T12:00:00`), 14))
+              ? formatDay(windowFromToday(windowDueDate(anchorDay), anchorDay, new Date()))
               : "in 2 weeks";
             return (
               <p className="text-xs text-muted-foreground">

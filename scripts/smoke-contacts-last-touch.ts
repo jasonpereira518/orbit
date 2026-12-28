@@ -32,6 +32,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, interactions, userSettings } from "../src/db/schema";
 import { listContactsPage } from "../src/actions/contacts";
+import { buildSnapshot } from "../src/lib/extension/resolve";
 import {
   CONTACT_SORTS,
   QUIET_OPTIONS,
@@ -236,6 +237,8 @@ async function dbChecks() {
     check("the row shows the last real conversation, not the booked one", daysOld(shown(quietId)) === 200, String(shown(quietId)));
     check("  the day before too", daysOld(shown(tomorrowId)) === 150, String(shown(tomorrowId)));
     check("  and a note dated ahead keeps its date", (shown(todayId)?.getTime() ?? 0) > Date.now(), String(shown(todayId)));
+    const { snapshot } = (await buildSnapshot(USER, quietId, []))!;
+    check("the extension's recent list holds what happened, not what is booked", snapshot.recentInteractions.length === 1 && daysOld(new Date(snapshot.recentInteractions[0]!.interactionDate!)) === 200, JSON.stringify(snapshot.recentInteractions));
     const paged = await walk({ sort: "last_touch" });
     check("paging past them drops and repeats nobody", paged.length === all.length && new Set(paged).size === all.length, `${paged.length} of ${all.length}`);
   }

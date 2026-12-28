@@ -407,8 +407,31 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
         runId = run.id;
         await mark("read");
 
+        // Read beside the rest, and shared: the signals need the zone it holds.
+        const settingsRead = db
+          .select({
+            tz: userSettings.radarDigestTz,
+            lastRunAt: userSettings.radarLastRunAt,
+            dailyEnabled: userSettings.radarDailyEnabled,
+            // The last weekly build, on the same statement: the run's mode depends on it.
+            lastWeeklyAt: sql<string | Date | null>`(SELECT max(started_at) FROM radar_runs WHERE user_id = ${userId} AND status = 'ok' AND stats ->> 'mode' = 'weekly')`,
+            goals: sql<string[]>`COALESCE(ARRAY(SELECT text FROM user_goals WHERE user_id = ${userId} AND active = 1 ORDER BY created_at DESC LIMIT 8), ARRAY[]::text[])`,
+            autoProjects: userSettings.radarAutoProjects,
+            radarSteering: userSettings.radarSteering,
+            careerProfile: userSettings.careerProfile,
+            compedPlan: userSettings.compedPlan,
+            lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
+            subscriptionPlan: userSettings.subscriptionPlan,
+            subscriptionStatus: userSettings.subscriptionStatus,
+            subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
+          })
+          .from(userSettings)
+          .where(eq(userSettings.userId, userId))
+          .limit(1)
+          .then(([r]) => r ?? null)
+          .catch(() => null);
         const [signals, emailSignals, targetKeys, live, outcomes, tallies, settingsRow, initialProjects, busyEvents, personalCadenceMap] = await Promise.all([
-          produceInternalSignals(userId, now),
+          produceInternalSignals(userId, now, settingsRead.then((r) => resolveTimeZone(r?.tz))),
           // Events read from the user's mail, for accounts that opted in. A failure costs the
           // run these signals, never its list.
           produceEmailSignals(userId, now).catch((err) => {
@@ -428,28 +451,7 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
             reportUnlessQuiet(err, { where: "job.radar.model", userId, level: "warning" });
             return null;
           }),
-          db
-            .select({
-              tz: userSettings.radarDigestTz,
-              lastRunAt: userSettings.radarLastRunAt,
-              dailyEnabled: userSettings.radarDailyEnabled,
-              // The last weekly build, on the same statement: the run's mode depends on it.
-              lastWeeklyAt: sql<string | Date | null>`(SELECT max(started_at) FROM radar_runs WHERE user_id = ${userId} AND status = 'ok' AND stats ->> 'mode' = 'weekly')`,
-              goals: sql<string[]>`COALESCE(ARRAY(SELECT text FROM user_goals WHERE user_id = ${userId} AND active = 1 ORDER BY created_at DESC LIMIT 8), ARRAY[]::text[])`,
-              autoProjects: userSettings.radarAutoProjects,
-              radarSteering: userSettings.radarSteering,
-              careerProfile: userSettings.careerProfile,
-              compedPlan: userSettings.compedPlan,
-              lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
-              subscriptionPlan: userSettings.subscriptionPlan,
-              subscriptionStatus: userSettings.subscriptionStatus,
-              subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
-            })
-            .from(userSettings)
-            .where(eq(userSettings.userId, userId))
-            .limit(1)
-            .then(([r]) => r ?? null)
-            .catch(() => null),
+          settingsRead,
           listActiveProjectsForUser(userId).catch(() => [] as UserProject[]),
           loadBusyCalendarEvents(userId, now).catch(() => [] as BusyCalendarEvent[]),
           loadPersonalCadence(userId, now).catch(() => new Map<string, PersonalCadence>()),
