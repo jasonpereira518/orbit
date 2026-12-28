@@ -108,7 +108,7 @@ export function MeetingDetailsEditor({
         title={title}
         actions={
           editing ? null : (
-            <Button ref={editButton} type="button" variant="ghost" size="sm" onClick={startEditing}>
+            <Button ref={editButton} type="button" variant="outline" size="sm" onClick={startEditing}>
               <Pencil className="size-3.5" aria-hidden />
               Edit
             </Button>
