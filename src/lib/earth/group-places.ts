@@ -5,6 +5,7 @@
  * and Chapel Hill are one dot, and three stacked dots can't be tapped. It is decided by real
  * distance, never by what overlaps on screen, or the counts would change as you zoom.
  */
+import { distanceKm } from "@/lib/earth/distance";
 import { matchPlace, type City, type CityIndex } from "@/lib/earth/match-place";
 
 export const AREA_KM = 75;
@@ -23,14 +24,6 @@ export type Place = {
   typed: string[];
 };
 export type Grouped = { places: Place[]; unplaced: { count: number; typed: string[] } };
-
-const RAD = Math.PI / 180;
-export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const dLat = (b.lat - a.lat) * RAD;
-  const dLon = (b.lon - a.lon) * RAD;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin(dLon / 2) ** 2;
-  return 12_742 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 export function groupPlaces(index: CityIndex, rows: PlaceRow[]): Grouped {
   const found = new Map<City, { count: number; typed: string[] }>();

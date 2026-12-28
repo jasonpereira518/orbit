@@ -34,6 +34,11 @@ const SPOTS: ((w: number, h: number, gap: number) => [number, number])[] = [
   (w, h, g) => [-w * 0.8, g],
   (w, h, g) => [-w * 0.2, -g - h],
   (w, h, g) => [-w * 0.8, -g - h],
+  // Tucked in close, for a crowded coast at the edge of a phone.
+  (w, h, g) => [-w * 0.5, g - 5],
+  (w, h, g) => [-w * 0.35, g - 5],
+  (w, h, g) => [-w * 0.65, g - 5],
+  (w, h, g) => [-w * 0.12, g - 5],
 ];
 const LIGHT = 7;
 
@@ -48,21 +53,26 @@ export function layoutNames(lights: NamedLight[], stage: Stage, sides: Map<numbe
   const taken: Box[] = lights.map((l) => ({ x: l.x - LIGHT, y: l.y - LIGHT, w: LIGHT * 2, h: LIGHT * 2 }));
   const placed = new Map<number, PlacedName>();
   const first = lights.find((l) => l.id === picked);
-  for (const l of first ? [first, ...lights.filter((o) => o !== first)] : lights) {
-    const gap = (l === first ? 20 : 12) + l.r * 0.6;
-    const was = sides.get(l.id);
-    const order = was === undefined ? SPOTS.keys() : [was, ...SPOTS.keys()];
-    for (const spot of order) {
-      const [dx, dy] = SPOTS[spot](l.w, l.h, gap);
-      const box = { x: l.x + dx, y: l.y + dy, w: l.w, h: l.h };
-      if (box.x < 6 || box.x + box.w > right || box.y < frame.top - 6 || box.y + box.h > bottom) continue;
-      if (taken.some((t) => touch(box, t))) continue;
-      const own = away(box, l) * 1.12;
-      if (lights.some((o) => o !== l && away(box, o) <= own)) continue;
-      taken.push(box);
-      placed.set(l.id, { x: box.x, y: box.y, spot });
-      break;
+  const inOrder = first ? [first, ...lights.filter((o) => o !== first)] : lights;
+  // Twice: once its neighbours have their own names beside them, a name can sit closer to their
+  // lights and still not be taken for theirs.
+  for (const again of [false, true])
+    for (const l of inOrder) {
+      if (placed.has(l.id)) continue;
+      const gap = (l === first ? 20 : 12) + l.r * 0.6;
+      const was = sides.get(l.id);
+      const order = was === undefined ? SPOTS.keys() : [was, ...SPOTS.keys()];
+      for (const spot of order) {
+        const [dx, dy] = SPOTS[spot](l.w, l.h, gap);
+        const box = { x: l.x + dx, y: l.y + dy, w: l.w, h: l.h };
+        if (box.x < 6 || box.x + box.w > right || box.y < frame.top - 6 || box.y + box.h > bottom) continue;
+        if (taken.some((t) => touch(box, t))) continue;
+        const own = away(box, l) * 1.12;
+        if (lights.some((o) => o !== l && !(again && placed.has(o.id)) && away(box, o) <= own)) continue;
+        taken.push(box);
+        placed.set(l.id, { x: box.x, y: box.y, spot });
+        break;
+      }
     }
-  }
   return placed;
 }

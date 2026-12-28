@@ -20,6 +20,7 @@ import {
   opening,
   see,
   shortTurn,
+  stageFor,
   turnTo,
   type Stage,
   type View,
@@ -34,13 +35,14 @@ function check(label: string, ok: boolean, detail: unknown = "") {
 const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 
 const STAGES: Record<string, Stage> = {
-  "a wide screen": { w: 1300, h: 760, side: 0, sheet: 0 },
-  "a wide screen with its panel": { w: 1300, h: 760, side: 300, sheet: 0 },
-  "a laptop": { w: 877, h: 613, side: 0, sheet: 0 },
-  "a laptop with its panel": { w: 877, h: 613, side: 300, sheet: 0 },
-  "a phone": { w: 366, h: 600, side: 0, sheet: 0 },
-  "a phone with its sheet": { w: 366, h: 600, side: 0, sheet: 236 },
-  "a small phone with its sheet": { w: 312, h: 440, side: 0, sheet: 200 },
+  "a wide screen": stageFor(1300, 760, false),
+  "a wide screen with its panel": stageFor(1300, 760, true),
+  "a laptop": stageFor(877, 613, false),
+  "a laptop with its panel": stageFor(877, 613, true),
+  "a phone": stageFor(366, 600, false),
+  "a phone with its sheet": stageFor(366, 600, true),
+  "a small phone with its sheet": stageFor(312, 426, true),
+  "a phone on its side with its panel": stageFor(720, 416, true),
 };
 const CITIES = {
   "New York": { lat: 40.71, lon: -74.01 },
@@ -56,6 +58,12 @@ const CITIES = {
   Suva: { lat: -18.14, lon: 178.44 },
 };
 const from: View = { lat: 38, lon: -95, zoom: LOW_ORBIT };
+
+console.log("\nRoom for a panel");
+check("beside the Earth on a computer", stageFor(877, 613, true).side > 250 && stageFor(877, 613, true).sheet === 0);
+check("under it on a phone", stageFor(366, 600, true).side === 0 && stageFor(366, 600, true).sheet > 200);
+check("none when nothing is open", stageFor(366, 600, false).sheet === 0 && stageFor(877, 613, false).side === 0);
+check("always more Earth than sheet", [380, 426, 600, 760].every((h) => stageFor(366, h, true).sheet < h / 2));
 
 console.log("\nThe shape of it");
 for (const [name, stage] of Object.entries(STAGES)) {
@@ -164,6 +172,28 @@ check("names never cover each other, a light, or the edge", worst === 0);
   const again = layoutNames([{ ...pair[0], x: 405, y: 301 }], stage, new Map([[1, first.get(1)!.spot]]));
   check("a name keeps its side while the Earth moves", again.get(1)!.spot === first.get(1)!.spot);
   check("the picked city is named before any other", layoutNames(pair, stage, new Map(), 2).has(2));
+}
+{
+  // The East Coast on a phone, where five cities share a thumb's width. The free spots near New
+  // York are close to its neighbours' lights, but those have their own names right beside them.
+  // Each city's last number is its name's real width on the page.
+  const cities = [
+    ["Raleigh area", 27, 35.85, -78.75, 92], ["San Francisco area", 24, 37.6, -122.3, 130], ["New York", 9, 40.71, -74.01, 66], ["Seattle area", 6, 47.61, -122.3, 82],
+    ["Austin", 6, 30.27, -97.74, 47], ["Pittsburgh", 4, 40.44, -79.99, 70], ["Boston", 1, 42.36, -71.06, 51], ["Toronto", 1, 43.7, -79.4, 56], ["London", 1, 51.5, -0.13, 54], ["Zürich", 1, 47.37, 8.54, 50],
+  ] as const;
+  const places = cities.map(([, count, lat, lon]) => ({ count, lat, lon }));
+  // With a sheet over half of a phone, San Francisco's name takes the room Pittsburgh's would need.
+  for (const [name, from] of [["a phone", 4], ["a phone with its sheet", 6], ["a laptop", 4], ["a laptop with its panel", 4]] as const) {
+    const stage = STAGES[name];
+    const e = earthAt(opening(places, STAGES[name.split(" with")[0]]), stage);
+    const lights = cities.flatMap(([, count, lat, lon, w], id) => {
+      const p = see(e, { lat, lon });
+      return p.z > 0.1 && inFrame(p, stage) ? [{ id, x: p.x, y: p.y, r: 1.9 + Math.sqrt(count) * 0.92, w, h: 17 }] : [];
+    });
+    const placed = layoutNames(lights, stage, new Map());
+    const left = lights.filter((l) => !placed.has(l.id)).map((l) => cities[l.id][0]);
+    check(`every city with ${from} or more people is named on ${name}`, lights.every((l) => cities[l.id][1] < from || placed.has(l.id)), left);
+  }
 }
 
 if (failures) {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { usePathname, useRouter } from "next/navigation";
 import { useReducedMotionConfig } from "motion/react";
 import { exitTour, finishTour, saveTourStop } from "@/actions/tour";
+import { setTourRunning } from "@/lib/earth/earth-visit";
 import { CoachRail } from "@/components/tour/coach-rail";
 import { TourFinishCard } from "@/components/tour/tour-finish-card";
 import { TourCursor, type CursorPoint } from "@/components/tour/tour-cursor";
@@ -97,6 +98,8 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
   const index = Math.max(0, stops.findIndex((s) => s.id === stopId));
   const stop: TourStop = stops[index] ?? stops[0];
   const total = stops.length;
+  // The tour's Constellation stop points at the sky, not at the Earth.
+  useEffect(setTourRunning, []);
   const [completed, setCompleted] = useState<ReadonlySet<TourStopId>>(() => new Set());
   const [done, setDone] = useState(false);
   const [closed, setClosed] = useState(false);

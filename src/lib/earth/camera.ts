@@ -29,6 +29,18 @@ const MIDDLE = 0.66;
 const TOOLBAR = 58;
 const EDGE = 14;
 
+/** Narrower than this and a panel goes along the bottom. */
+const NARROW = 640;
+/** The panel's own width, and the gap either side of it. */
+export const PANEL_W = 288;
+export const PANEL_GAP = 12;
+
+export function stageFor(w: number, h: number, panel: boolean): Stage {
+  if (!panel) return { w, h, side: 0, sheet: 0 };
+  if (w >= NARROW) return { w, h, side: PANEL_W + PANEL_GAP, sheet: 0 };
+  return { w, h, side: 0, sheet: Math.round(Math.min(264, h * 0.44)) };
+}
+
 const RAD = Math.PI / 180;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;

@@ -9,7 +9,8 @@
  */
 import cityList from "../src/lib/earth/cities.json";
 import { buildCityIndex, matchPlace, type City } from "../src/lib/earth/match-place";
-import { AREA_KM, distanceKm, groupPlaces } from "../src/lib/earth/group-places";
+import { distanceKm } from "../src/lib/earth/distance";
+import { AREA_KM, groupPlaces } from "../src/lib/earth/group-places";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = "") {
