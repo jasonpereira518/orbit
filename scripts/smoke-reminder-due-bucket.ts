@@ -15,6 +15,7 @@ import {
   endOfLocalDay,
   isDateOnlyDue,
   isValidTimeZone,
+  lastDueInstant,
   resolveTimeZone,
   snoozePresets,
   weekdayOfYmd,
@@ -70,6 +71,14 @@ eq("UTC", endOf("2026-12-14T13:00:00Z", "UTC"), "2026-12-14T23:59:59.999Z");
 eq("twelve hours ahead", endOf("2026-12-14T13:00:00Z", "Pacific/Fiji"), "2026-12-15T11:59:59.999Z");
 eq("a half-hour zone", endOf("2026-12-14T13:00:00Z", "Asia/Kolkata"), "2026-12-14T18:29:59.999Z");
 eq("the next day has no midnight (clocks skip it)", endOf("2026-09-05T13:00:00Z", "America/Santiago"), "2026-09-06T03:59:59.999Z");
+
+console.log("\nthe last instant due today");
+const lastDue = (iso: string, tz: string) => lastDueInstant(new Date(iso), tz).toISOString();
+eq("New York: the end of the day", lastDue("2026-12-14T13:00:00Z", NY), "2026-12-15T04:59:59.999Z");
+eq("UTC: the end of the day", lastDue("2026-12-14T13:00:00Z", "UTC"), "2026-12-14T23:59:59.999Z");
+// A bare date is stored at UTC noon, which here is already the next day. Both are 8am on the 14th.
+eq("Auckland: UTC noon of the local day", lastDue("2026-12-13T19:00:00Z", "Pacific/Auckland"), "2026-12-14T12:00:00.000Z");
+eq("Fiji: UTC noon of the local day", lastDue("2026-12-13T20:00:00Z", "Pacific/Fiji"), "2026-12-14T12:00:00.000Z");
 
 console.log("\nday arithmetic");
 eq("adds across a month end", addDaysYmd("2026-09-29", 3), "2026-10-02");

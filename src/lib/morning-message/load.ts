@@ -21,7 +21,7 @@ import {
 import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import { ENCOUNTER_TYPES } from "@/lib/met-contact";
 import { MAX_DAYS_LATE, pickMorningItems, type MorningItem } from "@/lib/morning-message/rules";
-import { addDaysYmd, dueDayOf, endOfLocalDay, ymdInZone } from "@/lib/reminder-due-bucket";
+import { addDaysYmd, dueDayOf, lastDueInstant, ymdInZone } from "@/lib/reminder-due-bucket";
 import { dueDaySql } from "@/lib/reminders-page-query";
 
 /** Being in touch this many days before a follow-up was due, or since, answers it. */
@@ -48,9 +48,12 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
   const today = ymdInZone(now, tz);
   const oldestDay = addDaysYmd(today, -MAX_DAYS_LATE);
   // The whole day counts as due, for follow-ups too: one booked for 3pm is due at 8:00.
-  const dayEnd = endOfLocalDay(now, tz);
+  const dueBy = lastDueInstant(now, tz);
   // Two days wide of the limit, whatever the zone; `pickMorningItems` cuts to the exact day.
-  const oldestAt = new Date(dayEnd.getTime() - (MAX_DAYS_LATE + 2) * 86_400_000).toISOString();
+  const oldestAt = new Date(dueBy.getTime() - (MAX_DAYS_LATE + 2) * 86_400_000).toISOString();
+
+  // The follow-up hides the reminder behind it from the first read, so it speaks for its priority too.
+  const followUpTier = sql`least(${followUpTierSql}, behind.tier)`;
 
   const [dueReminders, dueFollowUps, mentions] = await Promise.all([
     db.execute(sql`
@@ -59,12 +62,12 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
              said.interaction_date as said_at, null as touched_at
         from reminders
         left join interactions said on said.id = reminders.source_interaction_id and said.user_id = ${userId}
-       where ${dueReminderWhereSql(userId, tz, today, dayEnd)}
+       where ${dueReminderWhereSql(userId, tz, today, dueBy)}
          and ${dueDaySql(tz)} >= ${oldestDay}::date
          and ${reminderTierSql} <= ${IMPORTANT_TIER}
          and not ${keptMeetingSql(now)}`),
     db.execute(sql`
-      select coalesce(behind.id, contacts.id) as id, contacts.id as contact_id, ${followUpTierSql} as tier,
+      select coalesce(behind.id, contacts.id) as id, contacts.id as contact_id, ${followUpTier} as tier,
              contacts.next_follow_up_at as at, behind.note_batch_id, behind.category, behind.action_kind,
              said.interaction_date as said_at,
              case when behind.id is null then (
@@ -79,7 +82,7 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
         from contacts
         left join lateral (
           select reminders.id, reminders.note_batch_id, reminders.category, reminders.action_kind,
-                 reminders.source_interaction_id, ${keptMeetingSql(now)} as meeting
+                 reminders.source_interaction_id, ${reminderTierSql} as tier, ${keptMeetingSql(now)} as meeting
             from reminders
            where reminders.user_id = ${userId}
              and reminders.contact_id = contacts.id
@@ -91,9 +94,9 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
            limit 1
         ) behind on true
         left join interactions said on said.id = behind.source_interaction_id and said.user_id = ${userId}
-       where ${dueFollowUpWhereSql(userId, dayEnd)}
+       where ${dueFollowUpWhereSql(userId, dueBy)}
          and contacts.next_follow_up_at >= ${oldestAt}::timestamptz
-         and ${followUpTierSql} <= ${IMPORTANT_TIER}
+         and ${followUpTier} <= ${IMPORTANT_TIER}
          and behind.meeting is not true`),
     db
       .select()
@@ -110,14 +113,24 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
   return pickMorningItems(items, mentions, today);
 }
 
+/**
+ * The day an interaction was on. A bare date is stored at UTC noon and is its UTC date. Not
+ * `dueDayOf`: midnight UTC is a real time here, 4pm in California.
+ */
+function interactionDay(at: string, tz: string): string {
+  const date = new Date(at);
+  const iso = date.toISOString();
+  return iso.endsWith("T12:00:00.000Z") ? iso.slice(0, 10) : ymdInZone(date, tz);
+}
+
 function inTouch(row: DueRow, dueDay: string, tz: string): boolean {
-  return !!row.touched_at && ymdInZone(new Date(row.touched_at), tz) >= addDaysYmd(dueDay, -IN_TOUCH_DAYS_BEFORE);
+  return !!row.touched_at && interactionDay(row.touched_at, tz) >= addDaysYmd(dueDay, -IN_TOUCH_DAYS_BEFORE);
 }
 
 /** The day they said they would do it, for a reminder from their notes that is theirs to do. */
 function promisedDay(row: DueRow, tz: string, today: string): string | null {
   if (!row.note_batch_id || !row.said_at || row.category === "waiting_on" || row.action_kind === "meet") return null;
-  const day = ymdInZone(new Date(row.said_at), tz);
+  const day = interactionDay(row.said_at, tz);
   return day <= today ? day : null;
 }
 

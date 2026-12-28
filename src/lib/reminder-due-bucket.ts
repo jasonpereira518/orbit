@@ -144,6 +144,16 @@ export function endOfLocalDay(now: Date, tz: string): Date {
   return new Date(last);
 }
 
+/**
+ * The last instant that counts as due today in `tz`: the end of the day, or UTC noon of the day
+ * where that is later, since noon is how a bare date is stored.
+ */
+export function lastDueInstant(now: Date, tz: string): Date {
+  const end = endOfLocalDay(now, tz);
+  const noon = new Date(`${ymdInZone(now, tz)}T12:00:00.000Z`);
+  return noon > end ? noon : end;
+}
+
 /** The calendar day a reminder is due, as the viewer in `tz` would read it. */
 export function dueDayOf(
   due: Date | string | null | undefined,

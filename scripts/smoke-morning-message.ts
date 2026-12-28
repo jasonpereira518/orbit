@@ -58,7 +58,7 @@ async function main() {
     return r.id;
   };
   const setReminder = (id: string, set: Partial<typeof reminders.$inferInsert>) => db.update(reminders).set(set).where(eq(reminders.id, id));
-  const load = (userId: string, now = NOW) => loadMorningItems(userId, TZ, now);
+  const load = (userId: string, now = NOW, tz = TZ) => loadMorningItems(userId, tz, now);
   const ids = (items: MorningItem[]) => items.map((i) => i.itemId);
 
   // Which reminders.
@@ -120,6 +120,28 @@ async function main() {
     same("and at 4pm", ids(await load(V, ny(TODAY, 16))), [sam]);
   }
 
+  // A reminder's own priority counts, also when the follow-up at its instant stands for it. Orbit made
+  // these, about someone in the outer circle, so nothing else makes them important.
+  {
+    const three = ny(TODAY, 15);
+    const cases: [string, "high" | "critical", Date | null, number][] = [
+      ["Follow up with Lena Moss", "high", null, 1],
+      ["Follow up with Lena Moss", "high", three, 1],
+      ["Follow up with Lena Moss", "critical", three, 0],
+      ["Send Lena the intro", "high", three, 1],
+    ];
+    for (const [n, [title, priority, nextFollowUpAt, tier]] of cases.entries()) {
+      const U = `${PREFIX}priority-${n}`;
+      const lena = await person(U, "Lena Moss", { nextFollowUpAt });
+      const id = await remind(U, title, three, { contactId: lena, createdBy: "ai", priority });
+      same(
+        `"${title}", ${priority}, ${nextFollowUpAt ? "at the follow-up's instant" : "with no follow-up date"}: in, at tier ${tier}`,
+        (await load(U)).map((i) => [i.itemId, i.tier]),
+        [[id, tier]]
+      );
+    }
+  }
+
   // A date on the person, with no reminder behind it.
   {
     const U = `${PREFIX}date-only`;
@@ -179,6 +201,33 @@ async function main() {
     await makeInner(lena);
     await setReminder(promise, { priority: "normal" });
     same("a follow-up reads it from the reminder behind it", await promised(), [[promise, "2026-12-08"]]);
+  }
+
+  // A bare date is stored at UTC noon, which in Auckland is already the next day.
+  {
+    const U = `${PREFIX}auckland`;
+    const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+    const at8 = () => load(U, new Date("2026-12-13T19:00:00Z"), "Pacific/Auckland");
+    const mia = await person(U, "Mia Tane", { nextFollowUpAt: noon(TODAY) });
+    await makeInner(mia);
+    const want = [{ itemId: mia, contactId: mia, tier: 1, at: noon(TODAY), dueDay: TODAY, promisedDay: null }];
+    same("Auckland: a bare follow-up date is mentioned on its day", await at8(), want);
+    for (const [days, inTouch] of [[4, false], [3, true]] as const) {
+      const id = await touch(U, mia, { interactionType: "call", interactionDate: noon(daysAgo(days)) });
+      same(`Auckland: a call dated ${days} days before it was due ${inTouch ? "counts" : "does not count"} as in touch`, await at8(), inTouch ? [] : want);
+      await db.delete(interactions).where(eq(interactions.id, id));
+    }
+    const promisedFrom = async (V: string, interactionDate: Date, now: Date, tz: string) => {
+      const lena = await person(V, "Lena Moss");
+      const said = await touch(V, lena, { interactionType: "meeting", interactionDate });
+      await remind(V, "Send Lena the intro", now, { contactId: lena, createdBy: "ai", priority: "high", noteBatchId: randomUUID(), sourceInteractionId: said });
+      return (await load(V, now, tz)).map((i) => i.promisedDay);
+    };
+    same("Auckland: a promise from a note dated the 8th was made on the 8th",
+      await promisedFrom(`${PREFIX}auckland-promise`, noon("2026-12-08"), new Date("2026-12-13T19:00:00Z"), "Pacific/Auckland"), ["2026-12-08"]);
+    // Midnight UTC is a real time for a meeting, unlike for a due date.
+    same("Los Angeles: a promise from a 4pm meeting was made that day, not the next",
+      await promisedFrom(`${PREFIX}la-promise`, new Date("2026-12-09T00:00:00Z"), new Date("2026-12-14T16:00:00Z"), "America/Los_Angeles"), ["2026-12-08"]);
   }
 
   // A meeting Orbit keeps is on Today as a meeting.
