@@ -6,7 +6,7 @@
  * From low orbit the ball's own centre is far below the stage, so "the place you look at" and "the
  * point of the globe facing you" differ by a tilt; `earthAt` is the only thing that knows that.
  *
- * Pure: `scripts/smoke-earth-camera.ts` drives it over every stage size.
+ * Pure: `scripts/smoke-earth-view-camera.ts` drives it over every stage size.
  */
 import type { LatLon } from "@/lib/earth/earth-types";
 
