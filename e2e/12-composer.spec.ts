@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ensureOnboarded, radarOff, untilHydrated } from "./helpers";
+import { ensureOnboarded, radarOff, turnRadarOn, untilHydrated } from "./helpers";
 
 // The composer (one window for email, LinkedIn and text). Nothing here can send: no mailbox is
 // connected, and the clipboard and window.open are stand-ins that only record what they were given.
@@ -989,7 +989,7 @@ test("Radar’s cards open the composer without drafting, and close once sent", 
   try {
     // The first plan is built before cards are seeded, or the build would retire them.
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.getByRole("button", { name: "Turn on Radar" }).click();
+    await turnRadarOn(page);
     await expect(page.getByRole("button", { name: "Settings" })).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText("Building your first plan")).toHaveCount(0, { timeout: 90_000 });
     const seed = async (data: object) =>
