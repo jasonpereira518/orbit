@@ -62,9 +62,9 @@ const BASELINE = "scripts/smoke-page-shell.baseline.json";
 
 // Panels (docs/brand.md, "Panels"): a box on a page is the `panel` utility or `Card`, not its
 // three classes spelled out. One ceiling for the whole app: 25 were left on the day this landed
-// (a brand-coloured edge, or a file another PR was rewriting) and #782 brings one more. Lower it as they go; never raise it.
+// (a brand-coloured edge, or a file another PR was rewriting). Lower it as they go; never raise it.
 {
-  const MAX = 26;
+  const MAX = 25;
   const CLASSES = [["rounded", "2xl"], ["border"], ["bg", "card"]].map((parts) => parts.join("-"));
   const found: string[] = [];
   for (const root of ROOTS) {
