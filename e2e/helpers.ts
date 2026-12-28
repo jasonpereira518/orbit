@@ -4,6 +4,10 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * `next dev` compiles each route on first visit, so an action can land on the server-rendered
  * markup before React attaches and silently do nothing — a click that never navigates, a
  * fill the controlled input never hears. Repeat the action until its effect shows.
+ *
+ * If the action can take its own button away, look for the button first and give the press a
+ * timeout. A press that lands late otherwise waits for a button that is gone, and no later pass
+ * ever runs.
  */
 export async function untilHydrated(action: () => Promise<void>, effect: () => Promise<void>): Promise<void> {
   await expect(async () => {
