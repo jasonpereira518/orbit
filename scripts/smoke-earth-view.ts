@@ -33,7 +33,7 @@ async function visits() {
   const place = { camera: { lat: 40, lon: -74, zoom: 1 }, panel: { place: 7 } };
 
   console.log("\nWhich view the page opens on");
-  let left = arrive();
+  let left = arrive("me");
   check("the sky, first", getView() === "sky" && earthStart() === null);
   let told = 0;
   const stop = subscribeView(() => told++);
@@ -48,7 +48,7 @@ async function visits() {
   await settle();
   check("leaving puts the sky back", getView() === "sky");
   back("/graph");
-  left = arrive();
+  left = arrive("me");
   check("Back from a person returns to the Earth", getView() === "earth");
   check("at the same city", earthStart() === place);
   showView("sky");
@@ -59,21 +59,69 @@ async function visits() {
   go("/contacts/abc");
   left();
   await settle();
-  go("/graph");
-  left = arrive();
-  check("the menu, not Back, opens the sky", getView() === "sky" && earthStart() === null);
+  go("/dashboard");
+  back("/contacts/abc");
+  back("/graph");
+  left = arrive("me");
+  check("Back past other pages still finds it", getView() === "earth" && earthStart() === place);
+
+  leaveForPerson(place);
+  go("/contacts/abc");
   left();
   await settle();
-  back("/dashboard");
+  go("/graph");
+  left = arrive("me");
+  check("the menu, not Back, opens the sky", getView() === "sky" && earthStart() === null);
+  go("/contacts/xyz");
+  left();
+  await settle();
   back("/graph");
-  left = arrive();
-  check("Back past other pages still finds it", getView() === "earth" && earthStart() === place);
+  left = arrive("me");
+  check("Back from someone opened on the sky is the sky", getView() === "sky" && earthStart() === null);
+
+  showView("earth");
+  leaveForPerson(place);
+  go("/contacts/abc");
+  left();
+  await settle();
+  back("/graph");
+  left = arrive("me");
+  showView("sky");
+  go("/contacts/xyz");
+  left();
+  await settle();
+  back("/graph");
+  left = arrive("me");
+  check("…even if you had been on the Earth before", getView() === "sky" && earthStart() === null);
+
+  showView("earth");
+  const found = { ...place, panel: { place: 7, found: { id: "1", name: "Ada", title: null, company: null, typed: null, avatarUrl: null } } };
+  leaveForPerson(found);
+  go("/contacts/abc");
+  left();
+  await settle();
+  back("/graph");
+  left = arrive("someone else");
+  check("another account signed in since then gets the sky, and no name from the last one", getView() === "sky" && earthStart() === null);
+  left();
+  await settle();
+  left = arrive("me");
+
+  // No WebGL: there is no camera to go back to, but the city was still open.
+  showView("earth");
+  leaveForPerson({ camera: null, panel: { place: 7 } });
+  go("/contacts/abc");
+  left();
+  await settle();
+  back("/graph");
+  left = arrive("me");
+  check("Back works without a picture of the Earth too", getView() === "earth" && earthStart()?.panel?.place === 7);
 
   // React runs an effect, its cleanup, and the effect again while developing.
   left();
-  left = arrive();
+  left = arrive("me");
   await settle();
-  check("a remount in the same breath keeps the view", getView() === "earth" && earthStart() === place);
+  check("a remount in the same breath keeps the view", getView() === "earth" && earthStart()?.panel?.place === 7);
 
   console.log("\nThe guided tour");
   const over = setTourRunning();

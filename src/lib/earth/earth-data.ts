@@ -11,8 +11,9 @@ import { getDb } from "@/db";
 import { contacts, userSettings } from "@/db/schema";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { escapeLike } from "@/lib/contact-search-rank";
-import { groupPlaces, type Grouped } from "@/lib/earth/group-places";
-import { EARTH_HITS, EARTH_PAGE, type EarthData, type EarthHit, type EarthPeople } from "@/lib/earth/earth-types";
+import { distanceKm } from "@/lib/earth/distance";
+import { AREA_KM, groupPlaces, type Grouped } from "@/lib/earth/group-places";
+import { EARTH_HITS, EARTH_PAGE, type EarthData, type EarthFound, type EarthPeople } from "@/lib/earth/earth-types";
 import { buildCityIndex, matchPlace, type CityIndex } from "@/lib/earth/match-place";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 
@@ -78,9 +79,10 @@ export async function loadEarthPeople(userId: string, place: number | null, page
   return { people: rows.slice(0, EARTH_PAGE), more: rows.length > EARTH_PAGE };
 }
 
-export async function findEarthPeople(userId: string, text: string): Promise<EarthHit[]> {
+/** People by name, and the light for a city by any name we can read. */
+export async function searchEarth(userId: string, text: string): Promise<EarthFound> {
   const wanted = text.trim();
-  if (!wanted) return [];
+  if (!wanted) return { people: [], place: null };
   const [db, index] = await Promise.all([getDb(), cityIndex()]);
   const [{ places }, rows] = await Promise.all([
     grouped(userId, index),
@@ -92,5 +94,11 @@ export async function findEarthPeople(userId: string, text: string): Promise<Ear
       .limit(EARTH_HITS),
   ]);
   const placeOf = new Map(places.flatMap((p) => p.typed.map((t) => [t, p.id] as const)));
-  return rows.map((r) => ({ ...r, place: placeOf.get(r.typed ?? "") ?? null }));
+  const city = matchPlace(index, wanted);
+  // The largest city leads an area, and a lower id is a larger city: the light it would join.
+  const near = city ? places.filter((p) => distanceKm(p, city) < AREA_KM).map((p) => p.id) : [];
+  return {
+    people: rows.map((r) => ({ ...r, place: placeOf.get(r.typed ?? "") ?? null })),
+    place: near.length > 0 ? Math.min(...near) : null,
+  };
 }

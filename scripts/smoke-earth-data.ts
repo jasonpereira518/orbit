@@ -17,7 +17,7 @@ import { getDb } from "../src/db";
 import { contacts, userSettings } from "../src/db/schema";
 import { findOnEarth, getEarth, getEarthPeople } from "../src/actions/earth";
 import { EARTH_PAGE } from "../src/lib/earth/earth-types";
-import { findEarthPeople, loadEarth, loadEarthPeople } from "../src/lib/earth/earth-data";
+import { loadEarth, loadEarthPeople, searchEarth } from "../src/lib/earth/earth-data";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { TOUR_EXAMPLE_SOURCE } from "../src/lib/onboarding-examples/marker";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
@@ -119,14 +119,20 @@ run(async () => {
   check("asking for another account's city finds nobody of theirs", !mine.includes("Secret"));
 
   console.log("\nSearch");
-  const [hits, findReads] = await statements(() => findEarthPeople(ME, "ada"));
-  check("finds a person and their light", hits.length === 1 && hits[0].place === at("Austin")!.id, hits);
+  const [ada1, findReads] = await statements(() => searchEarth(ME, "ada"));
+  const findEarthPeople = async (who: string, text: string) => (await searchEarth(who, text)).people;
+  check("finds a person and their light", ada1.people.length === 1 && ada1.people[0].place === at("Austin")!.id && ada1.place === null, ada1);
   check("in two reads", findReads <= 2, findReads);
   check("finds someone with no city", (await findEarthPeople(ME, "nora"))[0]?.place === null);
   check("eight at most", (await findEarthPeople(ME, "raleigh")).length === 8);
   check("a % is only a %", (await findEarthPeople(ME, "%")).map((p) => p.name).join() === "100% Percy");
   check("never anyone else's people", (await findEarthPeople(ME, "secret")).length === 0);
   check("the tour's example people don't come up", (await findEarthPeople(ME, "tour")).length === 0);
+  const cityOf = async (text: string) => (await searchEarth(ME, text)).place;
+  check("a city by any name the app reads elsewhere", (await cityOf("London, England, United Kingdom")) === at("London")!.id && (await cityOf("austin tx")) === at("Austin")!.id);
+  check("a town inside an area finds the area", (await cityOf("Chapel Hill, NC")) === at("Durham area")!.id && (await cityOf("Raleigh")) === at("Durham area")!.id);
+  check("a city where you know nobody finds nothing", (await cityOf("Tokyo")) === null);
+  check("nor does the city of the tour's example person", (await cityOf("Paris")) === null);
 
   console.log("\nNobody yet");
   const empty = await loadEarth(NOBODY);
@@ -136,12 +142,12 @@ run(async () => {
   console.log("\nThrough the door");
   await add(NOBODY, [{ fullName: "Li Wei", location: "Shanghai, China" }]);
   const biggest = (await loadEarth(NOBODY)).places[0];
-  check("the largest city of all, number 0, is still a city", biggest.id === 0 && (await findEarthPeople(NOBODY, "li"))[0].place === 0, biggest);
+  check("the largest city of all, number 0, is still a city", biggest.id === 0 && (await searchEarth(NOBODY, "li")).people[0].place === 0, biggest);
   await add(DEMO, [{ fullName: "Demo Dana", location: "Denver, CO" }]);
   const demo = await getEarth();
   check("the action answers for the signed-in account", demo.places.map((p) => p.name).join() === "Denver", demo);
   check("so does a city", (await getEarthPeople(demo.places[0].id, 0)).people[0]?.name === "Demo Dana");
-  check("so does search", (await findOnEarth("dana"))[0]?.name === "Demo Dana");
+  check("so does search", (await findOnEarth("dana")).people[0]?.name === "Demo Dana");
   const refused = async (fn: () => Promise<unknown>) => fn().then(() => "answered", (e: Error) => e.message);
   for (const [label, fn] of [
     ["a city that isn't a number", () => getEarthPeople("1 or 1=1" as never, 0)],
@@ -151,7 +157,8 @@ run(async () => {
     ["a search that isn't text", () => findOnEarth({ $ne: "" } as never)],
     ["a very long search", () => findOnEarth("x".repeat(500))],
   ] as const) check(`refuses ${label}`, (await refused(fn)) === INVALID_INPUT_MESSAGE, await refused(fn));
-  check("an empty search finds nobody", (await findOnEarth("  ")).length === 0);
+  const nothing = await findOnEarth("  ");
+  check("an empty search finds nobody", nothing.people.length === 0 && nothing.place === null);
 
   await reset();
   if (failures) throw new Error(`${failures} check(s) failed`);

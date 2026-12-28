@@ -106,7 +106,7 @@ export function EarthView({ shown }: { shown: boolean }) {
     setListOpen(false);
     setPanel({ place: p.id });
   };
-  const remember = () => scene.current && leaveForPerson({ camera: scene.current.view(), panel });
+  const remember = () => leaveForPerson({ camera: scene.current?.view() ?? null, panel });
 
   const empty = data !== null && data.places.length === 0;
   const showPanel = panel !== null && data !== null && (place === null || open !== undefined);

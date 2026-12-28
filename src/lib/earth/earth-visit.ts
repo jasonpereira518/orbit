@@ -5,6 +5,9 @@
  * which returns to the city they were under. That is kept here rather than in the address: a
  * `replaceState` on this page can drop a server action that is still waiting its turn.
  *
+ * Leaving the page while it shows the sky forgets all that: Back from someone opened on the sky
+ * is the sky.
+ *
  * The header's switch and the stage are different corners of the page, so this is a small store
  * read with `useSyncExternalStore`, like `lib/graph/scope-signal.ts`.
  */
@@ -18,11 +21,17 @@ export type EarthPanel = {
   /** Someone search found, who leads the list wherever they would have come in it. */
   found?: EarthPerson;
 };
-export type EarthSpot = { camera: View; panel: EarthPanel | null };
+export type EarthSpot = {
+  /** null when the browser can't draw the Earth, so there is a list and no camera. */
+  camera: View | null;
+  panel: EarthPanel | null;
+};
 
 let view: ConstellationView = "sky";
 let start: EarthSpot | null = null;
 let left: EarthSpot | null = null;
+/** Whose visit this is. What was left open names people, so it is never shown to anyone else. */
+let account: string | null = null;
 let pages = 0;
 let tours = 0;
 const listeners = new Set<() => void>();
@@ -56,18 +65,27 @@ function onBack() {
 
 /** Someone's profile is being opened from the Earth. */
 export function leaveForPerson(spot: EarthSpot) {
-  if (!left) window.addEventListener("popstate", onBack, { capture: true }); // before the router's own
+  window.addEventListener("popstate", onBack, { capture: true }); // before the router's own; adding it twice is adding it once
   left = spot;
 }
 
-/** The page is on screen. Returns what to call when it goes. */
-export function arrive() {
+/** The page is on screen, for this account. Returns what to call when it goes. */
+export function arrive(who: string) {
   pages++;
+  if (account !== who) {
+    if (account !== null) {
+      view = "sky";
+      start = left = null;
+      tell();
+    }
+    account = who;
+  }
   return () => {
     pages--;
     // Not at once: a remount (React does one while developing) is not someone leaving.
     setTimeout(() => {
       if (pages > 0) return;
+      if (view === "sky") left = null;
       view = "sky";
       start = null;
     });

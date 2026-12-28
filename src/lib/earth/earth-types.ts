@@ -32,3 +32,8 @@ export type EarthPerson = {
 export type EarthPeople = { people: EarthPerson[]; more: boolean };
 /** A person found by name, and the light they are under. */
 export type EarthHit = EarthPerson & { place: number | null };
+export type EarthFound = {
+  people: EarthHit[];
+  /** The light for what was typed, when it reads as a city: "NYC", "Bombay", "Austin TX". */
+  place: number | null;
+};

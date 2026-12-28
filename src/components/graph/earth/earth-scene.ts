@@ -86,6 +86,17 @@ function lineBetween(a: LatLon, b: LatLon): Line["points"] {
 
 /** null when the browser can't draw it: the list of places stands in. */
 export function createScene(root: HTMLElement, events: SceneEvents): Scene | null {
+  try {
+    return buildScene(root, events);
+  } catch (err) {
+    // Out of canvases, or a surprise. Say so, but don't take the page and the sky down with it.
+    reportError(err);
+    root.replaceChildren();
+    return null;
+  }
+}
+
+function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   const stars = layer(root);
   const ball = layer(root);
   const painter: EarthPainter | null = earthPainter(ball, () => wake());
@@ -384,7 +395,7 @@ export function createScene(root: HTMLElement, events: SceneEvents): Scene | nul
       view = drag(view, b.x - a.x, b.y - a.y, stage);
     } else {
       const [dx, dy] = [now.x - was.x, now.y - was.y];
-      moved += Math.hypot(dx, dy);
+      moved = Math.max(moved, Math.hypot(dx, dy));
       if (moved < 5) return; // a tap is never perfectly still
       hand.set(e.pointerId, now);
       view = drag(view, dx, dy, stage);
@@ -438,6 +449,8 @@ export function createScene(root: HTMLElement, events: SceneEvents): Scene | nul
   /** Shown once both are in: the map, and where to look. */
   let mapped = false;
   let begin: (() => void) | null = null;
+  /** A city picked from the list before then. */
+  let first: LatLon | null = null;
   function reveal() {
     if (!mapped || !begin || !stage.w || gone) return;
     begin();
@@ -487,6 +500,11 @@ export function createScene(root: HTMLElement, events: SceneEvents): Scene | nul
       if (ready) return wake();
       begin = () => {
         homeView = opening(data.places, settled());
+        if (first) {
+          glided = true;
+          view = turnTo(from ?? homeView, first, settled());
+          return;
+        }
         if (from || glided || still()) {
           view = from ?? homeView;
           return;
@@ -512,7 +530,10 @@ export function createScene(root: HTMLElement, events: SceneEvents): Scene | nul
       reveal();
       wake();
     },
-    lookAt: (to) => turn(turnTo(turning?.to ?? view, to, settled())),
+    lookAt(to) {
+      if (ready) turn(turnTo(turning?.to ?? view, to, settled()));
+      else first = to;
+    },
     home: () => homeView && turn(homeView),
     setWhole: (out) => turn({ ...view, zoom: out ? WHOLE : 1 }),
     view: () => turning?.to ?? view,

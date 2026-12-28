@@ -10,6 +10,7 @@ import {
 } from "@/components/graph/constellation-loading";
 import { NetworkGraphLazy } from "@/components/graph/network-graph-lazy";
 import { STAGE_GROUND } from "@/lib/graph/stage-layers";
+import { requireUserId } from "@/lib/auth";
 import { RenderStamp } from "@/components/layout/render-stamp";
 
 export const metadata = { title: "Constellation" };
@@ -72,7 +73,7 @@ export default async function GraphPage() {
         the stage takes its background back is not a step.
       */}
       <div className={`relative rounded-2xl ${STAGE_GROUND}`} {...tourAnchor("graph.stage")}>
-        <SkyOrEarth>
+        <SkyOrEarth who={await requireUserId()}>
           <ConstellationIntro />
           <Suspense
             fallback={<ConstellationLoading className={CONSTELLATION_STAGE_HEIGHT} />}

@@ -7,7 +7,7 @@ import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { EARTH_GLASS, EARTH_ROUND, EARTH_ROW } from "@/components/graph/earth/earth-look";
 import { people } from "@/components/graph/earth/earth-people";
 import { Input } from "@/components/ui/input";
-import type { EarthHit, EarthPlace } from "@/lib/earth/earth-types";
+import type { EarthFound, EarthHit, EarthPlace } from "@/lib/earth/earth-types";
 import { cn } from "@/lib/utils";
 
 const WAIT_MS = 180;
@@ -55,7 +55,7 @@ export function EarthSearch({
   onPerson: (hit: EarthHit) => void;
 }) {
   const [text, setText] = useState("");
-  const [answer, setAnswer] = useState<{ to: string; hits: EarthHit[]; failed?: boolean } | null>(null);
+  const [answer, setAnswer] = useState<(EarthFound & { to: string; failed?: boolean }) | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const wanted = text.trim();
@@ -65,8 +65,8 @@ export function EarthSearch({
     let live = true;
     const wait = setTimeout(() => {
       findOnEarth(wanted).then(
-        (hits) => live && setAnswer({ to: wanted, hits }),
-        () => live && setAnswer({ to: wanted, hits: [], failed: true })
+        (found) => live && setAnswer({ to: wanted, ...found }),
+        () => live && setAnswer({ to: wanted, people: [], place: null, failed: true })
       );
     }, WAIT_MS);
     return () => {
@@ -75,10 +75,13 @@ export function EarthSearch({
     };
   }, [wanted]);
 
-  const cities = cityHits(places, wanted);
   const settled = answer?.to === wanted;
+  const cities = cityHits(places, wanted);
+  // "NYC" and "New York, NY" aren't on any light, but the server can read them.
+  const read = settled ? places.find((p) => p.id === answer?.place) : undefined;
+  if (read && !cities.includes(read)) cities.unshift(read);
   // The last answer stays up while the next letter is looked up, or the list would blink.
-  const hits = wanted && answer ? (settled ? answer.hits : answer.hits.filter((h) => plain(h.name).includes(plain(wanted)))) : [];
+  const hits = wanted && answer ? (settled ? answer.people : answer.people.filter((h) => plain(h.name).includes(plain(wanted)))) : [];
   const nothing = settled && !answer?.failed && cities.length + hits.length === 0;
   const placeName = (id: number | null) => places.find((p) => p.id === id)?.name ?? "No city yet";
 

@@ -73,10 +73,10 @@ export function ConstellationCaption() {
  * The Earth lies over the sky, which stays exactly as it was underneath, out of reach of the
  * mouse, the keyboard and screen readers until you go back to it.
  */
-export function SkyOrEarth({ children }: { children: ReactNode }) {
+export function SkyOrEarth({ who, children }: { /** The account signed in, so nothing left open outlives it. */ who: string; children: ReactNode }) {
   const earth = useView() === "earth";
   const [mod, setMod] = useState<EarthModule | null>(null);
-  useEffect(arrive, []);
+  useEffect(() => arrive(who), [who]);
   useEffect(() => {
     if (!earth || mod) return;
     let live = true;

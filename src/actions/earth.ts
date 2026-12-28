@@ -1,7 +1,7 @@
 "use server";
 
 import { parseInput } from "@/lib/action";
-import { findEarthPeople, loadEarth, loadEarthPeople } from "@/lib/earth/earth-data";
+import { loadEarth, loadEarthPeople, searchEarth } from "@/lib/earth/earth-data";
 import { earthPeopleInputSchema, earthSearchInputSchema } from "@/lib/earth/earth-input";
 import { UserFacingError } from "@/lib/errors";
 import { requireUserForSurface } from "@/lib/plan-guards";
@@ -21,10 +21,10 @@ export async function getEarthPeople(place: number | null, page: number) {
   return traced("earth.people", () => loadEarthPeople(userId, parsed.value.place, parsed.value.page), { userId });
 }
 
-/** Up to eight of the caller's people by name, each with the light they are under. */
+/** Up to eight of the caller's people by name, each with the light they are under, and a city's light by any of its names. */
 export async function findOnEarth(text: string) {
   const parsed = parseInput(earthSearchInputSchema, text, "earth.findOnEarth");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireUserForSurface("page.graph");
-  return traced("earth.find", () => findEarthPeople(userId, parsed.value), { userId });
+  return traced("earth.find", () => searchEarth(userId, parsed.value), { userId });
 }
