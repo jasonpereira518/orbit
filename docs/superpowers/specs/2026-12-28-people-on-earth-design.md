@@ -83,7 +83,7 @@ Each step starts with a failing test.
 
   Tests in new `scripts/smoke-earth-data.ts`: one account never sees another's people, tour example people are left out, bad input is refused, and each call stays within 3 database reads.
 
-**4. The camera.** New `src/lib/earth/camera.ts`: where a city falls on screen, which side of the Earth it is on, where to open, and limits on zoom. Tests in new `scripts/smoke-earth-camera.ts`: a city turned to is in view and clear of the panel on a computer and a phone, crossing the date line takes the short way, and names never overlap.
+**4. The camera.** New `src/lib/earth/camera.ts`: where a city falls on screen, which side of the Earth it is on, where to open, and limits on zoom. Tests in new `scripts/smoke-earth-view-camera.ts`: a city turned to is in view and clear of the panel on a computer and a phone, crossing the date line takes the short way, and names never overlap.
 
 **5. The view.** New `src/components/graph/earth/`: the Earth, the lights and names, the panel, Places, and search. A cloud-free night map made from Orbit's own Earth picture, `public/graph/earth-night-1.webp` (138 KB, remade by `scripts/brand/render-earth-night.ts`). It loads only when Earth is first pressed, and draws only while something moves.
 
