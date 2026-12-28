@@ -56,8 +56,8 @@ import {
 export const ANSWER_ENDS_BY_MS = 55_000;
 
 /**
- * How hard one answer may work. "quick" is what chat has always done. "deep" is the person
- * asking for a thorough answer: more rounds, more lookups, more web searches and several
+ * How hard one answer may work. "quick" is what chat has always done. "deep" is a thorough
+ * answer, asked for or needed (`@/lib/chat-deep-decision`): more rounds, more lookups, more web searches and several
  * minutes instead of one. It costs more AI usage, which the composer says where it is chosen.
  * Both end inside the route's `maxDuration` (300s) with room left to save the answer.
  */
@@ -148,7 +148,7 @@ export function agentRulesFor(mode: ChatMode, web: boolean, note?: WebRuleNote):
   }
   const thorough =
     mode === "deep"
-      ? " The user asked for a thorough answer and is willing to wait: check more than one place before you conclude, follow a promising lead with a second lookup, and cover the whole question. Still write only what the records and lookups support."
+      ? " This question gets a thorough answer, and the user is willing to wait: check more than one place before you conclude, follow a promising lead with a second lookup, and cover the whole question. Still write only what the records and lookups support."
       : "";
   return `${AGENT_RULES.replace(WEB_RULE, webRule)}${thorough}`;
 }
@@ -230,6 +230,8 @@ export async function runChatAgent(input: {
   now?: () => number;
   /** What the person sent mid-answer. See `ToolLoopOptions.steer`. */
   steer?: SteerSource;
+  /** See `ToolLoopOptions.finishNow`. */
+  finishNow?: () => boolean;
   /** The cap on web lookups; `WEB_LOOKUP_LIMIT` when absent. */
   webLimit?: { tools: ReadonlySet<string>; max: number; message: string };
 }): Promise<ChatAgentRun> {
@@ -257,6 +259,7 @@ export async function runChatAgent(input: {
     now: input.now,
     limited: input.webLimit ?? WEB_LOOKUP_LIMIT,
     steer: input.steer,
+    finishNow: input.finishNow,
   });
   if (outcome.stoppedBy === "done" && wrote) {
     return { calls: outcome.calls, rounds: outcome.rounds, stoppedBy: "done", finishedWithoutTools: false };
@@ -344,6 +347,8 @@ export async function answerWithLookups(
     access?: AiAccess;
     /** What the person sent mid-answer, read between rounds. */
     steer?: SteerSource;
+    /** True once the person asked for the answer now. */
+    finishNow?: () => boolean;
     /** How hard to work on it. See `ChatMode`. */
     mode?: ChatMode;
     /** False when web search is off for this question: the web tools are not offered. */
@@ -508,6 +513,7 @@ export async function answerWithLookups(
       execute,
       onRound: () => joiner.newRound(),
       steer: options.steer,
+      finishNow: options.finishNow,
       lookupDeadline: options.requestStartedAt + budget.lookupsEndByMs,
       answerDeadline: options.requestStartedAt + budget.answerEndsByMs,
       bounds: budget.bounds,

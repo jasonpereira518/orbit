@@ -37,6 +37,7 @@ export const TOAST_COPY = {
   copyFailed: "Couldn’t copy — select it and copy by hand",
   copied: "Copied",
   chatFailed: "Couldn’t get an answer — try again?",
+  answerNowFailed: "Couldn’t switch to a quick answer — try again?",
   chatStartFailed: "Couldn’t start a chat — try again?",
   draftRefineFailed: "Couldn’t rewrite that — your draft is unchanged",
   notesReadFailed: "Couldn’t read those notes — try again?",

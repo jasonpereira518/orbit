@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { chatMessages, chatThreads, type ChatRecommendation } from "@/db/schema";
+import { ANSWER_NOW } from "@/lib/chat-deep-decision";
 import type { AnswerOutcome } from "@/lib/chat-abstention";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
@@ -268,11 +269,13 @@ export async function addTurnSteer(userId: string, threadId: string, turnId: str
   const db = await getDb();
   const col = chatThreads.pendingSteer;
   const one = JSON.stringify([note]);
+  // "Answer now" always gets through: it is how the person stops paying for more lookups.
+  const max = note.text === ANSWER_NOW ? MAX_TURN_STEERS + 1 : MAX_TURN_STEERS;
   await db
     .update(chatThreads)
     .set({
       pendingSteer: sql`CASE
-        WHEN ${col}->>'turnId' = ${turnId} AND jsonb_array_length(${col}->'notes') >= ${MAX_TURN_STEERS} THEN ${col}
+        WHEN ${col}->>'turnId' = ${turnId} AND jsonb_array_length(${col}->'notes') >= ${max} THEN ${col}
         WHEN ${col}->>'turnId' = ${turnId} THEN jsonb_set(${col}, '{notes}', (${col}->'notes') || ${one}::jsonb)
         ELSE jsonb_build_object('turnId', ${turnId}::text, 'notes', ${one}::jsonb)
       END`,

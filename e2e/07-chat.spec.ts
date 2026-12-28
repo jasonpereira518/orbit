@@ -222,3 +222,14 @@ test("the ask bar can start over while an answer runs on, attach a file, and sto
     { timeout: 30_000 }
   );
 });
+
+test("a question that asks for depth turns Deep research on by itself", async ({ page }) => {
+  await ensureOnboarded(page);
+  await page.goto("/chat");
+  const deep = page.getByRole("button", { name: /^Deep research:/ });
+  await expect(deep).toHaveAccessibleName("Deep research: auto");
+  await ask(page, "Do a deep dive on my network");
+
+  await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 90_000 });
+  await expect(deep).toHaveAccessibleName("Deep research: auto, on for the last answer");
+});

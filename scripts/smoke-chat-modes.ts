@@ -101,10 +101,11 @@ async function main() {
   );
 
   console.log("\nThe route");
-  check("anything but \"deep\" is a quick answer", /const mode: ChatMode = body\?\.mode === "deep" \? "deep" : "quick";/.test(route));
+  // Which questions go deep on auto is smoke-chat-deep-decision's; here, that the decision is the mode.
+  check("the mode is the turn's decision", /const mode: ChatMode = deepTurn\.on \? "deep" : "quick";/.test(route));
   // Web search is decided per message now (smoke-chat-web-decision): auto unless the client says on or off.
   check("web is the chat's choice, auto when absent", /const webChoice = parseWebChoice\(body\?\.web\);/.test(route));
-  check("both reach the answer", /steer,\s*mode,\s*web: webTurn\.on,/.test(route));
+  check("both reach the answer", /steer,\s*finishNow: \(\) => finishNow,\s*mode,\s*web: webTurn\.on,/.test(route));
 
   console.log(failures === 0 ? "\nsmoke-chat-modes: all checks passed" : `\nsmoke-chat-modes: ${failures} FAILED`);
   process.exit(failures === 0 ? 0 : 1);
