@@ -24,6 +24,8 @@ import {
 } from "@/db/schema";
 import { listCaptureHistoryFor } from "@/lib/capture-history";
 import { getEventForUser, listEventsForUser, listRosterForUser } from "@/lib/events/store";
+import { eventDay } from "@/lib/events/wall-clock";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { listEventsTogetherForContact } from "@/lib/events/people-store";
 import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
@@ -191,11 +193,12 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     fields: { mcp: ["id", "title", "date", "venue", "city", "hosted", "rosterSize", "inYourContacts"] },
     releasedSurface: "page.events",
     async run(userId, args: { when: "upcoming" | "past" | "all"; limit: number }) {
-      const rows = await listEventsForUser(userId, args.limit, args.when === "all" ? {} : { when: args.when });
+      const tz = await viewerTimeZone(userId);
+      const rows = await listEventsForUser(userId, args.limit, args.when === "all" ? {} : { when: args.when, tz });
       return rows.map((e) => ({
         id: e.id,
         title: e.title,
-        date: day(e.startsAt),
+        date: eventDay(e.startsAt, e.timezone, tz),
         venue: e.venue,
         city: e.city,
         hosted: e.role === "hosted",
@@ -233,7 +236,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
           (args.in_contacts === undefined || Boolean(r.contactId) === args.in_contacts)
       );
       return {
-        event: { id: event.id, title: event.title, date: day(event.startsAt), notes: event.notes },
+        event: { id: event.id, title: event.title, date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)), notes: event.notes },
         total: roster.length,
         people: roster.slice(0, args.limit).map((r) => ({
           // For mark_spoke_to: a roster row is named by its own id, contact or not.
@@ -270,7 +273,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
       if (!event) return toolError("No event with that id.");
       const ranked = await whoToTalkTo(userId, event, { limit: args.limit });
       return {
-        event: { id: event.id, title: event.title, date: day(event.startsAt) },
+        event: { id: event.id, title: event.title, date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)) },
         when: ranked.when,
         people: ranked.rows.map((r) => ({
           attendeeId: r.attendeeId,
@@ -297,8 +300,8 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     fields: { mcp: ["eventId", "title", "date", "spokeTo"] },
     releasedSurface: "page.events",
     async run(userId, args: { contactId: string }) {
-      const rows = await listEventsTogetherForContact(userId, args.contactId);
-      return rows.map((e) => ({ eventId: e.eventId, title: e.title, date: day(e.startsAt), spokeTo: e.spokeTo }));
+      const [rows, tz] = await Promise.all([listEventsTogetherForContact(userId, args.contactId), viewerTimeZone(userId)]);
+      return rows.map((e) => ({ eventId: e.eventId, title: e.title, date: eventDay(e.startsAt, e.timezone, tz), spokeTo: e.spokeTo }));
     },
   },
 

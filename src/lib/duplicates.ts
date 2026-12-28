@@ -135,6 +135,16 @@ export function normalizePhone(value: string | null | undefined) {
 }
 
 /**
+ * What the in-memory index files a phone under: E.164, or the digits as written when a number has
+ * no country code ("07911 123456"), so the same entry read twice is one person. Never stored as an
+ * identity: across two books those digits can be two people's.
+ */
+function phoneMatchKey(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return normalizePhone(value) || (digits.length >= 7 ? `as-written:${digits}` : "");
+}
+
+/**
  * Mailbox local parts that belong to an organisation rather than a person. A shared inbox
  * is not an identity — without this, importing `info@acme.com` for three different people
  * at Acme would collapse all three into one contact, and the unique index on
@@ -307,7 +317,7 @@ export function addToDuplicateIndex(index: DuplicateIndex, contact: DuplicateSub
   if (linkedin) pushTo(index.byLinkedin, linkedin, contact);
   if (xHandle) pushTo(index.byX, xHandle, contact);
   if (email) pushTo(index.byEmail, email, contact);
-  const phone = normalizePhone(contact.phone);
+  const phone = phoneMatchKey(contact.phone);
   if (phone) pushTo(index.byPhone, phone, contact);
   if (name && company) pushTo(index.byNameCompany, compositeKey(name, company), contact);
   if (name && title) pushTo(index.byNameTitle, compositeKey(name, title), contact);
@@ -420,7 +430,7 @@ export function findDuplicateCandidatesIndexed(
       : holders;
     addAll(sameInbox, "Same email", 0.95, true);
   }
-  const phone = normalizePhone(incoming.phone);
+  const phone = phoneMatchKey(incoming.phone);
   if (phone) {
     const holders = index.byPhone.get(phone) ?? [];
     const others = new Set(holders.filter((c) => clearlyDifferentPeople(incoming.fullName, c.fullName)));

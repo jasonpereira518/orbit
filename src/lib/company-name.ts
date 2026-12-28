@@ -30,3 +30,16 @@ export const LEGAL_SUFFIXES: ReadonlySet<string> = new Set([
   "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "plc",
   "sa", "ag", "bv", "nv", "pty", "llp",
 ]);
+
+/** Legal forms at the end of a name. Wider than what a search drops: "company" there may be the word typed. */
+const SUFFIXES = new Set([...LEGAL_SUFFIXES, "incorporated", "company", "lp", "ab", "oy", "srl", "kk", "pte", "pvt"]);
+
+/**
+ * `normalizeCompanyKey` with trailing legal forms dropped, so "Acme, Inc." meets "Acme".
+ * ponytail: suffixes only; aliases ("UNC" vs "University of North Carolina") need a lookup table.
+ */
+export function orgKey(name: string): string {
+  const words = normalizeCompanyKey(name).replace(/\b(?:l l [cp]|s a|l p|b v|n v)$/, (form) => form.replaceAll(" ", "")).split(" ").filter(Boolean);
+  while (words.length > 1 && SUFFIXES.has(words[words.length - 1])) words.pop();
+  return words.length === 1 && SUFFIXES.has(words[0]) ? "" : words.join(" ");
+}

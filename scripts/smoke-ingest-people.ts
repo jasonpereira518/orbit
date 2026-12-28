@@ -238,6 +238,33 @@ run(async () => {
         completenessScore({ fullName: "A", company: "X" })
   );
 
+  console.log("\neleventh pass: two people with one name on the same page are two contacts");
+  type People = Parameters<typeof ingestPeople>[1];
+  const savedAs = async (label: string, people: People, want: string[], nextPage: People = []) => {
+    await db.delete(contacts).where(eq(contacts.userId, USER));
+    const page = await openIngestContext(USER, { source: "smoke", createsContacts: true });
+    await ingestPeople(page, people);
+    await ingestPeople(page, nextPage);
+    const got = (await db.select().from(contacts).where(eq(contacts.userId, USER)))
+      .map((c) => [c.phone, c.company, c.title].filter(Boolean).join(", "))
+      .sort();
+    check(label, JSON.stringify(got) === JSON.stringify([...want].sort()), JSON.stringify(got));
+  };
+  const mike = (rest: object) => ({ fullName: "Mike", ...rest });
+  await savedAs("different numbers", [mike({ phone: "+1 415 555 0101" }), mike({ phone: "+1 212 555 0202" })], ["+1 415 555 0101", "+1 212 555 0202"]);
+  await savedAs("  written without a country code too", [mike({ phone: "07911 123456" }), mike({ phone: "07911 654321" })], ["07911 123456", "07911 654321"]);
+  await savedAs("different employers", [mike({ company: "Acme" }), mike({ company: "Globex" })], ["Acme", "Globex"]);
+  await savedAs("  and a third entry joins the right one", [mike({ phone: "+1 415 555 0101" }), mike({ phone: "+1 212 555 0202" }), mike({ phone: "(212) 555-0202", title: "CTO" })], ["+1 415 555 0101", "+1 212 555 0202, CTO"]);
+  await savedAs("the same number is one person", [mike({ phone: "+1 415 555 0101", company: "Acme" }), mike({ phone: "(415) 555-0101", title: "CTO" })], ["+1 415 555 0101, Acme, CTO"]);
+  await savedAs("  and so is the same employer", [mike({ phone: "+1 415 555 0101", company: "Acme" }), mike({ phone: "+1 212 555 0202", company: "Acme, Inc." })], ["+1 415 555 0101, Acme"]);
+  await savedAs("  and a second entry that says nothing against it", [mike({ phone: "+1 415 555 0101" }), mike({ company: "Acme" })], ["+1 415 555 0101, Acme"]);
+
+  await savedAs("  and the same number again on the next page", [mike({ phone: "+1 415 555 0101" })], ["+1 415 555 0101, CTO"], [mike({ phone: "(415) 555-0101", title: "CTO" })]);
+
+  const uk = [mike({ phone: "07911 123456" }), mike({ phone: "07911 654321" })];
+  await savedAs("  a number with no country code is found again when the book is read again", uk, ["07911 123456", "07911 654321"], uk);
+  await savedAs("  and is the same number written with one", [mike({ phone: "07911 123456" }), mike({ phone: "+44 7911 123456" })], ["07911 123456"]);
+
   await finalizeIngest(ctx);
   await db.delete(contacts).where(eq(contacts.userId, USER));
 
