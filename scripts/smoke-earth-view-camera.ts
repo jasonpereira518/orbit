@@ -26,7 +26,7 @@ import {
   type Stage,
   type View,
 } from "../src/lib/earth/camera";
-import { layoutNames, type NamedLight } from "../src/lib/earth/name-layout";
+import { layoutNames, touched, type NamedLight } from "../src/lib/earth/name-layout";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = "") {
@@ -161,6 +161,7 @@ check("a city under the buttons is not in clear view", Object.values(STAGES).eve
 console.log("\nNames");
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 let worst = 0;
+let [touches, wrong, missed] = [0, 0, 0];
 for (const [name, stage] of Object.entries(STAGES)) {
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -172,9 +173,30 @@ for (const [name, stage] of Object.entries(STAGES)) {
   const out = boxes.some((b) => b.x < 0 || b.x + b.w > stage.w - stage.side || b.y < frame.top - 20 || b.y + b.h > stage.h - (stage.sheet || BUTTONS));
   const covers = boxes.some((b) => lights.some((l) => l.id !== b.id && overlap(b, { x: l.x - 2, y: l.y - 2, w: 4, h: 4 })));
   if (clash || out || covers) worst++;
+  // A finger anywhere on a name means that name, however near another city's light is.
+  for (const b of boxes)
+    for (const [fx, fy] of [[0.04, 0.1], [0.04, 0.9], [0.5, 0.5], [0.96, 0.1], [0.96, 0.9]]) {
+      touches++;
+      if (touched({ x: b.x + b.w * fx, y: b.y + b.h * fy }, lights, boxes, 20) !== b.id) wrong++;
+    }
+  // And a finger on a light means that light, or one it lies on.
+  for (const l of lights) {
+    const id = touched(l, lights, boxes, 20);
+    const got = lights.find((o) => o.id === id);
+    if (!got || Math.hypot(got.x - l.x, got.y - l.y) > got.r) missed++;
+  }
   if (clash || out || covers) check(`names are clear of each other on ${name}`, false, { clash, out, covers });
 }
 check("names never cover each other, a light, or the edge", worst === 0);
+check("touching a name opens that city, not a light beside it", touches > 200 && wrong === 0, `${wrong} of ${touches}`);
+check("touching a light opens that light", missed === 0, missed);
+{
+  const alone = [{ id: 1, x: 100, y: 100, r: 5, w: 80, h: 17 }];
+  const name = [{ id: 1, x: 120, y: 92, w: 80, h: 17 }];
+  check("a finger near a light is close enough", touched({ x: 88, y: 110 }, alone, [], 20) === 1);
+  check("or just off the end of its name", touched({ x: 203, y: 112 }, alone, name, 10) === 1);
+  check("but open ground is no city", touched({ x: 160, y: 160 }, alone, name, 20) === null);
+}
 {
   const stage = STAGES["a laptop"];
   const pair: NamedLight[] = [

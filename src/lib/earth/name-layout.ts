@@ -45,6 +45,21 @@ const LIGHT = 7;
 const touch = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 const away = (b: Box, l: { x: number; y: number }) => Math.hypot(Math.max(b.x - l.x, 0, l.x - b.x - b.w), Math.max(b.y - l.y, 0, l.y - b.y - b.h));
 
+type Dot = { id: number; x: number; y: number; r: number };
+/**
+ * Which city a finger or the mouse is on: the light right under it, else the name it is on, else
+ * the closest light within `reach`. A name wins over a light nearby, or on a crowded coast
+ * touching "New York" opens Raleigh.
+ */
+export function touched(at: { x: number; y: number }, lights: Dot[], names: (Box & { id: number })[], reach: number): number | null {
+  let nearest: Dot | null = null;
+  const from = (l: Dot) => Math.hypot(l.x - at.x, l.y - at.y) - l.r;
+  for (const l of lights) if (from(l) < reach && (!nearest || from(l) < from(nearest))) nearest = l;
+  const on = (dx: number, dy: number) => names.find((n) => at.x >= n.x - dx && at.x <= n.x + n.w + dx && at.y >= n.y - dy && at.y <= n.y + n.h + dy);
+  if (nearest && Math.hypot(nearest.x - at.x, nearest.y - at.y) <= Math.min(LIGHT, nearest.r)) return nearest.id;
+  return (on(0, 0) ?? nearest ?? on(4, 6))?.id ?? null;
+}
+
 /** `lights` in order of importance; `sides` is where each name was last time. */
 export function layoutNames(lights: NamedLight[], stage: Stage, sides: Map<number, number>, picked?: number | null): Map<number, PlacedName> {
   const frame = frameOf(stage);

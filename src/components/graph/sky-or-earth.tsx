@@ -65,8 +65,19 @@ export function ConstellationControls({ className }: { className?: string }) {
   );
 }
 
+const SKY_CAPTION = "You are the sun. Companies and schools form constellations around you — each figure traced by its own people.";
+
 export function ConstellationCaption() {
-  return useView() === "earth" ? "Every light is a city where you know someone." : "You are the sun. Companies and schools form constellations around you — each figure traced by its own people.";
+  if (useView() === "sky") return SKY_CAPTION;
+  // The sky's longer line keeps its room, or the page would jump on every switch.
+  return (
+    <span className="grid *:[grid-area:1/1]">
+      <span>Every light is a city where you know someone.</span>
+      <span aria-hidden className="invisible">
+        {SKY_CAPTION}
+      </span>
+    </span>
+  );
 }
 
 /**

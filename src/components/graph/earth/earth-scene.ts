@@ -3,7 +3,7 @@ import { earthPainter, type EarthPainter } from "@/components/graph/earth/earth-
 import { WHOLE, between, clampView, drag, earthAt, lightScale, opening, see, turnTo, type Earth, type Stage, type View } from "@/lib/earth/camera";
 import type { EarthData, EarthPlace, LatLon } from "@/lib/earth/earth-types";
 import { distanceKm } from "@/lib/earth/distance";
-import { layoutNames, type NamedLight } from "@/lib/earth/name-layout";
+import { layoutNames, touched, type NamedLight } from "@/lib/earth/name-layout";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 
 /**
@@ -46,7 +46,8 @@ const easeOut = (t: number) => 1 - (1 - t) ** 3;
 /** The glide down is for the first look in a visit. */
 let glided = false;
 
-type Light = { place: EarthPlace; core: number; order: number; text: number; el: HTMLElement | null; shown: boolean };
+type Light = { place: EarthPlace; core: number; order: number; text: number; el: HTMLElement | null; /** Where its name is, while it has one. */ name: { x: number; y: number } | null };
+const NAME_H = 17;
 type Line = { place: number; order: number; points: { lat: number; lon: number; lift: number; k: number }[] };
 type Seen = { light: Light; x: number; y: number; lit: number };
 
@@ -288,7 +289,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     const some = near.slice(0, MOST_NAMES);
     const open = near.find((s) => s.light.place.id === picked);
     if (open && !some.includes(open)) some.push(open);
-    const boxes: NamedLight[] = some.map(({ light, x, y }) => ({ id: light.place.id, x, y, r: light.core, w: light.text, h: 17 }));
+    const boxes: NamedLight[] = some.map(({ light, x, y }) => ({ id: light.place.id, x, y, r: light.core, w: light.text, h: NAME_H }));
     const placed = layoutNames(boxes, stage, sides, picked);
     for (const [id, p] of placed) sides.set(id, p.spot);
     for (const light of lights) {
@@ -297,15 +298,15 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
         const el = nameOf(light);
         el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
         el.style.opacity = "1";
-      } else if (light.shown && light.el) light.el.style.opacity = "0";
-      light.shown = Boolean(p);
+      } else if (light.name && light.el) light.el.style.opacity = "0";
+      light.name = p ?? null;
     }
     drawTip();
   }
   /** A light with no room for its name says it when the mouse is on it. */
   function drawTip() {
     const s = hovered === null ? undefined : seen.find((o) => o.light.place.id === hovered);
-    const wanted = s && !s.light.shown;
+    const wanted = s && !s.light.name;
     tip.style.opacity = wanted ? "1" : "0";
     if (!s || !wanted) return;
     write(tip, s.light.place);
@@ -352,20 +353,10 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     const box = root.getBoundingClientRect();
     return { x: e.clientX - box.left, y: e.clientY - box.top };
   };
-  function hit({ x, y }: Finger, reach: number): number | null {
-    let best: number | null = null;
-    let nearest = Infinity;
-    for (const s of seen) {
-      if (s.lit < 0.3) continue;
-      const d = Math.hypot(s.x - x, s.y - y) - s.light.core;
-      if (d < reach && d < nearest) [nearest, best] = [d, s.light.place.id];
-    }
-    if (best !== null) return best;
-    return lights.find((l) => l.shown && l.el && inside(l.el, x, y))?.place.id ?? null;
-  }
-  function inside(el: HTMLElement, x: number, y: number) {
-    const [a, b] = [el.getBoundingClientRect(), root.getBoundingClientRect()];
-    return x >= a.left - b.left - 4 && x <= a.right - b.left + 4 && y >= a.top - b.top - 6 && y <= a.bottom - b.top + 6;
+  function hit(finger: Finger, reach: number): number | null {
+    const dots = seen.filter((s) => s.lit >= 0.3).map(({ light, x, y }) => ({ id: light.place.id, x, y, r: light.core }));
+    const labels = lights.flatMap((l) => (l.name ? { id: l.place.id, x: l.name.x, y: l.name.y, w: l.text, h: NAME_H } : []));
+    return touched(finger, dots, labels, reach);
   }
   function spread() {
     const [a, b] = [...hand.values()];
@@ -487,7 +478,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
         order: rank.get(place.id) ?? 0,
         text: measure(`${place.name} `, 500) + measure(place.count.toLocaleString(), 600) + 2,
         el: null,
-        shown: false,
+        name: null,
       }));
       ctx.restore();
       const home = data.home;
