@@ -57,7 +57,7 @@ export function normalizePlace(text: string): string {
 }
 
 /** What people write for a city that no list has, or that has a larger namesake nobody means. */
-const NICKNAMES: Record<string, string> = {
+const NICKNAMES = new Map(Object.entries({
   nyc: "new york, ny",
   "new york metropolitan": "new york, ny",
   la: "los angeles, california",
@@ -86,7 +86,7 @@ const NICKNAMES: Record<string, string> = {
   madras: "chennai, india",
   "cologne bonn": "cologne, germany",
   "frankfurt rhine main": "frankfurt am main, germany",
-};
+}));
 
 /** States and provinces as people shorten them. The two-letter US codes come from the list. */
 const REGION_ABBREVIATIONS: Record<string, string> = {
@@ -232,7 +232,12 @@ function pick(index: CityIndex, key: string, hints: Where[], whole = key, isStat
 }
 
 /** "ME 04101", "SW1A 1AA" after a place, and "75001" before one. A house number is left alone. */
-const withoutPostcode = (key: string) => key.replace(/^\d{4,6} (?=\p{L})/u, "").replace(/( ?\b[\p{L}\d]*\d[\p{L}\d]*)+$/u, "");
+function withoutPostcode(key: string): string {
+  const words = key.replace(/^\d{4,6} (?=\p{L})/u, "").split(" ");
+  // Word by word: one pattern for all of them takes forever on "1日1日1日…".
+  while (words.length > 0 && /\d/.test(words[words.length - 1])) words.pop();
+  return words.join(" ");
+}
 const plainly = (part: string) => squeeze(withoutPostcode(normalizePlace(part)).replace(NOISE, " "));
 
 /** The names one part of the text might mean, most literal first. */
@@ -251,7 +256,7 @@ function readings(index: CityIndex, part: string): string[] {
 }
 
 function nicknamed(index: CityIndex, key: string): City | null {
-  const [name, inside] = (NICKNAMES[key] ?? "").split(", ");
+  const [name, inside] = (NICKNAMES.get(key) ?? "").split(", ");
   return name ? pick(index, name, [whereOf(index, inside)!]) : null;
 }
 
@@ -259,11 +264,11 @@ function nicknamed(index: CityIndex, key: string): City | null {
 function qualifier(index: CityIndex, key: string): Where | null {
   const where = whereOf(index, key);
   const known = where?.country || [...(where?.regions ?? [])].some((r) => STATES_FIRST.test(r));
-  return known || !NICKNAMES[key] ? where : null;
+  return known || !NICKNAMES.has(key) ? where : null;
 }
 
 /**
- * The same, when text after it isn't a state or a country we know ("Cambridge, near the river").
+ * What `pick` found, weighed against text after it that isn't a state or a country we know.
  * If that text is a big city, it says which: "Cambridge, Boston". Or, when no namesake is near it,
  * it is the city itself ("elsewhere"): "Soho, London". Anything else might be the very words that
  * say which Cambridge, so a shared name is then no answer ("unsure"), unless every namesake is so

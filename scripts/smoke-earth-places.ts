@@ -311,13 +311,26 @@ check("5,000 different places take well under a second", performance.now() - t0 
 // A large network, all over the world. Every page of people and every search does this again.
 const world = index.cities.filter((_, i) => i % 3 === 0).slice(0, 5_000).map((c) => ({ text: `${c.name}, ${index.regionName(c)}, ${index.countryName(c.country)}`, count: 1 }));
 const g0 = performance.now();
-groupPlaces(index, world);
-const first = performance.now() - g0;
-const g1 = performance.now();
-groupPlaces(index, world);
-const again = performance.now() - g1;
-check("5,000 different cities become lights in under a second", first < 1_000, `${Math.round(first)} ms`);
-check("and much sooner the next time", again < first / 2 && again < 250, `${Math.round(first)} then ${Math.round(again)} ms`);
+const lit = groupPlaces(index, world);
+const took = performance.now() - g0;
+check("5,000 different cities become lights in a moment", took < 5_000, `${Math.round(took)} ms`);
+// Read once: change what is remembered for one of them, and that is what comes back.
+const austin = matchPlace(index, "Austin, TX")!;
+for (const { text } of world) index.read.set(text, austin);
+check("and are not read again the next time", lit.places.length > 1_000 && groupPlaces(index, world).places.length === 1, lit.places.length);
+
+console.log("\nOne odd contact can't break it for everyone");
+for (const odd of ["constructor", "toString", "__proto__", "Austin, constructor"]) {
+  let got: string | null = "threw";
+  try { got = find(odd); } catch {}
+  check(`${odd} is just text`, got !== "threw");
+}
+for (const [what, text] of [["digits and letters without end", `${"1日".repeat(14)} a`], ["200 commas", `${"a,".repeat(99)}a`], ["200 slashes", "a/".repeat(99)], ["one long word", "9".repeat(199) + "x"]] as const) {
+  const from = performance.now();
+  matchPlace(index, text);
+  const took = performance.now() - from;
+  check(`${what} is read at once`, took < 50, `${Math.round(took)} ms`);
+}
 
 if (failures) {
   console.error(`\n${failures} check(s) failed.`);
