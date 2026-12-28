@@ -22,3 +22,29 @@ export const clerkAppearance = {
     footerActionLink: "text-primary hover:text-primary/80",
   },
 };
+
+/**
+ * The same form on the night sky, for sign-in and sign-up only (always dark, see
+ * `forcedThemeFor`). Clerk's dark field left the hint at 1.8:1 and typed text at 3.9:1.
+ *
+ * Style objects, not utility classes: Clerk's own rules sit outside any CSS layer, so they
+ * beat every Tailwind class.
+ */
+export const clerkAuthAppearance = {
+  ...clerkAppearance,
+  // Clerk's default follows the computer's setting, not the page: a white box on a dark form.
+  captcha: { theme: "dark" as const },
+  elements: {
+    ...clerkAppearance.elements,
+    formFieldInput: {
+      backgroundColor: "var(--muted)",
+      "&::placeholder": { color: "var(--muted-foreground)" },
+      // At rest only: Clerk's focus ring and its red, amber and green edges must still win.
+      "&:not(:focus):not([data-feedback='error']):not([data-feedback='warning']):not([data-feedback='success'])": {
+        boxShadow: "0 0 0 1px var(--input)",
+      },
+    },
+    // Background only: Clerk marks the active and the wrong code boxes with their edge.
+    otpCodeFieldInput: { backgroundColor: "var(--muted)" },
+  },
+};

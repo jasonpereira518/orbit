@@ -15,7 +15,7 @@
  * applied by the caller (`@/lib/tools/registry`), because they differ by surface and a tool
  * that decided its own presentation would have to know who was asking.
  */
-import { viewerTimeZone } from "@/lib/viewer-time-zone";
+import { opensAhead, viewerTimeZone } from "@/lib/viewer-time-zone";
 import { z } from "zod";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -65,6 +65,7 @@ import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-resea
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { hasHappened } from "@/lib/interaction-provenance";
 
 const BOTH = ["mcp", "chat"] as const;
 const MCP_ONLY = ["mcp"] as const;
@@ -221,7 +222,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           },
         }),
         db.query.interactions.findMany({
-          where: and(eq(interactions.userId, userId), eq(interactions.contactId, args.contactId)),
+          where: and(eq(interactions.userId, userId), eq(interactions.contactId, args.contactId), hasHappened()),
           orderBy: [desc(interactions.interactionDate)],
           limit: 10,
           columns: {
@@ -441,6 +442,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const where = and(
         eq(interactions.userId, userId),
         eq(interactions.contactId, args.contactId),
+        ...((await opensAhead(userId, args.since)) ? [] : [hasHappened()]),
         ...(since ? [gte(interactions.interactionDate, since)] : []),
         ...(until ? [lte(interactions.interactionDate, until)] : [])
       );

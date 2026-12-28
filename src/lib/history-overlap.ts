@@ -3,12 +3,12 @@
  * 2021 to 2023". Pure and DB-free, so the engine prompt, closeness and the contact page can all
  * call it on rows they already loaded.
  *
- * Organizations match on `normalizeCompanyKey`, the key "who worked at X" already uses. Years
+ * Organizations match on `orgKey`: `normalizeCompanyKey`, the key "who worked at X" already uses. Years
  * are only claimed when both sides have them and the ranges meet; otherwise the shared place
  * is still reported, without "together".
  */
 import type { CareerEducation, CareerPosition } from "@/db/schema";
-import { normalizeCompanyKey } from "@/lib/company-name";
+import { orgKey } from "@/lib/company-name";
 
 /** One row of a contact's history, shaped like `contact_experiences`. */
 export type OverlapExperience = {
@@ -29,19 +29,6 @@ export type HistoryOverlap = {
   fromYear: number | null;
   toYear: number | null;
 };
-
-/** Legal-form words that say nothing about which organization it is. */
-const SUFFIXES = new Set(["inc", "incorporated", "llc", "ltd", "limited", "corp", "corporation", "co", "company", "plc", "gmbh", "ag", "sa", "llp", "lp"]);
-
-/**
- * `normalizeCompanyKey` with trailing legal forms dropped, so "Acme, Inc." meets "Acme".
- * ponytail: suffixes only; aliases ("UNC" vs "University of North Carolina") need a lookup table.
- */
-export function orgKey(name: string): string {
-  const words = normalizeCompanyKey(name).split(" ").filter(Boolean);
-  while (words.length > 1 && SUFFIXES.has(words[words.length - 1])) words.pop();
-  return words.length === 1 && SUFFIXES.has(words[0]) ? "" : words.join(" ");
-}
 
 type Range = { from: number; to: number } | null;
 type Side = { kind: HistoryOverlap["kind"]; organization: string; key: string; range: Range };

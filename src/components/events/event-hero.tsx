@@ -9,13 +9,16 @@
  * Every accent arriving here is already contrast-clamped; there is no unclamped path out of
  * `theme.ts`, so nothing below re-checks legibility.
  */
+import { Suspense } from "react";
 import { formatDay, formatTime } from "@/lib/dates";
 import { CalendarDays, ExternalLink, MapPin, Users, Video } from "lucide-react";
-import { eventGradient, eventThemeVars } from "@/lib/events/theme";
+import { eventThemeVars } from "@/lib/events/theme";
 import { offsetMinutes } from "@/lib/events/wall-clock";
 import { CoverPaletteProbe } from "./cover-palette-probe";
 import { EventActions } from "./event-actions";
+import { EventStarMap } from "./event-star-map";
 import { ThemePalettePicker } from "./theme-palette-picker";
+import { cn } from "@/lib/utils";
 import type { EventRecord } from "@/db/schema";
 
 /**
@@ -66,7 +69,30 @@ function formatRange(startsAt: Date | null, endsAt: Date | null, timezone: strin
 
 const ATTENDANCE_LABEL = { online: "Online", mixed: "Hybrid" } as const;
 
-export function EventHero({ event }: { event: EventRecord }) {
+/** The guest list, counted. Null when it could not be read. */
+export type GuestCounts = { guests: number; known: number };
+
+async function GuestSky({
+  id,
+  color,
+  counts,
+}: {
+  id: string;
+  color: string;
+  counts: Promise<GuestCounts | null>;
+}) {
+  const { guests, known } = (await counts) ?? { guests: 0, known: 0 };
+  return <EventStarMap id={id} color={color} guests={guests} known={known} shape="hero" />;
+}
+
+export function EventHero({
+  event,
+  guestCounts,
+}: {
+  event: EventRecord;
+  /** Not awaited here: the faint constellation shows at once and lights when this arrives. */
+  guestCounts: Promise<GuestCounts | null>;
+}) {
   const accent = event.themeColor ?? "#6b7280";
   const place = [event.venue, event.city].filter(Boolean).join(", ");
 
@@ -76,10 +102,10 @@ export function EventHero({ event }: { event: EventRecord }) {
       style={eventThemeVars(accent) as React.CSSProperties}
     >
       <div
-        className="relative flex min-h-44 items-end"
-        style={
-          event.coverImageUrl ? undefined : { backgroundImage: eventGradient(accent) }
-        }
+        className={cn(
+          "relative flex",
+          event.coverImageUrl ? "min-h-44 items-end" : "event-star-hero min-h-48 flex-col justify-end"
+        )}
       >
         {event.coverImageUrl ? (
           <>
@@ -95,7 +121,11 @@ export function EventHero({ event }: { event: EventRecord }) {
                 the host chose as their graphic. */}
             <div className="event-hero-scrim absolute inset-0" aria-hidden />
           </>
-        ) : null}
+        ) : (
+          <Suspense fallback={<EventStarMap id={event.id} color={accent} guests={0} known={0} shape="hero" />}>
+            <GuestSky id={event.id} color={accent} counts={guestCounts} />
+          </Suspense>
+        )}
 
         <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
           <ThemePalettePicker
@@ -105,7 +135,7 @@ export function EventHero({ event }: { event: EventRecord }) {
           />
         </div>
 
-        <div className="relative w-full p-5">
+        <div className={cn("relative w-full p-5", !event.coverImageUrl && "event-star-title")}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-black/45 px-2 py-0.5 text-2xs font-medium text-white backdrop-blur">
               {event.role === "hosted" ? "You hosted this" : "You attended"}

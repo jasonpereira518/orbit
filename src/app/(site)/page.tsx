@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import { LandingPage } from "@/components/landing/landing-page";
 import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { SHARE_CARD } from "@/lib/share-card";
+
+/** Title and description are the root layout's defaults, which describe this page. */
+export const metadata: Metadata = { ...SHARE_CARD };
 
 /**
  * Static, and served from the CDN. It used to call `auth()` so a signed-in visitor saw

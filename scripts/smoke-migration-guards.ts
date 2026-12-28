@@ -133,10 +133,10 @@ async function leaseChecks() {
     ON CONFLICT (id) DO UPDATE SET holder = 'builder-that-died', expires_at = now() - interval '55 minutes'`);
   await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
 
-  // Less than the 2 s between two tries, so there is time for one: a sweep means the first try
-  // took the lease. Not timed, because the sweep itself can take over 2 s on a busy runner.
-  const stolen = await reconcileSchema({ lockWaitMs: 1500, onLockTimeout: "skip" });
-  check("an expired lease is taken on the first try, not waited out",
+  // The lock tries every two seconds, so within one second it tries once: only a lease taken then
+  // can sweep. Not timed: a sweep takes one to three seconds, by what else the machine is running.
+  const stolen = await reconcileSchema({ lockWaitMs: 1000, onLockTimeout: "skip" });
+  check("an expired lease is taken immediately, not waited out",
     stolen.applied === true && !stolen.lockTimedOut, JSON.stringify(stolen));
   check("nothing failed on the stolen sweep", stolen.failed.length === 0);
 

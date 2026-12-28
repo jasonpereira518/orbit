@@ -92,6 +92,20 @@ async function main() {
   });
   check("filters and a window combine", dukeQuiet?.total === 2);
 
+  // Calendar sync logs meetings up to 60 days ahead: booked is not "in touch".
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  await db.insert(interactions).values(
+    [a!, c!].map((x) => ({ userId: USER, contactId: x.id, interactionType: "meeting", interactionDate: inDays(20), source: "calendar_sync" }))
+  );
+  const still = await listContactsMatching(USER, { window: { mode: "quiet", after: "2026-07-01" } });
+  check("a booked meeting does not end the quiet", still?.people.some((p) => p.id === c!.id) === true, still);
+  check("  and the last touch is the last one that happened", still?.people.find((p) => p.id === c!.id)?.lastInteraction === "2026-06-10", still?.people);
+  const since = await listContactsMatching(USER, { window: { mode: "interacted", after: "2026-07-01" } });
+  check("  nor does it count as being in touch since", since?.people.some((p) => p.id === c!.id) === false, since?.people);
+  const ahead = await listContactsMatching(USER, { window: { mode: "interacted", after: day(inDays(2)), before: day(inDays(40)) } });
+  check("a window that is all ahead still finds who is booked in it", ahead?.total === 2, ahead);
+
   console.log("\nfilter lane");
   const parsed = sanitizeParsedQuery({ shape: "list", filters: { schools: ["Duke"] }, intent: {} }, "Everyone from Duke");
   const roster = await filterLane(USER, parsed, NULL_STEPS);
