@@ -16,6 +16,8 @@ import { and, eq } from "drizzle-orm";
 import { searchPeopleWithBrightData, scrapeCompanyNewsWithBrightData } from "@/lib/brightdata";
 import { generateOutreachDraftsBatch, type DraftInput } from "@/lib/outreach-drafts";
 import { calculateProspectEffectiveness } from "@/lib/outreach-scoring";
+import { companyMatchesOrganizations } from "@/lib/apollo";
+import { prospectSearchStatus } from "@/lib/outreach-quality";
 import { listActiveGoalTexts } from "@/actions/goals";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import type { OutreachChannel } from "@/lib/outreach-types";
@@ -64,9 +66,9 @@ export async function runCampaignDeepSearch(
 
     const filters = (campaign.audienceFilters || {});
     const targetCompany = filters.organizationNames?.[0] || undefined;
-    const targetTitles = filters.titles?.length
-      ? filters.titles
-      : ["VP of Engineering", "Head of Product", "CEO", "Founder", "Director of Business Development"];
+    // No default titles: a stock list ("VP of Engineering", "CEO", …) became the title the
+    // search results were labelled with whenever a result didn't state one.
+    const targetTitles = filters.titles?.length ? filters.titles : undefined;
 
     // 2. Discover prospects with BrightData scraper
     await db
@@ -96,7 +98,9 @@ export async function runCampaignDeepSearch(
     const isDemo = !searchResult.isLive || candidates.some((c) => c.source === "preview_simulation");
 
     if (!candidates.length) {
-      const msg = "Deep search completed: no new matching prospects found.";
+      const msg = searchResult.message
+        ? `Deep search found nobody: ${searchResult.message}`
+        : "Deep search completed: no new matching prospects found.";
       await db
         .update(outreachCampaigns)
         .set({
@@ -118,33 +122,34 @@ export async function runCampaignDeepSearch(
       };
     }
 
-    // 3. For each candidate's company, pull recent news & catalysts
-    const companyNewsCache = new Map<string, { headline: string; signals: string[] }>();
+    // 3. For each candidate's company, pull recent news & catalysts. Only what a search
+    // actually returned: no fallback headline or signals, which used to reach the drafts as fact.
+    const companyNewsCache = new Map<string, { headline: string | null; signals: string[] }>();
 
     for (const candidate of candidates) {
-      if (!companyNewsCache.has(candidate.company)) {
-        const newsData = await scrapeCompanyNewsWithBrightData(candidate.company);
+      if (candidate.company && !companyNewsCache.has(candidate.company)) {
+        const newsData = await scrapeCompanyNewsWithBrightData(candidate.company, userId);
         companyNewsCache.set(candidate.company, {
-          headline: newsData.news[0]?.headline || `${candidate.company} expanding product & leadership team`,
-          signals: newsData.signals || ["Active Market Presence", "Recent Hiring Initiative"],
+          headline: newsData.news[0]?.headline || null,
+          signals: newsData.signals,
         });
       }
     }
 
-    // 4. Batch upsert prospects into campaign
-    const newProspectIds: string[] = [];
+    // 4. Batch upsert prospects into campaign. Each inserted row keeps its own candidate, so a
+    // draft can never land on the wrong person when an insert is skipped as a duplicate.
+    const added: Array<{ prospectId: string; candidate: (typeof candidates)[number] }> = [];
 
     for (let idx = 0; idx < candidates.length; idx++) {
       const candidate = candidates[idx];
       const companyData = companyNewsCache.get(candidate.company);
       const externalId = `deep-search-${candidate.id}-${Date.now()}-${idx}`;
-      const cleanCompany = (candidate.company || "company").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const cleanName = candidate.fullName.toLowerCase().replace(/[^a-z0-9]/g, "");
-      const email = isDemo
-        ? `${cleanName}@${cleanCompany}.example.com`
-        : (((candidate as { email?: string }).email) || `${cleanName}@${cleanCompany}.com`);
+      // Only an address a provider actually returned. `first.last@company.com` was guessed here
+      // and the row marked selected, which put a made-up address one click from a real send.
+      const email = isDemo ? null : ((candidate as { email?: string }).email ?? null);
       const newsContext = companyData?.headline || candidate.recentNews || null;
-      const signals = companyData?.signals || candidate.signals || [];
+      const signals = companyData?.signals.length ? companyData.signals : (candidate.signals ?? []);
+      const matchesOrg = companyMatchesOrganizations(candidate.company, filters.organizationNames);
 
       const effectiveness = calculateProspectEffectiveness({
         title: candidate.title,
@@ -167,7 +172,8 @@ export async function runCampaignDeepSearch(
           email,
           linkedinUrl: candidate.linkedinUrl,
           location: candidate.location,
-          status: isDemo ? "suggested" : "selected",
+          // Same rule as the campaign search: off-target companies are excluded, never selected.
+          status: prospectSearchStatus({ matchesOrg, isDemo }),
           enrichment: {
             avatarUrl: candidate.avatarUrl,
             headline: candidate.summary,
@@ -179,6 +185,7 @@ export async function runCampaignDeepSearch(
             almaMater: candidate.almaMater || null,
             source: candidate.source,
             demo: isDemo,
+            companyMismatch: !matchesOrg,
             deepSearchCatalogedAt: new Date().toISOString(),
             effectivenessScore: effectiveness.score,
             priorityTier: effectiveness.tier,
@@ -189,12 +196,12 @@ export async function runCampaignDeepSearch(
         .returning();
 
       if (inserted[0]?.id) {
-        newProspectIds.push(inserted[0].id);
+        added.push({ prospectId: inserted[0].id, candidate });
       }
     }
 
     // 5. Automatically generate tailored initial drafts for newly added prospects
-    if (newProspectIds.length > 0) {
+    if (added.length > 0) {
       await db
         .update(outreachCampaigns)
         .set({
@@ -202,7 +209,7 @@ export async function runCampaignDeepSearch(
             status: "running",
             phase: "drafting",
             startedAt: new Date().toISOString(),
-            message: `Drafting personalized messages for ${newProspectIds.length} new prospects...`,
+            message: `Drafting personalized messages for ${added.length} new prospects...`,
           },
           updatedAt: new Date(),
         })
@@ -212,7 +219,7 @@ export async function runCampaignDeepSearch(
         const userGoals = await listActiveGoalTexts();
         const writingInstructions = await loadWritingInstructions(userId);
 
-        const draftInputs: DraftInput[] = candidates.map((candidate) => {
+        const draftInputs: DraftInput[] = added.map(({ candidate }) => {
           const companyData = companyNewsCache.get(candidate.company);
           const enrichedSummary = [
             candidate.summary,
@@ -245,7 +252,7 @@ export async function runCampaignDeepSearch(
 
         for (let i = 0; i < drafts.length; i++) {
           const draft = drafts[i];
-          const prospectId = newProspectIds[i];
+          const prospectId = added[i]?.prospectId;
           if (draft && prospectId) {
             await db.insert(outreachMessages).values({
               prospectId,
@@ -262,7 +269,7 @@ export async function runCampaignDeepSearch(
     }
 
     // 6. Update campaign timestamp and completion status
-    const message = `Deep search completed: scouted and added ${newProspectIds.length} prospects with news catalysts & drafts.`;
+    const message = `Deep search completed: added ${added.length} ${added.length === 1 ? "prospect" : "prospects"}.`;
     await db
       .update(outreachCampaigns)
       .set({
@@ -271,7 +278,7 @@ export async function runCampaignDeepSearch(
           status: "completed",
           phase: "completed",
           completedAt: new Date().toISOString(),
-          prospectsAdded: newProspectIds.length,
+          prospectsAdded: added.length,
           message,
         },
         updatedAt: new Date(),
@@ -280,7 +287,7 @@ export async function runCampaignDeepSearch(
 
     return {
       success: true,
-      prospectsAdded: newProspectIds.length,
+      prospectsAdded: added.length,
       message,
     };
   } catch (err) {

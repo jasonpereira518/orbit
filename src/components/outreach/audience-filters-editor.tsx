@@ -18,11 +18,12 @@ function textToList(value: string) {
 export function AudienceFiltersEditor({
   filters,
   onChange,
-  showDemoWarning,
+  notice,
 }: {
   filters: AudienceFilters;
   onChange: (next: AudienceFilters) => void;
-  showDemoWarning?: boolean;
+  /** A line above the fields about how this search will run, when that needs saying. */
+  notice?: string;
 }) {
   return (
     <div className="space-y-3 rounded-2xl border border-border/60 bg-muted/20 p-4">
@@ -33,9 +34,9 @@ export function AudienceFiltersEditor({
         </p>
       </div>
 
-      {showDemoWarning && (
+      {notice && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          BrightData live scraping is in preview mode. High-fidelity candidate profiles are shown.
+          {notice}
         </div>
       )}
 
