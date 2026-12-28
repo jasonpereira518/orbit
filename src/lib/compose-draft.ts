@@ -154,14 +154,14 @@ export function writeComposeDraft(
   }
 }
 
-/** What a window opens over: a contact's own record, or a new message with the words of the person it was to. */
+/** What a window opens over: the `record` that `recordOf` names, or a new message with the words of the person it was to. */
 export function readUnsent(
   storage: Pick<Storage, "getItem" | "removeItem">,
   userId: string,
-  contactId: string | null
+  record: string | null
 ): ComposeDraft | null {
-  const draft = readComposeDraft(storage, composeDraftKey(userId, contactId));
-  if (contactId || !draft) return draft;
+  const draft = readComposeDraft(storage, composeDraftKey(userId, record));
+  if (record || !draft) return draft;
   const words = draft.lender && readComposeDraft(storage, composeDraftKey(userId, draft.lender.contactId))?.tabs;
   const whole = { ...draft, tabs: { email: draft.tabs.email, linkedin: words?.linkedin, sms: words?.sms } };
   // Sent from that person's own window since, so there is nothing to come back to.
@@ -178,12 +178,12 @@ export function readUnsent(
 export function keepHeld(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
   userId: string,
-  contactId: string | null,
+  record: string | null,
   prev: Held,
   next: Held
 ): Held {
-  const key = composeDraftKey(userId, contactId);
-  if (contactId) {
+  const key = composeDraftKey(userId, record);
+  if (record) {
     writeComposeDraft(storage, key, toStored(next.tabs, next.people, next.channel));
     return next;
   }

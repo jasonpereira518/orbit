@@ -457,15 +457,18 @@ check(
     const record = recordOf(request);
     const unsent = readUnsent(local, U, record);
     const own = request.body ? { subject: request.subject!, body: request.body } : null;
-    const { tabs, picks } = openTabs({ channel: "email", unsent, own, draft: false });
+    const fixed = Boolean(request.chat);
+    const { tabs, picks } = openTabs({ channel: "email", unsent, own, stored: request.stored, draft: false, storedWins: fixed });
     let held: Held = { tabs, picks, people: own || !unsent ? ben : unsent, channel: "email" };
-    const change = (fn: (h: Held) => Held) => (held = keepHeld(local, U, record, held, request.chat ? holdTo(held.people, fn(held)) : fn(held)));
+    const change = (fn: (h: Held) => Held) => (held = keepHeld(local, U, record, held, fixed ? holdTo(held.people, fn(held)) : fn(held)));
     if (own) change((h) => h);
     return {
       change,
       type: (body: string) => change((h) => ({ ...h, tabs: typeText(h.tabs, "email", { body }) })),
-      undo: () => change((h) => { const back = undoText(h.tabs, "email", h.people); return { ...h, tabs: back.tabs, people: back.people ?? h.people }; }),
-      offersUndo: () => canUndo(held.tabs.email, Boolean(request.chat)),
+      undo: () => change((h) => { const back = undoText(h.tabs, "email", h.people, fixed); return { ...h, tabs: back.tabs, people: back.people ?? h.people }; }),
+      offersUndo: () => canUndo(held.tabs.email, fixed),
+      steps: () => held.tabs.email.undo.length,
+      body: () => held.tabs.email.now.body,
       shows: () => `${held.tabs.email.now.body} > ${[held.people.to, held.people.cc].flat()}`,
       /** Hands back what Undo on the toast does to the window that is up by then. */
       send: () => {
@@ -521,6 +524,69 @@ check(
   undoAda(up);
   check("an email to others taken back into a chat window doesn’t show there", up.shows() === ` > ${toBen}` && !up.offersUndo(), up.shows());
   check("…and keeps its own people", message().shows() === `For Ada > ${toAda}`, message().shows());
+
+  // Undo in a chat window tells the answer what it stepped to, so what it left may have no other copy.
+  const older = text("Older, mine", "Berlin", "Draft one");
+  const oldest = text("Oldest, mine", "Berlin", "Draft zero");
+  const answer = (body: string, aiBody: string): ComposeRequest => ({ contactId: C, chat, stored: { channel: "email", subject: "Berlin", body, aiBody } });
+  const chatHolding = (email: NonNullable<ComposeDraft["tabs"]["email"]>) =>
+    writeComposeDraft((local = memory()), composeDraftKey(U, chatRecord(C, chat)), { ...ben, channel: "email", tabs: { email } });
+  const onDevice = (record: string) => {
+    const bodies: string[] = [];
+    for (let at = readUnsent(local, U, record)?.tabs.email; at; at = at.typed) bodies.push(at.body);
+    return bodies.sort().join(", ");
+  };
+  const three = "Newer, mine, Older, mine, Oldest, mine";
+  // After a reload the answer passes the text it saved as Orbit's too: it can't tell whose it is.
+  for (const [when, aiBody] of [["", "Draft one"], [", also after a reload", "Newer, mine"]]) {
+    chatHolding(older);
+    const two = openWindow(answer("Newer, mine", aiBody));
+    two.undo();
+    check(`Undo to the device’s copy leaves the answer’s text on the device${when}`, two.body() === "Older, mine" && onDevice(chatRecord(C, chat)) === "Newer, mine, Older, mine", onDevice(chatRecord(C, chat)));
+    two.undo();
+    check(`…and a second Undo brings it back${when}`, two.body() === "Newer, mine");
+
+    chatHolding({ ...older, typed: oldest });
+    let up = openWindow(answer("Newer, mine", aiBody));
+    const line = up.steps();
+    const seen = Array.from({ length: 7 }, () => {
+      up.undo();
+      const at = `${up.body()}: ${up.steps() === line && onDevice(chatRecord(C, chat)) === three}`;
+      // Closed there, once the answer has been told.
+      up = openWindow(answer(up.body(), up.body()));
+      return at;
+    });
+    check(`three texts go round and none is ever lost, however often it is pressed${when}`, isDeepStrictEqual(seen, [0, 1, 2, 3, 4, 5, 6].map((i) => `${["Older", "Oldest", "Newer"][i % 3]}, mine: true`)), seen.join(" | "));
+  }
+  // The answer folds blank lines when it saves, so its copy of one text differs from the device's.
+  chatHolding(text("One\n\n\nTwo", "Berlin", "Draft one"));
+  const tidied = Array.from({ length: 4 }, () => {
+    const again = openWindow(answer("One\n\nTwo", "One\n\nTwo"));
+    again.undo();
+    return `${again.body() === "One\n\n\nTwo"} ${again.steps()}`;
+  });
+  check("opening over the same text again and again adds no steps", isDeepStrictEqual(tidied, Array(4).fill("true 1")), tidied.join(" | "));
+  chatHolding({ ...older, typed: oldest });
+  openWindow(answer("Newer, mine", "Newer, mine")).type("Newest, mine");
+  check("typing over the answer’s text costs none of what was under it", onDevice(chatRecord(C, chat)) === "Newest, mine, Older, mine, Oldest, mine", onDevice(chatRecord(C, chat)));
+  local = memory();
+  openWindow(answer("Newer, mine", "Newer, mine")).change((h) => ({ ...h, tabs: replaceText(h.tabs, "email", { body: "Shorter" }) }));
+  const shorter = openWindow(answer("Shorter", "Shorter"));
+  shorter.undo();
+  check("text a reloaded answer brought outlives the change Orbit made to it", shorter.body() === "Newer, mine", shorter.body());
+
+  holding(forAda);
+  const edits = openWindow(edit);
+  edits.type("Changed");
+  edits.change((h) => ({ ...h, tabs: replaceText(h.tabs, "email", { body: "Shorter" }) }));
+  edits.type("Shorter, mine");
+  const went = Array.from({ length: 5 }, () => (edits.undo(), `${edits.shows()} ${edits.steps()}`));
+  check("going round never reaches an email for others, or adds steps", isDeepStrictEqual(went, [0, 1, 2, 3, 4].map((i) => `${i % 2 ? "Shorter, mine" : "Changed"} > ${toBen} 2`)), went.join(" | "));
+
+  holding({ ...ben, channel: "email", tabs: { email: { ...older, typed: oldest } } });
+  const plain = message();
+  plain.undo();
+  check("in the ordinary window Undo is still one way, on the device too", plain.body() === "Oldest, mine" && plain.steps() === 0 && onDevice(C) === "Oldest, mine", onDevice(C));
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {

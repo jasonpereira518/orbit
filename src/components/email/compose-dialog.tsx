@@ -133,8 +133,9 @@ async function copyOrSelect(text: string): Promise<boolean> {
  * filled in or is copied, and is logged only when they press "Mark as sent". Opening it never
  * calls a model unless the request says `draft`.
  *
- * Unsent text is kept in this browser per contact, one text per tab: `compose-text.ts` holds
- * the rules, and every change goes through `change` so the device copy is never behind.
+ * Unsent text is kept in this browser, one text per tab, in its person's record or a chat draft's
+ * own (`recordOf`): `compose-text.ts` holds the rules, and every change goes through `change` so
+ * the device copy is never behind.
  *
  * One dialog for every screen size: centered from `sm` up, pinned to the bottom below it —
  * CSS, so the server render and the first client paint agree.
@@ -462,7 +463,7 @@ export function ComposeDialog({
   }
 
   function undo() {
-    const { tabs, people: theirs } = undoText(heldRef.current!.tabs, channel, heldRef.current!.people);
+    const { tabs, people: theirs } = undoText(heldRef.current!.tabs, channel, heldRef.current!.people, fixed);
     change((h) => ({ ...h, tabs, people: theirs ?? h.people }));
     if (theirs) {
       // Another email: this one's files and conversation are not its own.
