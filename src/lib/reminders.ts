@@ -15,6 +15,7 @@ import { eventId } from "@/lib/product-event-ids";
 import type { FOLLOWUP_VIA } from "@/lib/product-event-schemas";
 import { isCometContact } from "@/lib/comet";
 import { metContactIds } from "@/lib/met-contact";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { clusterCountsFromTallies, clusterRefFor } from "@/lib/constellation-clusters";
 import { computeNetworkMetrics } from "@/lib/network-metrics";
 import { rememberedPeerLinkSummary } from "@/lib/network-metrics-memo";
@@ -1213,6 +1214,10 @@ export async function getDashboardData(
     lastInteractionAt?: Date | null;
   }>();
   const contactNameById = new Map<string, string>();
+  // What the rows say, not what the graph is drawn from.
+  const shownTouch = new Map(
+    (await withShownLastTouch(userId, [...detail].map(([id, d]) => ({ id, lastInteractionAt: d.lastInteractionAt ?? null })))).map((r) => [r.id, r.lastInteractionAt])
+  );
   for (const [id, d] of detail) {
     contactById.set(id, {
       id,
@@ -1221,7 +1226,7 @@ export async function getDashboardData(
       title: d.title,
       company: lightById.get(id)?.company ?? null,
       avatarUrl: d.profileImageUrl ?? null,
-      lastInteractionAt: d.lastInteractionAt ?? null,
+      lastInteractionAt: shownTouch.get(id) ?? null,
     });
     contactNameById.set(id, d.preferredName || d.fullName);
   }
@@ -1258,7 +1263,7 @@ export async function getDashboardData(
       topCompany: null as { name: string; count: number } | null,
     },
     recentContacts,
-    dueFollowUps,
+    dueFollowUps: dueFollowUps.map((c) => ({ ...c, lastInteractionAt: shownTouch.get(c.id) ?? null })),
     reminders: filteredReminders,
     suggestions: filteredSuggestions,
     totalSuggestions: suggestions.total,

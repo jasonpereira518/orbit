@@ -144,6 +144,33 @@ run(async () => {
       idsAfter.length === ids.length && new Set(idsAfter).size === idsAfter.length,
       `${ids.length} -> ${idsAfter.length}`
     );
+
+    // --- Outlook writes Windows zone names, which used to be read as UTC. A meeting stored that
+    // way is put right by the next sync, on the row it already has.
+    await reset();
+    const [outlook] = await db.insert(calendarSubscriptions).values({ userId: USER, icsUrl: "https://93.184.216.34/outlook.ics", enabled: 1 }).returning();
+    const first = weeklyStart.toISOString().slice(0, 10).replaceAll("-", "");
+    globalThis.fetch = (async () =>
+      new Response(
+        ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:outlook-sub-uid", "SUMMARY:1:1 with Priya", `DTSTART;TZID=India Standard Time:${first}T150000`, `DTEND;TZID=India Standard Time:${first}T153000`, "RRULE:FREQ=WEEKLY;COUNT=2", "ATTENDEE;CN=Priya:mailto:priya@example.com", "END:VEVENT", "END:VCALENDAR"].join("\r\n"),
+        { status: 200, headers: { "Content-Type": "text/calendar" } }
+      )) as typeof fetch;
+    const stored = async () =>
+      rowsOf<{ external_id: string; at: string }>(
+        await db.execute(sql`SELECT external_id, to_char(interaction_date AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI') AS at FROM interactions WHERE user_id = ${USER} ORDER BY interaction_date`)
+      );
+    await syncCalendarSubscription(USER, outlook!.id);
+    const [bare] = await stored();
+    const second = new Date(weeklyStart.getTime() + 7 * 86400000);
+    // The rows as the old reading left them: 3pm in India stored as 15:00 UTC, id and all.
+    await db.execute(sql`DELETE FROM interactions WHERE user_id = ${USER}`);
+    const contactId = bare!.external_id.split(":").at(-1)!;
+    for (const [id, at] of [["outlook-sub-uid", weeklyStart], [`outlook-sub-uid_${second.toISOString()}`, second]] as const) {
+      await db.execute(sql`INSERT INTO interactions (user_id, contact_id, interaction_type, interaction_date, source, external_id) VALUES (${USER}, ${contactId}, 'meeting', ${at.toISOString()}::timestamptz, 'calendar', ${`cal:${id}:${contactId}`})`);
+    }
+    await syncCalendarSubscription(USER, outlook!.id);
+    const fixed = await stored();
+    check("an Outlook series stored at the wrong time is corrected, not logged twice", fixed.length === 2 && fixed.every((r) => r.at.endsWith("T09:30")), JSON.stringify(fixed));
   } finally {
     globalThis.fetch = realFetch;
   }

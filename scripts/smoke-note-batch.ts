@@ -16,7 +16,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { actionItems, contacts, interactionMentions, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
 import { dismissNoteReminderForUser, saveNoteBatch, undoNoteBatchForUser, type SaveNoteBatchInput } from "../src/lib/note-batch-save";
-import { isNearDuplicateReminder } from "../src/lib/note-batches";
+import { isNearDuplicateReminder, planReminders } from "../src/lib/note-batches";
 import { hashSourceNote, isoDay } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -287,6 +287,29 @@ async function main() {
     resumed.result.participants[0]?.contactId === partialBatch!.result.participants[0]?.contactId
   );
   check("a resume of a batch that is not failed is refused", await saveNoteBatch(USER, fixed, { resumeBatchId: partialBatch!.id }).then(() => false, () => true));
+
+  // 6b. Two people who share a name, in one note.
+  {
+    const card = (company: string, email: string, days: number) => ({ notes: `Met Alex from ${company}`, parsed: { ...parsed("Alex", company, [], days), email }, createReminder: true, relationshipScore: 3, tagNames: [] });
+    const alexes = await saveNoteBatch(USER, {
+      ...input(""),
+      sourceText: "Met two Alexes", sourceHash: hashSourceNote("Met two Alexes"),
+      participants: [card("Stripe", "alex@stripe.com", 14), card("Figma", "alex@figma.com", 14)],
+      commitments: [{ ...input("").commitments[0]!, title: "Send Alex the deck", personName: "Alex" }],
+      mentions: [],
+    });
+    check("two people who share a name are two contacts", alexes.created === 2 && alexes.contactIds[0] !== alexes.contactIds[1]);
+    const due = await db.query.reminders.findMany({ where: and(eq(reminders.userId, USER), eq(reminders.noteBatchId, alexes.batchId)) });
+    const deck = due.find((r) => r.title === "Send Alex the deck");
+    check("  each gets their own follow-up", alexes.contactIds.every((id) => due.filter((r) => r.contactId === id && r !== deck).length === 1), JSON.stringify(due.map((r) => [r.title, r.contactId])));
+    check("  and a promise that could be either's is kept, pinned on neither", deck?.contactId === null, JSON.stringify(deck?.contactId));
+    const planned = planReminders({
+      anchorIso: "2026-09-01",
+      participants: [1, 2].map(() => ({ name: "Alex", actionItems: [], createReminder: true, followUpDays: 14, followUpTitle: null })),
+      commitments: [{ title: "Send Alex the deck", dueDateIso: isoDay(deck!.dueDate!), dateBasis: input("").commitments[0]!.dateBasis, personName: "Alex" }],
+    });
+    check("  and the Save button counts what the save writes", planned.length === due.length, `${planned.length} planned, ${due.length} saved`);
+  }
 
   // 7. Collision: an action item whose title collides with a dated commitment for the same
   //    contact (due dates within the collision window) must not also get its own window

@@ -136,6 +136,16 @@ export function occurrenceUid(uid: string, start: Date): string {
 }
 
 /**
+ * The id of `event`'s repeat at `instant`. Outlook's zone names, and quoted ones, used to be read
+ * as UTC, so a repeat at 9:00 "Eastern Standard Time" is stored under 09:00Z. Those ids stay, or the next sync would
+ * log every such meeting a second time instead of correcting the time on the row it has.
+ */
+function occurrenceUidOf(event: ParsedCalendarEvent, instant: Date): string {
+  const asUtc = event.onceReadAsUtc ? fromWallClockInput(toWallClockInput(instant, event.timezone), "UTC") : null;
+  return occurrenceUid(event.uid, asUtc ?? instant);
+}
+
+/**
  * Whether `uid` carries the `_<instant>` suffix `occurrenceUid` produces — i.e. whether it
  * names an occurrence that was DERIVED by expansion, as opposed to a plain event's own uid or
  * a recurring series' master occurrence (which keeps its bare uid; see `expandEvent`'s own
@@ -526,7 +536,7 @@ export function expandEvent(
     // occurrence occupies — regardless of whether an override moved its actual time. That is
     // what "keeping the id of the occurrence it replaces" means: a rescheduled instance must
     // dedupe against, and only against, the row already ingested for the slot it replaced.
-    const uid = instant.getTime() === masterMs ? event.uid : occurrenceUid(event.uid, instant);
+    const uid = instant.getTime() === masterMs ? event.uid : occurrenceUidOf(event, instant);
     const override = overrideByInstant.get(instant.getTime());
 
     if (override) {
@@ -613,12 +623,12 @@ export function expandIcsEvents(
     );
   }
   // Real overrides whose uid matched no master in this batch — see the function's own comment
-  // for why each is re-keyed on `occurrenceUid(uid, recurrenceId)` rather than kept bare.
+  // for why each is re-keyed on its `recurrenceId` (`occurrenceUidOf`) rather than kept bare.
   for (const leftover of overridesByUid.values()) {
     for (const override of leftover) {
       out.push({
         ...override,
-        uid: override.recurrenceId ? occurrenceUid(override.uid, override.recurrenceId) : override.uid,
+        uid: override.recurrenceId ? occurrenceUidOf(override, override.recurrenceId) : override.uid,
       });
     }
   }
