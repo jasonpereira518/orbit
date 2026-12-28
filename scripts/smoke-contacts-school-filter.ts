@@ -12,7 +12,7 @@ import "./smoke/_env";
 
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contactExperiences, contacts, userSettings } from "../src/db/schema";
+import { contactExperiences, contacts, contactTags, tags, userSettings } from "../src/db/schema";
 import { listContactsPage } from "../src/lib/contacts-page-query";
 import { SAME_SCHOOL_AS_ME } from "../src/lib/contacts-page";
 import { setSchools } from "../src/lib/events/target-companies";
@@ -35,6 +35,7 @@ async function reset() {
   for (const id of [USER, OTHER]) {
     await db.delete(contactExperiences).where(eq(contactExperiences.userId, id));
     await db.delete(contacts).where(eq(contacts.userId, id));
+    await db.delete(tags).where(eq(tags.userId, id));
     await db.delete(userSettings).where(eq(userSettings.userId, id));
   }
 }
@@ -83,6 +84,26 @@ async function main() {
     await names({ school: SAME_SCHOOL_AS_ME })
   );
   check("no filter is everyone", (await names({})) === "Ana Alum,Ben History,Cal Stanford,Dee Nobody");
+
+  console.log("\nTag names tenant guard");
+  const dee = await db
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(eq(contacts.fullName, "Dee Nobody"));
+  const [ownTag] = await db.insert(tags).values({ userId: USER, name: "VIP" }).returning();
+  const [foreignTag] = await db.insert(tags).values({ userId: OTHER, name: "Secret" }).returning();
+  await db.insert(contactTags).values([
+    { contactId: dee[0].id, tagId: ownTag.id },
+    { contactId: dee[0].id, tagId: foreignTag.id },
+  ]);
+  const deeRow = (await listContactsPage(USER, { q: "Dee Nobody", limit: 10 })).items.find(
+    (c) => c.fullName === "Dee Nobody"
+  );
+  check(
+    "tagNamesSql includes own tag and excludes another user's tag",
+    JSON.stringify(deeRow?.tags) === JSON.stringify(["VIP"]),
+    JSON.stringify(deeRow?.tags)
+  );
 
   await reset();
   console.log(failures === 0 ? "\nall school-filter checks passed\n" : `\n${failures} check(s) failed\n`);
