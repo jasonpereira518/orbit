@@ -135,6 +135,21 @@ export function normalizePhone(value: string | null | undefined) {
 }
 
 /**
+ * For entries of one name in one address book: a number without its country code, as "07911 123456"
+ * and "+44 7911 123456" are one. Never enough to tell a person by without the name.
+ */
+export function phoneTail(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  // Ten digits are a whole number in most places, and nine where eleven with the code are: "+33 6 12 34 56 78".
+  return digits.slice(digits.length === 11 && !digits.startsWith("1") ? -9 : -10);
+}
+
+/** The notes of two entries for one person: whatever either says is kept, and said once. */
+export function bothNotes<T extends string | undefined>(kept: T, other: T): T | string {
+  return kept && other && !kept.includes(other) ? `${kept}\n\n${other}` : kept || other;
+}
+
+/**
  * What the in-memory index files a phone under: E.164, or the digits as written when a number has
  * no country code ("07911 123456"), so the same entry read twice is one person. Never stored as an
  * identity: across two books those digits can be two people's.

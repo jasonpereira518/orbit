@@ -132,6 +132,7 @@ async function main() {
     { userId: USER, fullName: "Priya Raman", company: "Stripe" },
     { userId: USER, fullName: "Sam Lee", company: "Ramp" },
     { userId: USER, fullName: "Sam Patel", company: "Figma" },
+    { userId: USER, fullName: "Jos\u00e9 \u00c1lvarez", company: "Casa Mono" },
   ]);
   const priya = await matchContactsByName(USER, "Priya");
   check("a first name is a strong match", priya.strong.length === 1 && priya.strong[0]!.name === "Priya Raman", priya);
@@ -141,6 +142,7 @@ async function main() {
   const lane = (person: string) => personLane(USER, sanitizeParsedQuery({ shape: "person", person }, "q"), NULL_STEPS);
   check("one match resolves", (await lane("Priya Raman"))?.name === "Priya Raman");
   check("a weak match alone resolves", (await lane("Jim Okafor"))?.name === "James Okafor");
+  check("a name typed without its accents resolves", (await lane("Jose Alvarez"))?.name === "Jos\u00e9 \u00c1lvarez");
   check("two people named Sam stay unresolved", (await lane("Sam")) === null);
   check("no one by that name stays unresolved", (await lane("Zelda Quark")) === null);
 

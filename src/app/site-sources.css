@@ -309,7 +309,11 @@
 @source "../lib/reminder-lists.ts";
 @source "../lib/report-error.ts";
 @source "../lib/safe-links.ts";
+@source "../lib/search-cues.ts";
+@source "../lib/search-exclusions.ts";
+@source "../lib/search-request.ts";
 @source "../lib/search-tokens.ts";
+@source "../lib/search-vocabulary.ts";
 @source "../lib/search.ts";
 @source "../lib/secret-patterns.ts";
 @source "../lib/secrets.ts";

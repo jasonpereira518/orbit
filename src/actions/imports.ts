@@ -1,5 +1,6 @@
 "use server";
 
+import { ownIdentity } from "@/lib/own-identity";
 import { requirePageUser } from "@/lib/plan-guards";
 import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { consumeDailyCap } from "@/lib/rate-limit";
@@ -1168,19 +1169,6 @@ export async function getLastLinkedInImportAt(): Promise<Date | null> {
   return lastCompletedImportAt(userId, LINKEDIN_UPLOAD_IMPORT_TYPES);
 }
 
-/** The user's own addresses: their account's, and any mailbox they connected. */
-async function ownAddresses(userId: string): Promise<string[]> {
-  const db = await getDb();
-  const [settings, google, outlook] = await Promise.all([
-    db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId), columns: { email: true } }),
-    db.query.gmailConnections.findMany({ where: eq(gmailConnections.userId, userId), columns: { emailAddress: true } }),
-    db.query.outlookConnections.findMany({ where: eq(outlookConnections.userId, userId), columns: { emailAddress: true } }),
-  ]);
-  return [settings?.email, ...google.map((c) => c.emailAddress), ...outlook.map((c) => c.emailAddress)].filter(
-    (address): address is string => Boolean(address)
-  );
-}
-
 export async function previewCalendarImport(rawPayload: {
   kind: "ics" | "csv";
   text: string;
@@ -1208,7 +1196,7 @@ export async function previewCalendarImport(rawPayload: {
   const { total, events: windowed } = uploadedCalendarEvents({
     kind: payload.kind,
     text: payload.text,
-    selfEmails: await ownAddresses(userId),
+    selfEmails: (await ownIdentity(userId)).emails,
   });
   assertImportRowsFit(total);
 
@@ -1294,7 +1282,7 @@ export async function confirmCalendarImport(rawPayload: {
   const { events } = uploadedCalendarEvents({
     kind: payload.kind,
     text: payload.text,
-    selfEmails: await ownAddresses(userId),
+    selfEmails: (await ownIdentity(userId)).emails,
   });
   const rowPayloads = calendarUploadRows(events, createFollowUps);
 
