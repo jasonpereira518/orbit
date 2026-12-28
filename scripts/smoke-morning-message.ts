@@ -1,6 +1,8 @@
 /**
  * What the morning message may mention (`src/lib/morning-message/load.ts`): which due items come
  * back, under which id and day, what counts as said already, and which rows Today should lead with.
+ * Then sending it (`send.ts`): to whom, once a day, and what happens to the day when it goes wrong.
+ * Every push goes to a transport in this file; nothing reaches the network.
  *
  * The clock is Monday 2026-12-14, 8:00 in New York. It has to be in the past: `hasHappened()` and
  * the met-contact rule read the database's own clock. Each part has an account of its own, so
@@ -13,10 +15,26 @@ import "./smoke/_env";
 import { randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts, interactions, reminderMentions, reminders, suggestedReminders } from "../src/db/schema";
+import {
+  appSurfaceFlags,
+  contacts,
+  cronRuns,
+  interactions,
+  pushSubscriptions,
+  reminderMentions,
+  reminders,
+  suggestedReminders,
+  userSettings,
+} from "../src/db/schema";
+import { POST as morningRoute } from "../src/app/api/reminders/morning/route";
+import { mayUseMorningMessage, morningAudience } from "../src/lib/morning-message/audience";
 import { loadMentionedToday, loadMorningItems, recordMentions } from "../src/lib/morning-message/load";
-import type { MorningItem } from "../src/lib/morning-message/rules";
+import { MORNING_URL, type MorningItem } from "../src/lib/morning-message/rules";
+import { hasMorningWork, sendMorningMessages, type MorningStats } from "../src/lib/morning-message/send";
+import type { PushTransport } from "../src/lib/push";
+import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { addDaysYmd } from "../src/lib/reminder-due-bucket";
+import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { checker } from "./smoke/check";
 
 const PREFIX = "smoke-morning-";
@@ -40,10 +58,15 @@ async function main() {
   await db.delete(reminders).where(like(reminders.userId, `${PREFIX}%`));
   await db.delete(suggestedReminders).where(like(suggestedReminders.userId, `${PREFIX}%`));
   await db.delete(contacts).where(like(contacts.userId, `${PREFIX}%`));
+  await db.delete(pushSubscriptions).where(like(pushSubscriptions.userId, `${PREFIX}%`));
+  await db.delete(userSettings).where(like(userSettings.userId, `${PREFIX}%`));
+  /** Every name and title seeded below. No push may contain one. */
+  const seeded = new Set<string>();
 
   /** Someone met two months ago: they may alert, and that meeting is too old to be "in touch". */
   const person = async (userId: string, fullName: string, over: Partial<typeof contacts.$inferInsert> = {}) => {
     const [c] = await db.insert(contacts).values({ userId, fullName, ...over }).returning();
+    for (const name of [fullName, ...fullName.split(" "), over.preferredName]) if (name) seeded.add(name);
     await touch(userId, c.id, { interactionType: "meeting", interactionDate: ny(daysAgo(60), 12) });
     return c.id;
   };
@@ -55,6 +78,7 @@ async function main() {
   };
   const remind = async (userId: string, title: string, dueDate: Date, over: Partial<typeof reminders.$inferInsert> = {}) => {
     const [r] = await db.insert(reminders).values({ userId, title, dueDate, ...over }).returning();
+    seeded.add(title);
     return r.id;
   };
   const setReminder = (id: string, set: Partial<typeof reminders.$inferInsert>) => db.update(reminders).set(set).where(eq(reminders.id, id));
@@ -314,6 +338,298 @@ async function main() {
     await db.delete(reminderMentions).where(eq(reminderMentions.userId, U));
     same("and another account's mentions keep nothing out here", ids(await load(U)).sort(), [paired, plain, ada].sort());
   }
+
+  // Sending it. Every push tried is kept; a device answers 201 unless `answers` says otherwise.
+  const pushes: { to: string; device: string; raw: string }[] = [];
+  const answers = new Map<string, number>();
+  const push: PushTransport = async ({ endpoint }, raw) => {
+    const [to, device] = new URL(endpoint).pathname.slice(1).split("/");
+    pushes.push({ to, device, raw });
+    return { statusCode: answers.get(`${to}/${device}`) ?? 201 };
+  };
+  const addDevice = (userId: string, device: string, answer = 201) => {
+    answers.set(`${userId}/${device}`, answer);
+    return db.insert(pushSubscriptions).values({ userId, endpoint: `https://push.test/${userId}/${device}`, p256dh: "p", auth: "a" });
+  };
+  /** Someone who can get the message: a saved zone, seen yesterday, one phone. */
+  const account = async (name: string, over: Partial<typeof userSettings.$inferInsert> = {}, devices = ["phone"]) => {
+    const userId = `${PREFIX}${name}`;
+    await db.insert(userSettings).values({ userId, radarDigestTz: TZ, lastActiveAt: ny(daysAgo(1), 12), ...over });
+    for (const device of devices) await addDevice(userId, device);
+    return userId;
+  };
+  const setSettings = (userId: string, set: Partial<typeof userSettings.$inferInsert>) => db.update(userSettings).set(set).where(eq(userSettings.userId, userId));
+  const send = (audience: readonly string[] | "everyone", now: Date, opts: { push?: PushTransport; budgetMs?: number } = {}) =>
+    sendMorningMessages(now, { push, audience, ...opts });
+  const pushesTo = (userId: string) => pushes.filter((p) => p.to === userId).map((p) => p.device);
+  const lastDay = async (userId: string) => (await db.select().from(userSettings).where(eq(userSettings.userId, userId)))[0]?.morningMessageLastDay;
+  const mentioned = async (userId: string) => (await db.select().from(reminderMentions).where(eq(reminderMentions.userId, userId))).map((m) => m.itemId);
+  const stats = (over: Partial<MorningStats> = {}): MorningStats => ({ people: 0, sent: 0, quiet: 0, failed: 0, budgetExhausted: false, ...over });
+  const TOMORROW = addDaysYmd(TODAY, 1);
+  const YESTERDAY = daysAgo(1);
+
+  // Once a day, to every device.
+  {
+    const U = await account("daily", {}, ["phone", "laptop"]);
+    const priya = await person(U, "Priya Shah");
+    const deck = await remind(U, "Send Priya the deck", ny(TODAY, 15), { contactId: priya });
+    await remind(U, "Call the bank", ny(TOMORROW, 15));
+    same("7:59: nothing", await send([U], ny(TODAY, 7 + 59 / 60)), stats());
+    same("11:00: nothing", await send([U], ny(TODAY, 11)), stats());
+    same("and no push either time", pushesTo(U), []);
+    same("8:00: sent", await send([U], NOW), stats({ people: 1, sent: 1 }));
+    same("one push to each device", pushesTo(U).sort(), ["laptop", "phone"]);
+    same("it says how many things, and opens Today", JSON.parse(pushes[0].raw), { title: "1 thing for today", body: "Tap to see it.", url: MORNING_URL, kind: "morning" });
+    same("what it was about is remembered", await mentioned(U), [deck]);
+    same("9:00: nothing more", await send([U], ny(TODAY, 9)), stats());
+    same("still one push to each device", pushesTo(U).length, 2);
+    same("the next morning may send again", await send([U], ny(TOMORROW, 8)), stats({ people: 1, sent: 1 }));
+    same("one more to each device", pushesTo(U).length, 4);
+  }
+
+  // Two runs at once. The push takes a while, so both are past reading who is due before either ends.
+  {
+    const U = await account("overlap");
+    await remind(U, "Renew the lease", ny(TODAY, 15));
+    const slow: PushTransport = async (target, raw) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return push(target, raw);
+    };
+    const [a, b] = await Promise.all([send([U], NOW, { push: slow }), send([U], NOW, { push: slow })]);
+    same("two runs at once push once", pushesTo(U), ["phone"]);
+    same("and only one of them counts the person", [a.people + b.people, a.sent + b.sent], [1, 1]);
+  }
+
+  // Nothing important due.
+  {
+    const U = await account("quiet");
+    same("nothing due: quiet", await send([U], NOW), stats({ people: 1, quiet: 1 }));
+    same("the day is decided", await lastDay(U), TODAY);
+    await remind(U, "Written at 8:30", ny(TODAY, 15));
+    same("so a reminder written at 8:30 does not buzz at 9:00", await send([U], ny(TODAY, 9)), stats());
+    same("nobody was pushed", pushesTo(U), []);
+  }
+
+  // Who does not get one. Everyone here has something due.
+  {
+    const out: [string, Partial<typeof userSettings.$inferInsert>, string[]?][] = [
+      ["switched-off", { morningMessageEnabled: 0 }],
+      ["suspended", { suspendedAt: ny(YESTERDAY, 9) }],
+      ["away-31-days", { lastActiveAt: ny(daysAgo(31), 8) }],
+      ["never-seen", { lastActiveAt: null }],
+      ["no-zone", { radarDigestTz: null }],
+      ["unknown-zone", { radarDigestTz: "Mars/Olympus" }],
+      ["no-device", {}, []],
+    ];
+    const kept: string[] = [];
+    for (const [name, over, devices] of out) kept.push(await account(name, over, devices));
+    const outsider = await account("not-in-the-audience");
+    // Last in the order they are read, and seen just inside the limit.
+    const last = await account("zz-away-29-days", { lastActiveAt: ny(daysAgo(29), 8) });
+    for (const U of [...kept, outsider, last]) await remind(U, "Pay the deposit", ny(TODAY, 15));
+    same("only the last person is due one", await send([...kept, last], NOW), stats({ people: 1, sent: 1 }));
+    for (const U of [...kept, outsider]) same(`no push: ${U.slice(PREFIX.length)}`, [pushesTo(U), await lastDay(U)], [[], null]);
+    same("a push for someone seen 29 days ago", pushesTo(last), ["phone"]);
+    same("an empty audience is nobody", await send([], NOW), stats());
+    await send("everyone", NOW);
+    same("everyone is everyone who can get one", [pushesTo(outsider).length, ...kept.map((U) => pushesTo(U).length)], [1, ...kept.map(() => 0)]);
+  }
+
+  // Nobody reached: the day is given back.
+  {
+    const U = await account("all-fail", { morningMessageLastDay: YESTERDAY }, []);
+    const devices = ["phone", "laptop"];
+    for (const device of devices) await addDevice(U, device, 500);
+    const id = await remind(U, "Book the flights", ny(TODAY, 15));
+    same("every device fails: a failure", await send([U], NOW), stats({ people: 1, failed: 1 }));
+    same("the day goes back to what it was, and nothing counts as mentioned", [await lastDay(U), await mentioned(U)], [YESTERDAY, []]);
+    for (const device of devices) answers.set(`${U}/${device}`, 201);
+    same("9:00 tries again", await send([U], ny(TODAY, 9)), stats({ people: 1, sent: 1 }));
+    same("and then it counts", [await lastDay(U), await mentioned(U)], [TODAY, [id]]);
+
+    const X = await account("fail-then-later", {}, []);
+    await remind(X, "Book the hotel", ny(TODAY, 15));
+    await addDevice(X, "phone", 500);
+    const overtaken: PushTransport = async (target, raw) => {
+      await setSettings(X, { morningMessageLastDay: TOMORROW });
+      return push(target, raw);
+    };
+    same("a later day claimed meanwhile is not undone", [await send([X], NOW, { push: overtaken }), await lastDay(X)], [stats({ people: 1, failed: 1 }), TOMORROW]);
+
+    const V = await account("all-gone", {}, []);
+    await addDevice(V, "old-phone", 410);
+    await remind(V, "Sign the offer", ny(TODAY, 15));
+    same("every device is gone for good: a failure too", await send([V], NOW), stats({ people: 1, failed: 1 }));
+    same("the day is given back", await lastDay(V), null);
+    same("with no device left, 9:00 passes them by", await send([V], ny(TODAY, 9)), stats());
+    await addDevice(V, "new-phone");
+    same("push turned on again at 9:30: the message comes at 10:00", await send([V], ny(TODAY, 10)), stats({ people: 1, sent: 1 }));
+
+    const W = await account("one-fails");
+    await addDevice(W, "laptop", 500);
+    const kept = await remind(W, "Order the cake", ny(TODAY, 15));
+    same("one device of two works: sent", await send([W], NOW), stats({ people: 1, sent: 1 }));
+    same("it counts as mentioned", await mentioned(W), [kept]);
+    same("and is not tried again", [await send([W], ny(TODAY, 9)), pushesTo(W).length], [stats(), 2]);
+  }
+
+  // Flying west: 8:00 on the 15th in Auckland, then 9:00 on the 14th in Honolulu.
+  {
+    const U = await account("west", { radarDigestTz: "Pacific/Auckland" });
+    await remind(U, "Water the plants", new Date("2026-12-14T20:00:00Z"));
+    same("Auckland, the 15th: sent", await send([U], new Date("2026-12-14T19:00:00Z")), stats({ people: 1, sent: 1 }));
+    await setSettings(U, { radarDigestTz: "Pacific/Honolulu" });
+    await remind(U, "Return the car", new Date("2026-12-14T21:00:00Z"));
+    same("Honolulu, back on the 14th: nothing", await send([U], new Date("2026-12-14T19:30:00Z")), stats());
+    same("the later day stands", await lastDay(U), "2026-12-15");
+  }
+
+  // One person's error: reported with their id, and the next person still gets theirs.
+  const reports: string[] = [];
+  const quietly = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const real = console.error;
+    console.error = (...args: unknown[]) => void reports.push(args.map((a) => (a instanceof Error ? `${a.message} ${String(a.cause ?? "")}` : String(a))).join(" "));
+    try {
+      return await fn();
+    } finally {
+      console.error = real;
+    }
+  };
+  const reportedFor = (userId: string) => reports.filter((r) => r.startsWith("[orbit:job.reminders.morning]") && r.includes(`user=${userId}`)).length;
+  {
+    const U = await account("a-load-fails");
+    const next = await account("b-is-fine");
+    const lena = await person(U, "Lena Moss");
+    const said = await touch(U, lena, { interactionType: "meeting" });
+    // Postgres allows this date; a JavaScript Date does not, so loading their items throws.
+    await db.execute(sql`update interactions set interaction_date = 'infinity' where id = ${said}`);
+    await remind(U, "Send Lena the intro", ny(TODAY, 15), { contactId: lena, noteBatchId: randomUUID(), sourceInteractionId: said });
+    await remind(next, "Fix the bike", ny(TODAY, 15));
+    same("loading fails for one: the next is still sent", await quietly(() => send([U, next], NOW)), stats({ people: 2, sent: 1, failed: 1 }));
+    same("the error is reported for the one it happened to", [reportedFor(U), reportedFor(next)], [1, 0]);
+    same("nothing went to them, and the day is given back", [pushesTo(U), await lastDay(U)], [[], null]);
+    await db.update(interactions).set({ interactionDate: ny(YESTERDAY, 9) }).where(eq(interactions.id, said));
+    same("so 9:00 sends it", await send([U, next], ny(TODAY, 9)), stats({ people: 1, sent: 1 }));
+  }
+
+  // An error once a push is out: the day is kept, or the next hour would send a second one. The table
+  // goes missing while the push is on its way, so the sender's next write to it fails.
+  for (const [what, table] of [["remembering what was mentioned", "reminder_mentions"], ["noting that the device worked", "push_subscriptions"]] as const) {
+    const U = await account(`after-${table}`);
+    await remind(U, "Feed the cat", ny(TODAY, 15));
+    const missing = `${table}_gone`;
+    const run = await quietly(() =>
+      send([U], NOW, {
+        push: async (target, raw) => {
+          const answer = await push(target, raw);
+          await db.execute(sql`alter table ${sql.identifier(table)} rename to ${sql.identifier(missing)}`);
+          return answer;
+        },
+      })
+    );
+    await db.execute(sql`alter table ${sql.identifier(missing)} rename to ${sql.identifier(table)}`);
+    same(`${what} fails: reported`, [run.failed, reportedFor(U)], [1, 1]);
+    same("the day is kept", await lastDay(U), TODAY);
+    same("and nothing is pushed again at 9:00", [await send([U], ny(TODAY, 9)), pushesTo(U)], [stats(), ["phone"]]);
+  }
+  same("no report holds a name or a title", [reports.length, [...seeded].filter((text) => reports.some((r) => r.includes(text)))], [3, []]);
+
+  // Changed after this run read who is due, before it reached them.
+  {
+    const first = await account("changed-a");
+    const off = await account("changed-b");
+    const later = await account("changed-c");
+    for (const U of [first, off, later]) await remind(U, "Post the letter", ny(TODAY, 15));
+    const changing: PushTransport = async (target, raw) => {
+      await setSettings(off, { morningMessageEnabled: 0 });
+      await setSettings(later, { morningMessageLastDay: TOMORROW });
+      return push(target, raw);
+    };
+    same("only the first is sent to", await send([first, off, later], NOW, { push: changing }), stats({ people: 1, sent: 1 }));
+    same("not one who switched it off a moment ago", pushesTo(off), []);
+    same("nor one already sent to for a later day", [pushesTo(later), await lastDay(later)], [[], TOMORROW]);
+  }
+
+  // Out of time, and more people than one read returns.
+  {
+    const U = await account("budget");
+    await remind(U, "Pack the bags", ny(TODAY, 15));
+    same("out of time: stops before claiming anyone", [await send([U], NOW, { budgetMs: 0 }), await lastDay(U)], [stats({ budgetExhausted: true }), null]);
+    same("the next run sends it", await send([U], ny(TODAY, 9)), stats({ people: 1, sent: 1 }));
+
+    // It is 13:00 for these 200, who fill the first read.
+    const crowd = Array.from({ length: 200 }, (_, n) => `${PREFIX}page-${String(n).padStart(3, "0")}`);
+    await db.insert(userSettings).values(crowd.map((userId) => ({ userId, radarDigestTz: "UTC", lastActiveAt: NOW })));
+    await db.insert(pushSubscriptions).values(crowd.map((userId) => ({ userId, endpoint: `https://push.test/${userId}/phone`, p256dh: "p", auth: "a" })));
+    const after = await account("page-200");
+    await remind(after, "Lock the shed", ny(TODAY, 15));
+    same("the 201st person is reached", [await send([...crowd, after], NOW), pushesTo(after)], [stats({ people: 1, sent: 1 }), ["phone"]]);
+  }
+
+  // Operators only, and an idle hour costs nothing.
+  {
+    const env = process.env as Record<string, string | undefined>;
+    const KEYS = ["NODE_ENV", "ADMIN_USER_IDS", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "CRON_SECRET"];
+    const saved = KEYS.map((key) => [key, env[key]] as const);
+    for (const key of KEYS) delete env[key];
+    // Placeholders: they only make push count as set up. Nothing here sends with them.
+    const setUpPush = () => Object.assign(env, { NEXT_PUBLIC_VAPID_PUBLIC_KEY: "smoke", VAPID_PRIVATE_KEY: "smoke", VAPID_SUBJECT: "mailto:smoke@example.com" });
+    /** The answer, and how many statements it took. */
+    const asked = async (now: Date) => {
+      startQueryCount();
+      const work = await hasMorningWork(now);
+      return [work, stopQueryCount()];
+    };
+    try {
+      env.NODE_ENV = "test";
+      const op = await account("operator");
+      const other = await account("operator-not");
+      for (const U of [op, other]) await remind(U, "Sweep the hall", ny(TODAY, 15));
+
+      same("no operators set: the audience is nobody", morningAudience(), []);
+      setUpPush();
+      same("so there is no work, without a query", await asked(NOW), [false, 0]);
+      env.ADMIN_USER_IDS = op;
+      env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = "pk_test_smoke";
+      same("the audience is the operators", morningAudience(), [op]);
+      same("and only they may use it", [mayUseMorningMessage(op), mayUseMorningMessage(other)], [true, false]);
+      delete env.VAPID_PRIVATE_KEY;
+      same("push not set up: no work, without a query", await asked(NOW), [false, 0]);
+      setUpPush();
+      same("7:59: no work", await asked(ny(TODAY, 7 + 59 / 60)), [false, 1]);
+      same("8:00: work", await asked(NOW), [true, 1]);
+      same("asking claims nothing", await lastDay(op), null);
+      same("left to itself, the sender goes to the operators", [await sendMorningMessages(NOW, { push }), pushesTo(op), pushesTo(other)], [stats({ people: 1, sent: 1 }), ["phone"], []]);
+      same("9:00, done for the day: no work", await asked(ny(TODAY, 9)), [false, 1]);
+      env.NODE_ENV = "development";
+      same("on a local dev server it is everyone", [morningAudience(), mayUseMorningMessage(other)], ["everyone", true]);
+
+      // The route, with push not set up, so whatever the real hour is there is nothing to send.
+      env.NODE_ENV = "test";
+      delete env.VAPID_PRIVATE_KEY;
+      env.CRON_SECRET = "smoke-not-a-secret";
+      const call = async (authorization: string) => {
+        const res = await morningRoute(new Request("http://localhost/api/reminders/morning", { method: "POST", headers: { authorization } }));
+        return [res.status, await res.json()];
+      };
+      const runs = async () => (await db.select().from(cronRuns).where(eq(cronRuns.job, "reminders.morning"))).length;
+      same("the route refuses a wrong secret", await call("Bearer no"), [401, { error: "unauthorized" }]);
+      same("an idle hour says so, with no ledger row", [await call("Bearer smoke-not-a-secret"), await runs()], [[200, { ok: true, idle: true }], 0]);
+      await db.insert(appSurfaceFlags).values({ surfaceKey: "page.reminders", hiddenBy: "smoke" }).onConflictDoNothing();
+      invalidateHiddenSurfaceKeys();
+      same("with Reminders hidden it stands down", [await call("Bearer smoke-not-a-secret"), await runs()], [[200, { ok: true, standDown: true }], 0]);
+      await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, "page.reminders"));
+      invalidateHiddenSurfaceKeys();
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete env[key];
+        else env[key] = value;
+      }
+    }
+  }
+
+  const leaked = [...seeded].filter((text) => pushes.some((p) => p.raw.includes(text)));
+  t.check("no push, in its text or its address, holds a name or a title", pushes.length > 20 && leaked.length === 0, `${pushes.length} pushes, ${seeded.size} names and titles${leaked.length ? `, found: ${leaked.join(", ")}` : ""}`);
 
   t.done("morning-message smoke tests");
 }

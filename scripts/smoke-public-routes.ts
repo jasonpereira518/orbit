@@ -138,6 +138,7 @@ async function main() {
     "/api/radar/run",
     "/api/radar/web",
     "/api/radar/digest",
+    "/api/reminders/morning",
     // Radar's Monday email's off switch: a mail client (or Gmail's own unsubscribe button)
     // has no session. The signed token in the query is the credential.
     "/api/radar/digest/unsubscribe",

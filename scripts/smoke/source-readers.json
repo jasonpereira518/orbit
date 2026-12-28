@@ -518,6 +518,7 @@
     "src/app/api/cron/tick/route.ts",
     "src/app/api/email/drain/route.ts",
     "src/app/api/imports/process-stalled/route.ts",
+    "src/app/api/reminders/morning/route.ts",
     "src/app/api/webhooks/outbound/drain/route.ts",
     "src/lib/public-routes.ts",
     "src/lib/schedules.ts"
