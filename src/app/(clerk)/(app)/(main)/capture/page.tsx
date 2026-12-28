@@ -21,7 +21,7 @@ import { RememberBackHref } from "@/components/layout/back-link";
 import { findEventById } from "@/lib/calendar-events";
 import { userTimeZone } from "@/lib/meeting-context";
 import { eventDays } from "@/lib/calendar-free";
-import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { eventDay } from "@/lib/events/wall-clock";
 import { CLOUD_NOTES_SURFACE_KEY, NOTION_SURFACE_KEY } from "@/lib/surfaces";
 import { isSurfaceLive } from "@/lib/surface-visibility";
 import { getEventForUser, loadAttendeesForUser } from "@/lib/events/store";
@@ -51,7 +51,7 @@ async function eventDebrief(userId: string, eventId: string, attendeeParam: stri
     notes: `Met at “${title}”:\n${lines.length ? `${lines.join("\n")}\n` : ""}`,
     eventId: event.id,
     hints: {
-      eventDate: event.startsAt ? ymdInZone(event.startsAt, event.timezone || (await userTimeZone(userId))) : null,
+      eventDate: eventDay(event.startsAt, event.timezone, await userTimeZone(userId)),
       interactionType: "event",
       metAt: event.title || null,
       seedPeople: guests.map((g) => ({

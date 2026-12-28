@@ -13,6 +13,7 @@ import { and, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, reminders } from "@/db/schema";
 import type { Contact } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { computeCloseness } from "@/lib/closeness";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import {
@@ -29,6 +30,7 @@ import {
   type DuplicateMatch,
 } from "@/lib/duplicates";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
+import { companyKey } from "@/lib/company-family";
 import { recentMoveAsFieldChanges } from "@/lib/job-changes";
 import type {
   ContactFieldSuggestion,
@@ -218,6 +220,7 @@ export async function buildSnapshot(
     with: {
       contactTags: { with: { tag: true } },
       interactions: {
+        where: hasHappened(),
         orderBy: [sql`${interactions.interactionDate} DESC`],
         limit: RECENT_INTERACTIONS,
       },
@@ -333,7 +336,9 @@ export function diffPageAgainstContact(
   if (contact.title && differs(probe.title, contact.title)) {
     changes.push({ field: "title", from: contact.title, to: probe.title! });
   }
-  if (contact.company && differs(probe.company, contact.company)) {
+  // "Ramp, Inc." on the page is not a move from "Ramp".
+  const pageCompany = companyKey(probe.company);
+  if (contact.company && pageCompany && pageCompany !== companyKey(contact.company)) {
     changes.push({ field: "company", from: contact.company, to: probe.company! });
   }
   if (contact.location && differs(probe.location, contact.location)) {

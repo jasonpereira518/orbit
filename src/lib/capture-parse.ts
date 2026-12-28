@@ -61,7 +61,7 @@ import { resolveMentionsWithPicks, type MentionCandidate } from "@/lib/mention-r
 import type { MentionPick } from "@/lib/mentions/mention-picks";
 import { dropSamePhraseRepeats, planNameKey, type PreviewMention } from "@/lib/note-batches";
 import { hashSourceNote, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
-import { emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
+import { duePhrasePassed, emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
 import { emptyImpliedResult, validateImpliedNextSteps } from "@/lib/implied-next-steps";
 import {
   MAX_PERSONAL_DETAILS,
@@ -687,6 +687,7 @@ export async function runCaptureParse(
       });
       const timing = resolveSmartFollowUpTiming({
         anchorDate: anchor,
+        today,
         noteContext: `${step.rationale} ${step.sourceExcerpt}`,
         category: scoring.category,
         priority: scoring.priority,
@@ -734,6 +735,7 @@ export async function runCaptureParse(
       (promise, promiseIndex) => {
         const title = promiseReminderTitle(promise, item.parsed.name);
         const resolved = promise.due_phrase ? resolveDuePhrase(promise.due_phrase, { today, anchor }) : null;
+        const passed = Boolean(promise.due_phrase) && duePhrasePassed(promise.due_phrase!, { today, anchor });
         const scoring = scoreReminderImportance({
           title,
           sourceExcerpt: promise.source_excerpt,
@@ -743,6 +745,7 @@ export async function runCaptureParse(
         });
         const timing = resolveSmartFollowUpTiming({
           anchorDate: anchor,
+          today,
           rawDatePhrase: promise.due_phrase,
           resolvedDueDate: resolved,
           noteContext: promise.source_excerpt,
@@ -766,8 +769,9 @@ export async function runCaptureParse(
             reminderType: "ai_suggested",
             contactId: item.suggestedMergeId,
           }),
-          // What you owe arrives ticked; chasing what they owe is offered, not assumed.
-          confidenceScore: promise.direction === "you_owe" ? 75 : 55,
+          // What you owe arrives ticked; chasing what they owe is offered, not assumed. So is a
+          // promise whose own deadline has gone: it may be long done, and its day is Orbit's guess.
+          confidenceScore: promise.direction === "you_owe" && !passed ? 75 : 55,
           sourceExcerpt: promise.source_excerpt,
           dateBasis: resolved ? ("absolute" as const) : ("vague" as const),
           anchorIso: isoDay(anchor),
@@ -776,7 +780,7 @@ export async function runCaptureParse(
           priority: scoring.priority,
           category: scoring.category,
           importanceReason: scoring.importanceReason,
-          timingRationale: timing.timingRationale,
+          timingRationale: passed ? "The day in the note has passed" : timing.timingRationale,
         };
       }
     )

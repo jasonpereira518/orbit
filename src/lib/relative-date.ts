@@ -10,7 +10,7 @@
  * date a past interaction. This always looks forward.
  */
 import { addLocalDaysAtNoon } from "@/lib/dates";
-import { WEEKDAYS, atLocalNoon } from "@/lib/interaction-date";
+import { MONTHS, WEEKDAYS, atLocalNoon } from "@/lib/interaction-date";
 import { formatDistance } from "date-fns";
 
 export type DateBasis = "absolute" | "relative" | "vague";
@@ -35,13 +35,43 @@ export const NUMBER_WORDS: Record<string, number> = {
   couple: 2, "a few": 3, few: 3, several: 3,
 };
 
-const WEEKDAY_ALTERNATION = Object.keys(WEEKDAYS).sort((a, b) => b.length - a.length).join("|");
+const longestFirst = (words: string[]) => words.sort((a, b) => b.length - a.length).join("|");
+const WEEKDAY_ALTERNATION = longestFirst(Object.keys(WEEKDAYS));
+
+const CLOCK = "(?:\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)|noon|midday)";
+/** "Friday", with whatever a person puts in front of it. */
+const WEEKDAY_RE = new RegExp(`^(?:next |this coming |the coming |this |coming )?(${WEEKDAY_ALTERNATION})$`);
+/** "Friday next week", "next week on Friday". */
+const NEXT_WEEK_DAY_RE = new RegExp(`^(?:(${WEEKDAY_ALTERNATION}) (?:of )?next week|next week,? (?:on )?(${WEEKDAY_ALTERNATION}))$`);
+/** "in January", "by early March", "mid-October", "January 2027". */
+const MONTH_RE = new RegExp(
+  `^(?:(in|by|before|until|around) )?(?:(early|mid|late|(?:the )?(?:start|beginning|middle|end) of)[ -])?(${longestFirst(Object.keys(MONTHS))})(?: (20\\d{2}))?$`
+);
+const COUNT = "([a-z]+(?: [a-z]+){0,2}|\\d+)";
+const IN_N_RE = new RegExp(`^(?:in|within)(?: (?:about|around|roughly|the next))? ${COUNT} (day|week|month)s?(?:'? time)?$`);
+const N_FROM_NOW_RE = new RegExp(`^${COUNT} (day|week|month)s? (?:from (?:now|today)|out)$`);
 
 const VAGUE_RE =
   /^(soon|at some point|sometime|some time|later|eventually|when (i|you|we) (get|have) (a|the) chance|next time|when (i'm|you're|i am|you are) back)$/;
 
 function norm(phrase: string) {
   return phrase.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * The day in a deadline, without the words around it: "by Friday", "Friday morning", "next Tuesday
+ * at 3pm", "first thing tomorrow", "EOD Monday". A reminder is due on a day, so the time is dropped.
+ */
+function dayWords(p: string): string {
+  return p
+    .replace(/^(?:sometime|some time|around|by|on|before|until) (?=.)/, "")
+    .replace(/^(?:first thing|eod|cob|(?:the )?end of (?:the )?day) (?:on )?(?=.)/, "")
+    .replace(new RegExp(`^(?:at )?${CLOCK} (?:on )?(?=.)`), "")
+    .replace(new RegExp(`(?:,? |, ?)(?:(?:at|around|by) )?${CLOCK}$`), "")
+    .replace(/ at \d{1,2}(?::\d{2})?$/, "")
+    .replace(/ (?:first thing|eod|cob)$/, "")
+    .replace(/ (?:(?:early|late) )?(?:morning|afternoon|evening|night)$/, "")
+    .replace(/ or (?:so|two)$/, "");
 }
 
 /** Month arithmetic that clamps to the last day of the target month instead of overflowing. */
@@ -69,6 +99,24 @@ function nextWeekMonday(from: Date) {
   return addLocalDaysAtNoon(from, daysUntilNextMonday);
 }
 
+/**
+ * A month named without a day: its first day, the 15th for "mid", its last for "late"/"end of".
+ * Said once that has begun, "in September" means before it is over, which for "early" is the 10th
+ * and for "mid" the 20th (a day gone by, if it is later than that). A bare month ("may") is not a date.
+ */
+function monthWindow(p: string, base: Date): Date | null {
+  const m = p.match(MONTH_RE);
+  if (!m || !(m[1] || m[2] || m[4])) return null;
+  const month = MONTHS[m[3]];
+  const year = m[4] ? Number(m[4]) : base.getFullYear() + (month < base.getMonth() ? 1 : 0);
+  const last = endOfMonth(new Date(year, month, 1, 12));
+  const part = m[2] ?? "";
+  if (/late|end/.test(part)) return last;
+  const on = (day: number) => atLocalNoon(new Date(year, month, day, 12));
+  const [opens, closes] = /mid/.test(part) ? [on(15), on(20)] : [on(1), part ? on(10) : last];
+  return opens <= base ? closes : opens;
+}
+
 function parseCount(raw: string): number | null {
   const s = raw.trim();
   if (/^\d+$/.test(s)) return Number(s);
@@ -85,10 +133,17 @@ export function resolveRelativeDate(
   const base = atLocalNoon(anchor);
   const relative = (date: Date, rule: string): ResolvedRelativeDate => ({ date, basis: "relative", rule });
 
-  if (p === "tomorrow") return relative(addLocalDaysAtNoon(base, 1), "tomorrow");
+  const named = monthWindow(p, base) ?? monthWindow(p.replace(/^(?:sometime|some time|by|before|until) /, ""), base);
+  if (named) return relative(named, "month");
 
-  // "in N days|weeks|months", N numeric or a small number word.
-  const inN = p.match(/^in ([a-z]+(?: [a-z]+){0,2}|\d+) (day|week|month)s?$/);
+  const d = dayWords(p);
+  if (/^(?:(?:later )?today|tonight|this (?:afternoon|evening)|eod|cob|(?:the )?end of (?:the )?day)$/.test(p.replace(/^by /, "")) || d === "today") {
+    return relative(base, "today");
+  }
+  if (d === "tomorrow") return relative(addLocalDaysAtNoon(base, 1), "tomorrow");
+
+  // "in N days|weeks|months", "N weeks from now": N numeric or a small number word.
+  const inN = d.match(IN_N_RE) ?? d.match(N_FROM_NOW_RE);
   if (inN) {
     const n = parseCount(inN[1]);
     if (n == null || n <= 0) return null;
@@ -98,36 +153,43 @@ export function resolveRelativeDate(
     return relative(addMonths(base, n), "in-n-units");
   }
 
-  // Bare weekday, "next <weekday>", "this <weekday>" — all mean the first one strictly after the anchor.
-  const wd = p.match(new RegExp(`^(?:next |this |on )?(${WEEKDAY_ALTERNATION})$`));
-  if (wd) {
-    const weekday = WEEKDAYS[wd[1]];
-    if (weekday == null) return null;
-    return relative(nextWeekday(base, weekday), "weekday");
-  }
+  // Bare weekday, "next <weekday>", "this <weekday>": all mean the first one strictly after the anchor.
+  const wd = d.match(WEEKDAY_RE);
+  if (wd) return relative(nextWeekday(base, WEEKDAYS[wd[1]]), "weekday");
+  const nextWd = d.match(NEXT_WEEK_DAY_RE);
+  if (nextWd) return relative(addLocalDaysAtNoon(nextWeekMonday(base), (WEEKDAYS[nextWd[1] ?? nextWd[2]] + 6) % 7), "weekday");
 
-  if (p === "next week") return relative(nextWeekMonday(base), "next-week");
-  if (p === "next month") {
+  if (/^(?:(?:early|(?:the )?(?:start|beginning) of) )?next week$/.test(d)) return relative(nextWeekMonday(base), "next-week");
+  if (/^(?:late|later|(?:the )?end of) next week$/.test(d)) {
+    return relative(addLocalDaysAtNoon(nextWeekMonday(base), 4), "end-of-next-week");
+  }
+  if (/^(?:this|the) weekend$/.test(d)) {
+    return relative(addLocalDaysAtNoon(base, base.getDay() === 0 ? 0 : 6 - base.getDay()), "weekend");
+  }
+  if (/^(?:early )?next month$/.test(d)) {
     return relative(atLocalNoon(new Date(base.getFullYear(), base.getMonth() + 1, 1, 12)), "next-month");
   }
 
-  if (/^(end of (the )?week|eow)$/.test(p)) {
+  if (/^(?:(?:the )?end of (?:the |this )?week|(?:later? )?this week|eow)$/.test(d)) {
     // Friday of the anchor's week; if the anchor is already Friday or later, next Friday.
     const friday = 5;
     const delta = (friday - base.getDay() + 7) % 7;
-    return relative(addLocalDaysAtNoon(base, delta === 0 ? 0 : delta), "end-of-week");
+    return relative(addLocalDaysAtNoon(base, delta === 0 ? 0 : delta), /end|eow/.test(d) ? "end-of-week" : "this-week");
   }
-  if (/^(end of (the )?month|eom)$/.test(p)) return relative(endOfMonth(base), "end-of-month");
-  if (/^(end of (the )?quarter|eoq)$/.test(p)) {
+  if (/^(?:(?:the )?end of (?:the |this )?month|(?:later? )?this month|eom)$/.test(d)) return relative(endOfMonth(base), /end|eom/.test(d) ? "end-of-month" : "this-month");
+  if (/^(?:late|(?:the )?end of) next month$/.test(d)) {
+    return relative(endOfMonth(new Date(base.getFullYear(), base.getMonth() + 1, 1, 12)), "end-of-month");
+  }
+  if (/^(?:(?:the )?end of (?:the |this )?quarter|eoq)$/.test(d)) {
     const qEndMonth = Math.floor(base.getMonth() / 3) * 3 + 2;
     return relative(atLocalNoon(new Date(base.getFullYear(), qEndMonth + 1, 0, 12)), "end-of-quarter");
   }
-  if (/^(end of (the )?year|eoy)$/.test(p)) {
+  if (/^(?:(?:the )?end of (?:the |this )?year|eoy)$/.test(d)) {
     return relative(atLocalNoon(new Date(base.getFullYear(), 11, 31, 12)), "end-of-year");
   }
 
   // "Q1".."Q4": first day of that quarter, next future occurrence (a quarter already begun rolls a year).
-  const q = p.match(/^q([1-4])$/);
+  const q = d.match(/^(?:in )?q([1-4])$/);
   if (q) {
     const startMonth = (Number(q[1]) - 1) * 3;
     let candidate = new Date(base.getFullYear(), startMonth, 1, 12);
@@ -140,7 +202,7 @@ export function resolveRelativeDate(
     return relative(atLocalNoon(jan2), "after-holidays");
   }
 
-  if (VAGUE_RE.test(p)) {
+  if (VAGUE_RE.test(p) || VAGUE_RE.test(d)) {
     const days = opts?.defaultWindowDays ?? DEFAULT_VAGUE_WINDOW_DAYS;
     return { date: addLocalDaysAtNoon(base, days), basis: "vague", rule: "vague" };
   }

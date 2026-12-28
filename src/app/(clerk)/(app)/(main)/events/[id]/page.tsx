@@ -24,7 +24,7 @@ import { BackLink } from "@/components/layout/back-link";
 import { requireUserId } from "@/lib/auth";
 import { userTimeZone } from "@/lib/meeting-context";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
-import { offsetMinutes } from "@/lib/events/wall-clock";
+import { eventDay } from "@/lib/events/wall-clock";
 import { eventThemeVars } from "@/lib/events/theme";
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
@@ -133,12 +133,8 @@ export default async function EventDetailPage({
   if (!event) notFound();
 
   const zone = await userTimeZone(await requireUserId());
-  const eventDay = event.startsAt
-    ? new Date(event.startsAt.getTime() + (offsetMinutes(event.timezone, event.startsAt) ?? 0) * 60_000)
-        .toISOString()
-        .slice(0, 10)
-    : null;
-  const past = !eventDay || eventDay <= ymdInZone(new Date(), zone);
+  const day = eventDay(event.startsAt, event.timezone, zone);
+  const past = !day || day <= ymdInZone(new Date(), zone);
   const accent = event.themeColor ?? "#6366f1";
   const themeVars = eventThemeVars(accent);
 

@@ -1,11 +1,14 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   getDb,
   isPgvectorAvailable,
   isTrigramAvailable,
   rowsOf,
 } from "@/db";
-import { contacts, contactEmbeddings } from "@/db/schema";
+import { contacts, contactEmbeddings, interactions } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
+import { opensAhead } from "@/lib/viewer-time-zone";
 import {
   applyNameMatchPolicy,
   nameMatchTier,
@@ -313,22 +316,32 @@ function dayAfter(day: string): string {
   return next.toISOString();
 }
 
-function windowCondition(userId: string, window: InteractionWindow): SQL | null {
+/** `interactions` as the raw SQL below names it. */
+const I = alias(interactions, "i");
+
+/** The newest logged interaction that has happened, for the `contacts` row in scope. */
+function lastTouchSql(userId: string): SQL {
+  return sql`(select max(i.interaction_date) from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id and ${hasHappened(I)})`;
+}
+
+async function windowCondition(userId: string, window: InteractionWindow): Promise<SQL | null> {
   const touched = (range: SQL) =>
     sql`exists (select 1 from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id and ${range})`;
   if (window.mode === "quiet") {
     // In touch before the day, and not since. Read from interactions rather than
     // contacts.last_interaction_at, which holds the date added when nothing was logged.
+    // A meeting booked for next week does not end the quiet.
     if (!window.after) return null;
     const from = dayStart(window.after);
     return sql`(${touched(sql`i.interaction_date < ${from}::timestamptz`)} and not ${touched(
-      sql`i.interaction_date >= ${from}::timestamptz`
+      sql`i.interaction_date >= ${from}::timestamptz and ${hasHappened(I)}`
     )})`;
   }
   const parts: SQL[] = [];
   if (window.after) parts.push(sql`i.interaction_date >= ${dayStart(window.after)}::timestamptz`);
   if (window.before) parts.push(sql`i.interaction_date < ${dayAfter(window.before)}::timestamptz`);
   if (!parts.length) return null;
+  if (!(await opensAhead(userId, window.after))) parts.push(hasHappened(I));
   return touched(sql.join(parts, sql` and `));
 }
 
@@ -346,7 +359,7 @@ export async function listContactsMatching(
 ): Promise<ContactListing | null> {
   const conditions = [
     filterCondition(userId, options.filters),
-    options.window ? windowCondition(userId, options.window) : null,
+    options.window ? await windowCondition(userId, options.window) : null,
   ].filter((c): c is SQL => c !== null);
   if (!conditions.length) return null;
   const limit = Math.min(Math.max(options.limit ?? CONTACT_LISTING_CAP, 1), CONTACT_LISTING_CAP);
@@ -354,8 +367,7 @@ export async function listContactsMatching(
   const result = await db.execute(sql`
     select contacts.id, contacts.full_name, contacts.title, contacts.company,
            count(*) over() as total,
-           (select max(i.interaction_date) from interactions i
-             where i.user_id = ${userId} and i.contact_id = contacts.id) as last_at
+           ${lastTouchSql(userId)} as last_at
       from contacts
      where contacts.user_id = ${userId} and ${sql.join(conditions, sql` and `)}
      order by case contacts.closeness_tier when 'inner' then 0 when 'mid' then 1 when 'outer' then 2 else 3 end,
@@ -1051,15 +1063,15 @@ const MISSING_COLUMN: Record<ContactMissingField, SQL> = {
  * allowed: "how many contacts do I have" is a question.
  */
 export async function queryContacts(userId: string, q: ContactQuery): Promise<ContactQueryResult> {
-  const lastAt = sql`(select max(i.interaction_date) from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id)`;
+  const lastAt = lastTouchSql(userId);
   const conditions = [
     sql`contacts.user_id = ${userId}`,
     filterCondition(userId, q.filters),
-    q.window ? windowCondition(userId, q.window) : null,
+    q.window ? await windowCondition(userId, q.window) : null,
     q.addedAfter ? sql`contacts.created_at >= ${dayStart(q.addedAfter)}::timestamptz` : null,
     q.addedBefore ? sql`contacts.created_at < ${dayAfter(q.addedBefore)}::timestamptz` : null,
     q.neverInteracted
-      ? sql`not exists (select 1 from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id)`
+      ? sql`not exists (select 1 from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id and ${hasHappened(I)})`
       : null,
     ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${MISSING_COLUMN[field]}, '')), '') is null`),
   ].filter((c): c is SQL => c !== null);
