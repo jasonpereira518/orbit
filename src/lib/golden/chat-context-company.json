@@ -198,6 +198,8 @@
   "goals": [
     "Meet more people in hardware"
   ],
+  "historicalLines": [],
+  "historicalRecords": null,
   "memories": null,
   "modelContacts": [
     {
@@ -220,7 +222,13 @@
         {
           "date": "2026-09-12",
           "id": "<id:5>",
-          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+          "location": {
+            "length": 36,
+            "revision": "9dcde6038abcca633118b6b7417ffa7d",
+            "start": 0,
+            "textKind": "notes"
+          }
         }
       ],
       "title": "Engineer"
@@ -246,7 +254,13 @@
         {
           "date": "2026-09-05",
           "id": "<id:6>",
-          "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme."
+          "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme.",
+          "location": {
+            "length": 36,
+            "revision": "ed9b24111366737076c3e7a28b35925c",
+            "start": 0,
+            "textKind": "notes"
+          }
         }
       ],
       "title": "Founder"
@@ -269,7 +283,13 @@
         {
           "date": "2026-09-08",
           "id": "<id:7>",
-          "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme."
+          "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme.",
+          "location": {
+            "length": 38,
+            "revision": "48650e6a7cc8dd7ec92424dd971f224e",
+            "start": 0,
+            "textKind": "notes"
+          }
         }
       ],
       "title": "Staff"
@@ -443,7 +463,13 @@
             {
               "date": "2026-09-12",
               "id": "<id:5>",
-              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+              "location": {
+                "length": 36,
+                "revision": "9dcde6038abcca633118b6b7417ffa7d",
+                "start": 0,
+                "textKind": "notes"
+              }
             }
           ]
         }
@@ -455,7 +481,13 @@
             {
               "date": "2026-09-05",
               "id": "<id:6>",
-              "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme."
+              "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme.",
+              "location": {
+                "length": 36,
+                "revision": "ed9b24111366737076c3e7a28b35925c",
+                "start": 0,
+                "textKind": "notes"
+              }
             }
           ]
         }
@@ -467,7 +499,13 @@
             {
               "date": "2026-09-08",
               "id": "<id:7>",
-              "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme."
+              "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme.",
+              "location": {
+                "length": 38,
+                "revision": "48650e6a7cc8dd7ec92424dd971f224e",
+                "start": 0,
+                "textKind": "notes"
+              }
             }
           ]
         }

@@ -188,6 +188,8 @@
   "goals": [
     "Meet more people in hardware"
   ],
+  "historicalLines": [],
+  "historicalRecords": null,
   "memories": null,
   "modelContacts": [
     {
@@ -210,7 +212,13 @@
         {
           "date": "2026-09-12",
           "id": "<id:3>",
-          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+          "location": {
+            "length": 36,
+            "revision": "9dcde6038abcca633118b6b7417ffa7d",
+            "start": 0,
+            "textKind": "notes"
+          }
         }
       ],
       "title": "Engineer"
@@ -298,7 +306,13 @@
             {
               "date": "2026-09-12",
               "id": "<id:3>",
-              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+              "location": {
+                "length": 36,
+                "revision": "9dcde6038abcca633118b6b7417ffa7d",
+                "start": 0,
+                "textKind": "notes"
+              }
             }
           ]
         }

@@ -56,6 +56,17 @@ function answerFor(body) {
 /** The streamed chat answer: prose in two chunks, quoting the question so turns can be told apart. */
 function chatAnswerFor(body) {
   const user = userTextOf(body);
+  // Require the previous assistant answer in the provider input, not just in the UI.
+  if (user.includes("What should I ask her next?")) {
+    return user.includes("Start with the compiler expert")
+      ? ["Follow up about ", "compiler design."]
+      : ["Missing previous answer."];
+  }
+  const id = user.match(/Hopper fixture ([\w-]+)/)?.[1];
+  if (id) {
+    // Inline people cards carry the next step in prose. JSON tails are for recruiters.
+    return ["Start with the compiler expert. Ask about COBOL.\n::pe", `ople[${id}]\n`];
+  }
   const asked = user.match(/(?:Question|User question|question):\s*(.+)/)?.[1]?.trim().slice(0, 80) ?? "";
   return ["Stub answer: your network ", `has people worth a note. (re: ${asked})`];
 }

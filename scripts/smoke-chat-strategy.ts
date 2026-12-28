@@ -1,3 +1,4 @@
+import "./smoke/_env";
 import { run } from "./smoke/_env";
 import assert from "node:assert/strict";
 import { eq, sql } from "drizzle-orm";

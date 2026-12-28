@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ensureOnboarded, untilHydrated } from "./helpers";
+import { createContact, ensureOnboarded, untilHydrated } from "./helpers";
 
 /**
  * Chat over the real /api/chat stream with the Gemini stub answering: ask, watch the answer
@@ -221,4 +221,29 @@ test("the ask bar can start over while an answer runs on, attach a file, and sto
     /new answer/,
     { timeout: 30_000 }
   );
+});
+
+test("a grounded card survives a follow-up and a reload", async ({ page }) => {
+  await ensureOnboarded(page);
+  await createContact(page, "Grace Hopper");
+  const path = new URL(page.url()).pathname;
+  const id = path.split("/").pop();
+  await page.goto("/chat");
+  await ask(page, `Recommend Grace Hopper fixture ${id}`);
+  const link = page.getByRole("link", { name: "Grace Hopper", exact: true });
+  const checkCard = async () => {
+    await expect(link).toHaveAttribute("href", path, { timeout: 60_000 });
+    await expect(page.getByText("Start with the compiler expert. Ask about COBOL.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Draft message", exact: true })).toBeVisible();
+    await expect(page.getByText(/::people|---RECOMMENDATIONS---/)).toHaveCount(0);
+  };
+  await checkCard();
+  await ask(page, "What should I ask her next?");
+  const reply = page.getByText("Follow up about compiler design.", { exact: true });
+  await expect(reply).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
+  await page.reload();
+  const thread = rail(page).getByRole("button", { name: /^Recommend Grace/ });
+  await untilHydrated(() => thread.click(), () => expect(reply).toBeVisible({ timeout: 5_000 }));
+  await checkCard();
 });
