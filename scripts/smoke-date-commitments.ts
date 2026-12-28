@@ -338,4 +338,26 @@ We met on Aug 3 originally.`;
   check("a note about a future meeting still reads this year", isoDay(ahead.commitments[0]?.dueDate) === "2026-12-28", isoDay(ahead.commitments[0]?.dueDate));
 }
 
+// 21. The ordinary ways a note states a deadline. A weekday beside a calendar date is one date
+//     said twice, and the calendar date is the one that counts.
+{
+  const today = new Date(2026, 11, 28, 12, 0, 0, 0); // Mon Dec 28
+  const due = (phrase: string, date = "") =>
+    isoDay(validateCommitments([item({ title: "Send the deck", raw_date_phrase: phrase, date })], `Send the deck ${phrase}.`, { today }).commitments[0]?.dueDate ?? new Date(0));
+  const table: Array<[string, string]> = [
+    ["by Friday", "2027-01-01"],
+    ["tomorrow morning", "2026-12-29"],
+    ["next Friday, January 9", "2027-01-09"],
+    ["this Thursday (Jan 7)", "2027-01-07"],
+    ["tomorrow, Dec 29", "2026-12-29"],
+    ["by the end of next week", "2027-01-08"],
+    ["today", "2026-12-28"],
+  ];
+  for (const [phrase, want] of table) check(`"${phrase}" → ${want}`, due(phrase) === want, due(phrase));
+  check("the model's date must still agree with the stated one", due("next Friday, January 9", "2027-01-02") === isoDay(new Date(0)));
+  for (const phrase of ["last Tuesday, Dec 22", "next September", "next week or the week of Jan 5"]) {
+    check(`"${phrase}" is still not a date`, due(phrase) === isoDay(new Date(0)), due(phrase));
+  }
+}
+
 console.log("\nAll date-commitment smoke checks passed.");

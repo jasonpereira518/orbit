@@ -41,6 +41,11 @@ export function cleanText(text: string | null | undefined): string {
   return (text ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** Words only, lower-cased, in any alphabet: what two lines are compared on. */
+function comparable(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+}
+
 /**
  * Remove duplicate overlapping words at the boundary between two adjacent segments.
  *
@@ -60,8 +65,8 @@ export function trimBoundaryOverlap(prevText: string, nextText: string): string 
   // Check overlap of 1 to 6 words
   const maxOverlap = Math.min(6, prevWords.length, nextWords.length);
   for (let len = maxOverlap; len >= 1; len--) {
-    const prevTail = prevWords.slice(-len).map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, "")).join(" ");
-    const nextHead = nextWords.slice(0, len).map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, "")).join(" ");
+    const prevTail = comparable(prevWords.slice(-len).join(" "));
+    const nextHead = comparable(nextWords.slice(0, len).join(" "));
 
     if (prevTail && prevTail === nextHead) {
       return nextWords.slice(len).join(" ");
@@ -72,12 +77,23 @@ export function trimBoundaryOverlap(prevText: string, nextText: string): string 
 }
 
 /**
+ * One voice heard twice: the microphone picks up the call's own sound, so the same line lands
+ * under two speakers at the same moment. Long, because people do say "sounds good" back.
+ */
+function isEcho(a: string, b: string, startGapMs: number): boolean {
+  return startGapMs <= 3_000 && Math.min(a.length, b.length) >= 20;
+}
+
+/**
  * Deduplicate a sequence of transcript segments.
  *
  * Eliminates:
  * 1. Exact or near-identical duplicate segments (from echo or repeated chunks) within a short window.
  * 2. Redundant boundary phrases.
  * 3. Segments that are completely contained within an adjacent segment.
+ *
+ * Between two speakers only an echo goes (`isEcho`): "Friday?" "Friday." is a question and its
+ * answer, and dropping the answer loses who agreed to what.
  */
 export function deduplicateSegments<T extends RawSegment>(segments: readonly T[]): T[] {
   if (segments.length <= 1) return [...segments];
@@ -98,22 +114,23 @@ export function deduplicateSegments<T extends RawSegment>(segments: readonly T[]
 
     const prevText = cleanText(prev.text);
 
-    // Compare normalized (letters and digits)
-    const normPrev = prevText.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
-    const normCurrent = currentText.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
+    const normPrev = comparable(prevText);
+    const normCurrent = comparable(currentText);
+    // Unlabelled speech may be anyone, so it is compared as the same voice.
+    const sameSpeaker = !current.speaker || !prev.speaker || current.speaker === prev.speaker;
 
     // Exact duplicate within 15 seconds: drop the duplicate
     const timeDiff = Math.abs(current.startMs - prev.startMs);
-    if (timeDiff <= 15_000) {
+    if (sameSpeaker ? timeDiff <= 15_000 : isEcho(normPrev, normCurrent, timeDiff)) {
       if (normCurrent === normPrev) {
         continue;
       }
       // If current is completely contained at the end of prev
-      if (normPrev.endsWith(normCurrent)) {
+      if (` ${normPrev}`.endsWith(` ${normCurrent}`)) {
         continue;
       }
       // If prev is completely contained at the beginning of current (current is a fuller revision)
-      if (normCurrent.startsWith(normPrev)) {
+      if (`${normCurrent} `.startsWith(`${normPrev} `)) {
         const prevEnd = prev.endMs ?? prev.startMs + 3_000;
         const currEnd = current.endMs ?? current.startMs + 3_000;
         result[result.length - 1] = {
@@ -128,7 +145,7 @@ export function deduplicateSegments<T extends RawSegment>(segments: readonly T[]
     }
 
     // Check boundary overlap
-    const trimmed = trimBoundaryOverlap(prevText, currentText);
+    const trimmed = sameSpeaker ? trimBoundaryOverlap(prevText, currentText) : currentText;
     if (!trimmed) {
       // Entire segment was an overlap repetition
       continue;

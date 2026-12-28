@@ -185,8 +185,9 @@ async function main() {
   const alan = people.find((p) => p.fullName === "Alan Turing")!;
   check("a 'met once' person with no goals gets no automatic follow-up", alan.nextFollowUpAt == null);
   check("a 'strong' person does", ada.nextFollowUpAt != null);
-  const adaDays = Math.round((new Date(ada.nextFollowUpAt!).getTime() - new Date("2026-09-01T12:00:00").getTime()) / 86_400_000);
-  check("…on the closeness cadence (4 → 30 days)", adaDays === 30, `${adaDays}`);
+  // The note is from 2026-09-01, so its own 30 days are long gone: they are counted from today.
+  const adaDays = Math.round((new Date(ada.nextFollowUpAt!).getTime() - new Date().setUTCHours(12, 0, 0, 0)) / 86_400_000);
+  check("…on the closeness cadence (4 → 30 days), from today for an old note", adaDays === 30, `${adaDays}`);
   check("the saved summary maps cards to contacts", savedRow?.result?.saved?.contactIdByKey["0-Ada Lovelace"] === ada.id, JSON.stringify(savedRow?.result?.saved));
 
   const opps = await db.query.contactOpportunities.findMany({ where: eq(contactOpportunities.userId, USER) });

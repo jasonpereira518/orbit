@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/lib/toast";
 import { addRecommendedEvent } from "@/actions/events";
 import type { RecommendedEvent } from "@/lib/events/recommendations";
-import { eventGradient, eventThemeVars } from "@/lib/events/theme";
+import { eventThemeVars } from "@/lib/events/theme";
+import { EventStarMap } from "@/components/events/event-star-map";
 import { friendlyError } from "@/lib/errors";
 import { CARD_HOVER } from "@/lib/interaction";
 import { cn } from "@/lib/utils";
@@ -160,7 +161,7 @@ export function RecommendedEventsTab({
       </div>
 
       {/* Grid of Recommended Events */}
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         {filtered.map((event) => {
           const isAdded = addedIds.has(event.id);
           const isBusy = addingId === event.id && pending;
@@ -172,15 +173,7 @@ export function RecommendedEventsTab({
               className={cn("event-theme group relative flex flex-col overflow-hidden panel", CARD_HOVER, "hover:border-[var(--event-accent)]")}
               style={themeVars as React.CSSProperties}
             >
-              {/* Event Cover Image / Gradient */}
-              <div
-                className="relative aspect-[16/7] w-full overflow-hidden bg-muted"
-                style={
-                  event.coverImageUrl
-                    ? undefined
-                    : { backgroundImage: eventGradient(event.themeColor) }
-                }
-              >
+              <div className="relative aspect-[16/7] w-full overflow-hidden bg-muted">
                 {event.coverImageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -189,7 +182,10 @@ export function RecommendedEventsTab({
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     loading="lazy"
                   />
-                ) : null}
+                ) : (
+                  // No guest list to draw until the event is added, so its faint shape alone.
+                  <EventStarMap id={event.id} color={event.themeColor} guests={0} known={0} shape="card" />
+                )}
 
                 {/* Match Score Badge */}
                 {event.matchScore > 0 ? (

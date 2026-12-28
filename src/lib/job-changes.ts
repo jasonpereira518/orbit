@@ -10,8 +10,8 @@
  *
  * ## What counts as a move
  *
- * Employers are compared by family (`companyFamilyRoot`, so Google → Google DeepMind is not
- * a move) and otherwise by `normalizeCompanyKey`. Deliberately NOT `companyFamilyKey`: its
+ * Employers are compared by `employerKey`: by family (Google → Google DeepMind is not a move)
+ * and otherwise by name without its legal form (Ramp → Ramp, Inc. is not one either). Deliberately NOT `companyFamilyKey`: its
  * first-word fallback would make Bank of America → Bank of Montreal the same employer.
  *
  * Web search is the usual source, and search results lag and disagree. So a move is only
@@ -36,8 +36,7 @@ import {
   type ContactJobChangeKind,
   type ContactProfileSource,
 } from "@/db/schema";
-import { companyFamilyRoot } from "@/lib/company-family";
-import { normalizeCompanyKey } from "@/lib/company-name";
+import { employerKey } from "@/lib/company-family";
 import type { IncomingExperience } from "@/lib/contact-profile";
 import { jobChangeSentence, sanitizeProfileLine } from "@/lib/contact-profile-format";
 import type { FieldChange } from "@/lib/extension/contract";
@@ -128,12 +127,6 @@ export type StoredJobChange = DetectedJobChange & {
   source: ContactProfileSource;
   detectedAt: Date;
 };
-
-/** The key two employer names are compared by. Empty for a blank name. */
-export function employerKey(org: string | null | undefined): string {
-  if (!org?.trim()) return "";
-  return companyFamilyRoot(org) ?? normalizeCompanyKey(org);
-}
 
 function titleKey(title: string | null | undefined): string {
   return (title ?? "")

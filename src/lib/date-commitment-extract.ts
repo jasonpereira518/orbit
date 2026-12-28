@@ -13,7 +13,7 @@
 import { z } from "zod";
 import { completeJson } from "@/lib/ai";
 import { startOfLocalDay } from "@/lib/dates";
-import { MONTHS, atLocalNoon } from "@/lib/interaction-date";
+import { MONTHS, WEEKDAYS, atLocalNoon } from "@/lib/interaction-date";
 import { resolveRelativeDate, type DateBasis } from "@/lib/relative-date";
 import { containsVerbatim, normalizeForMatch } from "@/lib/verbatim";
 import { nextCadenceOccurrence, parseCadencePhrase } from "@/lib/cadence-phrase";
@@ -206,6 +206,11 @@ const NUMERIC_RE = /\b(\d{1,2})\/(\d{1,2})(?:\/(20\d{2}))?\b/;
 const RELATIVE_RE =
   /\b(next|this|last|coming|following|upcoming|tomorrow|yesterday|today|soon|later|sometime|eod|eow|eom|q[1-4]|in\s+\d+\s+(day|week|month|year)s?|end\s+of\s+(the\s+)?(week|month|quarter|year))\b/i;
 
+/** The day in "next Friday, January 9": it only repeats the calendar date beside it. */
+const NAMED_DAY_RE = new RegExp(
+  `\\b(?:(?:(?:next|this|coming|upcoming)\\s+)*(?:${Object.keys(WEEKDAYS).sort((a, b) => b.length - a.length).join("|")})|today|tomorrow)\\b`,
+  "i"
+);
 
 const MAX_REPORTED_PHRASES = 5;
 
@@ -353,7 +358,7 @@ export function validateCommitments(
     let resolvedDate: Date;
     let yearInferred = false;
     let dateBasis: DateBasis;
-    if (RELATIVE_RE.test(phrase) || !deriveMonthDay(phrase)) {
+    if (RELATIVE_RE.test(phrase.replace(NAMED_DAY_RE, "")) || !deriveMonthDay(phrase)) {
       const rel = resolveRelativeDate(phrase, anchor);
       if (!rel) {
         rejected.relative += 1;

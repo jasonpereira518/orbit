@@ -13,6 +13,8 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { aiSuggestions, contactCareerMoves, contacts, interactions } from "../src/db/schema";
 import type { IncomingExperience } from "../src/lib/contact-profile";
+import { employerKey } from "../src/lib/company-family";
+import { diffPageAgainstContact } from "../src/lib/extension/resolve";
 import { isLoggedTouch } from "../src/lib/interaction-provenance";
 import {
   detectJobChanges,
@@ -54,6 +56,9 @@ function snap(organization: string, extra: Partial<SnapshotRole> = {}): Snapshot
   return { organization, title: "PM", startYear: 2020, startMonth: 1, isCurrent: true, ...extra };
 }
 
+const pageDiff = (page: { company: string }, saved: { company: string }) =>
+  diffPageAgainstContact(page as Parameters<typeof diffPageAgainstContact>[0], { title: null, location: null, ...saved });
+
 function baseline(roles: SnapshotRole[], recentlyLeft: string[] = []): JobBaseline {
   return { hasBaseline: true, roles, recentlyLeft: new Set(recentlyLeft) };
 }
@@ -79,6 +84,17 @@ function detection() {
 
   const banks = detectJobChanges(baseline([snap("Bank of America")]), [role("Bank of Montreal", { startYear: 2026 })]);
   check("Bank of America → Bank of Montreal IS a move", banks.length === 1 && banks[0]?.kind === "joined", JSON.stringify(banks));
+
+  for (const [mine, web] of [["Ramp", "Ramp, Inc."], ["Acme Corp", "Acme"], ["Retool Inc", "Retool"], ["Hooli LLC", "Hooli, L.L.C."], ["a16z", "Andreessen Horowitz"], ["YC", "Y Combinator"], ["Canva", "Canva Pty Ltd"], ["Klarna AB", "Klarna"], ["Danone S.A.", "Danone"], ["楽天", "楽天株式会社"], ["Яндекс", "ООО Яндекс"]]) {
+    const same = detectJobChanges(baseline([snap(mine)]), [role(web, { startYear: null })]);
+    check(`${mine} → ${web} is the same employer`, same.length === 0, JSON.stringify(same));
+    check(`  and the extension does not call it a change`, pageDiff({ company: web }, { company: mine }).length === 0, JSON.stringify(pageDiff({ company: web }, { company: mine })));
+  }
+  const bain = detectJobChanges(baseline([snap("Bain & Company")]), [role("Bain Capital", { startYear: 2026 })]);
+  check("Bain & Company → Bain Capital IS a move", bain[0]?.kind === "joined", JSON.stringify(bain));
+  check("the extension still reports a real change", pageDiff({ company: "Ramp" }, { company: "Stripe" })[0]?.to === "Ramp");
+  check("a dash or a blank names no employer", employerKey("-") === "" && employerKey("  ") === "");
+  check("  and one between names with no Latin letters", pageDiff({ company: "楽天" }, { company: "東芝" }).length === 1);
 
   const promo = detectJobChanges(baseline([snap("Stripe", { title: "PM" })]), [role("Stripe, Inc.", { title: "Senior PM" })]);
   check("a new title at the same employer is a title change", promo.length === 1 && promo[0]?.kind === "title_change", JSON.stringify(promo));

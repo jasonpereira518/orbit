@@ -217,6 +217,16 @@ export function scoreReminderImportance(args: {
   };
 }
 
+type FollowUpTimingArgs = {
+  anchorDate: Date;
+  rawDatePhrase?: string | null;
+  resolvedDueDate?: Date | null;
+  noteContext?: string | null;
+  category: ReminderCategory;
+  priority: ReminderPriority;
+  closeness?: number | null;
+};
+
 /**
  * Resolves logically when a reminder or follow-up should be scheduled.
  *
@@ -225,15 +235,18 @@ export function scoreReminderImportance(args: {
  * - Detects immediate momentum: conferences / recent meetings require 24–48h follow-up.
  * - Respects business days: skips weekends so reminders arrive during productive hours.
  */
-export function resolveSmartFollowUpTiming(args: {
-  anchorDate: Date;
-  rawDatePhrase?: string | null;
-  resolvedDueDate?: Date | null;
-  noteContext?: string | null;
-  category: ReminderCategory;
-  priority: ReminderPriority;
-  closeness?: number | null;
-}): SmartTimingResolution {
+export function resolveSmartFollowUpTiming(
+  args: FollowUpTimingArgs & {
+    /** The user's day. A date chosen here that has already passed (an older note) is chosen again from it. */
+    today?: Date;
+  }
+): SmartTimingResolution {
+  const timing = timingFrom(args);
+  if (!args.today || args.resolvedDueDate || timing.dueDateIso >= toIsoDay(args.today)) return timing;
+  return timingFrom({ ...args, anchorDate: args.today });
+}
+
+function timingFrom(args: FollowUpTimingArgs): SmartTimingResolution {
   const { anchorDate, rawDatePhrase, resolvedDueDate, noteContext, category, priority } = args;
 
   // 1. A date the note actually stated is kept exactly as stated, weekend or not: "see you at

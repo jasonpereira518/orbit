@@ -18,6 +18,7 @@ import {
   findDuplicateCandidatesIndexed,
   identityKeysFor,
 } from "@/lib/duplicates";
+import { companyKey } from "@/lib/company-family";
 import {
   bulkMergeContactsForUser,
   createContactsBulkForUser,
@@ -60,7 +61,7 @@ function emptyStats(): PeopleIngestStats {
  *
  * Same precedence as `participantIdentityKey` in `ingest/events.ts`. This is only about
  * "are these two rows the same person" within the rows just handed to `ingestPeople` —
- * cross-batch matching is the duplicate index's job.
+ * cross-batch matching is the duplicate index's job. A name is not an identity: see `sameNamesake`.
  */
 function personIdentityKey(p: PersonRecord): string | null {
   const linkedin = p.linkedinUrl?.trim().toLowerCase();
@@ -69,9 +70,22 @@ function personIdentityKey(p: PersonRecord): string | null {
   if (email) return `em:${email}`;
   const handle = p.xHandle?.trim().toLowerCase();
   if (handle) return `hd:${handle}`;
-  const name = p.fullName?.trim().toLowerCase().replace(/\s+/g, " ");
-  if (name) return `nm:${name}`;
   return null;
+}
+
+/**
+ * Whether two entries with one name, and nothing stronger to go by, are one person. An address
+ * book holds several Mikes with only a number each, and folding them lost all but the first. The
+ * same number or employer says yes, as it does across batches; a different one says no.
+ */
+function sameNamesake(a: Partial<ContactInput>, b: Partial<ContactInput>): boolean {
+  const digits = (p: Partial<ContactInput>) => (p.phone ?? "").replace(/\D/g, "");
+  const [phoneA, phoneB] = [digits(a), digits(b)];
+  // The last nine: "07911 123456" and "+44 7911 123456" are one number.
+  if (phoneA && (phoneA === phoneB || (phoneA.length >= 9 && phoneB.length >= 9 && phoneA.slice(-9) === phoneB.slice(-9)))) return true;
+  const [companyA, companyB] = [companyKey(a.company), companyKey(b.company)];
+  if (companyA && companyB) return companyA === companyB;
+  return !(phoneA && phoneB);
 }
 
 /**
@@ -159,6 +173,7 @@ export async function ingestPeople(
   const toCreate: ContactInput[] = [];
   const createScores: number[] = [];
   const createIndexByKey = new Map<string, number>();
+  const createIndexesByName = new Map<string, number[]>();
   const mergeByContactId = new Map<string, Partial<ContactInput>>();
   // Second emails and phones, claimed as identifiers once the contact exists (PR 6).
   const extraClaims: Array<{ contactId: string; keys: ReturnType<typeof identityKeysFor> }> = [];
@@ -206,12 +221,14 @@ export async function ingestPeople(
 
     // Already queued to be created earlier in this same batch — fold in, do not re-create.
     const key = personIdentityKey(person);
-    const pending = key === null ? undefined : createIndexByKey.get(key);
+    const incoming = toContactInput(person, ctx.options.source);
+    const nameKey = name.toLowerCase().replace(/\s+/g, " ");
+    const pending =
+      key === null
+        ? createIndexesByName.get(nameKey)?.find((i) => sameNamesake(toCreate[i], incoming))
+        : createIndexByKey.get(key);
     if (pending !== undefined) {
-      toCreate[pending] = foldPersonInput(
-        toCreate[pending],
-        toContactInput(person, ctx.options.source)
-      ) as ContactInput;
+      toCreate[pending] = foldPersonInput(toCreate[pending], incoming) as ContactInput;
       // The folded record knows more than either row did on its own.
       createScores[pending] = Math.max(createScores[pending], completenessScore(person));
       continue;
@@ -223,10 +240,11 @@ export async function ingestPeople(
 
     // Tags belong on the create path only: a matched contact's tags are the user's to manage.
     const input: ContactInput = {
-      ...toContactInput(person, ctx.options.source),
+      ...incoming,
       tagNames: ctx.options.tagNames,
     };
     if (key !== null) createIndexByKey.set(key, toCreate.length);
+    else createIndexesByName.set(nameKey, [...(createIndexesByName.get(nameKey) ?? []), toCreate.length]);
     if (extraKeys.length && input.email) extrasByEmail.set(input.email.toLowerCase(), extraKeys);
     toCreate.push(input);
     createScores.push(completenessScore(person));
@@ -272,6 +290,7 @@ export async function ingestPeople(
         email: contact.email,
         linkedinUrl: contact.linkedinUrl,
         xHandle: contact.xHandle,
+        phone: contact.phone,
         company: contact.company,
         title: contact.title,
       });
