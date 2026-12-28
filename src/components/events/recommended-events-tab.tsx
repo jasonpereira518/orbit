@@ -25,6 +25,7 @@ import { EventStarMap } from "@/components/events/event-star-map";
 import { friendlyError } from "@/lib/errors";
 import { isDayOnly } from "@/lib/radar/find-day";
 import { CARD_HOVER } from "@/lib/interaction";
+import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 
 /** A listing that gave only a day shows only the day, as Radar's own card does. */
@@ -49,6 +50,7 @@ export function RecommendedEventsTab({
   status?: RecommendedEventsStatus | null;
 }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [pending, start] = useTransition();
   const [addingId, setAddingId] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(
@@ -202,7 +204,7 @@ export function RecommendedEventsTab({
                 ) : null}
 
                 {/* Match Reasons */}
-                <ul className="mt-2.5 flex flex-wrap gap-1.5">
+                <ul className="mt-2.5 flex flex-wrap gap-1.5 empty:hidden">
                   {event.matchReasons.map((reason, idx) => (
                     <li
                       key={idx}
@@ -222,7 +224,8 @@ export function RecommendedEventsTab({
                 <div className="mt-auto pt-4 space-y-1 text-xs text-muted-foreground">
                   <div className="flex items-center gap-1.5">
                     <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                    <span>{formatDate(event.startsAt)}</span>
+                    {/* The reader's own timezone, which the server cannot know. */}
+                    <span>{hydrated ? formatDate(event.startsAt) : "\u00a0"}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />

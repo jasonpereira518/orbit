@@ -102,6 +102,7 @@ import {
   type RecommendedEvent,
   type RecommendedEventsStatus,
 } from "@/lib/events/recommendations";
+import { eventStart } from "@/lib/radar/find-day";
 import { markOpportunitySaved } from "@/lib/radar/opportunities";
 import {
   findAttendeeLinkedIn,
@@ -996,7 +997,7 @@ export async function addRecommendedEvent(
       userId,
       {
         title: rec.title,
-        startsAt: rec.startsAt ? new Date(rec.startsAt) : null,
+        startsAt: eventStart(rec.startsAt ? new Date(rec.startsAt) : null),
         endsAt: rec.endsAt ? new Date(rec.endsAt) : null,
         venue: rec.venue,
         city: rec.city,

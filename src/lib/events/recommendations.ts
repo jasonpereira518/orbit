@@ -108,7 +108,8 @@ export async function getRecommendedUpcomingEvents(userId: string, now: Date = n
         organizerName: null,
         platform: platformOf(r.url),
         matchScore: 0,
-        matchReasons: r.why ? [r.why] : [],
+        // The one reason there is already reads as the description.
+        matchReasons: [],
         topics: [],
         alreadyAdded: added.has(r.url),
       },
