@@ -687,8 +687,9 @@ export function ChatPanel({
   }, [busy, loadingThread, dictation]);
 
   // Mirrors the empty state's own condition, so the prompt above ("try a suggestion below")
-  // and the row it points at appear and disappear together.
-  const showSuggestions = messages.length === 0 && !loadingThread;
+  // and the row it points at appear and disappear together. Not during a call: its orb and
+  // transcript need the height.
+  const showSuggestions = messages.length === 0 && !loadingThread && !voiceHere;
   const suggestions = useChatSuggestions(showSuggestions);
 
   /**
