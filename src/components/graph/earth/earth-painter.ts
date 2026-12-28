@@ -11,6 +11,9 @@ export type EarthPainter = {
   destroy(): void;
 };
 
+/** A map still on its way after this long is given up on: the lights are shown without it. */
+const MAP_WAIT_MS = 20_000;
+
 const VERT = `#version 300 es
 in vec2 at;
 void main() { gl_Position = vec4(at, 0., 1.); }`;
@@ -111,12 +114,21 @@ export function earthPainter(canvas: HTMLCanvasElement, onRestored: () => void):
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", restored);
 
+  const giveUp = new AbortController();
+
   return {
     async load(url) {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`The Earth's map answered ${res.status}`);
-      picture = await createImageBitmap(await res.blob());
-      hang(gl);
+      const late = setTimeout(() => giveUp.abort(), MAP_WAIT_MS);
+      try {
+        const res = await fetch(url, { signal: giveUp.signal });
+        if (!res.ok) throw new Error(`The Earth's map answered ${res.status}`);
+        const map = await createImageBitmap(await res.blob());
+        if (giveUp.signal.aborted) return map.close();
+        picture = map;
+        hang(gl);
+      } finally {
+        clearTimeout(late);
+      }
     },
     draw(earth, w, h, scale) {
       if (!picture || gl.isContextLost()) return;
@@ -133,6 +145,7 @@ export function earthPainter(canvas: HTMLCanvasElement, onRestored: () => void):
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     destroy() {
+      giveUp.abort();
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
       picture?.close();
