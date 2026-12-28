@@ -1,4 +1,5 @@
 import { fromWallClockInput, offsetMinutes } from "@/lib/events/wall-clock";
+import { ianaFromWindowsZone } from "@/lib/windows-zones";
 
 export type ParsedCalendarEvent = {
   uid: string;
@@ -33,6 +34,8 @@ export type ParsedCalendarEvent = {
    * event could display as 2am.
    */
   timezone?: string | null;
+  /** The zone is one that used to be read as UTC. `recurrence.ts` keeps the ids such a series has. */
+  onceReadAsUtc?: true;
   /**
    * False when the source said the guest list is hidden from guests.
    *
@@ -116,23 +119,24 @@ function unescapeIcs(value: string) {
     .replace(/\\\\/g, "\\");
 }
 
-/**
- * The `TZID=` parameter off a single property line, e.g. `DTSTART;TZID=America/New_York:2026…`.
- * Shared by `tzidOf` (looks the line up by property name) and `parseIcsEvents`'s EXDATE
- * handling (which already has each line in hand), so the two can't drift apart.
- */
-function tzidOfLine(line: string): string | null {
-  const hit = /;TZID=([^:;]+)/i.exec(line.slice(0, line.indexOf(":") + 1));
-  return hit ? hit[1].trim() : null;
+/** The `TZID=` parameter as written, unquoted: `TZID="Eastern Standard Time"` is legal too. */
+function rawTzidOfLine(line: string): string | null {
+  const hit = /^[^:]*;TZID=(?:"([^"]+)"|([^:;]+))/i.exec(line);
+  return (hit?.[1] ?? hit?.[2])?.trim() || null;
 }
 
-/** The `TZID=` parameter off a property line, e.g. `DTSTART;TZID=America/New_York:2026…`. */
-function tzidOf(block: string, name: string): string | null {
-  const line = block
-    .split(/\r?\n/)
-    .find((candidate) => new RegExp(`^${name}[;:]`, "i").test(candidate));
-  if (!line) return null;
-  return tzidOfLine(line);
+/**
+ * The zone of a single property line, e.g. `DTSTART;TZID=America/New_York:2026…`, with Outlook's
+ * Windows names ("Eastern Standard Time") as the IANA zone they mean.
+ */
+function tzidOf(line: string): string | null {
+  const raw = rawTzidOfLine(line);
+  return ianaFromWindowsZone(raw) ?? raw;
+}
+
+/** The whole line of a property, e.g. `DTSTART;TZID=America/New_York:2026…`, or "". */
+function lineOf(block: string, name: string): string {
+  return block.split(/\r?\n/).find((candidate) => new RegExp(`^${name}[;:]`, "i").test(candidate)) ?? "";
 }
 
 function parseIcsDate(raw: string, timezone?: string | null): Date | null {
@@ -251,7 +255,7 @@ export function looksLikeCalendar(icsText: string): boolean {
 
 /**
  * `floatingZone` is the user's zone, for a caller that knows it: a time written with no zone, or
- * with one `offsetMinutes` can't place (Outlook's "Eastern Standard Time"), is on their clock.
+ * with one `offsetMinutes` can't place, is on their clock.
  * Without it such a time is read in the server's zone.
  */
 export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCalendarEvent[] {
@@ -265,11 +269,12 @@ export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCa
     const description = getProp(block, "DESCRIPTION");
     const location = getProp(block, "LOCATION");
     const uid = getProp(block, "UID") || `${summary}-${getProp(block, "DTSTART")}`;
-    const timezone = tzidOf(block, "DTSTART");
+    const startLine = lineOf(block, "DTSTART");
+    const timezone = tzidOf(startLine);
     const zoneFor = (tzid: string | null) =>
       floatingZone && offsetMinutes(tzid) === null ? floatingZone : tzid;
     const start = parseIcsDate(getProp(block, "DTSTART"), zoneFor(timezone));
-    const end = parseIcsDate(getProp(block, "DTEND"), zoneFor(tzidOf(block, "DTEND") ?? timezone));
+    const end = parseIcsDate(getProp(block, "DTEND"), zoneFor(tzidOf(lineOf(block, "DTEND")) ?? timezone));
 
     const attendees = getAllPropLines(block, "ATTENDEE")
       .map((line) => {
@@ -296,7 +301,7 @@ export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCa
     const rrule = getProp(block, "RRULE") || null;
     const exDates = getAllPropLines(block, "EXDATE")
       .flatMap((line) => {
-        const zone = tzidOfLine(line) ?? timezone;
+        const zone = tzidOf(line) ?? timezone;
         return line
           .slice(line.indexOf(":") + 1)
           .split(",")
@@ -310,7 +315,7 @@ export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCa
     const recurrenceId = recurrenceIdLine
       ? parseIcsDate(
           recurrenceIdLine.slice(recurrenceIdLine.indexOf(":") + 1).trim(),
-          tzidOfLine(recurrenceIdLine) ?? timezone
+          tzidOf(recurrenceIdLine) ?? timezone
         )
       : null;
 
@@ -331,6 +336,8 @@ export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCa
       url: getProp(block, "URL") || null,
       status: getProp(block, "STATUS") || null,
       timezone,
+      // A Windows name, or any name in quotes.
+      ...(ianaFromWindowsZone(rawTzidOfLine(startLine)) || /;TZID="/i.test(startLine) ? { onceReadAsUtc: true as const } : {}),
       ...(/^\d{8}$/.test(getProp(block, "DTSTART").trim()) ? { allDay: true } : {}),
       selfResponse,
       rrule,

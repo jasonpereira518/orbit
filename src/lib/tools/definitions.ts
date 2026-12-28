@@ -64,6 +64,7 @@ import { requirePlanForSurface, requireReleasedSurface } from "@/lib/surface-vis
 import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-research";
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 const BOTH = ["mcp", "chat"] as const;
 const MCP_ONLY = ["mcp"] as const;
@@ -571,7 +572,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         target: args.target,
         alreadyKnown,
-        introducers: ranked.map((c) => ({
+        introducers: (await withShownLastTouch(userId, ranked)).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,

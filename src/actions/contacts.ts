@@ -35,7 +35,7 @@ import {
   reminders,
 } from "@/db/schema";
 import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
   type ContactsPage,
@@ -510,7 +510,8 @@ const timelineInteractionColumns = () => ({
     // from a meeting capture rather than a hand-typed note.
     noteBatchId: true,
     aiSummary: true,
-    // Provenance: the profile's "last touch" skips AI-derived timeline events.
+    // Provenance: the profile's "last touch" skips AI-derived timeline events, and calendar
+    // meetings still to come.
     source: true,
   } as const,
   extras: {
@@ -620,7 +621,7 @@ async function loadInteractionHistorySummary(
       interactionType: interactions.interactionType,
       total: sql<number>`count(*)::int`,
       logged: sql<number>`(count(*) filter (where ${touch}))::int`,
-      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${touch})`.mapWith(
+      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${and(touch, hasHappened())})`.mapWith(
         interactions.interactionDate
       ),
       // Text, not an array or numbers: the same on every driver. floor() matches the ms

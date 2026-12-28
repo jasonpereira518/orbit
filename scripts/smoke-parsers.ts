@@ -7,6 +7,8 @@ import { calendarAdapter, calendarMeetingExternalId } from "../src/lib/import-ad
 import { calendarExternalIdBase, interactionExternalId } from "../src/lib/ingest/external-id";
 import { calendarUploadRows, uploadedCalendarEvents } from "../src/lib/imports/calendar-upload";
 import { seriesUidOf } from "../src/lib/recurrence";
+import { offsetMinutes } from "../src/lib/events/wall-clock";
+import { WINDOWS_ZONES } from "../src/lib/windows-zones";
 
 const csv = `CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,DATE,SUBJECT,CONTENT
 c1,Jane Doe,Jane Doe,https://www.linkedin.com/in/jane-doe,Me,2024-06-01 12:00:00 UTC,,Hey about the internship
@@ -149,6 +151,26 @@ if (overrideEvent!.recurrenceId?.toISOString() !== "2024-06-17T13:00:00.000Z") {
 }
 if (overrideEvent!.rrule !== null) {
   throw new Error("an override VEVENT should carry no RRULE of its own");
+}
+
+// Outlook names its zones the Windows way. Read as an unknown zone, 9am in New York was logged
+// as 9am UTC: four or five hours early, and on the wrong day for an evening meeting.
+for (const [tzid, want] of [
+  ["Eastern Standard Time", "2024-06-10T13:00:00.000Z"],
+  ['"Eastern Standard Time"', "2024-06-10T13:00:00.000Z"],
+  ["pacific standard time", "2024-06-10T16:00:00.000Z"],
+  ["GMT Standard Time", "2024-06-10T08:00:00.000Z"],
+  ["India Standard Time", "2024-06-10T03:30:00.000Z"],
+  ["AUS Eastern Standard Time", "2024-06-09T23:00:00.000Z"],
+  ['"America/New_York"', "2024-06-10T13:00:00.000Z"],
+] as const) {
+  const [e] = parseIcsEvents(`BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:w\nSUMMARY:Sync\nDTSTART;TZID=${tzid}:20240610T090000\nDTEND;TZID=${tzid}:20240610T093000\nEND:VEVENT\nEND:VCALENDAR`);
+  if (e?.start?.toISOString() !== want || (e.end?.getTime() ?? 0) - e.start.getTime() !== 30 * 60_000) {
+    throw new Error(`9:00 in ${tzid} should be ${want}, got ${e?.start?.toISOString()} to ${e?.end?.toISOString()}`);
+  }
+}
+for (const [windows, iana] of Object.entries(WINDOWS_ZONES)) {
+  if (offsetMinutes(iana) === null) throw new Error(`${windows} maps to ${iana}, which is not a zone`);
 }
 
 // RECURRENCE-ID with no TZID of its own falls back to DTSTART's zone — same rule EXDATE

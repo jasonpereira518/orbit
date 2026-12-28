@@ -75,6 +75,7 @@ import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadRecruitersForChat } from "@/actions/recruiters";
 import { loadWritingInstructions, writingInstructionsFromRow } from "@/lib/writing-instructions-store";
 import { sanitizeDraft } from "@/lib/chat-draft";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { loadRelationshipContexts, renderRelationshipBlock, type RelationshipContext } from "@/lib/relationship-context";
 
 /**
@@ -1106,7 +1107,7 @@ export async function prepareChatContext(
       },
     });
     if (focused) {
-      focusRelationship = focused;
+      [focusRelationship] = await withShownLastTouch(userId, [focused]);
       const focusEntry: RankedContact = {
         id: focused.id,
         fullName: focused.fullName,

@@ -33,7 +33,7 @@ import { commitProposedAction, undoProposedAction } from "../src/actions/chat-ac
 import { updateContactForUser } from "../src/lib/contact-writes";
 import type { StoredProposedAction } from "../src/lib/chat-proposed-actions";
 import { createProposalSink, MAX_PROPOSALS, proposerTools } from "../src/lib/tools/chat-proposals";
-import { CHAT_WRITES } from "../src/lib/tools/chat-writes";
+import { CHAT_WRITES, runUndo } from "../src/lib/tools/chat-writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor } from "../src/lib/tools/registry";
 
@@ -154,6 +154,28 @@ async function main() {
     );
     await undoProposedAction(message.id, c.id);
     const back = await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) });
+    // Two more changes to the same person, then the OLDER one is undone.
+    const write = CHAT_WRITES.find((w) => w.name === "update_contact")!;
+    const older = await write.commit(USER, { contactId: ada.id, notes_append: "Likes tea" }, { messageId: message.id, actionId: "older" });
+    const newer = await write.commit(USER, { contactId: ada.id, notes_append: "Met at Config" }, { messageId: message.id, actionId: "newer" });
+    await runUndo(USER, older.undo!);
+    const kept = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes ?? "";
+    check("…undoing an older change keeps the notes added since", !kept.includes("Likes tea") && kept.includes("Met at Config") && kept.startsWith("Met at the Royal Society."), JSON.stringify(kept));
+    await runUndo(USER, newer.undo!);
+    const none = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes;
+    check("…and undoing the newer one leaves what was there first", none === "Met at the Royal Society.", JSON.stringify(none));
+    const undoTea = { tool: "restore_contact_fields" as const, input: { contactId: ada.id, fields: {}, notesAdded: "[2026-12-26] Likes tea" } };
+    for (const [how, before, after] of [
+      ["a newer paragraph that starts the same way", "First.\n\n[2026-12-26] Likes tea\n\n[2026-12-26] Likes tea and coffee", "First.\n\n[2026-12-26] Likes tea and coffee"],
+      ["a paragraph edited since", "First.\n\n[2026-12-26] Likes tea with milk", "First.\n\n[2026-12-26] Likes tea with milk"],
+    ] as const) {
+      await updateContactForUser(USER, ada.id, { notes: before }, { skipRevalidate: true });
+      await runUndo(USER, undoTea);
+      const left = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes;
+      check(`…undo leaves alone ${how}`, left === after, JSON.stringify(left));
+    }
+    await runUndo(USER, { tool: "restore_contact_fields", input: { contactId: ada.id, fields: { title: null, notes: "Met at the Royal Society." } } });
+    check("…a card saved before this still puts its notes back", (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes === "Met at the Royal Society.");
     check("…undo restores the previous title and notes", (back?.title ?? "") === "" && back?.notes === "Met at the Royal Society.", JSON.stringify({ title: back?.title, notes: back?.notes }));
   }
   {

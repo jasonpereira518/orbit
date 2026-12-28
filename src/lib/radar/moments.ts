@@ -34,6 +34,7 @@ import {
 } from "@/lib/radar/digest";
 import { buildRadarMomentEmail } from "@/lib/radar/digest-email";
 import { digestLineFor } from "@/lib/radar/email-text";
+import { liveFindSql } from "@/lib/radar/opportunity-score";
 import type { RadarReason, RecommendationKind } from "@/lib/radar/types";
 
 /** Local hours [from, to) in which an alert may go out. */
@@ -73,8 +74,9 @@ export function momentPushText(card: Pick<MomentCard, "id" | "kind">): PushPaylo
 }
 
 /** Today's cards for one person (recommendations + urgent web opportunities), best first. */
-async function loadTodayCards(userId: string): Promise<MomentCard[]> {
+async function loadTodayCards(userId: string, now: Date): Promise<MomentCard[]> {
   const db = await getDb();
+  const live = liveFindSql("o", now);
   const [recRows, oppRows] = await Promise.all([
     db.execute(sql`
       SELECT r.id, r.kind, r.reasons, r.score,
@@ -88,13 +90,13 @@ async function loadTodayCards(userId: string): Promise<MomentCard[]> {
        LIMIT ${TODAY_READ}
     `),
     db.execute(sql`
-      SELECT id, title, why, score
-        FROM radar_opportunities
-       WHERE user_id = ${userId}
-         AND status IN ('found', 'pending')
-         AND bucket = 'today'
-         AND coalesce(expires_at, starts_at) > now()
-       ORDER BY score DESC, id
+      SELECT o.id, o.title, o.why, ${live.score} AS score
+        FROM radar_opportunities o
+       WHERE o.user_id = ${userId}
+         AND o.status IN ('found', 'pending')
+         AND ${live.bucket} = 'today'
+         AND coalesce(o.expires_at, o.starts_at) > now()
+       ORDER BY 4 DESC, o.id
        LIMIT 2
     `),
   ]);
@@ -133,7 +135,7 @@ async function loadTodayCards(userId: string): Promise<MomentCard[]> {
 
 type Candidate = { user_id: string; email: string | null; tz: string; email_on: number; last_day: string | null };
 
-async function candidates(after: string): Promise<Candidate[]> {
+async function candidates(after: string, now: Date): Promise<Candidate[]> {
   const db = await getDb();
   return rowsOf<Candidate>(
     await db.execute(sql`
@@ -144,9 +146,16 @@ async function candidates(after: string): Promise<Candidate[]> {
          AND s.radar_paused = 0
          AND s.suspended_at IS NULL
          AND s.user_id > ${after}
-         AND EXISTS (
-           SELECT 1 FROM recommendations r
-            WHERE r.user_id = s.user_id AND r.status = 'pending' AND r.bucket = 'today' AND r.expires_at > now()
+         AND (
+           EXISTS (
+             SELECT 1 FROM recommendations r
+              WHERE r.user_id = s.user_id AND r.status = 'pending' AND r.bucket = 'today' AND r.expires_at > now()
+           )
+           OR EXISTS (
+             SELECT 1 FROM radar_opportunities o
+              WHERE o.user_id = s.user_id AND o.status IN ('found', 'pending')
+                AND ${liveFindSql("o", now).bucket} = 'today' AND coalesce(o.expires_at, o.starts_at) > now()
+           )
          )
        ORDER BY s.user_id
        LIMIT ${BATCH}
@@ -214,7 +223,7 @@ export async function sendRadarMoments(
   let reported = false;
   let cursor = "";
   for (;;) {
-    const batch = await candidates(cursor);
+    const batch = await candidates(cursor, now);
     for (const person of batch) {
       cursor = person.user_id;
       if (Date.now() >= deadline) {
@@ -223,7 +232,7 @@ export async function sendRadarMoments(
       }
       const clock = localClock(now, person.tz);
       if (clock.hour < RADAR_MOMENT_WINDOW.fromHour || clock.hour >= RADAR_MOMENT_WINDOW.toHour) continue;
-      const cards = await claimMomentCards(person.user_id, clock.ymd, await loadTodayCards(person.user_id));
+      const cards = await claimMomentCards(person.user_id, clock.ymd, await loadTodayCards(person.user_id, now));
       if (cards.length === 0) continue;
       stats.people++;
       stats.alerted += cards.length;

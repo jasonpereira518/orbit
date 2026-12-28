@@ -16,10 +16,11 @@
 import { and, eq, inArray, not, or, sql, type SQL } from "drizzle-orm";
 import { nonPersonContactSql, nonPersonNameSql } from "@/lib/non-person-participant";
 import { getDb, rowsOf } from "@/db";
-import { contacts } from "@/db/schema";
+import { contacts, interactions } from "@/db/schema";
 import { contactSearchCondition, nameMatchTierSql } from "@/lib/contact-search-rank";
 import { ENRICHMENT_EMBED_TIMEOUT_MS, rankContactsShared } from "@/lib/contact-ranking";
 import { importIdsFrom } from "@/lib/imports/import-ids";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import { alertableContactSql } from "@/lib/met-contact";
 import {
   contactsCursorCondition,
@@ -32,6 +33,7 @@ import { contactsListSelection } from "@/lib/contact-avatar-sql";
 import { openNameGuess } from "@/lib/contact-name-guess";
 import { reportAndContinue } from "@/lib/report-error";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { schoolCondition, type RankedContact } from "@/lib/hybrid-search";
 import { listSchools } from "@/lib/events/target-companies";
 import {
@@ -180,13 +182,18 @@ async function prepare(userId: string, filters?: ContactsPageFilters) {
   // column predates that or an import left it empty, and either way "never" is quieter than
   // any threshold. Inlined rather than bound because an interval built from a parameter is
   // awkward in Postgres; `parseQuietDays` has already reduced it to one of three integers,
-  // so there is no user string anywhere near this.
+  // so there is no user string anywhere near this. A stamp ahead of today is a synced meeting
+  // still to come, which hides how long it has been: then the last touch that happened answers,
+  // or the day they were added when there is none.
   const quiet = parseQuietDays(filters?.quiet);
   if (quiet !== null) {
+    const cutoff = sql`now() - ${sql.raw(`interval '${quiet} days'`)}`;
     base.push(
-      sql`(${contacts.lastInteractionAt} is null or ${contacts.lastInteractionAt} <= now() - ${sql.raw(
-        `interval '${quiet} days'`
-      )})`
+      sql`(${contacts.lastInteractionAt} is null or ${contacts.lastInteractionAt} <= ${cutoff} or (
+        ${contacts.lastInteractionAt} > now() and coalesce((
+          select max(${interactions.interactionDate}) from ${interactions}
+           where ${interactions.userId} = ${userId} and ${interactions.contactId} = ${contacts.id}
+             and ${countsAsTouch()} and ${hasHappened()}), ${contacts.createdAt}) <= ${cutoff}))`
     );
   }
 
@@ -365,9 +372,11 @@ export async function listContactsPage(
   const { page, nextCursor } = sliceAndCursor(p, rows);
   const overflow = rows.length > p.limit;
 
-  const [total, addedHere] = await Promise.all([
+  const [total, addedHere, shown] = await Promise.all([
     totalP,
     addedByImports(userId, p.importIds, page.map((r) => r.id)),
+    // After the cursor was cut from the raw column, which is what the list is ordered by.
+    withShownLastTouch(userId, page),
   ]);
 
   // The first page of a search is the search; "load more" (a cursor) is not another one. A
@@ -377,7 +386,7 @@ export async function listContactsPage(
   }
 
   return {
-    items: page.map((row) => toListRow(row, addedHere, matchReasons.get(row.id) ?? null)),
+    items: shown.map((row) => toListRow(row, addedHere, matchReasons.get(row.id) ?? null)),
     nextCursor,
     total,
     ...(lexicalFirst ? { searchPending: true, lexicalOverflow: overflow && !rankedFirst.length } : {}),
@@ -476,7 +485,10 @@ export async function enrichContactsSearch(
   const { page, nextCursor } = sliceAndCursor(p, rows, lexicalPage?.overflow ?? false);
   const have = new Set([...(lexicalPage?.ids ?? []), ...(lexicalPage?.shown ?? [])]);
   const fresh = page.filter((r) => !have.has(r.id));
-  const addedHere = await addedByImports(userId, p.importIds, fresh.map((r) => r.id));
+  const [addedHere, shown] = await Promise.all([
+    addedByImports(userId, p.importIds, fresh.map((r) => r.id)),
+    withShownLastTouch(userId, fresh),
+  ]);
 
   const reasons = matchReasonsFor(ranked);
   const matchReasons: Record<string, string> = {};
@@ -490,7 +502,7 @@ export async function enrichContactsSearch(
   return {
     total,
     order: page.map((r) => r.id),
-    rows: fresh.map((row) => toListRow(row, addedHere, matchReasons[row.id] ?? null)),
+    rows: shown.map((row) => toListRow(row, addedHere, matchReasons[row.id] ?? null)),
     matchReasons,
     nextCursor,
   };
