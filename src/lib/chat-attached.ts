@@ -4,6 +4,7 @@ import { contacts, interactions } from "@/db/schema";
 import { sanitizeProfileLine } from "@/lib/contact-profile-format";
 import { interactionTypeLabel } from "@/lib/interaction-types";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { isoDay } from "@/lib/suggested-reminder-utils";
 
 /**
@@ -111,7 +112,7 @@ export async function loadAttachedPeople(
       },
     }),
     db.query.interactions.findMany({
-      where: and(eq(interactions.userId, userId), inArray(interactions.contactId, ids)),
+      where: and(eq(interactions.userId, userId), inArray(interactions.contactId, ids), hasHappened()),
       columns: {
         contactId: true,
         interactionDate: true,
@@ -128,7 +129,7 @@ export async function loadAttachedPeople(
     db
       .select({ contactId: interactions.contactId, n: sql<number>`count(*)::int` })
       .from(interactions)
-      .where(and(eq(interactions.userId, userId), inArray(interactions.contactId, ids)))
+      .where(and(eq(interactions.userId, userId), inArray(interactions.contactId, ids), hasHappened()))
       .groupBy(interactions.contactId),
   ]);
 

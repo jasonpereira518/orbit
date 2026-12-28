@@ -102,6 +102,14 @@ export function resolveDuePhrase(phrase: string, opts: { today: Date; anchor: Da
 }
 
 /**
+ * Whether a deadline was given and has gone by, where `resolveDuePhrase` says null for that and for
+ * words that name no day alike.
+ */
+export function duePhrasePassed(phrase: string, opts: { today: Date; anchor: Date }): boolean {
+  return !resolveDuePhrase(phrase, opts) && resolveDuePhrase(phrase, { ...opts, today: opts.anchor }) !== null;
+}
+
+/**
  * Exported apart from any network call so it can be exercised without an API key —
  * `scripts/smoke-opportunity-extract.ts` is the executable spec.
  *

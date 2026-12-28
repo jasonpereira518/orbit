@@ -16,6 +16,7 @@ import {
 } from "../src/lib/ai-opportunity-schema";
 import {
   MAX_OPPORTUNITIES_PER_PERSON,
+  duePhrasePassed,
   resolveDuePhrase,
   validateOpportunities,
 } from "../src/lib/opportunity-extract";
@@ -190,6 +191,15 @@ console.log("\ndates: resolved here, and never fatal");
 {
   const r = validateOpportunities([raw({ due_phrase: "in two weeks" })], NOTES, OPTS);
   check("relative phrase resolves off the anchor", isoDay(r.opportunities[0]?.dueDate ?? null) === "2026-08-30", String(isoDay(r.opportunities[0]?.dueDate ?? null)));
+}
+
+// 8. "By Friday" in an August note, read in December: a deadline that was given and has gone, which
+//    is not the same as none. Undated promises are dated from today and arrive ticked; this must not.
+{
+  const at = { anchor: new Date(2026, 7, 17, 12), today: new Date(2026, 11, 28, 12) };
+  check("a deadline that has gone is known to have been one", duePhrasePassed("by Friday", at) && duePhrasePassed("Aug 20", at));
+  check("  one still ahead has not", !duePhrasePassed("in January", at) && !duePhrasePassed("by Friday", { ...at, today: at.anchor }));
+  check("  and words that name no day never had one", !duePhrasePassed("before the offsite", at) && !duePhrasePassed("", at));
 }
 
 console.log("\ndedupe and caps");

@@ -123,6 +123,7 @@ import {
   updateAttendeePatchSchema,
   updateEventPatchSchema,
 } from "@/lib/events/action-input";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 const OAUTH_STATE_COOKIE = "orbit_eventbrite_oauth_state";
 const SURFACE = "page.events";
@@ -144,9 +145,10 @@ export async function listEventsByTab(): Promise<{
 }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const now = new Date();
+  const tz = await viewerTimeZone(userId);
   const [upcoming, past] = await Promise.all([
-    listEventsForUser(userId, 100, { when: "upcoming", now }),
-    listEventsForUser(userId, 100, { when: "past", now }),
+    listEventsForUser(userId, 100, { when: "upcoming", now, tz }),
+    listEventsForUser(userId, 100, { when: "past", now, tz }),
   ]);
   return { upcoming, past };
 }

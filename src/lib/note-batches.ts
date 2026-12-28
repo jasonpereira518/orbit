@@ -264,6 +264,24 @@ export function windowDueDate(anchor: Date, days = DEFAULT_FOLLOW_UP_WINDOW_DAYS
   return atLocalNoon(d);
 }
 
+/**
+ * A date Orbit chose, counted from the day the note is about, once that day has been and gone: a note
+ * about an August meeting saved in December would otherwise create work that is already overdue. The
+ * same number of days is counted from today instead. A date the note states is never moved.
+ */
+export function windowFromToday(due: Date, anchor: Date, today: Date): Date {
+  if (planDayKey(due) >= planDayKey(today)) return due;
+  return windowDueDate(today, Math.round((due.getTime() - anchor.getTime()) / 86_400_000));
+}
+
+/**
+ * The day a draft is told apart by, so the same note saved again on another day adds nothing. An
+ * undated promise is due a few days from whenever the note is read, so it goes by the note's day.
+ */
+export function draftDay<T extends { dueDate: Date; dateBasis: ReminderDateBasis | null }>(d: T, anchor: Date): Date {
+  return d.dateBasis === "vague" ? anchor : d.dueDate;
+}
+
 export function emptyNoteBatchResult(): NoteBatchResult {
   return {
     participants: [],
@@ -375,11 +393,12 @@ export const SUPERSEDE_AFTER_DAYS = 7;
  * so it yields to a dated draft for the same contact with a near-duplicate title whose date
  * is earlier than the window date or at most `SUPERSEDE_AFTER_DAYS` after it. The audit's
  * pair — Sep 21 from "next week" against the Sep 29 default — is 8 days EARLIER, which is
- * why this is not a symmetric window. Dated drafts are never dropped here.
+ * why this is not a symmetric window. Dated drafts are never dropped here. `dueOf` is the day a
+ * draft will really be due, when that is not the day counted from the note (`windowFromToday`).
  */
 export function dropSupersededWindowDrafts<
   T extends { title: string; dueDate: Date; dateBasis: ReminderDateBasis | null }
->(drafts: readonly T[], contactOf: (d: T) => string | null): T[] {
+>(drafts: readonly T[], contactOf: (d: T) => string | null, dueOf: (d: T) => Date = (d) => d.dueDate): T[] {
   const limitMs = SUPERSEDE_AFTER_DAYS * 86_400_000;
   return drafts.filter((d) => {
     if (d.dateBasis !== "window") return true;
@@ -389,7 +408,7 @@ export function dropSupersededWindowDrafts<
         other.dateBasis !== "window" &&
         contactOf(other) === contactOf(d) &&
         titlesNearDuplicate(other.title, d.title) &&
-        other.dueDate.getTime() - d.dueDate.getTime() <= limitMs
+        dueOf(other).getTime() - dueOf(d).getTime() <= limitMs
     );
   });
 }
@@ -453,8 +472,11 @@ export function planReminders(input: {
   anchorIso: string;
   participants: readonly ReminderPlanParticipant[];
   commitments: readonly ReminderPlanCommitment[];
+  /** Read from the clock when left out: this runs in the user's own browser. */
+  today?: Date;
 }): PlannedReminder[] {
   const anchor = planIsoNoon(input.anchorIso);
+  const today = input.today ?? new Date();
   const keyOf = (p: ReminderPlanParticipant, i: number) => (planNameKey(p.name) ? String(i) : null);
   /** Who a commitment's name means; null when two people here share it. */
   const byName = new Map<string, string | null>();
@@ -492,15 +514,18 @@ export function planReminders(input: {
   }
 
   const hashes = new Set<string>();
-  const kept = dropSupersededWindowDrafts(drafts, (d) => d.contactKey);
-  const ownedTitle = ownedTitles(kept.filter((d) => d.kind !== "action_item"), (d) => planDayKey(d.dueDate), (d) => d.contactKey);
-  return kept.filter((d) => {
-    if (d.kind === "action_item") return true;
-    const hash = `${planDayKey(d.dueDate)}|${ownedTitle(d).trim().toLowerCase()}`;
-    if (hashes.has(hash)) return false;
-    hashes.add(hash);
-    return true;
-  });
+  const dueOf = (d: PlannedReminder) => (d.dateBasis === "window" ? windowFromToday(d.dueDate, anchor, today) : d.dueDate);
+  const kept = dropSupersededWindowDrafts(drafts, (d) => d.contactKey, dueOf);
+  const ownedTitle = ownedTitles(kept.filter((d) => d.kind !== "action_item"), (d) => planDayKey(draftDay(d, anchor)), (d) => d.contactKey);
+  return kept
+    .filter((d) => {
+      if (d.kind === "action_item") return true;
+      const hash = `${planDayKey(draftDay(d, anchor))}|${ownedTitle(d).trim().toLowerCase()}`;
+      if (hashes.has(hash)) return false;
+      hashes.add(hash);
+      return true;
+    })
+    .map((d) => ({ ...d, dueDate: dueOf(d) }));
 }
 
 /**

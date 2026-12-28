@@ -37,8 +37,8 @@ export type NoteBatchReminderDetail = {
 const BASIS_LABEL: Record<string, string> = {
   absolute: "date in your notes",
   relative: "counted from",
-  vague: "no date given — default 2 weeks from",
-  window: "follow-up window from",
+  vague: "no date given",
+  window: "default follow-up window",
 };
 const ANCHOR_LABEL: Record<string, string> = {
   note: "the date in your notes",
@@ -409,7 +409,7 @@ export function NoteBatchResultView({
                         <CalendarDays aria-hidden /> {r.dueIso}
                       </Badge>
                       <span>{name(r.contactId)}</span>
-                      {r.dateBasis !== "absolute" && <span>· {BASIS_LABEL[r.dateBasis]} {anchorIso}</span>}
+                      {r.dateBasis !== "absolute" && <span>· {BASIS_LABEL[r.dateBasis]}{r.dateBasis === "relative" && ` ${anchorIso}`}</span>}
                       {r.rawDatePhrase && <span>· &ldquo;{r.rawDatePhrase}&rdquo;</span>}
                     </p>
                   </div>

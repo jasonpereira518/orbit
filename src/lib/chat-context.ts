@@ -76,6 +76,7 @@ import { loadRecruitersForChat } from "@/actions/recruiters";
 import { loadWritingInstructions, writingInstructionsFromRow } from "@/lib/writing-instructions-store";
 import { sanitizeDraft } from "@/lib/chat-draft";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { loadRelationshipContexts, renderRelationshipBlock, type RelationshipContext } from "@/lib/relationship-context";
 
 /**
@@ -358,7 +359,7 @@ async function loadRecentInteractions(
     })
     .from(interactions)
     .where(
-      and(eq(interactions.userId, userId), inArray(interactions.contactId, contactIds))
+      and(eq(interactions.userId, userId), inArray(interactions.contactId, contactIds), hasHappened())
     )
     .as("ranked");
 
@@ -1157,7 +1158,7 @@ export async function prepareChatContext(
     getRecentMoveLines(userId, retrievedIds).catch(() => new Map<string, string>()),
     focusContactId
       ? db.query.interactions.findMany({
-          where: and(eq(interactions.userId, userId), eq(interactions.contactId, focusContactId)),
+          where: and(eq(interactions.userId, userId), eq(interactions.contactId, focusContactId), hasHappened()),
           // What the timeline lines below read.
           columns: {
             id: true,
