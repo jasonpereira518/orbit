@@ -127,6 +127,23 @@ export function wallTimeToUtc(local: string, tz: string): Date | null {
   return out;
 }
 
+/**
+ * The last millisecond of `now`'s calendar day in `tz`. Searched for rather than built from a
+ * wall-clock midnight: some zones skip theirs when the clocks change, and `wallTimeToUtc` moves
+ * one that is also UTC midnight or noon.
+ */
+export function endOfLocalDay(now: Date, tz: string): Date {
+  const today = ymdInZone(now, tz);
+  let last = now.getTime();
+  let next = last + 26 * 3_600_000; // past the longest day, which has 25 hours
+  while (next - last > 1) {
+    const mid = Math.floor((last + next) / 2);
+    if (ymdInZone(new Date(mid), tz) === today) last = mid;
+    else next = mid;
+  }
+  return new Date(last);
+}
+
 /** The calendar day a reminder is due, as the viewer in `tz` would read it. */
 export function dueDayOf(
   due: Date | string | null | undefined,

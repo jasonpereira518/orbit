@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { dueDaySql } from "@/lib/reminders-page-query";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
@@ -204,6 +204,18 @@ export async function loadTopDue(
   return { items, important: counts.important, total: counts.total };
 }
 
+/**
+ * A meeting Orbit keeps (a `meet` reminder with a time) that is still to come, or began in the
+ * last hour. It is due today by the day rule, but Today shows it as a meeting (`loadTodayMeetings`
+ * reads the same window). Raw `reminders.` names, as in `dueReminderWhereSql`.
+ */
+export function keptMeetingSql(now: Date): SQL {
+  const from = new Date(now.getTime() - 3_600_000).toISOString();
+  return sql`(reminders.action_kind = 'meet'
+    and reminders.due_date >= ${from}::timestamptz
+    and (reminders.due_date at time zone 'UTC')::time not in ('00:00:00', '12:00:00'))`;
+}
+
 export type TodayDueItem = {
   kind: "reminder" | "follow-up";
   /** The reminder's id, or the contact's for a follow-up. */
@@ -240,22 +252,18 @@ export type TodayDue = {
  * What the dashboard's Today list and headline are built from: the few due things to show, and
  * how many there are in all. One statement, in place of `getDueCounts` there.
  *
- * A meeting Orbit keeps (a `meet` reminder with a time) that is still to come, or began in the
- * last hour, is due today by the day rule but is on the list as a meeting (`loadTodayMeetings`
- * reads the same window). The tile counts it; the due rows, the headline and "N more" do not.
+ * The tile counts a meeting Orbit keeps (`keptMeetingSql`); the due rows, the headline and
+ * "N more" do not.
  */
 export async function loadTodayDue(userId: string, tz: string, now: Date = new Date()): Promise<TodayDue> {
   const db = await getDb();
   const today = ymdInZone(now, tz);
-  const meetingsFrom = new Date(now.getTime() - 3_600_000).toISOString();
   const nowIso = now.toISOString();
   const result = await db.execute(sql`
     with due as (
       select 'reminder' as kind, reminders.id, reminders.contact_id, reminders.due_date as at, ${dueDaySql(tz)} as day,
              ${reminderTierSql} as tier,
-             (reminders.action_kind = 'meet'
-               and reminders.due_date >= ${meetingsFrom}::timestamptz
-               and (reminders.due_date at time zone 'UTC')::time not in ('00:00:00', '12:00:00')) as meeting
+             ${keptMeetingSql(now)} as meeting
         from reminders
        where ${dueReminderWhereSql(userId, tz, today, now)}
       union all
