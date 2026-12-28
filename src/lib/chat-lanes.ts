@@ -124,7 +124,8 @@ export async function matchContactsByName(
   userId: string,
   name: string
 ): Promise<{ strong: NameHit[]; weak: NameHit[] }> {
-  const candidates = await hybridSearchContacts(userId, { query: name, limit: 5, withProse: false });
+  // One particular person, whom the user's goals and closeness say nothing about.
+  const candidates = await hybridSearchContacts(userId, { query: name, limit: 5, withProse: false, context: false });
   const needle = name.trim().toLowerCase();
   const needleWords = new Set(words(name));
   const strong: NameHit[] = [];

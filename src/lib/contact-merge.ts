@@ -34,6 +34,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "@/db";
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
@@ -700,6 +701,7 @@ export async function mergeContacts(
 
     return statements;
   });
+  contactCountChanged(userId);
 
   await releaseOrphanedLoserPhoto(userId, mergeId, {
     winner: rows.find((r) => r.id === winnerId)?.profileImageUrl ?? null,
@@ -1133,6 +1135,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
 
     return statements;
   });
+  contactCountChanged(userId);
 
   // An undo is the strongest "these are two people" there is. Recorded as a dismissal, so
   // neither the sweep (which re-runs on every duplicates-page render and skips only

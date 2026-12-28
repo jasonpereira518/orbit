@@ -46,7 +46,8 @@ const t = checker();
 function notBelow(what: string, now: Scores, floor: Scores, floorName: string, metrics: readonly Metric[]) {
   for (const [key, name] of METRICS) {
     if (!metrics.includes(key)) continue;
-    const ok = now[key] >= floor[key] - ALLOWANCE;
+    // A null floor would count as 0 and let anything pass.
+    const ok = Number.isFinite(floor[key]) && now[key] >= floor[key] - ALLOWANCE;
     const detail = `${floorName} ${floor[key]}, now ${now[key]}. See which questions with \`npm run eval:search\``;
     t.check(`${what}: ${name} is not below ${floorName}`, ok, ok ? "" : detail);
   }
