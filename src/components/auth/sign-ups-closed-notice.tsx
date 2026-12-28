@@ -13,7 +13,7 @@ export function SignUpsClosedNotice() {
       <h1 className="font-heading text-2xl text-ink">
         Orbit is opening in waves
       </h1>
-      <p className="max-w-sm text-muted-foreground">
+      <p className="max-w-sm text-balance text-muted-foreground">
         New accounts are by invitation for now. Join the waitlist and we&apos;ll email you when
         it&apos;s your turn.
       </p>
