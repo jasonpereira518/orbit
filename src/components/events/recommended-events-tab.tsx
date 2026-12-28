@@ -1,6 +1,6 @@
 "use client";
 
-import { formatDayTime } from "@/lib/dates";
+import { formatDay, formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,7 +15,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { toast } from "@/lib/toast";
 import { addRecommendedEvent, dismissRecommendedEvent, restoreRecommendedEvent } from "@/actions/events";
@@ -23,11 +23,14 @@ import type { RecommendedEvent, RecommendedEventsStatus } from "@/lib/events/rec
 import { eventThemeVars } from "@/lib/events/theme";
 import { EventStarMap } from "@/components/events/event-star-map";
 import { friendlyError } from "@/lib/errors";
+import { isDayOnly } from "@/lib/radar/find-day";
 import { CARD_HOVER } from "@/lib/interaction";
 import { cn } from "@/lib/utils";
 
+/** A listing that gave only a day shows only the day, as Radar's own card does. */
 function formatDate(iso: string): string {
-  return formatDayTime(iso);
+  const at = new Date(iso);
+  return isDayOnly(at) ? formatDay(at, { timeZone: "UTC" }) : formatDayTime(at);
 }
 
 const PLATFORM_LABELS: Record<RecommendedEvent["platform"], string> = {
@@ -127,7 +130,7 @@ export function RecommendedEventsTab({
     <div className="space-y-4">
       {status?.city ? (
         <p className="text-xs text-muted-foreground">
-          In-person events Radar found in and around {status.city}.{" "}
+          Radar looks for in-person events in and around {status.city}.{" "}
           <Link href="/settings#settings-profile" className="underline underline-offset-2 hover:text-ink">
             Change city
           </Link>
@@ -306,7 +309,7 @@ function RecommendedEmpty({ status, dismissedAll }: { status: RecommendedEventsS
         link ? (
           <Link
             href={link.href}
-            className="inline-flex items-center rounded-full border border-border/70 px-3 py-1.5 text-xs font-medium text-ink hover:bg-muted"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             {link.label}
           </Link>

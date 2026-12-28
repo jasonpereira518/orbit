@@ -127,7 +127,7 @@ async function EventsList() {
           empty={
             <>
               Add an event by link, or check the{" "}
-              <strong>Recommended For You</strong> tab for upcoming events Radar found near you.
+              <strong>Recommended</strong> tab for upcoming events Radar found near you.
             </>
           }
         />

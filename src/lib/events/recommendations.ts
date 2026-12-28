@@ -4,8 +4,8 @@
  * future; nothing here is invented. Empty until the person's account has run a web pass.
  *
  * The web pass asks only for in-person events in the one city the account set
- * (`career_profile.city`, else the imported profile location), so every suggestion is in person
- * and in that city. That is why the tab has no city or online filter: neither could ever narrow
+ * at the time (`career_profile.city`, else the imported profile location), so every suggestion is
+ * in person and in that city. That is why the tab has no city or online filter: neither could ever narrow
  * the list. Dismissing one is stored on the Radar row, so it stays gone on Radar too.
  */
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
@@ -69,7 +69,7 @@ function searchCity(career: { city?: string | null; profile?: { location?: strin
 
 export async function getRecommendedUpcomingEvents(userId: string, now: Date = new Date()): Promise<RecommendedEvent[]> {
   const db = await getDb();
-  const [rows, mine, status] = await Promise.all([
+  const [rows, mine] = await Promise.all([
     db
       .select()
       .from(radarOpportunities)
@@ -84,7 +84,6 @@ export async function getRecommendedUpcomingEvents(userId: string, now: Date = n
       .orderBy(asc(radarOpportunities.startsAt))
       .limit(SHOWN),
     db.select({ url: events.url }).from(events).where(eq(events.userId, userId)),
-    getRecommendedEventsStatus(userId),
   ]);
   const added = new Set(mine.map((e) => e.url).filter(Boolean));
   return rows.flatMap((r) => {
@@ -99,8 +98,9 @@ export async function getRecommendedUpcomingEvents(userId: string, now: Date = n
         startsAt: r.startsAt.toISOString(),
         endsAt: null,
         venue: label.startsWith("At ") ? label.slice(3) : null,
-        // The search was for in-person events in this city (see the header).
-        city: status.city,
+        // The city that search was for, not today's setting: it may have changed since, and
+        // adding the event keeps this value. Finds from before it was recorded have none.
+        city: r.evidence[0]?.city ?? null,
         attendanceMode: "offline" as const,
         url: r.url,
         coverImageUrl: null,

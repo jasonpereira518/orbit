@@ -51,7 +51,7 @@ function eventFind(userId: string, n: string, startsAt: Date, extra: Partial<typ
     why: "Fits your goal of meeting founders",
     startsAt,
     expiresAt: startsAt,
-    evidence: [{ url, label: "At Durham Startup Hub", signal: "event_near_you" }],
+    evidence: [{ url, label: "At Durham Startup Hub", signal: "event_near_you", city: "Durham, NC" }],
     dedupeKey: `event:${url}`,
     ...extra,
   } as typeof radarOpportunities.$inferInsert;
@@ -95,6 +95,8 @@ run(async () => {
   check("two open future events, soonest first", listed.map((e) => e.id).join() === [soon.id, later.id].join(), listed.map((e) => e.title).join());
   check("the venue comes from the proof", listed[0]?.venue === "Durham Startup Hub");
   check("the city is the one Radar searched", listed.every((e) => e.city === "Durham, NC"));
+  await db.update(userSettings).set({ careerProfile: { city: "Austin, TX" } as never }).where(eq(userSettings.userId, USER));
+  check("…and stays that city after the account moves", (await getRecommendedUpcomingEvents(USER, now)).every((e) => e.city === "Durham, NC"));
   check("in person, as the search asked", listed.every((e) => e.attendanceMode === "offline"));
   check("no invented match score", listed.every((e) => e.matchScore === 0));
 
