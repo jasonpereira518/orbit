@@ -148,6 +148,9 @@ run(async () => {
     const nyDay = byUrl.get("https://lu.ma/builders-night")?.startsAt?.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
     t.check("…and a bare date is that date in New York too, not the evening before", nyDay === inDays(9).slice(0, 10), nyDay);
     t.check("…and says it has no time", isDayOnly(byUrl.get("https://lu.ma/builders-night")!.startsAt!) && !isDayOnly(new Date(inDays(9))));
+    const [searched] = await db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, PRO));
+    const city = (searched?.career?.city ?? searched?.career?.profile?.location ?? "").trim();
+    t.check("…and an event remembers the city it was found for", Boolean(city) && rows.filter((r) => r.kind === "event").every((r) => r.evidence[0]?.city === city), city);
     t.check("a past event is dropped", !byUrl.has("https://example.com/past"));
     t.check("an uncited link is dropped", ![...byUrl.keys()].some((u) => u?.includes("made-up")));
     t.check("an event whose own page says it already happened is dropped", !byUrl.has("https://example.com/moved"));
