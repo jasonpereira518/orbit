@@ -37,9 +37,10 @@ export type ComposeRequest = {
   origin?: "compose" | "follow_up";
   /**
    * A draft from a chat answer. It goes to `contactId` only, and the server checks that the answer
-   * named them. `draft` tells drafts in one answer apart.
+   * named them. `draft` tells drafts in one answer apart. Left out, unsent text is kept in the
+   * person's own record, where their page finds it.
    */
-  chat?: { messageId: string; draft: string };
+  chat?: { messageId: string; draft?: string };
   /** The text of the tab `stored` opened, 700 ms after a change, and at once when it is sent or the window closes. Never blank. */
   onKeep?: (text: { subject: string; body: string }) => void;
   /** The LinkedIn text is a connection note: 200 characters. */
@@ -54,7 +55,7 @@ export type ComposeRequest = {
   onUndone?: () => void;
 };
 
-/** A waiting or failed email, opened again to be changed. One from chat stays that answer's draft, so it can't go out twice. */
+/** A waiting or failed email, opened again to be changed. Sent from that window, one from chat still counts as its answer's draft. */
 export function editRequest(contactId: string, s: PendingSend): ComposeRequest {
   return {
     contactId,
@@ -65,7 +66,7 @@ export function editRequest(contactId: string, s: PendingSend): ComposeRequest {
     replyTo: s.replyKey ?? undefined,
     // Still a follow-up, so sending it closes what it was written to close.
     origin: s.origin === "follow_up" ? "follow_up" : undefined,
-    chat: s.chatMessageId ? { messageId: s.chatMessageId, draft: "edit" } : undefined,
+    chat: s.chatMessageId ? { messageId: s.chatMessageId } : undefined,
   };
 }
 

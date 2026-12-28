@@ -233,6 +233,18 @@ export function undoText(
   };
 }
 
+/** `fixed`: a window that writes to one person only, which can't step to an email set aside for its own people. */
+export const canUndo = ({ undo }: ComposeTabs[ComposeChannel], fixed: boolean) => undo.length > 0 && !(fixed && undo.at(-1)!.people);
+
+/**
+ * `held` as a window that writes to `people` only may hold it. An email for anyone else, which an
+ * Undo on another window's toast can bring, is set aside with its own people and doesn't show.
+ */
+export function holdTo(people: ComposePeople, held: Held): Held {
+  if (JSON.stringify(peopleOf(held.people)) === JSON.stringify(peopleOf(people))) return held;
+  return { ...held, people, tabs: { ...held.tabs, email: { now: EMPTY, undo: setAside(held.tabs.email, held.people) } } };
+}
+
 /** Undo of a send, or of "Marked as sent": that message is unsent text again, and so is anything written since. */
 export function putBack(
   { tabs, people }: { tabs: ComposeTabs; people: ComposePeople },

@@ -45,6 +45,10 @@ export function chatRecord(contactId: string, chat: { messageId: string; draft: 
   return `chat:${chat.messageId}:${contactId}:${chat.draft}`;
 }
 
+/** The record a window's text is kept in. A chat draft has its own only when its answer can open it again. */
+export const recordOf = ({ contactId, chat }: { contactId: string | null; chat?: { messageId: string; draft?: string } }) =>
+  contactId && chat?.draft !== undefined ? chatRecord(contactId, { messageId: chat.messageId, draft: chat.draft }) : contactId;
+
 /** v1 held one email, flat. Read until it expires, so an unsent one survives the upgrade. */
 const v1Key = (key: string) => key.replace(":v2:", ":v1:");
 

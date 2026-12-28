@@ -10,12 +10,13 @@ import {
   keepHeld,
   readComposeDraft,
   readUnsent,
+  recordOf,
   writeComposeDraft,
   type ComposeDraft,
 } from "../src/lib/compose-draft";
-import { clearTab, hasOwnSubject, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
+import { canUndo, clearTab, hasOwnSubject, holdTo, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
 import { isDeepStrictEqual } from "node:util";
-import { editRequest } from "../src/lib/compose-events";
+import { editRequest, type ComposeRequest } from "../src/lib/compose-events";
 import type { PendingSend } from "../src/lib/email/compose";
 import { forgetPreviousAccount } from "../src/lib/local-data-owner";
 
@@ -434,7 +435,7 @@ check(
   writeComposeDraft(s, composeDraftKey(U, chatRecord(C, chat)), kept(text("Chat")));
   check("a chat draft and a half-written message to the same person are kept apart", readUnsent(s, U, chatRecord(C, chat))!.tabs.email!.body === "Chat" && readUnsent(s, U, C)!.tabs.email!.body === "Half written");
   check("two drafts in one answer are kept apart", chatRecord(C, { ...chat, draft: "0" }) !== chatRecord(C, { ...chat, draft: "1" }));
-  check("a chat record names the answer, the person and the draft", chatRecord(C, chat) === "chat:m1:c1:0");
+  check("a chat record names the answer, the person and the draft", recordOf({ contactId: C, chat }) === "chat:m1:c1:0");
   s.setItem("orbit:owner", U);
   check("signing out clears chat records too", forgetPreviousAccount("other", [s]) && s.length === 1);
 
@@ -445,6 +446,81 @@ check(
   check("Edit on a waiting chat email keeps its answer", editRequest(C, { ...waiting, chatMessageId: M }).chat?.messageId === M && editRequest(C, { ...waiting, chatMessageId: null }).chat === undefined);
   const again = editRequest(C, { ...waiting, origin: "follow_up", replyKey: "copy:s1" });
   check("…and Edit on any other brings what it always did", again.contactId === C && again.to === ben.to && again.subject === "Berlin" && again.body === "Now" && again.replyTo === "copy:s1" && again.origin === "follow_up" && editRequest(C, waiting).origin === undefined);
+
+  // The email is cancelled by then, so what Edit leaves behind goes where "Message" on their page finds it.
+  // That record may also hold emails set aside for other people, which a window to one person can't show.
+  const ada = { to: ["ada@x.example.com"], cc: ["bo@x.example.com"], bcc: [] };
+  const edit = editRequest(C, { ...waiting, chatMessageId: M });
+  let local = memory();
+  /** A window over the device, as the dialog runs one. */
+  const openWindow = (request: ComposeRequest) => {
+    const record = recordOf(request);
+    const unsent = readUnsent(local, U, record);
+    const own = request.body ? { subject: request.subject!, body: request.body } : null;
+    const { tabs, picks } = openTabs({ channel: "email", unsent, own, draft: false });
+    let held: Held = { tabs, picks, people: own || !unsent ? ben : unsent, channel: "email" };
+    const change = (fn: (h: Held) => Held) => (held = keepHeld(local, U, record, held, request.chat ? holdTo(held.people, fn(held)) : fn(held)));
+    if (own) change((h) => h);
+    return {
+      change,
+      type: (body: string) => change((h) => ({ ...h, tabs: typeText(h.tabs, "email", { body }) })),
+      undo: () => change((h) => { const back = undoText(h.tabs, "email", h.people); return { ...h, tabs: back.tabs, people: back.people ?? h.people }; }),
+      offersUndo: () => canUndo(held.tabs.email, Boolean(request.chat)),
+      shows: () => `${held.tabs.email.now.body} > ${[held.people.to, held.people.cc].flat()}`,
+      /** Hands back what Undo on the toast does to the window that is up by then. */
+      send: () => {
+        const sent = { ...held.tabs.email.now, people: held.people };
+        change((h) => ({ ...h, tabs: clearTab(h.tabs, "email"), people: ben }));
+        return (up: { change: typeof change }) => void up.change((h) => ({ ...h, ...putBack(h, "email", sent) }));
+      },
+    };
+  };
+  const message = () => openWindow({ contactId: C });
+  const holding = (draft: ComposeDraft) => writeComposeDraft((local = memory()), composeDraftKey(U, C), draft);
+  const toBen = "ben@acme.example.com";
+  const toAda = "ada@x.example.com,bo@x.example.com";
+
+  check("Edit names no draft, so its text is in the person’s own record", recordOf(edit) === C && recordOf({ contactId: null }) === null);
+  openWindow(edit).type("Changed");
+  check("closed without sending, the edited text is what their ordinary window opens", message().shows() === `Changed > ${toBen}`, message().shows());
+
+  const forAda: ComposeDraft = { ...ada, channel: "email", tabs: { email: text("For Ada", "Hi") } };
+  holding(forAda);
+  const editing = openWindow(edit);
+  check("an email set aside for others is not offered under this person’s address", editing.shows() === `Now > ${toBen}` && !editing.offersUndo());
+  editing.type("Changed");
+  editing.change((h) => ({ ...h, tabs: replaceText(h.tabs, "email", { body: "Shorter" }) }));
+  const own = editing.offersUndo();
+  editing.undo();
+  check("…while Undo still steps back through the edits, and stops above it", own && editing.shows() === `Changed > ${toBen}` && !editing.offersUndo());
+  const ordinary = message();
+  ordinary.undo();
+  check("…and the ordinary window still offers it, to its own people", ordinary.shows() === `For Ada > ${toAda}`, ordinary.shows());
+
+  holding(forAda);
+  const sending = openWindow(edit);
+  const takeBack = sending.send();
+  check("once the edit is sent, it is the draft again, to its own people", message().shows() === `For Ada > ${toAda}`, message().shows());
+  takeBack(sending);
+  const after = message();
+  const taken = after.shows();
+  after.undo();
+  check("taken back, the edit is on top and the other one still under it", taken === `Now > ${toBen}` && after.shows() === `For Ada > ${toAda}`, `${taken} / ${after.shows()}`);
+
+  holding({ ...ben, channel: "email", tabs: { email: text("Half written", "Hi") } });
+  const over = openWindow(edit);
+  check("a half-written message to the same person waits under the edit, and isn’t sent as the answer’s", over.shows() === `Now > ${toBen}` && !over.offersUndo());
+  over.send();
+  check("…and is still there once the edit is sent", message().shows() === `Half written > ${toBen}`, message().shows());
+
+  // Sent from the ordinary window just before, and taken back while the chat window is the one that is up.
+  holding(forAda);
+  const undoAda = message().send();
+  const up = openWindow(edit);
+  up.send();
+  undoAda(up);
+  check("an email to others taken back into a chat window doesn’t show there", up.shows() === ` > ${toBen}` && !up.offersUndo(), up.shows());
+  check("…and keeps its own people", message().shows() === `For Ada > ${toAda}`, message().shows());
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {

@@ -40,13 +40,15 @@ import {
   reaches,
   type About,
 } from "@/lib/compose-channels";
-import { chatRecord, keepHeld, readUnsent } from "@/lib/compose-draft";
+import { keepHeld, readUnsent, recordOf } from "@/lib/compose-draft";
 import type { ComposeRequest } from "@/lib/compose-events";
 import {
+  canUndo,
   clearTab,
   COMPOSE_CHANNELS,
   copiedFrom,
   hasOwnSubject,
+  holdTo,
   isBlankText,
   lenderOf,
   onlyTyped,
@@ -153,7 +155,7 @@ export function ComposeDialog({
   /** A draft from chat: it goes to its person's saved address and nobody else. */
   const fixed = Boolean(request.chat);
   /** The record unsent text is kept in on the device. */
-  const record = request.chat && request.contactId ? chatRecord(request.contactId, request.chat) : request.contactId;
+  const record = recordOf(request);
   const [ctx, setCtx] = useState<ComposeContext | null | "unavailable">(null);
   // Read and written together: handlers and landing drafts start from `heldRef`, never from a
   // render that is already behind it.
@@ -206,8 +208,7 @@ export function ComposeDialog({
     (fn: (held: Held) => Held) => {
       const prev = heldRef.current;
       if (!prev) return;
-      // Held here, so that no step back and no Undo can bring another address with it.
-      const next = keepHeld(window.localStorage, userId, record, prev, fixed ? { ...fn(prev), people: prev.people } : fn(prev));
+      const next = keepHeld(window.localStorage, userId, record, prev, fixed ? holdTo(prev.people, fn(prev)) : fn(prev));
       hold(next);
       // Whatever was opened or copied was for the person before.
       if (lenderOf(prev)?.contactId !== lenderOf(next)?.contactId) setAfter({});
@@ -884,7 +885,7 @@ export function ComposeDialog({
                   busy={busy[channel] === "draft" ? null : (busy[channel] ?? null)}
                   disabled={locked}
                   onChange={(how, instruction) => (person ? draft(channel, person.id, { revise: { how, instruction } }) : Promise.resolve(false))}
-                  onUndo={held?.tabs[channel].undo.length ? undo : undefined}
+                  onUndo={held && canUndo(held.tabs[channel], fixed) ? undo : undefined}
                 />
                 {denial ? (
                   // Its links leave for Settings or the plans page; what is written here is kept.
