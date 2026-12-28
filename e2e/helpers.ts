@@ -37,16 +37,23 @@ export async function ensureOnboarded(page: Page): Promise<void> {
     const skip = page.getByRole("button", { name: "Skip setup" });
     const consent = page.getByRole("checkbox", { name: /Terms of Service/ });
     const quick = page.getByRole("button", { name: "Set up quickly" });
+    // Each press has a limit, because the stage can move on between the look and the press (a
+    // cold server saves the chosen path slowly). Without one, the press waits for a button that
+    // is not coming back, and no later pass of the loop ever runs.
+    const press = { timeout: 5_000 };
+    let leaving = false;
     await untilHydrated(
       async () => {
         if (await skip.isVisible()) {
-          await skip.click();
+          await skip.click(press);
+          leaving = true;
           return;
         }
-        if (await consent.isVisible()) await consent.check();
-        if (await quick.isVisible()) await quick.click();
+        if (await consent.isVisible()) await consent.check(press);
+        if (await quick.isVisible()) await quick.click(press);
       },
-      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: 5_000 })
+      // Skipping saves, then loads the whole dashboard, and a second press starts that load over.
+      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: leaving ? 30_000 : 5_000 })
     );
   }
 }
