@@ -80,6 +80,9 @@ export function arrive(who: string) {
     }
     account = who;
   }
+  // Still on the Earth: a Back so quick that the last page hasn't finished leaving, and the
+  // browser hasn't said it was Back. The Earth is about to open and has to know where.
+  if (view === "earth" && left) start = left;
   return () => {
     pages--;
     // Not at once: a remount (React does one while developing) is not someone leaving.

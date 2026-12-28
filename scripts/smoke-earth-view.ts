@@ -65,6 +65,20 @@ async function visits() {
   left = arrive("me");
   check("Back past other pages still finds it", getView() === "earth" && earthStart() === place);
 
+  // Back before the person's page has loaded: this page is up again before the browser says so,
+  // and before its old self has finished leaving.
+  showView("sky");
+  showView("earth");
+  leaveForPerson(place);
+  go("/contacts/abc");
+  left();
+  go("/graph");
+  left = arrive("me");
+  check("a quick Back finds the city too", getView() === "earth" && earthStart() === place);
+  back("/graph");
+  await settle();
+  check("…and keeps it", getView() === "earth" && earthStart() === place);
+
   leaveForPerson(place);
   go("/contacts/abc");
   left();
