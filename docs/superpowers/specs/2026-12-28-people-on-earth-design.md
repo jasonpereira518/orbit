@@ -40,6 +40,7 @@ Places are free text: "NYC", "Greater Boston", "Austin, Texas, United States". M
 - **City list:** GeoNames, every town of 5,000 people or more. Free to use with credit (CC BY 4.0). It needs a one-time download of three files from download.geonames.org: `cities5000.zip` (5.7 MB), `admin1CodesASCII.txt` (0.1 MB) and `countryInfo.txt` (0.03 MB). A script trims them to one file kept in the repo and used only on the server.
 - **Credit:** "City data: GeoNames" at the foot of the Places list.
 - **Rules:** a state or country in the text decides between cities with the same name ("Portland, Maine"). With neither, the largest wins. "Greater", "Metro", "Area" and similar words are ignored. Short aliases cover "NYC", "SF Bay Area", "DFW" and "Bangalore Urban".
+- **No city rather than a namesake** (added after the code review): a small town the list doesn't have ("Hamilton, New York"), a state or region on its own ("Goa", "North Carolina"), and a shared name followed by words we can't read ("Cambridge, near the lake") give no city.
 - **Tried so far:** a rough matcher with about 150 hand-typed cities placed 80 of 85 sample people. The other 5 say "Remote". Of 28 deliberately awkward names it got 23. The 5 misses become tests.
 
 ## The main risk
@@ -79,7 +80,7 @@ Each step starts with a failing test.
 **3. Reading the data.** New `src/actions/earth.ts`, behind the same access check as the Constellation:
 - `getEarth()` returns the cities with counts, how many have no city, and your own city
 - `getEarthPeople(place, page)` returns 30 people
-- `findOnEarth(text)` returns up to 8 people by name
+- `findOnEarth(text)` returns up to 8 people by name, and the light for a city by any name we can read
 
   Tests in new `scripts/smoke-earth-data.ts`: one account never sees another's people, tour example people are left out, bad input is refused, and each call stays within 3 database reads.
 
@@ -98,6 +99,6 @@ Each step starts with a failing test.
 3. By eye, on the running app: computer and phone sizes, light and dark mode, reduced motion, one city, 200 cities, nobody with a city, and a 10,000-person account.
 4. Speed: smooth turning with the processor slowed four times, nothing drawn at rest, and the Constellation page's own load no heavier than the switch.
 5. Type check, lint, production build, size budget and the full smoke suite. The known Windows failures are compared with `main`.
-6. Push to `claude/sign-in-night-sky`, extend PR 897's description, and send Jason pictures and a short clip.
+6. Push to `claude/sign-in-night-sky` and send Jason pictures and a short clip. PR 897 was merged before this was done, so it has a pull request of its own.
 
 It can't be checked on a real iPhone or Android phone here, only at phone sizes in a desktop browser.
