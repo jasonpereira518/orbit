@@ -8,7 +8,7 @@ import { cancelEmailSendAction } from "@/actions/email-sends";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
 import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
 import { Button } from "@/components/ui/button";
-import { openCompose } from "@/lib/compose-events";
+import { editRequest, openCompose } from "@/lib/compose-events";
 import type { PendingSend } from "@/lib/email/compose";
 import { formatScheduled } from "@/lib/email/schedule-presets";
 import { friendlyError } from "@/lib/errors";
@@ -61,17 +61,7 @@ export function PendingSends({
                 ? `Scheduled ${formatScheduled(new Date(s.scheduledFor), new Date())}`
                 : "Waiting to send";
         const files = s.attachments.length ? ` · ${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}` : "";
-        const reopen = () =>
-          openCompose({
-            contactId,
-            to: s.to,
-            subject: s.subject,
-            body: s.bodyText,
-            attachments: s.attachments,
-            replyTo: s.replyKey ?? undefined,
-            // Still a follow-up, so sending it closes what it was written to close.
-            origin: s.origin === "follow_up" ? "follow_up" : undefined,
-          });
+        const reopen = () => openCompose(editRequest(contactId, s));
         return (
           <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
             {failed ? (

@@ -81,6 +81,8 @@ export const composeDraftInputSchema = z
   .object({
     contactId: lookupId,
     channel: z.enum(COMPOSE_CHANNELS),
+    /** On LinkedIn, a connection note instead of a message. */
+    note: z.boolean().optional(),
     /** The opener's reason, a hint to the drafter. */
     about: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
     /** What the person typed. Only its first line, cut to 140 characters, is used (`normalizePurpose`). */

@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { userSettings } from "../src/db/schema";
-import { generateContactFollowUpDraft } from "../src/lib/follow-up-drafts";
+import { followUpKind, generateContactFollowUpDraft } from "../src/lib/follow-up-drafts";
 import { CASE_USER, installPromptCapture, only, runDraftCases, seedCaseUser, type CaseResults } from "./lib/draft-prompt-cases";
 
 const FIXTURE = join(process.cwd(), "scripts/fixtures/draft-prompt-goldens.json");
@@ -83,6 +83,14 @@ async function main() {
   check("no cue and only a coffee in the history: no channel picked", plain.channel === null);
   const named = await generateContactFollowUpDraft(CASE_USER, contactId, [], { intent: "Email her", channel: "linkedin" });
   check("a channel the caller names wins over the words", named.channel === "linkedin");
+
+  // A connection note is LinkedIn's own short kind, and only LinkedIn has it.
+  const { system: prompt } = await only(() => generateContactFollowUpDraft(CASE_USER, contactId, [], { channel: "linkedin", note: true }));
+  check("Draft again on a note asks for a note", prompt.includes("a LinkedIn connection note, at most 200 characters"));
+  check("…and names it where it names the channel", prompt.includes("ready to send as a LinkedIn connection note.") && !prompt.includes("LinkedIn DM"), prompt);
+  const message = await only(() => generateContactFollowUpDraft(CASE_USER, contactId, [], { channel: "linkedin" }));
+  check("a LinkedIn message is still a message", message.system.includes("ready to send as a LinkedIn DM.") && !message.system.includes("connection note"));
+  check("no other channel has notes", followUpKind("email", true) === "email_warm" && followUpKind("sms", true) === "sms" && followUpKind(undefined, true) === "linkedin_dm" && followUpKind("linkedin", true) === "linkedin_note");
 
   if (failures) {
     console.error(`\n${failures} check(s) failed`);

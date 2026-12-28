@@ -3,6 +3,7 @@
  * one dialog `ComposeHost` mounts, by event. Client-safe: types only.
  */
 import type { ComposeChannel, StoredDraft } from "@/lib/compose-text";
+import type { PendingSend } from "@/lib/email/compose";
 
 export const COMPOSE_EVENT = "orbit:compose";
 
@@ -34,10 +35,39 @@ export type ComposeRequest = {
   reminderId?: string;
   /** Kept on a send. `follow_up` clears the person's due follow-up once it has really gone. */
   origin?: "compose" | "follow_up";
-  /** The email is queued, or the message was marked as sent; `onUndone` follows if Undo takes it back. */
-  onSent?: () => void;
+  /**
+   * A draft from a chat answer. It goes to `contactId` only, and the server checks that the answer
+   * named them. `draft` tells drafts in one answer apart.
+   */
+  chat?: { messageId: string; draft: string };
+  /** The text of the tab `stored` opened, 700 ms after a change, and at once when it is sent or the window closes. Never blank. */
+  onKeep?: (text: { subject: string; body: string }) => void;
+  /** The LinkedIn text is a connection note: 200 characters. */
+  note?: boolean;
+  /** Where connecting a mailbox comes back to. Left out, the page it was opened on. */
+  returnTo?: string;
+  /**
+   * The email is queued, or the message was marked as sent; `onUndone` follows if Undo takes it
+   * back. `at` is when it goes or went, as an ISO time, and `channel` the tab it left from.
+   */
+  onSent?: (at: string, channel: ComposeChannel) => void;
   onUndone?: () => void;
 };
+
+/** A waiting or failed email, opened again to be changed. One from chat stays that answer's draft, so it can't go out twice. */
+export function editRequest(contactId: string, s: PendingSend): ComposeRequest {
+  return {
+    contactId,
+    to: s.to,
+    subject: s.subject,
+    body: s.bodyText,
+    attachments: s.attachments,
+    replyTo: s.replyKey ?? undefined,
+    // Still a follow-up, so sending it closes what it was written to close.
+    origin: s.origin === "follow_up" ? "follow_up" : undefined,
+    chat: s.chatMessageId ? { messageId: s.chatMessageId, draft: "edit" } : undefined,
+  };
+}
 
 export function openCompose(req: ComposeRequest): void {
   window.dispatchEvent(new CustomEvent<ComposeRequest>(COMPOSE_EVENT, { detail: req }));

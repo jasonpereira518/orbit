@@ -35,6 +35,16 @@ export function composeDraftKey(userId: string, contactId: string | null): strin
   return `${KEY_PREFIX}:${userId}:${contactId ?? "general"}`;
 }
 
+/**
+ * The record of a draft from a chat answer, used in place of the contact's id: what is being
+ * written to the same person elsewhere is another message. `draft` tells drafts in one answer apart.
+ * ponytail: past its week a record goes only when that draft is opened again. Sweep them if
+ * storage ever fills up.
+ */
+export function chatRecord(contactId: string, chat: { messageId: string; draft: string }): string {
+  return `chat:${chat.messageId}:${contactId}:${chat.draft}`;
+}
+
 /** v1 held one email, flat. Read until it expires, so an unsent one survives the upgrade. */
 const v1Key = (key: string) => key.replace(":v2:", ":v1:");
 

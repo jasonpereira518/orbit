@@ -36,7 +36,8 @@ export type KeptText = ComposeText & { typed?: ComposeText };
 /** `people` only on text set aside from another email, which goes back to its own recipients. */
 export type ComposeStep = KeptText & { people?: ComposePeople };
 export type ComposeTabs = Record<ComposeChannel, { now: ComposeText; undo: ComposeStep[] }>;
-export type StoredDraft = { channel: ComposeChannel; subject?: string; body: string; voice?: VoiceUsed };
+/** `aiBody` is Orbit's own text when the person has changed it since. Left out, it is `body`. */
+export type StoredDraft = { channel: ComposeChannel; subject?: string; body: string; aiBody?: string | null; voice?: VoiceUsed };
 /** A saved person picked from the list in To, and the address they were picked by. */
 export type Picked = { email: string; contactId: string };
 /** What a window is writing: every tab's text, who the email is for, the open tab, and in a new message who was picked. */
@@ -133,6 +134,7 @@ export function openTabs({
   own,
   stored,
   draft,
+  storedWins,
 }: {
   channel: ComposeChannel;
   unsent: ComposeDraft | null;
@@ -140,6 +142,8 @@ export function openTabs({
   own?: { subject: string; body: string } | null;
   stored?: StoredDraft | null;
   draft: boolean;
+  /** `stored` can be changed where it came from, so it is newer than what the device kept of it. */
+  storedWins?: boolean;
 }): { tabs: ComposeTabs; picks: Picked[]; startedEarlier: boolean; shouldDraft: boolean } {
   // Content of its own is a new message to someone else, so the words it borrowed go back.
   const picks = !own && unsent?.lender ? [unsent.lender] : [];
@@ -161,12 +165,18 @@ export function openTabs({
     return { tabs, picks, startedEarlier: false, shouldDraft: false };
   }
   const offered = stored?.channel === channel ? stored : null;
-  if (!isBlankText(tabs[channel].now)) {
-    return { tabs, picks, startedEarlier: draft || Boolean(offered), shouldDraft: false };
+  const { now, undo } = tabs[channel];
+  if (!isBlankText(now)) {
+    const newer =
+      storedWins && offered && (offered.body.trim() !== now.body.trim() || (offered.subject ?? now.subject) !== now.subject);
+    if (!newer) return { tabs, picks, startedEarlier: !storedWins && (draft || Boolean(offered)), shouldDraft: false };
+    undo.push(now);
   }
   if (offered) {
-    const { subject, body, voice } = offered;
-    tabs[channel].now = { subject: subject ?? "", body, aiBody: body, aiSubject: subject, voice };
+    // Newer text that comes without a subject keeps the one written here.
+    const had = storedWins ? now : EMPTY;
+    const { subject = had.subject, body, aiBody = body, voice } = offered;
+    tabs[channel].now = { subject, body, aiBody, aiSubject: offered.subject ?? had.aiSubject, voice };
   }
   return { tabs, picks, startedEarlier: false, shouldDraft: draft && !offered };
 }

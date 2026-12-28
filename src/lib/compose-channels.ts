@@ -3,18 +3,23 @@
  * "What's this about?" line. Pure: the window is a client component.
  */
 import { COMPOSE_CHANNELS, type ComposeChannel, type ComposePeople } from "@/lib/compose-text";
-import { LINKEDIN_DM_MAX, SMS_MAX } from "@/lib/message-format";
+import { LINKEDIN_DM_MAX, LINKEDIN_NOTE_MAX, SMS_MAX } from "@/lib/message-format";
 
 /** What we have saved for reaching the person, per tab. */
 export type ChannelDetails = Record<ComposeChannel, boolean>;
 
 export const CHANNEL_LABEL: Record<ComposeChannel, string> = { email: "Email", linkedin: "LinkedIn", sms: "Text" };
 
-export const CHANNEL_LIMIT: Record<ComposeChannel, number | null> = {
+const CHANNEL_LIMIT: Record<ComposeChannel, number | null> = {
   email: null,
   linkedin: LINKEDIN_DM_MAX,
   sms: SMS_MAX,
 };
+
+/** The most characters a message on this tab should have. `note`: its LinkedIn text is a connection note. */
+export function channelLimit(channel: ComposeChannel, note?: boolean): number | null {
+  return note && channel === "linkedin" ? LINKEDIN_NOTE_MAX : CHANNEL_LIMIT[channel];
+}
 
 /** LinkedIn and Text go to one saved person, so anyone else on the message leaves email only. */
 export function channelsFor({

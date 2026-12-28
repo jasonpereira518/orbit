@@ -3,6 +3,7 @@
  * (account-scoped keys, TTL, shape validation, storage that throws). Run: npx tsx scripts/smoke-compose-draft.ts
  */
 import {
+  chatRecord,
   clearComposeDraft,
   composeDraftKey,
   COMPOSE_DRAFT_TTL_MS,
@@ -14,6 +15,8 @@ import {
 } from "../src/lib/compose-draft";
 import { clearTab, hasOwnSubject, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
 import { isDeepStrictEqual } from "node:util";
+import { editRequest } from "../src/lib/compose-events";
+import type { PendingSend } from "../src/lib/email/compose";
 import { forgetPreviousAccount } from "../src/lib/local-data-owner";
 
 function check(label: string, ok: boolean, detail?: string) {
@@ -398,6 +401,50 @@ check(
   check("a new message stored before this reads, without the words", open(null).now().tabs.email.now.body === "Mail" && open(null).words() === "");
   local.setItem(general, JSON.stringify({ ...to("gil@x.io"), channel: "email", tabs: { email: text("Mail") }, lender: { email: 5 }, savedAt: Date.now() }));
   check("a malformed person costs only itself", isDeepStrictEqual(readUnsent(local, "u1", null)?.lender, undefined) && open(null).now().tabs.email.now.body === "Mail");
+}
+// A draft from a chat answer: the answer's text is the newest, and it has a record of its own.
+{
+  const U = "u1";
+  const C = "c1";
+  const M = "m1";
+  const chat = { messageId: M, draft: "0" };
+  const ben = { to: ["ben@acme.example.com"], cc: [], bcc: [] };
+  const stored = { channel: "email" as const, subject: "Berlin", body: "Now", aiBody: "First" };
+  const kept = (now: ReturnType<typeof text>): ComposeDraft => ({ ...ben, channel: "sms", tabs: { email: now } });
+  const open = (unsent: ComposeDraft | null, over: { subject?: string; body?: string } = {}) =>
+    openTabs({ channel: "email", unsent, stored: { ...stored, ...over }, draft: false, storedWins: true });
+
+  const { tabs, startedEarlier, shouldDraft } = open(kept(text("Older", "Mine")));
+  const { now } = tabs.email;
+  check("the answer's text opens, with Orbit's own kept to compare", now.body === "Now" && now.aiBody === "First" && !startedEarlier && !shouldDraft);
+  check("an older copy on the device is one Undo away, not on screen", undoText(tabs, "email").tabs.email.now.body === "Older");
+  const same = open(kept(text(" Now\n", "Mine", "First")), { subject: undefined }).tabs.email;
+  check("the same text on the device keeps the device's subject and draft", same.now.subject === "Mine" && same.now.aiBody === "First" && same.undo.length === 0);
+  const redrafted = open(kept(text("Now", "Berlin", "Now"))).tabs.email;
+  check("…also when Orbit wrote it again in the composer", redrafted.now.aiBody === "Now" && redrafted.undo.length === 0);
+  const renamed = open(kept(text("Now", "Mine", "First"))).tabs.email;
+  check("a subject changed in the answer counts as a change", renamed.now.subject === "Berlin" && renamed.undo.at(-1)?.subject === "Mine");
+  const edited = open(kept(text("Older", "Mine")), { subject: undefined }).tabs.email;
+  check("when the answer has no subject of its own, the device's stays", edited.now.body === "Now" && edited.now.subject === "Mine" && hasOwnSubject(edited.now));
+  const first = open(null);
+  check("with nothing on the device it just opens", first.tabs.email.now.body === "Now" && first.tabs.email.undo.length === 0 && !first.startedEarlier);
+
+  const s = memory();
+  writeComposeDraft(s, composeDraftKey(U, C), kept(text("Half written")));
+  writeComposeDraft(s, composeDraftKey(U, chatRecord(C, chat)), kept(text("Chat")));
+  check("a chat draft and a half-written message to the same person are kept apart", readUnsent(s, U, chatRecord(C, chat))!.tabs.email!.body === "Chat" && readUnsent(s, U, C)!.tabs.email!.body === "Half written");
+  check("two drafts in one answer are kept apart", chatRecord(C, { ...chat, draft: "0" }) !== chatRecord(C, { ...chat, draft: "1" }));
+  check("a chat record names the answer, the person and the draft", chatRecord(C, chat) === "chat:m1:c1:0");
+  s.setItem("orbit:owner", U);
+  check("signing out clears chat records too", forgetPreviousAccount("other", [s]) && s.length === 1);
+
+  const waiting: PendingSend = {
+    id: "s1", status: "queued", subject: "Berlin", to: ben.to, sendAt: "2026-12-29T09:00:00.000Z", failureKind: null, origin: "chat",
+    chatMessageId: null, bodyText: "Now", scheduledFor: "2026-12-29T09:00:00.000Z", attachments: [], replyKey: null,
+  };
+  check("Edit on a waiting chat email keeps its answer", editRequest(C, { ...waiting, chatMessageId: M }).chat?.messageId === M && editRequest(C, { ...waiting, chatMessageId: null }).chat === undefined);
+  const again = editRequest(C, { ...waiting, origin: "follow_up", replyKey: "copy:s1" });
+  check("…and Edit on any other brings what it always did", again.contactId === C && again.to === ben.to && again.subject === "Berlin" && again.body === "Now" && again.replyTo === "copy:s1" && again.origin === "follow_up" && editRequest(C, waiting).origin === undefined);
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {

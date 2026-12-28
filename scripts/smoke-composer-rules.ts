@@ -6,7 +6,7 @@
 import {
   aboutPayload,
   asksIfSent,
-  CHANNEL_LIMIT,
+  channelLimit,
   channelsFor,
   missingDetail,
   offeredChannel,
@@ -67,8 +67,10 @@ check("…and is Email when it isn't", offeredChannel("linkedin", channelsFor({ 
 console.log("limits and missing details");
 check(
   "limits",
-  CHANNEL_LIMIT.email === null && CHANNEL_LIMIT.linkedin === LINKEDIN_DM_MAX && CHANNEL_LIMIT.sms === SMS_MAX
+  channelLimit("email") === null && channelLimit("linkedin") === LINKEDIN_DM_MAX && channelLimit("sms") === SMS_MAX
 );
+check("a note stops at 200, a message at 600", channelLimit("linkedin", true) === 200 && channelLimit("linkedin") === 600 && channelLimit("email", true) === null);
+check("a text stays a text", channelLimit("sms", true) === SMS_MAX);
 const none = { email: false, linkedin: false, sms: false };
 check("nothing missing", missingDetail("sms", all) === null);
 check("no email", missingDetail("email", none) === "No email address saved");
