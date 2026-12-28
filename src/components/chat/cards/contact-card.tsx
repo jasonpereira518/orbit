@@ -13,17 +13,10 @@ import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
 import type { ChatRecommendation } from "@/db/schema";
 import { clearSendResume, peekSendResumeFor } from "@/lib/chat-send-resume";
 import { companyBrandText } from "@/lib/company-brand";
-import { formatDayTime } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { cn } from "@/lib/utils";
-
-function formatSentAt(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return formatDayTime(d);
-}
 
 /** "Title at Company", the company in its brand colour. */
 export function RoleLine({ role, company }: { role?: string | null; company?: string | null }) {
@@ -157,7 +150,7 @@ function PersonTools({
 
   return (
     <div data-busy={mode !== "idle" || draftOpen || drafting || undefined} data-draft={draftOpen || undefined} className="space-y-3">
-      {sent && <SentLine name={rec.name} maybe={sent.maybe} at={formatSentAt(sent.at)} />}
+      {sent && <SentLine name={rec.name} maybe={sent.maybe} at={sent.at} />}
       <PersonActions
         contactId={contactId}
         name={rec.name}

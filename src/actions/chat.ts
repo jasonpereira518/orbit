@@ -10,7 +10,9 @@ import {
   interactions,
   meetingSessions,
   meetingTranscriptSegments,
+  emailSends,
 } from "@/db/schema";
+import { contactIdFromSendKey } from "@/lib/chat-send";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { requireUserId } from "@/lib/auth";
 import {
@@ -220,9 +222,10 @@ export async function getChatThread(threadId: string) {
   // versioned, which is the common case and costs nothing extra to detect.
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
 
-  // Which drafts in this thread have already been emailed. Derived, not stored: the send
-  // claims an interaction row keyed `chat-send:<messageId>:<contactId>`, so that row IS the
-  // record, and a reloaded card cannot offer to send again what the timeline says was sent.
+  // Which drafts in this thread have already been emailed, or are waiting to be. Derived, not
+  // stored: a send claims an interaction row keyed `chat-send:<messageId>:<contactId>`, so that
+  // row IS the record, and a reloaded card cannot offer to send again what the timeline says
+  // was sent. Until it goes, the outbox row under the same key stands in.
   // Read alongside the versions and the cards' people — all depend only on the messages above.
   //
   // Only THIS thread's claims: the message id is the key's second `:` field, so the read is
@@ -232,7 +235,7 @@ export async function getChatThread(threadId: string) {
   // `interactions_user_chat_send_idx` (partial, `source = 'chat_send'`) narrows to the
   // account's claims; the key predicate filters those. The regex below still decides.
   const messageIds = new Set(messages.filter((m) => m.role === "assistant").map((m) => m.id));
-  const [versions, people, claims] = await Promise.all([
+  const [versions, people, claims, queued] = await Promise.all([
     lastAssistant?.slot ? loadVersions(db, userId, threadId, lastAssistant.slot) : [],
     loadCardPeople(userId, messages),
     messageIds.size > 0
@@ -247,8 +250,26 @@ export async function getChatThread(threadId: string) {
             )
           )
       : [],
+    messageIds.size > 0
+      ? db
+          .select({ messageId: emailSends.originRef, key: emailSends.idempotencyKey, at: emailSends.sendAt })
+          .from(emailSends)
+          .where(
+            and(
+              eq(emailSends.userId, userId),
+              eq(emailSends.origin, "chat"),
+              inArray(emailSends.status, ["queued", "sending"]),
+              inArray(emailSends.originRef, [...messageIds])
+            )
+          )
+      : [],
   ]);
   const sent: Record<string, Record<string, string>> = {};
+  for (const row of queued) {
+    const contactId = row.messageId && row.key ? contactIdFromSendKey(row.key, row.messageId) : null;
+    if (contactId) (sent[row.messageId!] ??= {})[contactId] = row.at.toISOString();
+  }
+  // Second, so a logged send wins over a waiting one.
   for (const claim of claims) {
     const match = /^chat-send:([^:]+):([^:]+)$/.exec(claim.externalId ?? "");
     if (!match || !messageIds.has(match[1])) continue;

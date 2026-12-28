@@ -349,7 +349,7 @@ function DraftEditorBlock({
           {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           {copied ? "Copied" : email ? "Copy email" : "Copy note"}
         </ChatButton>
-        {canSend && sent && <SentLine name={name} maybe={sent.maybe} />}
+        {canSend && sent && <SentLine name={name} maybe={sent.maybe} at={sent.at} />}
       </div>
 
       {canSend && (

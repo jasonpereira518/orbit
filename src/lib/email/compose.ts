@@ -357,6 +357,8 @@ export type PendingSend = {
   sendAt: string;
   failureKind: EmailFailureKind | null;
   origin: EmailOrigin;
+  /** The chat answer this was drafted in, when it was. */
+  chatMessageId: string | null;
   bodyText: string;
   /** Set when this is a scheduled send (P4), not one waiting out its undo window. */
   scheduledFor: string | null;
@@ -401,6 +403,7 @@ export async function listContactPendingSends(userId: string, contactId: string)
     sendAt: r.sendAt.toISOString(),
     failureKind: r.failureKind,
     origin: r.origin,
+    chatMessageId: r.origin === "chat" ? r.originRef : null,
     bodyText: r.bodyText,
     scheduledFor:
       r.status === "queued" && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000

@@ -75,9 +75,17 @@ export function checkContent(input: { subject?: string | null; body: string }): 
   return { ok: true, subject: oneLine || DEFAULT_SEND_SUBJECT, body };
 }
 
-/** The key that makes a send claimable exactly once: one message, one person. */
+/**
+ * The key that makes a send claimable exactly once: one message, one person. Lower-cased, so
+ * the same ids spelled differently cannot claim a second time.
+ */
 export function chatSendExternalId(messageId: string, contactId: string): string {
-  return `chat-send:${messageId}:${contactId}`;
+  return `chat-send:${messageId}:${contactId}`.toLowerCase();
+}
+
+/** Past the undo window's own few seconds, so a send that is merely on its way isn't "scheduled". */
+export function isScheduledSend(at: string, now = Date.now()): boolean {
+  return Date.parse(at) - now > 30_000;
 }
 
 /** The contact a claim key names, or null when it is not one of ours. */

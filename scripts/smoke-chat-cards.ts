@@ -15,7 +15,10 @@ process.env.ORBIT_DEMO_DATA = "off";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { getChatCompanyCard, getChatMeetingCards, getChatReminderCards } from "../src/actions/chat-cards";
+import { SentLine } from "../src/components/chat/cards/chat-card";
 import { getDb } from "../src/db";
 import { calendarEvents, calendarSources, contacts, interactions, reminders } from "../src/db/schema";
 
@@ -113,6 +116,11 @@ async function main() {
   const crossed = await meeting(USER, new Date(Date.now() + HOUR), [eve]);
   const [leak] = await getChatMeetingCards([crossed]);
   assert.deepEqual([leak.attendees, leak.lastTime], [[], null]);
+
+  // ---- a draft's sent line
+  const line = (at: number) => renderToStaticMarkup(createElement(SentLine, { name: "Ben", at: new Date(at).toISOString() }));
+  assert.match(line(Date.now() - DAY), /Sent to Ben · /, "gone already");
+  assert.match(line(Date.now() + DAY), /Scheduled for (?!around)/, "still waiting");
 
   await clean();
   console.log("chat-cards smoke passed");

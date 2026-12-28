@@ -20,7 +20,6 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { chatMessages, chatThreads, contacts, emailSends, gmailConnections, interactions, rateLimitBuckets } from "../src/db/schema";
 import "../src/lib/email/origin-registrations";
-import { dispatchEmailSend } from "../src/lib/email/outbox";
 import { getSendCapability } from "../src/lib/email/sender";
 import { encrypt } from "../src/lib/crypto";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
@@ -30,13 +29,16 @@ import {
   checkContent,
   checkRecipient,
   contactIdFromSendKey,
+  isScheduledSend,
   isUuid,
 } from "../src/lib/chat-send";
 import { safeReturnPath } from "../src/lib/safe-return-path";
 import { getChatThread } from "../src/actions/chat";
 import { getChatSendContext, sendChatDraftViaGmail } from "../src/actions/chat-send";
 import { contactIdentities } from "../src/db/schema";
-import { sendComposed, type ComposeInput } from "../src/lib/email/compose";
+import { listContactPendingSends, sendComposed, type ComposeInput } from "../src/lib/email/compose";
+import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
+import { completeFollowUpWithTouch, undoFollowUpTouchAction } from "../src/actions/reminders";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -103,6 +105,10 @@ async function main() {
   check("a claim key round-trips", contactIdFromSendKey(chatSendExternalId(M, C), M) === C);
   check("another message's key does not match", contactIdFromSendKey(chatSendExternalId(M, C), "33333333-3333-4333-8333-333333333333") === null);
   check("a non-uuid tail is refused", contactIdFromSendKey(`chat-send:${M}:not-an-id`, M) === null);
+  const A = "abcdefab-1111-4111-8111-abcdefabcdef";
+  check("an upper-cased id cannot get a second key", chatSendExternalId(A.toUpperCase(), C) === chatSendExternalId(A, C) && chatSendExternalId(M, A.toUpperCase()) === chatSendExternalId(M, A));
+  const now = Date.now();
+  check("30 seconds is the line", !isScheduledSend(new Date(now + 10_000).toISOString(), now) && isScheduledSend(new Date(now + 120_000).toISOString(), now));
   check("isUuid", isUuid(M) && !isUuid("abc") && !isUuid(undefined));
 
   console.log("return paths");
@@ -383,6 +389,46 @@ async function main() {
   const plain = await outboxAfter({ chat: undefined });
   check("without chat, origin is compose and nothing is keyed", plain.origin === "compose" && plain.idempotencyKey === null);
   await db.delete(contactIdentities).where(eq(contactIdentities.userId, USER));
+
+  console.log("what became of it");
+  const sentIn = async () => (await getChatThread(thread!.id))!.sent[msg!.id]?.[contact!.id];
+  const waiting = await outboxAfter();
+  check("a chat email still waiting to go shows in its thread", (await sentIn()) === waiting.sendAt.toISOString());
+  const [pending] = await listContactPendingSends(USER, contact!.id);
+  check("a waiting chat email says which answer it is from", pending?.chatMessageId === msg!.id);
+  const [early] = await db
+    .insert(interactions)
+    .values({ userId: USER, contactId: contact!.id, interactionType: "email", source: "chat_send", externalId: waiting.idempotencyKey, interactionDate: new Date(Date.now() - 60_000) })
+    .returning();
+  check("a logged send wins over a waiting one", (await sentIn()) === early!.interactionDate.toISOString());
+  await db.delete(interactions).where(eq(interactions.id, early!.id));
+  await cancelEmailSend(USER, waiting.id);
+  check("and not once it is cancelled", (await sentIn()) === undefined);
+  const resent = await compose();
+  const [resentRow] = (await outbox()).filter((r) => r.status === "queued");
+  check("cancelled for Edit, it goes out again as that answer’s draft, and only once", resent.ok && resentRow?.originRef === msg!.id && !(await compose()).ok);
+
+  const markSent = async (channel: "email" | "linkedin_message", contactId = contact!.id) => {
+    const marked = await completeFollowUpWithTouch(contactId, { channel, notes: "Hi Ben", chatMessageId: msg!.id });
+    const logged = await db.query.interactions.findFirst({ where: eq(interactions.id, marked.snapshot.interactionId) });
+    return { ...marked, logged: logged! };
+  };
+  await reset();
+  const mark = await markSent("email");
+  check(
+    "an email marked as sent shows in the thread",
+    (await sentIn()) !== undefined && mark.logged.source === "chat_send" && mark.logged.externalId === chatSendExternalId(msg!.id, contact!.id)
+  );
+  check("then Orbit won’t send it as well", !(await compose()).ok && (await outbox()).length === 0);
+  const undone = await undoFollowUpTouchAction(mark.snapshot);
+  check("Undo of the mark brings the draft back", undone.restored && (await sentIn()) === undefined);
+  const linkedin = await markSent("linkedin_message");
+  check("a LinkedIn message marked as sent leaves the email draft unsent", (await sentIn()) === undefined && linkedin.logged.source === "follow_up");
+  const stranger = await markSent("email", other!.id);
+  check("an answer that never named them marks nothing in chat", stranger.logged.source === "follow_up" && stranger.logged.externalId === null);
+  await markSent("email");
+  const twice = await markSent("email");
+  check("marked twice, the second is an ordinary touch", twice.logged.source === "follow_up" && twice.logged.externalId === null);
 
   console.log("the source");
   const src = await import("node:fs").then((fs) => fs.readFileSync("src/actions/chat-send.ts", "utf8"));
