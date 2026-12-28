@@ -17,7 +17,6 @@ import type {
 import { clampCloseness } from "@/lib/capture/closeness";
 import {
   followUpDaysFor,
-  planNameKey,
   planReminders,
   shouldCreateFollowUp,
   type PlannedReminder,
@@ -461,10 +460,9 @@ export function followUpReasons(
   planned: readonly PlannedReminder[]
 ): Array<{ name: string; line: string }> {
   const followUps = new Set(planned.filter((p) => p.kind === "follow_up").map((p) => p.contactKey));
-  return acceptedPeople(result.items, decisions).flatMap(({ item, decision }) => {
+  return acceptedPeople(result.items, decisions).flatMap(({ item, decision }, i) => {
     const facts = reminderFactsFor(item, decision);
-    const key = planNameKey(facts.name);
-    if (!facts.createReminder || !facts.name || !key || !followUps.has(key)) return [];
+    if (!facts.createReminder || !facts.name || !followUps.has(String(i))) return [];
     const line = item.parsed.follow_up_recommendation
       ? "Your notes asked for a follow-up"
       : `You marked this a real conversation, so Orbit set a follow-up in ${facts.followUpDays} days`;

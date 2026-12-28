@@ -8,7 +8,7 @@
 import "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { calendarEvents, calendarSources, contacts } from "../src/db/schema";
 import { loadChatCalendar } from "../src/lib/chat-calendar";
@@ -125,6 +125,17 @@ async function main() {
     free.text.includes("Free (9:00–18:00): 09:00–10:00, 10:30–18:00") && /no meetings\n\s+Free \(9:00–18:00\): 09:00–18:00/.test(free.text),
     free.text
   );
+
+  for (const clock of ["08:00", "11:59", "12:01", "23:30"]) {
+    const asked = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-19", before: "2026-10-22" } }, true, at("2026-10-19", clock), TZ);
+    check(`asked at ${clock}, the last day is still listed`, /Thu, Oct 22:\n- 15:00–16:00 Board meeting/.test(asked.text), asked.text);
+  }
+
+  const busy = Array.from({ length: 16 }, (_, i) => row(src.id, USER, `busy${i}`, `Busy ${i}`, i < 8 ? "2026-10-20" : "2026-10-21", `${String(9 + (i % 8)).padStart(2, "0")}:00`, `${String(9 + (i % 8)).padStart(2, "0")}:30`, []));
+  await db.insert(calendarEvents).values(busy);
+  const packed = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-19", before: "2026-10-22" } }, true, now, TZ);
+  check("a meeting past the ones listed still takes its time", /Thu, Oct 22:\n\s+Free \(9:00–18:00\): 09:00–15:00, 16:00–18:00/.test(packed.text), packed.text);
+  await db.delete(calendarEvents).where(inArray(calendarEvents.providerEventId, busy.map((b) => b.providerEventId)));
 
   // All-day events are dates: UTC midnight with an exclusive end, the evening before in New York.
   const allDay = (id: string, title: string, from: string, to: string) => ({

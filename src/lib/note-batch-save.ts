@@ -28,6 +28,7 @@ import {
   emptyNoteBatchResult,
   isNearDuplicateReminder,
   noteInteractionExternalId,
+  ownedTitles,
   titlesCollide,
   windowDueDate,
 } from "@/lib/note-batches";
@@ -307,9 +308,14 @@ export async function saveNoteBatch(
   const interactionIdByContact = new Map<string, string>(
     result.participants.flatMap((p) => (p.interactionId ? [[p.contactId, p.interactionId] as const] : []))
   );
-  const contactIdByName = new Map<string, string>(
-    result.participants.filter((p) => p.name && p.name !== "Unnamed").map((p) => [p.name.trim().toLowerCase(), p.contactId])
-  );
+  // Who a name in the notes means: null once two people in this batch share it, so nothing that
+  // only names "Alex" is pinned on whichever Alex came last.
+  const contactIdByName = new Map<string, string | null>();
+  const nameContact = (name: string, id: string) => {
+    const key = name.trim().toLowerCase();
+    contactIdByName.set(key, contactIdByName.has(key) && contactIdByName.get(key) !== id ? null : id);
+  };
+  for (const p of result.participants) if (p.name && p.name !== "Unnamed") nameContact(p.name, p.contactId);
 
   const drafts: ReminderDraft[] = [];
 
@@ -473,7 +479,7 @@ export async function saveNoteBatch(
         wasCreated = true;
       }
       contactIds.push(contactId);
-      if (parsed.name) contactIdByName.set(parsed.name.trim().toLowerCase(), contactId);
+      if (parsed.name) nameContact(parsed.name, contactId);
 
       const interactionDate = p.interactionDate?.trim() || parsed.interaction_date?.trim() || input.anchorIso;
       const { row, created: interactionCreated } = await logNoteInteractionForUser(
@@ -684,9 +690,10 @@ export async function saveNoteBatch(
     }
 
     // 3. Fallback follow-up per participant — only when the note gave them nothing else.
-    for (const p of input.participants) {
+    for (const [i, p] of input.participants.entries()) {
       if (!p.createReminder || !p.parsed.name) continue;
-      const contactId = contactIdByName.get(p.parsed.name.trim().toLowerCase());
+      // By card, not by name: two people here can share one.
+      const contactId = contactIds[i];
       if (!contactId) continue;
       if (drafts.some((d) => d.contactId === contactId)) continue;
       const days = p.followUpDays || p.parsed.follow_up_days || DEFAULT_FOLLOW_UP_WINDOW_DAYS;
@@ -788,6 +795,7 @@ export async function saveNoteBatch(
     //    (interactionId, text) and the interaction by externalId, so a re-paste resolves to
     //    the same item id and therefore the same hash.
     if (kept.length) {
+      const ownedTitle = ownedTitles(kept.filter((d) => !d.actionItemId), (d) => isoDay(d.dueDate), (d) => d.contactId);
       const listId = await getInboxListId(userId);
       const inserted = await db
         .insert(reminders)
@@ -817,7 +825,7 @@ export async function saveNoteBatch(
             importanceReason: d.importanceReason,
             itemHash: d.actionItemId
               ? buildSuggestionItemHash(input.sourceHash, isoDay(d.dueDate), `action-item:${d.actionItemId}`)
-              : buildSuggestionItemHash(input.sourceHash, isoDay(d.dueDate), d.title),
+              : buildSuggestionItemHash(input.sourceHash, isoDay(d.dueDate), ownedTitle(d)),
           }))
         )
         .onConflictDoNothing({ target: [reminders.userId, reminders.itemHash] })

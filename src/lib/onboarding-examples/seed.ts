@@ -14,6 +14,7 @@ import { actionItemHash } from "@/lib/action-items";
 import { markCohortDirty } from "@/lib/closeness-materialize";
 import { createCompanyResolver } from "@/lib/companies";
 import { buildRecentDiscussions } from "@/lib/contact-brief";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { identityKeysFor } from "@/lib/duplicates";
 import { getInboxListId } from "@/lib/reminder-lists";
 import { EXAMPLE_PEOPLE, type ExamplePerson } from "@/lib/onboarding-examples/cast";
@@ -93,6 +94,7 @@ export async function seedTourExamples(userId: string): Promise<{ seeded: number
     });
   }
   await db.insert(contacts).values(rows);
+  contactCountChanged(userId);
 
   const identityRows = EXAMPLE_PEOPLE.flatMap((p) =>
     identityKeysFor({

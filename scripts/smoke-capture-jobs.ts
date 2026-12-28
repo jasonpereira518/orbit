@@ -493,6 +493,15 @@ async function main() {
     check("the files are kept as merged, not discarded", sources.every((r) => r.status === "merged"));
     check("a second fold finds nothing left to claim", (await mergeCaptureBatchRows(USER, batch)) === null);
     check("the combined job is the one the page resumes", (await findActiveCaptureJob(USER))?.id === combined!.id);
+    await discardCaptureJobRow(USER, combined!.id);
+    check("Start over frees every file of the upload", (await findCapturedFileRows(USER, [summitHash])).length === 0, JSON.stringify(await findCapturedFileRows(USER, [summitHash])));
+    check("  and its text can be pasted again", !(await findJobBySourceHash(USER, hashSourceNote("Met Maya at the summit."))));
+    check("Undo brings the upload back", (await restoreCaptureJobRow(USER, combined!.id))?.status === "reviewing");
+    check(
+      "  with its files, ready to save",
+      (await findCapturedFileRows(USER, [summitHash])).length === 1 &&
+        (await db.query.captureJobs.findMany({ where: inArray(captureJobs.id, [one.id, two.id]) })).every((r) => r.status === "merged")
+    );
 
     for (const [index, item] of combined!.result!.items.entries()) {
       await recordCaptureDecisionRow(USER, combined!.id, item.key, {

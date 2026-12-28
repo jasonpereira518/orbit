@@ -15,6 +15,7 @@ import { and, count, eq, inArray, sql, lte, type AnyColumn, type SQL } from "dri
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getDb, rowsOf } from "@/db";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { notTourExample } from "@/lib/onboarding-examples/sql";
 import {
   buildMemoryChunks,
@@ -664,6 +665,7 @@ export async function createContactForUser(
       embeddingStaleAt: now,
     })
     .returning();
+  contactCountChanged(userId);
 
   // The headroom check above is read-then-write: thirty concurrent creates at 499 of 500
   // all saw room for one and all inserted (audit M-13). Settled here, after the insert, by
@@ -681,6 +683,7 @@ export async function createContactForUser(
     );
     if (Number(rank) > entitlements.contactLimit) {
       await db.delete(contacts).where(and(eq(contacts.id, contact.id), eq(contacts.userId, userId)));
+      contactCountChanged(userId);
       const { plan, contactLimit } = entitlements;
       await recordGateHit({ userId, feature: "contacts", plan, context: { contactLimit, raced: true } });
       throw new PaywallError(
@@ -975,6 +978,7 @@ export async function createContactsBulkForUser(
   }));
 
   const created = await db.insert(contacts).values(values).returning();
+  contactCountChanged(userId);
 
   // Claim identifiers for the whole batch in ONE statement.
   //

@@ -570,6 +570,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-knowledge": "pglite",
   "smoke-constellation-admin": "pglite",
   "smoke-site-access": "pglite",
+  "smoke-sign-ups-closed": "pglite",
   "smoke-invite-ledger": "pglite",
   "smoke-attribution-chain": "pglite",
   "smoke-metrics-rollup": "pglite", // metrics_daily: idempotent, agrees with direct counts
@@ -618,6 +619,9 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-health-token": "pglite",
   "smoke-health": "pglite",
   "smoke-hybrid-search": "pglite",
+  "smoke-people-search-ranking": "pglite",
+  "smoke-search-words-arm": "pglite",
+  "smoke-contact-count": "pglite",
   "smoke-chat-import-engine": "pglite",
   "smoke-chat-import-actions": "pglite",
   "smoke-import-engine": "pglite",

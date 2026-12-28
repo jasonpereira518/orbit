@@ -91,7 +91,7 @@ export async function loadChatCalendar(
   };
   const withPast = Boolean(options.recentPast) && firstDay === today;
   const [rows, pastRows] = await Promise.all([
-    listUpcomingEvents(userId, { from, to, limit: person ? 200 : 60 }),
+    listUpcomingEvents(userId, { from, to, limit: person || availability ? 200 : 60 }),
     withPast
       ? listUpcomingEvents(userId, { from: new Date(now.getTime() - EVENTS_WINDOW_PAST_MS), to: now, limit: 40 })
       : Promise.resolve([] as CalendarEventRow[]),
@@ -134,7 +134,8 @@ export async function loadChatCalendar(
   const labelOf = (ymd: string) => dayLabel.format(fromWallClockInput(`${ymd}T12:00`, tz) ?? now);
   const lines: string[] = [];
   const byDay = new Map<string, CalendarEventRow[]>();
-  for (const e of shown) {
+  // Free time is what is left of every meeting, listed below or not.
+  for (const e of availability ? linked : shown) {
     const { first, last } = eventDays(e, tz);
     // A trip is on every day of it, not only the day it began.
     for (let d = e.allDay && first < firstDay ? firstDay : first; d <= last && d <= endDay; d = addDaysYmd(d, 1)) {
@@ -143,9 +144,7 @@ export async function loadChatCalendar(
   }
   // Availability needs every day in the window, meetings or not.
   const days = availability
-    ? Array.from({ length: Math.min(MAX_DAYS, Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000))) }, (_, i) =>
-        addDaysYmd(firstDay, i)
-      ).filter((d) => d <= endDay)
+    ? Array.from({ length: MAX_DAYS + 1 }, (_, i) => addDaysYmd(firstDay, i)).filter((d) => d <= endDay)
     : [...byDay.keys()].sort();
   const eventLine = (e: CalendarEventRow) => {
     const known = e.attendees.filter((a) => a.contactId).map(nameOf);
@@ -165,7 +164,7 @@ export async function loadChatCalendar(
     const events = byDay.get(d) ?? [];
     const head = labelOf(d);
     lines.push(`${head}:${events.length ? "" : " no meetings"}`);
-    for (const e of events) lines.push(eventLine(e));
+    for (const e of events) if (shownIds.has(e.id)) lines.push(eventLine(e));
     if (availability) {
       const free = freeSlots(byDay.get(d) ?? [], d, tz).map((s) => `${hhmmInZone(s.start, tz)}–${hhmmInZone(s.end, tz)}`);
       lines.push(`  Free (9:00–18:00): ${free.length ? free.join(", ") : "none"}`);
