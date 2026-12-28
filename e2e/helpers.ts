@@ -97,6 +97,17 @@ export async function skipConnectIfShown(page: Page, next: Locator) {
   await skip.click();
 }
 
+/** Press "Turn on Radar". A click before React attaches does nothing, and a press that lands disables the button. */
+export async function turnRadarOn(page: Page) {
+  const ready = page.getByRole("button", { name: "Turn on Radar", disabled: false });
+  await untilHydrated(
+    async () => {
+      if (await ready.isVisible()) await ready.click({ timeout: 5_000 });
+    },
+    () => expect(ready).toHaveCount(0, { timeout: 5_000 })
+  );
+}
+
 /**
  * Turn Radar off for the shared e2e account if it is on, so the test starts from the
  * Turn on screen whatever an earlier run (or a timed-out attempt of this one) left behind.
