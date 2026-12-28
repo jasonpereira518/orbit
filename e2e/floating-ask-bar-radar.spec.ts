@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ensureOnboarded, radarOff } from "./helpers";
+import { ensureOnboarded, radarOff, turnRadarOn } from "./helpers";
 
 // The floating Ask bar hides on /radar until Radar is turned on (the Turn on button sits where it floats).
 test("Ask bar is absent on /radar until Radar is on, present elsewhere", async ({ page }) => {
@@ -15,13 +15,12 @@ test("Ask bar is absent on /radar until Radar is on, present elsewhere", async (
 
   await radarOff(page);
   try {
-    const turnOn = page.getByRole("button", { name: "Turn on Radar" });
     await page.waitForTimeout(1500);
     await expect(bar).toHaveCount(0);
 
     // Turn it on (reduced motion skips the full-screen scene).
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await turnOn.click();
+    await turnRadarOn(page);
     await expect(bar).toBeVisible({ timeout: 90_000 });
     await expect(page.getByRole("button", { name: "Turn on Radar" })).toHaveCount(0);
 
