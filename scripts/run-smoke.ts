@@ -287,7 +287,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-events-page": "pure",
   "smoke-event-linkedin-finder": "pure",
   "smoke-event-professional-filter": "pure",
-  "smoke-event-recommendations": "pure",
+  "smoke-event-recommendations": "pglite",
   "smoke-closeness-materialized": "pure",
   "smoke-comet-cap": "pure",
   "smoke-constellation-eligibility": "pure",
