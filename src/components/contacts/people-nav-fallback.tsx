@@ -23,7 +23,7 @@ export function PeopleNavFallback({
 }: {
   active: "contacts" | "recruiters";
   title: string;
-  subtitle: string;
+  subtitle?: string;
   skeleton: React.ReactNode;
 }) {
   const [switching] = useState(() => isPeopleNavInBrowser());

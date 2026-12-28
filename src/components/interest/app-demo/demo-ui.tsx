@@ -143,6 +143,29 @@ export function Avatar({ person, size = 32, className }: { person: DemoPerson; s
   );
 }
 
+export const ORBIT = {
+  inner: { label: "Inner orbit", ring: 4.2, tone: "text-emerald-300" },
+  mid: { label: "Mid orbit", ring: 7.2, tone: "text-sky-300" },
+  outer: { label: "Outer orbit", ring: 10.2, tone: "text-amber-300" },
+} as const;
+
+/** The app's `ClosenessMark`: their ring coloured, with them on it. */
+export function OrbitMark({ ring, className }: { ring: number; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      {[4.2, 7.2, 10.2].map((r) =>
+        r === ring ? (
+          <circle key={r} cx="12" cy="12" r={r} fill="currentColor" fillOpacity={0.16} stroke="currentColor" strokeWidth={1.9} />
+        ) : (
+          <circle key={r} cx="12" cy="12" r={r} className="stroke-muted-foreground/30" />
+        )
+      )}
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+      <circle cx={12 + ring * 0.75} cy={12 - ring * 0.66} r="2.7" fill="currentColor" className="stroke-background" />
+    </svg>
+  );
+}
+
 const TIER_STYLE = {
   inner: { chip: "bg-emerald-400/15 text-emerald-200 ring-emerald-300/25", label: "Inner orbit" },
   mid: { chip: "bg-sky-400/15 text-sky-200 ring-sky-300/25", label: "Mid orbit" },

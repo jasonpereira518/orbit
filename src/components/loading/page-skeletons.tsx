@@ -131,26 +131,31 @@ export function DashboardBodySkeleton() {
   );
 }
 
+/** Matches /contacts: the title's line, the search and filters, then the list with its first letter. */
 export function ContactsPageSkeleton() {
   return (
-    <LoadingRegion label="Loading contacts" className="space-y-6">
-      <PageHeaderSkeleton actions />
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-10 rounded-lg" />
-        ))}
+    <LoadingRegion label="Loading contacts" className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3.5">
+        <Skeleton className="h-10 w-56" />
+        <Skeleton className="h-10 w-28 sm:w-88" />
       </div>
-      <div className="overflow-hidden rounded-2xl border border-border/70">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div
-            key={i}
-            className="flex items-center justify-between gap-4 border-b border-border/60 px-5 py-4 last:border-0"
-          >
+      <div className="flex gap-2.5">
+        <Skeleton className="h-11 flex-1 rounded-lg sm:h-10" />
+        <Skeleton className="h-11 w-11 rounded-lg sm:h-10 sm:w-1/2" />
+      </div>
+      <div className="overflow-hidden panel">
+        <div className="px-4 pt-3.5 pb-2.5 sm:px-6">
+          <Skeleton className="h-6 w-4" />
+        </div>
+        {Array.from({ length: 7 }).map((_, i) => (
+          <div key={i} className="flex h-28 items-center gap-3 border-t border-border/70 px-4 sm:h-22.25 sm:gap-4.5 sm:px-6">
+            <Skeleton className="size-11 shrink-0 rounded-full sm:size-12" />
             <div className="min-w-0 flex-1 space-y-2">
-              <Skeleton className="h-4 w-36" />
-              <Skeleton className="h-3 w-48" />
+              <Skeleton className="h-4 w-36 max-w-full" />
+              <Skeleton className="h-3.5 w-56 max-w-full" />
+              <Skeleton className="h-3 w-64 max-w-full" />
             </div>
-            <Skeleton className="h-6 w-16 rounded-full" />
+            <Skeleton className="size-8 shrink-0 rounded-full sm:h-9 sm:w-32 sm:rounded-lg" />
           </div>
         ))}
       </div>

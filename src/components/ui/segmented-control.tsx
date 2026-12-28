@@ -22,9 +22,9 @@ export type SegmentedTab<K extends string> = {
 
 /**
  * Orbit's one tab control: a bordered card with the chosen tab on a primary pill that slides
- * between tabs (docs/brand.md, "Tabs"). The Contacts/Recruiters switch is the same look drawn
- * with links. Arrow keys move between tabs. A choice someone would want back after a reload
- * goes in the address with `replaceSearchParam`.
+ * between tabs (docs/brand.md, "Tabs"). The People/Recruiters switch is two pages, so it is
+ * links, with its own look. Arrow keys move between tabs. A choice someone would want back
+ * after a reload goes in the address with `replaceSearchParam`.
  *
  * Settings' `SegmentedControl` is a different thing: a radio group that sets a value.
  */

@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { MoreHorizontal, RefreshCw } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Download, Ellipsis, RefreshCw, Upload } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   listLinkedInRefreshTargets,
@@ -10,6 +11,7 @@ import {
   type LinkedInRefreshTarget,
 } from "@/actions/contacts";
 import { LINKEDIN_REFRESH_BATCH_SIZE } from "@/lib/outreach-types";
+import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -32,12 +34,18 @@ type RefreshProgress = {
 };
 
 /**
- * The contacts list's "⋯" menu, holding "Update from LinkedIn": a network-wide, paid,
- * background re-check of LinkedIn profiles. It used to be a plain "Refresh" button beside Add
- * contact, which reads as "reload the list" (CONTACTS-3), so it now sits one menu away and
- * asks first, saying how many people it will check.
+ * The contacts list's "⋯" menu: bringing people in, taking them out, possible duplicates, and
+ * "Update from LinkedIn", a network-wide, paid, background re-check of LinkedIn profiles. That
+ * one used to be a plain "Refresh" button beside Add contact, which reads as "reload the list"
+ * (CONTACTS-3), so it sits one menu away and asks first, saying how many people it will check.
  */
-export function RefreshContactsButton() {
+export function RefreshContactsButton({
+  duplicates,
+}: {
+  /** The menu's item for possible duplicates, drawn by the page: only there when there are some. */
+  duplicates?: ReactNode;
+}) {
+  const hidden = useHiddenSurfaces();
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [progress, setProgress] = useState<RefreshProgress | null>(null);
@@ -179,7 +187,7 @@ export function RefreshContactsButton() {
         type="button"
         variant="outline"
         disabled
-        className="relative gap-1.5 overflow-hidden pl-3.5"
+        className="relative h-10 gap-1.5 overflow-hidden pl-3.5"
         aria-busy
       >
         <span
@@ -201,12 +209,28 @@ export function RefreshContactsButton() {
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant="outline" size="icon" aria-label="More contact actions" className="tap-target" disabled={counting}>
-              <MoreHorizontal aria-hidden />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Import, export and more"
+              title="Import, export and more"
+              className="size-11 sm:size-10"
+              disabled={counting}
+            >
+              <Ellipsis aria-hidden className="size-4.5" />
             </Button>
           }
         />
-        <DropdownMenuContent align="end" className="w-auto min-w-48">
+        <DropdownMenuContent align="end" className="w-auto min-w-52 *:gap-2.5 *:px-2.5 *:py-1.5 pointer-coarse:*:py-3 pointer-coarse:*:text-base">
+          {!hidden.has("page.imports") && (
+            <DropdownMenuItem render={<Link href="/imports" />}>
+              <Upload aria-hidden /> Import contacts
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem render={<Link href="/settings#settings-data" />}>
+            <Download aria-hidden /> Export your data
+          </DropdownMenuItem>
+          {duplicates}
           <DropdownMenuItem onClick={() => void askToUpdate()}>
             <RefreshCw aria-hidden /> Update from LinkedIn…
           </DropdownMenuItem>

@@ -8,7 +8,6 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 const FILES: Record<string, number> = {
-  "src/components/contacts/contacts-list.tsx": 3,
   "src/components/capture/capture-summary.tsx": 1,
   "src/components/capture/capture-source-card.tsx": 2,
   "src/components/capture/ignored-people-section.tsx": 1,
@@ -27,7 +26,7 @@ const FILES: Record<string, number> = {
   "src/components/reminders/reminder-form-dialog.tsx": 1,
 };
 const CLUSTER_GAPS: Array<[string, string]> = [
-  ["src/components/contacts/contacts-list.tsx", "pointer-coarse:gap-4"],
+  // Contacts' rows are not here: on touch they carry one 36px button, the ⋯ menu, on its own.
   ["src/components/composer/markdown-toolbar.tsx", "pointer-coarse:gap-4"],
   ["src/components/reminders/reminder-card.tsx", "pointer-coarse:gap-4"],
   ["src/components/reminders/reminder-done-snooze.tsx", "pointer-coarse:gap-4"],

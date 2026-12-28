@@ -103,21 +103,19 @@ export default async function RecruitersPage({
           {mine.length > 0 && (
             <Link
               href="/recruiters/compose"
-              className={cn(buttonVariants({ variant: "outline" }))}
+              aria-label="Compose"
+              title="Compose"
+              className={cn(buttonVariants({ variant: "ghost" }), "size-11 px-0 sm:size-10")}
             >
-              <PenLine className="mr-1 h-4 w-4" />
-              Compose
+              <PenLine aria-hidden className="size-4.5" />
             </Link>
           )}
         <Link
           {...tourAnchor("recruiters.log")}
           href="/recruiters/new"
-          className={cn(
-            buttonVariants(),
-            "bg-primary text-primary-foreground hover:bg-primary/90"
-          )}
+          className={cn(buttonVariants(), "h-9.5 gap-2 px-4 text-[0.9375rem]")}
         >
-          <Plus className="mr-1 h-4 w-4" />
+          <Plus aria-hidden />
           Log recruiter
         </Link>
         </>
