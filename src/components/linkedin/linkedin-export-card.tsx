@@ -43,11 +43,11 @@ export function LinkedInExportCard({ requestedAt: initial, where }: { requestedA
     } catch {}
     listeners.forEach((fn) => fn());
   };
-  const link = "font-medium text-primary underline-offset-2 hover:underline";
+  const link = "text-sm font-medium text-primary underline-offset-2 hover:underline";
 
   return (
-    <section aria-labelledby="linkedin-card-title" className="relative rounded-xl border border-border/70 p-4">
-      <button type="button" onClick={dismiss} aria-label="Dismiss" className="absolute top-3 right-3 text-muted-foreground hover:text-foreground">
+    <section aria-labelledby="linkedin-card-title" className="panel relative px-4 py-4 sm:px-6 sm:py-5">
+      <button type="button" onClick={dismiss} aria-label="Dismiss" className="tap-target absolute top-3 right-3 flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
         <X className="size-4" />
       </button>
       <h2 id="linkedin-card-title" className="font-heading text-base text-ink">

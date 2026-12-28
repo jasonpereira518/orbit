@@ -26,6 +26,8 @@ export function showUndoSendToast(opts: {
   sendId: string;
   recipientLabel: string;
   onUndone?: () => void;
+  /** It went out, with whatever it closes closed, or it could not. For a page that shows either. */
+  onSettled?: (status: "sent" | "failed") => void;
   /** A scheduled send says when instead; its Undo stays offered a little longer. */
   message?: string;
   durationMs?: number;
@@ -74,10 +76,14 @@ export function showUndoSendToast(opts: {
       const status = await getEmailSendStatusAction(opts.sendId).catch(() => null);
       if (status === "sent") {
         toast.message(`Sent to ${opts.recipientLabel}`, { id, icon: <SuccessCheck />, duration: 2500, keep: false });
+        // The mail is marked sent just before its follow-up is cleared (`settleSent`).
+        await sleep(CONFIRM_EVERY_MS);
+        opts.onSettled?.("sent");
         return;
       }
       if (status === "failed") {
         toast.error(`Couldn’t send to ${opts.recipientLabel}`, { id });
+        opts.onSettled?.("failed");
         return;
       }
       if (status === "canceled") {
