@@ -299,6 +299,11 @@ export async function dispatchEmailSend(id: string, opts: { worker?: string } = 
     if (prior === "unknown" && send.failureKind === "ambiguous") {
       return settleFailed(send, worker, "ambiguous", "May have sent — no read access to check Sent");
     }
+    // Past the limit only when earlier attempts never settled: each one took its function down
+    // with it. Trying again would do the same, on every run, ahead of everyone else's mail.
+    if (send.attempts > MAX_EMAIL_ATTEMPTS) {
+      return settleFailed(send, worker, prior === "unknown" ? "ambiguous" : "exhausted", "Every attempt was cut off");
+    }
   }
 
   let result: SendResult;
@@ -468,7 +473,8 @@ export async function hasDueEmailSends(): Promise<boolean> {
 /**
  * The backstop. `after()` dispatches interactive sends; this catches everything it didn't —
  * a recycled function, a retry, a lapsed lease, and (P4) scheduled sends. Runs from the
- * ten-minute ops workflow. Rows go oldest-due first, one at a time, within the budget.
+ * half-hourly tick (`src/lib/schedules.ts`). Rows go oldest-due first, one at a time, within
+ * the budget.
  */
 export async function drainEmailSends(opts: { budgetMs: number; max: number }) {
   const db = await getDb();

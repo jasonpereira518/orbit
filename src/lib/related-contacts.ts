@@ -1,5 +1,6 @@
 import type { NameGuess } from "@/lib/contact-name-guess";
 import type { PeerEdgeReason } from "@/lib/network-metrics";
+import { mentionsWord } from "@/lib/search-tokens";
 
 export type RelatedReason =
   | PeerEdgeReason
@@ -103,7 +104,7 @@ export function nameAliases(c: RelatedContactCandidate) {
  * row. The exact test still runs in JS on the rows the prefilter lets through.
  *
  * Why it is a superset, given a text piece `p` (a text column or one jsonb string element)
- * and the SQL side lowering `p` with {@link RELATED_SQL_LOWER}:
+ * and the SQL side lowering `p` with `RELATED_SQL_LOWER` (related-contacts-sql.ts):
  *   - The corpus joins its pieces with U+0020, and a pattern is built from one
  *     U+0020-free segment of the alias, so any occurrence of that segment lies inside one
  *     piece — a match across a join boundary still leaves every segment whole in a piece.
@@ -153,7 +154,7 @@ export function likeBody(lowered: string): string {
 /**
  * What a candidate's narrow columns must look like for `bestReason` to give it anything
  * but a mention, as SUPERSET prefilters for SQL (the same argument as `mentionLikePatterns`:
- * the SQL side lowers with {@link RELATED_SQL_LOWER}, code-point aligned with JS where JS
+ * the SQL side lowers with `RELATED_SQL_LOWER` (related-contacts-sql.ts), code-point aligned with JS where JS
  * is ASCII, and every non-ASCII code point is a `_`). The exact test still runs in JS.
  *
  * - `phrase`: `normalizePhrase(x) === key` needs the raw text to hold the key's space-free
@@ -211,12 +212,6 @@ export function interestTextPattern(lowered: string): string | null {
   return /["\\\u0000-\u001f]/.test(lowered) ? null : `%${likeBody(lowered)}%`;
 }
 
-/** A-Z and U+212A lowered the way JS lowers them; `relatedSqlLower` (related-contacts-sql.ts) is the SQL form. */
-export const RELATED_SQL_LOWER = {
-  from: "ABCDEFGHIJKLMNOPQRSTUVWXYZ\u212A",
-  to: "abcdefghijklmnopqrstuvwxyzk",
-} as const;
-
 /**
  * Per-contact text/alias/tag data, built once per contact instead of
  * rebuilt (corpus/aliases/tag-Sets) on every `other` the loop below visits —
@@ -249,7 +244,7 @@ function mentionsOtherSignals(a: ContactSignals, b: ContactSignals) {
   if (!a.corpus) return false;
   return b.aliases.some((alias) => {
     if (alias.length < 3) return false;
-    return a.corpus.includes(alias);
+    return mentionsWord(a.corpus, alias);
   });
 }
 

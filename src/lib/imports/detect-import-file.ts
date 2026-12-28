@@ -230,7 +230,9 @@ export function classifyByName(name: string): Classification | null {
 function looksLikeCalendarCsv(fields: string[]): boolean {
   const lower = fields.map((f) => f.trim().toLowerCase());
   const has = (...keys: string[]) => keys.some((k) => lower.includes(k));
-  const titled = has("subject", "title", "summary", "event");
+  // "Title" is also a job title: beside a person's name it describes them, not an event.
+  const people = has("name", "full name", "display name", "contact name", "first name", "given name", "last name", "family name", "surname");
+  const titled = has("subject", "summary", "event") || (has("title") && !people);
   const timed = has(
     "start",
     "start date",
@@ -243,7 +245,7 @@ function looksLikeCalendarCsv(fields: string[]): boolean {
   // Outlook's export leads with attendee columns; a file with those and a start is a calendar
   // even when its title column is named something we do not list.
   return (
-    timed && has("attendees", "required attendees", "organizer", "organiser")
+    timed && has("attendees", "required attendees", "organizer", "organiser", "meeting organizer")
   );
 }
 

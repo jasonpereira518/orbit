@@ -8,6 +8,7 @@ import {
   type ClosenessBreakdown,
   type ClosenessContact,
 } from "@/lib/closeness";
+import { mentionsWord } from "@/lib/search-tokens";
 
 export type PeerEdgeReason =
   | "company"
@@ -135,7 +136,7 @@ type SoftKnowsFacts = {
 
 function mentionsAliasOf(textOwner: SoftKnowsFacts, named: SoftKnowsFacts) {
   if (!textOwner.corpus) return false;
-  return named.aliases.some((alias) => textOwner.corpus.includes(alias));
+  return named.aliases.some((alias) => mentionsWord(textOwner.corpus, alias));
 }
 
 /**

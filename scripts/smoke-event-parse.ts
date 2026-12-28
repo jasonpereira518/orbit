@@ -228,6 +228,31 @@ function main() {
     const r = parseRosterText("Name\tRole\tCompany\nAda\tEngineer\tAnalytical");
     check("tab-separated columns are read", r.attendees.some((a) => a.fullName === "Ada"));
   }
+  // Tables pasted off a web page or a sheet: the columns are not always name, role, company.
+  {
+    const show = (text: string) =>
+      parseRosterText(text).attendees.map((a) => [a.fullName, a.title, a.company, a.email, a.phone].map((v) => v ?? "-").join(" | ")).join(" ; ");
+    const is = (label: string, text: string, want: string) => check(label, show(text) === want, show(text));
+
+    is("name, role, company", "Ada Lovelace\tEngineer\tAnalytical", "Ada Lovelace | Engineer | Analytical | - | -");
+    is("an email column is not the role", "Ada Lovelace\tada@x.io\tAnalytical", "Ada Lovelace | - | Analytical | ada@x.io | -");
+    is("email first, then the name", "ada@x.io\tAda Lovelace\tEngineer\tAnalytical", "Ada Lovelace | Engineer | Analytical | ada@x.io | -");
+    is("a leading row number is not the name", "1\tAda Lovelace\tEngineer\tAnalytical", "Ada Lovelace | Engineer | Analytical | - | -");
+    is("a phone number is not the company", "Ada Lovelace\t+1 555-0100\tada@x.io", "Ada Lovelace | - | - | ada@x.io | -");
+    is("a blank role column keeps the company in place", "Ada Lovelace\t\tAnalytical", "Ada Lovelace | - | Analytical | - | -");
+    is("an email with no name does not make the company a person", "\tada@x.io\tAnalytical", "- | - | Analytical | ada@x.io | -");
+    is(
+      "a header row names the columns, and is nobody",
+      "Company\tName\tEmail\tRole\tPhone\nAnalytical\tAda Lovelace\tada@x.io\tEngineer\t555-0100\nNavy\tGrace Hopper\t\tAdmiral\t",
+      "Ada Lovelace | Engineer | Analytical | ada@x.io | 555-0100 ; Grace Hopper | Admiral | Navy | - | -"
+    );
+    is(
+      "split names join, and an email under an unknown header is still found",
+      "First Name\tLast Name\tContact\nAda\tLovelace\tada@x.io",
+      "Ada Lovelace | - | - | ada@x.io | -"
+    );
+  }
+
   {
     const r = parseRosterCsv(
       "First Name,Last Name,Email,Company,Job Title\nAda,Lovelace,ada@x.io,Analytical,Engineer\n"

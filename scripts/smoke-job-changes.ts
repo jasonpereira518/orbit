@@ -211,6 +211,32 @@ async function recording() {
   check("a move found years late is still logged", lateLog.length === 1);
   check("…but not offered as a congratulations", lateNudge.length === 1, String(lateNudge.length));
 
+  // A board seat on top of the day job: news, but not where they work.
+  const [advisor] = await db
+    .insert(contacts)
+    .values({ userId: USER, fullName: "Side Role", linkedinUrl: "https://www.linkedin.com/in/side-role", company: "Stripe", title: "PM" })
+    .returning();
+  const started = { startYear: now.getFullYear(), startMonth: now.getMonth() + 1 };
+  const dayJob = role("Stripe", { title: "PM" });
+  const jobOf = async () => {
+    const row = await db.query.contacts.findFirst({ where: eq(contacts.id, advisor!.id) });
+    return `${row?.title} at ${row?.company}`;
+  };
+  await researchContactWorkHistory(USER, advisor!.id, { researcher: answer([role("Tiny Startup", { title: "Advisor", ...started }), dayJob]), now });
+  const sideLog = await db.select().from(contactCareerMoves).where(eq(contactCareerMoves.contactId, advisor!.id));
+  check("a role taken on alongside the main job is logged", sideLog.length === 1 && sideLog[0]?.toOrg === "Tiny Startup", JSON.stringify(sideLog));
+  check("…and leaves the main job where it was", (await jobOf()) === "PM at Stripe", await jobOf());
+  const sideOpener = await recentMoveAsFieldChanges(USER, advisor!.id);
+  check("…so the extension does not congratulate them on changing company", sideOpener.length === 0, JSON.stringify(sideOpener));
+  await researchContactWorkHistory(USER, advisor!.id, { researcher: answer([role("Tiny Startup", { title: "Board Member", ...started }), dayJob]), now, force: true });
+  check("…as does a new title at the side role", (await jobOf()) === "PM at Stripe", await jobOf());
+  await researchContactWorkHistory(USER, advisor!.id, {
+    researcher: answer([role("Tiny Startup", { title: "Board Member", ...started }), role("Stripe", { title: "Director" })]),
+    now,
+    force: true,
+  });
+  check("…while a promotion at the main job still shows", (await jobOf()) === "Director at Stripe", await jobOf());
+
   // No baseline at all: the first history fills title/company without calling it a move.
   const [blank] = await db
     .insert(contacts)

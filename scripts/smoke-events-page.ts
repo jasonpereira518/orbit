@@ -128,6 +128,9 @@ function main() {
     // The rule that keeps the plan cap honest: the connector fills the roster, the human
     // decides who becomes a contact.
     const sync = code("src/lib/events/sync.ts");
+    const actions = readFileSync("src/actions/events.ts", "utf8");
+    const listing = actions.slice(actions.indexOf("export async function listEventsByTab"), actions.indexOf("export async function listHiddenEvents"));
+    check("opening the page never hides an event (it undid Add back)", listing.length > 0 && !listing.includes("dismiss"));
     check("the background sync never calls ingestEvents", !sync.includes("ingestEvents"));
 
     // theme.ts is imported by a client component, so it must stay free of server-only deps.

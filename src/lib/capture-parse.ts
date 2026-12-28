@@ -219,7 +219,8 @@ export async function runCaptureParse(
   }
 
   // Auto-detect pasted ICS / email forwards when caller didn't supply hints.
-  const detected = normalizePastedCaptureText(notes);
+  const timeZone = opts.timeZone ?? (await viewerTimeZone(userId));
+  const detected = await normalizePastedCaptureText(notes, timeZone);
 
   // URLs sitting inside real notes: resolve them first so the model attaches a role and
   // company to the right person instead of guessing from a slug, or leaving the URL as
@@ -266,7 +267,6 @@ export async function runCaptureParse(
   ]);
   // The user's day, not the server's (UTC): relative phrases, the year of "March 3", and
   // which dates are already past are all read against it.
-  const timeZone = opts.timeZone ?? (await viewerTimeZone(userId));
   const today = userDayAnchor(timeZone, opts.now ?? new Date());
   const mergedHints: CaptureParseHints = {
     eventDate: hints?.eventDate || detected.hints.eventDate || null,

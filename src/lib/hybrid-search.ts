@@ -155,9 +155,24 @@ function escapeLikeValue(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
 }
 
-function anyLike(column: SQL, values: string[]): SQL {
+/**
+ * `column` (already lower-cased) names one of `values`: "box" is not in Dropbox, "mit" not in
+ * Smith College, "ny" not in Germany. A value has to START a word ("penn" finds
+ * Pennsylvania); one of three letters or fewer must be the whole word. With `inside`, a longer
+ * value may sit anywhere, for the loose labels where that helps ("tech" finds Fintech).
+ *
+ * The LIKE stays in front of the regex: it is what an index can serve, and the cheaper test.
+ */
+function anyNamed(column: SQL, values: string[], opts: { inside?: boolean } = {}): SQL {
   return sql`(${sql.join(
-    values.map((v) => sql`${column} like ${`%${escapeLikeValue(v.toLowerCase())}%`}`),
+    values.map((raw) => {
+      const v = raw.toLowerCase();
+      const like = sql`${column} like ${`%${escapeLikeValue(v)}%`}`;
+      const short = v.length <= 3;
+      if (opts.inside && !short) return like;
+      const word = `(^|[^[:alnum:]])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${short ? "([^[:alnum:]]|$)" : ""}`;
+      return sql`(${like} and ${column} ~ ${word})`;
+    }),
     sql` or `
   )})`;
 }
@@ -186,11 +201,11 @@ function anyLike(column: SQL, values: string[]): SQL {
 /**
  * "Went to one of these schools": the contact's own `school`, or an education entry from
  * their stored LinkedIn history. Shared by chat's `schools` filter and the Contacts list's
- * School filter, so the two can't disagree about who is an alum. Substring, case-insensitive.
+ * School filter, so the two can't disagree about who is an alum. By word (`anyNamed`).
  * The outer query must read FROM `contacts` unaliased.
  */
 export function schoolCondition(userId: string, schools: string[]): SQL {
-  return sql`(${anyLike(sql`lower(coalesce(contacts.school, ''))`, schools)} or ${experienceExists(
+  return sql`(${anyNamed(sql`lower(coalesce(contacts.school, ''))`, schools)} or ${experienceExists(
     userId,
     schools,
     ["education"]
@@ -204,13 +219,7 @@ function experienceExists(userId: string, values: string[], kinds: readonly stri
       and ce.user_id = ${userId}
       and ce.user_id = contacts.user_id
       and ce.kind in (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})
-      and (${sql.join(
-        values.map(
-          (v) =>
-            sql`ce.organization_normalized like ${`%${escapeLikeValue(v.toLowerCase())}%`}`
-        ),
-        sql` or `
-      )})
+      and ${anyNamed(sql`ce.organization_normalized`, values)}
   )`;
 }
 
@@ -233,7 +242,7 @@ function filterCondition(
   const companies = clean(filters.companies);
   if (companies.length) {
     parts.push(
-      sql`(${anyLike(sql`lower(coalesce(contacts.company, ''))`, companies)} or ${experienceExists(
+      sql`(${anyNamed(sql`lower(coalesce(contacts.company, ''))`, companies)} or ${experienceExists(
         userId,
         companies,
         ["role"]
@@ -241,12 +250,12 @@ function filterCondition(
     );
   }
   const industries = clean(filters.industries);
-  if (industries.length) parts.push(anyLike(sql`lower(coalesce(contacts.industry, ''))`, industries));
+  if (industries.length) parts.push(anyNamed(sql`lower(coalesce(contacts.industry, ''))`, industries, { inside: true }));
   const schools = clean(filters.schools);
   if (schools.length) parts.push(schoolCondition(userId, schools));
   // A country arrives as itself plus its cities (chat-retrieval's understandQuery): up to 8.
   const locations = clean(filters.locations, 8);
-  if (locations.length) parts.push(anyLike(sql`lower(coalesce(contacts.location, ''))`, locations));
+  if (locations.length) parts.push(anyNamed(sql`lower(coalesce(contacts.location, ''))`, locations));
 
   const tagNames = clean(filters.tags);
   if (tagNames.length) {
@@ -254,10 +263,7 @@ function filterCondition(
       select 1 from contact_tags ct
       join tags t on t.id = ct.tag_id
       where ct.contact_id = contacts.id
-        and (${sql.join(
-          tagNames.map((t) => sql`lower(t.name) like ${`%${escapeLikeValue(t.toLowerCase())}%`}`),
-          sql` or `
-        )})
+        and ${anyNamed(sql`lower(t.name)`, tagNames, { inside: true })}
     )`);
   }
 
