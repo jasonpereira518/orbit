@@ -17,6 +17,20 @@ export function nameKey(s: string | null | undefined): string {
     .trim();
 }
 
+/** Letters that stay as they are without their accents, and that people type as plain ones: "Soren" for "Søren". */
+export const PLAIN_LETTERS = { from: "øØłŁđĐðÐı", to: "oollddddi" };
+
+/**
+ * Lower case without accents, so that "Jose" finds José. Only the marks Latin, Greek and
+ * Cyrillic letters carry are dropped: in Japanese, Thai or Hindi a mark is part of the letter or
+ * word. Unlike `nameKey` it keeps punctuation. `foldedSql` in `contact-search-rank.ts` is the
+ * same in SQL.
+ */
+export function foldAccents(text: string): string {
+  const plain = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
+  return plain.replace(/[øØłŁđĐðÐı]/g, (letter) => PLAIN_LETTERS.to[PLAIN_LETTERS.from.indexOf(letter)]).toLowerCase();
+}
+
 export function nameTokens(s: string | null | undefined): string[] {
   const key = nameKey(s);
   return key ? key.split(" ") : [];

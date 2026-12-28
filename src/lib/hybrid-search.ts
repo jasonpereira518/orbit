@@ -11,6 +11,9 @@ import { hasHappened } from "@/lib/interaction-provenance";
 import { opensAhead } from "@/lib/viewer-time-zone";
 import {
   applyNameMatchPolicy,
+  foldedSql,
+  hasAccentsSql,
+  leftOutSql,
   nameMatchTier,
   nameMatchTierSql,
   NO_NAME_MATCH,
@@ -18,8 +21,10 @@ import {
 } from "@/lib/contact-search-rank";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { cosineSimilarity } from "@/lib/ai";
+import { foldAccents } from "@/lib/names/key";
 import { reportAndContinue } from "@/lib/report-error";
 import { loadSearchContext } from "@/lib/search-context";
+import { splitExclusions } from "@/lib/search-exclusions";
 import { contenders, fitOf, goalMatcher, MEANING_FLOOR, nameLikeness, nameRestMatcher, orderCandidates, wholeNameMatcher, type Candidate } from "@/lib/search-fit";
 import { MAX_WORDS, parseSearchRequest, wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { SAYS_NOT_WHO } from "@/lib/search-vocabulary";
@@ -463,7 +468,7 @@ type NameRow = {
  * room for a Lawrence.
  */
 export function namesLike(query: string, people: SQL, armLimit: number): SQL | null {
-  const q = query.trim().toLowerCase();
+  const q = foldAccents(query.trim());
   if (!q) return null;
   const trigramActive = q.length >= 3 && isTrigramAvailable();
   const prefixPattern = `${escapeLikeValue(q)}%`;
@@ -482,16 +487,24 @@ export function namesLike(query: string, people: SQL, armLimit: number): SQL | n
     trigramActive ? sql`(${lowered} like ${prefixPattern} or ${lowered} % ${q})` : sql`${lowered} like ${prefixPattern}`;
   const predicate = sql`((${mayBeAlike(sql`contacts.full_name`)}${isAlike(name)})
         or (${mayBeAlike(sql`contacts.company`)}${isAlike(company)}))`;
+  // No index has them without their accents, so whoever has any is looked at apart.
+  const [fullName, employer] = [sql`contacts.full_name`, sql`coalesce(contacts.company, '')`];
+  const accented = sql`((${hasAccentsSql(fullName)} and ${isAlike(foldedSql(fullName))})
+        or (${hasAccentsSql(employer)} and ${isAlike(foldedSql(employer))}))`;
   const namesFirst = isOneWord(query) ? sql`${nameMatchTierSql(query)}, ` : sql``;
   const orderBy = trigramActive
     ? sql`greatest(
-        similarity(lower(contacts.full_name), ${q}),
-        similarity(lower(coalesce(contacts.company, '')), ${q})
+        similarity(${foldedSql(fullName)}, ${q}),
+        similarity(${foldedSql(employer)}, ${q})
       ) desc, lower(contacts.full_name) asc`
     : sql`lower(contacts.full_name) asc`;
+  const found = (matches: SQL) => sql`
+      select contacts.id, contacts.closeness, contacts.full_name, contacts.preferred_name, contacts.company
+      from ${people} and ${matches}`;
   return sql`
-    select contacts.id, contacts.closeness, contacts.full_name, contacts.preferred_name, contacts.company
-    from ${people} and ${predicate}
+    select * from (${found(predicate)}
+      union ${found(accented)}
+    ) contacts
     order by ${namesFirst}${orderBy}
     limit ${armLimit}`;
 }
@@ -815,14 +828,19 @@ async function wordsAndNames(
 /** `given` is what to look for in place of what was typed. */
 async function search(
   userId: string,
-  options: HybridSearchOptions,
+  asked: HybridSearchOptions,
   shared: Shared,
   given?: SearchRequest
 ): Promise<RankedContact[]> {
+  const exclusions = splitExclusions(asked.query);
+  const { query } = exclusions;
+  const options = { ...asked, query };
   const limit = Math.min(Math.max(options.limit ?? 12, 1), 80);
   /** For each arm but the words, and for how many of the people found are read in full. */
   const armLimit = Math.max(limit * 2, 40);
-  const filter = filterCondition(userId, options.filters);
+  const chosen = filterCondition(userId, options.filters);
+  const leftOut = leftOutSql(exclusions);
+  const filter = leftOut ? sql`(${chosen ?? sql`true`} and not ${leftOut})` : chosen;
   const { request, credited } = given ? { request: given, credited: [] } : readRequest(options.query, options.filters);
   const guaranteed = request.words.map((_, i) => (credited.includes(i) ? 1 : 0));
   const useContext = options.context !== false;
@@ -837,6 +855,18 @@ async function search(
       const goalsAlone = { goals: { ...shared.goals, inTime: () => shared.goals.all }, embedding: Promise.resolve(null) };
       return search(userId, { ...options, query: "", onInstant: undefined }, goalsAlone, byGoals);
     }
+  }
+
+  // "People not at Google" says only who is not meant, so it is everyone else, the closest first.
+  if (leftOut && exclusions.everyoneElse) {
+    const db = await getDb();
+    const rest = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, userId), filter!))
+      .orderBy(sql`${contacts.closeness} desc nulls last`, contacts.id).limit(limit);
+    const ids = rest.map(({ id }) => id);
+    tellFirst(options.onInstant, ids);
+    if (!ids.length) return [];
+    const { profiles } = await hydrate(userId, ids, fuse([{ arm: "fts", ids }]), filter, options.withProse ?? true, []);
+    return withRelevance(profiles.sort((a, b) => b.rrfScore - a.rrfScore), () => 0);
   }
 
   const lexical = wordsAndNames(userId, request, options, { filter, credited, armLimit }).then(({ named, ...words }) => {
@@ -907,8 +937,8 @@ async function search(
   // Recall guard: an over-narrow filter should widen, not starve. Filtered hits stay first
   // (spec-mandated order); backfill is appended after them on a scale of its own, strictly
   // below the lowest filtered relevance, so that the merged array never rises.
-  if (filter && results.length < Math.ceil(limit / RECALL_GUARD_DIVISOR)) {
-    const unfiltered = await search(userId, { ...options, filters: null, onInstant: undefined }, shared);
+  if (chosen && results.length < Math.ceil(limit / RECALL_GUARD_DIVISOR)) {
+    const unfiltered = await search(userId, { ...asked, filters: null, onInstant: undefined }, shared);
     const seen = new Set(results.map((h) => h.id));
     const backfill = unfiltered.filter((h) => !seen.has(h.id)).slice(0, limit - results.length);
     const lowest = results.at(-1)?.relevance;

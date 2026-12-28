@@ -117,6 +117,7 @@ import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
 import { reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
+import { nameAliases } from "@/lib/name-mentions";
 import {
   findRelatedContacts,
   interestTextPattern,
@@ -124,7 +125,6 @@ import {
   JS_WHITESPACE_AS_SPACES,
   likeBody,
   mentionLikePatterns,
-  nameAliases,
   relatedCandidateFilter,
   type RelatedContact,
   type RelatedContactCandidate,

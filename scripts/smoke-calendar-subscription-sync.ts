@@ -19,6 +19,7 @@
  * database. Stop any dev server on this worktree before running — PGlite is single-writer.
  */
 import "./smoke/_env";
+import { ownResponse } from "../src/lib/calendar-classify";
 import { run } from "./smoke/_env";
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
@@ -173,6 +174,69 @@ run(async () => {
     check("an Outlook series stored at the wrong time is corrected, not logged twice", fixed.length === 2 && fixed.every((r) => r.at.endsWith("T09:30")), JSON.stringify(fixed));
   } finally {
     globalThis.fetch = realFetch;
+  }
+
+  // --- a feed with no guest list: Google's own calendar link leaves guests out, so the people
+  // are in the description or the title. And a link with "Your email on this calendar" left
+  // blank must not make the user someone they met.
+  {
+    const at = (days: number) => icsUtc(new Date(now.getTime() - days * 86400000));
+    const meeting = (uid: string, title: string, days: number, ...more: string[]) => [
+      "BEGIN:VEVENT", `UID:${uid}`, `SUMMARY:${title}`, `DTSTART:${at(days)}`, `DTEND:${at(days - 1 / 48)}`, ...more, "END:VEVENT",
+    ];
+    const syncFeed = async (events: string[][]) => {
+      globalThis.fetch = (async () =>
+        new Response(["BEGIN:VCALENDAR", ...events.flat(), "END:VCALENDAR"].join("\r\n"), { status: 200, headers: { "Content-Type": "text/calendar" } })) as typeof fetch;
+      try {
+        const [feed] = await db.insert(calendarSubscriptions).values({ userId: USER, icsUrl: "https://93.184.216.34/guests.ics", enabled: 1 }).returning();
+        await syncCalendarSubscription(USER, feed!.id);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+      return rowsOf<{ name: string; meetings: number }>(
+        await db.execute(sql`SELECT c.full_name AS name, count(i.id)::int AS meetings FROM contacts c LEFT JOIN interactions i ON i.contact_id = c.id WHERE c.user_id = ${USER} GROUP BY c.id, c.full_name ORDER BY c.full_name`)
+      ).map((r) => `${r.name}:${r.meetings}`);
+    };
+    await db.execute(sql`DELETE FROM user_settings WHERE user_id = ${USER}`);
+    await db.execute(sql`INSERT INTO user_settings (user_id, email, first_name, last_name) VALUES (${USER}, 'jordan@example.com', 'Jordan', 'Kim')`);
+
+    await reset();
+    await db.execute(sql`INSERT INTO contacts (user_id, full_name, email) VALUES (${USER}, 'Maya Chen', 'maya@example.com'), (${USER}, 'José O''Neil', NULL), (${USER}, 'Anna', NULL), (${USER}, 'Jordan', NULL), (${USER}, 'Sam Lee', NULL), (${USER}, 'Sam Lee', NULL)`);
+    const titled = await syncFeed([
+      meeting("t1", "Coffee with Maya Chen", 3),
+      meeting("t2", "1:1 José O'Neil", 4),
+      meeting("t3", "Coffee", 5, "DESCRIPTION:Guests: Lee Wong <lee@example.com>\\, Jordan Kim"),
+      // A page that only links an address, and a name that is not all of the name.
+      meeting("t9", "Meeting with Finance", 5, "DESCRIPTION:Questions: mailto:kate.jones@vendor.com"),
+      meeting("t10", "Lunch with Anna O'Neil", 5),
+      // Not a contact yet. One made from a title alone came back whenever it was renamed or deleted.
+      meeting("t11", "1:1 Raj Patel", 5),
+      meeting("t12", "1:1 Weekly Sync", 5),
+      // No telling which of the two it was, and a third would not help.
+      meeting("t4", "Call with Sam Lee", 6),
+      // Titles that read like a name, and are none.
+      meeting("t5", "Linear Algebra", 7),
+      meeting("t6", "Office Hours", 8),
+      meeting("t7", "Coffee with Mom", 9),
+      meeting("t8", "Interview with Jordan Kim", 10),
+      meeting("t13", "Jordan <> Maya Chen", 11),
+    ]);
+    check("a title or a description that names someone logs the meeting", ["José O'Neil:1", "Lee Wong:1", "Maya Chen:1"].every((row) => titled.includes(row)), titled.join(", "));
+    check("and makes nobody out of a title, or of the user", titled.join() === "Anna:0,Jordan:0,José O'Neil:1,Lee Wong:1,Maya Chen:1,Sam Lee:0,Sam Lee:0", titled.join(", "));
+
+    await reset();
+    const invited = await syncFeed([
+      meeting("g1", "Coffee with Maya", 3, "ORGANIZER;CN=Jordan Kim:mailto:jordan@example.com", "ATTENDEE;CN=Jordan Kim;PARTSTAT=ACCEPTED:mailto:jordan@example.com", "ATTENDEE;CN=Maya Chen;PARTSTAT=ACCEPTED:mailto:maya@example.com"),
+      // An address of theirs Orbit has never seen, under their own name.
+      meeting("g2", "Coffee again", 4, "ATTENDEE;CN=Jordan Kim:mailto:jk@elsewhere.com", "ATTENDEE;CN=Maya Chen:mailto:maya@example.com"),
+    ]);
+    check("with their own address left blank, the user is not a contact of theirs", invited.join() === "Maya Chen:2", invited.join(", "));
+
+    const answered = (home: string, work: string) => ownResponse({
+      attendees: [{ name: "", email: "jordan@home.com", partstat: home }, { name: "", email: "jordan@work.com", partstat: work }],
+    } as never, ["jordan@home.com", "jordan@work.com"]);
+    check("a meeting declined at one address and accepted at the other was accepted", answered("DECLINED", "ACCEPTED") === "ACCEPTED" && answered("NEEDS-ACTION", "DECLINED") === "DECLINED");
+    await reset();
   }
 
   // --- a recurring series produces AT MOST ONE post-meeting follow-up, not one per occurrence
