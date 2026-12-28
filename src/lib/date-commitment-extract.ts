@@ -275,12 +275,16 @@ export function deriveMonthDay(phrase: string): MonthDay | null {
 }
 
 /**
- * Resolves to a concrete date. When the note stated no year we take the nearest FUTURE
- * occurrence — the opposite of `parseInteractionDateFromNotes`, which assumes a past
- * interaction and walks the year backwards. Reusing that here would send "kickoff Jan 8"
- * captured in December into the year that just ended.
+ * Resolves to a concrete date. When the note stated no year we take the next occurrence
+ * after the note was WRITTEN — the opposite of `parseInteractionDateFromNotes`, which assumes
+ * a past interaction and walks the year backwards. Reusing that here would send "kickoff
+ * Jan 8" captured in December into the year that just ended.
+ *
+ * From the note's date, not today: "by Dec 1" in a November note read on Dec 22 is a deadline
+ * that has passed, not one eleven months away. Never from later than today, so notes about a
+ * meeting still to come read "Dec 28" as this December. The caller drops what is past.
  */
-function resolveDate(md: MonthDay, today: Date) {
+export function resolveDate(md: MonthDay, opts: { today: Date; anchor: Date }) {
   if (md.month < 0 || md.month > 11 || md.day < 1 || md.day > 31) return null;
 
   if (md.statedYear != null) {
@@ -289,10 +293,11 @@ function resolveDate(md: MonthDay, today: Date) {
     return { date: d, yearInferred: false };
   }
 
-  const d = new Date(today.getFullYear(), md.month, md.day, 12, 0, 0, 0);
+  const from = opts.anchor < opts.today ? opts.anchor : opts.today;
+  const d = new Date(from.getFullYear(), md.month, md.day, 12, 0, 0, 0);
   if (Number.isNaN(d.getTime()) || d.getMonth() !== md.month) return null;
-  if (d < startOfLocalDay(today)) {
-    d.setFullYear(today.getFullYear() + 1);
+  if (d < startOfLocalDay(from)) {
+    d.setFullYear(from.getFullYear() + 1);
   }
   return { date: d, yearInferred: true };
 }
@@ -368,7 +373,7 @@ export function validateCommitments(
     } else {
       // 3. Absolute: the phrase names a calendar date; the model's ISO must agree.
       const md = deriveMonthDay(phrase)!;
-      const resolved = resolveDate(md, today);
+      const resolved = resolveDate(md, { today, anchor });
       if (!resolved) {
         rejected.unverifiable += 1;
         continue;

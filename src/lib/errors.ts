@@ -316,6 +316,17 @@ export function aiProviderErrorMessage(err: unknown, provider: string): string {
   return AI_FAILURE_COPY.other(provider);
 }
 
+/**
+ * `aiProviderErrorMessage` as an error that keeps the provider's HTTP status, and nothing else
+ * of the original. The copy says "your API key" for any message that mentions one, so
+ * `runOnGrant` needs the status to tell a refused key from a bad request.
+ */
+export function aiProviderError(err: unknown, provider: string): Error {
+  const reworded = new Error(aiProviderErrorMessage(err, provider));
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? Object.assign(reworded, { status }) : reworded;
+}
+
 /** Orbit's own failures inside `lib/ai.ts`: already worded, never rewritten as a provider fault. */
 const AI_SENTINEL_MESSAGES = new Set<string>([
   "Empty AI response",
@@ -336,7 +347,7 @@ export function asAiProviderError(err: unknown, provider: string): Error {
   if (err instanceof Error && err.message.startsWith("Failed to parse AI JSON")) {
     return new Error(AI_INCOMPLETE_MESSAGE);
   }
-  return new Error(aiProviderErrorMessage(err, provider));
+  return aiProviderError(err, provider);
 }
 
 /**

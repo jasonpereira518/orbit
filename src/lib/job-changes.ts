@@ -119,6 +119,8 @@ export type DetectedJobChange = {
   startedYear: number | null;
   startedMonth: number | null;
   dedupeKey: string;
+  /** At one of several jobs held at once: an advisor or board seat added on top, not a move. */
+  alongside?: boolean;
 };
 
 export type StoredJobChange = DetectedJobChange & {
@@ -212,6 +214,7 @@ export function detectJobChanges(before: JobBaseline, after: IncomingExperience[
           startedYear: role.startYear,
           startedMonth: role.startMonth,
           dedupeKey: hashKey(["title_change", key, titleKey(prev.title), titleKey(role.title)]),
+          ...(prevKeys.size > 1 ? { alongside: true } : {}),
         });
       }
       continue;
@@ -230,6 +233,7 @@ export function detectJobChanges(before: JobBaseline, after: IncomingExperience[
       startedYear: role.startYear,
       startedMonth: role.startMonth,
       dedupeKey: hashKey(["joined", employerKey(replaced?.organization), key, titleKey(role.title)]),
+      ...(prevCurrent.length > 0 && !replaced ? { alongside: true } : {}),
     });
   }
 
@@ -368,9 +372,17 @@ export async function recordJobChanges(
   const newChanges = changes.filter((c) => fresh.has(c.dedupeKey));
   if (!newChanges.length) return [];
 
+  const contact = await db.query.contacts.findFirst({
+    where: and(eq(contacts.userId, userId), eq(contacts.id, contactId)),
+    columns: { fullName: true, company: true },
+  });
+
   // 1. The contact follows the new role, so lists, search and the graph show where they
-  //    are now. The old values live on in the log.
-  const current = newChanges.find((c) => c.kind === "joined") ?? newChanges.find((c) => c.kind === "title_change");
+  //    are now. The old values live on in the log. A role taken on ALONGSIDE the main job, or
+  //    a new title at a second one, is logged and shown but does not become the main job.
+  const mainEmployer = employerKey(contact?.company);
+  const main = newChanges.filter((c) => !c.alongside || !mainEmployer || employerKey(c.toOrg) === mainEmployer);
+  const current = main.find((c) => c.kind === "joined") ?? main.find((c) => c.kind === "title_change");
   if (current?.toOrg) {
     await updateContactForUser(
       userId,
@@ -416,10 +428,6 @@ export async function recordJobChanges(
   //    first search after a long gap happened to find years late, and never for leaving.
   const nudge = newChanges.find((c) => isCongratsWorthy(c, now));
   if (nudge) {
-    const contact = await db.query.contacts.findFirst({
-      where: and(eq(contacts.userId, userId), eq(contacts.id, contactId)),
-      columns: { fullName: true },
-    });
     const name = contact?.fullName?.split(/\s+/)[0] || "They";
     await db
       .insert(aiSuggestions)
@@ -505,7 +513,8 @@ export async function getRecentMoveLines(
  * The newest logged move, shaped as the extension's page diff, for its congratulations
  * opener when the page itself shows nothing new — the move was already noticed by a web
  * search, so the page and Orbit agree. Only a recent move: congratulating someone on a job
- * they started a year ago reads as not paying attention.
+ * they started a year ago reads as not paying attention. And only one at the job they are
+ * shown with: a board seat added on top is no change of company.
  */
 export async function recentMoveAsFieldChanges(
   userId: string,
@@ -514,19 +523,26 @@ export async function recentMoveAsFieldChanges(
 ): Promise<FieldChange[]> {
   const db = await getDb();
   const since = new Date(now.getTime() - CONGRATS_MAX_AGE_MONTHS * 30 * 86_400_000);
-  const [move] = await db
-    .select()
-    .from(contactCareerMoves)
-    .where(
-      and(
-        eq(contactCareerMoves.userId, userId),
-        eq(contactCareerMoves.contactId, contactId),
-        inArray(contactCareerMoves.kind, ["joined", "title_change"]),
-        gte(contactCareerMoves.detectedAt, since)
+  const [moves, contact] = await Promise.all([
+    db
+      .select()
+      .from(contactCareerMoves)
+      .where(
+        and(
+          eq(contactCareerMoves.userId, userId),
+          eq(contactCareerMoves.contactId, contactId),
+          inArray(contactCareerMoves.kind, ["joined", "title_change"]),
+          gte(contactCareerMoves.detectedAt, since)
+        )
       )
-    )
-    .orderBy(desc(contactCareerMoves.detectedAt))
-    .limit(1);
+      .orderBy(desc(contactCareerMoves.detectedAt)),
+    db.query.contacts.findFirst({
+      where: and(eq(contacts.userId, userId), eq(contacts.id, contactId)),
+      columns: { company: true },
+    }),
+  ]);
+  const mainEmployer = employerKey(contact?.company);
+  const move = moves.find((m) => m.toOrg && (!mainEmployer || employerKey(m.toOrg) === mainEmployer));
   if (!move?.toOrg) return [];
   const changes: FieldChange[] = [];
   if (move.kind === "joined") changes.push({ field: "company", from: move.fromOrg, to: move.toOrg });

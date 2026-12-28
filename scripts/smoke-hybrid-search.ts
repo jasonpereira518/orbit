@@ -15,8 +15,9 @@ import "./smoke/_env";
 
 import { eq } from "drizzle-orm";
 import { getDb, isPgvectorAvailable } from "../src/db";
-import { contacts, contactEmbeddings, tags, contactTags } from "../src/db/schema";
+import { contacts, contactEmbeddings, contactExperiences, tags, contactTags } from "../src/db/schema";
 import { hybridSearchContacts } from "../src/lib/hybrid-search";
+import { contentTokens } from "../src/lib/search-tokens";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 
 const U = "smoke-hybrid-user";
@@ -232,6 +233,32 @@ async function main() {
     "underscore is not treated as a SQL wildcard",
     !hits.some((h) => h.id === wendy.id && h.filterMatched)
   );
+
+  // 11. A filter names a thing; it does not spell part of another. "Box" is not Dropbox and
+  // "MIT" is not Smith College, whether that is the contact's own field or their history.
+  const [boxer] = await db.insert(contacts).values({ userId: U, fullName: "Bo Real", company: "Box, Inc.", school: "MIT" }).returning();
+  const [dropper] = await db.insert(contacts).values({ userId: U, fullName: "Di Lookalike", company: "Dropbox", school: "Smith College" }).returning();
+  const [past] = await db.insert(contacts).values({ userId: U, fullName: "Pat Past", company: "Figma" }).returning();
+  await db.insert(contactExperiences).values([
+    { userId: U, contactId: past.id, kind: "role", organization: "Dropbox", organizationNormalized: "dropbox", source: "web" },
+    { userId: U, contactId: dropper.id, kind: "role", organization: "Box", organizationNormalized: "box", source: "web" },
+  ]);
+  const matched = async (query: string, filters: NonNullable<Parameters<typeof hybridSearchContacts>[1]["filters"]>) =>
+    (await hybridSearchContacts(U, { query, filters })).filter((h) => h.filterMatched).map((h) => h.fullName).sort().join();
+  check("company filter: Box finds Box, then or now, and not Dropbox", (await matched("Bo Di Pat", { companies: ["Box"] })) === "Bo Real,Di Lookalike", await matched("Bo Di Pat", { companies: ["Box"] }));
+  check("school filter: MIT is not Smith College", (await matched("Bo Di Pat", { schools: ["MIT"] })) === "Bo Real", await matched("Bo Di Pat", { schools: ["MIT"] }));
+  check("a longer name still matches from the start of a word", (await matched("Bo Di Pat", { companies: ["Drop"] })) === "Di Lookalike,Pat Past", await matched("Bo Di Pat", { companies: ["Drop"] }));
+  void boxer;
+
+  // 12. Two letters are a subject too: AI, VC, EY. "in", "do" and "I" are not.
+  check("a question about AI is about AI", contentTokens("Who do I know in AI?").join() === "ai", contentTokens("Who do I know in AI?").join());
+  check("…and a sentence with nothing in it is about nothing", contentTokens("so who is up for it, if we go by 20 of us?").length === 0, contentTokens("so who is up for it, if we go by 20 of us?").join());
+  const [aiPerson] = await db.insert(contacts).values({ userId: U, fullName: "Noor Haddad", company: "Initech", notes: "Works on AI safety." }).returning();
+  const [airbnb] = await db.insert(contacts).values({ userId: U, fullName: "Remy Stone", company: "Figma" }).returning();
+  await db.insert(contactExperiences).values({ userId: U, contactId: airbnb.id, kind: "role", organization: "Airbnb", organizationNormalized: "airbnb", source: "web" });
+  hits = await hybridSearchContacts(U, { query: "Who do I know in AI?" });
+  check("the search finds them", hits.some((h) => h.id === aiPerson.id), JSON.stringify(hits.map((h) => h.fullName)));
+  check("…and not everyone who worked at Airbnb", !hits.some((h) => h.id === airbnb.id), JSON.stringify(hits.map((h) => h.fullName)));
 
   await cleanup(db);
 }

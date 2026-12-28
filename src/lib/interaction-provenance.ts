@@ -7,7 +7,7 @@
  * into a message is not evidence a meeting happened. They stay on the timeline; they are
  * excluded from recency, closeness and "last touch".
  */
-import { isNull, ne, or, type SQL } from "drizzle-orm";
+import { isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { interactions } from "@/db/schema";
 
 import { AI_DERIVED_SOURCE } from "@/lib/touch-kinds";
@@ -17,6 +17,33 @@ export { AI_DERIVED_SOURCE };
 /** WHERE fragment: the row is a real touch (anything but an AI-derived event). */
 export function countsAsTouch(): SQL {
   return or(isNull(interactions.source), ne(interactions.source, AI_DERIVED_SOURCE))!;
+}
+
+/**
+ * WHERE fragment: the row's date has come. Calendar sync logs meetings up to 60 days ahead, and
+ * a call next month says nothing yet about how close two people are. The day of slack covers a
+ * date typed ahead of UTC and any drift between the app's clock and the database's.
+ */
+export function hasHappened(): SQL {
+  return sql`${interactions.interactionDate} <= now() + interval '1 day'`;
+}
+
+/** The latest touch that has happened, read in the scan the scorers already make. */
+export const lastTouchAggregate = () =>
+  sql<Date | null>`max(${interactions.interactionDate}) filter (where ${hasHappened()})`.mapWith(
+    interactions.interactionDate
+  );
+
+/**
+ * The date recency is scored on. `contacts.last_interaction_at` runs ahead of today when a
+ * synced meeting is still to come, which read as "you spoke today" for up to two months: then
+ * the last touch that did happen is used instead.
+ */
+export function scoredLastTouch(
+  lastInteractionAt: Date | string | null,
+  lastTouchAt: Date | null | undefined
+): Date | string | null {
+  return lastInteractionAt && new Date(lastInteractionAt).getTime() > Date.now() ? (lastTouchAt ?? null) : lastInteractionAt;
 }
 
 /** Row-level `countsAsTouch`, for interactions already loaded. */

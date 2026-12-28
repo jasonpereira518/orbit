@@ -53,6 +53,11 @@ const goodEvidence: RadarEvidence = {
 const kept = verifyPick(card([owed, tier], [goodEvidence]), index);
 t.check("a card whose lead is proven survives", kept !== null && kept.evidence.length === 1);
 
+const steering: RadarReason = { code: "steering_match", label: "Matches your Radar steering focus", points: 14 };
+const semantic: RadarReason = { code: "semantic_fit", label: "Deep alignment with what you’re working on", points: 9 };
+t.check("steering toward someone never costs them a proven card", verifyPick(card([steering, semantic, owed], [goodEvidence]), index) !== null);
+t.check("and never makes one by itself", verifyPick(card([steering, semantic], [goodEvidence]), index) === null);
+
 t.check(
   "a card whose lead has no evidence at all is dropped",
   verifyPick(card([owed, tier], []), index) === null

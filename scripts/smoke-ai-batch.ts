@@ -354,6 +354,22 @@ async function main() {
     check("  and the row says why", settled?.status === "failed" && Boolean(settled.errorMessage));
   }
 
+  console.log("\nA finished batch is collected, whatever changed since it was sent");
+  {
+    await account(USER, "gemini");
+    await contactWithThread(USER);
+    batchDone = false;
+    await submitRelationshipBatch(USER);
+    batchDone = true;
+    await db.update(userSettings).set({ aiProvider: "openai", aiModel: "gpt-4o-mini" }).where(eq(userSettings.userId, USER));
+    const [job] = await listPendingBatchJobs();
+    const switched = await pollAiBatch(job);
+    check("after switching to another provider", switched.state === "ready", JSON.stringify(switched));
+    // (Out of credits on Orbit's key is pinned in smoke-ai-access, which may set that key.)
+    await settleBatchJob(job, "applied", null);
+    batchDone = false;
+  }
+
   console.log("\nA batch on Orbit's key holds its estimate against the credits");
   {
     // A batch on Orbit's key has spent the money but written no usage rows yet — its

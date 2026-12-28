@@ -10,7 +10,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import { hhmmInZone, isHandle, userTimeZone } from "@/lib/meeting-context";
-import { freeSlots } from "@/lib/calendar-free";
+import { eventDays, freeSlots } from "@/lib/calendar-free";
 import type { ParsedQuery } from "@/lib/chat-retrieval";
 
 /** The mirror holds two weeks; a question about further out gets what there is. */
@@ -83,6 +83,12 @@ export async function loadChatCalendar(
       ? list.filter((e) => attendeeMatches(e.title, person) || e.attendees.some((a) => attendeeMatches(a.name, person)))
       : list
     ).filter((e) => e.selfResponse !== "declined");
+  // The query reads instants, and an all-day event's are UTC: near either edge of the window it
+  // can return the day before or after the one asked about.
+  const inWindow = (e: CalendarEventRow) => {
+    const days = eventDays(e, tz);
+    return !e.allDay || (days.first <= endDay && days.last >= firstDay);
+  };
   const withPast = Boolean(options.recentPast) && firstDay === today;
   const [rows, pastRows] = await Promise.all([
     listUpcomingEvents(userId, { from, to, limit: person ? 200 : 60 }),
@@ -90,7 +96,7 @@ export async function loadChatCalendar(
       ? listUpcomingEvents(userId, { from: new Date(now.getTime() - EVENTS_WINDOW_PAST_MS), to: now, limit: 40 })
       : Promise.resolve([] as CalendarEventRow[]),
   ]);
-  const linked = await relinkEvents(userId, keep(rows));
+  const linked = await relinkEvents(userId, keep(rows).filter(inWindow));
   const shown = linked.slice(0, MAX_EVENTS);
   // Started before now and not still running into the upcoming list above.
   const shownIds = new Set(shown.map((e) => e.id));
@@ -125,18 +131,22 @@ export async function loadChatCalendar(
   };
 
   const dayLabel = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
+  const labelOf = (ymd: string) => dayLabel.format(fromWallClockInput(`${ymd}T12:00`, tz) ?? now);
   const lines: string[] = [];
   const byDay = new Map<string, CalendarEventRow[]>();
   for (const e of shown) {
-    const d = ymdInZone(e.startAt, tz);
-    byDay.set(d, [...(byDay.get(d) ?? []), e]);
+    const { first, last } = eventDays(e, tz);
+    // A trip is on every day of it, not only the day it began.
+    for (let d = e.allDay && first < firstDay ? firstDay : first; d <= last && d <= endDay; d = addDaysYmd(d, 1)) {
+      byDay.set(d, [...(byDay.get(d) ?? []), e]);
+    }
   }
   // Availability needs every day in the window, meetings or not.
   const days = availability
     ? Array.from({ length: Math.min(MAX_DAYS, Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000))) }, (_, i) =>
         addDaysYmd(firstDay, i)
       ).filter((d) => d <= endDay)
-    : [...byDay.keys()];
+    : [...byDay.keys()].sort();
   const eventLine = (e: CalendarEventRow) => {
     const known = e.attendees.filter((a) => a.contactId).map(nameOf);
     const others = e.attendeeCount - known.length;
@@ -147,13 +157,13 @@ export async function loadChatCalendar(
   if (past.length) {
     lines.push("Already happened:");
     for (const e of past) {
-      lines.push(`- ${dayLabel.format(e.startAt)}, ${eventLine(e).slice(2)}`);
+      lines.push(`- ${labelOf(eventDays(e, tz).first)}, ${eventLine(e).slice(2)}`);
     }
     lines.push("Coming up:");
   }
   for (const d of days) {
     const events = byDay.get(d) ?? [];
-    const head = dayLabel.format(fromWallClockInput(`${d}T12:00`, tz) ?? now);
+    const head = labelOf(d);
     lines.push(`${head}:${events.length ? "" : " no meetings"}`);
     for (const e of events) lines.push(eventLine(e));
     if (availability) {

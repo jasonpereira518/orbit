@@ -1,4 +1,4 @@
-import { fromWallClockInput } from "@/lib/events/wall-clock";
+import { fromWallClockInput, offsetMinutes } from "@/lib/events/wall-clock";
 
 export type ParsedCalendarEvent = {
   uid: string;
@@ -72,11 +72,15 @@ export type ParsedCalendarEvent = {
  * cheapest real evidence available.
  */
 export const CALENDAR_BACKFILL_DAYS = 730;
+/** How far ahead a calendar upload reads. */
+export const CALENDAR_LOOKAHEAD_DAYS = 14;
 
 /**
  * Windows calendar events to a lookback of `CALENDAR_BACKFILL_DAYS` through
  * the next 14 days, for the one-time calendar upload
- * (`previewCalendarImport` / `confirmCalendarImport`).
+ * (`previewCalendarImport` / `confirmCalendarImport`). An event whose date could
+ * not be read is left out: there is no day to log it on, and logging it as today
+ * told the user they had just met.
  *
  * This window is specific to that one-time backfill. If an ongoing-sync
  * consumer is ever added, it must pass its own (shorter) lookback explicitly
@@ -88,15 +92,15 @@ export const CALENDAR_BACKFILL_DAYS = 730;
  * exports there throw at build time.
  */
 export function windowCalendarEvents(
-  events: ParsedCalendarEvent[]
+  events: ParsedCalendarEvent[],
+  now: Date = new Date()
 ): ParsedCalendarEvent[] {
-  const now = Date.now();
+  const from = now.getTime() - CALENDAR_BACKFILL_DAYS * 86400000;
+  const to = now.getTime() + CALENDAR_LOOKAHEAD_DAYS * 86400000;
   return events.filter((e) => {
-    if (!e.start) return true;
+    if (!e.start) return false;
     const t = e.start.getTime();
-    return (
-      t >= now - CALENDAR_BACKFILL_DAYS * 86400000 && t <= now + 14 * 86400000
-    );
+    return t >= from && t <= to;
   });
 }
 
@@ -245,7 +249,12 @@ export function looksLikeCalendar(icsText: string): boolean {
   return true;
 }
 
-export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
+/**
+ * `floatingZone` is the user's zone, for a caller that knows it: a time written with no zone, or
+ * with one `offsetMinutes` can't place (Outlook's "Eastern Standard Time"), is on their clock.
+ * Without it such a time is read in the server's zone.
+ */
+export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCalendarEvent[] {
   const unfolded = unfoldIcs(icsText);
   const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
   const events: ParsedCalendarEvent[] = [];
@@ -257,8 +266,10 @@ export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
     const location = getProp(block, "LOCATION");
     const uid = getProp(block, "UID") || `${summary}-${getProp(block, "DTSTART")}`;
     const timezone = tzidOf(block, "DTSTART");
-    const start = parseIcsDate(getProp(block, "DTSTART"), timezone);
-    const end = parseIcsDate(getProp(block, "DTEND"), tzidOf(block, "DTEND") ?? timezone);
+    const zoneFor = (tzid: string | null) =>
+      floatingZone && offsetMinutes(tzid) === null ? floatingZone : tzid;
+    const start = parseIcsDate(getProp(block, "DTSTART"), zoneFor(timezone));
+    const end = parseIcsDate(getProp(block, "DTEND"), zoneFor(tzidOf(block, "DTEND") ?? timezone));
 
     const attendees = getAllPropLines(block, "ATTENDEE")
       .map((line) => {
@@ -337,7 +348,8 @@ export type CalendarCsvRow = {
   end: Date | null;
   description: string;
   location: string;
-  attendees: string;
+  /** One entry per person: a name, an address, or both. */
+  attendees: string[];
 };
 
 /** Best-effort Google Calendar / Outlook CSV mapping. */
@@ -359,6 +371,16 @@ export function mapCalendarCsvRow(row: Record<string, string>): CalendarCsvRow {
     get("End", "End Date", "Ends", "DTEND") +
     (get("End Time") ? ` ${get("End Time")}` : "");
 
+  // Outlook's columns separate people with ";" and write a name as "Lee, Dana", so there a comma
+  // only ends a person who has already given an address.
+  const outlookPeople = [get("Required Attendees"), get("Optional Attendees"), get("Meeting Organizer", "Organizer")];
+  const attendees = [
+    ...get("Attendees", "Guests", "Participants").split(/[,;]/),
+    ...outlookPeople.flatMap((people) => people.replace(/(@[^;,]*),/g, "$1;").split(";")),
+  ]
+    .map((person) => person.trim())
+    .filter(Boolean);
+
   const start = startRaw.trim() ? new Date(startRaw) : null;
   const end = endRaw.trim() ? new Date(endRaw) : null;
 
@@ -368,7 +390,7 @@ export function mapCalendarCsvRow(row: Record<string, string>): CalendarCsvRow {
     end: end && !Number.isNaN(end.getTime()) ? end : null,
     description: get("Description", "Notes"),
     location: get("Location"),
-    attendees: get("Attendees", "Guests", "Participants"),
+    attendees,
   };
 }
 
