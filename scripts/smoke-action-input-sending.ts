@@ -362,6 +362,10 @@ async function main() {
     sendComposedEmail({ ...compose, attachments: [{ pathname: "a", filename: "a.pdf", url: "https://example.com" }] } as never));
   await malformed("sendComposedEmail(written without aiBody)", "compose", () =>
     sendComposedEmail({ ...compose, written: { handed: false } } as never));
+  await malformed("sendComposedEmail(chat extra key)", "compose", () =>
+    sendComposedEmail({ ...compose, chat: { messageId: UUID_A, extra: 1 } } as never));
+  await malformed("sendComposedEmail(origin: chat)", "compose", () =>
+    sendComposedEmail({ ...compose, origin: "chat" } as never));
   await malformed("sendComposedEmail(null)", "compose", () => sendComposedEmail(null as never));
 
   // ── draftComposeWithAi ──

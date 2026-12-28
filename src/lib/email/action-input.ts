@@ -15,7 +15,7 @@
  * `MAX_RECIPIENTS`), subject and body through `sanitizeDraft` and their caps ("That subject is
  * too long"), attachments through `verifyAttachmentRefs` (at most `MAX_ATTACHMENTS`, the user's
  * own uploads), a reply key through `resolveReplyTarget`, a chat send's recipient comes from the
- * contact record and never from the client, and an agent draft's recipient is the one on the
+ * contact record and never from the client (from the composer, To is only checked against it), and an agent draft's recipient is the one on the
  * stored draft. Ceilings here sit well above those caps, so only what no screen produces gets
  * the generic refusal.
  *
@@ -71,6 +71,8 @@ export const composeSendInputSchema = z
     /** The only origins a client may ask for; the rest are set server-side. */
     origin: z.enum(["compose", "follow_up"]).optional(),
     written: writtenInputSchema,
+    /** A draft from a chat answer: which answer. The server checks the rest against it. */
+    chat: z.object({ messageId: lookupId }).strict().optional(),
   })
   .strict();
 

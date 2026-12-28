@@ -92,11 +92,11 @@
     "src/lib/chat-deep-decision.ts"
   ],
   "smoke-chat-draft-block.ts": [
-    "src/actions/chat-send.ts",
     "src/app/api/chat/route.ts",
     "src/lib/ai.ts",
     "src/lib/chat-draft-block.ts",
-    "src/lib/chat-draft-save.ts"
+    "src/lib/chat-draft-save.ts",
+    "src/lib/chat-send-target.ts"
   ],
   "smoke-chat-limits.ts": [
     "src/app/api/chat/route.ts",

@@ -53,6 +53,7 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
   }
   const input = parsed.value;
   const userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
+  if (input.chat) await requireUserForSurface("page.chat");
   const profile = await getCurrentUserProfile().catch(() => null);
   const result = await sendComposed(userId, {
     to: input.to,
@@ -69,6 +70,7 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
     replyTo: input.replyTo,
     origin: input.origin,
     written: input.written,
+    chat: input.chat,
   });
   // A scheduled send is the drain's to deliver; after() would sleep until then inside this action.
   if (result.ok && !result.scheduled) scheduleDispatch(result.sendId, new Date(result.sendAt));

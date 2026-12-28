@@ -145,7 +145,7 @@ async function main() {
   console.log("\nWiring (source shape)");
   const save = readFileSync("src/lib/chat-draft-save.ts", "utf8");
   check("saving an edit makes no model call", !/@\/lib\/ai\b|@\/lib\/ai-/.test(save) && !/refine|complete(Json)?\(/.test(save.slice(save.indexOf("saveDraftBlockEdit"))));
-  const send = readFileSync("src/actions/chat-send.ts", "utf8");
+  const send = readFileSync("src/lib/chat-send-target.ts", "utf8");
   check("a draft block's addressee may be mailed, through the same checked path", send.includes("draftContactIdsIn(message.content"));
   const route = readFileSync("src/app/api/chat/route.ts", "utf8");
   check("the stored answer's recipients are checked against what the server offered", route.includes("normalizeDraftBlocks(unblocked"));

@@ -35,6 +35,8 @@ import {
 import { safeReturnPath } from "../src/lib/safe-return-path";
 import { getChatThread } from "../src/actions/chat";
 import { getChatSendContext, sendChatDraftViaGmail } from "../src/actions/chat-send";
+import { contactIdentities } from "../src/db/schema";
+import { sendComposed, type ComposeInput } from "../src/lib/email/compose";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -320,6 +322,67 @@ async function main() {
     SELECT ${USER}, 'gmail', 'me@gmail-mail.io', '["x@acme-corp.io"]'::jsonb, 's', 'b', 'follow_up', 'sent', now(), '<cap-' || g || '@orbit.mail>' FROM generate_series(1, ${dailyCap}::int) g`);
   const capped = await send();
   check("the daily cap stops a send", !capped.ok && capped.reason === "cap_reached" && sends.length === 0, JSON.stringify(capped));
+
+  console.log("from the composer");
+  await reset();
+  await db.delete(contactIdentities).where(eq(contactIdentities.userId, USER));
+  await db.insert(contactIdentities).values({ userId: USER, contactId: contact!.id, kind: "email", value: "ben@home.io" });
+  const compose = (over: Partial<ComposeInput> = {}) =>
+    sendComposed(USER, {
+      to: ["ben@acme-corp.io"],
+      cc: [],
+      bcc: [],
+      contactId: contact!.id,
+      chat: { messageId: msg!.id },
+      fromName: null,
+      subject: "Hello",
+      body: "Hi Ben, a quick call Thursday?",
+      ...over,
+    });
+  const outboxAfter = async (over: Partial<ComposeInput> = {}) => {
+    await reset();
+    const r = await compose(over);
+    if (!r.ok) throw new Error(r.message);
+    return (await outbox())[0]!;
+  };
+
+  const row = await outboxAfter();
+  check("a chat draft sent from the composer is queued as chat's", row.origin === "chat" && row.originRef === msg!.id && row.idempotencyKey === chatSendExternalId(msg!.id, contact!.id));
+  check("against the person it was written for", row.contactIds.join() === contact!.id);
+  check("with no subject it says Following up", (await outboxAfter({ subject: "" })).subject === "Following up");
+  await flush();
+  check("once sent, the thread shows it", Boolean((await getChatThread(thread.id!))!.sent[msg!.id]?.[contact!.id]));
+  const againComposed = await compose();
+  const viaVoice = await send();
+  check("sending it again is refused, from either path", !againComposed.ok && againComposed.reason === "chat_refused" && !viaVoice.ok && viaVoice.reason === "already_sent", JSON.stringify([againComposed, viaVoice]));
+
+  await reset();
+  const [first, twin] = await Promise.all([compose(), compose()]);
+  const loser = [first, twin].find((r) => !r.ok);
+  check("a double click queues once", (await outbox()).length === 1 && loser?.ok === false && loser.reason === "chat_refused" && /already sent/.test(loser.message), JSON.stringify([first, twin]));
+
+  await reset();
+  const refusedAs = async (label: string, message: RegExp, over: Partial<ComposeInput> = {}) => {
+    const r = await compose(over);
+    check(`${label} is refused`, !r.ok && r.reason === "chat_refused" && message.test(r.message) && (await outbox()).length === 0, JSON.stringify(r));
+  };
+  await refusedAs("another To", /address changed/, { to: ["someone@else.io"] });
+  await refusedAs("a second To", /only goes to/, { to: ["ben@acme-corp.io", "ben@home.io"] });
+  await refusedAs("a Cc", /only goes to/, { cc: ["ben@home.io"] });
+  await refusedAs("a Bcc", /only goes to/, { bcc: ["ben@home.io"] });
+  await refusedAs("a contact the answer never named", /isn’t available/, { contactId: other!.id, to: ["nr@acme-corp.io"] });
+  await refusedAs("no contact", /isn’t available/, { contactId: null });
+  await refusedAs("someone else’s message", /isn’t available/, { chat: { messageId: foreignMsg!.id } });
+  await db.update(contacts).set({ email: "ben@new-acme.io" }).where(eq(contacts.id, contact!.id));
+  await refusedAs("the contact’s address changed since", /address changed/);
+  await db.update(contacts).set({ email: null }).where(eq(contacts.id, contact!.id));
+  await refusedAs("the contact’s address removed", /address changed/);
+  await db.update(contacts).set({ email: "ben@acme-corp.io" }).where(eq(contacts.id, contact!.id));
+
+  check("a second saved address of theirs is fine", (await compose({ to: ["ben@home.io"] })).ok);
+  const plain = await outboxAfter({ chat: undefined });
+  check("without chat, origin is compose and nothing is keyed", plain.origin === "compose" && plain.idempotencyKey === null);
+  await db.delete(contactIdentities).where(eq(contactIdentities.userId, USER));
 
   console.log("the source");
   const src = await import("node:fs").then((fs) => fs.readFileSync("src/actions/chat-send.ts", "utf8"));
