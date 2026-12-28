@@ -121,7 +121,124 @@ expect({
   "NYC & SF": "New York, US.NY",
   "Lisbon or remote": "Lisbon, PT.14",
   "Thane, Maharashtra": "Thane, IN.16",
+  // The larger namesake is in Senegal, and in Florida.
+  "Greater St. Louis": "St. Louis, US.MO",
+  "Saint-Louis, Senegal": "Saint-Louis, SN.14",
+  "Princeton": "Princeton, US.NJ",
+  "Princeton, FL": "Princeton, US.FL",
+  "Tampa Bay Area": "Tampa, US.FL",
+  "Taipei City, Taiwan": "Taipei, TW.04",
+  "Kansas City, Missouri, United States": "Kansas City, US.MO",
+  "St. John's, Newfoundland": "St. John's, CA.05",
 });
+console.log("\nA town the list doesn't have is not its namesake in another state");
+expect({
+  "Hamilton, New York, United States": null,
+  "Hamilton, New York": null,
+  "Woodstock, Vermont, United States": null,
+  "Portland, Michigan, United States": null,
+  "Cairo, Illinois, United States": null,
+  "Banner Elk, North Carolina": null,
+  // The state's name after a city is still the state, and the city is still the city.
+  "New York, United States": "New York, US.NY",
+  "Remote, New York": "New York, US.NY",
+  "Upper East Side, New York, NY": "New York, US.NY",
+});
+
+console.log("\nA state or a region is not a city of the same name somewhere else");
+expect({
+  "North Carolina": null,
+  "South Carolina": null,
+  "West Virginia": null,
+  "North Macedonia": null,
+  "Schleswig-Holstein": null,
+  "Trinidad and Tobago": null,
+  "Oklahoma, United States": null,
+  "Oklahoma City, Oklahoma": "Oklahoma City, US.OK",
+  "Quebec, Canada": null,
+  "Quebec City, Quebec, Canada": "Québec, CA.10",
+  "Bali": null,
+  "Goa": null,
+  "Goa, India": null,
+  "Andalusia": null,
+  "Andalusia, Alabama": "Andalusia, US.AL",
+  "Tuscany": null,
+  "Wales, United Kingdom": null,
+  "Henan, China": null,
+  "Mecca Region": "Makkah, SA.14",
+  "Mecca, California": "Mecca, US.CA",
+  "Lima Region, Peru": "Lima, PE.LMA",
+  "Greater Accra Region, Ghana": "Accra, GH.01",
+  "Victoria, Australia": null,
+  "Victoria, Canada": "Victoria, CA.02",
+  "Córdoba": "Córdoba, AR.05",
+  "Valencia, Spain": "Valencia, ES.60",
+});
+
+console.log("\nPostcodes, short states and countries in their own language");
+expect({
+  "Portland, ME 04101": "Portland, US.ME",
+  "Portland ME 04101": "Portland, US.ME",
+  "Cambridge, MA 02139": "Cambridge, US.MA",
+  "Cambridge, MA, 02139-4307": "Cambridge, US.MA",
+  "Birmingham, AL 35203": "Birmingham, US.AL",
+  "Springfield, IL 62701, USA": "Springfield, US.IL",
+  "London SW1A 1AA": "London, GB.ENG",
+  "Toronto, ON M5V 2T6": "Toronto, CA.08",
+  "75001 Paris, France": "Paris, FR.11",
+  "Cambridge, Mass.": "Cambridge, US.MA",
+  "Portland, N. Carolina": null,
+  "Valencia, España": "Valencia, ES.60",
+  "Amsterdam, The Netherlands": "Amsterdam, NL.07",
+  "Hamburg, Deutschland": "Hamburg, DE.04",
+  "123 Main St, Springfield, IL": "Springfield, US.IL",
+});
+
+console.log("\nText after a shared name that can't be read leaves it open");
+expect({
+  "Cambridge, Zzyzx": null,
+  "Springfield, near the lake": null,
+  "Birmingham, 日本": null,
+  "Richmond, London": "Richmond, GB.ENG",
+  "Soho, London": "Soho, GB.ENG",
+  "Nowhere Row, London": "London, GB.ENG",
+  // Nobody means the other Paris, or there is only one.
+  "Paris, 5e arrondissement": "Paris, FR.11",
+  "London, Shoreditch": "London, GB.ENG",
+  "Bengaluru, near the lake": "Bengaluru, IN.19",
+  "Cambridge, near MIT, MA": "Cambridge, US.MA",
+  // A second city that is near says which one, and two offices are not a riddle.
+  "Boston - Cambridge": "Boston, US.MA",
+  "Cambridge, Boston": "Cambridge, US.MA",
+  "London / New York": "London, GB.ENG",
+  "Thane, Mumbai": "Thane, IN.16",
+  "New Orleans, LA": "New Orleans, US.LA",
+  "Palo Alto, Bay Area": "Palo Alto, US.CA",
+});
+
+console.log("\nEvery name in the list, the long way round");
+{
+  const regions = cityList.regions.split("\n").map((l) => l.split("\t"));
+  const country = (code: string) => index.countryName(code.slice(0, 2));
+  // Several places have a Santa Cruz region; a town in any of them will do.
+  const called = new Map<string, Set<string>>();
+  for (const [code, name] of regions) called.set(name, (called.get(name) ?? new Set()).add(code));
+  const inside = (c: City, name: string) => called.get(name)!.has(`${c.country}.${c.region}`);
+  // One of the world's big cities may share a region's name: Buenos Aires is not in Buenos Aires.
+  const known = (c: City) => c.rank < 2_000 || c.name === index.countryName(c.country);
+  // Senegal's Saint-Louis on its own is read as Missouri's, on purpose.
+  const strays = regions.filter(([, name]) => name !== "Saint-Louis").flatMap(([code, name]) => [name, `${name}, ${country(code)}`].filter((t) => { const c = matchPlace(index, t); return c && !inside(c, name) && !known(c); }));
+  check(`none of the ${regions.length.toLocaleString()} regions is a small town elsewhere`, strays.length === 0, `${strays.length}: ${strays.slice(0, 6).join("; ")}`);
+  const states = regions.filter(([code]) => /^(US|CA|AU)\./.test(code));
+  const asCity = states.filter(([, name]) => matchPlace(index, name)).map(([, name]) => name);
+  check("of the American, Canadian and Australian states, only New York is a city", asCity.join() === "New York", asCity);
+  check("no name carries GeoNames' own notes", !index.cities.some((c) => /https?:|DUPLICATE|\((historical|village)\)/i.test(c.name)));
+  // A few are three neighborhoods in one name, "Fenway/Kenmore", which nobody types.
+  const us = index.cities.filter((c) => c.country === "US" && !/\/| - |,/.test(c.name));
+  const lost = us.filter((c) => { const got = matchPlace(index, `${c.name}, ${c.region}`); return !got || got.region !== c.region || got.country !== "US"; });
+  check(`all ${us.length.toLocaleString()} American towns are found by “Town, ST”`, lost.length === 0, `${lost.length}: ${lost.slice(0, 6).map((c) => `${c.name}, ${c.region}`).join("; ")}`);
+}
+
 check("“Waterloo” alone is a Waterloo", matchPlace(index, "Waterloo")?.name === "Waterloo", find("Waterloo"));
 
 console.log("\nNot a city: these people are listed, never guessed");
@@ -190,6 +307,17 @@ check("it is ready in well under a second", builtIn < 1_500, `${Math.round(built
 const t0 = performance.now();
 for (let i = 0; i < 5_000; i++) matchPlace(index, i % 2 ? "Raleigh-Durham-Chapel Hill Area" : `Nowhere ${i}, United States`);
 check("5,000 different places take well under a second", performance.now() - t0 < 1_500, `${Math.round(performance.now() - t0)} ms`);
+
+// A large network, all over the world. Every page of people and every search does this again.
+const world = index.cities.filter((_, i) => i % 3 === 0).slice(0, 5_000).map((c) => ({ text: `${c.name}, ${index.regionName(c)}, ${index.countryName(c.country)}`, count: 1 }));
+const g0 = performance.now();
+groupPlaces(index, world);
+const first = performance.now() - g0;
+const g1 = performance.now();
+groupPlaces(index, world);
+const again = performance.now() - g1;
+check("5,000 different cities become lights in under a second", first < 1_000, `${Math.round(first)} ms`);
+check("and much sooner the next time", again < first / 2 && again < 250, `${Math.round(first)} then ${Math.round(again)} ms`);
 
 if (failures) {
   console.error(`\n${failures} check(s) failed.`);

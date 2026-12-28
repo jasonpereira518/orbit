@@ -22,9 +22,11 @@ const CALLED: Record<string, string> = { "5128581": "New York", "2886242": "Colo
 const OTHER_NAMES_FROM = 150_000;
 /** "Thāne" is a transliteration, not a spelling: nobody in Thane writes the bar. */
 const plainVowels = (name: string) => name.normalize("NFD").replace(/\u0304/g, "").normalize("NFC");
+/** A few names have an editor's note in them. "Halle (Saale)" is just its name. */
+const withoutNotes = (name: string) => name.replace(/ DUPLICATE OF .*$| \((historical|village)\)$/i, "");
 
 const cities = table("cities5000.txt")
-  .map((r) => ({ id: r[0], name: CALLED[r[0]] ?? plainVowels(r[1]), official: r[1], ascii: r[2], others: r[3], lat: Number(r[4]), lon: Number(r[5]), country: r[8], region: r[10], people: Number(r[14]) }))
+  .map((r) => ({ id: r[0], name: CALLED[r[0]] ?? plainVowels(withoutNotes(r[1])), official: withoutNotes(r[1]), ascii: withoutNotes(r[2]), others: r[3], lat: Number(r[4]), lon: Number(r[5]), country: r[8], region: r[10], people: Number(r[14]) }))
   .sort((a, b) => b.people - a.people || Number(a.id) - Number(b.id));
 
 const lines = cities.map((c) => {

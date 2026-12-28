@@ -6,9 +6,11 @@
  * distance, never by what overlaps on screen, or the counts would change as you zoom.
  */
 import { distanceKm } from "@/lib/earth/distance";
-import { matchPlace, type City, type CityIndex } from "@/lib/earth/match-place";
+import { matchPlaceOnce, type City, type CityIndex } from "@/lib/earth/match-place";
 
 export const AREA_KM = 75;
+/** 75 km is never more degrees of latitude than this. Rules most pairs out before the real sum. */
+const AREA_LAT = 0.7;
 
 export type PlaceRow = { text: string | null; count: number };
 export type Place = {
@@ -29,7 +31,7 @@ export function groupPlaces(index: CityIndex, rows: PlaceRow[]): Grouped {
   const found = new Map<City, { count: number; typed: string[] }>();
   const unplaced: Grouped["unplaced"] = { count: 0, typed: [] };
   for (const { text, count } of rows) {
-    const city = matchPlace(index, text);
+    const city = matchPlaceOnce(index, text);
     if (!city) {
       unplaced.count += count;
       // Two spellings of nothing are still both needed to find those people again.
@@ -45,7 +47,7 @@ export function groupPlaces(index: CityIndex, rows: PlaceRow[]): Grouped {
   // Largest city first, so it leads its area whatever order the rows came in.
   const areas: { lead: City; members: [City, { count: number; typed: string[] }][] }[] = [];
   for (const member of [...found].sort(([a], [b]) => a.rank - b.rank)) {
-    const area = areas.find((a) => distanceKm(a.lead, member[0]) < AREA_KM);
+    const area = areas.find((a) => Math.abs(a.lead.lat - member[0].lat) < AREA_LAT && distanceKm(a.lead, member[0]) < AREA_KM);
     if (area) area.members.push(member);
     else areas.push({ lead: member[0], members: [member] });
   }

@@ -3,13 +3,14 @@
  *
  * `contacts.location` is free text from a dozen sources, so this is a reading, not a lookup:
  * find the part that names a city, then let the rest of the text ("TX", "India") choose
- * between cities of that name. When the text names only a state or a country, or a city that
- * isn't where the text says it is, there is no answer. A light on the wrong city is worse than
- * a person listed under "no city yet".
+ * between cities of that name. When the text names only a state or a country, a city that isn't
+ * where the text says it is, or one of several namesakes without saying which in words we know,
+ * there is no answer. A light on the wrong city is worse than a person listed under "no city yet".
  *
  * Pure, and server-only in practice: the city list it reads is 3 MB (`cities.json`, made by
  * `scripts/data/build-city-list.ts` from GeoNames).
  */
+import { distanceKm } from "@/lib/earth/distance";
 
 export type City = {
   /** Its line in the list, which is in order of population: lower is larger. */
@@ -31,6 +32,8 @@ export type CityIndex = {
   countries: Map<string, string>;
   regionName: (city: City) => string | null;
   countryName: (code: string) => string;
+  /** What has been read so far: the typed text and its city, and nothing about whose it is. */
+  read: Map<string, City | null>;
 };
 
 const MAX_TYPED = 200;
@@ -53,7 +56,7 @@ export function normalizePlace(text: string): string {
     .trim();
 }
 
-/** What people write for a city that no list has. Each points at a name that one does. */
+/** What people write for a city that no list has, or that has a larger namesake nobody means. */
 const NICKNAMES: Record<string, string> = {
   nyc: "new york, ny",
   "new york metropolitan": "new york, ny",
@@ -73,6 +76,9 @@ const NICKNAMES: Record<string, string> = {
   "research triangle park": "raleigh, north carolina",
   "twin cities": "minneapolis, minnesota",
   philly: "philadelphia, pennsylvania",
+  "tampa bay": "tampa, florida",
+  "st louis": "st louis, missouri",
+  princeton: "princeton, new jersey",
   "delhi ncr": "delhi, india",
   ncr: "delhi, india",
   "new delhi": "delhi, india",
@@ -82,17 +88,36 @@ const NICKNAMES: Record<string, string> = {
   "frankfurt rhine main": "frankfurt am main, germany",
 };
 
-/** States and provinces people abbreviate where GeoNames numbers them. US codes come from the list. */
+/** States and provinces as people shorten them. The two-letter US codes come from the list. */
 const REGION_ABBREVIATIONS: Record<string, string> = {
+  ala: "US.AL", ariz: "US.AZ", ark: "US.AR", calif: "US.CA", colo: "US.CO", conn: "US.CT", fla: "US.FL", ill: "US.IL",
+  ind: "US.IN", kan: "US.KS", mass: "US.MA", mich: "US.MI", minn: "US.MN", miss: "US.MS", mont: "US.MT", neb: "US.NE",
+  nev: "US.NV", okla: "US.OK", ore: "US.OR", penn: "US.PA", penna: "US.PA", tenn: "US.TN", tex: "US.TX", wash: "US.WA",
+  wis: "US.WI", wisc: "US.WI", "n carolina": "US.NC", "s carolina": "US.SC", "n dakota": "US.ND", "s dakota": "US.SD",
+  "w virginia": "US.WV", newfoundland: "CA.05", ont: "CA.08", que: "CA.10",
   ab: "CA.01", bc: "CA.02", mb: "CA.03", nb: "CA.04", nl: "CA.05", ns: "CA.07", on: "CA.08", pe: "CA.09",
   pei: "CA.09", qc: "CA.10", sk: "CA.11", nsw: "AU.02", qld: "AU.04", vic: "AU.07", tas: "AU.06",
 };
 const COUNTRY_NAMES: Record<string, string> = {
   uk: "GB", "great britain": "GB", britain: "GB", usa: "US", us: "US", america: "US", "united states of america": "US",
   uae: "AE", korea: "KR", holland: "NL", "czech republic": "CZ", turkey: "TR", turkiye: "TR", russia: "RU", "viet nam": "VN",
+  deutschland: "DE", espana: "ES", italia: "IT", brasil: "BR", schweiz: "CH", suisse: "CH", svizzera: "CH", osterreich: "AT",
+  nederland: "NL", belgie: "BE", belgique: "BE", danmark: "DK", sverige: "SE", norge: "NO", suomi: "FI", polska: "PL",
+  "republic of ireland": "IE", "south korea": "KR", "republic of korea": "KR", "pr china": "CN", "mainland china": "CN",
 };
-/** Where a state's name on its own means the state. Elsewhere the city is the better-known one: Manchester is a parish of Jamaica. */
+/** Where a state's name always means the state. New York is the exception: half the state lives in the city. */
 const STATES_FIRST = /^(US|CA|AU)\./;
+const STATE_AND_CITY = "US.NY";
+/**
+ * Elsewhere, a region's name can also be a city somewhere else. One of the world's 2,000 largest
+ * (300,000 people or so) is the one people mean: Manchester is also a parish of Jamaica. Below
+ * that they mean the region: Goa is not the Goa in the Philippines.
+ */
+const BIG_CITY = 2_000;
+/** How many times further down the list a namesake has to be before nobody means it: Paris, Texas. */
+const FAR_SMALLER = 10;
+/** Close enough to be a part of, or next to. */
+const NEAR_KM = 100;
 /** Countries that are a city: naming one is naming the other. */
 const CITY_STATES = new Set(["SG", "MC", "HK", "MO", "GI", "VA", "LU"]);
 
@@ -150,6 +175,7 @@ export function buildCityIndex(list: CityList): CityIndex {
     countries,
     regionName: (c) => regionNames.get(`${c.country}.${c.region}`) ?? null,
     countryName: (code) => countryNames.get(code) ?? code,
+    read: new Map(),
   };
 }
 
@@ -157,37 +183,46 @@ export function buildCityIndex(list: CityList): CityIndex {
 type Where = { regions: Set<string>; country: string | null };
 function whereOf(index: CityIndex, key: string): Where | null {
   const regions = index.regions.get(key);
-  const country = index.countries.get(key) ?? null;
+  const country = index.countries.get(key) ?? index.countries.get(key.replace(/^the /, "")) ?? null;
   return regions || country ? { regions: regions ?? new Set(), country } : null;
 }
 /** 2 for the right region, 1 for the right country, 0 for neither. A state beats a country: "Salem, IN". */
 function fits(city: City, where: Where): number {
-  if (where.regions.has(`${city.country}.${city.region}`)) return 2;
+  if (where.regions.has(regionOf(city))) return 2;
   return where.country === city.country ? 1 : 0;
 }
+const regionOf = (city: City) => `${city.country}.${city.region}`;
+/** The countries a hint could mean: "IN" is India, or Indiana. */
+const countriesOf = (where: Where) => new Set([...(where.country ? [where.country] : []), ...[...where.regions].map((r) => r.slice(0, 2))]);
+const overlap = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));
+
+/** Everything called `key` that is where every hint says it is. */
+const calledSo = (index: CityIndex, key: string, hints: Where[]) => (index.byName.get(key) ?? []).filter((city) => hints.every((h) => fits(city, h) > 0));
 
 /**
  * The largest city called `key` that is where every hint says it is. A city really called that
  * beats one that used to be, or is abroad: Waterloo is not Austin, Harlem is not Haarlem.
+ *
+ * `whole` is the text `key` was found in: "Mecca Region" is a region, whatever "Mecca" is. `isState`
+ * is for a name that follows a town we don't know: "Hamilton, New York" is the state.
  */
-function pick(index: CityIndex, key: string, hints: Where[]): City | null {
-  const named = index.byName.get(key);
-  if (!named || NOT_PLACES.has(key)) return null;
-  // The name is also a state or a country, and nothing else says "city". New York the state holds
-  // New York the city, so either reading lands there. Washington the state doesn't.
+function pick(index: CityIndex, key: string, hints: Where[], whole = key, isState = false): City | null {
+  if (NOT_PLACES.has(key)) return null;
+  // The name is also a state, a region or a country, and nothing else says "city".
   const self = whereOf(index, key);
-  const states = self ? [...self.regions].filter((r) => STATES_FIRST.test(r)) : [];
+  const regions = [...(self?.regions ?? []), ...(whole === key ? [] : (whereOf(index, whole)?.regions ?? []))].filter((r) => hints.every((h) => h.regions.has(r) || countriesOf(h).has(r.slice(0, 2))));
+  const states = regions.filter((r) => STATES_FIRST.test(r));
   let best: City | null = null;
   let bestScore = -1;
-  for (const city of named) {
-    const region = `${city.country}.${city.region}`;
-    const fit = hints.map((hint) => fits(city, hint));
-    if (fit.includes(0)) continue;
+  for (const city of calledSo(index, key, hints)) {
+    const region = regionOf(city);
+    const real = normalizePlace(city.name) === key;
     if (!hints.some((h) => h.regions.has(region))) {
-      if (states.length > 0 && !states.includes(region)) continue;
+      if (states.length > 0 && (isState || region !== STATE_AND_CITY || !states.includes(region))) continue;
+      if (regions.length > 0 && !regions.includes(region) && !(real && city.rank < BIG_CITY)) continue;
       if (self?.country && !(self.country === city.country && CITY_STATES.has(city.country))) continue;
     }
-    const score = fit.reduce((n, f) => n + f, 0) * 2 + (normalizePlace(city.name) === key ? 1 : 0);
+    const score = hints.reduce((n, h) => n + fits(city, h), 0) * 2 + (real ? 1 : 0);
     if (score > bestScore || (score === bestScore && best && city.rank < best.rank)) {
       best = city;
       bestScore = score;
@@ -196,42 +231,115 @@ function pick(index: CityIndex, key: string, hints: Where[]): City | null {
   return best;
 }
 
+/** "ME 04101", "SW1A 1AA" after a place, and "75001" before one. A house number is left alone. */
+const withoutPostcode = (key: string) => key.replace(/^\d{4,6} (?=\p{L})/u, "").replace(/( ?\b[\p{L}\d]*\d[\p{L}\d]*)+$/u, "");
+const plainly = (part: string) => squeeze(withoutPostcode(normalizePlace(part)).replace(NOISE, " "));
+
 /** The names one part of the text might mean, most literal first. */
-function readings(part: string): string[] {
-  const whole = normalizePlace(part);
-  const plain = squeeze(whole.replace(NOISE, " "));
-  const out = [whole, plain, squeeze(plain.replace(PART_OF_TOWN, " "))];
-  // "Raleigh-Durham-Chapel Hill", "NYC & SF": the first name leads, and only the first.
-  const several = part.split(/[-–&+]| and | or /i);
-  if (several.length > 1) out.push(several.map((p) => squeeze(normalizePlace(p).replace(NOISE, " "))).find(Boolean) ?? "");
+function readings(index: CityIndex, part: string): string[] {
+  const whole = withoutPostcode(normalizePlace(part));
+  const plain = plainly(part);
+  const out = [whole, plain];
+  // A state or a country says what it is. Read any looser, North Carolina is Carolina, Puerto Rico.
+  if (!whereOf(index, whole) && !whereOf(index, plain)) {
+    out.push(squeeze(plain.replace(PART_OF_TOWN, " ")));
+    // "Raleigh-Durham-Chapel Hill", "NYC & SF": the first name leads, and only the first.
+    const several = part.split(/[-–&+]| and | or /i);
+    if (several.length > 1) out.push(several.map(plainly).find(Boolean) ?? "");
+  }
   return [...new Set(out)].filter(Boolean);
+}
+
+function nicknamed(index: CityIndex, key: string): City | null {
+  const [name, inside] = (NICKNAMES[key] ?? "").split(", ");
+  return name ? pick(index, name, [whereOf(index, inside)!]) : null;
+}
+
+/** After a city, "LA" is Louisiana, but "Bay Area" is San Francisco's and not Somalia's Bay. */
+function qualifier(index: CityIndex, key: string): Where | null {
+  const where = whereOf(index, key);
+  const known = where?.country || [...(where?.regions ?? [])].some((r) => STATES_FIRST.test(r));
+  return known || !NICKNAMES[key] ? where : null;
+}
+
+/**
+ * The same, when text after it isn't a state or a country we know ("Cambridge, near the river").
+ * If that text is a big city, it says which: "Cambridge, Boston". Or, when no namesake is near it,
+ * it is the city itself ("elsewhere"): "Soho, London". Anything else might be the very words that
+ * say which Cambridge, so a shared name is then no answer ("unsure"), unless every namesake is so
+ * much smaller that nobody means it.
+ */
+function settle(index: CityIndex, city: City, key: string, hints: Where[], unread: string[]): City | "elsewhere" | "unsure" {
+  if (unread.length === 0 || hints.some((h) => h.regions.has(regionOf(city)))) return city;
+  const named = calledSo(index, key, hints);
+  const marks = unread.flatMap((u) => nicknamed(index, u) ?? index.byName.get(u)?.[0] ?? []);
+  const big = marks.filter((m) => m.rank < BIG_CITY);
+  const beside = named.find((c) => big.some((m) => distanceKm(c, m) < NEAR_KM));
+  if (beside) return beside;
+  if (big.some((m) => m.rank < city.rank)) return "elsewhere";
+  if (marks.some((m) => distanceKm(city, m) < NEAR_KM)) return city;
+  const others = named.filter((c) => distanceKm(city, c) >= NEAR_KM);
+  return others.every((c) => c.rank > city.rank * FAR_SMALLER) ? city : "unsure";
+}
+
+/** Reading a place costs little, but an account's places are read again for every page and search. */
+const REMEMBERED = 20_000;
+export function matchPlaceOnce(index: CityIndex, typed: string | null): City | null {
+  if (!typed) return null;
+  const known = index.read.get(typed);
+  if (known !== undefined) return known;
+  if (index.read.size >= REMEMBERED) index.read.clear();
+  const city = matchPlace(index, typed);
+  index.read.set(typed, city);
+  return city;
 }
 
 export function matchPlace(index: CityIndex, typed: string | null | undefined): City | null {
   if (!typed || typed.length > MAX_TYPED) return null;
-  const parts = typed.split(/[,;|/()•·\n]|\s[-–—]\s/).map((p) => p.trim()).filter(Boolean);
+  // "London / New York" is two places and the first leads; "London, Ontario" is one.
+  const parts = typed
+    .split(/[;|/•·\n]|\s[-–—]\s/)
+    .flatMap((place, group) => place.split(/[,()]/).map((text) => ({ text: text.trim(), group })))
+    .filter((p) => p.text)
+    .map((p) => ({ ...p, key: plainly(p.text) }))
+    .map((p) => ({ ...p, where: qualifier(index, p.key) }));
 
+  /** A town came first that we couldn't place, so a state's name after it is the state. */
+  let unknown = false;
   for (let i = 0; i < parts.length; i++) {
-    const hints: Where[] = [];
-    for (let j = i + 1; j < parts.length; j++) {
-      const where = whereOf(index, squeeze(normalizePlace(parts[j]).replace(NOISE, " ")));
-      if (where) hints.push(where);
-    }
-    for (const reading of readings(parts[i])) {
-      const [name, inside] = (NICKNAMES[reading] ?? "").split(", ");
-      const known = name && pick(index, name, [whereOf(index, inside)!]);
+    const later = parts.slice(i + 1);
+    const here = later.filter((p) => p.group === parts[i].group);
+    // "Austin - TX" and "India | Bengaluru" are written too, so a bare state or country counts from
+    // the next place along, unless it is a city in its own right.
+    const beyond = later.filter((p) => p.group !== parts[i].group && !pick(index, p.key, []));
+    const hints = [...here, ...beyond].flatMap((p) => p.where ?? []);
+    const unread = here.filter((p) => !p.where && p.key && !NOT_PLACES.has(p.key)).map((p) => p.key);
+    // The last hint is the widest and the surest: "Bogotá, D.C., Colombia" is not in Washington.
+    // What can't be in that country was misread; what can is still where the city has to be.
+    const last = hints.at(-1);
+    const possible = last ? hints.filter((h) => overlap(countriesOf(h), countriesOf(last))) : hints;
+    const whole = withoutPostcode(normalizePlace(parts[i].text));
+
+    for (const reading of readings(index, parts[i].text)) {
+      const known = nicknamed(index, reading);
       if (known && hints.every((h) => fits(known, h))) return known;
-      // The last hint is the widest and the surest: "Bogotá, D.C., Colombia" is not in Washington.
-      const city = pick(index, reading, hints) ?? (hints.length > 1 ? pick(index, reading, hints.slice(-1)) : null);
-      if (city) return city;
+      const found: [string, Where[]][] = [[reading, hints], [reading, possible]];
       // "Austin TX", "London UK": the last words say where.
       const words = reading.split(" ");
-      for (let cut = 1; cut < words.length; cut++) {
+      for (let cut = 1; cut < words.length && !whereOf(index, reading); cut++) {
         const where = whereOf(index, words.slice(cut).join(" "));
-        const inside = where && pick(index, words.slice(0, cut).join(" "), [...hints, where]);
-        if (inside) return inside;
+        if (where) found.push([words.slice(0, cut).join(" "), [...hints, where]]);
+      }
+      // "Taipei City, Taiwan". Not in America, where Kansas City is not Kansas.
+      if (reading.endsWith(" city") && last?.country && last.country !== "US") found.push([reading.slice(0, -5), hints]);
+      for (const [key, inside] of found) {
+        const city = pick(index, key, inside, whole, unknown);
+        const answer = city && settle(index, city, key, inside, unread);
+        if (answer === "unsure") return null;
+        if (answer && answer !== "elsewhere") return answer;
       }
     }
+    if (parts[i].key && !NOT_PLACES.has(parts[i].key) && !parts[i].where?.country) unknown = true;
   }
   return null;
 }
