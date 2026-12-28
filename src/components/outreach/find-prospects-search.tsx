@@ -818,7 +818,7 @@ export function FindProspectsSearch({
                         ) : (
                           <UserPlus className="h-3 w-3" />
                         )}
-                        {isSaved ? "Saved" : "Save contact"}
+                        {isSaved ? "Added" : "Add contact"}
                       </Button>
                     </div>
                   </div>

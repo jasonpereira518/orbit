@@ -1075,11 +1075,11 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <span className="text-2xs text-muted-foreground mr-1">Insert:</span>
                 {[
-                  { token: "{{name}}", label: "First Name" },
+                  { token: "{{name}}", label: "First name" },
                   { token: "{{company}}", label: "Company" },
-                  { token: "{{title}}", label: "Job Title" },
-                  { token: "{{newsContext}}", label: "News Catalyst" },
-                  { token: "{{matchReason}}", label: "Match Reason" },
+                  { token: "{{title}}", label: "Job title" },
+                  { token: "{{newsContext}}", label: "Recent news" },
+                  { token: "{{matchReason}}", label: "Match reason" },
                 ].map((v) => (
                   <button
                     key={v.token}
