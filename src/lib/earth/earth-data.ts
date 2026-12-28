@@ -1,0 +1,96 @@
+/**
+ * The Earth's reads. Three, each bounded: the cities with their counts, one page of one city's
+ * people, and a search by name. Sending everyone up front would be simpler and would weigh
+ * megabytes on a large network, for people most visits never open.
+ *
+ * Nothing about where a contact lives leaves Orbit: places are matched here, against a list
+ * that ships with the server.
+ */
+import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { getDb } from "@/db";
+import { contacts, userSettings } from "@/db/schema";
+import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
+import { escapeLike } from "@/lib/contact-search-rank";
+import { groupPlaces, type Grouped } from "@/lib/earth/group-places";
+import { EARTH_HITS, EARTH_PAGE, type EarthData, type EarthHit, type EarthPeople } from "@/lib/earth/earth-types";
+import { buildCityIndex, matchPlace, type CityIndex } from "@/lib/earth/match-place";
+import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
+
+let list: Promise<CityIndex> | null = null;
+/** 3 MB that only the Earth needs, so it is read the first time someone opens one. */
+function cityIndex(): Promise<CityIndex> {
+  list ??= import("@/lib/earth/cities.json").then((m) => buildCityIndex(m.default));
+  return list;
+}
+
+const yours = (userId: string) =>
+  and(eq(contacts.userId, userId), sql`${contacts.source} is distinct from ${TOUR_EXAMPLE_SOURCE}`);
+
+const person = {
+  id: contacts.id,
+  name: contacts.fullName,
+  title: contacts.title,
+  company: contacts.company,
+  typed: contacts.location,
+  avatarUrl: clientAvatarUrlSql,
+};
+
+async function grouped(userId: string, index: CityIndex): Promise<Grouped> {
+  const db = await getDb();
+  const rows = await db
+    .select({ text: contacts.location, count: sql<number>`count(*)::int` })
+    .from(contacts)
+    .where(yours(userId))
+    .groupBy(contacts.location);
+  return groupPlaces(index, rows);
+}
+
+export async function loadEarth(userId: string): Promise<EarthData> {
+  const [db, index] = await Promise.all([getDb(), cityIndex()]);
+  const [{ places, unplaced }, [settings]] = await Promise.all([
+    grouped(userId, index),
+    db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, userId)).limit(1),
+  ]);
+  const home = matchPlace(index, settings?.career?.city ?? settings?.career?.profile?.location);
+  return {
+    places: places.map(({ id, name, cities, count, lat, lon }) => ({ id, name, cities, count, lat, lon })),
+    unplaced: unplaced.count,
+    home: home && { lat: home.lat, lon: home.lon },
+  };
+}
+
+/** One page of the people under a light, closest first. `place` null is everyone with no city. */
+export async function loadEarthPeople(userId: string, place: number | null, page: number): Promise<EarthPeople> {
+  const [db, index] = await Promise.all([getDb(), cityIndex()]);
+  const { places, unplaced } = await grouped(userId, index);
+  // The spellings come from this account's own rows, never from the caller. One parameter however
+  // many there are.
+  const spelled = (typed: string[]): SQL =>
+    sql`${contacts.location} in (select jsonb_array_elements_text(${JSON.stringify(typed)}::jsonb))`;
+  const there = place === null ? or(isNull(contacts.location), spelled(unplaced.typed)) : spelled(places.find((p) => p.id === place)?.typed ?? []);
+  const rows = await db
+    .select(person)
+    .from(contacts)
+    .where(and(yours(userId), there))
+    .orderBy(sql`${contacts.closeness} desc nulls last`, contacts.fullName, contacts.id)
+    .limit(EARTH_PAGE + 1)
+    .offset(page * EARTH_PAGE);
+  return { people: rows.slice(0, EARTH_PAGE), more: rows.length > EARTH_PAGE };
+}
+
+export async function findEarthPeople(userId: string, text: string): Promise<EarthHit[]> {
+  const wanted = text.trim();
+  if (!wanted) return [];
+  const [db, index] = await Promise.all([getDb(), cityIndex()]);
+  const [{ places }, rows] = await Promise.all([
+    grouped(userId, index),
+    db
+      .select(person)
+      .from(contacts)
+      .where(and(yours(userId), sql`${contacts.fullName} ilike ${`%${escapeLike(wanted)}%`}`))
+      .orderBy(sql`${contacts.closeness} desc nulls last`, contacts.fullName, contacts.id)
+      .limit(EARTH_HITS),
+  ]);
+  const placeOf = new Map(places.flatMap((p) => p.typed.map((t) => [t, p.id] as const)));
+  return rows.map((r) => ({ ...r, place: placeOf.get(r.typed ?? "") ?? null }));
+}

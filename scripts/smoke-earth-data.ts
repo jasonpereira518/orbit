@@ -1,0 +1,159 @@
+/**
+ * What the Earth is told: cities and counts first, then the people of one city at a time.
+ *
+ * It names people, so the first thing pinned is whose: one account never sees another's, whatever
+ * id it asks for. The rest is that the numbers agree with each other (the count on a light is how
+ * many people open under it, through every page) and that no call grows with the network.
+ *
+ * Run: npx tsx scripts/smoke-earth-data.ts
+ */
+import "./smoke/_env";
+
+process.env.ORBIT_DEMO_DATA = "off";
+(process.env as Record<string, string>).NODE_ENV = "development";
+
+import { eq } from "drizzle-orm";
+import { getDb } from "../src/db";
+import { contacts, userSettings } from "../src/db/schema";
+import { findOnEarth, getEarth, getEarthPeople } from "../src/actions/earth";
+import { EARTH_PAGE } from "../src/lib/earth/earth-types";
+import { findEarthPeople, loadEarth, loadEarthPeople } from "../src/lib/earth/earth-data";
+import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
+import { TOUR_EXAMPLE_SOURCE } from "../src/lib/onboarding-examples/marker";
+import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { ensureUserSettings } from "../src/lib/user-settings";
+import { run } from "./smoke/_env";
+
+const ME = "smoke-earth-me";
+const OTHER = "smoke-earth-other";
+const NOBODY = "smoke-earth-nobody";
+/** The account the actions answer for without Clerk keys. */
+const DEMO = "demo-user";
+
+let failures = 0;
+function check(label: string, ok: boolean, detail?: unknown) {
+  console.log(`  ${ok ? "ok  " : "FAIL"}  ${label}${!ok && detail !== undefined ? ` (${JSON.stringify(detail)})` : ""}`);
+  if (!ok) failures++;
+}
+async function statements<T>(fn: () => Promise<T>): Promise<[T, number]> {
+  startQueryCount();
+  try {
+    const value = await fn();
+    return [value, stopQueryCount()];
+  } catch (err) {
+    stopQueryCount();
+    throw err;
+  }
+}
+
+async function reset() {
+  const db = await getDb();
+  for (const u of [ME, OTHER, NOBODY]) {
+    await db.delete(contacts).where(eq(contacts.userId, u));
+    await db.delete(userSettings).where(eq(userSettings.userId, u));
+    await ensureUserSettings(u);
+  }
+  await db.delete(contacts).where(eq(contacts.userId, DEMO));
+}
+type Row = Partial<typeof contacts.$inferInsert> & { fullName: string };
+async function add(userId: string, rows: Row[]) {
+  const db = await getDb();
+  await db.insert(contacts).values(rows.map((r) => ({ userId, ...r })));
+}
+
+run(async () => {
+  await reset();
+  const db = await getDb();
+  await add(ME, [
+    ...Array.from({ length: 34 }, (_, i) => ({ fullName: `Raleigh ${String(i).padStart(2, "0")}`, location: i % 2 ? "Chapel Hill, NC" : "Durham, North Carolina, United States", closeness: i })),
+    { fullName: "Ada Austin", location: "Austin, TX", title: "Engineer", company: "Lone Star", closeness: 90 },
+    { fullName: "Remy Remote", location: "Remote" },
+    { fullName: "Nora Nowhere" },
+    { fullName: "Blank Space", location: "   " },
+    { fullName: "Tour Guide", location: "Paris, France", source: TOUR_EXAMPLE_SOURCE },
+    { fullName: "100% Percy", location: "London, UK" },
+  ]);
+  await add(OTHER, [
+    { fullName: "Secret Raleigh", location: "Chapel Hill, NC" },
+    { fullName: "Secret Tokyo", location: "Tokyo, Japan" },
+    { fullName: "Secret Nowhere" },
+  ]);
+
+  console.log("\nThe lights");
+  const [earth, reads] = await statements(() => loadEarth(ME));
+  const at = (name: string) => earth.places.find((p) => p.name === name);
+  check("one light per area, fullest first", earth.places.map((p) => p.name).join() === "Durham area,Austin,London" || earth.places.map((p) => p.name).join() === "Durham area,London,Austin", earth.places.map((p) => p.name));
+  check("with everyone in it", at("Durham area")?.count === 34, at("Durham area"));
+  check("people with no city are counted", earth.unplaced === 3, earth.unplaced);
+  check("the tour's example people are not yours", !earth.places.some((p) => p.name === "Paris"));
+  check("nobody else's city shows", !earth.places.some((p) => p.name === "Tokyo"));
+  check("what was typed stays on the server", !JSON.stringify(earth).includes("North Carolina, United States"));
+  check("no lines without your own city", earth.home === null);
+  check("in two reads", reads <= 2, reads);
+
+  console.log("\nYour own city");
+  const career = (careerProfile: typeof userSettings.$inferInsert["careerProfile"]) => db.update(userSettings).set({ careerProfile }).where(eq(userSettings.userId, ME));
+  await career({ profile: { location: "Boston, MA" } });
+  check("from your LinkedIn profile", Math.abs((await loadEarth(ME)).home!.lat - 42.36) < 0.1);
+  await career({ city: "Chapel Hill, NC", profile: { location: "Boston, MA" } });
+  check("the one in Settings wins", Math.abs((await loadEarth(ME)).home!.lat - 35.91) < 0.1);
+  await career({ city: "somewhere nice" });
+  check("one we can't place gives none", (await loadEarth(ME)).home === null);
+
+  console.log("\nThe people under a light");
+  const area = at("Durham area")!.id;
+  const [first, peopleReads] = await statements(() => loadEarthPeople(ME, area, 0));
+  check("a page at a time", first.people.length === EARTH_PAGE && first.more, { n: first.people.length, more: first.more });
+  check("closest first", first.people[0].name === "Raleigh 33", first.people[0]);
+  check("in two reads", peopleReads <= 2, peopleReads);
+  const second = await loadEarthPeople(ME, area, 1);
+  const names = [...first.people, ...second.people].map((p) => p.name);
+  check("the pages add up to the count, nobody twice", !second.more && new Set(names).size === 34 && names.length === 34, names.length);
+  const [ada] = (await loadEarthPeople(ME, at("Austin")!.id, 0)).people;
+  check("each says who they are", ada.name === "Ada Austin" && ada.title === "Engineer" && ada.company === "Lone Star", ada);
+  const none = await loadEarthPeople(ME, null, 0);
+  check("the people with no city open too", none.people.map((p) => p.name).sort().join() === "Blank Space,Nora Nowhere,Remy Remote", none.people);
+  check("…showing what is typed now", none.people.find((p) => p.name === "Remy Remote")?.typed === "Remote");
+  check("a city where you know nobody is empty", (await loadEarthPeople(ME, 0, 0)).people.length === 0);
+  const mine = JSON.stringify([earth, first, second, none, await loadEarthPeople(ME, (await loadEarth(OTHER)).places.find((p) => p.name === "Tokyo")!.id, 0)]);
+  check("asking for another account's city finds nobody of theirs", !mine.includes("Secret"));
+
+  console.log("\nSearch");
+  const [hits, findReads] = await statements(() => findEarthPeople(ME, "ada"));
+  check("finds a person and their light", hits.length === 1 && hits[0].place === at("Austin")!.id, hits);
+  check("in two reads", findReads <= 2, findReads);
+  check("finds someone with no city", (await findEarthPeople(ME, "nora"))[0]?.place === null);
+  check("eight at most", (await findEarthPeople(ME, "raleigh")).length === 8);
+  check("a % is only a %", (await findEarthPeople(ME, "%")).map((p) => p.name).join() === "100% Percy");
+  check("never anyone else's people", (await findEarthPeople(ME, "secret")).length === 0);
+  check("the tour's example people don't come up", (await findEarthPeople(ME, "tour")).length === 0);
+
+  console.log("\nNobody yet");
+  const empty = await loadEarth(NOBODY);
+  check("an empty account is an empty Earth", empty.places.length === 0 && empty.unplaced === 0);
+  check("and an empty list", (await loadEarthPeople(NOBODY, null, 0)).people.length === 0);
+
+  console.log("\nThrough the door");
+  await add(NOBODY, [{ fullName: "Li Wei", location: "Shanghai, China" }]);
+  const biggest = (await loadEarth(NOBODY)).places[0];
+  check("the largest city of all, number 0, is still a city", biggest.id === 0 && (await findEarthPeople(NOBODY, "li"))[0].place === 0, biggest);
+  await add(DEMO, [{ fullName: "Demo Dana", location: "Denver, CO" }]);
+  const demo = await getEarth();
+  check("the action answers for the signed-in account", demo.places.map((p) => p.name).join() === "Denver", demo);
+  check("so does a city", (await getEarthPeople(demo.places[0].id, 0)).people[0]?.name === "Demo Dana");
+  check("so does search", (await findOnEarth("dana"))[0]?.name === "Demo Dana");
+  const refused = async (fn: () => Promise<unknown>) => fn().then(() => "answered", (e: Error) => e.message);
+  for (const [label, fn] of [
+    ["a city that isn't a number", () => getEarthPeople("1 or 1=1" as never, 0)],
+    ["half a city", () => getEarthPeople(1.5, 0)],
+    ["a page before the first", () => getEarthPeople(1, -1)],
+    ["a page a mile down", () => getEarthPeople(1, 1e9)],
+    ["a search that isn't text", () => findOnEarth({ $ne: "" } as never)],
+    ["a very long search", () => findOnEarth("x".repeat(500))],
+  ] as const) check(`refuses ${label}`, (await refused(fn)) === INVALID_INPUT_MESSAGE, await refused(fn));
+  check("an empty search finds nobody", (await findOnEarth("  ")).length === 0);
+
+  await reset();
+  if (failures) throw new Error(`${failures} check(s) failed`);
+  console.log("\nThe Earth shows your people, and only yours.");
+});
