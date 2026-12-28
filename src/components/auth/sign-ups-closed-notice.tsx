@@ -8,12 +8,12 @@ import { OrbitLogo } from "@/components/orbit-logo";
  */
 export function SignUpsClosedNotice() {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background p-6 text-center">
+    <div className="flex w-full max-w-[25rem] flex-col items-center gap-5 rounded-xl border border-border bg-card p-8 text-center">
       <OrbitLogo size="lg" />
       <h1 className="font-heading text-2xl text-ink">
         Orbit is opening in waves
       </h1>
-      <p className="max-w-sm text-muted-foreground">
+      <p className="max-w-sm text-balance text-muted-foreground">
         New accounts are by invitation for now. Join the waitlist and we&apos;ll email you when
         it&apos;s your turn.
       </p>
