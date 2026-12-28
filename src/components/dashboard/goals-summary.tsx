@@ -136,7 +136,7 @@ export function GoalsSummary({
 
         {goalAlignedContacts.length > 0 && (
           <div className="space-y-2 border-t border-border/60 pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="type-support">
               Goal-aligned contacts
             </p>
             {/* Three to a row from `lg` (two from `sm`): a tile is a photo and three short

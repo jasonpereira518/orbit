@@ -20,12 +20,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Ellipsis,
   History,
   Loader2,
   MessageCircleDashed,
   NotebookPen,
   Paperclip,
-  Telescope,
   Pencil,
   Plus,
   Trash2,
@@ -33,7 +33,6 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ChatThreadProvider } from "@/components/chat/chat-thread-context";
-import { ComposerTip } from "@/components/chat/composer-tip";
 import { WritingInstructionsField } from "@/components/chat/writing-instructions-field";
 import { ChatMemoriesField } from "@/components/chat/chat-memories-field";
 import { friendlyError } from "@/lib/errors";
@@ -56,9 +55,10 @@ import {
 } from "@/actions/chat";
 import { CAPTURE_FILE_ACCEPT } from "@/lib/capture/ingest-client";
 import { useCaptureIngest } from "@/lib/capture/use-capture-ingest";
-import { readRailOpen, writeRailOpen } from "@/lib/chat-rail-pref";
+import { CHAT_PANEL_FRAME, readRailOpen, writeRailOpen } from "@/lib/chat-rail-pref";
 import { readChatDeep, readChatWebChoice, writeChatDeep, writeChatWebChoice } from "@/lib/chat-mode-pref";
-import { WebSearchControl } from "@/components/chat/web-search-control";
+import { DeepResearchControl, WebSearchControl } from "@/components/chat/composer-switches";
+import { ANSWER_NOW, DEEP_AUTO_STEP, deepMode, type DeepChoice } from "@/lib/chat-deep-decision";
 import type { WebChoice } from "@/lib/chat-web-decision";
 import { ScanControls } from "@/components/scan/scan-controls";
 import {
@@ -105,7 +105,7 @@ import type { EvidenceSource } from "@/lib/chat-evidence";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { ProposedActionsList } from "@/components/chat/proposed-actions";
 import type { AnswerPerson } from "@/components/chat/cards/contact-card";
-import { AnswerToolbar, FollowUps, PeopleFold } from "@/components/chat/cards/answer-body";
+import { FollowUps, PeopleCards } from "@/components/chat/cards/answer-body";
 import { photosById, recsForIds, rolesById, type CardPeople } from "@/lib/chat-card-data";
 import type { ChatPerson } from "@/components/chat/chat-markdown";
 import { Button } from "@/components/ui/button";
@@ -253,6 +253,8 @@ type AssistantMessage = {
    * nothing to rate — and saying so is better than offering a button that would fail.
    */
   persisted?: boolean;
+  /** The running turn's id, when it can be steered: a regenerate has none. */
+  turnId?: string;
   /** The user cut this answer short. */
   stopped?: boolean;
   /** The stream failed partway, with this message; what arrived before it stays on screen. */
@@ -467,7 +469,11 @@ export function ChatPanel({
   const landedRef = useRef(false);
   // The composer's two switches, remembered per browser. Refs mirror them so the send
   // callbacks read the current value without being rebuilt on every toggle.
-  const [deep, setDeep] = useState(readChatDeep);
+  const [deep, setDeep] = useState<DeepChoice>(readChatDeep);
+  const chooseDeep = useCallback((next: DeepChoice) => {
+    setDeep(next);
+    writeChatDeep(next);
+  }, []);
   // Web search is a choice per chat: auto (the default — the question decides, server-side),
   // on, or off. The chat's stored choice is read whenever the open chat changes.
   const [web, setWeb] = useState<WebChoice>("auto");
@@ -686,8 +692,9 @@ export function ChatPanel({
   }, [busy, loadingThread, dictation]);
 
   // Mirrors the empty state's own condition, so the prompt above ("try a suggestion below")
-  // and the row it points at appear and disappear together.
-  const showSuggestions = messages.length === 0 && !loadingThread;
+  // and the row it points at appear and disappear together. Not during a call: its orb and
+  // transcript need the height.
+  const showSuggestions = messages.length === 0 && !loadingThread && !voiceHere;
   const suggestions = useChatSuggestions(showSuggestions);
 
   /**
@@ -1346,7 +1353,7 @@ export function ChatPanel({
           placed = true;
           setMessages((prev) => [
             ...prev,
-            { id: assistantId, role: "assistant", answer: "", recommendations: [], streaming: true },
+            { id: assistantId, role: "assistant", answer: "", recommendations: [], streaming: true, turnId },
           ]);
         };
 
@@ -1369,11 +1376,10 @@ export function ChatPanel({
           abortRef.current = controller;
         }
         const { deep: asDeep, web: withWeb } = modeRef.current;
+        const live = { startedAt: Date.now(), turnId, controller };
         markTurnInFlight(activeId, {
-          startedAt: Date.now(),
-          turnId,
-          controller,
-          windowMs: asDeep ? DEEP_RESUME_WINDOW_MS : undefined,
+          ...live,
+          windowMs: asDeep === "on" ? DEEP_RESUME_WINDOW_MS : undefined,
         });
         if (here()) turnRef.current = { threadId: activeId, turnId };
         await streamChat(
@@ -1383,7 +1389,7 @@ export function ChatPanel({
             contextContactIds,
             turnId,
             attachments: attachments.length ? attachments : undefined,
-            mode: asDeep ? "deep" : undefined,
+            mode: deepMode(asDeep),
             web: withWeb === "auto" ? undefined : withWeb,
           },
           {
@@ -1411,6 +1417,8 @@ export function ChatPanel({
               // old blank wait. Steps are keyed by id, so a stage finishing updates its own
               // line in place instead of appending a second copy of itself.
               ensurePlaceholder();
+              // It went deep by itself, so it may be running for minutes, not one.
+              if (step.id === DEEP_AUTO_STEP) markTurnInFlight(activeId, { ...live, windowMs: DEEP_RESUME_WINDOW_MS });
               // The turn took a steer: it is in the trail now, so it leaves the queue.
               const steered = steeredId(step.id);
               if (steered && here()) setQueued((prev) => prev.filter((item) => item.id !== steered));
@@ -1543,6 +1551,15 @@ export function ChatPanel({
     [streaming]
   );
 
+  /** "Answer quickly instead": the running turn stops looking and writes what it has. */
+  const answerNow = useCallback(async () => {
+    const turn = turnRef.current;
+    if (!turn) return false;
+    const res = await steerChatTurn(turn.threadId, turn.turnId, crypto.randomUUID(), ANSWER_NOW).catch(() => null);
+    if (!res?.ok) toast.error(TOAST_COPY.answerNowFailed);
+    return Boolean(res?.ok);
+  }, []);
+
   /** Enter while an answer is being written: queue it, and with `steer`, send it in now. */
   const queueQuestion = useCallback(
     (raw: string, steer: boolean) => {
@@ -1643,7 +1660,7 @@ export function ChatPanel({
             question: displayQuestion,
             threadId,
             versionOf: { assistantMessageId, question: newQuestion },
-            mode: modeRef.current.deep ? "deep" : undefined,
+            mode: deepMode(modeRef.current.deep),
             web: modeRef.current.web === "auto" ? undefined : modeRef.current.web,
           },
           {
@@ -1853,59 +1870,21 @@ export function ChatPanel({
    * field about eighty pixels wide. Tailwind picks which is shown, so it is right on the first
    * paint; the hidden copy is `display: none` and out of the accessibility tree.
    */
-  // What auto did on the latest answer (the step trail's own line), so the web button can show it.
-  const lastWebStep = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (m.role === "assistant") return m.steps?.find((step) => step.kind === "web") ?? null;
-    }
-    return null;
+  // What auto did on the latest answer (the step trail's own lines), so the switches can show it.
+  const { web: lastWebStep, deep: lastDeepStep } = useMemo(() => {
+    const steps = messages.findLast((m): m is AssistantMessage => m.role === "assistant")?.steps;
+    const last = (kind: ChatStep["kind"]) => steps?.find((step) => step.kind === kind) ?? null;
+    return { web: last("web"), deep: last("deep") };
   }, [messages]);
   const composerExtras = {
-    attach: (
-      <ComposerTip
-        label="Attach a file"
-        hint="A photo, PDF or text file. Reading a photo or PDF uses AI credits."
-        trigger={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-9 shrink-0 rounded-full text-muted-foreground"
-            aria-label="Attach a file"
-            disabled={loadingThread || fileChips.length >= CHAT_ATTACHMENTS_MAX}
-            onClick={() => fileInputRef.current?.click()}
-          />
-        }
-      >
-        <Paperclip className="size-4" />
-      </ComposerTip>
-    ),
     deep: (
-      <ComposerTip
-        label={deep ? "Deep research: on" : "Deep research"}
-        hint="A thorough answer that can take a few minutes and uses more AI credits."
-        trigger={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-pressed={deep}
-            aria-label="Deep research"
-            disabled={loadingThread}
-            onClick={() => {
-              setDeep(!deep);
-              writeChatDeep(!deep);
-            }}
-            className={cn(
-              "size-9 shrink-0 rounded-full",
-              deep ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/20 hover:text-primary" : "text-muted-foreground"
-            )}
-          />
-        }
-      >
-        <Telescope className="size-4" />
-      </ComposerTip>
+      <DeepResearchControl
+        choice={deep}
+        onChange={chooseDeep}
+        autoOn={Boolean(lastDeepStep)}
+        note={lastDeepStep?.detail ?? null}
+        disabled={loadingThread}
+      />
     ),
     web: (
       <WebSearchControl
@@ -1920,6 +1899,13 @@ export function ChatPanel({
   };
 
   const headerTitle = threadTitle?.trim() || "New chat";
+  const title = temporary ? "Temporary chat" : threadTitle?.trim();
+  // On a phone, or beside an open list on a tablet, the field sits between five buttons with room
+  // for "Ask a follow-up" and no more. So a new chat, or a question past its first few words, gives
+  // the field the pill's whole width and drops the buttons under it. The widths are the
+  // pill's own (`@container`), which the list beside it changes; 350px is a 375px phone's.
+  const tallComposer = messages.length === 0 || question.length > 14 || question.includes("\n");
+  const canExport = messages.length > 0 && !temporary;
 
   /** Rename a saved chat. The list changes once the server has it, so a refusal leaves no lie. */
   const renameThread = useCallback((id: string, title: string) => {
@@ -1980,6 +1966,24 @@ export function ChatPanel({
             }
       )
     );
+
+  const exportItems = (
+    <>
+      <DropdownMenuItem
+        onClick={() => {
+          void navigator.clipboard
+            .writeText(exportMarkdown())
+            .then(() => toast.success(TOAST_COPY.copied))
+            .catch(() => toast.error(TOAST_COPY.copyFailed));
+        }}
+      >
+        Copy chat
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => downloadMarkdown(chatExportFileName(headerTitle), exportMarkdown())}>
+        Download as Markdown
+      </DropdownMenuItem>
+    </>
+  );
 
   // Bubble handlers that never change identity, so the `memo` on UserBubble/AssistantBubble
   // holds while streaming (a setMessages per frame) and composer keystrokes re-render the
@@ -2054,7 +2058,7 @@ export function ChatPanel({
           the suggestion chips. The whole ancestor chain is bounded (app-shell `h-dvh` →
           `min-h-0 flex-1` → page `flex min-h-0 flex-1`), and ChatPanelSkeleton already sized
           itself this way — so this also removes the height jump when the panel swaps in. */}
-      <div className="flex min-h-0 w-full flex-1 flex-row overflow-hidden rounded-2xl border border-border/70 bg-card">
+      <div className={CHAT_PANEL_FRAME}>
         {/* From md up the history is a rail beside the conversation. Below that the header
             keeps its dropdown (`md:hidden` on both of its controls), because on a phone the
             conversation should have the full width. */}
@@ -2085,26 +2089,26 @@ export function ChatPanel({
           onNewTemporary={temporary ? startNewChat : startTemporaryChat}
           temporaryActive={temporary}
         />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2.5 sm:px-4">
+        <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-12.5 shrink-0 items-center gap-0 px-4 pt-2 md:gap-2.5 md:px-6.5 md:pt-4">
+          {/* A new chat has no name yet, so it shows none. */}
+          {title ? (
+            <h2 className="min-w-0 flex-1 truncate type-section max-md:text-lg/6">{title}</h2>
+          ) : (
+            <span className="flex-1" />
+          )}
+
           <DropdownMenu open={historyOpen} onOpenChange={setHistoryOpen}>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0 text-muted-foreground md:hidden"
-                  aria-label="Chat history"
-                />
-              }
-            >
-              <History className="size-4" />
-              <span className="max-sm:sr-only">History</span>
+            <DropdownMenuTrigger render={<Button {...PHONE_ICON} aria-label="Chat history" />}>
+              <History className="size-4.5" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-72">
-              <DropdownMenuLabel>Recent chats</DropdownMenuLabel>
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuItem className="py-2" onClick={startNewChat}>
+                <Plus className="size-4" />
+                New chat
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuLabel>Recent chats</DropdownMenuLabel>
               {!threadsLoaded && threads.length === 0 ? (
                 // Not read yet — a placeholder list, never "no saved chats" for someone who has some.
                 <div aria-busy="true" aria-label="Loading recent chats">
@@ -2122,7 +2126,7 @@ export function ChatPanel({
                 threads.map((thread) => (
                   <DropdownMenuItem
                     key={thread.id}
-                    className="group items-start gap-2 py-2"
+                    className="group gap-2 py-2"
                     onPointerEnter={() => prefetchHandlers.hover(thread.id)}
                     onPointerLeave={prefetchHandlers.leave}
                     onFocus={() => prefetchHandlers.now(thread.id)}
@@ -2147,7 +2151,7 @@ export function ChatPanel({
                     </div>
                     <button
                       type="button"
-                      className="relative mt-0.5 grid size-6 shrink-0 place-items-center rounded tap-target text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 disabled:invisible"
+                      className="relative grid size-6 shrink-0 place-items-center rounded tap-target text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 disabled:invisible"
                       aria-label="Delete chat"
                       onClick={(e) => {
                         e.preventDefault();
@@ -2174,80 +2178,45 @@ export function ChatPanel({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-ink">
-              {headerTitle}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              {temporary ? "Temporary chat — not saved to history or memory" : "Questions about people in your network"}
-            </p>
-          </div>
-
           <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 text-muted-foreground md:hidden"
-            onClick={startNewChat}
-          >
-            <Plus className="size-4" />
-            <span className="max-sm:sr-only">New chat</span>
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className={cn("shrink-0 md:hidden", temporary ? "text-primary" : "text-muted-foreground")}
+            {...PHONE_ICON}
             aria-label="Temporary chat"
             aria-pressed={temporary}
             onClick={temporary ? startNewChat : startTemporaryChat}
           >
-            <MessageCircleDashed className="size-4" />
+            <MessageCircleDashed className={cn("size-4.5", temporary && "text-primary")} />
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button {...PHONE_ICON} className={cn(PHONE_ICON.className, "-mr-2.5")} aria-label="Export and context" />}>
+              <Ellipsis className="size-4.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onClick={() => setContextOpen(true)}>Context</DropdownMenuItem>
+              {canExport && exportItems}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-          {messages.length > 0 && !temporary && (
+          {canExport && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="shrink-0 text-muted-foreground"
-                    aria-label="Export chat"
-                  />
+                  <Button type="button" variant="ghost" className="shrink-0 rounded-[10px] px-3 max-md:hidden" aria-label="Export chat" />
                 }
               >
                 <Download className="size-4" />
-                <span className="max-sm:sr-only">Export</span>
+                <span className="@max-[28rem]:sr-only">Export</span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={() => {
-                    void navigator.clipboard
-                      .writeText(exportMarkdown())
-                      .then(() => toast.success(TOAST_COPY.copied))
-                      .catch(() => toast.error(TOAST_COPY.copyFailed));
-                  }}
-                >
-                  Copy chat
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => downloadMarkdown(chatExportFileName(headerTitle), exportMarkdown())}>
-                  Download as Markdown
-                </DropdownMenuItem>
-              </DropdownMenuContent>
+              <DropdownMenuContent align="end">{exportItems}</DropdownMenuContent>
             </DropdownMenu>
           )}
-
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="shrink-0"
+            className="shrink-0 rounded-[10px] px-3 max-md:hidden"
             onClick={() => setContextOpen(true)}
           >
             <NotebookPen className="size-4" />
-            <span className="max-sm:sr-only">Context</span>
+            <span className="@max-[28rem]:sr-only">Context</span>
           </Button>
         </div>
 
@@ -2264,11 +2233,11 @@ export function ChatPanel({
             tabIndex={0}
             role="region"
             aria-label="Conversation"
-            className="min-h-0 flex-1 basis-0 overflow-y-auto overscroll-y-contain px-3 py-4 touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+            className="min-h-0 flex-1 basis-0 overflow-y-auto overscroll-y-contain px-4 pt-3.5 pb-8 touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-6.5"
           >
             <div
               className={cn(
-                "mx-auto flex max-w-3xl flex-col gap-4 pb-2",
+                "mx-auto flex max-w-3xl flex-col gap-4",
                 // An empty thread centres its prompt in the whole area rather than
                 // hugging the top; once messages exist the column goes back to
                 // top-aligned so the thread reads normally.
@@ -2283,14 +2252,10 @@ export function ChatPanel({
               ) : (
                 <>
                   {messages.length === 0 && !busy && (
-                    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center sm:py-16">
-                      <OrbitArt name="telescope" size={64} />
-                      <p className="font-[family-name:var(--font-display)] text-xl text-ink sm:text-2xl">
-                        Ask your <span className="gold-shimmer-text [animation-iteration-count:2]!">network</span>
-                      </p>
-                      <p className="max-w-md text-sm text-muted-foreground">
-                        Who can help, who to follow up with, or who knows what —
-                        try a suggestion below.
+                    <div className="flex flex-1 flex-col items-center justify-center gap-3.5 text-center">
+                      <OrbitArt name="telescope" size={104} />
+                      <p className="font-heading text-[2.125rem]/10.5 tracking-[-0.013em] text-ink">
+                        Ask your <span className="text-gold-ink">network</span>
                       </p>
                     </div>
                   )}
@@ -2322,6 +2287,7 @@ export function ChatPanel({
                         onRetry={isLastAssistant ? bubbleHandlers.regenerate : bubbleHandlers.askAgain}
                         retryLabel={isLastAssistant ? "Regenerate" : "Ask again"}
                         onFollowUp={bubbleHandlers.followUp}
+                        onAnswerNow={msg.turnId ? answerNow : undefined}
                         onActionSettled={bubbleHandlers.actionSettled}
                         onDraftSaved={bubbleHandlers.draftSaved}
                         versions={isLastAssistant ? versions : EMPTY_VERSIONS}
@@ -2340,7 +2306,7 @@ export function ChatPanel({
                     <div className="flex justify-start">
                       <div className="flex items-center gap-2 px-1 py-2 text-sm text-muted-foreground">
                         <OrbitMark reduceMotion={reduceMotion} />
-                        {resuming ? "Still writing the answer…" : deep ? "Researching in depth…" : "Starting…"}
+                        {resuming ? "Still writing the answer…" : deep === "on" ? "Researching in depth…" : "Starting…"}
                       </div>
                     </div>
                   )}
@@ -2351,7 +2317,7 @@ export function ChatPanel({
           </div>
           <div
             className={cn(
-              "pointer-events-none absolute inset-x-0 bottom-3 flex justify-center transition-opacity duration-150",
+              "pointer-events-none absolute inset-x-0 bottom-8 flex justify-center transition-opacity duration-150",
               !atBottom && messages.length > 0 ? "opacity-100" : "opacity-0"
             )}
           >
@@ -2378,10 +2344,17 @@ export function ChatPanel({
           </div>
           </div>
 
-          <div className="shrink-0 border-t border-border/60 bg-card p-3 sm:p-4">
+          {/* No line above it: the conversation fades out behind its top edge instead. */}
+          <div
+            className={cn(
+              "pointer-events-none relative shrink-0 px-3 pb-3 md:px-6.5 md:pb-5",
+              // Not over a call: its controls sit where the fade would be.
+              !voiceHere && "-mt-6 bg-linear-to-t from-card from-[calc(100%-1.5rem)] to-transparent pt-6"
+            )}
+          >
             {/* `relative`: the `@` type-ahead anchors to this box's top edge, which is the
                 top of the composer pill. */}
-            <div className="relative mx-auto max-w-3xl space-y-2.5">
+            <div className="@container pointer-events-auto relative mx-auto flex max-w-3xl flex-col gap-2.5">
               {temporary && (
                 <p className="flex w-fit items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground">
                   <MessageCircleDashed className="size-3.5" aria-hidden />
@@ -2469,11 +2442,6 @@ export function ChatPanel({
                   ))}
                 </ul>
               )}
-              <div className="flex items-center gap-1 sm:hidden">
-                {composerExtras.attach}
-                {composerExtras.deep}
-                {composerExtras.web}
-              </div>
               {/* One pill holding every control, rather than a field with satellites.
                   `items-end` keeps the buttons on the last line as the field grows. */}
               <div
@@ -2488,8 +2456,8 @@ export function ChatPanel({
                   addFiles([...e.dataTransfer.files]);
                 }}
                 className={cn(
-                  "flex items-end gap-1 rounded-[1.75rem] border border-input bg-transparent px-1.5 py-1.5 transition-colors",
-                  "dark:bg-input/30",
+                  "flex items-end gap-0.5 rounded-[1.75rem] border border-input bg-card p-1.75 shadow-md transition-colors",
+                  tallComposer ? "@max-[30rem]:flex-wrap" : "@max-[21.875rem]:flex-wrap",
                   // Focus lives on the pill now: the field inside has no border or ring of
                   // its own, so without this there would be no focus indicator at all.
                   "focus-within:border-ring focus-within:ring-[2px] focus-within:ring-ring/20",
@@ -2498,8 +2466,10 @@ export function ChatPanel({
                 )}
               >
                 <ComposerToolsMenu
-                  disabled={busy || loadingThread}
+                  // Not while busy: a follow-up can be typed, queued or sent to steer.
+                  disabled={loadingThread}
                   onInsert={onToolInsert}
+                  onAttach={fileChips.length < CHAT_ATTACHMENTS_MAX ? () => fileInputRef.current?.click() : undefined}
                 />
                 <input
                   ref={fileInputRef}
@@ -2514,7 +2484,6 @@ export function ChatPanel({
                     e.target.value = "";
                   }}
                 />
-                <span className="hidden shrink-0 items-center sm:flex">{composerExtras.attach}</span>
                 {/* No vertical padding on the field box: the mirror is `inset-0` of it, so
                     any padding there would offset the field from its ghost layer. The field
                     and the mirror each carry their own py instead.
@@ -2525,7 +2494,12 @@ export function ChatPanel({
                     above, which is why the menu sits above the WHOLE composer rather than
                     inside the pill. */}
                 <MentionComposer
-                  className="flex-1"
+                  className={cn(
+                    "min-w-0 flex-1",
+                    tallComposer
+                      ? "@max-[30rem]:order-first @max-[30rem]:basis-full"
+                      : "@max-[21.875rem]:order-first @max-[21.875rem]:basis-full"
+                  )}
                   textareaRef={textareaRef}
                   handleRef={composerRef}
                   value={question}
@@ -2552,7 +2526,7 @@ export function ChatPanel({
                   onCompositionChange={setComposing}
                   rows={1}
                   maxLength={CHAT_QUESTION_MAX_CHARS}
-                  placeholder={busy ? "Add a follow-up…" : "Ask your network…"}
+                  placeholder={busy || messages.length > 0 ? "Ask a follow-up" : "Type your question"}
                   // The placeholder vanishes once there's text, so it can't be the name.
                   aria-label="Message Orbit"
                   data-dictating={dictation.listening || undefined}
@@ -2560,11 +2534,11 @@ export function ChatPanel({
                     // Bare field: the pill around it owns the border, background, focus
                     // ring and padding. `field-sizing-content` has no ceiling of its own
                     // and this sits in a fixed-height card, so the cap stays.
-                    // `min-h-9` matches the 36px control buttons exactly, and py-2 centres
-                    // a single 20px line inside it — so with `items-end` the text sits on
+                    // `min-h-10` matches the 40px control buttons exactly, and py-2 centres
+                    // a single 24px line inside it — so with `items-end` the text sits on
                     // the same axis as the mic and send. Growing past one line just adds
                     // height downwards and the buttons stay on the last line.
-                    "min-h-9 max-h-40 w-full resize-none overflow-y-auto",
+                    "min-h-10 max-h-40 w-full resize-none overflow-y-auto",
                     FIELD_BARE,
                     // The mirror paints the glyphs while it is up. The caret is left
                     // visible so the field still reads as focused and editable.
@@ -2583,7 +2557,7 @@ export function ChatPanel({
                     />
                   )}
                 </MentionComposer>
-                <span className="hidden shrink-0 items-center gap-1 sm:flex">
+                <span className={cn("flex shrink-0 items-center gap-0.5", tallComposer ? "@max-[30rem]:ml-auto" : "@max-[21.875rem]:ml-auto")}>
                   {composerExtras.deep}
                   {composerExtras.web}
                 </span>
@@ -2735,6 +2709,16 @@ export function ChatPanel({
   );
 }
 
+/** The header's icon buttons on a phone, where the history rail is not on screen. */
+const PHONE_ICON = {
+  type: "button",
+  variant: "ghost",
+  size: "icon",
+  className: "size-10 shrink-0 rounded-full md:hidden",
+} as const;
+
+const BUBBLE = "max-w-[88%] rounded-[18px] rounded-br-[5px] sm:max-w-[28.75rem]";
+
 const UserBubble = memo(function UserBubble({
   msg,
   editable = false,
@@ -2773,7 +2757,7 @@ const UserBubble = memo(function UserBubble({
   if (editing) {
     return (
       <div className="flex justify-end">
-        <div className="w-full max-w-[85%] rounded-2xl rounded-br-md border border-primary/40 bg-background p-2">
+        <div className={cn(BUBBLE, "w-full border border-primary/40 bg-background p-2")}>
           <Textarea
             ref={fieldRef}
             value={text}
@@ -2790,7 +2774,7 @@ const UserBubble = memo(function UserBubble({
             rows={2}
             maxLength={CHAT_QUESTION_MAX_CHARS}
             aria-label="Edit your question"
-            className="min-h-16 resize-none border-none bg-transparent p-1 text-sm shadow-none focus-visible:ring-0"
+            className="min-h-16 resize-none border-none bg-transparent p-1 text-base shadow-none focus-visible:ring-0 md:text-base"
           />
           <div className="mt-1 flex justify-end gap-1.5">
             <button
@@ -2829,11 +2813,11 @@ const UserBubble = memo(function UserBubble({
           <Pencil className="size-3.5" />
         </button>
       )}
-      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-sm break-words text-primary-foreground">
+      <div className={cn(BUBBLE, "bg-muted px-4 py-2.5 text-base break-words text-foreground dark:bg-foreground/[0.07]")}>
         {msg.fileNames?.length ? (
           <ul aria-label="Attached files" className="mb-1.5 flex flex-wrap gap-1">
             {msg.fileNames.map((name, i) => (
-              <li key={`${name}-${i}`} className="flex max-w-full items-center gap-1 rounded-md bg-primary-foreground/15 px-1.5 py-0.5 text-xs">
+              <li key={`${name}-${i}`} className="flex max-w-full items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-sm">
                 <Paperclip className="size-3 shrink-0" aria-hidden />
                 <span className="truncate">{name}</span>
               </li>
@@ -2852,6 +2836,7 @@ const AssistantBubble = memo(function AssistantBubble({
   onRetry,
   retryLabel,
   onFollowUp,
+  onAnswerNow,
   onActionSettled,
   onDraftSaved,
   versions = [],
@@ -2864,6 +2849,8 @@ const AssistantBubble = memo(function AssistantBubble({
   onRetry?: (id: string) => void;
   retryLabel?: string;
   onFollowUp?: (question: string) => void;
+  /** Stop looking and write the answer now. Absent when this turn cannot be told. */
+  onAnswerNow?: () => Promise<boolean>;
   onActionSettled?: (messageId: string, actionId: string, next: StoredProposedAction) => void;
   /** A draft block's edit was saved (the message id is this bubble's). */
   onDraftSaved?: (messageId: string, index: number, edit: { subject: string; body: string }) => void;
@@ -2927,7 +2914,7 @@ const AssistantBubble = memo(function AssistantBubble({
   // While streaming the cards come from the blocks the server sent; once saved, from the
   // stored recommendations — the same people, the latter after the server's checks.
   const renderPeople = (ids: string[]) => (
-    <PeopleFold people={recsForIds(ids, msg.recommendations, msg.blocks).map(personOf)} />
+    <PeopleCards people={recsForIds(ids, msg.recommendations, msg.blocks).map(personOf)} />
   );
   const renderDraft = (draft: DraftSegment) => (
     <DraftBlock
@@ -2952,18 +2939,14 @@ const AssistantBubble = memo(function AssistantBubble({
     // from a stranger. The user's own words keep a bubble, so the two are still easy to
     // tell apart while scanning.
     <div className="flex justify-start">
-      <div className="group/answer w-full min-w-0 space-y-3 sm:max-w-[92%]">
+      <div className="w-full min-w-0 space-y-3">
         {steps.length > 0 && (
-          <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} />
+          <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} onAnswerNow={onAnswerNow} />
         )}
         {msg.answer && (
-          <div className="text-sm leading-relaxed text-foreground">
-            {/* Only once persisted: `msg.id` is a client-minted placeholder until `done`
-                swaps in the real row id, and a chip needs the real id to fetch its snippet. */}
+          <div className="text-[1.0625rem]/6.5 text-foreground md:leading-6.75">
             <ChatMarkdown
               people={people}
-              messageId={msg.persisted ? msg.id : undefined}
-              evidence={msg.evidence}
               blocks={msg.blocks}
               // A stopped or failed answer was cut off mid-stream too: the same hold-back keeps
               // a half-written directive or citation at its end off the screen.
@@ -2976,18 +2959,18 @@ const AssistantBubble = memo(function AssistantBubble({
           </div>
         )}
         {msg.stopped && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Stopped — this turn wasn’t saved.
           </p>
         )}
         {msg.failed && (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-sm text-destructive">
             {msg.failed.replace(/[.!?]?$/, ".")} This turn wasn’t saved — your question is back in the box to try again.
           </p>
         )}
         {/* People the prose didn't place (recruiters, answers from before blocks): the same
-            fold, after the answer rather than ahead of it. */}
-        <PeopleFold people={gridRecs.map(personOf)} />
+            cards, after the answer rather than ahead of it. */}
+        <PeopleCards people={gridRecs.map(personOf)} />
         {/* As soon as they stream, beside the answer that proposed them; their controls wait
             for the saved row, since committing needs its real id. */}
         {(msg.proposedActions?.length ?? 0) > 0 && (
@@ -3003,7 +2986,7 @@ const AssistantBubble = memo(function AssistantBubble({
         )}
         {!msg.streaming && <FollowUps questions={msg.followUps} onPick={onFollowUp} />}
         {!msg.streaming && msg.answer && (
-          <AnswerToolbar>
+          <div className="flex flex-wrap items-center gap-2">
             <AnswerActions
               messageId={msg.id}
               answer={copyText}
@@ -3013,7 +2996,7 @@ const AssistantBubble = memo(function AssistantBubble({
               retryLabel={retryLabel}
             />
             {versions.length > 1 && <VersionSwitcher versions={versions} currentId={msg.id} onSwitch={onSwitchVersion} />}
-          </AnswerToolbar>
+          </div>
         )}
       </div>
     </div>

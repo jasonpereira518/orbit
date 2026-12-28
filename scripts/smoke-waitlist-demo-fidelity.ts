@@ -200,12 +200,11 @@ async function mainAsync() {
     chat: [
       "Chat with your network",
       "Ask who can help, who to follow up with, or who knows what.",
-      "Ask your network",
-      "Who can help, who to follow up with, or who knows what — try a suggestion below.",
-      "Ask your network…",
+      "Ask your",
+      "Type your question",
+      "Ask a follow-up",
       "New chat",
       "Context",
-      "Questions about people in your network",
       "Send email",
     ],
     constellation: ["Star chart", "You are the sun. Companies and schools form constellations around you — each figure traced by its own people."],
@@ -224,6 +223,8 @@ async function mainAsync() {
     // The reduced-motion preference (system or in-app setting): no imports of its own.
     "@/lib/motion-preference",
     "@/components/ui/button",
+    // A still picture with CSS motion: no hooks, and no app imports but `cn`.
+    "@/components/brand/orbit-art",
     "@/components/dashboard/closeness-tier-badge",
     "@/components/layout/app-nav",
     "@/lib/interaction-types",

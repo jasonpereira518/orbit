@@ -40,7 +40,7 @@ export function EventCard({
         // Not the cards in the folded-away "hidden events" list.
         {...(hidden ? {} : tourAnchor("events.row"))}
         href={`/events/${event.id}`}
-        className={cn("event-theme group block overflow-hidden rounded-2xl border border-border/70 bg-card", CARD_HOVER, PRESS, "hover:border-[var(--event-accent)]")}
+        className={cn("event-theme group block overflow-hidden panel", CARD_HOVER, PRESS, "hover:border-[var(--event-accent)]")}
         style={themeVars as React.CSSProperties}
       >
         <div

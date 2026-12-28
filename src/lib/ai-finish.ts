@@ -83,6 +83,9 @@ export function anthropicFinish(stopReason: unknown): AiFinish {
       return "stop";
     case "max_tokens":
     case "model_context_window_exceeded":
+    // Claude 5.6: the reply does not match the schema. Like a cut-off one it is unusable, and
+    // asking again can work, so it takes the same one retry.
+    case "schema_enforcement_failed":
       return "length";
     case "refusal":
       return "refusal";

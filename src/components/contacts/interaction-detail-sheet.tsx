@@ -3,7 +3,6 @@
 import { formatDay } from "@/lib/dates";
 import { DatePickerButton } from "@/components/ui/date-picker";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { format } from "date-fns";
@@ -109,7 +108,6 @@ export function InteractionDetailSheet({
   onStep: (direction: -1 | 1) => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [detail, setDetail] = useState<InteractionDetail | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -181,7 +179,6 @@ export function InteractionDetailSheet({
         toast.success("Interaction updated");
         setEditingId(null);
         await load(id);
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
       }
@@ -195,7 +192,6 @@ export function InteractionDetailSheet({
         await resummarizeInteraction(detail.id);
         toast.success("Summary refreshed");
         await load(detail.id);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "Couldn’t summarize those notes — try again?")
@@ -212,7 +208,6 @@ export function InteractionDetailSheet({
         await deleteInteraction(detail.id);
         toast.success("Interaction deleted");
         close();
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.deleteFailed));
       }
@@ -224,7 +219,6 @@ export function InteractionDetailSheet({
     start(async () => {
       try {
         await setActionItemStatus(id, "done");
-        router.refresh();
       } catch (err) {
         setChecked((prev) => {
           const next = new Set(prev);

@@ -1,5 +1,7 @@
 import type { Contact } from "@/db/schema";
-import { ROLE_EMAIL_LOCALS } from "@/lib/names/classify";
+import { companyMatchKeys } from "@/lib/events/company-list-parse";
+import { ROLE_EMAIL_LOCALS, classifyName } from "@/lib/names/classify";
+import { compareNames } from "@/lib/names/compare";
 import { nameKey, nameSimilarity } from "@/lib/names/key";
 import { sameGivenName } from "@/lib/names/nicknames";
 import { formatPersonName } from "@/lib/names/parse";
@@ -49,6 +51,12 @@ export const DIFFERENT_PROFILE_CONFIDENCE = 0.6;
 /** Fuzzy-name tiers: below DUPLICATE_MERGE_CONFIDENCE on purpose (see its note), above REVIEW. */
 const FUZZY_NAME_COMPANY_CONFIDENCE = 0.8;
 const FUZZY_NAME_TITLE_CONFIDENCE = 0.75;
+
+/** The same name and title at two different companies: a common pairing, so asked, not merged. */
+const NAME_TITLE_OTHER_COMPANY_CONFIDENCE = 0.8;
+
+/** One phone number under two unrelated full names: an office line, a couple, or a new surname. */
+const SHARED_PHONE_CONFIDENCE = 0.75;
 
 function normalize(s: string | null | undefined) {
   return (s || "").trim().toLowerCase();
@@ -191,6 +199,16 @@ export function identityKeysFor(input: IdentityInput): IdentityKey[] {
   return keys.sort((a, b) =>
     a.kind === b.kind ? (a.value < b.value ? -1 : 1) : a.kind < b.kind ? -1 : 1
   );
+}
+
+/**
+ * Two full names that cannot be one person written two ways ("Alice Park", "Tom Reed"). A
+ * first name alone ("Mom", "Al") says too little to overrule a phone number, so both have to
+ * be full names.
+ */
+export function clearlyDifferentPeople(a: string | null | undefined, b: string | null | undefined): boolean {
+  const full = (name: string | null | undefined) => classifyName(name).verdict === "person_full";
+  return full(a) && full(b) && compareNames(a, b) === "different";
 }
 
 export type DuplicateMatch<T extends DuplicateSubject = DuplicateSubject> = {
@@ -393,9 +411,22 @@ export function findDuplicateCandidatesIndexed(
 
   if (linkedin) addAll(index.byLinkedin.get(linkedin), "Same LinkedIn URL", 0.98, true);
   if (xHandle) addAll(index.byX.get(xHandle), "Same X handle", 0.97, true);
-  if (email) addAll(index.byEmail.get(email), "Same email", 0.95, true);
+  if (email) {
+    // info@ and team@ are shared by everyone there, so one only counts for the same name
+    // (or a record that has none). `identityKeysFor` leaves them out for the same reason.
+    const holders = index.byEmail.get(email);
+    const sameInbox = isRoleEmail(email)
+      ? holders?.filter((c) => !name || !exactNameKey(c.fullName) || compareNames(incoming.fullName, c.fullName) !== "different")
+      : holders;
+    addAll(sameInbox, "Same email", 0.95, true);
+  }
   const phone = normalizePhone(incoming.phone);
-  if (phone) addAll(index.byPhone.get(phone), "Same phone", 0.95, true);
+  if (phone) {
+    const holders = index.byPhone.get(phone) ?? [];
+    const others = new Set(holders.filter((c) => clearlyDifferentPeople(incoming.fullName, c.fullName)));
+    addAll(holders.filter((c) => !others.has(c)), "Same phone", 0.95, true);
+    addAll([...others], "Same phone, different name", SHARED_PHONE_CONFIDENCE, false);
+  }
   if (name && company)
     addAll(
       index.byNameCompany.get(compositeKey(name, company)),
@@ -403,8 +434,19 @@ export function findDuplicateCandidatesIndexed(
       0.9,
       false
     );
-  if (name && title)
-    addAll(index.byNameTitle.get(compositeKey(name, title)), "Same name + title", 0.85, false);
+  if (name && title) {
+    const companyKeys = companyMatchKeys(incoming.company);
+    for (const contact of index.byNameTitle.get(compositeKey(name, title)) ?? []) {
+      const theirs = companyMatchKeys(contact.company);
+      const elsewhere = companyKeys.length > 0 && theirs.length > 0 && !theirs.some((k) => companyKeys.includes(k));
+      addAll(
+        [contact],
+        elsewhere ? "Same name + title, different company" : "Same name + title",
+        elsewhere ? NAME_TITLE_OTHER_COMPANY_CONFIDENCE : 0.85,
+        false
+      );
+    }
+  }
   if (name) addAll(index.byName.get(name), "Same full name", 0.6, false);
 
   // Fuzzy fallback, scoped to the buckets the incoming name belongs to. A contact can sit in

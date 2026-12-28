@@ -16,7 +16,7 @@ const ChatPanel = dynamic(
     // replaces guessed at the chrome above it, so with the API-key notice showing, the
     // placeholder overflowed exactly like the panel did — and the two disagreed on height,
     // so the card jumped when the chunk landed.
-    loading: () => <ChatPanelSkeleton className="min-h-0 w-full flex-1" />,
+    loading: () => <ChatPanelSkeleton />,
   }
 );
 

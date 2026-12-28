@@ -5,6 +5,7 @@ import { AiKeyNotice } from "@/components/ai-key-notice";
 import { ChatPanelLazy } from "@/components/chat/chat-panel-lazy";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { PageHeader } from "@/components/layout/page-header";
+import { CHAT_PAGE_FRAME } from "@/lib/chat-rail-pref";
 
 export const metadata = { title: "Chat" };
 
@@ -39,26 +40,20 @@ export default async function ChatPage() {
      * API-key notice: the notice is a sibling in this flex column, so it takes its share
      * and the card absorbs the rest, instead of the card assuming a fixed amount of
      * chrome above it and running off the bottom of the screen.
-     *
-     * Below `md` the offset also clears the floating nav, not just the shell's padding and
-     * header: the raised Capture button overlaps the page bottom, and a smaller offset put
-     * the composer under it. Measured at 375x812: page top 89px, Capture top 735px. The
-     * safe-area term matters in standalone mode, where the nav rides above the home bar.
-     *
-     * Under 500px tall (a landscape phone, 200% zoom) the shell scrolls instead of fitting
-     * the viewport (app-shell.tsx), and a viewport-relative height left the thread 0px tall.
      */
-    <div className="flex h-[calc(100dvh-11.375rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-4 overflow-hidden md:h-[calc(100dvh-4rem)] [@media(max-height:500px)]:h-[30rem]">
+    <div className={CHAT_PAGE_FRAME}>
       <RenderStamp />
-      <PageHeader className="shrink-0" title="Chat with your network">
-        {/* Hidden on phones: the empty chat card says the same thing, and every line here
-            comes out of the message area. */}
+      <PageHeader
+        className="shrink-0 max-md:px-4"
+        title={<span className="block tracking-[-0.013em] sm:text-4xl/11">Chat with your network</span>}
+      >
+        {/* Hidden on phones: every line here comes out of the message area. */}
         <p className="mt-1 hidden text-muted-foreground sm:block">
           Ask who can help, who to follow up with, or who knows what.
         </p>
       </PageHeader>
       {!settings.hasApiKey && (
-        <div className="shrink-0">
+        <div className="shrink-0 max-md:px-4">
           <AiKeyNotice feature="chat" reason={settings.ai.reason} compact />
         </div>
       )}

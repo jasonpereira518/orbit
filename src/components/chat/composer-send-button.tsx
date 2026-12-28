@@ -17,7 +17,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowUp, AudioLines, Loader2, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
@@ -51,21 +50,14 @@ export function ComposerSendButton({
       type="button"
       data-slot="chat-send"
       disabled={stopping ? false : disabled}
-      className={cn(
-        "size-9 shrink-0 rounded-full",
-        // Red while it means "stop", so it reads as a different control from the send arrow
-        // it just replaced — the same button in the same place doing the opposite.
-        stopping
-          ? "bg-destructive text-white hover:bg-destructive/90"
-          : "bg-primary text-primary-foreground hover:bg-primary/90"
-      )}
+      className="size-10 shrink-0 rounded-full bg-primary text-primary-foreground hover:bg-primary/90"
       onClick={stopping ? onStop : onClick}
       aria-label={label}
       title={label}
     >
       {/* Fixed box with the glyphs stacked inside, so the departing arrow and the arriving
           spinner overlap during the handover instead of shifting the button's layout. */}
-      <span className="relative inline-flex size-4 items-center justify-center overflow-hidden">
+      <span className="relative inline-flex size-4.5 items-center justify-center overflow-hidden">
         <AnimatePresence initial={false} mode="sync">
           {busy ? (
             <motion.span
@@ -78,7 +70,7 @@ export function ComposerSendButton({
               transition={{ duration, ease: EASE_HOUSE, delay: reduced ? 0 : DUR.fast }}
             >
               {stopping ? (
-                <Square className="size-3 fill-current" />
+                <Square className="size-4" />
               ) : (
                 <Loader2 className="size-4 animate-spin" />
               )}
@@ -92,7 +84,7 @@ export function ComposerSendButton({
               exit={{ y: LAUNCH_Y, opacity: 0 }}
               transition={{ duration, ease: EASE_HOUSE }}
             >
-              {mode === "voice" ? <AudioLines className="size-4" /> : <ArrowUp className="size-4" />}
+              {mode === "voice" ? <AudioLines className="size-4.5" /> : <ArrowUp className="size-4.5" />}
             </motion.span>
           )}
         </AnimatePresence>

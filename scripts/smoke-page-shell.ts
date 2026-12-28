@@ -60,6 +60,33 @@ const BASELINE = "scripts/smoke-page-shell.baseline.json";
   if (inline > 0) process.exit(1);
 }
 
+// Panels (docs/brand.md, "Panels"): a box on a page is the `panel` utility or `Card`, not its
+// three classes spelled out. One ceiling for the whole app: 25 were left on the day this landed
+// (a brand-coloured edge, or a file another PR was rewriting) and #782 brings one more. Lower it as they go; never raise it.
+{
+  const MAX = 26;
+  const CLASSES = [["rounded", "2xl"], ["border"], ["bg", "card"]].map((parts) => parts.join("-"));
+  const found: string[] = [];
+  for (const root of ROOTS) {
+    for (const file of walk(root)) {
+      if (SKIP.some((re) => re.test(file))) continue;
+      const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node) => {
+        if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
+          const classes = node.text.split(/\s+/);
+          if (CLASSES.every((c) => classes.includes(c))) found.push(file);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+  }
+  if (found.length > MAX) {
+    console.error(`  FAIL ${found.length} hand-written panels, at most ${MAX} (use the panel utility):\n    ${found.join("\n    ")}`);
+    process.exit(1);
+  }
+}
+
 // Tabs (docs/brand.md): a row of tabs is SegmentedTabs. None are hand-made elsewhere, so this
 // needs no baseline. Left on record: the Contacts/Recruiters switch (the same look, drawn with
 // links), the integrations dialog's vertical list, and the Outreach hub (consistency PR 12b).

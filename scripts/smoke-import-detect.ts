@@ -150,6 +150,17 @@ check(
   classifyByHead(CALENDAR_CSV)?.target === "calendar_csv",
   String(classifyByHead(CALENDAR_CSV)?.target)
 );
+const PEOPLE_WITH_DATES = "Name,Title,Company,Email,Start Date\nJane Doe,Engineer,Acme,jane@acme.example,03/01/2024";
+check(
+  "a list of people with a job title and a start date is people, not a calendar",
+  classifyByHead(PEOPLE_WITH_DATES)?.target === "contacts_file",
+  String(classifyByHead(PEOPLE_WITH_DATES)?.target)
+);
+check(
+  "so is one with split names and a date",
+  classifyByHead("First Name,Last Name,Title,Date\nJane,Doe,Engineer,03/01/2024")?.target === "contacts_file"
+);
+check("Title and Start alone are still a calendar", classifyByHead("Title,Start,Guests\nCoffee,03/01/2024,jane@acme.example")?.target === "calendar_csv");
 check("prose is nothing", classifyByHead("lorem ipsum dolor sit amet\n") === null);
 
 // ------------------------------------------------------------------------ end to end

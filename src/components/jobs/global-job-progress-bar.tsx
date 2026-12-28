@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, type PanInfo } from "motion/react";
 import { Loader2, X, XCircle } from "lucide-react";
 import { SuccessCheck } from "@/components/motion/success-check";
@@ -10,23 +10,42 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useEtaCountdown } from "@/lib/use-eta-countdown";
 import { toast } from "@/lib/toast";
-import { MeetingNudgeCard, useMeetingNudgeCard } from "@/components/capture/meeting-nudge";
-import { MeetingWidget } from "@/components/capture/meeting-widget";
 import { useMeetingPrepCard } from "@/lib/use-meeting-prep-card";
-import { EventNoteCard, MeetingNoteCard, useEventNoteCard, useMeetingNoteCard } from "@/components/calendar/meeting-note-card";
+import {
+  useEventNoteCard,
+  useMeetingNoteCard,
+  useMeetingNudgeCard,
+} from "@/components/jobs/job-stack-hooks";
 import { useMeetingFlow } from "@/components/capture/meeting-session";
+
+// Lazy-loaded: on almost every page load none of these cards are active, so keeping their UI,
+// actions (`calendar-prep`) and helpers out of the shared shell chunk saves bytes on every route.
+const MeetingNudgeCard = dynamic(
+  () => import("@/components/capture/meeting-nudge").then((m) => m.MeetingNudgeCard),
+  { ssr: false }
+);
+const MeetingWidget = dynamic(
+  () => import("@/components/capture/meeting-widget").then((m) => m.MeetingWidget),
+  { ssr: false }
+);
+const MeetingPrepCard = dynamic(
+  () => import("@/components/calendar/meeting-prep-card").then((m) => m.MeetingPrepCard),
+  { ssr: false }
+);
+const EventNoteCard = dynamic(
+  () => import("@/components/calendar/meeting-note-card").then((m) => m.EventNoteCard),
+  { ssr: false }
+);
+const MeetingNoteCard = dynamic(
+  () => import("@/components/calendar/meeting-note-card").then((m) => m.MeetingNoteCard),
+  { ssr: false }
+);
 import {
   dismissBackgroundJob,
   hideBackgroundJobFromWidget,
   useBackgroundJobs,
   type BackgroundJob,
 } from "@/lib/background-jobs";
-
-// Shown for a few minutes before a meeting, so it stays out of every page's first load.
-const MeetingPrepCard = dynamic(
-  () => import("@/components/calendar/meeting-prep-card").then((m) => m.MeetingPrepCard),
-  { ssr: false },
-);
 
 /**
  * Persistent, page-independent progress list for large imports/batches/

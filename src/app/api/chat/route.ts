@@ -41,6 +41,7 @@ import { reportedFailure, reportError } from "@/lib/report-error";
 import { createStreamRedactor } from "@/lib/ai-security";
 import { scrubModelText } from "@/lib/sentry-scrub";
 import { requireVisibleSurface } from "@/lib/surface-visibility";
+import { ANSWER_NOW, decideDeepForTurn, deepStep, parseDeepChoice } from "@/lib/chat-deep-decision";
 import { classifyWebNeed, decideWebForTurn, parseWebChoice, webStep } from "@/lib/chat-web-decision";
 import { chatWebAvailability } from "@/lib/chat-web-availability";
 
@@ -108,9 +109,7 @@ export async function POST(request: Request) {
     ? body.contextContactIds.filter((id): id is string => typeof id === "string").slice(0, 10)
     : [];
 
-  // How hard to work on it, and the person's web-search choice (auto when absent or
-  // unrecognised: the question decides, below). Anything unrecognized for the mode is a quick answer.
-  const mode: ChatMode = body?.mode === "deep" ? "deep" : "quick";
+  // The person's web-search choice: auto when absent or unrecognised (the question decides, below).
   const webChoice = parseWebChoice(body?.web);
 
   // Files attached to the question: names and the text already read from them. Counted,
@@ -226,6 +225,25 @@ export async function POST(request: Request) {
         const access: AiAccess | undefined = await resolveAiAccess(userId, { row: settings }).catch(
           () => undefined
         );
+        // Web search is off unless the person said on or the question needs the web
+        // (`@/lib/chat-web-decision`). The pause/provider check runs only when a search is
+        // wanted, so an ordinary question pays nothing for it. Decided before retrieval, so
+        // the page can say it is going deep at once rather than halfway through.
+        const webWanted =
+          webChoice === "on" || (webChoice === "auto" && classifyWebNeed(question).needs);
+        const webTurn = decideWebForTurn({
+          choice: webChoice,
+          question,
+          availability: webWanted ? await chatWebAvailability(access) : { ok: true },
+        });
+        // How hard to work on it: the person's choice, or on auto the question's.
+        const deepTurn = decideDeepForTurn({ choice: parseDeepChoice(body?.mode), question, web: webTurn.on });
+        const mode: ChatMode = deepTurn.on ? "deep" : "quick";
+        const deepLine = deepStep(deepTurn);
+        if (deepLine) steps.done("deep", deepLine);
+        const webLine = webStep(webTurn);
+        if (webLine) steps.done("web", webLine);
+
         // Retrieval runs INSIDE the stream so it can narrate itself. It used to be awaited
         // before the response existed, which meant the several seconds of query
         // understanding, hybrid search and reranking had no channel to report on and the
@@ -299,29 +317,24 @@ export async function POST(request: Request) {
         // between lookup rounds; each note taken is confirmed with a step, which also puts it
         // in the saved trail. Only a turn with an id can be addressed.
         let steersTaken = 0;
+        let finishNow = false;
         const steer =
           detached && threadId && turnId
             ? async () => {
                 const notes = await readTurnSteers(userId, threadId, turnId);
                 const fresh = notes.slice(steersTaken);
                 steersTaken = notes.length;
-                for (const note of fresh) steps.done("steer", { id: `steer:${note.id}`, label: "You added", detail: note.text });
+                for (const note of fresh) {
+                  const now = note.text === ANSWER_NOW;
+                  if (now) finishNow = true;
+                  steps.done("steer", {
+                    id: `steer:${note.id}`,
+                    ...(now ? { label: "You asked for a quick answer" } : { label: "You added", detail: note.text }),
+                  });
+                }
                 return fresh.map((note) => note.text);
               }
             : undefined;
-
-        // Web search is off unless the person said on or the question needs the web
-        // (`@/lib/chat-web-decision`). The pause/provider check runs only when a search is
-        // wanted, so an ordinary question pays nothing for it.
-        const webWanted =
-          webChoice === "on" || (webChoice === "auto" && classifyWebNeed(ctx.q).needs);
-        const webTurn = decideWebForTurn({
-          choice: webChoice,
-          question: ctx.q,
-          availability: webWanted ? await chatWebAvailability(ctx.access ?? access) : { ok: true },
-        });
-        const webLine = webStep(webTurn);
-        if (webLine) steps.done("web", webLine);
 
         steps.start("answer", mode === "deep" ? "Researching in depth" : "Writing the answer");
         // Secrets and fence markers are scrubbed from the LIVE stream, not only from what is
@@ -355,6 +368,7 @@ export async function POST(request: Request) {
               // Cards appear as the loop drafts them, not only once the answer is done.
               onProposed: (items) => send({ type: "actions", items }),
               steer,
+              finishNow: () => finishNow,
               mode,
               web: webTurn.on,
               webNote: webTurn.blocked

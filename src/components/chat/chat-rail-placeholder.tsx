@@ -21,16 +21,19 @@ export function ChatRailPlaceholder() {
       style={{ width: open ? RAIL_OPEN_WIDTH : RAIL_CLOSED_WIDTH }}
     >
       {open ? (
-        <div className="space-y-2 p-3">
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="mt-4 h-4 w-16" />
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-full" />
+        <div className="px-3.5 pt-4">
+          <Skeleton className="h-9.5 w-full rounded-[10px]" />
+          <Skeleton className="mt-3 h-9.5 w-full rounded-[10px]" />
+          <Skeleton className="mt-6 mb-3 ml-2.75 h-3 w-12" />
+          <div className="space-y-0.5">
+            <Skeleton className="h-9.5 w-full rounded-[10px]" />
+            <Skeleton className="h-9.5 w-full rounded-[10px]" />
+            <Skeleton className="h-9.5 w-full rounded-[10px]" />
+          </div>
         </div>
       ) : (
-        <div className="flex justify-center p-2">
-          <Skeleton className="size-8" />
+        <div className="flex justify-center pt-4">
+          <Skeleton className="size-8.5 rounded-[10px]" />
         </div>
       )}
     </div>

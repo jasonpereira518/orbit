@@ -983,7 +983,7 @@ export function BulkNotesPanel({
           {...(compact ? {} : dropProps)}
           className={cn(
             "space-y-3 transition-colors",
-            !compact && "rounded-2xl border border-border/70 bg-card p-6 space-y-4",
+            !compact && "panel p-6 space-y-4",
             !compact && dragging && "border-dashed border-import-scan bg-import-scan/5"
           )}
         >
@@ -1338,7 +1338,7 @@ export function BulkNotesPanel({
         <div
           className={cn(
             "space-y-4",
-            !compact && "rounded-2xl border border-border/70 bg-card p-6"
+            !compact && "panel p-6"
           )}
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1503,7 +1503,7 @@ function PersonReviewCard({
   return (
     <div
       className={cn(
-        "space-y-3 rounded-2xl border border-border/70 bg-card shadow-sm",
+        "space-y-3 panel shadow-sm",
         compact ? "p-3.5" : "p-5 space-y-4"
       )}
     >

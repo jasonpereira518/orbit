@@ -19,16 +19,17 @@ import { TEXT_LIMITS } from "@/lib/input/text";
 import { shortDayLabel, snoozePresets } from "@/lib/reminder-due-bucket";
 import { toast } from "@/lib/toast";
 
-/** What a person's row is doing. Anything but `idle` is in use: hovering elsewhere leaves it open. */
-export type PersonMode = "idle" | "draft" | "remind" | "more" | "note";
+/** What the buttons under a person are doing. Anything but `idle` has taken their place. */
+export type PersonMode = "idle" | "remind" | "more" | "note";
 
 type Result = { key: number; text: string; kind: "touch" | "remind" | "note"; undo: () => Promise<void> };
 
 /**
  * What you can do about a person without leaving chat. Two actions are in view (draft a
- * message, set a reminder), two more behind the dots (log that you talked, add a note). One
- * opens at a time, in place of the buttons; each saves at once and leaves a line saying what
- * happened, with Undo, rather than asking first.
+ * message, set a reminder), two more behind the dots (log that you talked, add a note). An open
+ * draft sits above the buttons and turns the first into Send; the rest open one at a time, in
+ * place of the buttons. Each saves at once and leaves a line saying what happened, with Undo,
+ * rather than asking first.
  */
 export function PersonActions({
   contactId,
@@ -36,34 +37,42 @@ export function PersonActions({
   suggestedAction,
   mode,
   setMode,
-  draftButton,
+  main,
   draft,
+  draftOpen,
+  closeDraft,
 }: {
   contactId: string;
   name: string;
   suggestedAction?: string | null;
   mode: PersonMode;
   setMode: (mode: PersonMode) => void;
-  /** The first button; the draft itself is the row's to hold. */
-  draftButton: ReactNode;
-  /** What `draft` mode shows. */
+  /** The first button: Draft message, or Send email while the draft is open. */
+  main: ReactNode;
+  /** The draft, which the caller holds. */
   draft: ReactNode;
+  draftOpen: boolean;
+  closeDraft: () => void;
 }) {
   const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState<Result["kind"] | "undo" | null>(null);
   const [note, setNote] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const lastMode = useRef(mode);
+  const view = `${mode}${draftOpen ? " draft" : ""}`;
+  const lastView = useRef(view);
 
   // The button just pressed is gone, so focus moves to what replaced it. Only when focus was
   // here (or nowhere): a draft that lands late must not take it from the question being typed.
   useEffect(() => {
-    if (lastMode.current === mode) return;
-    lastMode.current = mode;
+    if (lastView.current === view) return;
+    lastView.current = view;
     const at = document.activeElement;
     if (at && at !== document.body) return;
-    root.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
-  }, [mode]);
+    // `offsetParent` skips a closed draft, which stays mounted.
+    [...(root.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])]
+      .find((b) => b.offsetParent)
+      ?.focus({ preventScroll: true });
+  }, [view]);
 
   async function run(kind: Result["kind"], fallback: string, act: () => Promise<Omit<Result, "key" | "kind">>) {
     if (busy) return false;
@@ -151,24 +160,29 @@ export function PersonActions({
 
   return (
     <div
-      className="space-y-3"
+      ref={root}
+      className="@container space-y-3"
       onKeyDown={(e) => {
         // Escape backs out of the action, and must not also close the ask bar around it.
-        if (e.key !== "Escape" || mode === "idle") return;
+        if (e.key !== "Escape" || (mode === "idle" && !draftOpen)) return;
         e.stopPropagation();
-        setMode("idle");
+        if (mode === "idle") closeDraft();
+        else setMode("idle");
       }}
     >
+      {/* Kept mounted once opened, so closing a draft or looking at someone else loses nothing. */}
+      <div hidden={!draftOpen}>{draft}</div>
+
       <ul aria-live="polite" className="space-y-1 empty:hidden">
         {results.map((r) => (
           <UndoLine key={r.key} text={r.text} onUndo={() => void undo(r)} busy={Boolean(busy)} undoing={busy === "undo"} />
         ))}
       </ul>
 
-      <div ref={root}>
+      <div>
         {mode === "idle" && (
           <div className={rowClass}>
-            {draftButton}
+            {main}
             <ChatButton onClick={() => setMode("remind")} disabled={Boolean(busy)}>
               <Bell aria-hidden /> Remind me
             </ChatButton>
@@ -214,9 +228,6 @@ export function PersonActions({
             </div>
           </form>
         )}
-
-        {/* Kept mounted once opened, so closing a draft or looking at someone else loses nothing. */}
-        <div hidden={mode !== "draft"}>{draft}</div>
       </div>
     </div>
   );
@@ -238,7 +249,7 @@ function RemindChoices({ busy, onPick, close }: { busy: boolean; onPick: (ymd: s
         <PopoverTrigger type="button" disabled={busy} aria-label="Pick a date" title="Pick a date" className={chatButton("line", true)}>
           <CalendarPlus aria-hidden />
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-auto rounded-2xl border border-border/70 bg-card p-2 shadow-lg ring-0">
+        <PopoverContent align="start" className="w-auto panel p-2 shadow-lg ring-0">
           <MonthCalendar
             month={month}
             onMonthChange={setMonth}

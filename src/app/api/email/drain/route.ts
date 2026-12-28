@@ -7,7 +7,7 @@ import { reportError } from "@/lib/report-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   if (!isInternalRequest(request)) {
@@ -17,8 +17,9 @@ export async function POST(request: Request) {
   if (!(await hasDueEmailSends())) return NextResponse.json({ ok: true, idle: true });
   const handle = await startCronRun("email.drain");
   try {
-    // 40s of a 60s budget, leaving room for the ledger write.
-    const stats = await drainEmailSends({ budgetMs: 40_000, max: 100 });
+    // The drain starts nothing in its last 30s, so this is 210s of sending; the minute after it
+    // is for the last send (60s with files) and the ledger write.
+    const stats = await drainEmailSends({ budgetMs: 240_000, max: 200 });
     await finishCronRun(handle, { status: stats.failed > 0 ? "partial" : "ok", stats });
     return NextResponse.json({ ok: true, ...stats });
   } catch (err) {

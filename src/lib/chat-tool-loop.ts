@@ -69,6 +69,11 @@ export type ToolLoopOptions = {
    * round's results are in, so the next round reads it beside them.
    */
   steer?: SteerSource;
+  /**
+   * True once the person asked for the answer now: no further round starts, exactly as if the
+   * deadline had passed. Read between rounds, after `steer`.
+   */
+  finishNow?: () => boolean;
 };
 
 export type SteerSource = () => Promise<string[]>;
@@ -111,7 +116,9 @@ export async function runToolLoop(
     if (rounds >= options.maxRounds) return { calls, rounds, stoppedBy: "rounds" };
     if (calls.length >= options.maxCalls) return { calls, rounds, stoppedBy: "calls" };
     const remaining = options.deadline - now();
-    if (remaining <= 0) return { calls, rounds, stoppedBy: "deadline" };
+    // ponytail: a lookup already running is waited for (a web search takes up to ~20s). Abort it
+    // with its own signal if people find that slow.
+    if (remaining <= 0 || options.finishNow?.()) return { calls, rounds, stoppedBy: "deadline" };
 
     // The round's own deadline, not the provider's default: a slow round must not borrow
     // from the time the answer needs. Combined with the caller's signal so a closed tab

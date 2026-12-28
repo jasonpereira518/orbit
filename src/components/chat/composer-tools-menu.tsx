@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The composer's `+` — pull a person or a past meeting into the question you are asking.
+ * The composer's `+` — attach a file, or pull a person or a past meeting into the question.
  *
  * Chat retrieval is text-driven, so "grounding" a question is literally a matter of getting
  * the right name or meeting into the prompt. This inserts that text at the caret rather
@@ -15,7 +15,7 @@
 
 import { formatDay } from "@/lib/dates";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { CalendarDays, Plus, Search, User } from "lucide-react";
+import { CalendarDays, Paperclip, Plus, Search, User } from "lucide-react";
 
 import { searchEventsForPicker, type EventPickerOption } from "@/actions/chat";
 import { searchContactsForPicker } from "@/actions/contacts";
@@ -73,8 +73,11 @@ function formatEventDate(iso: string) {
 export function ComposerToolsMenu({
   disabled,
   onInsert,
+  onAttach,
 }: {
   disabled: boolean;
+  /** Opens the file picker. Absent once the question holds all the files it may. */
+  onAttach?: () => void;
   /** What to splice in at the caret. The caller owns the composer. */
   onInsert: (item: ComposerInsert) => void;
 }) {
@@ -185,15 +188,32 @@ export function ComposerToolsMenu({
             size="icon"
             data-slot="composer-tools"
             disabled={disabled}
-            aria-label="Add a person or event to your question"
-            title="Add a person or event"
-            className="size-9 shrink-0 rounded-full text-muted-foreground"
+            aria-label="Add a file, person or meeting to your question"
+            title="Add a file, person or meeting"
+            className="size-10 shrink-0 rounded-full text-muted-foreground"
           >
-            <Plus className="size-4" />
+            <Plus className="size-4.5" />
           </Button>
         }
       />
       <PopoverContent align="start" side="top" className="w-80 p-0">
+        <button
+          type="button"
+          disabled={!onAttach}
+          onClick={() => {
+            setOpen(false);
+            onAttach?.();
+          }}
+          className="flex w-full items-center gap-2.5 border-b border-border/60 px-3 py-2.5 text-left transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none disabled:opacity-50"
+        >
+          <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span>
+            <span className="block text-sm font-medium">Attach a file</span>
+            <span className="block text-xs text-muted-foreground">
+              A photo, PDF or text file. Reading a photo or PDF uses AI credits.
+            </span>
+          </span>
+        </button>
         <div className="flex items-center gap-1 border-b border-border/60 p-1.5">
           {(["people", "events"] as const).map((t) => (
             <button

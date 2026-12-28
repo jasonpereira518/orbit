@@ -187,6 +187,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-row-hover": "pure",
   "smoke-chat-directives": "pure",
   "smoke-chat-web-decision": "pure",
+  "smoke-chat-deep-decision": "pure",
   "smoke-chat-limits": "pure",
   "smoke-decisions-gates": "pure",
   "smoke-chat-search-notice": "pure",

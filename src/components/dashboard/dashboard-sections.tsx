@@ -761,14 +761,14 @@ function StatCard({
   const inner = (
     <>
       <div className="flex items-center justify-between text-muted-foreground">
-        <span className="text-xs font-medium uppercase tracking-wide">{label}</span>
+        <span className="type-support">{label}</span>
         {icon}
       </div>
-      <p className="mt-3 font-[family-name:var(--font-display)] text-3xl text-ink">
+      <p className="mt-2 font-heading text-3xl tabular-nums text-ink">
         {value}
       </p>
       {subtitle && (
-        <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
+        <p className="type-meta mt-1">{subtitle}</p>
       )}
     </>
   );

@@ -1,38 +1,39 @@
+import type { DeepChoice } from "@/lib/chat-deep-decision";
 import { parseWebChoice, type WebChoice } from "@/lib/chat-web-decision";
 
 /**
  * The composer's two switches, remembered per browser like the history rail (`chat-rail-pref`):
- * Deep (a thorough answer that may take minutes) and web search.
+ * Deep research (a thorough answer that may take minutes) and web search. Both are auto / on /
+ * off, and auto is the absence of a stored choice.
  *
- * Deep defaults to a quick answer. Web search is NOT a browser-wide switch: it is a choice per
- * chat (auto / on / off, `@/lib/chat-web-decision`), and a chat with no stored choice is auto.
- * The old browser-wide key (`orbit:chat-web`) is ignored.
+ * Deep is one choice for the whole browser (`@/lib/chat-deep-decision`): it is about what the
+ * person is willing to spend. Web search is a choice per chat (`@/lib/chat-web-decision`); its
+ * old browser-wide key (`orbit:chat-web`) is ignored.
  */
 const DEEP_KEY = "orbit:chat-deep";
 const WEB_BY_CHAT_KEY = "orbit:chat-web-by-chat";
 /** Enough for a long history; the oldest choices fall off first. */
 const WEB_BY_CHAT_MAX = 200;
 
-function read(key: string, fallback: boolean): boolean {
-  if (typeof window === "undefined") return fallback;
+/** Deep was on or not: a stored "1" is still on, and "0" (switched back to the default) is auto. */
+export function readChatDeep(): DeepChoice {
+  if (typeof window === "undefined") return "auto";
   try {
-    const stored = window.localStorage.getItem(key);
-    return stored === null ? fallback : stored === "1";
+    const stored = window.localStorage.getItem(DEEP_KEY);
+    return stored === "1" ? "on" : parseWebChoice(stored);
   } catch {
-    return fallback;
+    return "auto";
   }
 }
 
-function write(key: string, on: boolean) {
+export function writeChatDeep(choice: DeepChoice) {
   try {
-    window.localStorage.setItem(key, on ? "1" : "0");
+    if (choice === "auto") window.localStorage.removeItem(DEEP_KEY);
+    else window.localStorage.setItem(DEEP_KEY, choice);
   } catch {
     // Private mode or blocked storage: the switch still works, it just is not remembered.
   }
 }
-
-export const readChatDeep = () => read(DEEP_KEY, false);
-export const writeChatDeep = (on: boolean) => write(DEEP_KEY, on);
 
 function readWebMap(): Record<string, WebChoice> {
   if (typeof window === "undefined") return {};

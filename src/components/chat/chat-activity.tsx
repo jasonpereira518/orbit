@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, CircleDashed } from "lucide-react";
+import { Check, ChevronDown, CircleDashed, Telescope } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
+import { ChatButton } from "@/components/chat/cards/chat-card";
 import { ChatOrbit } from "@/components/chat/chat-orbit";
 import { OrbitMark } from "@/components/chat/orbit-mark";
 import { collectOrbitPeople, ORBIT_CAPACITY } from "@/lib/chat-orbit-people";
+import { DEEP_AUTO_STEP } from "@/lib/chat-deep-decision";
 import type { ChatStep } from "@/lib/chat-stream-protocol";
 
 /**
@@ -37,13 +39,18 @@ export type ChatActivityProps = {
   variant?: "full" | "compact";
   /** The answer's first words have arrived: the live trail folds away unless opened by hand. */
   answerStarted?: boolean;
+  /**
+   * Ask the running answer to stop looking and write what it has; false when that did not get
+   * through. Offered only while an answer that turned Deep research on by itself is looking.
+   */
+  onAnswerNow?: () => Promise<boolean>;
   className?: string;
 };
 
 /** The orbit scene is secondary to the trail, so it sits at this fraction of its size. */
 const ORBIT_ZOOM = 0.7;
 
-export function ChatActivity({ steps, state, variant = "full", answerStarted = false, className }: ChatActivityProps) {
+export function ChatActivity({ steps, state, variant = "full", answerStarted = false, onAnswerNow, className }: ChatActivityProps) {
   // Two separate flags: whether the live card is folded and whether the finished summary is
   // open are different questions, and sharing one would make the summary spring open (or
   // shut) the instant the answer lands. The live one is null until the person toggles it, and
@@ -71,6 +78,15 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
   const doneCount = steps.filter((step) => step.status === "done").length;
 
   if (steps.length === 0) return null;
+
+  // Until the first words arrive. Then the answer is the thing to look at, and this folds into
+  // the same one-line card any other answer has.
+  const deep = steps.find((step) => step.id === DEEP_AUTO_STEP);
+  if (deep && state === "live" && variant === "full" && !answerStarted) {
+    return (
+      <DeepBlock deep={deep} steps={steps} current={current} reduceMotion={reduceMotion} onAnswerNow={onAnswerNow} className={className} />
+    );
+  }
 
   if (state === "live") {
     const label = current?.label ?? "Starting";
@@ -143,13 +159,13 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
               <div className="flex flex-col items-center gap-2 px-3 pb-3 sm:flex-row sm:items-start sm:gap-4">
                 <ol className="w-full min-w-0 flex-1 space-y-1.5 pl-[1.4rem]">
                   {steps.map((step) => (
-                    <li key={step.id} className="relative text-xs leading-snug text-muted-foreground">
+                    <li key={step.id} className="relative text-sm leading-snug text-muted-foreground">
                       {step.status === "done" ? (
-                        <Check className="absolute -left-[1.15rem] top-px size-3.5 text-primary" aria-hidden="true" />
+                        <Check className="absolute -left-[1.25rem] top-0.5 size-3.5 text-primary" aria-hidden="true" />
                       ) : (
                         <CircleDashed
                           className={cn(
-                            "absolute -left-[1.15rem] top-px size-3.5 text-muted-foreground",
+                            "absolute -left-[1.25rem] top-0.5 size-3.5 text-muted-foreground",
                             !reduceMotion && "animate-spin [animation-duration:2.5s]"
                           )}
                           aria-hidden="true"
@@ -192,9 +208,9 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
         onClick={() => setFinalOpen((v) => !v)}
         aria-expanded={finalOpen}
         // One quiet line once the work is done: the answer comes first, the how is a click away.
-        className="group relative -mx-1 inline-flex max-w-full tap-target items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
+        className="relative -mx-1 -mb-1.5 flex min-h-7 w-fit max-w-full tap-target items-center gap-1.75 rounded-md px-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
       >
-        <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <Check className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{summary}</span>
         <ChevronDown
           className={cn("size-3.5 shrink-0 transition-transform", finalOpen && "rotate-180")}
@@ -211,9 +227,9 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
             transition={{ duration: DUR.slow, ease: EASE_HOUSE }}
             className="overflow-hidden"
           >
-            <ol className="mt-2 space-y-2 border-l border-border/70 pl-3">
+            <ol className="mt-3 mb-1 space-y-2 border-l border-border/70 pl-3">
               {steps.map((step) => (
-                <li key={step.id} className="text-xs text-muted-foreground">
+                <li key={step.id} className="text-sm text-muted-foreground">
                   <span className="text-foreground/80">{step.label}</span>
                   {typeof step.ms === "number" && (
                     <span className="text-muted-foreground-subtle"> · {formatMs(step.ms)}</span>
@@ -230,14 +246,14 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
                           <IntentLink
                             key={`${step.id}-${ref.id}`}
                             href={`/contacts/${ref.id}`}
-                            className="rounded-full bg-muted/60 px-2 py-0.5 text-2xs text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
+                            className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground/80 transition-colors hover:text-foreground"
                           >
                             {ref.name}
                           </IntentLink>
                         ) : (
                           <span
                             key={`${step.id}-${ref.id}`}
-                            className="rounded-full bg-muted/60 px-2 py-0.5 text-2xs text-foreground/80"
+                            className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground/80"
                           >
                             {ref.name}
                           </span>
@@ -256,7 +272,85 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
 }
 
 
-/** "Looked at 9 contacts · 4.2s" — built only from steps that reported real numbers. */
+/**
+ * Deep research turned itself on: what that means, what it is doing, and the way out.
+ *
+ * Louder than the ordinary trail on purpose. The person did not ask for minutes of work or the
+ * extra credits, so it says both up front and offers the quick answer right there.
+ */
+function DeepBlock({
+  deep,
+  steps,
+  current,
+  reduceMotion,
+  onAnswerNow,
+  className,
+}: {
+  deep: ChatStep;
+  steps: ChatStep[];
+  current: ChatStep | null;
+  reduceMotion: boolean;
+  onAnswerNow?: () => Promise<boolean>;
+  className?: string;
+}) {
+  const [hurried, setHurried] = useState(false);
+  // "Researching in depth" runs under every lookup, so it only earns a line when nothing else is.
+  const trail = steps.filter((step) => step !== deep && (step.kind !== "answer" || step === current));
+  return (
+    <div className={cn("flex items-start gap-3.75", className)}>
+      <span className="grid size-10.5 shrink-0 place-items-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+        <Telescope className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[1.0625rem]/6 font-medium text-ink">{deep.label}</p>
+        <p className="mt-0.5 text-[0.9375rem]/5.5 text-muted-foreground">{deep.detail}</p>
+        <ol className="mt-3.5 space-y-2">
+          {trail.map((step) => {
+            const now = step === current && step.status === "active";
+            return (
+              <li key={step.id} className="flex items-start gap-2.5 text-[0.9375rem]/5.5 text-muted-foreground">
+                <span className="grid h-5.5 w-5 shrink-0 place-items-center" aria-hidden="true">
+                  {now ? (
+                    <OrbitMark reduceMotion={reduceMotion} />
+                  ) : step.status === "done" ? (
+                    <Check className="size-4" />
+                  ) : (
+                    <CircleDashed className={cn("size-4", !reduceMotion && "animate-spin [animation-duration:2.5s]")} />
+                  )}
+                </span>
+                <span className={cn("min-w-0", now && "font-medium text-foreground")}>
+                  {step.label}
+                  {step.detail && <span className="font-normal text-muted-foreground"> · {step.detail}</span>}
+                </span>
+                <span className="sr-only">{step.status === "done" ? " (done)" : " (running)"}</span>
+              </li>
+            );
+          })}
+        </ol>
+        {/* One line for a screen reader: the list above would be read out whole on every change. */}
+        <span className="sr-only" aria-live="polite" aria-atomic="true">
+          {current?.label}
+        </span>
+        {onAnswerNow && (
+          <ChatButton
+            className="mt-3.5"
+            // Not `disabled`: that would drop keyboard focus the moment it is pressed.
+            aria-disabled={hurried}
+            onClick={async () => {
+              if (hurried) return;
+              setHurried(true);
+              if (!(await onAnswerNow())) setHurried(false);
+            }}
+          >
+            {hurried ? "Finishing with what it found…" : "Answer quickly instead"}
+          </ChatButton>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** "Looked at 9 contacts" — built only from steps that reported real numbers. */
 function summarise(steps: ChatStep[]): string {
   const ranked = steps.some((step) => step.kind === "rank");
   const people = new Set<string>();
@@ -269,22 +363,8 @@ function summarise(steps: ChatStep[]): string {
       if (ref.kind === "contact") people.add(ref.id);
     }
   }
-  // Real elapsed time: the latest finish. Stages overlap, so summing them overstated it.
-  // Rows saved before steps carried `at` show no time rather than that sum.
-  const total = steps.reduce(
-    (latest, step) =>
-      step.at === undefined || step.ms === undefined ? latest : Math.max(latest, step.at + step.ms),
-    0
-  );
-
-  const parts: string[] = [];
-  if (people.size > 0) {
-    parts.push(`Looked at ${people.size} ${people.size === 1 ? "contact" : "contacts"}`);
-  } else {
-    parts.push(`${steps.length} ${steps.length === 1 ? "step" : "steps"}`);
-  }
-  if (total > 0) parts.push(formatMs(total));
-  return parts.join(" · ");
+  if (people.size > 0) return `Looked at ${people.size} ${people.size === 1 ? "contact" : "contacts"}`;
+  return `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
 }
 
 function formatMs(ms: number): string {

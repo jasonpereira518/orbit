@@ -12,7 +12,7 @@ const SECOND = "Bravo question about my network";
 const ANSWER = /Stub answer: your network/;
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "Chat history" });
-const composer = (page: Page) => page.getByPlaceholder("Ask your network…");
+const composer = (page: Page) => page.getByRole("combobox", { name: "Message Orbit" });
 
 async function ask(page: Page, question: string) {
   const box = composer(page);
@@ -221,4 +221,15 @@ test("the ask bar can start over while an answer runs on, attach a file, and sto
     /new answer/,
     { timeout: 30_000 }
   );
+});
+
+test("a question that asks for depth turns Deep research on by itself", async ({ page }) => {
+  await ensureOnboarded(page);
+  await page.goto("/chat");
+  const deep = page.getByRole("button", { name: /^Deep research:/ });
+  await expect(deep).toHaveAccessibleName("Deep research: auto");
+  await ask(page, "Do a deep dive on my network");
+
+  await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 90_000 });
+  await expect(deep).toHaveAccessibleName("Deep research: auto, on for the last answer");
 });

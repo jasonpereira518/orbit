@@ -62,7 +62,8 @@ One name for each thing. A page or sheet title uses the same words as the button
 | The toast after adding | Added to your orbit (`TOAST_COPY.contactAdded`). With a name: "Added Ada to your orbit", "Already in your orbit — updated Ada" | to your contacts, to your network |
 | Adding a recruiter | Log recruiter | Add a recruiter, Log a recruiter |
 | The chat page | Chat | Orbit AI, Orbit AI Chat |
-| The ask bar and the chat box | Ask your network (placeholder "Ask your network…") | Ask about your network |
+| The ask bar | Ask your network (placeholder "Ask your network…") | Ask about your network |
+| Chat's message box | "Type your question" on a new chat, "Ask a follow-up" after that | Ask your network… |
 | Voice | Cosmo, as in "Talk to Cosmo" | Talk with Cosmo |
 | The knowledge page | Knowledge | Knowledge Base |
 | Capture's tab for many files | Notes library | Notes Library |
@@ -75,6 +76,23 @@ One name for each thing. A page or sheet title uses the same words as the button
 - "…", never three full stops.
 - No "!" in a toast. `scripts/smoke-toast-copy.ts` fails on one.
 
+## Text styles
+
+Five styles by job, in `src/app/theme.css` (2026-12-22). Pick the job, not a size.
+
+| Style | Looks like | For |
+|---|---|---|
+| `type-lead` | Fraunces, 26px on a phone, 36px above | the one sentence a page opens with |
+| `type-section` | Fraunces, 22px | the title over a group of cards |
+| `type-row` | Outfit, 16px, medium | a row's own name |
+| `type-support` | Outfit, 14px, muted | the line under it, or the label of a number |
+| `type-meta` | Outfit, 12px, muted | fine print |
+
+- Nothing outside a badge is smaller than 12px.
+- A small label is a sentence, not capitals. `eyebrow` is for a label that has to stand apart from the text under it, and is rare.
+- Digits that change or line up use `tabular-nums`.
+- The sentence a page opens with comes from `src/lib/page-headline.ts`, worded from the same ranked result as the list below it, so the two always agree.
+
 ## First impressions
 
 Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
@@ -84,6 +102,11 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.
 - A page opened from a list goes back to it with `BackLink` (PageHeader's `back`), labelled with the list's name; the list page renders `RememberBackHref` so the way back keeps its search and filters.
 - A detail page whose record isn't there stays in the app: its route has a `not-found.tsx` that renders `InAppNotFound` with its own words and one way back.
+
+## Panels
+
+- A box on a page is `panel` (`src/app/theme.css`) or `Card`: the 2xl corner, the soft border, the card colour. Beside `panel`, add only what differs, such as padding. The guard caps how many are spelled out by hand.
+- A box inside a panel uses `rounded-xl`.
 
 ## Lists
 
@@ -104,7 +127,7 @@ Sign-in and sign-up join the night sky. The switch to the light app happens once
 - One meaning, one mark. Overdue is `warning`; done, saved and synced are `success`. A reminder's priority is drawn by `PriorityChip` and nowhere else. Someone with no photo gets the silhouette, never initials. Icons come from lucide: no ★ ✓ ○ or emoji standing in for one.
 - Two page widths: full, or `mx-auto max-w-3xl space-y-6`.
 - Deleting: anything that cannot be brought back asks first in `ConfirmDialog` (Cancel on the left, the red button on the right). A single row that can be restored goes at once, with Undo in its toast (`runToastAction`). Nothing does neither. No inline confirm strips and no browser `confirm()`; the guard fails on one.
-- The dashboard alone gets the large title.
+- The dashboard and Chat get the large title.
 
 ## Loading
 

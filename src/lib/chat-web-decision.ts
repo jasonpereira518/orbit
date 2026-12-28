@@ -23,6 +23,8 @@
  * cost of a miss is one tap on the globe, the cost of a false positive is a paid search.
  */
 
+import { needsWebAndPeople, normalizeQuestion } from "@/lib/chat-deep-decision";
+
 export type WebChoice = "auto" | "on" | "off";
 
 /** What the request said. Anything unrecognised is auto. */
@@ -32,7 +34,7 @@ export function parseWebChoice(raw: unknown): WebChoice {
   return "auto";
 }
 
-export type WebReason = "explicit" | "link" | "news" | "market" | "outside";
+export type WebReason = "explicit" | "link" | "news" | "market" | "outside" | "both";
 
 /** Said after "Web search turned on —" in the step trail. */
 export const WEB_REASON_TEXT: Record<WebReason, string> = {
@@ -41,6 +43,7 @@ export const WEB_REASON_TEXT: Record<WebReason, string> = {
   news: "it asks about recent news",
   market: "it asks for live figures",
   outside: "it asks about someone or something outside your records",
+  both: "it asks about companies outside your records and who you know there",
 };
 
 /* ------------------------------------------------------------------ classifier ---- */
@@ -106,11 +109,13 @@ const any = (patterns: readonly RegExp[], q: string) => patterns.some((p) => p.t
  * `reason` says which signal fired, for the step trail.
  */
 export function classifyWebNeed(question: string): { needs: boolean; reason: WebReason | null } {
-  const q = question.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+  const q = normalizeQuestion(question);
   if (!q) return { needs: false, reason: null };
   if (any(EXPLICIT, q)) return { needs: true, reason: "explicit" };
   if (LINK.test(q)) return { needs: true, reason: "link" };
   if (any(OUTSIDE_NETWORK, q)) return { needs: true, reason: "outside" };
+  // Before the veto: half of this question is about their own people, and half is not.
+  if (needsWebAndPeople(q)) return { needs: true, reason: "both" };
   if (any(RECORDS_ONLY, q)) return { needs: false, reason: null };
   if (any(NEWS, q)) return { needs: true, reason: "news" };
   if (any(MARKET, q)) return { needs: true, reason: "market" };

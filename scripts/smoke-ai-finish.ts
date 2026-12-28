@@ -36,6 +36,7 @@ check("openai responses incomplete by cap", openaiResponsesFinish({ status: "inc
 check("anthropic max_tokens", anthropicFinish("max_tokens") === "length");
 check("anthropic refusal", anthropicFinish("refusal") === "refusal");
 check("anthropic end_turn", anthropicFinish("end_turn") === "stop");
+check("anthropic output that missed its schema is thrown away and asked for again", anthropicFinish("schema_enforcement_failed") === "length");
 check("anthropic pause_turn is not a failure", anthropicFinish("pause_turn") === "other");
 
 /* ---- classification ---- */

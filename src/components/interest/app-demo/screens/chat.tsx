@@ -6,10 +6,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
-  CircleDashed,
-  Clock,
   Copy,
-  Handshake,
   Mail,
   Mic,
   NotebookPen,
@@ -17,10 +14,9 @@ import {
   Pencil,
   PenLine,
   Plus,
-  Sparkles,
   Undo2,
-  Users,
 } from "lucide-react";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import { cn } from "@/lib/utils";
 import { firstName, personById } from "../demo-cast";
 import { CHAT_SUGGESTIONS, type DemoStep } from "../demo-chat";
@@ -129,7 +125,7 @@ function OrbitScene({ ids, reduced }: { ids: string[]; reduced: boolean }) {
 /**
  * What the answer is doing, while it does it — the real chat's activity card: the running
  * step as a header, finished steps ticked beneath, the orbit scene beside them. Once the
- * answer lands it folds to "Looked at N contacts · 3.1s", which opens to the full list.
+ * answer lands it folds to "Looked at N contacts", which opens to the full list.
  */
 function Activity({ steps, at, done, totalMs }: { steps: DemoStep[]; at: number; done: boolean; totalMs: number }) {
   const { dispatch, reduced } = useDemo();
@@ -196,11 +192,11 @@ function Activity({ steps, at, done, totalMs }: { steps: DemoStep[]; at: number;
         type="button"
         onClick={() => setFinalOpen((v) => !v)}
         aria-expanded={finalOpen}
-        className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-white/5 hover:text-ink"
+        className="inline-flex min-h-7 max-w-full items-center gap-1.75 text-sm text-muted-foreground transition-colors hover:text-ink"
       >
-        <CircleDashed className="size-3.5 shrink-0" aria-hidden="true" />
+        <Check className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">
-          Looked at {looked.size} {looked.size === 1 ? "contact" : "contacts"} · {formatMs(totalMs)}
+          Looked at {looked.size} {looked.size === 1 ? "contact" : "contacts"}
         </span>
         <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", finalOpen && "rotate-180")} aria-hidden="true" />
       </button>
@@ -248,14 +244,6 @@ const REWRITES: { label: string; apply: (body: string) => string }[] = [
   { label: "More formal", apply: (b) => b.replace(/^Hi ([^—–,-]+)\s*[—–,-]\s*/, "Dear $1, ") },
 ];
 
-/** What a source chip's popover quotes: the person's own entry of that type. */
-function snippetFor(personId: string, label: string) {
-  const p = personById(personId);
-  if (!p) return "";
-  const type = label.split(" · ")[0];
-  return (p.timeline.find((t) => t.type === type) ?? p.timeline[0])?.note ?? p.standing;
-}
-
 function Paragraphs({ text }: { text: string }) {
   return (
     <>
@@ -278,24 +266,6 @@ function Answer({ turn, last }: { turn: AssistantTurn; last: boolean }) {
   const steps = turn.answer.steps;
   const writingAt = steps.length - 1;
   const [at, setAt] = useState(done ? writingAt : 0);
-  const [openSrc, setOpenSrc] = useState<number | null>(null);
-
-  // A source popover closes on Escape or a press anywhere outside it, like any popover.
-  useEffect(() => {
-    if (openSrc === null) return;
-    const outside = (e: PointerEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest("[data-src-pop]")) setOpenSrc(null);
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenSrc(null);
-    };
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [openSrc]);
 
   // Walk the stages at their own pace, then hand over to the writing.
   useEffect(() => {
@@ -310,58 +280,16 @@ function Answer({ turn, last }: { turn: AssistantTurn; last: boolean }) {
   const totalMs = steps.reduce((a, s) => a + s.ms, 0) + writeMs(turn.answer.text);
 
   return (
-    <div className="flex gap-3">
-      <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-        <Sparkles className="size-3.5" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1 space-y-2.5">
+    <div className="space-y-2.5">
         <Activity steps={steps} at={at} done={done} totalMs={totalMs} />
         {text && (
-          <p className="text-sm leading-relaxed text-ink">
+          <p className="text-base leading-relaxed text-ink">
             <Paragraphs text={text} />
           </p>
         )}
 
         {finished && (
           <motion.div initial={reduced ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Sources</span>
-              {turn.answer.sources.map((s, i) => {
-                const p = personById(s.personId)!;
-                const open = openSrc === i;
-                return (
-                  <span key={i} data-src-pop className="relative">
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      aria-label={`Source ${i + 1}: ${p.name}, ${s.label}`}
-                      onClick={() => setOpenSrc(open ? null : i)}
-                      className={cn(
-                        "inline-flex size-5 items-center justify-center rounded-full text-2xs tabular-nums transition-colors",
-                        open ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-ink"
-                      )}
-                    >
-                      {i + 1}
-                    </button>
-                    {open && (
-                      <div role="dialog" className="absolute left-0 top-full z-30 mt-2 w-64 rounded-xl border border-border bg-popover p-3 text-left shadow-xl">
-                        <div className="flex items-center gap-2.5">
-                          <Avatar person={p} size={28} />
-                          <div className="min-w-0">
-                            <button type="button" onClick={() => dispatch({ type: "openProfile", id: p.id })} className="block truncate text-sm font-medium text-ink hover:underline">
-                              {p.name}
-                            </button>
-                            <p className="text-xs text-muted-foreground">{s.label}</p>
-                          </div>
-                        </div>
-                        <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-ink/80">“{snippetFor(s.personId, s.label).replace(/^[“"]+|[”"]+$/g, "")}”</p>
-                      </div>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-
             {turn.answer.draft && draftTo && !turn.draft && (
               <button
                 type="button"
@@ -441,7 +369,6 @@ function Answer({ turn, last }: { turn: AssistantTurn; last: boolean }) {
             )}
           </motion.div>
         )}
-      </div>
     </div>
   );
 }
@@ -451,8 +378,6 @@ const HISTORY: { group: string; items: string[] }[] = [
   { group: "Yesterday", items: ["Investors to update this week"] },
   { group: "Previous 7 days", items: ["Who could intro me to Stripe?", "Designers I should stay close to"] },
 ];
-
-const SUGGESTION_ICONS = [Clock, Users, Sparkles, Handshake];
 
 /** The real chat (`chat-panel.tsx`): a history rail, the thread, then the composer and suggestion pills. */
 export function ChatScreen() {
@@ -517,11 +442,8 @@ export function ChatScreen() {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-ink">{title}</p>
-              <p className="text-xs text-muted-foreground">Questions about people in your network</p>
-            </div>
+          <div className="flex items-center justify-between gap-3 px-5 pt-4">
+            <p className={cn(DISPLAY, "min-w-0 truncate text-xl")}>{firstQuestion ? title : ""}</p>
             <button type="button" className={BTN_GHOST + " border border-border"}>
               <NotebookPen className="size-3.5" aria-hidden="true" />
               Context
@@ -530,17 +452,17 @@ export function ChatScreen() {
 
           <div ref={threadRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
             {state.chat.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-                <p className={cn(DISPLAY, "text-3xl")}>Ask your network</p>
-                <p className="max-w-md text-muted-foreground">
-                  Who can help, who to follow up with, or who knows what — try a suggestion below.
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+                <OrbitArt name="telescope" size={96} tone="dark" />
+                <p className={cn(DISPLAY, "text-3xl")}>
+                  Ask your <span className="text-gold-ink">network</span>
                 </p>
               </div>
             ) : (
               state.chat.map((t) =>
                 t.role === "user" ? (
                   <div key={t.id} className="flex justify-end">
-                    <p className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-sm text-primary-foreground">{t.text}</p>
+                    <p className="max-w-[85%] rounded-[18px] rounded-br-[5px] bg-foreground/[0.07] px-4 py-2.5 text-base text-ink">{t.text}</p>
                   </div>
                 ) : (
                   <Answer key={t.id} turn={t} last={t.id === lastAssistant} />
@@ -565,7 +487,7 @@ export function ChatScreen() {
                 id="demo-chat-input"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Ask your network…"
+                placeholder={state.chat.length > 0 ? "Ask a follow-up" : "Type your question"}
                 className="min-w-0 flex-1 bg-transparent px-1 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                 autoComplete="off"
               />
@@ -574,21 +496,17 @@ export function ChatScreen() {
                 <ArrowUp className="size-4" />
               </button>
             </form>
-            <div className="flex gap-2 overflow-hidden" aria-label="Suggested questions">
-              {CHAT_SUGGESTIONS.map((sg, i) => {
-                const Icon = SUGGESTION_ICONS[i % SUGGESTION_ICONS.length];
-                return (
-                  <button
-                    key={sg.q}
-                    type="button"
-                    onClick={() => submit(sg.q)}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border px-3 text-sm text-ink/90 transition-colors hover:border-primary/40"
-                  >
-                    <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                    {sg.q}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap justify-center gap-2" aria-label="Suggested questions">
+              {CHAT_SUGGESTIONS.map((sg) => (
+                <button
+                  key={sg.q}
+                  type="button"
+                  onClick={() => submit(sg.q)}
+                  className="h-9 rounded-full border border-border px-3.25 text-sm text-ink/90 transition-colors hover:border-primary/40"
+                >
+                  {sg.q}
+                </button>
+              ))}
             </div>
           </div>
         </div>
