@@ -825,6 +825,8 @@ run(async () => {
     // Today moment now (week.ts), so Inbound Ines is opted in alongside the seeded card.
     check("autopilot schedules an opted-in kind", applied >= 1 && piloted?.status === "auto_applied", `${applied} ${piloted?.status}`);
     check("and remembers exactly what it set", Boolean(piloted?.autopilot?.reminderId) && pilotContact?.next?.toISOString() === piloted?.autopilot?.dueDate);
+    const [pilotReminder] = await db.select({ createdBy: reminders.createdBy }).from(reminders).where(eq(reminders.id, piloted!.autopilot!.reminderId));
+    check("and books it as Orbit's, not the person's", pilotReminder?.createdBy === "system", pilotReminder?.createdBy);
     const [otherKind] = await db.select({ status: recommendations.status }).from(recommendations).where(eq(recommendations.id, draftCard.id));
     check("but not a kind left off", otherKind?.status === "pending");
     check("it never acts twice", (await applyAutopilot(USER, { reach_out: true }, NOW)) === 0);

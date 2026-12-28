@@ -89,12 +89,29 @@ async function main() {
     // Generated beside a due follow-up: the follow-up row already shows it.
     { userId: USER, title: "Send Ada the write-up", dueDate: at(0), status: "pending", contactId: people[0].id, createdBy: "system", reminderType: "generated" },
     // The day preset's twin of the clock: same instant, the scheduler's wording.
-    { userId: USER, title: `Follow up with ${people[1].name}`, dueDate: people[1].due, status: "pending", contactId: people[1].id },
+    { userId: USER, title: `Follow up with ${people[1].name}`, dueDate: people[1].due, status: "pending", contactId: people[1].id, createdBy: "system" },
   ]);
 
   const due = await getDueCounts(USER, TZ, now);
   t.check("getDueCounts: 6 reminders, 2 follow-ups, 8 total", due.reminders === 6 && due.followUps === 2 && due.total === 8, JSON.stringify(due));
   t.check("the six reminders the person wrote are important; outer-circle follow-ups are not", due.important === 6, String(due.important));
+
+  // The same twin, booked by the person: the reminder is folded into the follow-up, so its
+  // importance has to travel with it.
+  const setTwin = (set: Partial<typeof reminders.$inferInsert>) =>
+    db.update(reminders).set(set).where(and(eq(reminders.userId, USER), eq(reminders.title, `Follow up with ${people[1].name}`)));
+  const graceWhy = async () => (await loadTopDue(USER, TZ, now, 20)).items.find((i) => i.kind === "follow_up" && i.id === people[1].id)?.why;
+  await setTwin({ createdBy: "user" });
+  t.check("a follow-up you booked yourself is important, however distant the person", (await getDueCounts(USER, TZ, now)).important === 7);
+  t.check("and it is named as your reminder, not as a close contact", (await graceWhy()) === "your reminder", String(await graceWhy()));
+  await db.update(contacts).set({ priorityLevel: 2 }).where(eq(contacts.id, people[1].id));
+  t.check("someone close anyway is still named a close contact", (await graceWhy()) === "close contact", String(await graceWhy()));
+  await db.update(contacts).set({ priorityLevel: 0 }).where(eq(contacts.id, people[1].id));
+  await setTwin({ dueDate: at(5) });
+  t.check("your reminder for another day does not lift today's follow-up", (await getDueCounts(USER, TZ, now)).important === 6);
+  await setTwin({ dueDate: people[1].due, priority: "low" });
+  t.check("nor does one marked low", (await getDueCounts(USER, TZ, now)).important === 6);
+  await setTwin({ createdBy: "system", priority: "normal" });
 
   const dash = await getDashboardData(USER, { tz: TZ, now });
   t.check("dashboard Due reminders = 6", dash.stats.dueReminders === 6, String(dash.stats.dueReminders));

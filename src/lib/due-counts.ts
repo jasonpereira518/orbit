@@ -47,7 +47,8 @@ export function dueFollowUpWhereSql(userId: string, now: Date) {
  *   0  critical reminder
  *   1  high reminder; a normal one the person wrote themselves (there is no way to set a
  *      priority by hand, so writing it is the signal); follow-up with someone in the inner
- *      circle or marked high priority
+ *      circle or marked high priority, or one the person booked themselves (a pending reminder
+ *      of theirs, not low, at the same instant as the clock)
  *   2  follow-up in the mid circle or at priority 1
  *   3  everything else: low, and normal ones Orbit made (notes, calendar, generated); outer
  * One definition for the count (`getDueCounts().important`) and the list (`loadTopDue`).
@@ -60,8 +61,20 @@ export const reminderTierSql = sql`(case reminders.priority
   else 3 end)`;
 // ponytail: reads the stored tier, which may lag a fresh closeness pass; same read as
 // `loadDueFollowUps` when its scores are current.
+const closeContactSql = sql`(contacts.closeness_breakdown->>'tier' = 'inner' or contacts.priority_level >= 2)`;
+// A day preset writes one instant to the reminder and the clock, and the due list then folds the
+// reminder into the follow-up. Without this, what the person set stops mattering once its hour passes.
+const ownFollowUpSql = sql`exists (
+  select 1 from reminders own_r
+   where own_r.user_id = contacts.user_id
+     and own_r.contact_id = contacts.id
+     and own_r.status = 'pending'
+     and own_r.priority <> 'low'
+     and own_r.created_by in ${ownReminderAuthorsSql}
+     and date_trunc('milliseconds', own_r.due_date) = date_trunc('milliseconds', contacts.next_follow_up_at)
+)`;
 export const followUpTierSql = sql`(case
-  when contacts.closeness_breakdown->>'tier' = 'inner' or contacts.priority_level >= 2 then 1
+  when ${closeContactSql} or ${ownFollowUpSql} then 1
   when contacts.closeness_breakdown->>'tier' = 'mid' or contacts.priority_level = 1 then 2
   else 3 end)`;
 
@@ -127,6 +140,9 @@ export type TopDueItem = {
 const reminderWhy = (priority: string, createdBy: string) =>
   priority === "critical" ? "critical" : priority === "high" ? "high priority" : (OWN_REMINDER_AUTHORS as readonly string[]).includes(createdBy) ? "your reminder" : "lower priority";
 const FOLLOW_UP_WHY = ["", "close contact", "mid circle", "outer circle"];
+// Tier 1 without being close means the person's own reminder put it there, and Cosmo says this aloud.
+const followUpWhy = (tier: number, close: boolean | null) =>
+  tier === IMPORTANT_TIER && !close ? "your reminder" : (FOLLOW_UP_WHY[tier] ?? "");
 
 /**
  * The few due things worth saying out loud, most important first: the same items
@@ -153,7 +169,7 @@ export async function loadTopDue(
        limit ${limit}`),
     db.execute(sql`
       select contacts.id, coalesce(nullif(contacts.preferred_name, ''), contacts.full_name) as name,
-             contacts.next_follow_up_at, ${followUpTierSql} as tier
+             contacts.next_follow_up_at, ${followUpTierSql} as tier, ${closeContactSql} as close
         from contacts
        where ${dueFollowUpWhereSql(userId, now)}
        order by tier, contacts.next_follow_up_at, contacts.id
@@ -173,13 +189,13 @@ export async function loadTopDue(
         due: iso(r.due_date),
       })
     ),
-    ...rowsOf<{ id: string; name: string; next_follow_up_at: unknown; tier: number }>(fol).map((c) => ({
+    ...rowsOf<{ id: string; name: string; next_follow_up_at: unknown; tier: number; close: boolean | null }>(fol).map((c) => ({
       kind: "follow_up" as const,
       id: c.id,
       label: `Follow up with ${c.name}`,
       contactName: c.name,
       tier: Number(c.tier),
-      why: FOLLOW_UP_WHY[Number(c.tier)] ?? "",
+      why: followUpWhy(Number(c.tier), c.close),
       due: iso(c.next_follow_up_at),
     })),
   ]

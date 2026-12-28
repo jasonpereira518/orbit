@@ -58,6 +58,8 @@ export type ReminderWriteTracking = {
   /** Where the follow-up came from. `null` records nothing. */
   origin?: FollowUpOrigin | null;
   surface?: TrackOptions["surface"];
+  /** Who a NEW follow-up is stamped as; a rescheduled one keeps its author. Default "user". */
+  createdBy?: "user" | "system";
 };
 
 export type CreateReminderInput = {
@@ -249,7 +251,7 @@ export async function scheduleContactFollowUpForUser(
         dueDate: due,
         reminderType: "manual",
         actionKind,
-        createdBy: "user",
+        createdBy: tracking.createdBy ?? "user",
         status: "pending",
       })
       .returning();
