@@ -1935,7 +1935,7 @@ export async function triggerCampaignBackgroundSearchAction(
         status: "running",
         phase: "news_scan",
         startedAt: new Date().toISOString(),
-        message: "Scanning news & scouting prospects in background...",
+        message: "Reading the campaign…",
       },
       updatedAt: new Date(),
     })
@@ -1963,7 +1963,7 @@ export async function triggerCampaignBackgroundSearchAction(
   return {
     ok: true,
     started: true,
-    message: "Background deep search started. Orbit will continue scouting news and candidates.",
+    message: "Searching in the background. You can keep working.",
   };
 }
 
@@ -2262,7 +2262,7 @@ export async function generateLinkedInBrowserUsePromptAction(rawInput: {
     .map((p) => {
       const customMessage = p.messages?.[0]?.body;
       const firstName = p.fullName.split(" ")[0];
-      const defaultNote = `Hi ${firstName}, came across your work at ${p.company || "your team"} and would love to connect!`;
+      const defaultNote = `Hi ${firstName}, came across your work${p.company ? ` at ${p.company}` : ""} and would love to connect!`;
 
       return {
         prospectId: p.id,

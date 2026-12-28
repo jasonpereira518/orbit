@@ -58,7 +58,7 @@ export async function runCampaignDeepSearch(
           status: "running",
           phase: "news_scan",
           startedAt: new Date().toISOString(),
-          message: "Scanning target companies & recent news catalysts...",
+          message: "Reading the campaign…",
         },
         updatedAt: new Date(),
       })
@@ -78,7 +78,7 @@ export async function runCampaignDeepSearch(
           status: "running",
           phase: "people_discovery",
           startedAt: new Date().toISOString(),
-          message: "Scouting relevant decision-makers with BrightData...",
+          message: "Looking for people who match…",
         },
         updatedAt: new Date(),
       })
@@ -209,7 +209,7 @@ export async function runCampaignDeepSearch(
             status: "running",
             phase: "drafting",
             startedAt: new Date().toISOString(),
-            message: `Drafting personalized messages for ${added.length} new prospects...`,
+            message: `Writing drafts for ${added.length} new ${added.length === 1 ? "prospect" : "prospects"}…`,
           },
           updatedAt: new Date(),
         })

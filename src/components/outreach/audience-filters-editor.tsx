@@ -15,6 +15,14 @@ function textToList(value: string) {
     .filter(Boolean);
 }
 
+/** The match-score filter on a campaign's people, in the wizard and on the campaign. */
+export const MATCH_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "strong", label: "Strong (60%+)" },
+  { value: "high", label: "High (80%+)" },
+] as const;
+export type MatchFilter = (typeof MATCH_FILTERS)[number]["value"];
+
 export function AudienceFiltersEditor({
   filters,
   onChange,
@@ -35,7 +43,7 @@ export function AudienceFiltersEditor({
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs">
           {notice}
         </div>
       )}
