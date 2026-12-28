@@ -13,6 +13,7 @@ import { TEXT_LIMITS } from "@/lib/input/text";
 import { countsAsTouch } from "@/lib/interaction-provenance";
 import { requirePageUser } from "@/lib/plan-guards";
 import { safeHttpUrl } from "@/lib/safe-links";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
  * What chat's meeting, reminder and company cards show, read when the card is drawn — so a
@@ -49,7 +50,7 @@ async function facesOf(userId: string, ids: string[]): Promise<Map<string, ChatC
     .from(contacts)
     .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)));
   return new Map(
-    rows.map((r) => [
+    (await withShownLastTouch(userId, rows)).map((r) => [
       r.id,
       { id: r.id, name: r.preferredName || r.fullName, photoUrl: r.photoUrl, lastSpokeAt: r.lastInteractionAt?.toISOString() ?? null },
     ])

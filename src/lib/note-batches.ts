@@ -396,7 +396,7 @@ export function dropSupersededWindowDrafts<
 
 export type PlannedReminder = {
   kind: "action_item" | "dated" | "follow_up";
-  /** The person's lowercased name — contacts have no ids before the save. */
+  /** Which participant, by place in the list: contacts have no ids before the save, and two can share a name. */
   contactKey: string | null;
   title: string;
   dueDate: Date;
@@ -410,6 +410,21 @@ export type ReminderPlanParticipant = {
   followUpTitle: string | null;
 };
 export type ReminderPlanCommitment = { title: string; dueDateIso: string; dateBasis: ReminderDateBasis; personName: string | null };
+
+/**
+ * The title a reminder is told apart by. Two people owed the same thing on the same day ("Follow up
+ * with Alex", twice) are two reminders, so there it says whose it is. Otherwise the plain title, as
+ * it always was: the hashes already stored must keep matching.
+ */
+export function ownedTitles<T extends { title: string }>(drafts: readonly T[], dayOf: (d: T) => string, ownerOf: (d: T) => string | null): (d: T) => string {
+  const keyOf = (d: T) => `${dayOf(d)}|${d.title.trim().toLowerCase()}`;
+  const owners = new Map<string, Set<string>>();
+  for (const d of drafts) {
+    const owner = ownerOf(d);
+    if (owner) owners.set(keyOf(d), (owners.get(keyOf(d)) ?? new Set()).add(owner));
+  }
+  return (d) => (ownerOf(d) && (owners.get(keyOf(d))?.size ?? 0) > 1 ? `${d.title}|${ownerOf(d)}` : d.title);
+}
 
 /** Mirrors `MAX_ACTION_ITEMS_PER_INTERACTION` in src/lib/action-items.ts, which reaches @/db and cannot be imported here. */
 const PLAN_MAX_ACTION_ITEMS = 10;
@@ -440,11 +455,17 @@ export function planReminders(input: {
   commitments: readonly ReminderPlanCommitment[];
 }): PlannedReminder[] {
   const anchor = planIsoNoon(input.anchorIso);
-  const names = new Set(input.participants.map((p) => planNameKey(p.name)).filter((k): k is string => Boolean(k)));
+  const keyOf = (p: ReminderPlanParticipant, i: number) => (planNameKey(p.name) ? String(i) : null);
+  /** Who a commitment's name means; null when two people here share it. */
+  const byName = new Map<string, string | null>();
+  for (const [i, p] of input.participants.entries()) {
+    const name = planNameKey(p.name);
+    if (name) byName.set(name, byName.has(name) ? null : String(i));
+  }
   const drafts: PlannedReminder[] = [];
 
-  for (const p of input.participants) {
-    const key = planNameKey(p.name);
+  for (const [i, p] of input.participants.entries()) {
+    const key = keyOf(p, i);
     const seen = new Set<string>();
     for (const raw of p.actionItems) {
       const text = raw.replace(/^ +| +$/g, "");
@@ -456,11 +477,10 @@ export function planReminders(input: {
     }
   }
   for (const c of input.commitments) {
-    const key = planNameKey(c.personName);
-    drafts.push({ kind: "dated", contactKey: key && names.has(key) ? key : null, title: c.title, dueDate: planIsoNoon(c.dueDateIso), dateBasis: c.dateBasis });
+    drafts.push({ kind: "dated", contactKey: byName.get(planNameKey(c.personName) ?? "") ?? null, title: c.title, dueDate: planIsoNoon(c.dueDateIso), dateBasis: c.dateBasis });
   }
-  for (const p of input.participants) {
-    const key = planNameKey(p.name);
+  for (const [i, p] of input.participants.entries()) {
+    const key = keyOf(p, i);
     if (!p.createReminder || !key || drafts.some((d) => d.contactKey === key)) continue;
     drafts.push({
       kind: "follow_up",
@@ -472,9 +492,11 @@ export function planReminders(input: {
   }
 
   const hashes = new Set<string>();
-  return dropSupersededWindowDrafts(drafts, (d) => d.contactKey).filter((d) => {
+  const kept = dropSupersededWindowDrafts(drafts, (d) => d.contactKey);
+  const ownedTitle = ownedTitles(kept.filter((d) => d.kind !== "action_item"), (d) => planDayKey(d.dueDate), (d) => d.contactKey);
+  return kept.filter((d) => {
     if (d.kind === "action_item") return true;
-    const hash = `${planDayKey(d.dueDate)}|${d.title.trim().toLowerCase()}`;
+    const hash = `${planDayKey(d.dueDate)}|${ownedTitle(d).trim().toLowerCase()}`;
     if (hashes.has(hash)) return false;
     hashes.add(hash);
     return true;

@@ -23,6 +23,7 @@ const PAGES = [
 ];
 const ERROR = "src/app/(clerk)/(auth)/error.tsx";
 const INVITE = "src/components/auth/invite-signed-in-notice.tsx";
+const CLOSED = "src/components/auth/sign-ups-closed-notice.tsx";
 const SCENERY = "src/components/auth/auth-scenery.tsx";
 
 let failures = 0;
@@ -138,13 +139,13 @@ check("a sky that fails draws nothing", broken.render() === null);
 check("both pieces are guarded", read(SCENERY).split("<SceneryBoundary>").length === 3);
 
 console.log("\nEvery page draws only its own card");
-for (const file of [...PAGES, INVITE]) {
+for (const file of [...PAGES, INVITE, CLOSED]) {
   check(`${file} leaves the page to the frame`, !/min-h-dvh|bg-background/.test(read(file)));
 }
 for (const page of PAGES) {
   check(`${page} holds the form's place`, read(page).includes("fallback={<AuthPageSkeleton />}"));
 }
-for (const file of [...PAGES, INVITE, ERROR]) {
+for (const file of [...PAGES, INVITE, CLOSED, ERROR]) {
   check(`${file} puts its message on a card`, read(file).includes("bg-card"));
 }
 const placeholder = renderToStaticMarkup(createElement(AuthPageSkeleton));

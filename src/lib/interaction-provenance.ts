@@ -21,11 +21,19 @@ export function countsAsTouch(): SQL {
 
 /**
  * WHERE fragment: the row's date has come. Calendar sync logs meetings up to 60 days ahead, and
- * a call next month says nothing yet about how close two people are. The day of slack covers a
- * date typed ahead of UTC and any drift between the app's clock and the database's.
+ * a call next month says nothing yet about how close two people are. The day of slack is for a
+ * date typed ahead of UTC; a calendar's meeting has a real time, so tomorrow's has not happened.
+ * Told apart by `source` (`calendar_sync`, `google_calendar`…), which
+ * `interactions_user_contact_date_idx` holds: any other column costs the scorers its index-only scan.
  */
 export function hasHappened(): SQL {
-  return sql`${interactions.interactionDate} <= now() + interval '1 day'`;
+  return sql`${interactions.interactionDate} <= now() + case when ${interactions.source} like '%calendar%' then interval '0' else interval '1 day' end`;
+}
+
+/** Row-level `hasHappened`, for interactions already loaded. */
+function rowHasHappened(row: { source: string | null; interactionDate?: Date | null }): boolean {
+  const slack = row.source?.includes("calendar") ? 0 : 86_400_000;
+  return !row.interactionDate || row.interactionDate.getTime() <= Date.now() + slack;
 }
 
 /** The latest touch that has happened, read in the scan the scorers already make. */
@@ -51,7 +59,9 @@ export function isLoggedTouch(row: { source: string | null }): boolean {
   return row.source !== AI_DERIVED_SOURCE;
 }
 
-/** The newest real touch from rows ordered newest first, or null. */
-export function latestLoggedTouch<T extends { source: string | null }>(newestFirst: readonly T[]): T | null {
-  return newestFirst.find(isLoggedTouch) ?? null;
+/** The newest real touch that has happened, from rows ordered newest first, or null. */
+export function latestLoggedTouch<T extends { source: string | null; interactionDate?: Date | null }>(
+  newestFirst: readonly T[]
+): T | null {
+  return newestFirst.find((row) => isLoggedTouch(row) && rowHasHappened(row)) ?? null;
 }
