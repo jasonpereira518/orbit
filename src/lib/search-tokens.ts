@@ -28,8 +28,16 @@ export const FTS_STOPWORDS = new Set([
   "i", "me", "my", "we", "our", "you", "your", "they", "them", "their", "it", "its",
   "know", "knows", "anyone", "someone", "somebody", "people", "person", "contact", "contacts",
   "can", "could", "would", "should", "have", "has", "had", "that", "this", "these", "those",
-  // Two letters. `contentTokens` keeps those, for AI, VC, EY and 3M; these are the ones that
-  // say nothing, with the tails an apostrophe leaves behind ("they're", "I've", "I'll").
+]);
+
+/**
+ * Two letters. `contentTokens` keeps those, for AI, VC, EY and 3M; these are the ones that
+ * say nothing, with the tails an apostrophe leaves behind ("they're", "I've", "I'll").
+ *
+ * Apart from `FTS_STOPWORDS`, because the people search reads that list and decides on short
+ * words by what stands around them: "Go developers", and "HI" after a town, do say something.
+ */
+const SHORT_STOPWORDS = new Set([
   "am", "as", "by", "go", "he", "hi", "if", "im", "no", "oh", "ok", "so", "up", "us", "vs",
   "ll", "re", "ve",
 ]);
@@ -41,7 +49,7 @@ export const FTS_STOPWORDS = new Set([
 export function contentTokens(query: string): string[] {
   return [...new Set(
     query.toLowerCase().split(/[^a-z0-9]+/)
-      .filter((t) => (t.length >= 3 || /^(?=.*[a-z])..$/.test(t)) && !FTS_STOPWORDS.has(t))
+      .filter((t) => (t.length >= 3 || /^(?=.*[a-z])..$/.test(t)) && !FTS_STOPWORDS.has(t) && !SHORT_STOPWORDS.has(t))
   )].slice(0, 8);
 }
 
