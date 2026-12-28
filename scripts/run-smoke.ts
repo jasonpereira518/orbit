@@ -226,6 +226,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-merge-children": "pglite",
   "smoke-merge-email-sends": "pglite",
   "smoke-merge-radar-opportunities": "pglite",
+  "smoke-contact-delete-references": "pglite",
   "smoke-contact-delete-ghost-suggestion": "pglite",
   "smoke-linkedin-slug": "pglite",
   // Contacts, exports, billing and AI validation.
