@@ -729,9 +729,11 @@ async function openStored(page: Page, name: string, voice: object): Promise<Loca
 /** At 375px: nothing sticks out sideways, every button can be pressed, and the last one can be reached. */
 async function fitsPhone(page: Page, box: Locator): Promise<void> {
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect.poll(async () => ((await box.boundingBox())?.width ?? 999) <= 375).toBe(true);
+  // Its final width, a rem in from each side. On the way there it is wider, and hides what is too wide.
+  await expect.poll(async () => ((await box.boundingBox())?.width ?? 999) <= 343).toBe(true);
+  // Not a one-line field: a long topic scrolls inside it.
   const wide = await box.evaluate((el) =>
-    [el, ...el.querySelectorAll("*")]
+    [el, ...el.querySelectorAll("*:not(input)")]
       .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.classList.contains("sr-only") && !e.classList.contains("truncate"))
       .map((e) => `${e.tagName}.${e.className}`)
   );
