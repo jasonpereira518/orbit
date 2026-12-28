@@ -1161,7 +1161,7 @@ export function ChatPanel({
   }, [ensureThread, contextIngest.notes]);
 
   // Coming back from the Gmail connect redirect lands on `/chat?thread=<id>&gmail=connected`:
-  // reopen that conversation (the draft's own edits are restored by its card) and say what
+  // reopen that conversation (a draft's edits are saved in its answer) and say what
   // happened. The params come out only once the thread has loaded — a server action that is
   // still in flight when the URL is rewritten can be dropped, so nothing here does both at once.
   useEffect(() => {
@@ -2921,6 +2921,9 @@ const AssistantBubble = memo(function AssistantBubble({
       draft={draft}
       streaming={Boolean(msg.streaming || msg.stopped || msg.failed)}
       messageId={msg.persisted ? msg.id : undefined}
+      question={question}
+      // `sentTo` is about emails. A note to the same person is another message.
+      sentAt={draft.channel === "email" && draft.contactId ? msg.sentTo?.[draft.contactId] : undefined}
       name={draft.contactId ? nameById.get(draft.contactId) ?? msg.blocks?.people[draft.contactId]?.name ?? null : null}
       photoUrl={draft.contactId ? photoById.get(draft.contactId) : undefined}
       company={draft.contactId ? roles.get(draft.contactId)?.company : undefined}

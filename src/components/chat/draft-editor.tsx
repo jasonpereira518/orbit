@@ -44,12 +44,18 @@ export function DraftEditor({
   subject,
   name,
   onSave,
+  onAiText,
   onClose,
 }: {
   text: string;
   onText: (text: string) => void;
   /** Told the draft each time it settles, never per keystroke. */
   onSave?: (text: string) => void;
+  /**
+   * Told Orbit's own text behind the draft: what a rewrite wrote, and after Undo what it went back
+   * to. Whose words those are isn't known here, and this way they never pass for the person's.
+   */
+  onAiText?: (text: string) => void;
   /** Its subject line, while this visit still has it: only the body is stored. */
   subject?: string;
   /** Who the message is for, for the field's accessible name. */
@@ -83,6 +89,7 @@ export function DraftEditor({
       if (res.ok) {
         setStack((s) => [...s, text]);
         onText(res.draft);
+        onAiText?.(res.draft);
         onSave?.(res.draft);
         setStatus(done);
       } else {
@@ -100,6 +107,7 @@ export function DraftEditor({
     if (previous === undefined) return;
     setStack(stack.slice(0, -1));
     onText(previous);
+    onAiText?.(previous);
     onSave?.(previous);
     setStatus("Undid the last change");
   }

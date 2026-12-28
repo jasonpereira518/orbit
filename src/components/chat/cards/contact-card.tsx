@@ -2,17 +2,20 @@
 
 import { ChevronDown, Loader2, Mail } from "lucide-react";
 import Link from "next/link";
-import { memo, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { memo, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { draftContactFollowUp } from "@/actions/contacts";
 import { saveChatDraft } from "@/actions/chat";
 import { ChatButton, PersonMark, SURFACE, SendEmailButton, SentLine } from "@/components/chat/cards/chat-card";
 import { PersonActions, type PersonMode } from "@/components/chat/cards/contact-quick-actions";
+import { useChatThreadId } from "@/components/chat/chat-thread-context";
 import { DraftEditor } from "@/components/chat/draft-editor";
-import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import type { ChatRecommendation } from "@/db/schema";
-import { clearSendResume, peekSendResumeFor } from "@/lib/chat-send-resume";
+import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 import { companyBrandText } from "@/lib/company-brand";
+import { openCompose } from "@/lib/compose-events";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
@@ -96,29 +99,20 @@ function PersonName({ href, name, className }: { href: string | null; name: stri
 function PersonTools({
   person: { rec, question, messageId, sentAt },
   contactId,
-  onResume,
 }: {
   person: AnswerPerson;
   contactId: string;
-  /** Told when a draft came back from the Gmail connect redirect, so its row can open. */
-  onResume?: (key: string) => void;
 }) {
-  const key = personKey({ rec });
-  // A draft edited before the Gmail connect redirect comes back with the person. Read-only
-  // here and cleared in an effect, so a StrictMode double render cannot lose it.
-  const [resume] = useState(() => (messageId ? peekSendResumeFor(messageId, contactId) : null));
-  useEffect(() => {
-    if (!resume) return;
-    clearSendResume();
-    onResume?.(key);
-  }, [resume, onResume, key]);
+  const composeLive = useComposeLive();
+  const threadId = useChatThreadId();
   const [mode, setMode] = useState<PersonMode>("idle");
-  const [draftOpen, setDraftOpen] = useState(Boolean(resume));
-  const [sendOpen, setSendOpen] = useState(false);
-  const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(sentAt ? { at: sentAt, maybe: false } : null);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [sent, setSent] = useState<{ at: string } | null>(sentAt ? { at: sentAt } : null);
 
   // Drafts are written when asked for, not with every answer: most would never be read.
-  const [draft, setDraft] = useState(resume?.body ?? rec.edited_draft ?? rec.draft_message ?? "");
+  const [draft, setDraft] = useState(rec.edited_draft ?? rec.draft_message ?? "");
+  /** Orbit's own text behind the draft, which the composer tells the person's words from. */
+  const aiBody = useRef<string | null>(draft);
   const [written, setWritten] = useState(Boolean(draft));
   const [subject, setSubject] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -136,6 +130,7 @@ function PersonTools({
       const result = await draftContactFollowUp(contactId, { channel: "email", intent: question });
       if (result.ok) {
         setDraft(result.body);
+        aiBody.current = result.body;
         setSubject(result.subject);
         saveDraft?.(result.body);
         setWritten(true);
@@ -148,9 +143,39 @@ function PersonTools({
     }
   }
 
+  function openInComposer(messageId: string) {
+    openCompose({
+      contactId,
+      channel: "email",
+      stored: { channel: "email", subject: subject || undefined, body: draft, aiBody: aiBody.current },
+      about: rec.suggested_action,
+      chat: { messageId, draft: "card" },
+      returnTo: threadId ? `/chat?thread=${encodeURIComponent(threadId)}` : "/chat",
+      // `saveDraft` names the answer it belongs to, so it lands there even when the chat has left the page.
+      onKeep: (kept) => {
+        // Stored cut short, it would pass for the whole message. The composer still has all of it.
+        if (Array.from(kept.body).length > DRAFT_MAX_CHARS) return;
+        aiBody.current = kept.aiBody;
+        setSubject(kept.subject);
+        setDraft(kept.body);
+        saveDraft?.(kept.body);
+      },
+      // What left from the composer's other tabs is not this email.
+      onSent: (at, channel) => {
+        if (channel !== "email") return;
+        setSent({ at });
+        setDraftOpen(false);
+      },
+      onUndone: () => {
+        setSent(null);
+        setDraftOpen(true);
+      },
+    });
+  }
+
   return (
     <div data-busy={mode !== "idle" || draftOpen || drafting || undefined} data-draft={draftOpen || undefined} className="space-y-3">
-      {sent && <SentLine name={rec.name} maybe={sent.maybe} at={sent.at} />}
+      {sent && <SentLine name={rec.name} at={sent.at} />}
       <PersonActions
         contactId={contactId}
         name={rec.name}
@@ -161,7 +186,14 @@ function PersonTools({
         closeDraft={() => setDraftOpen(false)}
         main={
           draftOpen ? (
-            messageId && !sent && <SendEmailButton onClick={() => setSendOpen(true)} disabled={!draft.trim()} />
+            composeLive && messageId && !sent && (
+              <SendEmailButton
+                onClick={() => openInComposer(messageId)}
+                onPointerEnter={preloadComposer}
+                onFocus={preloadComposer}
+                disabled={!draft.trim()}
+              />
+            )
           ) : (
             <ChatButton onClick={() => void openDraft()} disabled={drafting}>
               {drafting ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
@@ -188,30 +220,14 @@ function PersonTools({
               subject={subject}
               name={rec.name}
               onSave={saveDraft}
+              onAiText={(text) => {
+                aiBody.current = text;
+              }}
               onClose={() => setDraftOpen(false)}
             />
           )
         }
       />
-      {messageId && (
-        <GmailSendDialog
-          open={sendOpen}
-          onOpenChange={setSendOpen}
-          messageId={messageId}
-          contactId={contactId}
-          name={rec.name}
-          body={draft}
-          subject={subject || undefined}
-          onSent={(at, maybe) => {
-            setSent({ at, maybe });
-            setDraftOpen(false);
-          }}
-          onUndone={() => {
-            setSent(null);
-            setDraftOpen(true);
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -327,7 +343,7 @@ export const PersonRow = memo(function PersonRow({
           >
             <div className="space-y-3 pt-3 pb-1 @lg:pl-14">
               {rec.suggested_action && <p className="text-[0.9375rem] leading-snug font-medium">Next: {rec.suggested_action}</p>}
-              {rec.contact_id && <PersonTools person={person} contactId={rec.contact_id} onResume={onOpen} />}
+              {rec.contact_id && <PersonTools person={person} contactId={rec.contact_id} />}
             </div>
           </div>
         </div>

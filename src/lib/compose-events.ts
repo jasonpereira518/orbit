@@ -2,7 +2,7 @@
  * Every Compose entry point (a contact's page, ⌘K, the pending-sends card's Edit) opens the
  * one dialog `ComposeHost` mounts, by event. Client-safe: types only.
  */
-import type { ComposeChannel, StoredDraft } from "@/lib/compose-text";
+import type { ComposeChannel, ComposeText, StoredDraft } from "@/lib/compose-text";
 import type { PendingSend } from "@/lib/email/compose";
 
 export const COMPOSE_EVENT = "orbit:compose";
@@ -41,8 +41,11 @@ export type ComposeRequest = {
    * person's own record, where their page finds it.
    */
   chat?: { messageId: string; draft?: string };
-  /** The text of the tab `stored` opened, 700 ms after a change, and at once when it is sent or the window closes. Never blank. */
-  onKeep?: (text: { subject: string; body: string }) => void;
+  /**
+   * The text of the tab `stored` opened, 700 ms after a change, and at once when it is sent or the
+   * window closes. Never blank. `aiBody` is Orbit's own text behind it, a new one after "Draft again".
+   */
+  onKeep?: (text: Pick<ComposeText, "subject" | "body" | "aiBody">) => void;
   /** The LinkedIn text is a connection note: 200 characters. */
   note?: boolean;
   /** Where connecting a mailbox comes back to. Left out, the page it was opened on. */

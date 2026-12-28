@@ -60,6 +60,7 @@ function answerFor(body) {
     };
   }
   if (rest.includes("You extract dated commitments")) return { commitments: [] };
+  if (rest.includes("You rewrite a short message")) return { draft: "Hi, a shorter stub draft." };
   // A chat thread's name: the first words of the question, so two threads read differently.
   if (rest.includes("You name a conversation")) {
     const first = user.replace(/^First message:\s*/, "").split(/\s+/).slice(0, 4).join(" ");
@@ -68,9 +69,26 @@ function answerFor(body) {
   return {};
 }
 
-/** The streamed chat answer: prose in two chunks, quoting the question so turns can be told apart. */
+/** What chat answers about one person: `chat-draft-block.ts` and `chat-directives.ts` hold the formats. */
+const ANSWERS = {
+  "Draft an email to": (id, first) => [
+    "Here is a draft you can change.\n\n",
+    `\`\`\`draft email to=${id}\nSubject: Coffee in May\n\nHi ${first},\n\nAre you free for a coffee in May?\n\nBest,\nQuill\n\`\`\``,
+  ],
+  "Draft a LinkedIn note to": (id, first) => [
+    "Here is a note you can change.\n\n",
+    `\`\`\`draft linkedin to=${id}\nHi ${first}, I run a small print shop and liked your talk on paper. May I ask you about it?\n\`\`\``,
+  ],
+  "Who is": (id) => ["Here is who that is.\n\n", `::people[${id}]`],
+};
+
+/** The streamed chat answer: two chunks, one of `ANSWERS` or prose quoting the question so turns can be told apart. */
 function chatAnswerFor(body) {
   const user = userTextOf(body);
+  // The last one, because earlier turns come before the question.
+  const [, what, name] = [...user.matchAll(/(Draft an email to|Draft a LinkedIn note to|Who is) ([A-Z][a-z]+ [A-Z][a-z]+)/g)].at(-1) ?? [];
+  const id = name && user.match(new RegExp(`\\[id=([0-9a-f-]{36})\\] ${name}`))?.[1];
+  if (id) return ANSWERS[what](id, name.split(" ")[0]);
   const asked = user.match(/(?:Question|User question|question):\s*(.+)/)?.[1]?.trim().slice(0, 80) ?? "";
   return ["Stub answer: your network ", `has people worth a note. (re: ${asked})`];
 }

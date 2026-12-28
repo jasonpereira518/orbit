@@ -224,7 +224,7 @@ export function ComposeDialog({
     const now = keptTab && heldRef.current?.tabs[keptTab].now;
     if (!now || !now.body.trim() || (now.subject === kept.current?.subject && now.body === kept.current.body)) return;
     kept.current = now;
-    request.onKeep?.({ subject: now.subject, body: now.body });
+    request.onKeep?.({ subject: now.subject, body: now.body, aiBody: now.aiBody });
   }, [keptTab, request]);
   const keptText = keptTab && held?.tabs[keptTab].now;
   useEffect(() => {
