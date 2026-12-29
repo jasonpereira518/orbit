@@ -13,7 +13,7 @@
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { CircleAlert, UserX, WifiOff } from "lucide-react";
+import { CircleAlert, MousePointerClick, UserX, WifiOff } from "lucide-react";
 import type {
   ContactSnapshot,
   ConversationStarter,
@@ -38,7 +38,6 @@ const { Button, Meta, Skeleton } = await import("@/panel/components/ui");
 const { CaptureView } = await import("@/panel/views/CaptureView");
 const { KnownContactView } = await import("@/panel/views/KnownContactView");
 const { AmbiguousView } = await import("@/panel/views/AmbiguousView");
-const { GrantAccessView } = await import("@/panel/views/GrantAccessView");
 import "@/styles/panel.css";
 
 /* -------------------------------------------------------------------------- */
@@ -228,8 +227,8 @@ function panelState(over: Record<string, unknown> = {}) {
     startersLoading: false,
     startersDegraded: false,
     error: null,
+    errorCode: null,
     pendingUrl: null,
-    pendingOrigin: null,
     ...over,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any;
@@ -400,11 +399,15 @@ function States() {
         <AmbiguousView candidates={candidates} onPick={() => {}} onCreateNew={() => {}} />
       </Frame>
 
-      <Frame label="Needs site access" note="the panel's activeTab problem">
+      <Frame label="Not read yet" note="a tab nobody clicked the icon on">
         <PanelHeader />
-        <IdentityZone page={null} />
-        <VerdictZone tone="accent">Waiting on your go-ahead</VerdictZone>
-        <GrantAccessView pendingOrigin={null} onGranted={() => {}} />
+        <IdentityZone page={null} unread />
+        <VerdictZone tone="accent">Not read yet — click the icon</VerdictZone>
+        <Notice
+          icon={<MousePointerClick size={18} />}
+          title="Click the Orbit icon to read this tab"
+          body="Orbit reads a page only when you ask."
+        />
       </Frame>
 
       <Frame label="Loading" note="staged arrival, reserved heights">

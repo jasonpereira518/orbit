@@ -18,7 +18,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.{ts,tsx}"],
-    // DOM tests parse real captured pages; happy-dom must never try to fetch
+    // DOM tests parse local fixture pages; happy-dom must never try to fetch
     // their stylesheets and scripts from the network.
     environmentOptions: {
       happyDOM: {

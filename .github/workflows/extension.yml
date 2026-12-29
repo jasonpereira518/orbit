@@ -43,3 +43,26 @@ jobs:
       - run: npm --prefix extension run lint
       - run: npm --prefix extension run test
       - run: npm --prefix extension run build
+
+  # The permission model, in real Chrome: one click on the icon must open the panel AND
+  # read the page (extension/docs/permission-spike.md). Headed Chrome under xvfb, because
+  # Extensions.triggerAction refuses headless. Non-blocking until it has proven stable on
+  # the runners.
+  extension-e2e:
+    name: extension e2e (permissions)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm --prefix extension ci --no-audit --no-fund
+      - run: npm --prefix extension run build:e2e
+      - run: xvfb-run --auto-servernum node extension/e2e/permissions.e2e.mjs
+        env:
+          CHROME_PATH: /usr/bin/google-chrome

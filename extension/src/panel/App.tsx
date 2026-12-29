@@ -18,7 +18,6 @@ import { AmbiguousView } from "./views/AmbiguousView";
 import { CaptureView } from "./views/CaptureView";
 import { EventRosterView } from "./views/EventRosterView";
 import { LogConnectionsView } from "./views/LogConnectionsView";
-import { GrantAccessView } from "./views/GrantAccessView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
 import { usePanel } from "./state/usePanel";
@@ -55,8 +54,7 @@ export function App() {
   // Offline with prior data for *this same page* (usePanel only keeps
   // `resolved` set in that case — see its own comment) means there's a real
   // record to show, stale, instead of a dead end.
-  const offlineError =
-    state.phase === "error" && Boolean(state.error?.startsWith("You're offline"));
+  const offlineError = state.phase === "error" && state.errorCode === "offline";
   const staleOffline = offlineError && Boolean(state.resolved);
 
   const verdict = () => {
@@ -81,7 +79,7 @@ export function App() {
       return <VerdictZone tone="accent">Not signed in</VerdictZone>;
     }
     if (state.phase === "needs-permission") {
-      return <VerdictZone tone="accent">Waiting on your go-ahead</VerdictZone>;
+      return <VerdictZone tone="accent">Not read yet — click the icon</VerdictZone>;
     }
     if (state.phase === "unsupported") {
       return <VerdictZone>Can&apos;t read this page</VerdictZone>;
@@ -172,9 +170,10 @@ export function App() {
 
     if (state.phase === "needs-permission") {
       return (
-        <GrantAccessView
-          pendingOrigin={state.pendingOrigin}
-          onGranted={() => void reload()}
+        <Notice
+          icon={<MousePointerClick size={18} />}
+          title="Click the Orbit icon to read this tab"
+          body="Orbit reads a page only when you ask."
         />
       );
     }
@@ -314,7 +313,12 @@ export function App() {
   return (
     <>
       <PanelHeader />
-      <IdentityZone page={state.page} sealed={sealed} stale={staleOffline} />
+      <IdentityZone
+        page={state.page}
+        sealed={sealed}
+        stale={staleOffline}
+        unread={state.phase === "needs-permission" || state.phase === "unsupported"}
+      />
       {verdict()}
       {main}
       {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}

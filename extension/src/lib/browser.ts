@@ -1,5 +1,5 @@
 /**
- * Every browser API the panel touches, behind one object.
+ * The browser APIs the panel touches, behind one object.
  *
  * The panel used to call `chrome.*` from wherever it happened to need it, so
  * the only way to render a component outside a real extension was to assign a
@@ -10,7 +10,9 @@
  *
  * Deliberately small: these are the panel's verbs, not a mirror of the Chrome
  * API. The background worker and the injected extractor do not use it — they
- * only ever run inside the real browser.
+ * only ever run inside the real browser. Three panel calls still go to Chrome
+ * directly: `scanActivePage` and `harvestConnectionsStep` in lib/page.ts, and
+ * the version and install marker in lib/api.ts.
  */
 import type { PageContext } from "@contract";
 import { INTENT_KEY } from "./intents";
