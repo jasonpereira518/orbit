@@ -528,7 +528,7 @@ assert.match(res.problem.ref, /^[0-9a-f]{8}$/);
 
 ### Task 12: Room on the pages (run before Task 11)
 
-The error code is on every page. After Task 10 `/settings` is at 409 KB, `/capture` at 403 and `/dashboard` at 402 of a 400 KB limit (`scripts/check-bundle-budget.mjs`); before this work they were at 398, 393 and 392. The limit is meant to go down, so this makes room instead of raising it.
+The error code is on every page. After Task 10 `/settings` is at 409 KB, `/capture` at 403 and `/dashboard` at 402 of a 400 KB limit (`scripts/check-bundle-budget.mjs`); before this work `/settings` was at 398, and after Task 5 the three were at 403, 398 and 397. The limit is meant to go down, so this makes room instead of raising it.
 
 What may load later: anything that only matters after a press, and pictures. What may not: the words of a pop-up or an error screen, Try again, and the way home. They have to be there when a download can't be made.
 
