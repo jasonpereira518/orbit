@@ -149,13 +149,14 @@ const out = await actionFailure(new Error("kaboom"), "Couldn’t load the meetin
 assert.equal(out.error, "Couldn’t load the meeting");
 assert.match(out.ref ?? "", /^[0-9a-f]{8}$/);
 assert.deepEqual(await actionFailure(new UserFacingError("Pick a file first"), "x", "t"), { error: "Pick a file first", ref: null });
+assert.deepEqual(await actionFailure(new UserFacingError("Try later", { ref: "a1b2c3d4" }), "x", "t"), { error: "Try later", ref: "a1b2c3d4" });
 ```
 
 - [ ] **Step 2: Run it** → FAIL (a string comes back).
 - [ ] **Step 3: Change `actionFailure`, then fix every caller `npm run typecheck` reports.**
   - The three `failure()` helpers and `linkedInExportErrorMessage` return `ActionFailure` themselves, and local `Refusal` types gain `ref?: string | null`.
   - `calendar.ts:105` and the digest in `meetings.ts:433` need only words: use `.error`.
-  - `apple.ts` throws `new UserFacingError(UNREACHABLE_MESSAGE, { ref })`.
+  - `apple.ts` throws `new UserFacingError(UNREACHABLE_MESSAGE, { ref })`. So that its code isn't lost on the way out, `reportedFailure` returns the `ref` a `UserFacingError` already carries (still without reporting it again), and null when it has none.
   - `contact-message-submit.ts` returns `ref` beside `message`.
   - The chat stream's error event and the scan route's JSON gain `ref`.
 - [ ] **Step 4: Stored rows.** Capture rows have no column for a code, so writers store `withReference(failure.error, failure.ref)`, as imports already do, and the four readers return `storedWords(row.error)`. This also cleans rows written before this ships.
@@ -338,7 +339,7 @@ check("one offline card", lastTwoIds().every((id) => id === "orbit-offline"));
   - The button is one `<button>` through every phase, so focus stays on it. While busy it is `aria-disabled` with a spinner and says "Trying…" or "Sending…", inside `aria-live="off"`. A fix with `href` is a `next/link`.
   - Fix and Try again use the solid style, Tell Jason the outlined one: 32px tall, plus `tap-target`.
   - Tell Jason shows only when `useFeedbackAvailable()` is true (inside the app) or `signedIn` is passed. In phase "unsent" inside the app it reads "Write to Jason" and calls `reportProblem(words)`.
-- [ ] **Step 4: Send it.** `toast.error` with a string builds the card and passes `ErrorCardBody` as sonner's title; `withReport` goes. `ref` is `data.ref ?? takeRef(message)`. A caller's `description` becomes the card's `detail`, and its `icon` still goes to sonner's icon slot. On each change of phase, send again with the same id: `Infinity` while trying or sending, 4 seconds once sent, 10 seconds otherwise. Changing the duration is what restarts sonner's timer. Offline words always use the id `orbit-offline`. A message or description that isn't a string, or an `action` that isn't `{ label, onClick }`, goes to sonner as today. Repeats of the same words still update the card that is up.
+- [ ] **Step 4: Send it.** `toast.error` with a string builds the card and passes `ErrorCardBody` as sonner's title; `withReport` goes. `ref` is `data.ref` when the caller gave one, null included, and `takeRef(message)` otherwise. `toast.failure` always gives one (`result.ref ?? null`), so a returned failure with no code can't pick up a thrown one's. A caller's `description` becomes the card's `detail`, and its `icon` still goes to sonner's icon slot. On each change of phase, send again with the same id: `Infinity` while trying or sending, 4 seconds once sent, 10 seconds otherwise. Changing the duration is what restarts sonner's timer. Offline words always use the id `orbit-offline`. A message or description that isn't a string, or an `action` that isn't `{ label, onClick }`, goes to sonner as today. Repeats of the same words still update the card that is up.
 - [ ] **Step 5: Style it,** errors only, under `li.orbit-toast[data-type="error"]`: no left rail; 14px padding; a 32px icon square, radius 10, neutral background; an 8px `--destructive` dot on its top right corner; title 14/20 medium; detail 13/19 muted; button 10px below. The default icon becomes `CircleAlertIcon`. Update the comment on the rail, which says errors have one.
 - [ ] **Step 6: Swap the listed call sites** to `toast.failure(x)`, keeping any second argument. Where the line has a fallback, use `toast.failure({ error: x.error ?? "…", ref: x.ref })`.
 - [ ] **Step 7: Run** `smoke-error-toast`, `smoke-toast-copy`, `smoke-toast-actions`, `smoke-toast-dedupe`, `smoke-page-shell` and `npm run typecheck` → PASS.
