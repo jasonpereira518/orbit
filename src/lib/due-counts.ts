@@ -1,17 +1,27 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
-import { dueDaySql } from "@/lib/reminders-page-query";
+import { dayOfDueSql, dueDaySql } from "@/lib/reminders-page-query";
 import { lastDueInstant, ymdInZone } from "@/lib/reminder-due-bucket";
 import { OWN_REMINDER_AUTHORS, alertableContactSql, alertableReminderSql, ownReminderAuthorsSql } from "@/lib/met-contact";
 import { TODAY_LIMIT, TODAY_MEETINGS } from "@/lib/dashboard-today";
 import type { ReminderActionKind, ReminderPriority } from "@/db/schema";
+
+/** Which follow-ups are due when the whole of `today` counts: `now` is then the end of the day. */
+type WholeDay = { tz: string; today: string };
+
+/**
+ * A bare date is midnight UTC, which in the Americas is the evening before. The end of today is
+ * past it, so a follow-up's own day has to have come as well.
+ */
+const dayHasComeSql = (at: SQL, wholeDay?: WholeDay) =>
+  wholeDay ? sql` and ${dayOfDueSql(at, wholeDay.tz)} <= ${wholeDay.today}::date` : sql``;
 
 /**
  * Due reminders, as `getDueCounts` counts them: pending, alertable, due on or before `today`
  * by the bucket rule, minus the two kinds the Due follow-ups row already shows for a due
  * contact. Raw `reminders.` names, so it fits any statement that reads the table unaliased.
  */
-export function dueReminderWhereSql(userId: string, tz: string, today: string, now: Date) {
+export function dueReminderWhereSql(userId: string, tz: string, today: string, now: Date, wholeDay?: WholeDay) {
   return sql`reminders.user_id = ${userId}
     and reminders.status = 'pending'
     and ${dueDaySql(tz)} <= ${today}::date
@@ -23,7 +33,7 @@ export function dueReminderWhereSql(userId: string, tz: string, today: string, n
          where due.id = reminders.contact_id
            and due.user_id = ${userId}
            and ${alertableContactSql(sql`due.id`, userId)}
-           and date_trunc('milliseconds', due.next_follow_up_at) <= ${now.toISOString()}::timestamptz
+           and date_trunc('milliseconds', due.next_follow_up_at) <= ${now.toISOString()}::timestamptz${dayHasComeSql(sql`due.next_follow_up_at`, wholeDay)}
            and (
              reminders.reminder_type = 'generated'
              or (
@@ -36,9 +46,9 @@ export function dueReminderWhereSql(userId: string, tz: string, today: string, n
 }
 
 /** Due follow-ups, as `getDueCounts` counts them: the clock has run out and the contact may alert. */
-export function dueFollowUpWhereSql(userId: string, now: Date) {
+export function dueFollowUpWhereSql(userId: string, now: Date, wholeDay?: WholeDay) {
   return sql`contacts.user_id = ${userId}
-    and contacts.next_follow_up_at <= ${now.toISOString()}::timestamptz
+    and contacts.next_follow_up_at <= ${now.toISOString()}::timestamptz${dayHasComeSql(sql`contacts.next_follow_up_at`, wholeDay)}
     and ${alertableContactSql(sql`contacts.id`, userId)}`;
 }
 
@@ -258,7 +268,8 @@ export type TodayDue = {
  * "N more" do not.
  *
  * `first` is what the morning message named, by row id: those lead. The message counts the whole
- * day as due, so asked for them this does too, or a 3pm follow-up would be missing at 8:05.
+ * day as due, so asked for them this does too, or a 3pm follow-up would be missing at 8:05. Only
+ * this day: a row dated tomorrow is neither listed nor counted.
  */
 export async function loadTodayDue(
   userId: string,
@@ -269,7 +280,8 @@ export async function loadTodayDue(
   const db = await getDb();
   const today = ymdInZone(now, tz);
   const nowIso = now.toISOString();
-  const dueBy = first.length ? lastDueInstant(now, tz) : now;
+  const wholeDay = first.length ? { tz, today } : undefined;
+  const dueBy = wholeDay ? lastDueInstant(now, tz) : now;
   const named = first.length ? sql`id in (${sql.join(first.map((id) => sql`${id}`), sql`, `)})` : sql`false`;
   const result = await db.execute(sql`
     with due as (
@@ -277,12 +289,12 @@ export async function loadTodayDue(
              ${reminderTierSql} as tier,
              ${keptMeetingSql(now)} as meeting
         from reminders
-       where ${dueReminderWhereSql(userId, tz, today, dueBy)}
+       where ${dueReminderWhereSql(userId, tz, today, dueBy, wholeDay)}
       union all
       select 'follow-up', contacts.id, contacts.id, contacts.next_follow_up_at,
              (contacts.next_follow_up_at at time zone ${tz})::date, ${followUpTierSql}, false
         from contacts
-       where ${dueFollowUpWhereSql(userId, dueBy)}
+       where ${dueFollowUpWhereSql(userId, dueBy, wholeDay)}
     ),
     listed as (select *, ${named} as named from due where not meeting),
     top as (

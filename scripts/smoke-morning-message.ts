@@ -462,6 +462,22 @@ async function main() {
     same("and are reported in list order", opened.first, named);
     same("the counts take in the whole day", [opened.followUps, opened.total], [1, 10]);
 
+    // A bare date is UTC midnight, which in New York is 7pm the evening before.
+    const tomorrow = new Date(`${addDaysYmd(TODAY, 1)}T00:00:00Z`);
+    const eve = await person(U, "Eve Dale", { nextFollowUpAt: tomorrow });
+    await makeInner(eve);
+    const after = await read(named);
+    same("a follow-up dated tomorrow is neither listed nor counted", [after.items.map((i) => i.id), after.followUps, after.total, after.important],
+      [opened.items.map((i) => i.id), opened.followUps, opened.total, opened.important]);
+    const nudge = await remind(U, "Say hello to Eve", ny(TODAY, 9), { contactId: eve, reminderType: "generated", priority: "high" });
+    const nudged = await read([nudge]);
+    same("so it does not speak for what Orbit made about them for today", [nudged.first, nudged.total], [[nudge], opened.total + 1]);
+    await db.update(contacts).set({ nextFollowUpAt: ny(TODAY, 18) }).where(eq(contacts.id, eve));
+    const tonight = await read([nudge]);
+    same("one for 6pm today does", [tonight.first, tonight.followUps, tonight.total], [[], opened.followUps + 1, opened.total + 1]);
+    await db.delete(contacts).where(eq(contacts.id, eve));
+    await db.delete(reminders).where(eq(reminders.id, nudge));
+
     await setReminder(call, { status: "done" });
     same("once one is ticked off, the other two lead and it is gone", await listed(named), [forms, ada, ...older.slice(0, 5)]);
     same("and the person's other item is in its ordinary place, though their id is asked for",

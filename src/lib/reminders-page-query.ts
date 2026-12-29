@@ -45,7 +45,11 @@ const DONE_STATUSES = ["done"];
  */
 export function dueDaySql(tz: string, qualified = false): SQL<string | null> {
   // `qualified` for use inside a select projection (see the cursor columns below).
-  const due = qualified ? sql.raw(`"reminders"."due_date"`) : sql`${reminders.dueDate}`;
+  return dayOfDueSql(qualified ? sql.raw(`"reminders"."due_date"`) : sql`${reminders.dueDate}`, tz);
+}
+
+/** The same rule for another due instant: a follow-up's `next_follow_up_at`. */
+export function dayOfDueSql(due: SQL, tz: string): SQL<string | null> {
   return sql<string | null>`(case
     when ${due} is null then null
     when (${due} at time zone 'UTC')::time in ('00:00:00', '12:00:00')

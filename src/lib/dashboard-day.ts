@@ -138,7 +138,8 @@ export function dashboardDay({
     const c = contactById.get(s.relatedContactIds?.[0] ?? "");
     return c ? [dayPerson(c)] : [];
   });
-  // The rows come most important first, and the sentence counts the important ones when there are any.
+  // The sentence counts the important people when there are any. The rows come most important first,
+  // after the ones the morning message named, which were important when it was sent.
   const counted = today.people + today.tasks > 0 ? today.people : due.length;
   const ringed = new Set(due.flatMap((d) => d.contactId ?? []).slice(0, counted));
   const everyone = [...waiting, ...suggested, ...data.recentContacts.map(dayPerson)];

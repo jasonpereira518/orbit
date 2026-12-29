@@ -56,7 +56,7 @@ export default async function DashboardPage({
   // shared layouts, so there it is real round trips — and awaiting it first put them in
   // front of the dashboard's own queries. The bundle feeds every card from one network
   // scan (don't split it into per-card fetches); each section awaits it.
-  const bundle = fetchDashboard({ fromMorning });
+  const bundle = fetchDashboard(fromMorning);
   // Unhandled until a section awaits it; an early rejection must not crash the render.
   bundle.catch(() => {});
 
