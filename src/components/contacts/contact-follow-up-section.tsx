@@ -1,8 +1,8 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
-import { useState } from "react";
-import { useGuardedTransition } from "@/lib/single-flight";
+import { useRef, useState, useTransition } from "react";
+import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Mail, MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
@@ -19,7 +19,7 @@ function LinkedInGlyph({ className }: { className?: string }) {
     </svg>
   );
 }
-import { toast } from "@/lib/toast";
+import { runEdit, toast } from "@/lib/toast";
 import {
   clearContactFollowUp,
   scheduleContactFollowUp,
@@ -86,11 +86,13 @@ export function ContactFollowUpSection({
   const router = useRouter();
   const composeLive = useComposeLive();
   const [scheduling, startSchedule] = useGuardedTransition();
-  const [cadencePending, startCadence] = useGuardedTransition();
+  const cadenceFlight = useSingleFlight();
+  const [cadencePending, startCadence] = useTransition();
   // Optimistic, because the whole control is four buttons and a round-trip through
-  // `router.refresh()` is long enough to make a click feel dropped. Reset from the prop on
-  // failure so a rejected write cannot leave the UI claiming a cadence that was not saved.
+  // `router.refresh()` is long enough to make a click feel dropped. A failure puts back the last
+  // one that saved, so a rejected write cannot leave the UI claiming a cadence that was not.
   const [cadence, setCadence] = useState<number | null>(keepInTouchDays ?? null);
+  const savedCadence = useRef(cadence);
 
   const scheduledYmd = dueYmd(nextFollowUpAt);
   const dueLabel = nextFollowUpAt
@@ -139,22 +141,28 @@ export function ContactFollowUpSection({
   }
 
   function saveCadence(days: number | null) {
-    const previous = cadence;
-    setCadence(days);
-    startCadence(async () => {
-      try {
-        const result = await setKeepInTouchCadence(contactId, days);
-        setCadence(result.keepInTouchDays);
-        toast.success(
-          result.keepInTouchDays
-            ? `Keeping in touch — every ${result.keepInTouchDays} days`
-            : "Cadence cleared"
-        );
-        router.refresh();
-      } catch (err) {
-        setCadence(previous);
-        toast.error(friendlyError(err, "Couldn’t save that cadence — try again?"));
-      }
+    void cadenceFlight.run(() => {
+      // Outside `startCadence`, or React would hold the change back until the save is done.
+      const saving = runEdit({
+        key: `contact:${contactId}:cadence`,
+        failure: "Couldn’t save that cadence — try again?",
+        save: async () => {
+          setCadence(days);
+          const result = await setKeepInTouchCadence(contactId, days);
+          savedCadence.current = result.keepInTouchDays;
+          // Unless another was picked while Try again ran.
+          setCadence((now) => (now === days ? result.keepInTouchDays : now));
+          toast.success(
+            result.keepInTouchDays
+              ? `Keeping in touch — every ${result.keepInTouchDays} days`
+              : "Cadence cleared"
+          );
+          router.refresh();
+        },
+        onFailure: () => setCadence(savedCadence.current),
+      });
+      startCadence(async () => void (await saving));
+      return saving;
     });
   }
 

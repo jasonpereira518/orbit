@@ -8,7 +8,7 @@ import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { FileText, Plus, Sparkles } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { runEdit, toast } from "@/lib/toast";
 import {
   listContactTimelineInteractions,
   reorderSameDayInteractions,
@@ -533,15 +533,17 @@ export function ContactTimeline({
     [ordered[index], ordered[j]] = [ordered[j], ordered[index]];
 
     start(async () => {
-      try {
-        await reorderSameDayInteractions(
-          contactId,
-          dayKey(list[index].interactionDate),
-          ordered
-        );
-      } catch (err) {
-        toast.error(friendlyError(err, "Couldn’t reorder that — try again?"));
-      }
+      await runEdit({
+        key: `contact:${contactId}:order`,
+        failure: "Couldn’t reorder that — try again?",
+        save: async () => {
+          await reorderSameDayInteractions(
+            contactId,
+            dayKey(list[index].interactionDate),
+            ordered
+          );
+        },
+      });
     });
   }
 

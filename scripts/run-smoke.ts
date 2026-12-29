@@ -99,6 +99,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-report-error": "pure",
   "smoke-error-toast": "pure",
   "smoke-toast-actions": "pure",
+  "smoke-edit-retry": "pure",
   "smoke-corner-clearance": "pure",
   "smoke-cosmo-placement": "pure",
   "smoke-caption-pace": "pure",

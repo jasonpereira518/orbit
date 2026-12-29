@@ -428,6 +428,7 @@ export function RemindersStage({
           refresh,
           undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
           offline: { kind: "reminder.done", args: [id], subject: id },
+          afterRetry: () => emitTourEvent("reminder.done"),
         });
         refresh();
         if (res !== undefined) emitTourEvent("reminder.done");

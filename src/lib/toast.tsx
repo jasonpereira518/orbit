@@ -2,6 +2,7 @@
 
 import { isFeedbackAvailable } from "@/lib/feedback-events";
 import type { ReactNode } from "react";
+import { Bell, PenLine } from "lucide-react";
 import {
   toast as sonnerToast,
   type Action,
@@ -11,7 +12,7 @@ import { errorCardContent, maybeExpandable, maybeExpandableDescription } from "@
 import { keepNotification } from "@/lib/kept-notifications";
 import { createErrorCard, ownLines, type CardView, type ErrorCard, type Problem } from "@/lib/error-card";
 import { takeRef } from "@/lib/error-ref";
-import { OFFLINE_MESSAGE, friendlyError } from "@/lib/errors";
+import { OFFLINE_MESSAGE, friendlyError, isUserFacingError } from "@/lib/errors";
 import { isOffline, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
 import { canQueueOffline, queueOfflineAction } from "@/lib/offline-queue-store";
 import type { OfflineIntent } from "@/lib/offline-queue";
@@ -292,7 +293,8 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
   if (problem.words === OFFLINE_MESSAGE && data.id !== OFFLINE_ID) {
     // It can't have the id it was given, so whatever that id was showing is cleared.
     if (data.id !== undefined) dismiss(data.id);
-    return showCard(problem, { ...data, keep, id: OFFLINE_ID });
+    // Nor the icon: this card is about the connection, and sonner would keep it for the next failure.
+    return showCard(problem, { ...data, keep, id: OFFLINE_ID, icon: undefined });
   }
 
   let card = made ?? createErrorCard(problem);
@@ -456,6 +458,83 @@ export const toast = {
   info: (message: string | ReactNode, data?: OrbitToastData) => plain("info", message, data),
 };
 
+type Save = {
+  /** What is being changed. None for a change that isn't safe to make twice: it gets no Try again. */
+  key?: string;
+  icon?: ReactNode;
+  failure: string;
+  /** Put back what `attempt` showed before it was saved. Not called once a newer save has taken over. */
+  onFailure?: () => void;
+};
+
+/** The newest save under each key, and the card it put up if it failed. */
+const saves = new Map<string, { card?: string | number }>();
+
+/**
+ * Do `attempt`, and put up a card if it fails, which gives null.
+ *
+ * There is one save per key. A newer one ends the older: its card goes, because Try again there
+ * would write old values over new ones, and one still running says and undoes nothing if it fails.
+ */
+async function trySave<T>(
+  { key, icon, failure, onFailure }: Save,
+  attempt: (isNewest: () => boolean) => Promise<T>,
+  /** Given what Try again came back with. */
+  afterRetry?: (value: T) => void
+): Promise<{ value: T } | null> {
+  const save: { card?: string | number } = {};
+  if (key !== undefined) {
+    const card = saves.get(key)?.card;
+    // Not the offline card. It is every failure's, and sent again this soon it would be lost.
+    if (card !== undefined && card !== OFFLINE_ID) dismiss(card);
+    saves.set(key, save);
+  }
+  const isNewest = () => key === undefined || saves.get(key) === save;
+  const run = async () => {
+    try {
+      return await attempt(isNewest);
+    } catch (err) {
+      if (isNewest()) onFailure?.();
+      throw err;
+    }
+  };
+
+  try {
+    return { value: await run() };
+  } catch (err) {
+    if (isNewest()) {
+      // Words written for the person would only come back the same.
+      const again = key !== undefined && !isUserFacingError(err);
+      const retry = async () => {
+        const value = await run();
+        afterRetry?.(value);
+      };
+      save.card = toast.error(friendlyError(err, failure), { icon, retry: again ? retry : undefined });
+    }
+    return null;
+  }
+}
+
+/**
+ * Save an edit, and offer Try again if it fails. Only for a save that is safe to do twice. Says
+ * whether it worked the first time.
+ *
+ * `save` does everything a save that worked should: its pop-up, the refresh, closing the editor.
+ * Try again runs all of it, perhaps long after the person has moved on, so it may only close an
+ * editor that is `unchanged` (`lib/edit-draft.ts`).
+ */
+export async function runEdit(opts: {
+  /** `contact:<id>:<what>`: see `trySave`. */
+  key: string;
+  save: () => Promise<void>;
+  /** Shown if `save` throws, as the fallback for `friendlyError`. */
+  failure: string;
+  /** Put back what `save` showed before it was saved. */
+  onFailure?: () => void;
+}): Promise<boolean> {
+  return (await trySave({ ...opts, icon: <PenLine className="size-4" /> }, opts.save)) !== null;
+}
+
 /**
  * Whether an inverse reported that it could not restore — `{ restored: false }`, which
  * the inverses in this PR return when the row changed in the meantime. Anything else
@@ -503,32 +582,58 @@ export async function runToastAction<T>(opts: {
   /**
    * The same change as a replayable intent (see `offline-queue.ts`). When given, a click
    * made offline — or one whose request dies on the network — is queued and sent on
-   * reconnect instead of failing. Only for changes that are safe to send twice.
+   * reconnect instead of failing. Only for changes that are safe to send twice, so any other
+   * failure offers Try again.
    */
   offline?: OfflineIntent;
+  /** Called when Try again works. By then the caller has long been told that it failed. */
+  afterRetry?: (result: T) => void;
 }): Promise<T | undefined> {
+  const { offline, failure } = opts;
   const queue = () => {
-    if (!opts.offline || !queueOfflineAction(opts.offline)) return false;
+    if (!offline || !queueOfflineAction(offline)) return false;
     // No Undo: the change has not happened yet, and there is nothing to invert.
     toast.message(QUEUED_OFFLINE_COPY, { keep: false });
     return true;
   };
 
-  if (opts.offline && canQueueOffline() && isOffline()) {
-    queue();
-    return undefined;
-  }
+  /** Null when it was queued: nothing has happened yet. */
+  const attempt = async (isNewest: () => boolean): Promise<{ result: T } | null> => {
+    if (offline && canQueueOffline() && isOffline()) {
+      queue();
+      return null;
+    }
+    try {
+      const result = await opts.run();
+      reportRequestOk();
+      return { result };
+    } catch (err) {
+      // The queue keeps the last change it is given, which must not be one already replaced.
+      if (reportRequestError(err) && isNewest() && queue()) return null;
+      throw err;
+    }
+  };
 
-  let result: T;
-  try {
-    result = await opts.run();
-    reportRequestOk();
-  } catch (err) {
-    if (reportRequestError(err) && queue()) return undefined;
-    toast.error(friendlyError(err, opts.failure));
-    return undefined;
-  }
+  // Only reminders can be queued, hence the bell.
+  const save = offline
+    ? { key: `reminder:${offline.subject}`, icon: <Bell className="size-4" />, failure }
+    : { failure };
+  const done = await trySave(save, attempt, (again) => {
+    if (!again) return;
+    void announce(again.result, opts);
+    opts.afterRetry?.(again.result);
+  });
+  if (!done?.value) return undefined;
+  const { result } = done.value;
+  await announce(result, opts);
+  return result;
+}
 
+/** Say that it worked, offer Undo, and refresh. */
+async function announce<T>(
+  result: T,
+  opts: Pick<Parameters<typeof runToastAction<T>>[0], "success" | "refresh" | "undo" | "undone">
+): Promise<void> {
   const message =
     typeof opts.success === "function" ? opts.success(result) : opts.success;
   const inverse = opts.undo?.(result);
@@ -562,5 +667,4 @@ export async function runToastAction<T>(opts: {
   }
 
   await opts.refresh?.();
-  return result;
 }
