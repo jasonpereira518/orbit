@@ -22,6 +22,7 @@
  * Pure (zod, constants and types only), so smoke tests can import it without a database.
  */
 import { z } from "zod";
+import { COMPOSE_CHANNELS } from "@/lib/compose-text";
 import type { MailboxId } from "@/lib/email/sender";
 import { TEXT_LIMITS } from "@/lib/input/text";
 
@@ -61,6 +62,31 @@ export const composeSendInputSchema = z
     scheduledFor: z.string().max(64).optional(),
     /** A reply key from the compose context; one longer than this was never a real one. */
     replyTo: z.string().max(600).optional(),
+    /** The only origins a client may ask for; the rest are set server-side. */
+    origin: z.enum(["compose", "follow_up"]).optional(),
+  })
+  .strict();
+
+/** `draftComposeWithAi`: who and which tab, what it is about, and the change to the text on screen. */
+export const composeDraftInputSchema = z
+  .object({
+    contactId: lookupId,
+    channel: z.enum(COMPOSE_CHANNELS),
+    /** The opener's reason, a hint to the drafter. */
+    about: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
+    /** What the person typed. Only its first line, cut to 140 characters, is used (`normalizePurpose`). */
+    purpose: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
+    reminderId: lookupId.optional(),
+    reuse: z.boolean().optional(),
+    revise: z
+      .object({
+        how: z.enum(["shorter", "warmer", "direct", "custom"]),
+        instruction: z.string().max(500).optional(),
+        subject,
+        body,
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

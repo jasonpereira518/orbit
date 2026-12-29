@@ -387,7 +387,7 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   ask("write_1", "write_email", { contactId: realContactId, subject: "Thank you", body: "Thanks so much for the intro to Grace." });
   await expect(page.locator('[data-tour="compose.subject"]').first()).toHaveValue("Thank you", { timeout: 20_000 });
   await expect(page.locator('[data-tour="compose.body"]').first()).toHaveValue("Thanks so much for the intro to Grace.", { timeout: 20_000 });
-  await expect.poll(() => reply("write_1")).toContain("press Send");
+  await expect.poll(() => reply("write_1")).toContain("press the send button");
   await expect(page.locator('[data-tour="compose.send"]').first()).toBeVisible();
   ask("send_1", "click", { target: "compose.send" });
   await expect.poll(() => reply("send_1")).toContain("point_at");
@@ -402,7 +402,7 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
   ask("write_gone", "write_email", { contactId: adaId, body: "Hello" });
   await expect.poll(() => reply("write_gone"), { timeout: 20_000 }).toContain("draft_email");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "New email" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New message" })).toHaveCount(0);
   await page.locator('a[href="/contacts"]:visible').first().click();
   await expect(page).toHaveURL(/\/contacts/);
 

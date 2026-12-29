@@ -25,7 +25,8 @@
     "src/lib/contact-writes.ts"
   ],
   "smoke-activation-events.ts": [
-    "src/actions/reminders.ts"
+    "src/actions/reminders.ts",
+    "src/lib/follow-up-touch.ts"
   ],
   "smoke-admin-analytics.ts": [
     "scripts/run-smoke.ts",
