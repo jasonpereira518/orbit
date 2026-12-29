@@ -65,17 +65,18 @@ test("the chip and the keyboard start it too", async ({ page }) => {
   const orb = orbOf(page);
   const chip = page.locator(".cosmo-chip").getByRole("button", { name: /ask Cosmo$/ });
   // Out of sight until Cosmo is hovered, and gone again after.
-  await expect(page.locator(".cosmo-chip")).toBeAttached({ timeout: 30_000 });
-  await expect(chip).toBeHidden();
+  const chipBox = page.locator(".cosmo-chip");
+  await expect(chipBox).toHaveCSS("opacity", "0", { timeout: 30_000 });
   await orb.hover();
-  await expect(chip).toBeVisible();
+  await expect(chipBox).toHaveCSS("opacity", "1");
   await page.mouse.move(5, 5);
-  await expect(chip).toBeHidden();
+  await expect(chipBox).toHaveCSS("opacity", "0");
   // The keyboard brings it out too: back from the orb, past Dismiss, to the chip.
   await orb.focus();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Shift+Tab");
   await expect(chip).toBeFocused();
+  await expect(chipBox).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
   await expect.poll(() => starts.length).toBe(1);
 
