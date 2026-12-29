@@ -153,6 +153,13 @@ async function exactWords() {
   const cleared = await getEvidenceSnippet(profile.messageId, profile.id);
   check("notes cleared since read as gone", cleared.found && cleared.kind === "contact" && cleared.change === "gone" && cleared.snippet === "Runs a compiler team.", JSON.stringify(cleared));
 
+  await db.update(contacts).set({ aiSummary: null, keyFacts: ["Wants to invest in climate", "Has two dogs"] }).where(eq(contacts.id, grace!.id));
+  const facts = await pinCitations(USER, "Grace wants to invest in climate. [e1]", { e1: { kind: "contact", contactId: grace!.id } }, { e1: [{ text: "Wants to invest in climate; Has two dogs" }] });
+  const factsRow = await persistAssistantTurn(USER, thread!.id, "Thread", "What does Grace want?", { answer: "Grace wants to invest in climate. [e1]", recommendations: [], evidence: facts });
+  await db.update(contacts).set({ keyFacts: ["Wants to invest in climate", "Married"] }).where(eq(contacts.id, grace!.id));
+  const factsSnip = await getEvidenceSnippet(factsRow.messageId!, "e1");
+  check("a key fact still stands when the one beside it is replaced", factsSnip.found && factsSnip.kind === "contact" && factsSnip.change === "partly" && factsSnip.snippet.includes("Wants to invest in climate") && !factsSnip.snippet.includes("Married"), JSON.stringify(factsSnip));
+
   console.log("\nthe exact line of a meeting");
   const [meeting] = await db
     .insert(meetingSessions)

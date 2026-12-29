@@ -49,7 +49,8 @@ export const interactionParts = (row: { rawNotes: string | null; aiSummary: stri
 export const contactParts = (row: { aiSummary: string | null; notes: string | null; keyFacts: string[] | null }): SourceParts => ({
   summary: row.aiSummary,
   notes: row.notes,
-  facts: (row.keyFacts ?? []).join("; "),
+  // On lines of their own, so each stands or falls by itself; flattened, it is what was shown.
+  facts: (row.keyFacts ?? []).join(";\n"),
 });
 
 export function meetingParts(summary: string | null | undefined, lines: readonly { startMs: number; text: string }[]): SourceParts {

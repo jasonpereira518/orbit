@@ -179,3 +179,39 @@ test("words that are not in the source are not pinned at all", () => {
   assert.deepEqual(pinPassages({ notes: NOTES }, ["Something the note never said."], []), []);
   assert.deepEqual(pinPassages({ notes: NOTES }, ["", "  "], []), []);
 });
+
+test("a note written as a list keeps its other lines when one is edited", () => {
+  const list = "- Met Ada at the climate dinner\r\n- Will introduce me to Priya\u00a0\n- Follow up in May";
+  const pinned = pinPassages({ notes: list }, [list], []);
+  const opened = openPassages({ notes: list.replace("May", "June") }, pinned, "");
+  assert.equal(opened.change, "partly");
+  assert.equal(opened.snippet, "- Met Ada at the climate dinner - Will introduce me to Priya …");
+});
+
+test("a number that grew a digit is not the number the answer used", () => {
+  const pinned = pinPassages({ notes: "Met Ada. The pilot budget is 9" }, ["Met Ada. The pilot budget is 9"], []);
+  assert.deepEqual(readPassages({ notes: "Met Ada. The pilot budget is 90k" }, pinned), { text: "Met Ada. …", change: "partly" });
+});
+
+test("a language written without spaces finds its passage", () => {
+  const weather = "那一周天气很好。".repeat(120);
+  const said = "她答应把我介绍给普里亚。";
+  const notes = `${weather}${said}${weather}`;
+  const opened = readPassages({ notes }, pinPassages({ notes }, [notes], ["她答应把你介绍给普里亚。"]));
+  assert.ok(opened?.text.includes(said), String(opened?.text));
+});
+
+test("a note full of dots is placed at once", () => {
+  const notes = Array.from({ length: 600 }, (_, i) => `w${i}…`).join(" ... ");
+  const started = performance.now();
+  assert.equal(pinPassages({ notes }, [notes], ["w300"]).length, 1);
+  const took = performance.now() - started;
+  assert.ok(took < 300, `${took} ms`);
+});
+
+test("when the closest sentence no longer fits, a shorter one with the same words is used", () => {
+  const long = (topic: string) => `${topic} came up and we went over ${"every single part of it ".repeat(8)}before lunch.`;
+  const notes = [long("Hiring"), long("Visas"), long("Sailing"), "Sailing is on Sunday.", filler(20)].join(" ");
+  const opened = readPassages({ notes }, pinPassages({ notes }, [notes], ["Hiring", "Visas", "Sailing"]));
+  assert.ok(opened?.text.includes("Sailing is on Sunday."), String(opened?.text));
+});

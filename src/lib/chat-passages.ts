@@ -10,7 +10,7 @@
  * says nothing about the others.
  *
  * Both halves work on text flattened the way the prompt flattens it (`sanitizeProfileLine`),
- * because that is the form the model was shown.
+ * because that is the form the model was shown, with any other white space made one space too.
  *
  * Pure: the database half is `@/lib/chat-evidence-snippet`.
  */
@@ -32,13 +32,29 @@ type Range = { start: number; end: number };
 type Piece = Range & { part: string };
 
 const sentences = new Intl.Segmenter("und", { granularity: "sentence" });
-const flat = (text: string | null | undefined) => sanitizeProfileLine(text ?? "");
+const words = new Intl.Segmenter("und", { granularity: "word" });
+const flat = (text: string | null | undefined) => sanitizeProfileLine(text ?? "").replace(/\s+/g, " ").trim();
 const fingerprint = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 const size = ({ start, end }: Range) => end - start;
 
-function splitSentences(part: string, text: string): Piece[] {
+/** Where each line of the source begins once flattened: a list has no full stops to break at. */
+function lineStarts(source: string, text: string): number[] {
+  const starts = [0];
+  let from = 0;
+  for (const line of source.split(/[\r\n]+/)) {
+    const at = text.indexOf(flat(line), from);
+    if (at > from) starts.push(at);
+    if (at >= 0) from = at + flat(line).length;
+  }
+  return starts;
+}
+
+function splitSentences(part: string, text: string, source: string): Piece[] {
+  const starts = lineStarts(source, text);
+  const lines = starts.map((at, i) => ({ at, line: text.slice(at, starts[i + 1]) }));
+  const found = lines.flatMap(({ at, line }) => [...sentences.segment(line)].map((s) => ({ index: at + s.index, segment: s.segment })));
   const out: Piece[] = [];
-  for (const { index, segment } of sentences.segment(text)) {
+  for (const { index, segment } of found) {
     let start = index;
     const end = index + segment.trimEnd().length;
     while (end - start > PIECE_CHARS) {
@@ -66,14 +82,14 @@ function findInOrder(text: string, fragments: string[]): Range[] | null {
   for (let i = 0; i < fragments.length; ) {
     let next = fragments.length;
     let start = -1;
-    let words = "";
+    let run = "";
     for (; next > i; next--) {
-      words = fragments.slice(i, next).join(GAP);
-      start = text.indexOf(words, from);
+      run = fragments.slice(i, next).join(GAP);
+      start = text.indexOf(run, from);
       if (start >= 0) break;
     }
     if (start < 0) return null;
-    from = start + words.length;
+    from = start + run.length;
     out.push({ start, end: from });
     i = next;
   }
@@ -88,8 +104,9 @@ function findInOrder(text: string, fragments: string[]): Range[] | null {
 function locate(texts: ReadonlyMap<string, string>, shown: string): Piece[] {
   for (const cut of [shown, shown.slice(shown.indexOf("\n") + 1)]) {
     const fragments = flat(cut)
+      .replace(/^…|…$/g, "")
       .split(GAP)
-      .map((words) => words.replace(/^…|…$/g, "").trim())
+      .map((fragment) => fragment.trim())
       .filter(Boolean);
     for (const [part, text] of texts) {
       const found = findInOrder(text, fragments);
@@ -102,7 +119,8 @@ function locate(texts: ReadonlyMap<string, string>, shown: string): Piece[] {
 /** The words that say something, by how they start: "offered" meets "offer", in any script. */
 const wordStarts = (text: string) =>
   new Set(
-    (text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+    [...words.segment(text.toLowerCase())]
+      .map(({ segment, isWordLike }) => (isWordLike ? segment.replace(/['’].*/, "") : ""))
       .filter((word) => (word.length > 1 || /\d/.test(word)) && !FTS_STOPWORDS.has(word))
       .map((word) => word.slice(0, 5))
   );
@@ -117,14 +135,15 @@ const wordStarts = (text: string) =>
 function fitCard(shown: Piece[], texts: ReadonlyMap<string, string>, claims: readonly string[]): Piece[] {
   if (shown.reduce((total, piece) => total + size(piece), 0) <= CARD_CHARS) return shown;
 
-  const words = shown.map(({ part, start, end }) => wordStarts(texts.get(part)!.slice(start, end)));
+  const said = shown.map(({ part, start, end }) => wordStarts(texts.get(part)!.slice(start, end)));
   const seenIn = new Map<string, number>();
-  for (const set of words) for (const word of set) seenIn.set(word, (seenIn.get(word) ?? 0) + 1);
+  for (const set of said) for (const word of set) seenIn.set(word, (seenIn.get(word) ?? 0) + 1);
 
   const kept = new Set<number>();
   let room = CARD_CHARS;
+  const fits = (i: number) => kept.has(i) || size(shown[i]) <= room;
   const keep = (i: number) => {
-    if (kept.has(i) || size(shown[i]) > room) return;
+    if (kept.has(i) || !fits(i)) return;
     kept.add(i);
     room -= size(shown[i]);
   };
@@ -134,7 +153,8 @@ function fitCard(shown: Piece[], texts: ReadonlyMap<string, string>, claims: rea
     open = open.filter((claim) => {
       let best = -1;
       let bestScore = 0;
-      words.forEach((set, i) => {
+      said.forEach((set, i) => {
+        if (!fits(i)) return;
         const hits = [...claim.left].filter((word) => set.has(word));
         // One shared word can be chance: it is enough for a claim's first sentence only.
         if (hits.length < (claim.picked ? 2 : 1)) return;
@@ -143,13 +163,13 @@ function fitCard(shown: Piece[], texts: ReadonlyMap<string, string>, claims: rea
       });
       if (best < 0) return false;
       keep(best);
-      for (const word of words[best]) claim.left.delete(word);
+      for (const word of said[best]) claim.left.delete(word);
       claim.picked = true;
       return true;
     });
   }
 
-  if (!kept.size) for (let i = 0; i < shown.length && size(shown[i]) <= room; i++) keep(i);
+  if (!kept.size) for (let i = 0; i < shown.length && fits(i); i++) keep(i);
   const touch = (a?: Piece, b?: Piece) => Boolean(a && b && a.part === b.part && b.start <= a.end + 1);
   for (const i of [...kept]) {
     if (touch(shown[i], shown[i + 1])) keep(i + 1);
@@ -168,15 +188,15 @@ export function pinPassages(parts: SourceParts, shown: readonly string[], claims
   const pieces = [...texts].flatMap(([part, text]) => {
     const ranges = found.filter((range) => range.part === part);
     if (!ranges.length) return [];
-    return splitSentences(part, text).filter((piece) => ranges.some((r) => r.start < piece.end && piece.start < r.end));
+    return splitSentences(part, text, parts[part] ?? "").filter((piece) => ranges.some((r) => r.start < piece.end && piece.start < r.end));
   });
 
   const pinned = new Map<string, PinnedPassage>();
   for (const { part, start, end } of fitCard(pieces, texts, claims)) {
     const text = texts.get(part)!;
-    const words = text.slice(start, end);
+    const sentence = text.slice(start, end);
     const passage = pinned.get(part) ?? { part, version: fingerprint(text), spans: [] };
-    passage.spans.push({ start, length: end - start, sum: checksum(words), hash: fingerprint(words) });
+    passage.spans.push({ start, length: end - start, sum: checksum(sentence), hash: fingerprint(sentence) });
     pinned.set(part, passage);
   }
   return [...pinned.values()];
@@ -192,10 +212,14 @@ function checksum(text: string): number {
   return sum;
 }
 
+/** A letter or digit, in the scripts where two side by side are one word or number. */
+const RUNS_ON = /[\p{Lu}\p{Ll}\p{Nd}]/u;
+const insideWord = (text: string, at: number) => RUNS_ON.test(text.charAt(at - 1)) && RUNS_ON.test(text.charAt(at));
+
 /**
  * A sentence's place in text that was edited since, or null when it is no longer there. The
  * checksum moves along one character at a time, so a long note takes milliseconds; the real
- * fingerprint is worked out only where it agrees.
+ * fingerprint is worked out only where it agrees. "The budget is 9" is not in "the budget is 90k".
  */
 function findMoved(text: string, { length, sum, hash }: PinnedSpan): Range | null {
   if (length > text.length) return null;
@@ -204,7 +228,9 @@ function findMoved(text: string, { length, sum, hash }: PinnedSpan): Range | nul
   let here = checksum(text.slice(0, length));
   for (let start = 0; ; start++) {
     const end = start + length;
-    if (here === sum && fingerprint(text.slice(start, end)) === hash) return { start, end };
+    if (here === sum && !insideWord(text, start) && !insideWord(text, end) && fingerprint(text.slice(start, end)) === hash) {
+      return { start, end };
+    }
     if (end >= text.length) return null;
     const without = here + MOD - ((text.charCodeAt(start) * lead) % MOD);
     here = (without * BASE + text.charCodeAt(end)) % MOD;

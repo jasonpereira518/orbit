@@ -4257,9 +4257,9 @@ export const chatMessages = pgTable(
     activity: jsonb("activity").$type<ChatStepRecord[]>().default([]),
     /**
      * Every source this answer actually cited, keyed by its `[eN]` id — see
-     * `@/lib/chat-evidence`. Ids only, never a copy of the note or interaction text: the
-     * popover that shows a citation re-reads the live record, user-scoped, so nothing here
-     * duplicates the most private table in the schema.
+     * `@/lib/chat-evidence`. Ids, and where the cited words sit in the source, never a copy
+     * of the note or interaction text: the popover that shows a citation re-reads the live
+     * record, user-scoped, so nothing here duplicates the most private table in the schema.
      */
     evidence: jsonb("evidence").$type<Record<string, EvidenceSourceRecord>>().default({}),
     /**
