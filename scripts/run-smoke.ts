@@ -97,6 +97,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-oauth-return": "pure",
   "smoke-openrouter-oauth": "pure",
   "smoke-report-error": "pure",
+  "smoke-error-toast": "pure",
   "smoke-toast-actions": "pure",
   "smoke-corner-clearance": "pure",
   "smoke-cosmo-placement": "pure",

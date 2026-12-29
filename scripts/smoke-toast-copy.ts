@@ -21,6 +21,7 @@
  *     production Next.js replaces a thrown Server Action message with a digest, so that
  *     shape shows a paragraph about Server Components; in development it shows raw
  *     provider bodies. Use `friendlyError(err, "<copy>")`.
+ *   - No `toast.error(res.error)` where `res` can carry a code. Use `toast.failure(res)`.
  *
  * Run: npx tsx scripts/smoke-toast-copy.ts
  */
@@ -30,7 +31,30 @@ import { finishCopy, type FinishSummary } from "../src/lib/imports/import-finish
 import { unfinishedLine, type QueuedImport } from "../src/lib/imports/import-queue";
 
 const ROOT = "src";
-const TOAST_CALL = /\btoast\.(error|success|message|warning|info)\(/g;
+const TOAST_CALL = /\btoast\.(error|failure|success|message|warning|info)\(/g;
+
+/**
+ * The action files whose failures come back as words with a code beside them (`actionFailure`,
+ * `UserFacingError`). `toast.error(res.error)` shows the words and drops the code, so a report
+ * could no longer be matched to its error; `toast.failure(res)` takes both.
+ */
+const CODED_ACTIONS = [
+  "calendar-prep",
+  "calendar",
+  "capture-jobs",
+  "capture",
+  "chat-imports",
+  "chat",
+  "events",
+  "ignored-people",
+  "imports",
+  "linkedin-connections",
+  "linkedin-export-files",
+  "meetings",
+  "outreach",
+  "scan",
+];
+const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join("|")})"`);
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -103,6 +127,7 @@ function checkText(where: string, text: string) {
 for (const file of walk(ROOT)) {
   const src = readFileSync(file, "utf8");
   const line = (at: number) => src.slice(0, at).split("\n").length;
+  const coded = IMPORTS_CODED_ACTION.test(src);
 
   for (const m of src.matchAll(TOAST_CALL)) {
     toastCalls++;
@@ -114,6 +139,9 @@ for (const file of walk(ROOT)) {
       problems.push(
         `${where}  [raw error text in a toast — use friendlyError]`,
       );
+    }
+    if (coded && m[1] === "error" && /^\s*[\w.]+\.error\b/.test(arg)) {
+      problems.push(`${where}  [the code is dropped — use toast.failure]`);
     }
   }
 

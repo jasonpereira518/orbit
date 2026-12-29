@@ -3322,7 +3322,8 @@ html [data-sonner-toaster] {
  * `--toast-accent` is set per type by the `success`/`error`/`warning`/`info`
  * entries in the Toaster's `classNames`. `data-type="default"` (the dozen
  * `toast.message` call sites) sets none, and gets neither chip nor rail — that
- * is the quiet variant, and it should stay quiet. */
+ * is the quiet variant, and it should stay quiet. An error sets none either: see
+ * "Errors" below. */
 [data-sonner-toaster] li.orbit-toast .orbit-toast-icon {
   color: var(--toast-accent, var(--muted-foreground));
   background: color-mix(
@@ -3342,10 +3343,9 @@ html [data-sonner-toaster] {
  *
  * The rail runs down the left edge rather than across the top because in a
  * collapsed stack the toasts behind are clipped to the front one's height: their
- * icons are hidden, their left edge is not. That is what makes an error sitting
- * behind a success readable at a glance. `data-type="default"` (the dozen
- * `toast.message` call sites) never sets `--toast-accent`, so its rail resolves
- * to transparent and the quiet variant stays quiet. */
+ * icons are hidden, their left edge is not. `data-type="default"` (the dozen
+ * `toast.message` call sites) and errors never set `--toast-accent`, so their rail
+ * resolves to transparent and they stay quiet. */
 [data-sonner-toaster] li.orbit-toast {
   --orbit-toast-rail: inset 2px 0 0 0 var(--toast-accent, transparent);
   --orbit-toast-hairline: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
@@ -3362,6 +3362,65 @@ html [data-sonner-toaster] {
   --orbit-toast-hairline: 0 0 0 1px color-mix(in oklab, #ffffff 12%, transparent);
   --orbit-toast-elevation:
     inset 0 1px 0 0 rgb(255 255 255 / 0.07), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+/* ── Errors: quiet cards ──
+ *
+ * No red edge and no red words. An error is a neutral square with what it is about, a small
+ * red dot on its corner, two plain lines and one button. The dot is decoration, the words
+ * carry the meaning. `components/ui/error-card.tsx` draws the words and the button. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"] {
+  /* The right side stays as it is, clear of the close button. */
+  padding-block: 0.875rem;
+  padding-left: 0.875rem;
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon {
+  position: relative;
+  width: 2rem;
+  height: 2rem;
+  margin-top: 0;
+  border-radius: 10px;
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--destructive);
+  /* Lifts it off the square. */
+  box-shadow: 0 0 0 2px var(--popover);
+}
+
+/* For the few errors sent as plain words. A card sizes its own two lines. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"] [data-title] {
+  font-size: 0.875rem;
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] [data-description] {
+  line-height: 1.1875rem;
+}
+
+/* The words scroll, not the whole column, so an opened message can't push the button out of
+   reach and the column can't cut off the button's focus ring. */
+[data-sonner-toaster] li.orbit-toast [data-content]:has([data-slot="error-card"]) {
+  max-height: none;
+  overflow: visible;
+}
+
+[data-sonner-toaster] li.orbit-toast [data-slot="error-card-words"] {
+  max-height: 11rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
 }
 
 /* Hover lifts by shadow and hairline only, never by transform — `transform`

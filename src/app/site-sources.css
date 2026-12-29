@@ -224,6 +224,7 @@
 @source "../lib/duplicates.ts";
 @source "../lib/entitlements.ts";
 @source "../lib/error-events.ts";
+@source "../lib/error-ref.ts";
 @source "../lib/errors.ts";
 @source "../lib/events/company-list-parse.ts";
 @source "../lib/events/target-companies.ts";

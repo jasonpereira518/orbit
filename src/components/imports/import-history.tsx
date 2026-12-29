@@ -576,7 +576,7 @@ function ExportFiles({ importId }: { importId: string }) {
               startDelete(async () => {
                 const res = await deleteLinkedInExportFiles(importId);
                 if ("error" in res) {
-                  toast.error(res.error);
+                  toast.failure(res);
                   return;
                 }
                 setFiles([]);

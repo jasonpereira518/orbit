@@ -265,7 +265,7 @@ export function CaptureFlow({
     void mergeCaptureBatch(batchId)
       .then((res) => {
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         // Never over the top of a single capture someone is in the middle of reviewing;
@@ -483,7 +483,7 @@ export function CaptureFlow({
   const save = useCallback(async (jobId: string) => {
     const res = await saveCaptureJob(jobId);
     if (!res.ok) {
-      toast.error(res.error);
+      toast.failure(res);
       return;
     }
     seedCaptureJob(res.job, { force: true });
@@ -497,7 +497,7 @@ export function CaptureFlow({
       seedCaptureJob({ ...job, decisions, status: "reviewing", updatedAt: new Date().toISOString() }, { force: true });
       void recordCaptureDecision(job.id, key, decision).then((res) => {
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           void refreshCaptureJob();
           return;
         }
@@ -518,7 +518,7 @@ export function CaptureFlow({
       seedCaptureJob({ ...job, decisions, status: "reviewing", updatedAt: new Date().toISOString() }, { force: true });
       void recordCaptureDecisionsBulk(job.id, decisionsMap).then((res) => {
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           void refreshCaptureJob();
           return;
         }

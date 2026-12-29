@@ -1,0 +1,516 @@
+/**
+ * Guards the error pop-up: which button it has, how long it stays, and what happens to it when
+ * the person closes it, or code takes it down, while a press is still running.
+ *
+ * What a card says and what a press does are decided in `lib/error-card.ts` and tested beside
+ * it. This covers the two parts around it: `toast.error` sending the card to sonner, and
+ * `ErrorCardBody` drawing it.
+ *
+ * As in smoke-toast-actions.ts, sonner is replaced with a recorder (the import is static so the
+ * patch reaches the copy `lib/toast.tsx` calls). The drawing half renders into linkedom, with no
+ * stylesheet, so how it looks is still checked by eye.
+ *
+ * Run: npx tsx scripts/smoke-error-toast.ts
+ */
+import { parseHTML } from "linkedom";
+
+const page = parseHTML("<!doctype html><html><body><main></main></body></html>");
+const saved = new Map<string, string>();
+const g = globalThis as unknown as Record<string, unknown>;
+g.localStorage = {
+  getItem: (k: string) => saved.get(k) ?? null,
+  setItem: (k: string, v: string) => void saved.set(k, v),
+  removeItem: (k: string) => void saved.delete(k),
+};
+g.window = page.window;
+g.self = page.window; // next/link looks for `requestIdleCallback` there
+g.document = page.document;
+g.ResizeObserver = class {
+  observe() {}
+  disconnect() {}
+};
+Object.defineProperty(page.window, "location", { value: { pathname: "/contacts" }, configurable: true });
+
+import { createElement, isValidElement, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import { toast as sonnerToast } from "sonner";
+import { ErrorCardBody, InlineError } from "../src/components/ui/error-card";
+import { createErrorCard, type ErrorCard } from "../src/lib/error-card";
+import { MISSING_AI_API_KEY_MESSAGE, OFFLINE_MESSAGE, friendlyError } from "../src/lib/errors";
+import { setFeedbackWidgetMounted, takeFeedbackOpenRequest } from "../src/lib/feedback-events";
+import { toast } from "../src/lib/toast";
+
+let failures = 0;
+function check(name: string, cond: boolean, extra?: unknown) {
+  if (cond) { console.log(`  ok   ${name}`); return; }
+  failures++; console.log(`  FAIL ${name}`, extra ?? "");
+}
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+/** Longer than `lib/toast.tsx` gives sonner to let go of a card someone closed. */
+const AFTER_EXIT = 350;
+
+type Leave = (toast: { id: string | number }) => void;
+type Sent = {
+  id: string | number;
+  message: unknown;
+  data: Record<string, unknown> & { duration?: number; className?: string; onDismiss?: Leave; onAutoClose?: Leave };
+};
+/** Every call, with what sonner would then hold: it lays each one over the last with that id. */
+const calls: Sent[] = [];
+const dismissed: (string | number | undefined)[] = [];
+let onScreen: { id: string | number }[] = [];
+let nextId = 0;
+const leaving = new Map<string | number | undefined, ReturnType<typeof setTimeout>>();
+const patchable = sonnerToast as unknown as Record<string, unknown>;
+patchable.error = patchable.success = (message: unknown, given: Sent["data"] = {}) => {
+  const id = (given.id as string | number | undefined) ?? `id-${++nextId}`;
+  clearTimeout(leaving.get(id)); // sent again before it had gone: sonner keeps it
+  const held = onScreen.some((t) => t.id === id) ? calls.findLast((c) => c.id === id)?.data : undefined;
+  calls.push({ id, message, data: { ...held, ...given } });
+  if (!onScreen.some((t) => t.id === id)) onScreen.push({ id });
+  return id;
+};
+patchable.getToasts = () => onScreen;
+patchable.dismiss = (id?: string | number) => {
+  dismissed.push(id);
+  const up = onScreen.some((t) => t.id === id);
+  onScreen = onScreen.filter((t) => t.id !== id);
+  // Sonner calls `onDismiss` for a dismissal from code too, a frame later.
+  if (up) leaving.set(id, setTimeout(() => calls.findLast((c) => c.id === id)?.data.onDismiss?.({ id: id! }), 0));
+  return id;
+};
+
+const last = () => calls[calls.length - 1];
+const props = (sent = last()) =>
+  (sent.message as ReactElement<{ card: ErrorCard; onLayoutChange: () => void; onClose: () => void }>).props;
+const card = (sent = last()) => props(sent).card;
+const phase = (sent = last()) => card(sent).view().phase;
+const reset = () => { calls.length = 0; dismissed.length = 0; onScreen = []; };
+
+/** The close button or a swipe, and the timer, as sonner reports them. */
+function leave(how: "onDismiss" | "onAutoClose", sent = last()) {
+  onScreen = onScreen.filter((t) => t.id !== sent.id);
+  sent.data[how]?.({ id: sent.id });
+}
+const closeByHand = (sent = last()) => leave("onDismiss", sent);
+const timeOut = (sent = last()) => leave("onAutoClose", sent);
+
+/** Something that is still running until it is told how it went. */
+function pending() {
+  let works!: () => void;
+  let fails!: (err: unknown) => void;
+  const promise = new Promise<void>((res, rej) => { works = res; fails = rej; });
+  return { retry: () => promise, works, fails };
+}
+
+/** The report's answer, held until `answer` is called. */
+function holdReport() {
+  let answer!: (status: number) => void;
+  g.fetch = () => new Promise((res) => { answer = (status) => res(new Response("{}", { status })); });
+  return (status: number) => answer(status);
+}
+
+type Filed = { title: string; description?: string; actionLabel?: string };
+const bell = () => JSON.parse(saved.get("orbit:kept-notifications:v1") ?? "[]") as Filed[];
+const filed = (title: string) => bell().find((n) => n.title === title);
+
+const digested = Object.assign(
+  new Error("An error occurred in the Server Components render. The specific message is omitted in production builds"),
+  { digest: "517068523" }
+);
+
+async function sending() {
+  console.log("what goes to sonner");
+  reset();
+  toast.error("Couldn’t save that — try again?");
+  check("no sonner action; the card has the button", last().data.action === undefined && card().view().button?.kind === "tell");
+  check("two lines", card().view().title === "Couldn’t save that" && card().view().detail === "Try again?", card().view());
+  check("ten seconds", last().data.duration === 10_000);
+  toast.error("Couldn’t open that", { duration: 2_000 });
+  check("…unless the caller says how long", last().data.duration === 2_000);
+
+  toast.failure({ error: "Couldn’t load the meeting", ref: "a1b2c3d4" });
+  check("the code rides along", card().problem.ref === "a1b2c3d4");
+  toast.error(friendlyError(digested, "Couldn’t open that"));
+  check("…and from a thrown error too", card().problem.ref === "517068523");
+  friendlyError(digested, "Couldn’t close that");
+  toast.failure({ error: "Couldn’t close that" });
+  check("a returned failure with no code doesn’t pick up a thrown one’s", card().problem.ref === null, card().problem);
+
+  const icon = createElement("i");
+  toast.error("Couldn’t save that", {
+    description: "Your changes are still here",
+    icon,
+    keep: false,
+    report: false,
+    ref: "a1b2c3d4",
+    retry: async () => {},
+  });
+  check("a description is the second line", card().view().detail === "Your changes are still here" && last().data.description === undefined);
+  check("an icon still goes to sonner", last().data.icon === icon);
+  check("what is ours never reaches sonner", ["keep", "report", "ref", "retry"].every((key) => !(key in last().data)), last().data);
+
+  console.log("what a card can’t draw goes to sonner as it is");
+  reset();
+  const element = createElement("b", null, "Couldn’t save that");
+  toast.error(element);
+  check("a message that isn’t a string", last().message === element && last().data.duration === 10_000);
+  toast.error("Couldn’t save that", { description: element });
+  check("a description that isn’t a string", last().message === "Couldn’t save that" && last().data.description === element);
+  toast.error("Couldn’t save that", { action: element });
+  check("an action that isn’t { label, onClick }", last().message === "Couldn’t save that" && last().data.action === element);
+}
+
+async function sameWords() {
+  console.log("the same words again");
+  reset();
+  const first = toast.error("Couldn’t save that");
+  check("update the card that is up", toast.error("Couldn’t save that") === first && onScreen.length === 1);
+
+  const retry = async () => {};
+  reset();
+  toast.error("Couldn’t save that", { retry });
+  toast.error("Couldn’t save that", { retry });
+  check("two errors, each with its own Try again, are two cards", calls[0].id !== calls[1].id);
+
+  reset();
+  toast.error(OFFLINE_MESSAGE);
+  toast.error(OFFLINE_MESSAGE, { retry });
+  check("one offline card", calls.slice(-2).every((c) => c.id === "orbit-offline") && onScreen.length === 1, calls.map((c) => c.id));
+  toast.error(OFFLINE_MESSAGE, { id: "import-link" });
+  check("…which clears the pop-up it was meant to replace", last().id === "orbit-offline" && dismissed.includes("import-link"));
+
+  reset();
+  const job = pending();
+  toast.error("Couldn’t save that", { retry: job.retry });
+  const savedId = last().id;
+  void card().press();
+  job.fails(new TypeError("Failed to fetch"));
+  await wait();
+  check("a Try again that loses the connection becomes that one card", last().id === "orbit-offline" && dismissed.includes(savedId), calls.map((c) => c.id));
+
+  console.log("a repeat while the first is being reported");
+  reset();
+  const answer = holdReport();
+  toast.error("Couldn’t save that");
+  void card().press();
+  check("sending", phase() === "sending");
+  toast.error("Couldn’t save that");
+  const sentSoFar = calls.length;
+  answer(200);
+  await wait();
+  check("the first one’s answer doesn’t draw over it", calls.length === sentSoFar && phase() === "shown", phase());
+}
+
+async function tryAgain() {
+  console.log("Try again");
+  reset();
+  let job = pending();
+  toast.error("Couldn’t save that", { retry: job.retry });
+  const { id } = last();
+  void card().press();
+  check("while it runs the card stays, however long", last().id === id && last().data.duration === Infinity && phase() === "trying");
+  job.fails(new Error("no"));
+  await wait();
+  check("if it fails, the same card says still", last().id === id && phase() === "still" && last().data.duration === 10_000, last());
+
+  reset();
+  job = pending();
+  const sent = toast.error("Couldn’t save that", { retry: job.retry });
+  void card().press();
+  job.works();
+  await wait();
+  check("if it works, the card goes", dismissed.length === 1 && dismissed[0] === sent, dismissed);
+
+  console.log("closed by hand while it runs");
+  reset();
+  job = pending();
+  toast.error("Couldn’t save that", { retry: job.retry });
+  void card().press();
+  closeByHand();
+  let before = calls.length;
+  job.fails(new Error("no"));
+  await wait(AFTER_EXIT);
+  check("they are still told if it fails", calls.length === before + 1 && phase() === "still", calls.length - before);
+
+  reset();
+  job = pending();
+  toast.error("Couldn’t save that", { retry: job.retry });
+  void card().press();
+  closeByHand();
+  before = calls.length;
+  job.works();
+  await wait(AFTER_EXIT);
+  check("…and left alone if it works", calls.length === before);
+
+  console.log("dismissed by code while it runs");
+  reset();
+  job = pending();
+  const old = toast.error("Couldn’t save that", { retry: job.retry });
+  void card().press();
+  toast.dismiss(old);
+  before = calls.length;
+  job.fails(new Error("no"));
+  await wait(AFTER_EXIT);
+  check("it stays gone", calls.length === before && dismissed.includes(old));
+
+  reset();
+  job = pending();
+  const closed = toast.error("Couldn’t save that", { retry: job.retry });
+  void card().press();
+  closeByHand();
+  before = calls.length;
+  job.fails(new Error("no"));
+  await wait();
+  toast.dismiss(closed);
+  await wait(AFTER_EXIT);
+  check("…also just before it would have come back", calls.length === before);
+}
+
+async function replaced() {
+  console.log("a success under a busy card’s id");
+  setFeedbackWidgetMounted(true);
+  reset();
+  const answer = holdReport();
+  toast.error("Couldn’t undo that", { id: "send" });
+  void card().press();
+  toast.success("Sent to Ada", { id: "send" });
+  const { data } = last();
+  check("goes in its own time", data.duration === undefined, data.duration);
+  answer(200);
+  await wait(AFTER_EXIT);
+  check("the card’s answer doesn’t draw over it", last().message === "Sent to Ada");
+
+  toast.error("Couldn’t undo that", { id: "send" });
+  toast.success("Sent to Grace", { id: "send" });
+  check("it doesn’t fly to the bell", last().data.className === undefined, last().data.className);
+  timeOut();
+  check("…or leave the old error there", filed("Couldn’t undo that") === undefined, bell());
+  setFeedbackWidgetMounted(false);
+}
+
+async function tellJason() {
+  console.log("Tell Jason");
+  reset();
+  let answer = holdReport();
+  toast.error("Couldn’t save that");
+  const { id } = last();
+  void card().press();
+  check("while it sends the card stays", last().id === id && last().data.duration === Infinity && phase() === "sending");
+  answer(200);
+  await wait();
+  check("once sent it says so for four seconds", last().id === id && phase() === "sent" && last().data.duration === 4_000, last().data);
+
+  reset();
+  answer = holdReport();
+  toast.error("Couldn’t save that");
+  void card().press();
+  closeByHand();
+  let before = calls.length;
+  answer(200);
+  await wait(AFTER_EXIT);
+  check("closed by hand while sending, then sent: not shown again", calls.length === before);
+
+  reset();
+  answer = holdReport();
+  toast.error("Couldn’t save that");
+  void card().press();
+  closeByHand();
+  before = calls.length;
+  answer(500);
+  await wait(AFTER_EXIT);
+  check("…but told if it didn’t send", calls.length === before + 1 && phase() === "unsent" && last().data.duration === 10_000);
+}
+
+async function height() {
+  console.log("sonner measures a card once");
+  reset();
+  toast.error("Couldn’t save that");
+  const { onLayoutChange } = props();
+  onLayoutChange();
+  check("a change of height sends it again, under its own id", calls.length === 2 && calls[1].id === calls[0].id && calls[1].message !== calls[0].message);
+  timeOut();
+  onLayoutChange();
+  check("…but never brings back one that has gone", calls.length === 2);
+  const id = toast.error("Couldn’t open that");
+  toast.dismiss(id);
+  props().onLayoutChange();
+  check("…or one that is on its way out", calls.length === 3, calls.length);
+}
+
+async function theBell() {
+  console.log("the bell keeps what it kept before");
+  setFeedbackWidgetMounted(true);
+  reset();
+  toast.error("Couldn’t log that — try again?");
+  check("a card that will be kept leaves toward the bell", last().data.className === "orbit-toast-kept");
+  timeOut();
+  check("timed out: filed as plain strings", filed("Couldn’t log that")?.description === "Try again?", bell());
+  check("…with Tell Jason", filed("Couldn’t log that")?.actionLabel === "Tell Jason");
+  toast.error("Couldn’t open that");
+  closeByHand();
+  check("closed by hand: filed", filed("Couldn’t open that") !== undefined);
+  toast.error("Couldn’t rename that", { action: { label: "Rename", onClick: () => {} } });
+  timeOut();
+  check("a caller’s own button keeps its label", filed("Couldn’t rename that")?.actionLabel === "Rename");
+  const heard: string[] = [];
+  toast.error("Couldn’t load that", { onDismiss: () => heard.push("closed"), onAutoClose: () => heard.push("timed out") });
+  timeOut();
+  closeByHand();
+  check("a caller’s own handlers still run", heard.join() === "timed out,closed", heard);
+
+  toast.error(OFFLINE_MESSAGE);
+  timeOut();
+  const firstOffline = saved.get("orbit:kept-notifications:v1");
+  await wait();
+  toast.error(OFFLINE_MESSAGE);
+  timeOut();
+  check("offline twice is one row, with the later time", bell().filter((n) => n.title === "Couldn’t reach Orbit").length === 1 && saved.get("orbit:kept-notifications:v1") !== firstOffline);
+
+  console.log("…and not what has been dealt with");
+  const before = bell().length;
+  toast.error("Couldn’t send a test", { keep: false });
+  check("keep: false", last().data.className === undefined);
+  timeOut();
+  const answer = holdReport();
+  toast.error("Couldn’t load the file");
+  void card().press();
+  check("a card that is busy doesn’t leave toward the bell", last().data.className === undefined, last().data.className);
+  answer(200);
+  await wait();
+  timeOut();
+  toast.error("Couldn’t pin that", { retry: async () => {} });
+  await card().press();
+  await wait();
+  toast.error("Couldn’t reconnect", { action: { label: "Reconnect", onClick: () => {} } });
+  props().onClose();
+  await wait();
+  check("a preview, a reported one, a retry that worked, a fix that was pressed", bell().length === before, bell());
+  setFeedbackWidgetMounted(false);
+}
+
+async function drawing() {
+  const main = page.document.querySelector("main")!;
+  const mounted: { unmount(): void }[] = [];
+  async function draw(element: ReactElement) {
+    for (const root of mounted.splice(0)) root.unmount();
+    await wait();
+    const host = page.document.createElement("div");
+    main.replaceChildren(host);
+    const root = createRoot(host as unknown as Element, { onUncaughtError: (err) => check("it draws", false, err) });
+    mounted.push(root);
+    root.render(element);
+    await wait(20);
+    return {
+      text: () => host.textContent,
+      button: () => host.querySelector("button"),
+      link: () => host.querySelector("a"),
+      host,
+      async press(cancel = false) {
+        const target = host.querySelector("button") ?? host.querySelector("a");
+        const event = new page.window.Event("click", { bubbles: true, cancelable: true });
+        Object.assign(event, { button: 0 });
+        if (cancel) event.preventDefault();
+        target!.dispatchEvent(event);
+        await wait(20);
+      },
+    };
+  }
+
+  console.log("one button, all the way through");
+  const job = pending();
+  const failing = createErrorCard({ words: "Couldn’t save that — try again?", retry: job.retry });
+  let view = await draw(createElement(ErrorCardBody, { card: failing, signedIn: true }));
+  const button = view.button();
+  check("the title and Try again", view.text() === "Couldn’t save thatTry again", view.text());
+  await view.press();
+  check("it says it is trying, and can’t be pressed", view.button()?.textContent === "Trying…" && view.button()?.getAttribute("aria-disabled") === "true" && view.button()?.querySelector("svg") !== null);
+  check("…without being read out again", view.button()?.closest("[aria-live]")?.getAttribute("aria-live") === "off");
+  job.fails(new Error("no"));
+  await wait(20);
+  check("then offers Tell Jason", view.text() === "Still couldn’t save thatJason can look into itTell Jason", view.text());
+  check("…with an outline you can see", / border-border /.test(button?.className ?? "") && !/ border-transparent /.test(button?.className ?? ""), button?.className);
+  check("on the same button, so focus stays on it", view.button() === button && button !== null && button.getAttribute("aria-disabled") === null);
+
+  console.log("Tell Jason shows only where it can work");
+  let resized = 0;
+  const onLayoutChange = () => { resized++; };
+  view = await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: "Couldn’t open that" }), onLayoutChange }));
+  check("not on a page with no feedback panel", view.button() === null && view.text() === "Couldn’t open that");
+  check("nothing to measure again yet", resized === 0, resized);
+  setFeedbackWidgetMounted(true);
+  await wait(20);
+  check("it turns up once the panel is on the page", view.button()?.textContent === "Tell Jason");
+  check("…and sonner is told the card grew", resized === 1, resized);
+  setFeedbackWidgetMounted(false);
+  const stuck = createErrorCard({ words: "Couldn’t open that", retry: () => Promise.reject(new Error("no")) });
+  await stuck.press();
+  view = await draw(createElement(ErrorCardBody, { card: stuck }));
+  check("Jason isn’t promised where he can’t be told", view.text() === "Still couldn’t open that", view.text());
+
+  console.log("a report that didn’t send");
+  let closed = 0;
+  const onClose = () => { closed++; };
+  g.fetch = async () => new Response("{}", { status: 500 });
+  const unsent = createErrorCard({ words: "Couldn’t open that" });
+  await unsent.press();
+  view = await draw(createElement(ErrorCardBody, { card: unsent, signedIn: true, onClose }));
+  check("offers to send it again outside the app", view.button()?.textContent === "Tell Jason", view.text());
+  setFeedbackWidgetMounted(true);
+  await wait(20);
+  check("…and to write to him inside it", view.button()?.textContent === "Write to Jason", view.text());
+  takeFeedbackOpenRequest();
+  await view.press();
+  const target = takeFeedbackOpenRequest()?.target;
+  check("with the words filled in", target?.view === "compose" && target.prefill?.subject === "Couldn’t open that", target);
+  check("and the card goes", closed === 1);
+  setFeedbackWidgetMounted(false);
+
+  console.log("a fix");
+  closed = 0;
+  let pressed = 0;
+  const fix = { label: "Rename", onPress: () => { pressed++; } };
+  view = await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: "That name is taken", fix }), onClose }));
+  await view.press();
+  check("the caller’s button runs, then the card goes", view.button()?.textContent === "Rename" && pressed === 1 && closed === 1, { pressed, closed });
+  await view.press(true);
+  check("…unless the caller stopped it", pressed === 2 && closed === 1, { pressed, closed });
+  view = await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: MISSING_AI_API_KEY_MESSAGE }), onClose }));
+  check("Orbit’s own is a link", view.link()?.getAttribute("href") === "/settings#settings-ai" && view.link()?.textContent === "Open AI settings", view.text());
+  await view.press();
+  check("…which also closes the card", closed === 2, closed);
+
+  console.log("beside a form");
+  view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open — you haven’t been charged" }, signedIn: true, className: "text-center" }));
+  check("the same two lines and button, read out", view.text() === "Checkout didn’t openYou haven’t been chargedTell Jason" && view.host.querySelector("[role=alert].text-center") !== null, view.text());
+  view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open" } }));
+  check("no Tell Jason for someone signed out", view.button() === null);
+
+  for (const root of mounted) root.unmount();
+}
+
+async function pressingFromTheToast() {
+  console.log("a caller’s action");
+  reset();
+  let pressed = 0;
+  toast.error("Couldn’t reach that address", { action: { label: "Retry", onClick: () => { pressed++; } } });
+  check("is the card’s fix", card().view().button?.kind === "fix" && card().view().button?.label === "Retry" && last().data.action === undefined);
+  await card().press();
+  props().onClose();
+  check("pressing it runs it, and the card goes", pressed === 1 && dismissed.length === 1 && isValidElement(last().message));
+}
+
+async function main() {
+  await sending();
+  await sameWords();
+  await tryAgain();
+  await tellJason();
+  await replaced();
+  await height();
+  await theBell();
+  await pressingFromTheToast();
+  await drawing();
+  console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+void main();

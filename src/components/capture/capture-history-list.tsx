@@ -131,7 +131,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
     const id = drop.id;
     const res = drop.jobId ? await discardCaptureJob(drop.jobId) : await discardCaptureBatch(id);
     if (!res.ok) {
-      toast.error(res.error);
+      toast.failure(res);
       return;
     }
     setQueue((prev) => prev.filter((p) => !(p.kind === "drop" && p.id === id)));

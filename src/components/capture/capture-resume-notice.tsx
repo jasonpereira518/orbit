@@ -103,7 +103,7 @@ export function StaleDraftNotice({
     try {
       const res = await discardStaleDraft(jobId);
       if (!res.ok) {
-        toast.error(res.error);
+        toast.failure(res);
         return;
       }
       if (!res.discarded) toast.info("That draft has already changed");

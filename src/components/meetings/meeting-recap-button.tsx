@@ -22,7 +22,7 @@ export function MeetingRecapButton({ sessionId, composeLive }: { sessionId: stri
     setLoading(true);
     const res = await getMeetingRecap(sessionId);
     setLoading(false);
-    if (!res.ok) return toast.error(res.error);
+    if (!res.ok) return toast.failure(res);
     if (composeLive) openCompose({ contactId: null, to: res.recap.to, subject: res.recap.subject, body: res.recap.body });
     else setRecap(res.recap);
   };

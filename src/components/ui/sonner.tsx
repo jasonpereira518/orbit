@@ -4,10 +4,10 @@ import { useEffect } from "react";
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import {
+  CircleAlertIcon,
   CircleCheckIcon,
   InfoIcon,
   TriangleAlertIcon,
-  OctagonXIcon,
   Loader2Icon,
 } from "lucide-react";
 
@@ -40,7 +40,7 @@ function useDismissOnBodyClick() {
       if (!toast) return;
 
       // Anything genuinely interactive keeps its own click: the `action` button,
-      // the "See more" expander in `lib/toast.tsx`, the close button itself.
+      // the "See more" expanders, the close button itself.
       if (
         target?.closest(
           "button, a, [role='button'], input, textarea, select, label, [data-button]"
@@ -214,7 +214,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
         warning: <TriangleAlertIcon className="size-4" />,
-        error: <OctagonXIcon className="size-4" />,
+        error: <CircleAlertIcon className="size-4" />,
         loading: <Loader2Icon className="size-4 animate-spin" />,
       }}
       // Match the job progress widget's width so the two surfaces share both
@@ -286,9 +286,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
             "focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring " +
             "group-hover/toast:opacity-100",
           // Feeds the icon chip and the left rail in globals.css. `default`
-          // (the `toast.message` call sites) deliberately sets none.
+          // (the `toast.message` call sites) deliberately sets none, and neither does
+          // an error: its only red is the dot, and globals.css draws the rest of it.
           success: "[--toast-accent:var(--success)]",
-          error: "[--toast-accent:var(--destructive)]",
           warning: "[--toast-accent:var(--warning)]",
           info: "[--toast-accent:var(--info)]",
         },

@@ -144,7 +144,7 @@ export function ScanQrHandoff({
         setError("That code expired. Generate a new one.");
         return;
       }
-      if (watch.error) toast.error(watch.error);
+      if (watch.error) toast.failure({ error: watch.error });
       setPages(watch.pages);
       if (watch.state === "done" && watch.job) {
         stopped = true;

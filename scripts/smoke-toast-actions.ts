@@ -53,9 +53,12 @@ async function pressUndo(call: { data: RecordedData } | undefined) {
   call.data.action.onClick();
   await ticks();
 }
-// A long message arrives wrapped in ExpandableToastMessage; read its text back out.
-const text = (m: unknown) =>
-  typeof m === "string" ? m : ((m as { props?: { message?: string } })?.props?.message ?? String(m));
+// A long message arrives wrapped in ExpandableMessage, and an error as a card; read the text back out.
+const text = (m: unknown) => {
+  if (typeof m === "string") return m;
+  const props = (m as { props?: { message?: string; card?: { problem: { words: string } } } })?.props;
+  return props?.card?.problem.words ?? props?.message ?? String(m);
+};
 
 async function main() {
   const { runToastAction } = await import("../src/lib/toast");
@@ -136,7 +139,7 @@ async function main() {
   const { toast } = await import("../src/lib/toast");
   calls.length = 0;
   const LONG = "A description long enough to need its own See more control inside a toast.";
-  const id = toast.error("Couldn’t sync that calendar", { description: LONG, keep: false });
+  const id = toast.success("Calendar synced", { description: LONG, duration: 8_000 });
   const first = calls[0];
   const hook = first?.data.description?.props?.onLayoutChange;
   check("the description is told how to report a height change", typeof hook === "function");
@@ -146,7 +149,7 @@ async function main() {
   check("…under the SAME id, so it updates rather than stacking a copy", second?.data.id === id, `${String(second?.data.id)} vs ${String(id)}`);
   check("…with a NEW description element — the identity change is what triggers sonner", second?.data.description !== first?.data.description);
   check("…carrying the same text", second?.data.description?.props?.text === LONG);
-  check("…and keeping the error duration", (second?.data as { duration?: number })?.duration === 10_000);
+  check("…and keeping its duration", (second?.data as { duration?: number })?.duration === 8_000);
 
   calls.length = 0;
   const LONG_TITLE = "A title long enough to get its own See more control, which also changes the height of the toast it sits in.";
