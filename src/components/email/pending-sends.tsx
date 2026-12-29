@@ -69,6 +69,8 @@ export function PendingSends({
             body: s.bodyText,
             attachments: s.attachments,
             replyTo: s.replyKey ?? undefined,
+            // Still a follow-up, so sending it closes what it was written to close.
+            origin: s.origin === "follow_up" ? "follow_up" : undefined,
           });
         return (
           <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
