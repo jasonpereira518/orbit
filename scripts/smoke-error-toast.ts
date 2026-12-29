@@ -12,6 +12,8 @@
  *
  * Run: npx tsx scripts/smoke-error-toast.ts
  */
+import { registerHooks } from "node:module";
+import { mock } from "node:test";
 import { parseHTML } from "linkedom";
 
 const page = parseHTML("<!doctype html><html><body><main></main></body></html>");
@@ -41,12 +43,26 @@ import { setFeedbackWidgetMounted, takeFeedbackOpenRequest } from "../src/lib/fe
 import { hasLiveAction, runKeptAction } from "../src/lib/kept-notifications";
 import { toast } from "../src/lib/toast";
 
+/** The code behind a press on Tell Jason, which is downloaded then: does it come, and how often was it asked for? */
+let download: "comes" | "fails" | "hangs" = "fails";
+let asked = 0;
+registerHooks({
+  resolve(id, context, next) {
+    if (id !== "@/lib/tell-jason") return next(id, context);
+    asked++;
+    if (download === "fails") throw new Error("Loading chunk 7 failed.");
+    if (download === "comes") return next(id, context);
+    return { url: "data:text/javascript,await new Promise(() => {})", format: "module", shortCircuit: true };
+  },
+});
+
 let failures = 0;
 function check(name: string, cond: boolean, extra?: unknown) {
   if (cond) { console.log(`  ok   ${name}`); return; }
   failures++; console.log(`  FAIL ${name}`, extra ?? "");
 }
 const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 /** Longer than `lib/toast.tsx` gives sonner to let go of a card someone closed. */
 const AFTER_EXIT = 350;
 
@@ -104,11 +120,12 @@ function pending() {
   return { retry: () => promise, works, fails };
 }
 
-/** The report's answer, held until `answer` is called. */
+/** The report's answer, held until this is called. It can be before the report has gone out. */
 function holdReport() {
   let answer!: (status: number) => void;
-  g.fetch = () => new Promise((res) => { answer = (status) => res(new Response("{}", { status })); });
-  return (status: number) => answer(status);
+  const reply = new Promise<Response>((res) => { answer = (status) => res(new Response("{}", { status })); });
+  g.fetch = () => reply;
+  return answer;
 }
 
 type Filed = { id: string; tone: string; title: string; description?: string; actionLabel?: string; href?: string };
@@ -332,6 +349,40 @@ async function replaced() {
   timeOut();
   check("…or leave the old error there", filed("Couldn’t undo that") === undefined, bell());
   setFeedbackWidgetMounted(false);
+}
+
+/** First, because what has been downloaded once is never asked for again. */
+async function notDownloaded() {
+  console.log("Tell Jason when its code can’t be downloaded");
+  let reports = 0;
+  g.fetch = async () => { reports++; return new Response("{}", { status: 200 }); };
+  toast.error("Couldn’t save that");
+  await wait(50);
+  check("showing a card doesn’t ask for it", asked === 0, asked);
+  const { id } = last();
+  void card().press();
+  check("the press says “Sending…” at once", last().id === id && phase() === "sending", phase());
+  await wait(50);
+  const { title, detail, button } = card().view();
+  check("…then that it didn’t send, as without a connection",
+    title === "That didn’t send" && detail === "Try again in a moment" && button?.kind === "tell" && last().data.duration === 10_000, card().view());
+  check("…and nothing went out", reports === 0 && asked === 1, { reports, asked });
+
+  download = "hangs";
+  mock.timers.enable({ apis: ["setTimeout"] });
+  void card().press();
+  mock.timers.tick(14_999);
+  await ticks();
+  check("one that hangs is still sending after fourteen seconds", phase() === "sending", phase());
+  mock.timers.tick(1);
+  await ticks();
+  mock.timers.reset();
+  check("…and not for good", phase() === "unsent" && asked === 2, { phase: phase(), asked });
+
+  download = "comes";
+  void card().press();
+  await wait(200);
+  check("the next press asks again, and sends", phase() === "sent" && reports === 1 && asked === 3, { phase: phase(), reports, asked });
 }
 
 async function tellJason() {
@@ -615,6 +666,7 @@ async function pressingFromTheToast() {
 }
 
 async function main() {
+  await notDownloaded();
   await sending();
   await sameWords();
   await tryAgain();

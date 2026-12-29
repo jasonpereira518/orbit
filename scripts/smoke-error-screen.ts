@@ -68,12 +68,13 @@ function plant(id: string, exports: Record<string, unknown>) {
   (nodeRequire.cache as Record<string, unknown>)[path] = Object.assign(new Module(path), { filename: path, loaded: true, exports });
 }
 
-/** The code behind a press on Tell Jason, which is downloaded then: can it be? */
-let downloads = true;
+/** The code behind a press on Tell Jason, which is downloaded then: does it come? */
+let download: "comes" | "fails" | "hangs" = "comes";
 registerHooks({
   resolve(id, context, next) {
-    if (!downloads && id === "@/lib/error-card") throw new Error("Loading chunk 7 failed.");
-    return next(id, context);
+    if (id !== "@/lib/error-card" || download === "comes") return next(id, context);
+    if (download === "fails") throw new Error("Loading chunk 7 failed.");
+    return { url: "data:text/javascript,await new Promise(() => {})", format: "module", shortCircuit: true };
   },
 });
 
@@ -409,13 +410,22 @@ async function tellJason() {
     await pass(1_000);
   };
   // First, because what has been downloaded once is never asked for again.
+  const unsent = () => sent.length === 0 && find("[role=status]")?.textContent === "That didn’t send" && labels().includes("Write to Jason");
   await fail();
   route(() => Response.json({ ok: true }));
-  downloads = false;
+  download = "fails";
   await press("Tell Jason");
-  downloads = true;
-  check("if its code doesn’t download, that reads as not sent",
-    sent.length === 0 && find("[role=status]")?.textContent === "That didn’t send" && labels().includes("Write to Jason"), said());
+  check("if its code doesn’t download, that reads as not sent", unsent(), said());
+
+  await fail();
+  route(() => Response.json({ ok: true }));
+  download = "hangs";
+  await press("Tell Jason");
+  download = "comes";
+  await pass(14_000);
+  check("while it is on its way the button says so", labels().at(-1) === "Sending…", labels());
+  await pass(1_000);
+  check("…but not for good", unsent(), said());
 
   await fail();
   let answer = (_: Response) => {};

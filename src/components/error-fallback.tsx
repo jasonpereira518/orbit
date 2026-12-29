@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { buttonVariants } from "@/components/ui/button";
+import { downloaded } from "@/lib/async";
 import { getConnectivity, onReconnect, retryConnectionNow, useConnectivity } from "@/lib/connectivity-store";
 import { createExternalStore, type ExternalStore } from "@/lib/create-external-store";
 import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError } from "@/lib/errors";
@@ -203,10 +204,9 @@ function reportOn(showing: object) {
 /** Loaded when pressed, as this file is in every page's first load. No download, no send. */
 async function sendToJason(words: string, digest?: string): Promise<Report["outcome"]> {
   try {
-    const [{ createErrorCard }, { tellJason }] = await Promise.all([
-      import("@/lib/error-card"),
-      import("@/lib/tell-jason"),
-    ]);
+    const [{ createErrorCard }, { tellJason }] = await downloaded(
+      Promise.all([import("@/lib/error-card"), import("@/lib/tell-jason")])
+    );
     // The route's own reason ("You've hit the feedback limit"). When it gives none, the card says
     // to try again in a moment, but here the button that is left writes to Jason.
     let reason: string | null = null;

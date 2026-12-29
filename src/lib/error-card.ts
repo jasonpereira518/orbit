@@ -7,6 +7,7 @@
  * The rule: if the person can fix it, the button is the fix; if it may work next time, Try
  * again; otherwise Tell Jason.
  */
+import { downloaded } from "@/lib/async";
 import { takeRef } from "@/lib/error-ref";
 import {
   DATABASE_OUTAGE_MESSAGE,
@@ -17,7 +18,7 @@ import {
   splitReference,
   splitWords,
 } from "@/lib/errors";
-import { tellJason } from "@/lib/tell-jason";
+import type { tellJason } from "@/lib/tell-jason";
 
 export type Problem = {
   words: string;
@@ -113,7 +114,17 @@ function surface(err: unknown) {
   else console.error(err);
 }
 
-export function createErrorCard(problem: Problem, send: typeof tellJason = tellJason): ErrorCard {
+/** Its code is downloaded at the press, because most cards never need it. No download, no send. */
+const sendToJason: typeof tellJason = async (problem) => {
+  try {
+    const { tellJason } = await downloaded(import("@/lib/tell-jason"));
+    return await tellJason(problem);
+  } catch {
+    return { sent: false, message: null };
+  }
+};
+
+export function createErrorCard(problem: Problem, send: typeof tellJason = sendToJason): ErrorCard {
   // What the card is about now. A retry can fail a different way, which replaces it.
   let subject = withoutCode(problem);
   let view = firstView(subject);

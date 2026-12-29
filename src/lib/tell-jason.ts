@@ -2,8 +2,8 @@
  * The browser half of Tell Jason: one press, from any page.
  *
  * A route and not a Server Action, because actions queue behind each other, and the one that
- * just went wrong may still be holding the queue. This ships with every page through the
- * pop-up, so it takes only types from the server side.
+ * just went wrong may still be holding the queue. It is downloaded at the press and runs in the
+ * browser, so it takes only types from the server side.
  */
 import { MAX_PATH, MAX_PROBLEM_WORDS } from "@/lib/feedback-report";
 import type { ProblemReport } from "@/lib/problem-report";
