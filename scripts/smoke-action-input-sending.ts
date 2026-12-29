@@ -22,7 +22,8 @@
  *   - `{ ok: false, reason: "invalid_input", message }`: sendComposedEmail (ComposeResult);
  *   - `{ ok: false, message }`: draftComposeWithAi;
  *   - `{ ok: false, reason: "invalid" }`: sendChatDraftViaGmail ("can't be sent as written");
- *   - `{ saved: false }`: saveChatDraftBlock, quiet as it always was.
+ *   - `{ saved: false }`: saveChatDraftBlock and saveProposedEmail, both quiet;
+ *   - `{ ok: false }`: reopenProposedEmail, the same.
  *
  * Runs as `demo-user` (no Clerk keys), the same way `smoke-action-malformed-input.ts` does.
  *
@@ -41,6 +42,7 @@ import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { approveAgentDraft } from "../src/actions/agent-sends";
 import { sendChatDraftViaGmail } from "../src/actions/chat-send";
 import { saveChatDraftBlock } from "../src/actions/chat";
+import { reopenProposedEmail, saveProposedEmail } from "../src/actions/chat-actions";
 import { draftComposeWithAi, sendComposedEmail } from "../src/actions/email-compose";
 import { updateRecruiterDraft } from "../src/actions/recruiter-messages";
 import { logRecruiter, updateMyLink } from "../src/actions/recruiters";
@@ -153,6 +155,10 @@ const CONVENTION = {
   notSaved: {
     test: (o: Outcome) => o.threw === undefined && value(o)?.saved === false,
     says: "returns { saved: false }",
+  },
+  notOk: {
+    test: (o: Outcome) => o.threw === undefined && value(o)?.ok === false,
+    says: "returns { ok: false }",
   },
 } as const;
 
@@ -325,6 +331,31 @@ async function main() {
   await malformed("saveChatDraftBlock(body: 1 MB)", "notSaved", () =>
     saveChatDraftBlock(UUID_A, 0, { body: huge(1_000_000) }));
   await malformed("saveChatDraftBlock(index: -1)", "notSaved", () => saveChatDraftBlock(UUID_A, -1, { body: "Hi" }));
+
+  // ── saveProposedEmail, reopenProposedEmail ──
+  await pastTheGate(
+    "saveProposedEmail(the composer's text, no such message)",
+    "chat.saveProposedEmail",
+    () => saveProposedEmail(UUID_A, UUID_B, { subject: "Hello", body: "Hi Grace" }),
+    (o) => value(o)?.saved === false
+  );
+  await malformed("saveProposedEmail(extra key: contactId)", "notSaved", () =>
+    saveProposedEmail(UUID_A, UUID_B, { body: "Hi", contactId: UUID_B } as never));
+  await malformed("saveProposedEmail(body: number)", "notSaved", () => saveProposedEmail(UUID_A, UUID_B, { body: 9 } as never));
+  await malformed("saveProposedEmail(body: 1 MB)", "notSaved", () =>
+    saveProposedEmail(UUID_A, UUID_B, { body: huge(1_000_000) }));
+  await malformed("saveProposedEmail(messageId: not a uuid)", "notSaved", () =>
+    saveProposedEmail("1 OR 1=1", UUID_B, { body: "Hi" }));
+  await malformed("saveProposedEmail(actionId: object)", "notSaved", () =>
+    saveProposedEmail(UUID_A, {} as never, { body: "Hi" }));
+  await pastTheGate(
+    "reopenProposedEmail(no such message)",
+    "chat.reopenProposedEmail",
+    () => reopenProposedEmail(UUID_A, UUID_B),
+    (o) => value(o)?.ok === false
+  );
+  await malformed("reopenProposedEmail(messageId: not a uuid)", "notOk", () => reopenProposedEmail("1 OR 1=1", UUID_B));
+  await malformed("reopenProposedEmail(actionId: 1 MB)", "notOk", () => reopenProposedEmail(UUID_A, huge(1_000_000)));
 
   // ── sendComposedEmail ──
   await pastTheGate(

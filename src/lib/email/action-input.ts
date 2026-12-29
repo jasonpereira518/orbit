@@ -1,8 +1,9 @@
 /**
  * The input boundary of the Server Actions that send mail or save a draft that will be sent:
  * Compose (`src/actions/email-compose.ts`), Send from chat (`src/actions/chat-send.ts`), a chat
- * draft block's edit (`saveChatDraftBlock` in `src/actions/chat.ts`) and the approval of a draft
- * an agent wrote (`src/actions/agent-sends.ts`).
+ * draft block's edit (`saveChatDraftBlock` in `src/actions/chat.ts`), a proposed email's
+ * (`saveProposedEmail` in `src/actions/chat-actions.ts`) and the approval of a draft an agent
+ * wrote (`src/actions/agent-sends.ts`).
  *
  * A Server Action is a public POST endpoint, so its arguments are whatever got posted. These
  * schemas are the SHAPE gate `parseInput(schema, …)` runs before an action does anything: the
@@ -116,13 +117,16 @@ export const chatSendInputSchema = z
   })
   .strict();
 
-/** `saveChatDraftBlock`: the edited text of one draft block in a saved answer. */
+/** `saveChatDraftBlock` and `saveProposedEmail`: the edited text of one draft in a saved answer. */
 export const chatDraftBlockEditSchema = z
   .object({
     subject: subject.optional(),
     body,
   })
   .strict();
+
+/** `saveProposedEmail` and `reopenProposedEmail`: which proposal, on which answer. */
+export const proposedEmailRefSchema = z.object({ messageId: z.string().uuid(), actionId: lookupId }).strict();
 
 /** Which draft block in the answer; an answer holds a handful. */
 export const chatDraftBlockIndexSchema = z.number().int().min(0).max(1_000);

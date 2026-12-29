@@ -21,6 +21,9 @@ import { chatMessages } from "@/db/schema";
 import { guardVoiceProposal } from "@/lib/voice/sessions";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { UserFacingError } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import { saveProposedEmailEdit } from "@/lib/chat-draft-save";
+import { chatDraftBlockEditSchema, proposedEmailRefSchema } from "@/lib/email/action-input";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
 import { chatWriteNamed, parseWriteInput, runUndo } from "@/lib/tools/chat-writes";
@@ -39,9 +42,11 @@ async function claim(
   userId: string,
   messageId: string,
   actionId: string,
-  nextStatus: "committing" | "dismissed" | "undoing",
+  nextStatus: "committing" | "dismissed" | "undoing" | "proposed",
   /** The state the action must be in to be claimed: `done` for an undo, `proposed` otherwise. */
-  from: "proposed" | "done" = "proposed"
+  from: "proposed" | "done" = "proposed",
+  /** Only a proposal of this chat write. */
+  tool?: string
 ): Promise<ClaimOk | ClaimFail> {
   const db = await getDb();
   const row = await db.query.chatMessages.findFirst({
@@ -53,6 +58,7 @@ async function claim(
   const index = actions.findIndex((a) => a.id === actionId);
   if (index === -1) return { ok: false, reason: "not_found" };
   const current = actions[index];
+  if (tool && current.args.tool !== tool) return { ok: false, reason: "not_found" };
   if (from === "proposed") {
     if (current.status === "done") return { ok: false, reason: "already_done" };
     if (current.status === "dismissed") return { ok: false, reason: "already_dismissed" };
@@ -188,6 +194,35 @@ export async function undoProposedAction(messageId: string, actionId: string): P
     await settle(userId, messageId, claimed.actions, claimed.index, { status: "done" });
     return { ok: false, reason: err instanceof Error ? err.message : "Couldn’t undo that — try again?" };
   }
+}
+
+/**
+ * Keep what the person made of a proposed email in the composer, on its card. Quiet on failure:
+ * the composer still has the text. No voice check, as for a dismissal: it confirms nothing.
+ */
+export async function saveProposedEmail(
+  messageId: string,
+  actionId: string,
+  edit: { subject?: string; body: string }
+): Promise<{ saved: false } | { saved: true; action: StoredProposedAction }> {
+  const ref = parseInput(proposedEmailRefSchema, { messageId, actionId }, "chat.saveProposedEmail.ref");
+  const text = parseInput(chatDraftBlockEditSchema, edit, "chat.saveProposedEmail");
+  if (!ref.ok || !text.ok) return { saved: false };
+  const userId = await requireUserForSurface("page.chat");
+  return saveProposedEmailEdit(userId, ref.value.messageId, ref.value.actionId, text.value);
+}
+
+/**
+ * An email that was sent, or marked as sent, was taken back: its card waits again. Only an
+ * email's, because marking its card done is all that commit did. Any other change is reversed
+ * by `undoProposedAction`.
+ */
+export async function reopenProposedEmail(messageId: string, actionId: string): Promise<{ ok: boolean }> {
+  const ref = parseInput(proposedEmailRefSchema, { messageId, actionId }, "chat.reopenProposedEmail");
+  if (!ref.ok) return { ok: false };
+  const userId = await requireUserForSurface("page.chat");
+  const { ok } = await claim(userId, ref.value.messageId, ref.value.actionId, "proposed", "done", "draft_email");
+  return { ok };
 }
 
 /**

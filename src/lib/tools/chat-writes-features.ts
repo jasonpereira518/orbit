@@ -573,7 +573,7 @@ export const FEATURE_WRITES: readonly ChatWrite[] = [
     inputSchema: {
       contactId: uuid,
       body: z.string().min(1).max(4000),
-      // Optional: the send dialog (or a spoken "send it") falls back to Orbit's default subject.
+      // Optional: the person writes one in the composer, and a spoken "send it" falls back to Orbit's default.
       subject: z.string().min(1).max(200).optional(),
     },
     tier: "confirm",
@@ -581,8 +581,8 @@ export const FEATURE_WRITES: readonly ChatWrite[] = [
     refs: (i) => ({ contacts: [s(i.contactId)] }),
     contactOf: (i) => s(i.contactId),
     preview: (i, sc) => `Email ${name(sc.contacts, i.contactId, "this contact")}: ${quote(text(i.body, 4000), 120)} — you review and send it`,
-    // The card opens the send dialog; this only marks it done once the dialog says it went.
-    // It never sends: the dialog's own Send (`sendChatDraftViaGmail`) is the only send.
+    // The card opens the composer, and this only marks it done once the composer says it went.
+    // It never sends: the composer's own Send is, or a spoken "send it" (`sendChatDraftViaGmail`).
     async commit() {
       return { resultId: null, href: null, undo: null };
     },

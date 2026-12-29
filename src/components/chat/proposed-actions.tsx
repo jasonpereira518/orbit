@@ -19,6 +19,7 @@ import {
   Check,
   ChevronDown,
   CircleCheck,
+  Copy,
   ListChecks,
   Loader2,
   MessageCircle,
@@ -31,17 +32,30 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useId, useState, type ReactNode } from "react";
-import { addMeetingToCalendar, commitProposedAction, dismissProposedAction, undoProposedAction } from "@/actions/chat-actions";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  addMeetingToCalendar,
+  commitProposedAction,
+  dismissProposedAction,
+  reopenProposedEmail,
+  saveProposedEmail,
+  undoProposedAction,
+} from "@/actions/chat-actions";
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
-import { CardAction, ChatButton, ChatPanel, ChatRow, KindMark, PersonMark } from "@/components/chat/cards/chat-card";
+import { CardAction, ChatButton, ChatPanel, ChatRow, KindMark, PersonMark, useCopied } from "@/components/chat/cards/chat-card";
+import { useChatThreadId } from "@/components/chat/chat-thread-context";
+import { noteDraftLeft } from "@/components/chat/note-draft-left";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { SuccessCheck } from "@/components/motion/success-check";
 import { cn } from "@/lib/utils";
-import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
+import { inTurn } from "@/lib/async";
 import { changeLines, changeVerb } from "@/lib/chat-change-copy";
+import { PROPOSED_EMAIL_MAX } from "@/lib/chat-draft";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
+import { openCompose } from "@/lib/compose-events";
 import { toast } from "@/lib/toast";
 import { integrationHref } from "@/components/settings/sections";
 import { scrubPunctuation } from "@/lib/message-format";
@@ -88,12 +102,16 @@ const TOOL_ICON: Record<string, typeof NotebookPen> = {
   set_radar_autopilot: Radar,
 };
 
-/** A card whose button opens the send dialog instead of committing (`draft_email`). */
-function draftOf(action: StoredProposedAction): { contactId: string; body: string } | null {
+/** A card whose button opens the composer instead of committing (`draft_email`), and the email it holds. */
+function draftOf(action: StoredProposedAction): { contactId: string; subject?: string; body: string } | null {
   if (action.args.tool !== "draft_email") return null;
-  const { contactId, body } = action.args.input as { contactId?: unknown; body?: unknown };
-  // Model text, so the house bans apply before it prefills the dialog (`@/lib/message-format`).
-  return typeof contactId === "string" && typeof body === "string" ? { contactId, body: scrubPunctuation(body) } : null;
+  const { contactId, subject, body } = action.args.input;
+  if (typeof contactId !== "string" || typeof body !== "string") return null;
+  const about = typeof subject === "string" ? subject : undefined;
+  // The person's own words stay as they left them, a subject they cleared included.
+  if (action.edited) return { contactId, subject: about ?? "", body };
+  // Model text, so the house bans apply before it prefills the composer (`@/lib/message-format`).
+  return { contactId, subject: about && scrubPunctuation(about), body: scrubPunctuation(body) };
 }
 
 /** Commit one proposal and report the state the server settled it in. */
@@ -106,6 +124,75 @@ async function commitOne(messageId: string, action: StoredProposedAction): Promi
     toast.error("Couldn’t do that — try again?");
   }
   return { ...action, status: "proposed" };
+}
+
+/**
+ * An email card's way into the composer, and what comes back from there. The composer can outlive
+ * the card (Back, another page), so everything it hands back goes by the ids of this one proposal.
+ */
+function useProposedEmail(
+  messageId: string,
+  action: StoredProposedAction,
+  onSettled: (next: StoredProposedAction) => void,
+  setBusy: (busy: boolean) => void
+) {
+  const threadId = useChatThreadId();
+  /** The proposal as it stands now, which an answer that comes later is built on. */
+  const latest = useRef(action);
+  useEffect(() => {
+    latest.current = action;
+  }, [action]);
+  /** Orbit's own text behind the email, which the composer tells the person's words from. */
+  const aiBody = useRef<string | null>(draftOf(action)?.body ?? null);
+  // A last edit and "sent" come in the same moment, and a save that meets the commit is refused.
+  const [inOrder] = useState(inTurn);
+
+  function settle(next: StoredProposedAction) {
+    latest.current = next;
+    onSettled(next);
+  }
+
+  return function openInComposer() {
+    const draft = draftOf(latest.current);
+    if (!draft) return;
+    const { contactId, subject, body } = draft;
+    openCompose({
+      contactId,
+      channel: "email",
+      stored: { channel: "email", subject, body, aiBody: aiBody.current },
+      chat: { messageId, draft: action.id },
+      returnTo: threadId ? `/chat?thread=${encodeURIComponent(threadId)}` : "/chat",
+      onKeep: (kept) => {
+        // Not stored, so the card keeps the last text that fitted. The composer still has all of it.
+        if (kept.body.length > PROPOSED_EMAIL_MAX) return;
+        aiBody.current = kept.aiBody;
+        const edit = { subject: kept.subject, body: kept.body };
+        const { args } = latest.current;
+        const mine = { ...latest.current, args: { ...args, input: { ...args.input, ...edit } }, edited: true };
+        latest.current = mine;
+        void inOrder(async () => {
+          const res = await saveProposedEmail(messageId, action.id, edit);
+          // Not over a newer edit, whose own save is next.
+          if (res.saved && latest.current === mine) settle(res.action);
+        }).catch(() => {}); // quiet: the composer has the text, and the next edit tries again
+      },
+      // The composer has other tabs, and what left from one of those is not this email.
+      onSent: (_at, channel) => {
+        if (channel !== "email") return;
+        setBusy(true);
+        void inOrder(async () => settle(await commitOne(messageId, latest.current))).finally(() => setBusy(false));
+      },
+      onUndone: (channel) => {
+        if (channel !== "email") return;
+        void inOrder(async () => {
+          // Asked whatever the card says: the answer to its "done" may have been lost on the way.
+          const { ok } = await reopenProposedEmail(messageId, action.id).catch(() => ({ ok: false }));
+          if (ok) settle({ ...latest.current, status: "proposed" });
+          else if (latest.current.status === "done") toast.error("Couldn’t reopen that email in chat — it still says Done there");
+        });
+      },
+    });
+  };
 }
 
 /** What a settled or working change says under its title. */
@@ -152,9 +239,13 @@ export function ProposedActionsCard({
   // one that mounts already done (chat history) just shows it.
   const [sawPending] = useState(action.status !== "done");
   const busy = busyAction || pending;
-  const [sending, setSending] = useState(false);
   const draft = draftOf(action);
-  const Icon = TOOL_ICON[action.args.tool] ?? NotebookPen;
+  const composeLive = useComposeLive();
+  const openInComposer = useProposedEmail(messageId, action, onSettled, setBusy);
+  const [copied, flashCopied] = useCopied();
+  const copyOnly = Boolean(draft) && !composeLive;
+  const Icon = copyOnly ? (copied ? Check : Copy) : (TOOL_ICON[action.args.tool] ?? NotebookPen);
+  const verb = copyOnly ? (copied ? "Copied" : "Copy email") : changeVerb(action.args.tool);
   const contactId = action.contactId ?? null;
   const destructive = Boolean(action.destructive);
 
@@ -165,6 +256,19 @@ export function ProposedActionsCard({
       onSettled(await commitOne(messageId, action));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** The way out while Compose is hidden. */
+  async function copyEmail() {
+    if (!draft) return;
+    const subject = draft.subject?.trim();
+    try {
+      await navigator.clipboard.writeText(subject ? `Subject: ${subject}\n\n${draft.body}` : draft.body);
+      flashCopied();
+      noteDraftLeft(draft.body);
+    } catch {
+      toast.error("Couldn’t copy that — try again?");
     }
   }
 
@@ -246,12 +350,14 @@ export function ProposedActionsCard({
             <>
               <ChatButton
                 kind={destructive ? "danger" : "primary"}
-                onClick={draft ? () => setSending(true) : confirm}
+                onClick={copyOnly ? copyEmail : draft ? openInComposer : confirm}
+                onPointerEnter={draft && composeLive ? preloadComposer : undefined}
+                onFocus={draft && composeLive ? preloadComposer : undefined}
                 disabled={busy}
-                aria-label={`${changeVerb(action.args.tool)}: ${action.preview}`}
+                aria-label={`${verb}: ${action.preview}`}
               >
                 {busyAction ? spin : <Icon aria-hidden />}
-                {changeVerb(action.args.tool)}
+                {verb}
               </ChatButton>
               {destructive ? (
                 <ChatButton kind="bare" onClick={dismiss} disabled={busy} aria-label={`Keep, don’t do this: ${action.preview}`}>
@@ -311,22 +417,6 @@ export function ProposedActionsCard({
           {pending && open && <StatusLine>Saving the answer…</StatusLine>}
         </div>
       </ChatRow>
-      {/* The dialog shows From, To and Subject and sends only on its own button; this card only
-          learns afterwards that it went, and marks itself done. */}
-      {open && draft && (
-        <GmailSendDialog
-          open={sending}
-          onOpenChange={setSending}
-          messageId={messageId}
-          contactId={draft.contactId}
-          name={contactName ?? ""}
-          body={draft.body}
-          onSent={() => {
-            setSending(false);
-            void commitOne(messageId, action).then(onSettled);
-          }}
-        />
-      )}
     </ChatPanel>
   );
 }
@@ -364,7 +454,7 @@ function kindSummary(actions: StoredProposedAction[]): string {
     .join(", ");
 }
 
-/** Apply may take it: no send dialog, nothing lost, not already applied for them. */
+/** Apply may take it: nothing to send, nothing lost, not already applied for them. */
 function batchable(action: StoredProposedAction): boolean {
   return !action.destructive && !draftOf(action) && !action.autoApplied;
 }
@@ -563,7 +653,7 @@ function ProposedActionsBundle({
 
 /**
  * The answer's proposed changes. Two or more plain ones fold into one line (above); a draft
- * (send dialog) and a destructive one always keep their own card, as does a lone change.
+ * (the composer) and a destructive one always keep their own card, as does a lone change.
  */
 export function ProposedActionsList({
   messageId,

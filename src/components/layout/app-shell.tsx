@@ -391,7 +391,11 @@ export function AppShell({
               <HiddenSurfacesProvider value={hiddenSet}>{children}</HiddenSurfacesProvider>
             </main>
 
-            {showAskBar && <FloatingAskBar />}
+            {showAskBar && (
+              <HiddenSurfacesProvider value={hiddenSet}>
+                <FloatingAskBar />
+              </HiddenSurfacesProvider>
+            )}
             {showMobileNav && (
             <MobileNav
               clerkOn={clerkOn}

@@ -80,25 +80,32 @@ const ANSWERS = {
     `\`\`\`draft linkedin to=${id}\nHi ${first}, I run a small print shop and liked your talk on paper. May I ask you about it?\n\`\`\``,
   ],
   "Who is": (id) => ["Here is who that is.\n\n", `::people[${id}]`],
+  // A call to one of chat's writes, and words once its result is back.
+  "Propose an email to": (id, first, called) =>
+    called
+      ? ["Here is an email ", "for you to check."]
+      : { name: "draft_email", input: { contactId: id, subject: "Coffee in May", body: `Hi ${first},\n\nAre you free for a coffee — any day in May?\n\nBest,\nQuill` } },
 };
 
 /** The streamed chat answer: two chunks, one of `ANSWERS` or prose quoting the question so turns can be told apart. */
 function chatAnswerFor(body) {
   const user = userTextOf(body);
   // The last one, because earlier turns come before the question.
-  const [, what, name] = [...user.matchAll(/(Draft an email to|Draft a LinkedIn note to|Who is) ([A-Z][a-z]+ [A-Z][a-z]+)/g)].at(-1) ?? [];
+  const [, what, name] = [...user.matchAll(/(Draft an email to|Draft a LinkedIn note to|Who is|Propose an email to) ([A-Z][a-z]+ [A-Z][a-z]+)/g)].at(-1) ?? [];
   const id = name && user.match(new RegExp(`\\[id=([0-9a-f-]{36})\\] ${name}`))?.[1];
-  if (id) return ANSWERS[what](id, name.split(" ")[0]);
+  const called = [body?.messages?.at(-1)?.content].flat().some((block) => block?.type === "tool_result");
+  if (id) return ANSWERS[what](id, name.split(" ")[0], called);
   const asked = user.match(/(?:Question|User question|question):\s*(.+)/)?.[1]?.trim().slice(0, 80) ?? "";
   return ["Stub answer: your network ", `has people worth a note. (re: ${asked})`];
 }
 
 /**
- * An Anthropic Messages stream (server-sent events) carrying `chunks` as one text block. A
- * question with the word "slowly" in it pauses between chunks, long enough for a test to leave
+ * An Anthropic Messages stream (server-sent events) carrying `answer`: chunks of one text block,
+ * or a tool call. A question with the word "slowly" in it pauses between chunks, long enough for a test to leave
  * the chat while its answer is still being written.
  */
-async function streamAnthropic(res, body, chunks) {
+async function streamAnthropic(res, body, answer) {
+  const call = Array.isArray(answer) ? null : answer;
   const slow = /\bslowly\b/i.test(JSON.stringify(body?.messages ?? []));
   const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -109,13 +116,17 @@ async function streamAnthropic(res, body, chunks) {
       usage: { input_tokens: 1, output_tokens: 1 },
     },
   });
-  send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  for (const [i, text] of chunks.entries()) {
+  send("content_block_start", {
+    index: 0,
+    content_block: call ? { type: "tool_use", id: "toolu_e2e_stub", name: call.name, input: {} } : { type: "text", text: "" },
+  });
+  if (call) send("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) } });
+  for (const [i, text] of (call ? [] : answer).entries()) {
     if (slow && i > 0) await new Promise((resolve) => setTimeout(resolve, 8_000));
     send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
   }
   send("content_block_stop", { index: 0 });
-  send("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
+  send("message_delta", { delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
   send("message_stop", {});
   res.end();
 }

@@ -57,7 +57,7 @@ export async function confirmVoiceCard(userId: string, sessionId: string, messag
       shownTo: context.to,
     });
     if (!sent.ok) return { outcome: "failed", reason: sent.message };
-    // draft_email's own commit only marks the card done, exactly as the dialog's Send does.
+    // draft_email's own commit only marks the card done, exactly as after the composer's Send.
     await commitProposedAction(messageId, actionId);
     return { outcome: "sent", sendId: sent.sendId, sendAt: sent.sendAt, to: sent.to };
   }

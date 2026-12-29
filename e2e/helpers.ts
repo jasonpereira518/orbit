@@ -175,12 +175,13 @@ export function reports(page: Page): { aiText: string | null; finalText: string 
   return seen;
 }
 
-/** Holds every server call that mentions `what`, until the function it returns is called. */
-export async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
+/** Holds every server call that mentions `what`, or whose arguments match it, until the function it returns is called. */
+export async function holdCalls(page: Page, what: string | RegExp): Promise<() => Promise<void>> {
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
   await page.route("**", async (route) => {
-    if (route.request().postData()?.includes(what)) await held;
+    const sent = route.request().postData() ?? "";
+    if (typeof what === "string" ? sent.includes(what) : what.test(sent)) await held;
     await route.continue();
   });
   return async () => {

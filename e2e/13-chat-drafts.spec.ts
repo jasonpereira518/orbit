@@ -15,6 +15,7 @@ import {
   recordLeaving,
   reports,
   typeAsCosmo,
+  untilHydrated,
 } from "./helpers";
 
 // Drafts in a chat answer, opened in the composer. The answers come from e2e/ai-stub-server.mjs.
@@ -445,4 +446,217 @@ test("the composer from chat fits a phone", async ({ page }) => {
   await fitsPhone(page, box);
   // Where it goes stays in view: the server holds the send to this address.
   await expect(box.getByText(`${name} · pippa.pocket@example.com`)).toBeVisible();
+});
+
+// An email chat proposes instead of writing it in its answer: a card with one button.
+
+/** As it is shown: the stub's dash is Orbit's own, and is tidied away. */
+const proposedTo = (name: string) => `Hi ${name.split(" ")[0]},\n\nAre you free for a coffee, any day in May?\n\nBest,\nQuill`;
+const proposal = (from: Page | Locator, name: string) => from.getByRole("button", { name: `Review and send: Email ${name}: ` });
+const doneLine = (page: Page) => page.locator("main").getByText("Done", { exact: true });
+/** The arguments of `saveProposedEmail`, and of the two calls that name only the card. */
+const SAVE_CALL = /^\["[0-9a-f-]{36}","[0-9a-f-]{36}",\{/;
+const CARD_CALL = /^\["[0-9a-f-]{36}","[0-9a-f-]{36}"\]$/;
+const cardTold = (page: Page) =>
+  page.waitForResponse((r) => CARD_CALL.test(r.request().postData() ?? "") && r.ok(), { timeout: 60_000 });
+
+async function openProposal(from: Page | Locator, page: Page, name: string): Promise<Locator> {
+  const box = composer(page, name);
+  await proposal(from, name).click({ timeout: 90_000 });
+  await expect(messageIn(box)).toBeVisible({ timeout: 90_000 });
+  return box;
+}
+
+test("a proposed email opens in the composer; marking it sent marks it done, and Undo proposes it again", async ({ page }) => {
+  const name = "Perry Proposed";
+  const reported = reports(page);
+  await addPerson(page, everyDetail(name));
+  const chat = await ask(page, `Propose an email to ${name}`);
+  let box = await openProposal(page, page, name);
+  await expect(box.getByLabel("Subject")).toHaveValue("Coffee in May");
+  await expect(messageIn(box)).toHaveValue(proposedTo(name));
+  await press(box, "Open in Gmail");
+  expect(new URL((await recorded(page)).opened[0]).searchParams.get("to")).toBe("perry.proposed@example.com");
+  await press(box, "Mark as sent");
+  await expect(box).toHaveCount(0);
+  await expect(doneLine(page)).toBeVisible();
+  await expect(proposal(page, name)).toHaveCount(0);
+  expect(reported).toEqual([{ surface: "chat", kind: "email", aiText: proposedTo(name), finalText: proposedTo(name) }]);
+
+  await markedToast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(proposal(page, name)).toBeVisible();
+  await expect(doneLine(page)).toHaveCount(0);
+  await page.goto(chat);
+  box = await openProposal(page, page, name);
+  await expect(messageIn(box)).toHaveValue(proposedTo(name));
+
+  // A LinkedIn message written from the same window is not this email.
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill("Hi Perry, here instead.");
+  await press(box, "Copy and open LinkedIn");
+  await press(box, "Mark as sent");
+  await expect(box).toHaveCount(0);
+  await expect(proposal(page, name)).toBeVisible();
+
+  box = await openProposal(page, page, name);
+  await press(box, "Open in Gmail");
+  const told = cardTold(page);
+  await press(box, "Mark as sent");
+  await told;
+  await page.goto(chat);
+  await expect(doneLine(page)).toBeVisible({ timeout: 60_000 });
+  await expect(proposal(page, name)).toHaveCount(0);
+});
+
+test("an edited proposal is still edited after a reload", async ({ page }) => {
+  const name = "Edda Edited";
+  const reported = reports(page);
+  await addPerson(page, everyDetail(name));
+  const chat = await ask(page, `Propose an email to ${name}`);
+  let box = await openProposal(page, page, name);
+  await box.getByLabel("Subject").fill("");
+  // The person's own dash stays.
+  const mine = "Hi Edda — tea instead?";
+  await messageIn(box).fill(mine);
+  await close(box);
+  await expect(page.locator("main").getByText(mine)).toBeVisible();
+  // As on another device: what the card kept is all there is.
+  await page.evaluate(() => Object.keys(localStorage).forEach((key) => key.startsWith("orbit:compose-draft:") && localStorage.removeItem(key)));
+  await page.goto(chat);
+  await expect(page.locator("main").getByText(mine)).toBeVisible({ timeout: 60_000 });
+  box = await openProposal(page, page, name);
+  await expect(messageIn(box)).toHaveValue(mine);
+  await expect(box.getByLabel("Subject")).toHaveValue("");
+
+  // More than a card can hold. The card keeps the last text that fitted, and is still marked done.
+  await messageIn(box).fill("x".repeat(4_001));
+  await close(box);
+  await expect(page.locator("main").getByText(mine)).toBeVisible();
+  box = await openProposal(page, page, name);
+  await expect(messageIn(box)).toHaveValue(mine);
+  await press(box, "Undo");
+  await expect(messageIn(box)).toHaveValue("x".repeat(4_001));
+  await press(box, /^(Open in Gmail|Copy message)$/);
+  // The card doesn't say whose words it holds, so they are never learned as the person's.
+  await expect.poll(() => reported.map((r) => r.aiText)).toEqual([mine]);
+  const told = cardTold(page);
+  await press(box, "Mark as sent");
+  await told;
+  await page.goto(chat);
+  await expect(doneLine(page)).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("main").getByText(mine)).toBeVisible();
+});
+
+test("a last edit marked as sent at once is on the card and the card is done, from another page and with a slow save", async ({ page }) => {
+  const name = "Lasse Late";
+  await addPerson(page, everyDetail(name));
+  await page.getByRole("link", { name: "Chat", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/chat$/, { timeout: 60_000 });
+  const chat = await askHere(page, `Propose an email to ${name}`);
+  const box = await openProposal(page, page, name);
+  const release = await holdCalls(page, SAVE_CALL);
+  const saving = page.waitForRequest((r) => SAVE_CALL.test(r.postData() ?? ""));
+  const told = cardTold(page);
+  await messageIn(box).fill("Hi Lasse, last words.");
+  await press(box, "Open in Gmail");
+  await saving;
+  await press(box, "Mark as sent");
+  // Leaving the page lets the next call out while the save is still on its way.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/contacts\//);
+  await expect(box).toHaveCount(0);
+  // Long enough for a "done" that doesn't wait its turn to get there first.
+  await page.waitForTimeout(2_000);
+  await release();
+  await told;
+  await page.goto(chat);
+  await expect(doneLine(page)).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("main").getByText("Hi Lasse, last words.")).toBeVisible();
+});
+
+const askBar = (page: Page) => page.getByRole("search", { name: "Ask your network" });
+
+async function askInBar(page: Page, question: string): Promise<Locator> {
+  await page.goto("/dashboard");
+  const bar = askBar(page);
+  await untilHydrated(
+    async () => {
+      if (await bar.getByText(question).isVisible()) return;
+      await bar.getByRole("textbox", { name: "Ask your network" }).fill(question, { timeout: 5_000 });
+      await page.keyboard.press("Enter");
+    },
+    () => expect(bar.getByText(question)).toBeVisible({ timeout: 5_000 })
+  );
+  return bar;
+}
+
+test("a person card in the ask bar opens the composer, and Escape closes only the composer", async ({ page }) => {
+  const name = "Bruna Barred";
+  await addPerson(page, everyDetail(name));
+  const bar = await askInBar(page, `Who is ${name}`);
+  await bar.getByRole("button", { name: /^Draft( message)?$/ }).click({ timeout: 90_000 });
+  const text = bar.getByRole("textbox", { name: `Message to ${name}` });
+  await expect(text).toHaveValue(/stub draft/);
+  const box = await openFrom(bar, name);
+  await messageIn(box).fill("Hi Bruna, from the bar.");
+  // An Escape that only drops a half-typed word (an accent, Japanese) closes neither. The dialog lets that one through.
+  await messageIn(box).evaluate((el) => {
+    el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
+    el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await expect(messageIn(box)).toBeVisible();
+  await close(box);
+  await expect(text).toBeVisible();
+  await expect(text).toHaveValue("Hi Bruna, from the bar.");
+  // With nothing over it, Escape is the bar's again.
+  await page.keyboard.press("Escape");
+  await expect(text).toHaveCount(0);
+});
+
+test("with Compose hidden, chat offers Copy and no send button", async ({ page }) => {
+  const name = "Hilda Hidden";
+  await addPerson(page, everyDetail(name));
+  const compose = page.getByRole("switch", { name: /^(Hide|Show) Compose email$/ });
+  const setCompose = async (on: boolean) => {
+    await page.goto("/admin/product/dashboard");
+    await untilHydrated(
+      async () => {
+        if ((await compose.getAttribute("aria-checked")) !== String(on)) await compose.click();
+        await expect(compose).toBeEnabled();
+        await page.reload();
+      },
+      () => expect(compose).toHaveAttribute("aria-checked", String(on), { timeout: 15_000 })
+    );
+  };
+  try {
+    await setCompose(false);
+    // An operator keeps what is hidden, until they ask to see what everyone else does.
+    await page.goto("/admin/product");
+    await untilHydrated(
+      () => page.getByRole("button", { name: "View as a general user" }).click({ timeout: 5_000 }),
+      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: 60_000 })
+    );
+
+    const chat = await ask(page, `Draft an email to ${name}`);
+    const block = emailDraft(page, name);
+    await expect(block.getByRole("button", { name: "Copy email" })).toBeVisible({ timeout: 90_000 });
+    // From the saved answer, which is when a send button would be there.
+    await page.goto(chat);
+    await expect(block.getByRole("button", { name: "Copy email" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: "Send email" })).toHaveCount(0);
+
+    const copy = (from: Page | Locator) => from.getByRole("button", { name: `Copy email: Email ${name}: ` });
+    await ask(page, `Propose an email to ${name}`);
+    await copy(page).click({ timeout: 90_000 });
+    await expect.poll(async () => (await recorded(page)).copied).toEqual([`Subject: Coffee in May\n\n${proposedTo(name)}`]);
+    await expect(proposal(page, name)).toHaveCount(0);
+
+    const bar = await askInBar(page, `Propose an email to ${name}`);
+    await expect(copy(bar)).toBeEnabled({ timeout: 90_000 });
+    await expect(proposal(bar, name)).toHaveCount(0);
+  } finally {
+    // The specs share one account.
+    await setCompose(true);
+  }
 });

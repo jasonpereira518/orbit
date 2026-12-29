@@ -56,3 +56,13 @@ export function withTimeout<T>(promise: PromiseLike<T>, ms: number, message?: st
     );
   });
 }
+
+/** Runs what it is given one at a time, in the order asked. One that fails doesn't stop the next. */
+export function inTurn() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = last.then(fn, fn);
+    last = run;
+    return run;
+  };
+}

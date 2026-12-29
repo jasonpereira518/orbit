@@ -284,7 +284,8 @@ export function FloatingAskBar() {
         e.preventDefault();
         focusBar();
       }
-      if (e.key === "Escape" && open) {
+      // With a dialog open over the bar (the composer), Escape is the dialog's.
+      if (e.key === "Escape" && open && !document.querySelector('[role="dialog"][aria-modal="true"], [data-slot="dialog-content"]')) {
         e.preventDefault();
         setOpen(false);
         inputRef.current?.blur();

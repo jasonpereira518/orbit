@@ -23,7 +23,7 @@ export type ProposedAction = {
   /** Minted by Orbit, never taken from the model — the commit action addresses a proposal by this. */
   id: string;
   args: ProposedActionArgs;
-  /** The exact text or plain-language summary the confirm card shows. Never re-derived later. */
+  /** The exact text or plain-language summary the confirm card shows. Only an edit to an email writes it again. */
   preview: string;
   status: "proposed";
 };
@@ -52,4 +52,6 @@ export type StoredProposedAction = Omit<ProposedAction, "status"> & {
   contactId?: string | null;
   /** Applied by chat itself under the person's auto-apply setting (`@/lib/chat-auto-apply`). */
   autoApplied?: boolean;
+  /** An email whose text the person has worked on since: shown as they left it, never tidied up. */
+  edited?: boolean;
 };

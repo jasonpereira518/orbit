@@ -220,17 +220,15 @@ export function SendEmailButton(props: Omit<ComponentProps<typeof ChatButton>, "
 }
 
 /** What a draft's send button turns into once it has gone, or is booked to. */
-export function SentLine({ name, maybe, at }: { name?: string | null; maybe?: boolean; at?: string }) {
+export function SentLine({ name, at }: { name?: string | null; at?: string }) {
   const when = at && !Number.isNaN(Date.parse(at)) ? new Date(at) : null;
-  const scheduled = !maybe && when && isScheduledSend(at!);
+  const scheduled = when && isScheduledSend(at!);
   return (
     <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
       <Check className="size-4 text-primary" aria-hidden />
-      {maybe
-        ? "May have been sent — check your Sent folder"
-        : scheduled
-          ? `Scheduled for ${formatScheduled(when, new Date()).replace(/^around /, "")}`
-          : `Sent${name ? ` to ${name}` : ""}${when ? ` · ${formatDayTime(when)}` : ""}`}
+      {scheduled
+        ? `Scheduled for ${formatScheduled(when, new Date()).replace(/^around /, "")}`
+        : `Sent${name ? ` to ${name}` : ""}${when ? ` · ${formatDayTime(when)}` : ""}`}
     </p>
   );
 }
