@@ -506,6 +506,8 @@ async function trySave<T>(
       // Words written for the person would only come back the same.
       const again = key !== undefined && !isUserFacingError(err);
       const retry = async () => {
+        // A card can still be pressed for the moment it takes to leave.
+        if (!isNewest()) return;
         const value = await run();
         afterRetry?.(value);
       };

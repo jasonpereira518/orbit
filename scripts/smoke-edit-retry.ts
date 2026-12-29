@@ -487,15 +487,29 @@ async function order() {
   });
   plant("../src/components/contacts/log-interaction-sheet-lazy", { preloadLogInteractionSheet() {}, LogInteractionSheetLazy: () => null });
   const { ContactTimeline } = nodeRequire("../src/components/contacts/contact-timeline") as typeof import("../src/components/contacts/contact-timeline");
-  const row = (id: string, sameDayOrder: number) => ({ id, interactionType: "note", interactionDate: "2026-12-01T12:00:00.000Z", sameDayOrder, notesPreview: `Notes ${id}`, aiSummary: null });
-  await draw(createElement(ContactTimeline, { contactId: "c1", contactName: "Ada", interactions: [row("i1", 0), row("i2", 1)], openActionItems: [], hasApiKey: false }));
-  await press(all('[data-interaction-id="i1"]')[0]);
-  reorder(1);
-  await wait();
-  await lastAsked("reorderSameDayInteractions").fails();
+  const row = (id: string, sameDayOrder: number, day = "2026-12-01") => ({ id, interactionType: "note", interactionDate: `${day}T12:00:00.000Z`, sameDayOrder, notesPreview: `Notes ${id}`, aiSummary: null });
+  const interactions = [row("i3", 0, "2026-12-02"), row("i4", 1, "2026-12-02"), row("i1", 0), row("i2", 1)];
+  const timeline = createElement(ContactTimeline, { contactId: "c1", contactName: "Ada", interactions, openActionItems: [], hasApiKey: false });
+  const moveDown = async (id: string) => {
+    await press(all(`[data-interaction-id="${id}"]`)[0]);
+    reorder(1);
+    await wait();
+    return lastAsked("reorderSameDayInteractions");
+  };
+  await draw(timeline);
+  await (await moveDown("i1")).fails();
   await tryAgain();
   const sent = asked.filter((a) => a.action === "reorderSameDayInteractions").map((a) => JSON.stringify(a.args));
   check("Try again sends the same order", sent.length === 2 && sent[0] === sent[1] && sent[1].includes('["i2","i1"]'), sent);
+
+  await draw(timeline);
+  const first = await moveDown("i1");
+  const second = await moveDown("i3");
+  check("two days are two saves", first !== second && first.args[1] === "2026-12-01" && second.args[1] === "2026-12-02", [first.args, second.args]);
+  await first.fails();
+  check("the first failing late still shows its card", popups.length === 1 && card().view().button?.kind === "retry", popups.length);
+  await second.fails();
+  check("…which the second failing leaves up", popups.length === 2 && popups[0].id !== popups[1].id && !gone.includes(popups[0].id), [popups.map((p) => p.id), gone]);
 }
 
 async function popover() {

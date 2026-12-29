@@ -531,17 +531,14 @@ export function ContactTimeline({
 
     const ordered = list.map((x) => x.id);
     [ordered[index], ordered[j]] = [ordered[j], ordered[index]];
+    const day = dayKey(list[index].interactionDate);
 
     start(async () => {
       await runEdit({
-        key: `contact:${contactId}:order`,
+        key: `contact:${contactId}:order:${day}`,
         failure: "Couldn’t reorder that — try again?",
         save: async () => {
-          await reorderSameDayInteractions(
-            contactId,
-            dayKey(list[index].interactionDate),
-            ordered
-          );
+          await reorderSameDayInteractions(contactId, day, ordered);
         },
       });
     });

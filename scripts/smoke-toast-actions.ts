@@ -245,6 +245,33 @@ async function tryingAgain() {
   late.fails(refused());
   check("nor does a first try that was replaced while it ran put a card up", (await slow) === false && calls.length === before && rolledBack === 0, calls.length - before);
 
+  // Sonner keeps a card on the page for 200ms while it leaves, and its button still works.
+  console.log("a press on a card that a newer save has just taken down");
+  reset();
+  let stored = "";
+  save = scripted<void>(no, () => { stored = "old"; toast.success("Name saved"); });
+  await edit(save.run);
+  let leaving = cardOf()!;
+  await edit(async () => { stored = "new"; });
+  before = calls.length;
+  await leaving.press();
+  await ticks();
+  check("doesn’t write the old edit over the new one", stored === "new" && save.asked === 1, stored);
+  check("…and says nothing", calls.length === before, said());
+
+  reset();
+  refreshed = 0;
+  after.length = 0;
+  action = scripted<{ id: string }>(no, () => { stored = "done"; return { id: "r1" }; });
+  await mark();
+  leaving = cardOf()!;
+  await runToastAction({ run: async () => { stored = "snoozed"; }, success: "Snoozed for a week", failure: "x", offline: { kind: "reminder.snooze", args: [R1, 7], subject: R1 } });
+  before = calls.length;
+  await leaving.press();
+  await ticks();
+  check("nor the old change to a reminder over the new one", stored === "snoozed" && action.asked === 1, stored);
+  check("…and says, refreshes and tells the caller nothing", calls.length === before && refreshed === 0 && after.length === 0, [said(), refreshed, after]);
+
   console.log("a save that fails at once, twice");
   reset();
   await edit(scripted<void>(no).run);
