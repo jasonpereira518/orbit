@@ -374,6 +374,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-legal-pages": "pure",
   "smoke-landing-anchors": "pure",
   "smoke-landing-cards": "pure",
+  "smoke-landing-closing": "pure",
   "smoke-about-you": "pure",
   "smoke-about-you-draft": "pure",
   "smoke-org-suggest": "pure",

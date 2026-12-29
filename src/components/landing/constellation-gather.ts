@@ -77,11 +77,11 @@ function gather(sky: HTMLElement) {
   // Out of view it does nothing at all. The margin lets it scatter before it is seen. The drawing
   // for the other screen size has no box, so it never comes into view.
   const seen = new IntersectionObserver(
-    ([e]) => {
+    (reports) => {
       cancelAnimationFrame(raf);
       raf = last = 0;
       p = NaN;
-      inView = e.isIntersecting;
+      inView = reports.at(-1)!.isIntersecting; // several can come at once, oldest first
       wake();
     },
     { rootMargin: "25% 0px" }

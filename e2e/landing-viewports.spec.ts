@@ -42,7 +42,7 @@ for (const size of SIZES) {
   test.describe(`${size.width}x${size.height}`, () => {
     test.use({ viewport: size });
 
-    test("hero and finale fit the window", async ({ page }) => {
+    test("hero and closing fit the window", async ({ page }) => {
       await page.goto("/");
       await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
 
@@ -65,11 +65,11 @@ for (const size of SIZES) {
       expect(demo.left, "Watch demo sits to the right").toBeGreaterThan(solid.right);
       expect(demo.right, "hero buttons stay in the column").toBeLessThanOrEqual(column.right);
 
-      // The fixed waitlist pill used to sit on the finale's buttons (1100x700, 1280x600).
+      // The fixed waitlist pill used to sit on the closing's buttons (1100x700, 1280x600).
       const pill = page.getByRole("complementary", { name: "Early access" }).locator('a[href="/interest"]');
-      const buttons = page.locator("#cta a.rounded-full");
+      const buttons = page.locator(".closing a.rounded-full");
       const count = await buttons.count();
-      expect(count, "finale buttons").toBeGreaterThan(0);
+      expect(count, "closing buttons").toBeGreaterThan(0);
       for (let i = 0; i < count; i++) {
         // Worst case: the button resting in the bottom band of the window, where the pill is.
         // Twice, since the first scroll can trigger a reveal that moves the button.
@@ -87,7 +87,7 @@ for (const size of SIZES) {
           const a = await pill.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
           const b = await buttons.nth(i).evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
           const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-          expect(overlap, `waitlist pill overlaps finale button ${i}`).toBe(false);
+          expect(overlap, `waitlist pill overlaps closing button ${i}`).toBe(false);
         }).toPass({ timeout: 5_000 });
       }
     });
@@ -321,6 +321,195 @@ for (const size of [
       await expect(how.locator("[data-card]")).toBeVisible();
       await expect(how.locator("canvas").first()).toBeHidden();
       expect(await how.locator("[data-step][style], [data-card][style]").count(), "nothing has moved").toBe(0);
+    });
+  });
+}
+
+/** Laptops, a big screen, a landscape tablet, phones, and a short and a sideways one, which are not held still. */
+for (const size of [
+  { width: 1280, height: 600 },
+  { width: 1366, height: 768 },
+  { width: 2560, height: 1440 },
+  { width: 900, height: 700 },
+  { width: 390, height: 664, screen: 844 },
+  { width: 320, height: 568 },
+  { width: 844, height: 390 },
+]) {
+  test.describe(`closing at ${size.width}x${size.height}`, () => {
+    test.use({
+      viewport: { width: size.width, height: size.height },
+      screen: { width: size.width, height: size.screen ?? size.height },
+    });
+    const pinned = size.width < 1024 ? (size.screen ?? size.height) >= 700 : size.height >= 480;
+
+    /** Every line of text in the closing and the answers under it, and which of the people it names, if any. */
+    const text = (page: Page) =>
+      page.locator(".scene-finale").evaluate((root) => {
+        const els = root.querySelectorAll<HTMLElement>(".closing :is(h2, p, a), .closing-more :is(h3, p, button, input:not([tabindex]))");
+        return Array.from(els).flatMap((el) => {
+          const words = document.createRange();
+          words.selectNodeContents(el);
+          const boxes = el.matches("a, input, button") ? [el.getBoundingClientRect()] : Array.from(words.getClientRects());
+          // A headline's line box is taller than its letters.
+          const trim = el.matches("h2") ? 0.14 : 0;
+          return boxes
+            .filter((r) => r.width > 2)
+            .map((r) => ({
+              of: el.textContent || el.id,
+              named: el.dataset.who !== undefined,
+              shown: Number(getComputedStyle(el).opacity),
+              left: r.left,
+              right: r.right,
+              top: r.top + r.height * trim,
+              bottom: r.bottom - r.height * trim,
+            }));
+        });
+      });
+    const expectClear = async (page: Page) => {
+      const all = await text(page);
+      expect(new Set(all.filter((a) => a.named && a.shown === 1).map((a) => a.of)).size, "all three are named").toBe(3);
+      const header = await rect(page, "header > div");
+      for (const [i, a] of all.entries()) {
+        expect(a.left, `${a.of} stays in the window`).toBeGreaterThanOrEqual(0);
+        expect(a.right, `${a.of} stays in the window`).toBeLessThanOrEqual(size.width);
+        if (a.named) expect(a.top, `${a.of} clears the header`).toBeGreaterThanOrEqual(header.bottom);
+        for (const b of all.slice(i + 1)) {
+          if (a.of === b.of) continue;
+          const apart = a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+          expect(apart, `${a.of} clears ${b.of}`).toBe(true);
+        }
+      }
+    };
+
+    test("the stars gather with the scroll and only with it, and the names clear the words", async ({ page }) => {
+      await page.goto("/");
+      const names = page.locator(".closing-name");
+      /** Puts the section's top this many window heights past the window's, and lets it rest. */
+      const holdAt = (past: number) =>
+        page.locator(".closing").evaluate(async (root, to) => {
+          const look = () => Array.from(root.querySelectorAll("[data-who]"), (el) => el.getAttribute("style")).join("|");
+          let was = "";
+          for (let still = 0; still < 12; ) {
+            const off = Math.round(root.getBoundingClientRect().top + to * window.innerHeight);
+            if (off) window.scrollBy(0, off); // again if the sections above changed height
+            await new Promise(requestAnimationFrame);
+            still = look() === was ? still + 1 : 0;
+            was = look();
+          }
+          return was;
+        }, past);
+
+      const [early, late, end] = pinned ? [0.5, 0.9, 1.4] : [-0.4, -0.2, 0];
+      await holdAt(early);
+      // Its motion loads after the page.
+      await expect(names.first()).toHaveAttribute("style", /translate/, { timeout: 20_000 });
+      const looks = [await holdAt(early), await holdAt(late), await holdAt(end)];
+      expect(new Set(looks).size, "scrolling on moves the stars").toBe(3);
+      await expectClear(page);
+      if (pinned && size.height >= 600) {
+        // The answers used to share this screen, and everything on it was squeezed.
+        const [words, ask] = [await rect(page, ".closing-lead"), await rect(page, ".closing-ask")];
+        expect(ask.bottom, "the button has room under it").toBeLessThanOrEqual(size.height - 32);
+        expect((await rect(page, ".closing-more")).top, "the answers wait below").toBeGreaterThanOrEqual(size.height);
+        expect(ask.top - words.bottom, "and room above it").toBeGreaterThanOrEqual(24);
+      }
+      expect(await holdAt(early), "scrolling back undoes it").toBe(looks[0]);
+
+      // Out of the pin first, where the link has somewhere to go.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.goto("/#cta");
+      await expect(async () => {
+        expect(Math.abs((await rect(page, ".closing")).top), "its link lands where it starts").toBeLessThan(2);
+      }).toPass({ timeout: 10_000 });
+    });
+
+    /** How much of two patches of the footer's word is lit: the stem of its "i", and the hole in its "O". */
+    const lit = (page: Page) =>
+      page.locator("[data-word]").evaluate((word) => {
+        const sky = document.querySelector<HTMLCanvasElement>(".closing-sky")!;
+        const [to, at] = [word.getBoundingClientRect(), sky.getBoundingClientRect()];
+        const dpr = sky.width / at.width;
+        const share = (...[x, y, w, h]: number[]) => {
+          const area = [to.left - at.left + x * to.width, to.top - at.top + y * to.height, w * to.width, h * to.height];
+          const { data } = sky.getContext("2d")!.getImageData(...(area.map((v) => Math.round(v * dpr)) as [number, number, number, number]));
+          return data.filter((v, i) => i % 4 === 3 && v > 60).length / (data.length / 4);
+        };
+        return { stem: share(0.77, 0.6, 0.03, 0.25), hole: share(0.13, 0.4, 0.03, 0.2) };
+      });
+    /** Goes this part of the way from the finished rings to the page's end, rests, and says what the sky looks like. */
+    const settleAt = async (page: Page, part: number) => {
+      const look = () =>
+        page.locator(".closing").evaluate(async (root, part) => {
+          const run = root.clientHeight - root.querySelector("[data-stage]")!.clientHeight;
+          const from = root.getBoundingClientRect().top + window.scrollY + run;
+          const y = Math.round(from + part * (document.documentElement.scrollHeight - window.innerHeight - from));
+          if (Math.abs(window.scrollY - y) > 1) window.scrollTo({ top: y, behavior: "instant" });
+          await new Promise((next) => setTimeout(next, 250));
+          const sky = root.querySelector<HTMLCanvasElement>(".closing-sky")!;
+          let sum = 7;
+          for (const v of new Uint32Array(sky.getContext("2d")!.getImageData(0, 0, sky.width, sky.height).data.buffer)) sum = (sum * 31 + v) | 0;
+          return sum;
+        }, part);
+      let was = await look();
+      await expect(async () => {
+        const [last, now] = [was, await look()];
+        was = now;
+        expect(now, "it comes to rest").toBe(last);
+      }).toPass({ timeout: 15_000 });
+      return was;
+    };
+
+    test("scrolling on, its stars write the footer's word, and the page is no taller for it", async ({ page }) => {
+      await page.goto("/");
+      await page.locator(".closing").scrollIntoViewIfNeeded();
+      await expect(page.locator(".closing-name").first()).toHaveAttribute("style", /translate/, { timeout: 20_000 });
+
+      const part = await settleAt(page, 0.6);
+      expect((await lit(page)).stem, "the word is not there yet").toBeLessThan(0.05);
+      const end = await settleAt(page, 1);
+      const word = await lit(page);
+      expect(word.stem, "the letters are filled").toBeGreaterThan(0.08);
+      expect(word.hole, "and every star has landed").toBe(0);
+
+      await page.waitForTimeout(1500);
+      expect(await settleAt(page, 1), "nothing moves while the page is left alone").toBe(end);
+      expect(await settleAt(page, 0.6), "scrolling back undoes it").toBe(part);
+
+      // The sheets of stars slide down with the page, and must not stretch it.
+      await settleAt(page, 1);
+      const under = await page
+        .locator("[data-word]")
+        .evaluate((el) => document.documentElement.scrollHeight - window.scrollY - el.getBoundingClientRect().bottom);
+      expect(Math.round(under), "the word ends the page").toBeLessThanOrEqual(size.width < 768 ? 106 : 62);
+      const covered = await page.locator("footer a").evaluateAll((links) =>
+        links.filter((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return !el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        }).length
+      );
+      expect(covered, "and the header covers none of the footer's links").toBe(0);
+    });
+
+    test("with motion turned down the word is written from the start", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await page.locator(".closing").scrollIntoViewIfNeeded();
+      await expect(page.locator(".closing-name").last()).toHaveCSS("opacity", "1", { timeout: 20_000 });
+      await settleAt(page, 1);
+      const word = await lit(page);
+      expect(word.stem).toBeGreaterThan(0.08);
+      expect(word.hole).toBe(0);
+    });
+
+    test("with motion turned down the stars are gathered from the start", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/#cta");
+      await expect(page.locator(".closing-name").last()).toHaveCSS("opacity", "1", { timeout: 20_000 });
+      await expectClear(page);
+      expect(
+        await page.locator(".closing").evaluate((el) => el.clientHeight - el.querySelector("[data-stage]")!.clientHeight),
+        "nothing is held still"
+      ).toBe(0);
     });
   });
 }

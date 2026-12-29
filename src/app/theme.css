@@ -2726,20 +2726,17 @@ html[data-motion="reduce"] .constellation-starfield-drift {
 .scene-comets {
   --scene-size: 24rem;
 }
-/* The Earth story opts out of the skip entirely, so it needs no --scene-size.
- * Its height is set in earth-story.css, and contain-intrinsic-size would
- * replace exactly that with a guess while the section is off screen, the
- * jump-past hazard the sizes above exist to avoid. The pin only ever paints
- * one viewport, so there is nothing to save by skipping it. */
-.scene-how {
+/* The Earth story and the closing opt out of the skip entirely, so they need no
+ * --scene-size. Their heights are set in earth-story.css and closing.css, and
+ * contain-intrinsic-size would replace exactly that with a guess while the
+ * section is off screen, the jump-past hazard the sizes above exist to avoid. A
+ * pin only ever paints one viewport, so there is nothing to save by skipping it. */
+.scene-how,
+.scene-finale {
   content-visibility: visible;
 }
 .scene-features {
   --scene-size: 125rem;
-}
-/* Includes the closing wordmark, which grows with the column until max-w-5xl caps it. */
-.scene-finale {
-  --scene-size: 56.25rem;
 }
 
 /* Measured at 500x667 and biased up slightly, since narrower viewports wrap
@@ -2755,14 +2752,11 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   .scene-features {
     --scene-size: 2900px;
   }
-  .scene-finale {
-    --scene-size: 1140px;
-  }
 }
 
 /* Below md the mobile pass changed these scenes' heights: constellations is 737
- * (320 wide) to 873px (440 wide), while comets (the comet sits under the card below lg) and finale
- * (closing CTA is now visible, stacked) grew. Measured at 320/375/767 with
+ * (320 wide) to 873px (440 wide), while comets (the comet sits under the card below lg)
+ * grew. Measured at 320/375/767 with
  * content-visibility forced visible, then biased up to the tallest in range —
  * under-estimating is what makes scroll anchoring jump past a section.
  * The 64rem block above still owns 768-1023. */
@@ -2775,9 +2769,6 @@ html[data-motion="reduce"] .constellation-starfield-drift {
   }
   .scene-features {
     --scene-size: 3500px;
-  }
-  .scene-finale {
-    --scene-size: 1300px;
   }
 }
 

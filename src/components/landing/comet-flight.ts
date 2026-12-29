@@ -261,16 +261,16 @@ export function flyComet(sky: HTMLElement) {
   measure();
   const ro = new ResizeObserver(measure);
   ro.observe(sky);
-  const soon = new IntersectionObserver(([e]) => e.isIntersecting && void load(), { rootMargin: "100% 0px" });
+  const soon = new IntersectionObserver((reports) => reports.some((r) => r.isIntersecting) && void load(), { rootMargin: "100% 0px" });
   soon.observe(sky);
   // Out of view it does nothing at all.
-  const seen = new IntersectionObserver(([e]) => {
+  const seen = new IntersectionObserver((reports) => {
     cancelAnimationFrame(raf);
     raf = last = slow = push = 0;
     s = lastTop = NaN;
     body.style.opacity = "0";
     canvas.style.opacity = "0"; // it holds the last frame drawn
-    inView = e.isIntersecting;
+    inView = reports.at(-1)!.isIntersecting; // several can come at once, oldest first
     // Slow frames may only have been a busy moment. Try live drawing again, twice.
     if (painter && !live && strikes < 3) show(true);
     wake();

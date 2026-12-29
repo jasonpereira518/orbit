@@ -59,6 +59,8 @@
 @source "../components/interest/tier-art.tsx";
 @source "../components/interest/tier-celebration.tsx";
 @source "../components/interest/waitlist-skeleton.tsx";
+@source "../components/landing/closing-letters.ts";
+@source "../components/landing/closing-rings.ts";
 @source "../components/landing/comet-flight.ts";
 @source "../components/landing/comet-gl.ts";
 @source "../components/landing/comet-streak.tsx";
@@ -75,6 +77,7 @@
 @source "../components/landing/hero-pin.tsx";
 @source "../components/landing/hero-solar-system.tsx";
 @source "../components/landing/landing-auth-controls.tsx";
+@source "../components/landing/landing-closing.tsx";
 @source "../components/landing/landing-header.tsx";
 @source "../components/landing/landing-hero.tsx";
 @source "../components/landing/landing-how-it-works.tsx";
@@ -312,11 +315,13 @@
 @source "../lib/search.ts";
 @source "../lib/secret-patterns.ts";
 @source "../lib/secrets.ts";
+@source "../lib/security-headers.ts";
 @source "../lib/sentry-browser.ts";
 @source "../lib/sentry-lazy.ts";
 @source "../lib/sentry-scrub.ts";
 @source "../lib/settled.ts";
 @source "../lib/shared-avatars.ts";
+@source "../lib/signup-mode.ts";
 @source "../lib/site-access.ts";
 @source "../lib/sky-figures.ts";
 @source "../lib/sky-palette.ts";
