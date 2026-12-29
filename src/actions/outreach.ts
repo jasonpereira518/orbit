@@ -1699,7 +1699,7 @@ export async function bulkSendOutreach(rawInput: {
       .map((m) => m.id)
   );
   const ids = input.messageIds.filter((id) => inCampaign.has(id)).slice(0, BULK_SEND_LIMIT);
-  const results: Array<{ messageId: string; ok: boolean; error?: string }> = [];
+  const results: Array<{ messageId: string; ok: boolean; error?: string; ref?: string | null }> = [];
 
   for (const messageId of ids) {
     try {
@@ -1709,7 +1709,7 @@ export async function bulkSendOutreach(rawInput: {
       results.push({
         messageId,
         ok: false,
-        error: await actionFailure(err, TOAST_COPY.sendFailed, "outreach.bulk-send", { messageId }),
+        ...(await actionFailure(err, TOAST_COPY.sendFailed, "outreach.bulk-send", { messageId })),
       });
     }
   }

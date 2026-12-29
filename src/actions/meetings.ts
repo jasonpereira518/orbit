@@ -62,7 +62,7 @@ import { cleanSpeakerName } from "@/lib/speaker-display";
  * contract as `src/actions/capture.ts`, so the message survives production builds.
  */
 
-type Fail = { ok: false; error: string };
+type Fail = { ok: false; error: string; ref?: string | null };
 
 /**
  * "October 1" — the day the meeting allowance comes back.
@@ -135,7 +135,7 @@ export async function createMeetingSession(input: {
     const row = await createMeetingSessionRow(userId, input);
     return { ok: true, id: row.id, startedAtIso: row.startedAt.toISOString() };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t start the meeting", "meetings.create-meeting-session") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t start the meeting", "meetings.create-meeting-session")) };
   }
 }
 
@@ -158,7 +158,7 @@ export async function resumeMeetingSession(
       durationMs: res.session.durationMs,
     };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t resume the meeting", "meetings.resume-meeting-session") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t resume the meeting", "meetings.resume-meeting-session")) };
   }
 }
 
@@ -172,7 +172,7 @@ export async function endMeetingSession(
     if (!row) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t stop the meeting", "meetings.end-meeting-session") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t stop the meeting", "meetings.end-meeting-session")) };
   }
 }
 
@@ -189,7 +189,7 @@ export async function saveMeetingDetails(
     if (!row) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t update the meeting", "meetings.save-meeting-details") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t update the meeting", "meetings.save-meeting-details")) };
   }
 }
 
@@ -204,7 +204,7 @@ export async function saveMeetingNotes(id: string, notes: string): Promise<{ ok:
     if (!saved) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t save your notes", "meetings.save-meeting-notes") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t save your notes", "meetings.save-meeting-notes")) };
   }
 }
 
@@ -243,7 +243,7 @@ export async function relabelMeetingSpeaker(
     if (!changed) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true, seqs: changed, to: name };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t name that voice", "meetings.relabel-speaker") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t name that voice", "meetings.relabel-speaker")) };
   }
 }
 
@@ -273,7 +273,7 @@ export async function loadMeetingTranscript(
       },
     };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t load the transcript", "meetings.load-meeting-transcript") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t load the transcript", "meetings.load-meeting-transcript")) };
   }
 }
 
@@ -320,7 +320,7 @@ export async function analyzeMeetingSession(
     ({ id, opts } = parsed.value);
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-meeting-session") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-meeting-session")) };
   }
 
   try {
@@ -430,11 +430,12 @@ export async function analyzeMeetingSession(
           { complete: completeJson, parseJson: parseAiJson }
         );
       } catch (err) {
-        const message = await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-digest", {
+        const failure = await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-digest", {
           sessionId: t.session.id,
         });
-        await storeMeetingDigest(userId, t.session.id, { error: message });
-        return { ok: false, error: message };
+        // The stored digest keeps the words; the code goes only to whoever is waiting.
+        await storeMeetingDigest(userId, t.session.id, { error: failure.error });
+        return { ok: false, ...failure };
       }
       digest = {
         ...digest,
@@ -487,7 +488,7 @@ export async function analyzeMeetingSession(
       },
     };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-meeting-session") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-meeting-session")) };
   }
 }
 
@@ -520,7 +521,7 @@ export async function getMeetingRecap(id: string): Promise<{ ok: true; recap: Me
       }),
     };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t write the recap", "meetings.get-meeting-recap") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t write the recap", "meetings.get-meeting-recap")) };
   }
 }
 
@@ -530,7 +531,7 @@ export async function discardMeetingSession(id: string): Promise<{ ok: true } | 
     await discardMeetingSessionRow(userId, id);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t discard the meeting", "meetings.discard-meeting-session") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t discard the meeting", "meetings.discard-meeting-session")) };
   }
 }
 
@@ -656,7 +657,7 @@ export async function getMeetingCandidates(): Promise<MeetingCandidatesResult> {
     candidatesCache.set(userId, { at: Date.now(), result });
     return result;
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t read your calendar", "meetings.get-meeting-candidates") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t read your calendar", "meetings.get-meeting-candidates")) };
   }
 }
 
@@ -671,6 +672,6 @@ export async function listMeetingsPage(
     const userId = await requireUserId();
     return { ok: true, ...(await listMeetingsFor(userId, { q, cursor, source })) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t load your meetings", "meetings.list-meetings-page") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t load your meetings", "meetings.list-meetings-page")) };
   }
 }

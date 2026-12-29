@@ -31,6 +31,7 @@ import {
 import { internalFetch } from "@/lib/internal-auth";
 import { trackCaptureDiscarded, trackCaptureFailed } from "@/lib/capture-events";
 import { reportError } from "@/lib/report-error";
+import { storedWords } from "@/lib/errors";
 
 export type CaptureJobRow = typeof captureJobs.$inferSelect;
 
@@ -104,7 +105,7 @@ export function toCaptureJobView(row: Omit<CaptureJobRow, "sourceText">): Captur
     result: row.result ?? null,
     decisions: row.decisions ?? {},
     noteBatchId: row.noteBatchId,
-    error: row.error,
+    error: storedWords(row.error),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

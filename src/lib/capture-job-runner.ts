@@ -81,6 +81,7 @@ import {
   summaryToTakeaways,
 } from "@/lib/capture/person-enrichment";
 import { recordMetAtEvent } from "@/lib/events/store";
+import { withReference } from "@/lib/errors";
 
 export type CaptureRunnerDeps = {
   parse?: typeof runCaptureParse;
@@ -256,13 +257,15 @@ async function runExtraction(id: string, deps: CaptureRunnerDeps): Promise<Captu
     if (err instanceof ClaimLostError) return getCaptureJobById(id);
     // The job row keeps the person's copy; the real error is reported with its reference
     // so "Couldn’t read those notes" is never the only trace of what went wrong.
+    const failure = reportedFailure(err, TOAST_COPY.notesReadFailed, {
+      where: "job.capture.parse",
+      userId: row.userId,
+      extra: { jobId: id, sourceKind: row.sourceKind },
+    });
     const landed = await settleCaptureJob(id, token, {
       status: "failed",
-      error: reportedFailure(err, TOAST_COPY.notesReadFailed, {
-        where: "job.capture.parse",
-        userId: row.userId,
-        extra: { jobId: id, sourceKind: row.sourceKind },
-      }).error,
+      // A row has no column for the code, so it rides in the words; readers take it off.
+      error: withReference(failure.error, failure.ref),
     });
     // Only the runner that held the claim records the outcome; the claim token names the
     // attempt, so a re-run after a retry is a new failure and a replay is not.
@@ -384,13 +387,15 @@ async function runSave(id: string, deps: CaptureRunnerDeps): Promise<CaptureJobR
       }
     }
   } catch (err) {
+    const failure = reportedFailure(err, "Couldn’t save those people — try again?", {
+      where: "job.capture.save",
+      userId: row.userId,
+      extra: { jobId: id },
+    });
     const landed = await settleCaptureJob(id, token, {
       status: "failed",
-      error: reportedFailure(err, "Couldn’t save those people — try again?", {
-        where: "job.capture.save",
-        userId: row.userId,
-        extra: { jobId: id },
-      }).error,
+      // A row has no column for the code, so it rides in the words; readers take it off.
+      error: withReference(failure.error, failure.ref),
     });
     if (landed) {
       trackCaptureFailed(row, "save", err instanceof Error && err.message === "Extract people before saving" ? "not_extracted" : eventErrorKind(err), token);

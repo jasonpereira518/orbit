@@ -394,7 +394,7 @@ export async function updateEvent(
  */
 export async function previewResync(
   eventId: string
-): Promise<{ ok: true; changes: EventFieldChange[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; changes: EventFieldChange[] } | { ok: false; error: string; ref?: string | null }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return { ok: false, error: "That event no longer exists" };
@@ -413,13 +413,8 @@ export async function previewResync(
     const details = await fetchEventPage(event.url);
     return { ok: true, changes: diffEventAgainstPage(event, details) };
   } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof EventPageError
-          ? error.message
-          : await actionFailure(error, "Couldn’t read that page — try again?", "events.preview-resync"),
-    };
+    if (error instanceof EventPageError) return { ok: false, error: error.message };
+    return { ok: false, ...(await actionFailure(error, "Couldn’t read that page — try again?", "events.preview-resync")) };
   }
 }
 
@@ -785,7 +780,7 @@ export async function getEventConnections(): Promise<{
  * a key that will fail silently in a background sync three hours from now, and the user is
  * standing right here with the ability to fix it.
  */
-export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?: string }> {
+export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?: string; ref?: string | null }> {
   const userId = await requireSyncUser();
   await requireReleasedSurface(userId, SURFACE);
   const key = apiKey.trim();
@@ -797,7 +792,7 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
     // Only a 401/403 means the key is wrong. A Luma outage or a network error used to get
     // the same "didn't accept that key" line, sending people to fix a key that was fine.
     if (!(error instanceof LumaAuthError)) {
-      return { ok: false, error: await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma") };
+      return { ok: false, ...(await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma")) };
     }
     return {
       ok: false,
@@ -823,7 +818,7 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
  */
 export async function connectEventbriteKey(
   apiKey: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; ref?: string | null }> {
   const userId = await requireSyncUser();
   await requireReleasedSurface(userId, SURFACE);
   const token = apiKey.trim();
@@ -869,11 +864,11 @@ export async function connectEventbriteKey(
     }
     return {
       ok: false,
-      error: await actionFailure(
+      ...(await actionFailure(
         error,
         "Couldn’t reach Eventbrite just now — try again",
         "events.connect-eventbrite"
-      ),
+      )),
     };
   }
 }
@@ -895,7 +890,7 @@ export async function connectEventbriteKey(
 export async function connectEventFeed(
   provider: "luma_ics" | "partiful_ics",
   feedUrl: string
-): Promise<{ ok: boolean; error?: string; found?: number }> {
+): Promise<{ ok: boolean; error?: string; ref?: string | null; found?: number }> {
   const userId = await requireSyncUser();
   await requireReleasedSurface(userId, SURFACE);
   const raw = feedUrl.trim();
@@ -928,7 +923,7 @@ export async function connectEventFeed(
     }
     return {
       ok: false,
-      error: await actionFailure(error, "That calendar link couldn’t be read — check it and try again?", "events.connect-feed", { provider }),
+      ...(await actionFailure(error, "That calendar link couldn’t be read — check it and try again?", "events.connect-feed", { provider })),
     };
   }
 }

@@ -37,6 +37,7 @@ import { getDb } from "@/db";
 import { captureHandoffs, captureJobs, userSettings } from "@/db/schema";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { appendIngestedBlocks, createCaptureJob, discardCaptureJobRow, markCaptureJobTranscribed } from "@/lib/capture-jobs";
+import { storedWords } from "@/lib/errors";
 
 const SCAN_PREFIX = "orb_scan";
 
@@ -272,5 +273,5 @@ export async function handoffJobFor(userId: string, rawToken: string): Promise<{
     where: and(eq(captureHandoffs.tokenHash, hashHandoffToken(rawToken)), eq(captureHandoffs.userId, userId)),
   });
   if (!row || row.expiresAt.getTime() <= Date.now()) return null;
-  return { captureJobId: row.captureJobId, status: row.status, error: row.error };
+  return { captureJobId: row.captureJobId, status: row.status, error: storedWords(row.error) };
 }

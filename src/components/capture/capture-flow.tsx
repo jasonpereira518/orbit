@@ -572,7 +572,7 @@ export function CaptureFlow({
     await runToastAction({
       run: async () => {
         const res = await discardCaptureJob(discarded.id);
-        if (!res.ok) throw new UserFacingError(res.error);
+        if (!res.ok) throw new UserFacingError(res.error, { ref: res.ref });
       },
       success: "Capture discarded",
       failure: "Couldn’t clear that capture — try again?",

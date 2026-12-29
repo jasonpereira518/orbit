@@ -155,6 +155,7 @@ import {
   turnStore,
 } from "@/lib/chat-turn-resume";
 import { OrbitArt } from "@/components/brand/orbit-art";
+import { rememberRef } from "@/lib/error-ref";
 
 export type ThreadSummary = {
   id: string;
@@ -1453,7 +1454,7 @@ export function ChatPanel({
               // A temporary chat's answer never puts it in the list.
               if (!asTemporary) setThreads((prev) => threadsAfterAnswer(prev, activeId, info.title, landedAt));
             },
-            onError: (message) => {
+            onError: (message, ref) => {
               // A stop is the user's own doing, not a failure: keep whatever arrived and
               // say plainly that it was cut short rather than deleting it and apologising.
               if (controller.signal.aborted) return;
@@ -1474,6 +1475,7 @@ export function ChatPanel({
               } else {
                 // Nothing arrived; there is nothing to keep or reveal into.
                 smoother.cancel();
+                if (ref) rememberRef(message, ref);
                 toast.error(message);
                 setMessages((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== assistantId));
               }
@@ -1681,9 +1683,10 @@ export function ChatPanel({
             onDone: () => {
               landed = true;
             },
-            onError: (message) => {
+            onError: (message, ref) => {
               if (controller.signal.aborted) return;
               smoother.cancel();
+              if (ref) rememberRef(message, ref);
               toast.error(message);
             },
           },
