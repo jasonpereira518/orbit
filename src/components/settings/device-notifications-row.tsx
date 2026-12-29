@@ -56,7 +56,7 @@ export function DeviceNotificationsRow({
         if (result.ok) {
           toast.success(result.message ?? "Test sent", {
             description:
-              "If nothing pops up, check this browser’s notifications in your system settings, and Focus or Do Not Disturb.",
+              "If nothing pops up, check this browser’s notifications in your system settings, and Focus or Do Not Disturb",
             duration: 8000,
             keep: false,
           });
