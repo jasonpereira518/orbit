@@ -122,7 +122,8 @@ export function CaptureView({
 
   return (
     <>
-      <div className="scroll-area flex-1">
+      {/* From the first keystroke: a row hands its value over only once the cursor leaves it. */}
+      <div className="scroll-area flex-1" onInput={() => onDirtyChange?.(true)}>
         <Section title="Orbit will save" hairline={false}>
           <div
             className="mt-0.5"
@@ -133,10 +134,7 @@ export function CaptureView({
                 key={field.key}
                 field={field}
                 autoFocus={draft.focusKey === field.key}
-                onChange={(value) => {
-                  draft.setField(field.key, value);
-                  onDirtyChange?.(true);
-                }}
+                onChange={(value) => draft.setField(field.key, value)}
                 onHover={setHovered}
               />
             ))}
@@ -167,10 +165,7 @@ export function CaptureView({
           <textarea
             rows={2}
             value={draft.howMet}
-            onChange={(e) => {
-              draft.setHowMet(e.target.value);
-              onDirtyChange?.(true);
-            }}
+            onChange={(e) => draft.setHowMet(e.target.value)}
             placeholder="Where does this person fit?"
             className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
           />

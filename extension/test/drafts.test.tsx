@@ -104,6 +104,26 @@ it("a half-typed description survives a page change", async () => {
   expect(p.text()).toContain("isn't saved yet");
 });
 
+it("a name still being corrected survives a page change", async () => {
+  const p = await mountPanel({ tab: AMARA, api: beforeAdding() });
+  await p.click("Amara Osei");
+  await p.type("Who is this?", "Amara Osei-Boateng"); // the cursor is still in the field
+  await p.moveTo(BEN);
+  expect(p.field("Who is this?").value).toBe("Amara Osei-Boateng");
+  expect(p.text()).toContain("isn't saved yet");
+});
+
+it("nor is it lost when the page that was clicked finishes loading", async () => {
+  const p = await mountPanel({ tab: { ...AMARA, status: "loading" }, api: beforeAdding() });
+  await p.clickIcon();
+  await p.click("Amara Osei");
+  await p.type("Who is this?", "Amara Osei-Boateng");
+  await p.moveTo(AMARA);
+  expect(asked(p, "POST /resolve")).toBe(2); // opening the panel, and the click
+  expect(p.field("Who is this?").value).toBe("Amara Osei-Boateng");
+  expect(p.text()).not.toContain("isn't saved yet");
+});
+
 it("saving someone new and then moving shows no warning", async () => {
   const p = await mountPanel({ tab: AMARA, api: beforeAdding() });
   await p.type("Where does this person fit?", "Met at a conference");
