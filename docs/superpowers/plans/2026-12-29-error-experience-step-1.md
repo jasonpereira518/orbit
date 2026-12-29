@@ -526,18 +526,21 @@ assert.match(res.problem.ref, /^[0-9a-f]{8}$/);
 
 ---
 
-### Task 12: Room on the settings page (run before Task 11)
+### Task 12: Room on the pages (run before Task 11)
 
-The pop-up's code is on every page, and it takes `/settings` from 398 KB to 403 KB of a 400 KB limit (`scripts/check-bundle-budget.mjs`). The limit is meant to go down, so this makes room instead of raising it.
+The error code is on every page. After Task 10 `/settings` is at 409 KB, `/capture` at 403 and `/dashboard` at 402 of a 400 KB limit (`scripts/check-bundle-budget.mjs`); before this work they were at 398, 393 and 392. The limit is meant to go down, so this makes room instead of raising it.
+
+What may load later: anything that only matters after a press, and pictures. What may not: the words of a pop-up or an error screen, Try again, and the way home. They have to be there when a download can't be made.
 
 **Files:**
-- Modify: `src/components/settings/data-settings.tsx`, `delete-data-dialog.tsx`, `delete-account-dialog.tsx`
+- Modify: `src/components/settings/data-settings.tsx`, `delete-data-dialog.tsx`, `delete-account-dialog.tsx`; `src/components/error-fallback.tsx`, `src/components/ui/toast-content.tsx`, `src/lib/error-card.ts` as Step 3 needs
 
 - [ ] **Step 1: Measure.** `npm run build`, then `node scripts/dev/bundle-report.mjs --json <file>`; note `app_js_gz_kb` for `/settings`, `/capture`, `/dashboard`, `/` and `/pricing`.
 - [ ] **Step 2: Load the two delete dialogs when they are first opened**, with `next/dynamic` and `ssr: false`, the way `note-batch-result.tsx` loads its dialog. The buttons that open them stay on the page as they are, with the same words and look. The first press opens the dialog, focus goes into it and comes back to the button, and reopening starts empty as today. What the dialogs do, and the typed confirmation, don't change.
-- [ ] **Step 3: Measure again.** Expected: `/settings` at 398 KB or less, and `check-bundle-budget.mjs` exits 0. If it isn't, find the next thing on that page that only matters after a press.
-- [ ] **Step 4: Run** the smokes that read these files, the typecheck and eslint on them → PASS.
-- [ ] **Step 5: Commit** `perf(settings): load the delete dialogs when they are opened`.
+- [ ] **Step 3: Trim what every page carries.** `ErrorFallback` is in a page's first load twice (the root `error.tsx` and the app's), so what it holds counts double: load its Tell Jason part when the screen shows. Load what a pop-up needs only once Tell Jason is pressed (`tell-jason.ts`, `feedback-report.ts`) at the press. Then look for the next largest piece that only matters after a press.
+- [ ] **Step 4: Measure again.** Expected: no app page over 398 KB, the marketing pages no heavier than before this task (`/` 191, `/pricing` 184, `/interest` 159), and `check-bundle-budget.mjs` exits 0.
+- [ ] **Step 5: Run** the smokes that read these files, the typecheck and eslint on them → PASS.
+- [ ] **Step 6: Commit** `perf(settings): load the delete dialogs when they are opened` and `perf(errors): load Tell Jason when it is needed`.
 
 ---
 
