@@ -343,6 +343,10 @@
   "smoke-landing-cards.ts": [
     "src/components/landing"
   ],
+  "smoke-landing-closing.ts": [
+    "src/app/(site)/page.tsx",
+    "src/components/landing/closing.css"
+  ],
   "smoke-legal-pages.ts": [
     "src/app/(site)/(docs)/privacy/page.tsx",
     "src/app/(site)/(docs)/terms/page.tsx"
