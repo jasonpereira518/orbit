@@ -100,6 +100,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-error-toast": "pure",
   "smoke-checkout-failure": "pglite",
   "smoke-error-screen": "pure",
+  "smoke-delete-dialogs": "pure",
   "smoke-toast-actions": "pure",
   "smoke-edit-retry": "pure",
   "smoke-corner-clearance": "pure",

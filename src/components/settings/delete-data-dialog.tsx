@@ -43,9 +43,14 @@ const CONFIRMATION = "delete";
  * Everything here is permanent and there is no export step in between, which is why the
  * typed confirmation is unconditional rather than reserved for the big categories.
  */
-export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
+export function DeleteDataDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   // What the user themselves ticked. The boxes actually rendered as checked are this
   // expanded through `implies` — keeping the two apart is what lets unticking "Contacts"
   // give "Interactions and notes" back rather than stranding it on.
@@ -85,7 +90,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   // Every way out (Cancel, Esc, the backdrop, a finished delete) leaves the dialog blank,
   // so it never reopens with boxes still ticked or the word still typed.
   const close = () => {
-    setOpen(false);
+    onOpenChange(false);
     setPicked(new Set());
     setTyped("");
     setPartial(null);
@@ -139,10 +144,8 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => (next ? setOpen(true) : close())}
+      onOpenChange={(next) => (next ? onOpenChange(true) : close())}
     >
-      <span onClick={() => setOpen(true)}>{trigger}</span>
-
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-destructive">
