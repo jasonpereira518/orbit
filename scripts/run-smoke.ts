@@ -814,6 +814,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-reminders-snooze-backlog": "pglite",
   "smoke-feedback-admin": "pglite",
   "smoke-feedback-submit": "pglite",
+  "smoke-problem-report-route": "pglite",
   "smoke-feedback-thread": "pglite",
   "smoke-provider-connections": "pglite",
   "smoke-provider-status": "pglite",
