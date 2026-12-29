@@ -3,7 +3,7 @@
 import { AlertTriangle, Clock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { dismissFailedSendAction, retryFailedSendAction } from "@/actions/email-compose";
+import { dismissFailedSendAction, listContactPendingSendsAction, retryFailedSendAction } from "@/actions/email-compose";
 import { cancelEmailSendAction } from "@/actions/email-sends";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
 import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
@@ -61,8 +61,12 @@ export function PendingSends({
                 ? `Scheduled ${formatScheduled(new Date(s.scheduledFor), new Date())}`
                 : "Waiting to send";
         const files = s.attachments.length ? ` · ${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}` : "";
+        // The chat it came from can be deleted after this page read the list. Asked before the email
+        // is taken off its schedule, so a call that fails leaves it there.
+        const fresh = async () => (await listContactPendingSendsAction(contactId)).find((r) => r.id === s.id) ?? s;
         // A send tied to its answer needs chat. Hidden, the email opens as an ordinary message.
-        const reopen = () => openCompose(editRequest(contactId, hidden.has("page.chat") ? { ...s, chatMessageId: null } : s));
+        const reopen = (now: PendingSend) =>
+          openCompose(editRequest(contactId, hidden.has("page.chat") ? { ...now, chatMessageId: null } : now));
         return (
           <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
             {failed ? (
@@ -85,9 +89,10 @@ export function PendingSends({
                   disabled={pending}
                   onClick={() =>
                     act(async () => {
-                      // Take it off the schedule first: two copies must never be possible.
+                      const now = await fresh();
+                      // Off the schedule before it opens: two copies must never be possible.
                       const { result } = await cancelEmailSendAction(s.id);
-                      if (result === "canceled") reopen();
+                      if (result === "canceled") reopen(now);
                       else toast.message("Already sent");
                     })
                   }
@@ -136,8 +141,9 @@ export function PendingSends({
                   disabled={pending}
                   onClick={() =>
                     act(async () => {
+                      const now = await fresh();
                       await dismissFailedSendAction(s.id);
-                      reopen();
+                      reopen(now);
                     })
                   }
                 >

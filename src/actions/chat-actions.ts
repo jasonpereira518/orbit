@@ -215,13 +215,13 @@ export async function saveProposedEmail(
  * email from this answer to them is still on record as sent, such as one marked in another window.
  * Any other change is reversed by `undoProposedAction`.
  */
-export async function reopenProposedEmail(messageId: string, contactId: string): Promise<{ ok: boolean }> {
-  const ref = parseInput(proposedEmailReopenSchema, { messageId, contactId }, "chat.reopenProposedEmail");
+export async function reopenProposedEmail(messageId: string, actionId: string, contactId: string): Promise<{ ok: boolean }> {
+  const ref = parseInput(proposedEmailReopenSchema, { messageId, actionId, contactId }, "chat.reopenProposedEmail");
   if (!ref.ok) return { ok: false };
   const userId = await requireUserForSurface("page.chat");
   const target = await chatSendTarget(userId, ref.value.messageId, ref.value.contactId);
   if (target?.sentAt) return { ok: false };
-  await reopenProposedEmails(userId, ref.value.messageId, ref.value.contactId);
+  await reopenProposedEmails(userId, ref.value.messageId, ref.value.contactId, ref.value.actionId);
   return { ok: true };
 }
 

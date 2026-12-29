@@ -62,9 +62,9 @@ export type ContentCheck =
  * The subject and body as they will actually be sent.
  *
  * Both are cleaned of what a reader cannot see (control and zero-width characters, bidi
- * overrides) and the dialog shows the cleaned text, so what is previewed is what goes. A blank
- * subject becomes the default rather than an error: an email needs one and "Following up" is
- * the honest default for a follow-up. A subject is one line, so any line break becomes a space.
+ * overrides), so nothing goes that the person had no way to notice. A blank subject becomes the
+ * default rather than an error: an email needs one and "Following up" is the honest default for
+ * a follow-up. A subject is one line, so any line break becomes a space.
  */
 export function checkContent(input: { subject?: string | null; body: string }): ContentCheck {
   const body = sanitizeDraft(input.body);

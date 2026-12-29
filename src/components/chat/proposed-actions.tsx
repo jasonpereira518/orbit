@@ -191,9 +191,9 @@ function useProposedEmail(messageId: string, action: LiveAction, onSettled: (nex
         void inOrder(async () => {
           // Refused while an email from this answer to them is still on record, marked in another
           // window, say. Then the card is right as it is.
-          const { ok } = await reopenProposedEmail(messageId, contactId);
+          const { ok } = await reopenProposedEmail(messageId, action.id, contactId);
           if (ok) settle({ ...latest.current, status: "proposed", sentAt: null });
-        }).catch(() => toast.error("Couldn’t reopen that email in chat — it still says Done there"));
+        }).catch(() => toast.error("Couldn’t reopen that email in chat — it still says Sent there"));
       },
     });
   };

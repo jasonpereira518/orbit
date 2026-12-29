@@ -229,7 +229,7 @@ async function main() {
       const stored = async (id = a) =>
         (await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, m) }))!.proposedActions!.find((x) => x.id === id)!;
       const save = (body: string, subject = "Coffee in June") => saveProposedEmail(m, a, { subject, body });
-      return { m, a, reminder, storedAction: stored, save, reopen: () => reopenProposedEmail(m, contactId) };
+      return { m, a, reminder, storedAction: stored, save, reopen: () => reopenProposedEmail(m, a, contactId) };
     };
 
     const { m, a, reminder, storedAction, save, reopen } = await seedEmail();

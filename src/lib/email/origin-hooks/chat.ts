@@ -3,9 +3,12 @@ import { reopenProposedEmails } from "@/lib/chat-send-target";
 import { registerOriginHooks } from "@/lib/email/origins";
 import { clearContactFollowUpForUser } from "@/lib/reminder-writes";
 
-/** The email isn't going after all, so the card that proposed it waits again. */
+/**
+ * The email isn't going after all, so the card that proposed it waits again. Not when it may have
+ * gone out: that one still holds its key, and the card could only offer a send that is refused.
+ */
 async function reopenCards(send: EmailSendRecord) {
-  if (!send.originRef) return;
+  if (!send.originRef || send.failureKind === "ambiguous") return;
   for (const contactId of send.contactIds) await reopenProposedEmails(send.userId, send.originRef, contactId);
 }
 
@@ -17,7 +20,6 @@ registerOriginHooks("chat", {
     // Emailing someone from Chat answers their follow-up, as it did before the outbox.
     for (const contactId of send.contactIds) await clearContactFollowUpForUser(send.userId, contactId);
   },
-  // An ambiguous one may have gone out, and still holds its key.
-  onFailed: async (send, kind) => (kind === "ambiguous" ? undefined : reopenCards(send)),
+  onFailed: reopenCards,
   onCanceled: reopenCards,
 });

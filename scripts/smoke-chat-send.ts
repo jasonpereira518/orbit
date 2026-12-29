@@ -11,6 +11,7 @@
  * Local PGlite. Run: npx tsx scripts/smoke-chat-send.ts
  */
 import "./smoke/_env";
+import { run } from "./smoke/_env";
 // These actions go through `requireUserId()`. With no Clerk keys AND NODE_ENV=development,
 // that resolves to demo mode's `demo-user` — the identity seeded below.
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -443,8 +444,11 @@ async function main() {
   sink.propose("create_reminder", { title: "Not an email" });
   sink.propose("draft_email", { contactId: contact!.id, body: "Hi Ben" });
   sink.propose("draft_email", { contactId: other!.id, body: "Hi there" });
+  sink.propose("draft_email", { contactId: contact!.id, body: "Hi Ben, or tea?" });
   const allDone = sink.list().map((a) => ({ ...a, status: "done" as const }));
-  const benWaits = allDone.map((a, i) => (i === 1 ? { ...a, status: "proposed" as const } : a));
+  const withWaiting = (...cards: number[]) => allDone.map((a, i) => (cards.includes(i) ? { ...a, status: "proposed" as const } : a));
+  /** What is on record is by person, so an email that isn't going frees both of his. */
+  const benWaits = withWaiting(1, 3);
   const answerOf = async (userId: string) =>
     (await db.insert(chatMessages).values({ threadId: thread!.id, userId, role: "assistant", content: "x", proposedActions: allDone }).returning())[0]!.id;
   const [cardMsg, theirCardMsg] = [await answerOf(USER), await answerOf("someone-else")];
@@ -460,9 +464,16 @@ async function main() {
   };
 
   let fromCard = await queuedFromCard();
-  check("cancelling the email puts its card back to waiting, and no other card", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(benWaits)));
+  check("cancelling the email puts his cards back to waiting, and no other card", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(benWaits)));
   await db.update(chatMessages).set({ proposedActions: allDone }).where(eq(chatMessages.id, cardMsg));
   check("cancelling it again changes nothing", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(allDone)));
+  fromCard = await queuedFromCard();
+  await db
+    .update(chatMessages)
+    .set({ proposedActions: allDone.map((a, i) => (i === 1 ? { ...a, status: "committing" as const } : a)) })
+    .where(eq(chatMessages.id, cardMsg));
+  await cancelEmailSend(USER, fromCard.id);
+  check("a card whose marking died halfway waits again too", await cardsAre(benWaits));
 
   await queuedFromCard();
   mode = "http400";
@@ -471,13 +482,18 @@ async function main() {
   mode = "network";
   const unsure = [...(await flush()), ...(await flushBlind())].join();
   check("one that may have gone leaves its card done", unsure === "retry,failed" && (await cardsAre(allDone)), unsure);
+  fromCard = await queuedFromCard();
+  mode = "network";
+  const retried = (await flush()).join();
+  const stopped = await cancelEmailSend(USER, fromCard.id);
+  check("and so does cancelling it before it is tried again", retried === "retry" && stopped === "canceled" && (await cardsAre(allDone)), `${retried} ${stopped}`);
 
   fromCard = await queuedFromCard();
   await db.update(emailSends).set({ originRef: theirCardMsg }).where(eq(emailSends.id, fromCard.id));
   await cancelEmailSend(USER, fromCard.id);
   check("nobody else’s card is touched", (await cardsAre(allDone, theirCardMsg)) && (await cardsAre(allDone)));
 
-  const reopen = async (id = cardMsg) => (await reopenProposedEmail(id, contact!.id)).ok;
+  const reopen = async (id = cardMsg) => (await reopenProposedEmail(id, allDone[1]!.id, contact!.id)).ok;
   await queuedFromCard();
   check("a card isn’t reopened while its email is waiting to go", !(await reopen()) && (await cardsAre(allDone)));
   await flush();
@@ -486,8 +502,8 @@ async function main() {
   const marked = await completeFollowUpWithTouch(contact!.id, { channel: "email", notes: "Hi Ben", chatMessageId: cardMsg });
   check("nor while it is marked as sent", !(await reopen()) && (await cardsAre(allDone)));
   await undoFollowUpTouchAction(marked.snapshot);
-  check("it is once the mark is undone", (await reopen()) && (await cardsAre(benWaits)));
-  check("and a card already waiting is fine", (await reopen()) && (await cardsAre(benWaits)));
+  check("it is once the mark is undone, and his other card stays done", (await reopen()) && (await cardsAre(withWaiting(1))));
+  check("and a card already waiting is fine", (await reopen()) && (await cardsAre(withWaiting(1))));
   await reopen(theirCardMsg);
   check("someone else’s card stays as it is", await cardsAre(allDone, theirCardMsg));
 
@@ -509,15 +525,9 @@ async function main() {
   check("the action takes no recipient argument", !/\bto\??:\s*string/.test(src.slice(src.indexOf("export async function sendChatDraftViaGmail"), src.indexOf("}): Promise<ChatSendResult>"))));
   check("the send goes through the outbox, keyed per message and person", /enqueueEmail\(/.test(src) && /idempotencyKey: chatSendExternalId\(/.test(src) && !/sendGmailMessage/.test(src));
 
-  if (failures) {
-    console.error(`\n${failures} check(s) failed`);
-    process.exit(1);
-  }
+  if (failures) throw new Error(`${failures} check(s) failed`);
   console.log("\nAll chat send checks passed");
-  process.exit(0);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// Every script of a run shares one database, and the next one's drain would send what waits here.
+run(() => main().finally(async () => (await getDb()).delete(emailSends).where(eq(emailSends.userId, USER))));

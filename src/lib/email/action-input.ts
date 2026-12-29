@@ -128,8 +128,8 @@ export const chatDraftBlockEditSchema = z
 /** `saveProposedEmail`: which proposal, on which answer. */
 export const proposedEmailRefSchema = z.object({ messageId: z.string().uuid(), actionId: lookupId }).strict();
 
-/** `reopenProposedEmail`: which answer's email, and to whom, as its send is recorded. */
-export const proposedEmailReopenSchema = z.object({ messageId: z.string().uuid(), contactId: z.string().uuid() }).strict();
+/** `reopenProposedEmail`: which proposal, and to whom, as its send is recorded. */
+export const proposedEmailReopenSchema = proposedEmailRefSchema.extend({ contactId: z.string().uuid() });
 
 /** Which draft block in the answer; an answer holds a handful. */
 export const chatDraftBlockIndexSchema = z.number().int().min(0).max(1_000);

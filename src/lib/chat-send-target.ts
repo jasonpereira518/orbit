@@ -63,20 +63,22 @@ export async function chatSendTarget(
 }
 
 /**
- * An answer's email to this person isn't going out: its `draft_email` card, if it says done,
- * waits again. One UPDATE over the stored array and no read first, so nothing done to another
- * card in the same moment is written over.
+ * An answer's email to this person isn't going out: its `draft_email` card, if it says done or was
+ * left halfway there, waits again. The record of a send names the person and not the card, so
+ * without `actionId` every one of theirs does. One UPDATE over the stored array and no read first,
+ * so nothing done to another card in the same moment is written over.
  */
-export async function reopenProposedEmails(userId: string, messageId: string, contactId: string): Promise<void> {
+export async function reopenProposedEmails(userId: string, messageId: string, contactId: string, actionId?: string): Promise<void> {
   if (!isUuid(messageId)) return;
-  const card = { status: "done", args: { tool: "draft_email", input: { contactId } } };
+  const card = { id: actionId, args: { tool: "draft_email", input: { contactId } } };
   const db = await getDb();
   await db
     .update(chatMessages)
     .set({
       proposedActions: sql`(
         SELECT jsonb_agg(
-                 CASE WHEN a.card @> ${JSON.stringify(card)}::jsonb THEN jsonb_set(a.card, '{status}', '"proposed"') ELSE a.card END
+                 CASE WHEN a.card @> ${JSON.stringify(card)}::jsonb AND a.card->>'status' IN ('done', 'committing')
+                      THEN jsonb_set(a.card, '{status}', '"proposed"') ELSE a.card END
                  ORDER BY a.n)
           FROM jsonb_array_elements(${chatMessages.proposedActions}) WITH ORDINALITY AS a(card, n))`,
     })

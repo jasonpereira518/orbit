@@ -454,6 +454,72 @@ test("an edited waiting email offers no way into another person’s email", asyn
   await expect(box.getByRole("button", { name: "Undo" })).toHaveCount(0);
 });
 
+test("Edit on a waiting email asks first whether its answer is still there, and leaves it waiting when it can’t ask", async ({ page }) => {
+  const name = "Wilma Withdrawn";
+  const answer = crypto.randomUUID();
+  const email = {
+    id: crypto.randomUUID(),
+    status: "queued",
+    subject: "Coffee in May",
+    to: ["wilma.withdrawn@example.com"],
+    sendAt: "2099-05-04T09:00:00.000Z",
+    scheduledFor: "2099-05-04T09:00:00.000Z",
+    failureKind: null,
+    origin: "chat",
+    chatMessageId: answer,
+    bodyText: "The waiting email",
+    attachments: [],
+    replyKey: null,
+  };
+  // No mailbox is connected here, so nothing can really be waiting: the page is told that this is,
+  // and so are the two calls Edit makes. By the second one the answer has been deleted.
+  let reading: "fails" | "works" | null = null;
+  let cancels = 0;
+  await page.route("**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const sent = request.postData();
+    const instead = async (from: string | RegExp, to: string) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(from, () => to) });
+    };
+    if (request.headers().rsc && /^\/contacts\/[0-9a-f-]{36}$/.test(url.pathname)) return instead('"sends":[]', `"sends":${JSON.stringify([email])}`);
+    if (sent === `["${email.id}"]`) {
+      cancels++;
+      return instead('"not_found"', '"canceled"');
+    }
+    if (reading && sent === `["${url.pathname.split("/").pop()}"]`) {
+      const works = reading === "works";
+      reading = null;
+      return works ? instead(/^1:\[\]$/m, `1:${JSON.stringify([{ ...email, chatMessageId: null }])}`) : route.abort();
+    }
+    return route.continue();
+  });
+  await addPerson(page, everyDetail(name));
+  const waiting = page.getByRole("region", { name: "Emails in progress" });
+  const edit = waiting.getByRole("button", { name: "Edit", exact: true });
+  const box = composer(page, name);
+
+  await expect(edit).toBeVisible();
+  reading = "fails";
+  await edit.click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Couldn’t reach Orbit" })).toBeVisible();
+  await expect(edit).toBeEnabled();
+  expect(cancels).toBe(0);
+  await expect(box).toHaveCount(0);
+
+  reading = "works";
+  await edit.click();
+  await expect(messageIn(box)).toHaveValue("The waiting email");
+  expect(cancels).toBe(1);
+  await press(box, "Open in Gmail");
+  const marked = page.waitForRequest((r) => Boolean(r.postData()?.includes('"notes":"The waiting email"')));
+  await press(box, "Mark as sent");
+  expect((await marked).postData()).not.toContain(answer);
+  await expect(markedToast(page)).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("the composer from chat fits a phone", async ({ page }) => {
   const name = "Pippa Pocket";
   await addPerson(page, everyDetail(name));
@@ -472,7 +538,7 @@ const proposal = (from: Page | Locator, name: string) => from.getByRole("button"
 const sentLine = (page: Page, name: string) => page.locator("main").getByText(`Sent to ${name} · `);
 /** The arguments of `saveProposedEmail`, and of the calls that mark its card and put it back. */
 const SAVE_CALL = /^\["[0-9a-f-]{36}","[0-9a-f-]{36}",\{/;
-const CARD_CALL = /^\["[0-9a-f-]{36}","[0-9a-f-]{36}"\]$/;
+const CARD_CALL = /^\["[0-9a-f-]{36}"(,"[0-9a-f-]{36}"){1,2}\]$/;
 const cardTold = (page: Page) =>
   page.waitForResponse((r) => CARD_CALL.test(r.request().postData() ?? "") && r.ok(), { timeout: 60_000 });
 
