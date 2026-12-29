@@ -1525,13 +1525,15 @@ export type ClearedFollowUp = {
 /**
  * Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
  * outreach queue, the extension, capture) writes the SAME instant to the reminder and to
- * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing or
- * deleting it ends the follow-up. A different instant is a separate commitment and leaves the
- * clock alone. Returns what Undo needs to put it back.
+ * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so the clock goes
+ * where the reminder goes: to `to`, or nowhere when that is null. A different instant is a
+ * separate commitment and leaves the clock alone. `reminder` is the reminder as it was before.
+ * Returns what Undo needs to put it back.
  */
-async function clearFollowUpOf(
+export async function moveFollowUpOf(
   userId: string,
-  reminder: { contactId: string | null; dueDate: Date | null }
+  reminder: { contactId: string | null; dueDate: Date | null },
+  to: Date | null
 ): Promise<ClearedFollowUp | undefined> {
   if (!reminder.contactId || !reminder.dueDate) return undefined;
   const db = await getDb();
@@ -1543,7 +1545,7 @@ async function clearFollowUpOf(
   if (contact?.nextFollowUpAt?.getTime() !== reminder.dueDate.getTime()) return undefined;
   await db
     .update(contacts)
-    .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
+    .set({ nextFollowUpAt: to, followUpStatus: to ? "pending" : "none", updatedAt: new Date() })
     .where(mine);
   return {
     contactId: reminder.contactId,
@@ -1551,6 +1553,10 @@ async function clearFollowUpOf(
     previousFollowUpStatus: contact.followUpStatus ?? null,
   };
 }
+
+/** Finishing or deleting a reminder ends the follow-up it is. */
+const clearFollowUpOf = (userId: string, reminder: { contactId: string | null; dueDate: Date | null }) =>
+  moveFollowUpOf(userId, reminder, null);
 
 /**
  * Undo `clearFollowUpOf`, only while the clock is still what it left (cleared): a follow-up

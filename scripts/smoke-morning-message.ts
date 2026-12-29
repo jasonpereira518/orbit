@@ -26,6 +26,7 @@ import {
   suggestedReminders,
   userSettings,
 } from "../src/db/schema";
+import { markReminderDone, updateReminder } from "../src/actions/reminders";
 import { POST as morningRoute } from "../src/app/api/reminders/morning/route";
 import { loadTodayDue } from "../src/lib/due-counts";
 import { mayUseMorningMessage, morningAudience } from "../src/lib/morning-message/audience";
@@ -309,6 +310,84 @@ async function main() {
     await recordMentions(U, [moved!], morning(34));
     same("and dropped after that", await left(), [morning(34)]);
     same("for that account only", (await db.select().from(reminderMentions).where(eq(reminderMentions.userId, other))).length, 1);
+  }
+
+  // Edited in the reminder form, which sends a day and no time. The follow-up stays one item.
+  {
+    const env = process.env as Record<string, string | undefined>;
+    const NODE_ENV = env.NODE_ENV;
+    env.NODE_ENV = "development"; // so the real action runs, as `demo-user`
+    const U = "demo-user";
+    await db.insert(userSettings).values({ userId: U, radarDigestTz: TZ }).onConflictDoUpdate({ target: userSettings.userId, set: { radarDigestTz: TZ } });
+    const nine = ny(TODAY, 21); // already tomorrow in UTC
+    const moveTo = addDaysYmd(TODAY, 4);
+    const midnight = (day: string) => new Date(`${day}T00:00:00Z`);
+    /** Someone close with a follow-up at 9pm, and the reminder that is that follow-up. */
+    const booked = async (name: string) => {
+      const who = await person(U, name, { nextFollowUpAt: nine, followUpStatus: "pending" });
+      await makeInner(who);
+      const id = await remind(U, `Follow up with ${name}`, nine, { contactId: who });
+      return { who, id, form: { title: `Follow up with ${name}`, description: null, dueDate: TODAY as string | null, contactId: who as string | null, actionKind: "task" as const } };
+    };
+    /** When the reminder is due, and the person's follow-up date and status. */
+    const dates = async ({ who, id }: { who: string; id: string }) => {
+      const [r] = await db.select().from(reminders).where(eq(reminders.id, id));
+      const [c] = await db.select().from(contacts).where(eq(contacts.id, who));
+      return [r.dueDate, c.nextFollowUpAt, c.followUpStatus];
+    };
+    const reset = () => Promise.all([db.delete(reminders).where(eq(reminders.userId, U)), db.delete(contacts).where(eq(contacts.userId, U))]);
+    const itemsOn = async (day: string) => ids(await load(U, ny(day, 8)));
+    try {
+      const priya = await booked("Priya Shah");
+      await updateReminder(priya.id, { ...priya.form, title: "Send Priya the deck" });
+      same("a new title keeps the time, and the follow-up date with it", await dates(priya), [nine, nine, "pending"]);
+      await updateReminder(priya.id, { dueDate: TODAY });
+      same("so does saving the day it already shows", await dates(priya), [nine, nine, "pending"]);
+      same("it is one item, the reminder", await itemsOn(TODAY), [priya.id]);
+
+      await updateReminder(priya.id, { ...priya.form, dueDate: moveTo });
+      same("a new day moves both", await dates(priya), [midnight(moveTo), midnight(moveTo), "pending"]);
+      same("nothing is said before that day", [await itemsOn(TODAY), await itemsOn(addDaysYmd(moveTo, -1))], [[], []]);
+      same("and one thing on it", await itemsOn(moveTo), [priya.id]);
+      await markReminderDone(priya.id);
+      same("moved and then ticked off, nothing is", [await itemsOn(moveTo), await itemsOn(addDaysYmd(moveTo, 1))], [[], []]);
+      await reset();
+
+      const sam = await booked("Sam Ortiz");
+      await updateReminder(sam.id, { ...sam.form, title: "Call Sam" });
+      await markReminderDone(sam.id);
+      same("renamed and then ticked off, nothing is said either", await itemsOn(addDaysYmd(TODAY, 1)), []);
+      await reset();
+
+      const ada = await booked("Ada Close");
+      await updateReminder(ada.id, { ...ada.form, dueDate: null });
+      same("taking the date off takes both off", await dates(ada), [null, null, "none"]);
+      await reset();
+
+      const grace = await booked("Grace Lin");
+      const lena = await person(U, "Lena Moss", { nextFollowUpAt: nine, followUpStatus: "pending" });
+      await updateReminder(grace.id, { ...grace.form, contactId: lena, dueDate: moveTo });
+      same("given to someone else and moved, it leaves her date alone", await dates(grace), [midnight(moveTo), nine, "pending"]);
+      same("and the other person's", (await dates({ who: lena, id: grace.id }))[1], nine);
+      await reset();
+
+      const mia = await booked("Mia Tane");
+      const other = await remind(U, "Send Mia the photos", ny(TODAY, 10), { contactId: mia.who });
+      await updateReminder(other, { dueDate: moveTo });
+      same("a reminder of another time is not the follow-up", await dates(mia), [nine, nine, "pending"]);
+      await setReminder(mia.id, { status: "done" });
+      await updateReminder(mia.id, { dueDate: moveTo });
+      same("nor is one that is done", (await dates(mia))[1], nine);
+
+      // A row that names someone else's contact must not reach them.
+      const theirs = await person(`${PREFIX}edited-other`, "Otto Outer", { nextFollowUpAt: nine, followUpStatus: "pending" });
+      const stray = await remind(U, "Stray", nine, { contactId: theirs });
+      await updateReminder(stray, { dueDate: moveTo });
+      same("nor another account's person", await dates({ who: theirs, id: stray }), [midnight(moveTo), nine, "pending"]);
+      await reset();
+    } finally {
+      env.NODE_ENV = NODE_ENV;
+    }
   }
 
   // The rows Today leads with, named as its list names them.

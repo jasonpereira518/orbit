@@ -67,7 +67,7 @@ import {
   queryReminderRailCounts,
   queryRemindersPage,
 } from "@/lib/reminders-page-query";
-import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { dueDayOf, ymdInZone } from "@/lib/reminder-due-bucket";
 import {
   completeReminder,
   ensureOutreachSuggestions,
@@ -75,6 +75,7 @@ import {
   getDashboardData,
   maybeRefreshOutreachSuggestions,
   dismissReminder,
+  moveFollowUpOf,
   reopenReminder,
   restoreDismissedReminder,
   snoozeReminder,
@@ -383,7 +384,12 @@ export async function updateReminder(
 
   if (input.title !== undefined) patch.title = requireReminderTitle(input.title);
   if (input.description !== undefined) patch.description = cleanOptionalText(input.description, TEXT_LIMITS.description);
-  if (input.dueDate !== undefined) {
+  // The form sends a day and no time, so the day it already shows is no change: the reminder
+  // keeps its time, which is also what ties it to its person's follow-up.
+  const sameDay =
+    Boolean(input.dueDate && existing.dueDate) &&
+    input.dueDate === dueDayOf(existing.dueDate, await viewerTimeZone(userId));
+  if (input.dueDate !== undefined && !sameDay) {
     patch.dueDate = optionalClientDate(input.dueDate, "due date");
   }
   if (input.contactId !== undefined) {
@@ -417,11 +423,20 @@ export async function updateReminder(
     });
   }
 
+  // Nothing left to write when the only thing sent was the day it already has.
+  if (Object.keys(patch).length === 0) return existing;
+
   const [row] = await db
     .update(reminders)
     .set(patch)
     .where(and(eq(reminders.id, id), eq(reminders.userId, userId)))
     .returning();
+
+  // A follow-up's reminder moved: its person's date moves too, or they are named on both days.
+  const moved = row.dueDate?.getTime() !== existing.dueDate?.getTime();
+  if (moved && existing.status === "pending" && row.contactId === existing.contactId) {
+    if (await moveFollowUpOf(userId, existing, row.dueDate)) revalidatePathIfRequestScoped("/contacts");
+  }
 
   revalidateReminderPaths(row.contactId ?? existing.contactId);
   return row;
