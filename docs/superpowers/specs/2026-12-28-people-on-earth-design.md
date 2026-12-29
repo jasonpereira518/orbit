@@ -127,3 +127,38 @@ Jason, after seeing it: "I want to use a higher quality model of the earth. I wo
 **Towns.** An area's towns are sent with it, and each opens its own people. A town's id is below zero so it can never be mistaken for a light's.
 
 **Left out:** street maps (they need a paid map service, or one that sees who is looking), clouds and live weather, and moving the clock to another hour.
+
+## Sharper up close, and better dots (2026-12-29)
+
+Jason: "I want to make it so that it is higher quality when you zoom in. The dots should also be higher quality. It should not reduce performance or add stuttering though." He picked dot A, the gold bead, from pictures of three, and approved the rest with it ("Build with A").
+
+**Why it looked soft.** NASA's map ends at about 500 m a pixel. At the closest zoom a laptop stretches each of its pixels over one and a half of the screen's, and a sharp screen over two.
+
+**The ground.** One more level, 250 m a pixel, from the European Space Agency's WorldCover project: Sentinel-2 satellites, 2021, land only, free to use with a credit (CC BY 4.0). It lies over NASA's closest level, never instead of it:
+
+- NASA's comes first and always, so nobody waits longer than before. Europe's squares come in over it, from the middle outward.
+- Where Europe has nothing (open sea is plain black), NASA's shows through. The sea is always NASA's, so there is one sea and no square edges in it.
+- Europe's colors are calmed and pulled toward NASA's underneath, so the step from one to the other is in detail and not in color, and names stay readable.
+- All of that happens on the graphics card, only where Europe's squares are.
+
+**Being a good guest.** Their server draws each square when asked, in two to three seconds, and refused or timed out on about 25 at once. So a browser asks for three at a time and lets each one finish, because a finished one is kept by Vercel until the next deploy and by the browser for a year. Orbit's server also lets only three through at a time. After three misses in a row the browser stops asking for a minute and shows NASA's. The same pass-along address serves both maps, so neither of them learns who is looking.
+
+**When it is used.** As soon as NASA's is at about full size and a sheet of Europe's covers all but the edges of the screen. That is the closest zoom on every screen, phones too, up to about 60° north.
+
+**Night.** City lights go one level finer as well, still NASA's.
+
+**The dots.** A gold bead with a bright middle and a thin dark rim, drawn as shapes at the screen's own sharpness. It was a small soft picture, stretched. The glow and the pool of shade around it stay.
+
+**Smoothness.** Quick zooming already paused for up to a quarter of a second on a slowed computer. It wasn't the map: reaching or leaving the closest zoom redrew the whole page, people and all, to gray out one button. Only the buttons redraw now.
+
+**Considered and left out**
+
+| | Why not |
+|---|---|
+| EOX's Sentinel-2 map | Its terms for a paid product are unclear, and its server limits how much you ask |
+| NASA's Landsat map | Came back empty for the places tried |
+| Keeping the whole level in Orbit | About 26,000 squares and 2.5 GB |
+| Mixing the two maps on the server | Uses up Vercel's limits, and needs a picture library this project keeps out of its functions |
+| A closer zoom | Not asked for |
+
+**To settle before it goes live:** the company that runs the European server allows any purpose without heavy load, but another of its pages says commercial use "may entail associated costs". Ask info@terrascope.be. The map itself is free either way.

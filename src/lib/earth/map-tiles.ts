@@ -3,7 +3,8 @@
  *
  * It is NASA's own grid: level 0 is squares of 288 degrees, and every level halves that. Orbit
  * keeps the whole Earth as one small picture, and the squares down to about 2 km a pixel. Closer
- * than that they are NASA's, passed along by `/earth-tiles`, so NASA never sees who is looking.
+ * than that they are NASA's, and the closest of all, over NASA's last, are Europe's. Those are
+ * passed along by `/earth-tiles`, so neither of them ever sees who is looking.
  *
  * Pure: `scripts/smoke-earth-map.ts` holds it to the files that are really there.
  */
@@ -18,9 +19,15 @@ export const EARTH_MAP = "/graph/earth-2";
 export const TILE = 512;
 /** The whole Earth in one picture is as sharp as this. */
 export const BASE_LEVEL = 2;
-export const CLOSEST_LEVEL = 7;
+/** The last of NASA's, 500 m a pixel. */
+export const NASA_LEVEL = 7;
+/** Europe's, 250 m a pixel: land only, by day only, and nothing where it has nothing. */
+export const CLOSEST_LEVEL = 8;
+/** Asked for at once. At about twenty-five, Europe's server turns everyone away. */
+export const CLOSEST_AT_ONCE = 3;
+const EUROPE_LAT = { north: 83, south: -60 };
 export const STORED: Record<Layer, Levels> = { day: { from: 3, to: 5 }, night: { from: 3, to: 4 } };
-/** City lights are soft, so they are one level behind the ground they sit on. */
+/** City lights are soft, so they are one level behind the ground they sit on, and always NASA's. */
 export const NEAR: Record<Layer, Levels> = { day: { from: 6, to: CLOSEST_LEVEL }, night: { from: 5, to: CLOSEST_LEVEL - 1 } };
 
 export function gridOf(level: number) {
@@ -34,6 +41,8 @@ export const density = (level: number) => TILE / gridOf(level).deg;
 export function hasTile(layer: Layer, level: number, row: number, col: number): boolean {
   const { rows, cols } = gridOf(level);
   if (level < STORED[layer].from || level > NEAR[layer].to || row < 0 || col < 0 || row >= rows || col >= cols) return false;
+  const { deg } = gridOf(level);
+  if (layer === "day" && level === CLOSEST_LEVEL && (90 - (row + 1) * deg >= EUROPE_LAT.north || 90 - row * deg <= EUROPE_LAT.south)) return false;
   // NASA has them all, so what is worth asking for is whatever is inside one worth keeping.
   const up = Math.max(0, level - STORED[layer].to);
   const [r, c] = [row >> up, col >> up];
@@ -48,15 +57,33 @@ export const tileUrl = (layer: Layer, level: number, row: number, col: number) =
 /** Canvas pixels in a degree of this view. Nearer the poles squares are narrow, and so need less. */
 export const needFor = (e: Earth, scale: number) => ((e.r * scale * Math.PI) / 180) * Math.sqrt(Math.max(0.2, Math.cos((e.lat * Math.PI) / 180)));
 
-/** The level to show: a little stretched is fine, half again is not. Slow to change its mind. */
-export function levelFor(need: number, was: number, most = CLOSEST_LEVEL): number {
+/** Stretched more than this, a level looks soft. */
+const STRETCH = 0.7;
+/** NASA's level to show: a little stretched is fine, half again is not. Slow to change its mind. */
+export function levelFor(need: number, was: number, most = NASA_LEVEL): number {
   let level = BASE_LEVEL;
-  while (level < most && density(level) < need * 0.7) level++;
+  while (level < most && density(level) < need * STRETCH) level++;
   return level === was - 1 && was <= most && density(level) < need * 0.8 ? was : level;
 }
 
-/** How many squares to hold at once, for a canvas of this many pixels. */
-export const sheetSize = (w: number, h: number) => ({ cols: Math.min(8, Math.ceil(w / 270) + 1), rows: Math.min(6, Math.ceil(h / 366) + 2) });
+/** How many squares to hold at once, for a canvas of this many pixels. Europe's are used smaller. */
+export const sheetSize = (w: number, h: number, level = NASA_LEVEL) =>
+  level === CLOSEST_LEVEL ? { cols: Math.min(8, Math.ceil(w / 200) + 1), rows: Math.min(6, Math.ceil(h / 256) + 1) } : { cols: Math.min(8, Math.ceil(w / 270) + 1), rows: Math.min(6, Math.ceil(h / 366) + 2) };
+
+const MOST_OF_IT = 0.75;
+/**
+ * Whether to lay Europe's squares over NASA's last. Theirs are so much crisper that they are worth
+ * having once NASA's is at about full size, which is as close as a phone gets, as long as a sheet
+ * of them covers all but the edges. `was` is whether they are there now: slow to change its mind too.
+ */
+export function wantsClosest(e: Earth, stage: Stage, scale: number, was: boolean): boolean {
+  const stretched = needFor(e, scale) / density(NASA_LEVEL);
+  if (stretched > 1 / STRETCH) return true;
+  const { cols, rows } = sheetSize(stage.w * scale, stage.h * scale, CLOSEST_LEVEL);
+  const tall = ((e.r * scale * Math.PI) / 180) * gridOf(CLOSEST_LEVEL).deg * (was ? 1.08 : 1);
+  const wide = tall * Math.cos((e.lat * Math.PI) / 180);
+  return stretched > (was ? 0.83 : 0.9) && (cols - 1) * wide >= stage.w * scale * MOST_OF_IT && (rows - 1) * tall >= stage.h * scale * MOST_OF_IT;
+}
 
 export type Square = {
   row: number;

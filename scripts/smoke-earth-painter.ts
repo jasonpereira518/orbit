@@ -55,6 +55,68 @@ const letThrough = async (n = Infinity) => {
   await new Promise((r) => setTimeout(r));
 };
 
+/** Europe's closest squares, over NASA's: when they are asked for, how many at a time, and when not. */
+async function europe(canvas: unknown) {
+  console.log("\nEurope's squares");
+  type Ask = { url: string; answer: (ok: boolean) => void; signal?: AbortSignal | null };
+  let asks: Ask[] = [];
+  let woken = 0;
+  const near = (a: Ask) => a.url.startsWith("/earth-tiles/day/8/");
+  Object.assign(globalThis, {
+    createImageBitmap: async () => ({ width: 2560, height: 1280, close() {} }),
+    fetch: (url: string, init?: RequestInit) => new Promise((done, fail) => {
+      const ask = { url, signal: init?.signal, answer: (ok: boolean) => { asks = asks.filter((a) => a !== ask); done({ ok, status: ok ? 200 : 502, blob: async () => ({}) }); } };
+      asks.push(ask);
+      init?.signal?.addEventListener("abort", () => { asks = asks.filter((a) => a !== ask); fail(new Error("aborted")); });
+    }),
+  });
+  const settle = () => new Promise((r) => setTimeout(r));
+  const painter = earthPainter(canvas as HTMLCanvasElement, () => woken++)!;
+  const loading = painter.load();
+  while (asks.length) { asks[0].answer(true); await settle(); }
+  await loading;
+  const stage = stageFor(1300, 760, false);
+  const draw = (view: View) => painter.draw(earthAt(view, stage), stage, { sun: { lat: 0, lon: 0 }, close: 1, scale: 1.5, atRest: 1.5, still: true });
+  const raleigh = { lat: 35.8, lon: -78.8, zoom: CLOSEST };
+  const rest = async (view: View, n = 30) => { for (let i = 0; i < n; i++) { draw(view); await settle(); } };
+
+  await rest(raleigh);
+  check("NASA's come first, and nobody waits for Europe to see them", asks.length > 8 && !asks.some(near) && asks.some((a) => a.url.startsWith("/earth-tiles/day/7/")), asks.map((a) => a.url).slice(0, 4));
+  for (const a of asks.filter((a) => a.url.includes("/7/")).slice(1)) a.answer(true);
+  await rest(raleigh);
+  check("not even while one of NASA's is still on its way", !asks.some(near));
+  while (asks.some((a) => !near(a))) { asks.find((a) => !near(a))!.answer(true); await rest(raleigh, 2); }
+  await rest(raleigh);
+  check("then Europe is asked, three at a time", asks.filter(near).length === 3 && asks.filter((a) => !near(a)).length === 0, asks.map((a) => a.url));
+  check("and nothing is drawn just to wait for it", draw(raleigh) === false);
+  const [first, before] = [asks.find(near)!, woken];
+  first.answer(true);
+  await settle();
+  check("one that arrives asks for a frame", woken > before);
+  await rest(raleigh, 3);
+  check("and makes room for the next", asks.filter(near).length === 3 && !asks.includes(first));
+
+  const going = asks.filter(near);
+  await rest({ ...raleigh, lat: 44 }, 1);
+  check("looking away doesn't throw away what Europe is drawing", going.every((a) => asks.includes(a) && !a.signal?.aborted));
+  await rest({ ...raleigh, lat: 44 });
+  check("nor ask for more on top of it", asks.filter(near).length === 3, asks.filter(near).length);
+
+  let turns = 0;
+  while (asks.length && turns++ < 200) { asks[0].answer(true); await rest(raleigh, 2); }
+  check("it all comes in, in the end", turns < 200 && !draw(raleigh), turns);
+  const tokyo = { lat: 35.7, lon: 139.7, zoom: CLOSEST };
+  await rest(tokyo);
+  while (asks.some((a) => !near(a))) { asks.find((a) => !near(a))!.answer(true); await rest(tokyo, 2); }
+  await rest(tokyo);
+  for (const a of asks.filter(near)) a.answer(false);
+  await rest(tokyo);
+  check("three misses, and Europe is left alone", asks.length === 0, asks.map((a) => a.url));
+  await rest({ ...tokyo, lon: 136 });
+  check("NASA isn't", asks.some((a) => a.url.startsWith("/earth-tiles/day/7/")) && !asks.some(near), asks.map((a) => a.url).slice(0, 4));
+  painter.destroy();
+}
+
 async function main() {
   const canvas = { getContext: () => gl, addEventListener() {}, removeEventListener() {}, width: 0, height: 0 };
   Object.assign(globalThis, {
@@ -98,6 +160,7 @@ async function main() {
   painter.destroy();
   await letThrough();
   check("and so is every picture", seen.open === 0, seen.open);
+  await europe(canvas);
 
   if (failures) {
     console.error(`\n${failures} check(s) failed.`);

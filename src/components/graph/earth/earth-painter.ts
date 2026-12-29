@@ -1,6 +1,6 @@
 import type { Earth, Stage } from "@/lib/earth/camera";
 import type { LatLon } from "@/lib/earth/earth-types";
-import { BASE_LEVEL, CLOSEST_LEVEL, EARTH_MAP, STORED, TILE, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, type Layer, type Square } from "@/lib/earth/map-tiles";
+import { BASE_LEVEL, CLOSEST_AT_ONCE, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, STORED, TILE, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, wantsClosest, type Layer, type Square } from "@/lib/earth/map-tiles";
 
 /**
  * Draws the Earth, lit by the sun where it really is. A ball is simple enough to work out per
@@ -8,6 +8,8 @@ import { BASE_LEVEL, CLOSEST_LEVEL, EARTH_MAP, STORED, TILE, gridOf, hasTile, le
  *
  * The whole Earth is one small picture. Over it lie at most two sheets of sharper squares: the one
  * this view wants, and the best of what was there before, which shows until the new one is in.
+ * Closest of all they are NASA's last and, over it, Europe's: far crisper, but slow to arrive, land
+ * only, and in colors of their own. So NASA's is always there first, and always the sea.
  */
 export type EarthPainter = {
   /** The whole Earth, by day and by night. */
@@ -30,7 +32,7 @@ export type Drawing = {
 
 /** A map still on its way after this long is given up on: the lights are shown without it. */
 const MAP_WAIT_MS = 20_000;
-/** NASA didn't answer this many times in a row: leave it alone a while, and show Orbit's own map. */
+/** NASA, or Europe, didn't answer this many times in a row: leave it alone a while, and show what's under it. */
 const MISSES = 3;
 const REST_MS = 60_000;
 const FADE_MS = 260;
@@ -48,7 +50,7 @@ const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D dayMap, nightMap;   // the whole Earth
 uniform sampler2D dayA, nightA, dayB, nightB; // sheets of squares; B lies over A
-uniform vec4 whereA, whereB;          // first column, first row, columns across the whole map, 1 if there
+uniform vec4 whereA, whereB;          // first column, first row, columns across the whole map, 1 if there, 2 if Europe's
 uniform vec4 whereNightA, whereNightB;
 uniform vec4 sizeA, sizeB;            // columns and rows by day, then by night
 uniform vec4 shown[${MOST_SQUARES}]; // how far each square has faded in: day and night of A, then of B
@@ -80,6 +82,25 @@ vec4 spot(vec4 where, vec2 n, vec2 at) {
   vec2 grow = vec2(where.z, where.z * .5) / n; \
   if (k > 0.) c = mix(c, textureGrad(sheet, s.xy, dx * grow, dy * grow).rgb, k); }
 
+const vec3 LIGHT = vec3(.30, .59, .11);
+// Water is blue for how bright it is: the deep sea is nearly black, and ice nearly white.
+float wet(vec3 g) {
+  float blueness = g.b - max(g.r, g.g * .86);
+  return max(smoothstep(.02, .16, blueness), smoothstep(.25, .5, blueness / (g.b + .01)));
+}
+// Europe's squares over NASA's ground. Black is nothing there, so NASA's stays; so does its sea,
+// up to where the photograph has land. The rest is calmed, or names could not be read over it, and
+// pulled toward the colors under it, so that coming closer changes the detail and not the color.
+vec3 photograph(vec3 c, vec4 s, float k, vec2 gx, vec2 gy) {
+  vec3 t = textureGrad(dayB, s.xy, gx, gy).rgb, around = textureLod(dayB, s.xy, 3.).rgb;
+  float dry = min(1., smoothstep(0., .05, t.r - t.b * .92) + smoothstep(.30, .45, t.r));
+  k *= (1. - wet(c) * (1. - dry)) * smoothstep(.03, .10, max(around.r, max(around.g, around.b)));
+  t = mix(t, around, .22);
+  t = mix(vec3(dot(t, LIGHT)), t, 1.05) * vec3(.80, .92, .70);
+  t = mix(t, t * (c + .05) / (dot(c, LIGHT) + .05), .35);
+  return mix(c, t, k);
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x, size.y * scale - gl_FragCoord.y) / scale;
   vec2 q = (p - ball.xy) / ball.z * vec2(1., -1.);
@@ -102,12 +123,14 @@ void main() {
 
   vec3 ground = textureGrad(dayMap, at, dx, dy).rgb;
   LAY(ground, dayA, whereA, sizeA.xy, x)
-  LAY(ground, dayB, whereB, sizeB.xy, z)
-  float light = dot(ground, vec3(.30, .59, .11));
-  // Water is blue for how bright it is: the deep sea is nearly black, and ice nearly white. The
-  // deepest lakes are drawn black outright.
-  float blueness = ground.b - max(ground.r, ground.g * .86);
-  float water = max(max(smoothstep(.02, .16, blueness), smoothstep(.25, .5, blueness / (ground.b + .01))), 1. - smoothstep(.03, .06, light));
+  if (whereB.w > 1.5) {
+    vec4 s = spot(whereB, sizeB.xy, at);
+    float k = s.z * shown[int(s.w + .5)].z;
+    vec2 grow = vec2(whereB.z, whereB.z * .5) / sizeB.xy;
+    if (k > 0.) ground = photograph(ground, s, k, dx * grow, dy * grow);
+  } else LAY(ground, dayB, whereB, sizeB.xy, z)
+  float light = dot(ground, LIGHT);
+  float water = max(wet(ground), 1. - smoothstep(.03, .06, light)); // the deepest lakes are drawn black outright
 
   vec3 c = vec3(0.);
   if (day > 0.) {
@@ -151,6 +174,11 @@ type Cell = { key: string; state: "coming" | "here" | "never"; since: number; st
 /** One layer of a sheet: a texture, and what is in each of its places. */
 type Pane = { layer: Layer; cols: number; rows: number; col: number; row: number; level: number; texture: WebGLTexture; cells: (Cell | null)[]; shown: Float32Array; touched: boolean };
 type Sheet = { level: number; day: Pane; night: Pane };
+/** Every square on screen is there; or at least none is still to come. */
+type Filled = { here: boolean; settled: boolean };
+/** Whose server a square is on. Not Orbit's own. */
+type Source = "nasa" | "europe";
+const isEuropes = (p: Pane) => p.layer === "day" && p.level === CLOSEST_LEVEL;
 
 const mod = (n: number, by: number) => ((n % by) + by) % by;
 const RAD = Math.PI / 180;
@@ -166,8 +194,10 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   const baseAt: Partial<Record<Layer, WebGLTexture>> = {};
   let sheets: Sheet[] = [];
   let level = BASE_LEVEL;
-  let missed = 0;
-  let restUntil = 0;
+  const missed: Record<Source, number> = { nasa: 0, europe: 0 };
+  const restUntil: Record<Source, number> = { nasa: 0, europe: 0 };
+  /** How many of Europe's are on their way. */
+  let coming = 0;
   let asks = 0;
   /** There was more to ask for than one frame allows. */
   let hungry = false;
@@ -255,8 +285,8 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
     });
   }
 
-  /** The same ground from the whole-Earth picture, for a square with nothing of its own to say. */
-  function fromBase(p: Pane, square: Square): TexImageSource | null {
+  /** The same ground from the whole-Earth picture, for a square with nothing of its own to say. Europe's are see-through where they are black. */
+  function plain(p: Pane, square: Square): TexImageSource | null {
     const picture = base[p.layer];
     if (!picture) return null;
     if (!small) {
@@ -265,6 +295,10 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       small = c.getContext("2d", { alpha: false });
     }
     if (!small) return null;
+    if (isEuropes(p)) {
+      small.clearRect(0, 0, TILE, TILE);
+      return small.canvas;
+    }
     const { deg } = gridOf(p.level);
     const k = picture.width / 360;
     small.drawImage(picture, square.col * deg * k, square.row * deg * k, deg * k, deg * k, 0, 0, TILE, TILE);
@@ -277,26 +311,32 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   }
 
   async function fetchSquare(p: Pane, cell: Cell, slot: number, square: Square) {
-    const near = p.level > STORED[p.layer].to;
+    const from: Source | null = isEuropes(p) ? "europe" : p.level > STORED[p.layer].to ? "nasa" : null;
     try {
-      const res = await fetch(tileUrl(p.layer, p.level, square.row, square.col), { signal: cell.stop!.signal, priority: "low" });
+      const res = await fetch(tileUrl(p.layer, p.level, square.row, square.col), { signal: cell.stop?.signal, priority: "low" });
       if (!res.ok) throw new Error(`The Earth's map answered ${res.status}`);
       const picture = await createImageBitmap(await res.blob());
+      if (from) missed[from] = 0;
       if (gone || p.cells[slot] !== cell) return picture.close();
-      if (near) missed = 0;
       waiting.push({ pane: p, cell, slot, picture });
       onChange();
     } catch {
-      if (cell.stop!.signal.aborted || p.cells[slot] !== cell) return;
+      if (cell.stop?.signal.aborted) return;
+      if (from && ++missed[from] >= MISSES) [missed[from], restUntil[from]] = [0, performance.now() + REST_MS];
+      if (p.cells[slot] !== cell) return;
       // Whatever is under it shows instead. Moving away and back asks again.
       cell.state = "never";
-      if (near && ++missed >= MISSES) [missed, restUntil] = [0, performance.now() + REST_MS];
       onChange();
+    } finally {
+      if (from === "europe") {
+        coming--;
+        if (!gone) onChange(); // there is room to ask for the next
+      }
     }
   }
 
-  /** Points a pane at what is on screen, and asks for what it doesn't have. True once it is all there. */
-  function aim(p: Pane, earth: Earth, stage: Stage, asking: boolean): boolean {
+  /** Points a pane at what is on screen, and asks for what it doesn't have. */
+  function aim(p: Pane, earth: Earth, stage: Stage, asking: boolean): Filled {
     const { col, row, squares } = squaresFor(earth, stage, p.level, p, p.col);
     [p.col, p.row] = [col, row];
     const now = performance.now();
@@ -310,6 +350,9 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       p.cells[slot] = null;
       p.shown[slot] = 0;
       if (!asking) continue;
+      const real = hasTile(p.layer, p.level, square.row, square.col);
+      // The next one is asked for when one of these is done, so there is no need of a frame until then.
+      if (real && isEuropes(p) && coming >= CLOSEST_AT_ONCE) continue;
       if (asks === 0) {
         hungry = true;
         continue;
@@ -317,14 +360,16 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       asks--;
       const cell: Cell = { key, state: "coming", since: now };
       p.cells[slot] = cell;
-      if (hasTile(p.layer, p.level, square.row, square.col)) {
-        cell.stop = new AbortController();
+      if (real) {
+        // One of Europe's is let finish, wanted or not: they have drawn it by then, and it is kept.
+        if (isEuropes(p)) coming++;
+        else cell.stop = new AbortController();
         void fetchSquare(p, cell, slot, square);
       } else {
         // Nothing is not the same as empty: its neighbors blur into it at the seam.
-        const plain = fromBase(p, square);
-        if (plain) put(p, slot, plain);
-        [cell.state, cell.since] = [plain ? "here" : "never", -Infinity];
+        const picture = plain(p, square);
+        if (picture) put(p, slot, picture);
+        [cell.state, cell.since] = [picture ? "here" : "never", -Infinity];
       }
     }
     // A place that has moved out of the sheet holds the wrong ground until it is filled again.
@@ -336,33 +381,44 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       p.cells[slot] = null;
       p.shown[slot] = 0;
     });
-    return squares.every((s) => p.cells[mod(s.row, p.rows) * p.cols + mod(s.at, p.cols)]?.state === "here");
+    const on = squares.map((s) => p.cells[mod(s.row, p.rows) * p.cols + mod(s.at, p.cols)]?.state ?? "coming");
+    return { here: on.every((s) => s === "here"), settled: !on.includes("coming") };
   }
 
   /** Both halves of a sheet. City lights below the first level are in the whole-Earth picture. */
-  function aimSheet(s: Sheet, earth: Earth, stage: Stage): boolean {
-    // One finer than wanted is on its way out, and NASA's are only asked for while they are wanted.
-    const asking = s.level === level || (s.level < level && s.level <= STORED.day.to);
+  function aimSheet(s: Sheet, earth: Earth, stage: Stage): Filled {
+    // One finer than wanted is on its way out, and NASA's are only asked for while they are wanted,
+    // which they always are under Europe's.
+    const asking = s.level === level || (s.level < level && (s.level <= STORED.day.to || level === CLOSEST_LEVEL));
     const all = aim(s.day, earth, stage, asking);
     if (s.night.level > BASE_LEVEL) aim(s.night, earth, stage, asking);
     return all;
   }
   function choose(earth: Earth, stage: Stage, atRest: number) {
     [asks, hungry] = [ASKS_PER_FRAME, false];
-    const most = performance.now() < restUntil ? STORED.day.to : CLOSEST_LEVEL;
-    level = levelFor(needFor(earth, atRest), Math.min(level, most), most);
-    const size = sheetSize(stage.w * atRest, stage.h * atRest);
+    const now = performance.now();
+    const most = now < restUntil.nasa ? STORED.day.to : NASA_LEVEL;
+    const nasas = levelFor(needFor(earth, atRest), Math.min(level, most), most);
+    level = nasas === NASA_LEVEL && now >= restUntil.europe && wantsClosest(earth, stage, atRest, level === CLOSEST_LEVEL) ? CLOSEST_LEVEL : nasas;
+    const sizeAt = (l: number) => sheetSize(stage.w * atRest, stage.h * atRest, l);
     const drop1 = (s: Sheet) => {
       drop(s);
       sheets = sheets.filter((o) => o !== s);
     };
-    for (const s of sheets) if (s.day.cols !== size.cols || s.day.rows !== size.rows || s.level > most) drop1(s);
+    const fits = ({ level: l, day }: Sheet) => day.cols === sizeAt(l).cols && day.rows === sizeAt(l).rows && (l <= most || (l === CLOSEST_LEVEL && most === NASA_LEVEL));
+    for (const s of sheets) if (!fits(s)) drop1(s);
+    // Europe's never lies on anything but NASA's last.
+    const under = sheets.findIndex((s) => s.level === NASA_LEVEL);
+    if (under < 0) for (const s of sheets) if (s.level === CLOSEST_LEVEL) drop1(s);
     const full = sheets.map((s) => aimSheet(s, earth, stage));
     if (level === BASE_LEVEL || sheets.some((s) => s.level === level)) return;
+    const next = level === CLOSEST_LEVEL && under < 0 ? NASA_LEVEL : level;
+    if (next === CLOSEST_LEVEL && !full[under].settled) return;
     // Room for one more. Coming closer, keep the sharper if it is all there; otherwise the coarser,
     // which covers more and will be whole sooner.
-    if (sheets.length === 2) drop1(level > sheets[1].level && full[1] ? sheets[0] : sheets[1]);
-    const made: Sheet = { level, day: pane("day", level, size.cols, size.rows), night: pane("night", level - 1, Math.ceil(size.cols / 2) + 1, Math.ceil(size.rows / 2) + 1) };
+    if (sheets.length === 2) drop1(next > sheets[1].level && (next === CLOSEST_LEVEL || full[1].here) ? sheets[0] : sheets[1]);
+    const size = sizeAt(next);
+    const made: Sheet = { level: next, day: pane("day", next, size.cols, size.rows), night: pane("night", next - 1, Math.ceil(size.cols / 2) + 1, Math.ceil(size.rows / 2) + 1) };
     sheets = [...sheets, made].sort((a, b) => a.level - b.level);
     aimSheet(made, earth, stage);
   }
@@ -409,7 +465,7 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
     const across = (p: Pane) => 360 / gridOf(p.level).deg;
     bind(unit, day.texture);
     bind(unit + 1, night.texture);
-    gl.uniform4f(uniform(`where${name}`), day.col, day.row, across(day), 1);
+    gl.uniform4f(uniform(`where${name}`), day.col, day.row, across(day), isEuropes(day) ? 2 : 1);
     gl.uniform4f(uniform(`whereNight${name}`), night.col, night.row, across(night), night.level > BASE_LEVEL ? 1 : 0);
     gl.uniform4f(uniform(`size${name}`), day.cols, day.rows, night.cols, night.rows);
   }

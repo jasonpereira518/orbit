@@ -30,7 +30,7 @@ export type Scene = {
 export type ZoomEnds = { closest: boolean; furthest: boolean };
 export type SceneEvents = {
   onPick(place: number | null): void;
-  /** Whether there is any further to go. */
+  /** Whether there is any further to go. Said in the middle of a frame, so do little with it. */
   onZoom(ends: ZoomEnds): void;
 };
 
@@ -140,7 +140,6 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   names.append(tip);
 
   const glow = stamp([[0, "rgba(255,206,110,.75)"], [0.22, "rgba(246,178,70,.34)"], [0.55, "rgba(226,140,40,.09)"], [1, "rgba(200,110,20,0)"]]);
-  const core = stamp([[0, "#fffaf0"], [0.5, "#ffe5a8"], [1, "rgba(255,196,92,0)"]]);
   // On a sunlit coast gold needs something dark behind it.
   const shade = stamp([[0, "rgba(4,9,20,.66)"], [0.45, "rgba(4,9,20,.36)"], [1, "rgba(4,9,20,0)"]]);
 
@@ -290,6 +289,20 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     ctx.globalAlpha = 1;
   }
 
+  /** A gold bead: a thin dark rim, gold, a paler dome and a bright middle. Shapes, so it is sharp at any size. */
+  function bead(x: number, y: number, r: number) {
+    disc(x, y, r + Math.min(1.3, r * 0.5), "rgba(7,11,22,.6)");
+    disc(x, y, r, "#f0b542");
+    disc(x, y - r * 0.06, r * 0.82, "#ffd987");
+    disc(x, y - r * 0.06, r * 0.46, "#fffaf0");
+  }
+  function disc(x: number, y: number, r: number, color: string) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 7);
+    ctx.fill();
+  }
+
   function drawLights(e: Earth) {
     seen = [];
     const crowd = lightScale(cities, stage, view.zoom);
@@ -316,10 +329,13 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       const r = light.core * size;
       ctx.globalAlpha = up * Math.sqrt(crowd) * (1 - 0.3 * day);
       ctx.drawImage(glow, x - r * 6.5, y - r * 6.5, r * 13, r * 13);
-      ctx.globalAlpha = up;
-      ctx.drawImage(core, x - r * 1.25, y - r * 1.25, r * 2.5, r * 2.5);
     }
     ctx.globalCompositeOperation = "source-over";
+    for (let i = seen.length - 1; i >= 0; i--) {
+      const { light, x, y, lit: up } = seen[i];
+      ctx.globalAlpha = up;
+      bead(x, y, Math.max(2.6 * crowd, light.core * size * 1.02));
+    }
     ctx.globalAlpha = 1;
     ctx.strokeStyle = "rgba(253,224,150,.95)";
     ctx.lineWidth = 1.4;

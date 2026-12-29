@@ -43,7 +43,11 @@ export function EarthPlaces({ places, open, onPick }: { places: EarthPlace[]; op
         <a href="https://visibleearth.nasa.gov" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
           NASA
         </a>
-        .
+        . Close up: ©{" "}
+        <a href="https://esa-worldcover.org" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
+          ESA WorldCover project 2021
+        </a>
+        , contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium (CC BY 4.0).
       </p>
     </div>
   );

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Home, MapPin, Minus, Plus } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { getEarth } from "@/actions/earth";
-import { EARTH_PILL, EARTH_ROUND } from "@/components/graph/earth/earth-look";
+import { EARTH_PILL } from "@/components/graph/earth/earth-look";
 import { EarthPeopleList, people } from "@/components/graph/earth/earth-people";
 import { EarthPlaces } from "@/components/graph/earth/earth-places";
-import { createScene, type Scene, type ZoomEnds } from "@/components/graph/earth/earth-scene";
+import { createScene, type Scene } from "@/components/graph/earth/earth-scene";
 import { EarthSearch } from "@/components/graph/earth/earth-search";
+import { EarthZoom, zoomEnds } from "@/components/graph/earth/earth-zoom";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PANEL_GAP, PANEL_W, stageFor } from "@/lib/earth/camera";
 import { lightWith, type EarthData, type EarthPlace } from "@/lib/earth/earth-types";
@@ -28,7 +29,7 @@ export function EarthView({ shown }: { shown: boolean }) {
   const [failed, setFailed] = useState(false);
   const [panel, setPanel] = useState<EarthPanel | null>(start?.panel ?? null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [ends, setEnds] = useState<ZoomEnds>({ closest: false, furthest: false });
+  const [ends] = useState(zoomEnds);
   /** The browser can't draw it, so the list of places stands in. */
   const [flat, setFlat] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -57,7 +58,7 @@ export function EarthView({ shown }: { shown: boolean }) {
     const root = rootRef.current!;
     const made = createScene(sceneAt.current!, {
       onPick: (id) => setPanel(id === null ? null : { place: id }),
-      onZoom: setEnds,
+      onZoom: (next) => ends.set(next),
     });
     scene.current = made;
     if (!made) setFlat(true);
@@ -68,7 +69,7 @@ export function EarthView({ shown }: { shown: boolean }) {
       made?.destroy();
       scene.current = null;
     };
-  }, []);
+  }, [ends]);
 
   useEffect(() => scene.current?.show(shown), [shown]);
   useEffect(() => scene.current?.setStage(stageFor(size.w, size.h, panel !== null), place), [size, panel, place]);
@@ -181,20 +182,7 @@ export function EarthView({ shown }: { shown: boolean }) {
               {people(data.unplaced)} {data.unplaced === 1 ? "has" : "have"} no city yet
             </button>
           )}
-          {!flat && (
-            <div className="absolute bottom-3 z-20 flex gap-2 transition-[right] duration-base ease-house" style={{ right: side || PANEL_GAP }}>
-              {/* aria-disabled, not disabled: a button that stops working under your finger loses the focus too. */}
-              <button type="button" aria-label="Go further out" title="Further" aria-disabled={ends.furthest} onClick={() => scene.current?.zoomBy(-1)} className={EARTH_ROUND}>
-                <Minus className="size-4" aria-hidden />
-              </button>
-              <button type="button" aria-label={open ? `Come closer to ${open.name}` : "Come closer"} title="Closer" aria-disabled={ends.closest} onClick={() => scene.current?.zoomBy(1)} className={EARTH_ROUND}>
-                <Plus className="size-4" aria-hidden />
-              </button>
-              <button type="button" aria-label="Back to where it opened" title="Home" onClick={() => scene.current?.home()} className={EARTH_ROUND}>
-                <Home className="size-4" aria-hidden />
-              </button>
-            </div>
-          )}
+          {!flat && <EarthZoom ends={ends} scene={scene} city={open?.name} right={side || PANEL_GAP} />}
         </>
       )}
 

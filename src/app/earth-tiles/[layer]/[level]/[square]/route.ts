@@ -1,19 +1,24 @@
 /**
- * NASA's closest map squares, passed along, for someone zoomed right in on the Earth.
+ * The closest map squares, NASA's and Europe's, passed along for someone zoomed right in on the Earth.
  *
- * The browser could ask NASA itself, but then NASA would see whose computer is looking at which
+ * The browser could ask them itself, but then they would see whose computer is looking at which
  * city. This asks with nothing of theirs attached. (A rewrite would not do: it sends the whole
  * request on, cookies included.) The CDN keeps each square for a year, or until the next deploy.
  *
  * Public on purpose, like the squares in `public/`: the address ends in `.jpg`, so the proxy and its
- * session check never run. What it can fetch is only the squares `hasTile` knows, from one host.
+ * session check never run. What it can fetch is only the squares `hasTile` knows, from two hosts.
  *
  * No maxDuration: a distinct value makes its own Vercel function, and Hobby caps a deployment.
  */
-import { NEAR, hasTile, tileUrl, type Layer } from "@/lib/earth/map-tiles";
+import { atMost } from "@/lib/earth/at-most";
+import { europeTile } from "@/lib/earth/europe-tile";
+import { CLOSEST_AT_ONCE, CLOSEST_LEVEL, NEAR, hasTile, tileUrl, type Layer } from "@/lib/earth/map-tiles";
 import { nasaTile } from "@/lib/earth/nasa-tile";
 
 const GIVE_UP_MS = 8_000;
+/** Europe's server draws each square when asked. */
+const EUROPE_GIVE_UP_MS = 15_000;
+const takeTurns = atMost(CLOSEST_AT_ONCE, 24);
 const YEAR = "public, max-age=31536000, s-maxage=31536000, immutable";
 /** Ten times the largest there is. */
 const MOST_BYTES = 1_000_000;
@@ -21,7 +26,7 @@ const MOST_BYTES = 1_000_000;
 const none = (status: number) => new Response(null, { status, headers: { "Cache-Control": status === 404 ? "public, max-age=86400" : "no-store" } });
 
 export async function GET(req: Request, { params }: { params: Promise<{ layer: string; level: string; square: string }> }) {
-  // The CDN keeps every spelling of an address apart, so `?1`, `?2` and on would each ask NASA again.
+  // The CDN keeps every spelling of an address apart, so `?1`, `?2` and on would each be asked for again.
   if (/[?%]/.test(req.url)) return none(404);
   const asked = await params;
   if (!Object.hasOwn(NEAR, asked.layer)) return none(404);
@@ -31,13 +36,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ layer: s
   if (![level, row, col].every(Number.isInteger) || level < NEAR[layer].from || !hasTile(layer, level, row, col) || tileUrl(layer, level, row, col) !== `/earth-tiles/${layer}/${asked.level}/${asked.square}`) return none(404);
 
   try {
-    const res = await fetch(nasaTile(layer, level, row, col), { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(GIVE_UP_MS) });
-    if (!res.ok || res.headers.get("content-type") !== "image/jpeg") return none(502);
-    const picture = await res.arrayBuffer();
+    const ask = async (url: string, ms: number) => {
+      const res = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(ms) });
+      return res.ok && res.headers.get("content-type") === "image/jpeg" ? res.arrayBuffer() : null;
+    };
+    const europe = layer === "day" && level === CLOSEST_LEVEL;
+    const picture = await (europe ? takeTurns(() => ask(europeTile(row, col), EUROPE_GIVE_UP_MS)) : ask(nasaTile(layer, level, row, col), GIVE_UP_MS));
+    if (!picture) return none(502);
     if (picture.byteLength === 0 || picture.byteLength > MOST_BYTES) return none(502);
     return new Response(picture, { headers: { "Content-Type": "image/jpeg", "Cache-Control": YEAR } });
   } catch {
-    // The Earth shows Orbit's own, softer map there instead.
+    // The Earth shows the softer map it already has there instead.
     return none(502);
   }
 }
