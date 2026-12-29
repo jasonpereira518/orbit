@@ -213,23 +213,38 @@ export async function chargeEmailBurst(userId: string): Promise<EnqueueResult | 
   }
 }
 
-/** Undo. Only a row nobody has claimed yet can be canceled. */
+export type CancelResult = "canceled" | "maybe_sent" | "already_sent" | "not_found";
+
+/**
+ * Undo. Only a row nobody has claimed yet can be canceled. `maybe_sent` is a row whose earlier
+ * attempt may have reached them: it stops, but nothing may say that nothing went out. `forEdit`
+ * leaves such a row alone, because its text sent again would be a second copy.
+ */
 export async function cancelEmailSend(
   userId: string,
-  id: string
-): Promise<"canceled" | "already_sent" | "not_found"> {
+  id: string,
+  opts: { forEdit?: boolean } = {}
+): Promise<CancelResult> {
   const db = await getDb();
   const canceled = await db
     .update(emailSends)
     .set({ status: "canceled", updatedAt: new Date() })
-    .where(and(eq(emailSends.id, id), eq(emailSends.userId, userId), eq(emailSends.status, "queued")))
+    .where(
+      and(
+        eq(emailSends.id, id),
+        eq(emailSends.userId, userId),
+        eq(emailSends.status, "queued"),
+        opts.forEdit ? sql`${emailSends.failureKind} IS DISTINCT FROM 'ambiguous'` : undefined
+      )
+    )
     .returning();
-  if (canceled.length) return "canceled";
+  if (canceled.length) return canceled[0].failureKind === "ambiguous" ? "maybe_sent" : "canceled";
   const existing = await db.query.emailSends.findFirst({
     where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
-    columns: { status: true },
+    columns: { status: true, failureKind: true },
   });
   if (!existing) return "not_found";
+  if (existing.failureKind === "ambiguous") return "maybe_sent";
   // Idempotent: a second cancel (Undo after Edit already took it off the schedule) is not "sent".
   return existing.status === "canceled" ? "canceled" : "already_sent";
 }

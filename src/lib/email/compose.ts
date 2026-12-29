@@ -311,8 +311,10 @@ export type PendingSend = {
   failureKind: EmailFailureKind | null;
   origin: EmailOrigin;
   bodyText: string;
-  /** Set when this is a scheduled send (P4), not one waiting out its undo window. */
+  /** Set when this is a scheduled send (P4), not one waiting out its undo window or for a retry. */
   scheduledFor: string | null;
+  /** An attempt failed and Orbit will try again. `failureKind` is `ambiguous` if it may have arrived. */
+  retrying: boolean;
   attachments: { filename: string; size: number; pathname: string }[];
   /** Edit keeps the reply: resolves to this row's own reply fields (P5). */
   replyKey: string | null;
@@ -356,9 +358,10 @@ export async function listContactPendingSends(userId: string, contactId: string)
     origin: r.origin,
     bodyText: r.bodyText,
     scheduledFor:
-      r.status === "queued" && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000
+      r.status === "queued" && r.attempts === 0 && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000
         ? r.sendAt.toISOString()
         : null,
+    retrying: r.status === "queued" && r.attempts > 0,
     attachments: r.attachments.map((a) => ({ filename: a.filename, size: a.size, pathname: a.blobKey })),
     replyKey: r.inReplyToRfcId ? `copy:${r.id}` : null,
   }));
