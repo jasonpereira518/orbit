@@ -18,7 +18,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, interactions, meetingSessions, meetingTranscriptSegments } from "@/db/schema";
-import { claimFor, type EvidenceSource, type ShownText } from "@/lib/chat-evidence";
+import { claimsFor, type EvidenceSource, type ShownText } from "@/lib/chat-evidence";
 import { pinPassages, type SourceParts } from "@/lib/chat-passages";
 import { reportError } from "@/lib/report-error";
 
@@ -136,7 +136,7 @@ export async function pinCitations(
       Object.entries(evidence).map(([id, source]) => {
         if (source.kind === "email_event") return [id, source];
         const text = parts.get(`${source.kind}:${source.kind === "contact" ? source.contactId : source.sourceId}`);
-        const passages = text ? pinPassages(text, (shown[id] ?? []).map((cut) => cut.text), claimFor(answer, id)) : [];
+        const passages = text ? pinPassages(text, (shown[id] ?? []).map((cut) => cut.text), claimsFor(answer, id)) : [];
         return [id, passages.length ? { ...source, passages } : source];
       })
     );

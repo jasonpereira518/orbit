@@ -456,9 +456,9 @@ export async function POST(request: Request) {
         // is named the old way (the first message, cut short) rather than holding the answer.
         // Beside it, the place of the words each cited source was shown, so a chip opens those
         // words and not the start of the note. Nothing is saved without a thread.
-        const [title, savedEvidence] = await Promise.all([
+        const [title, pinnedEvidence] = await Promise.all([
           settleWithin(titlePromise, TITLE_GRACE_MS),
-          threadId ? pinCitations(userId, cleanAnswer, citedEvidence, result.shown) : citedEvidence,
+          threadId ? settleWithin(pinCitations(userId, cleanAnswer, citedEvidence, result.shown), TITLE_GRACE_MS) : null,
         ]);
         // Once, for both the row and the `done` event, so a reload shows the chips this did.
         const followUps = deriveFollowUps({
@@ -491,7 +491,7 @@ export async function POST(request: Request) {
           recommendations,
           activity: steps.snapshot(),
           title,
-          evidence: savedEvidence,
+          evidence: pinnedEvidence ?? citedEvidence,
           proposedActions,
           followUps,
           // Labelled on the text with its blocks still as directives, so a people or list

@@ -132,6 +132,12 @@ async function exactWords() {
   const html = snip ? renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: snip })) : "";
   check("in words", html.includes("This note has changed since this answer. It still says:"), html);
 
+  await setNote(original.replace("Line 29 is only about the weather", "Line 29 is about the harbour"));
+  snip = await open();
+  check("with a sentence beside it rewritten, the sentence it used still opens", snip?.snippet.includes(OFFER) === true && !snip.snippet.includes("harbour"), JSON.stringify(snip));
+  const partlyHtml = snip ? renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: snip })) : "";
+  check("and the chip says not all of it is left", partlyHtml.includes("Some of what this answer read in this note is no longer there. It still says:"), partlyHtml);
+
   await setNote("Grace said Priya has left Stripe.");
   snip = await open();
   check("rewritten, it shows what the note says now", snip?.snippet === "Grace said Priya has left Stripe.", JSON.stringify(snip));

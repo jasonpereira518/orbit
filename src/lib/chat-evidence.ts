@@ -19,8 +19,11 @@
  * the words sit in the source without repeating them. See `@/lib/chat-passages`.
  */
 
-/** Where one excerpt sits in its source, and its fingerprint, so it is found again if it moves. */
-export type PinnedSpan = { start: number; length: number; hash: string };
+/**
+ * Where one sentence sits in its source, and its fingerprint, so it is found again if it moves.
+ * `sum` is a cheap checksum of the same words: it says where the fingerprint is worth checking.
+ */
+export type PinnedSpan = { start: number; length: number; sum: number; hash: string };
 
 /** The words of one field of a source that an answer was shown, by position. Never the words. */
 export type PinnedPassage = {
@@ -149,13 +152,12 @@ export function citedIds(text: string): string[] {
 const SENTENCE_BREAK = /(?<=[.!?](?:\s*\[e\d+\])*)\s+(?!\[e\d)/;
 
 /** The sentences of an answer that carry `[id]`, without their markers: what the citation backs. */
-export function claimFor(answer: string, id: string): string {
+export function claimsFor(answer: string, id: string): string[] {
   return answer
     .split(/\n+/)
     .flatMap((line) => line.split(SENTENCE_BREAK))
     .filter((sentence) => sentence.includes(`[${id}]`))
-    .map((sentence) => sentence.replace(/\s*\[e\d+\]/g, "").trim())
-    .join(" ");
+    .map((sentence) => sentence.replace(/\s*\[e\d+\]/g, "").trim());
 }
 
 /**

@@ -88,13 +88,12 @@ const SOURCE_NOUN = { interaction: "note", contact: "profile", meeting: "meeting
 function ChangeLine({ snippet }: { snippet: Extract<Snippet, { found: true }> }) {
   if (snippet.kind === "email_event" || !snippet.change) return null;
   const noun = SOURCE_NOUN[snippet.kind];
-  return (
-    <p className="text-muted-foreground">
-      {snippet.change === "edited"
-        ? `This ${noun} has changed since this answer. It still says:`
-        : `The words behind this answer are no longer in this ${noun}.${snippet.snippet ? " It now says:" : ""}`}
-    </p>
-  );
+  const line = {
+    edited: `This ${noun} has changed since this answer. It still says:`,
+    partly: `Some of what this answer read in this ${noun} is no longer there. It still says:`,
+    gone: `The words behind this answer are no longer in this ${noun}.${snippet.snippet ? " It now says:" : ""}`,
+  }[snippet.change];
+  return <p className="text-muted-foreground">{line}</p>;
 }
 
 /** What a found citation shows: who or what, when, the words, and a way to the source. Pure, so it renders without a popover. */

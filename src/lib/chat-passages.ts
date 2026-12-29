@@ -3,151 +3,255 @@
  *
  * An answer stores positions and fingerprints, never the words, so a deleted note still leaves
  * nothing behind and what a chip shows is always read from the live record. `pinPassages` runs
- * once, when the answer is saved; `readPassages` runs each time a chip is opened.
+ * once, when the answer is saved; `openPassages` runs each time a chip is opened.
  *
- * Both work on text flattened the way the prompt flattens it (`sanitizeProfileLine`), because
- * that is the form the model was shown.
+ * Everything is by sentence. Search cuts a passage at a word count, and "she'll introduce me to
+ * Priya once…" hides the very condition a reader needs; and an edit to one sentence of a note
+ * says nothing about the others.
+ *
+ * Both halves work on text flattened the way the prompt flattens it (`sanitizeProfileLine`),
+ * because that is the form the model was shown.
  *
  * Pure: the database half is `@/lib/chat-evidence-snippet`.
  */
 import { createHash } from "node:crypto";
 import type { PinnedPassage, PinnedSpan } from "@/lib/chat-evidence";
 import { sanitizeProfileLine } from "@/lib/contact-profile-format";
-import { pickNoteWindow } from "@/lib/note-window";
-import { contentTokens } from "@/lib/search-tokens";
+import { FTS_STOPWORDS } from "@/lib/search-tokens";
 
 /** A source's text by field, as it reads now. */
 export type SourceParts = Readonly<Record<string, string | null | undefined>>;
 
 /** What fits on the card a chip opens. */
-export const CARD_CHARS = 600;
+const CARD_CHARS = 600;
 
-/** How far an excerpt may grow on each side to reach the edge of a sentence. */
-const SENTENCE_REACH = 120;
+/** A sentence longer than this is taken in pieces: notes and transcripts can go on with no full stop. */
+const PIECE_CHARS = 240;
 
-/** Past this a moved passage is not looked for: it takes one hash per character. */
-const MAX_SEARCH_CHARS = 50_000;
+type Range = { start: number; end: number };
+type Piece = Range & { part: string };
 
-type Range = { part: string; start: number; end: number };
-
+const sentences = new Intl.Segmenter("und", { granularity: "sentence" });
 const flat = (text: string | null | undefined) => sanitizeProfileLine(text ?? "");
 const fingerprint = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+const size = ({ start, end }: Range) => end - start;
 
-/**
- * Where an excerpt sits. It can carry things the source does not: the date line a search passage
- * opens with (`chunkHeader`), the "…" of a trimmed window, and the " ... " that `ts_headline`
- * puts between two fragments. Each is dropped only when the words are not found with it.
- */
-function locate(parts: ReadonlyMap<string, string>, shown: string): Range[] {
-  for (const candidate of [shown, shown.slice(shown.indexOf("\n") + 1)]) {
-    const words = flat(candidate).replace(/^…|…$/g, "").trim();
-    if (!words) continue;
-    for (const [part, text] of parts) {
-      const start = text.indexOf(words);
-      if (start >= 0) return [{ part, start, end: start + words.length }];
+function splitSentences(part: string, text: string): Piece[] {
+  const out: Piece[] = [];
+  for (const { index, segment } of sentences.segment(text)) {
+    let start = index;
+    const end = index + segment.trimEnd().length;
+    while (end - start > PIECE_CHARS) {
+      const space = text.lastIndexOf(" ", start + PIECE_CHARS);
+      const cut = space > start ? space : start + PIECE_CHARS;
+      out.push({ part, start, end: cut });
+      start = cut === space ? cut + 1 : cut;
     }
-  }
-  const fragments = shown.split(" ... ");
-  return fragments.length > 1 ? fragments.flatMap((fragment) => locate(parts, fragment)) : [];
-}
-
-const size = (range: Range) => range.end - range.start;
-
-/** Ranges in reading order, with the ones that touch or overlap joined. */
-function merge(ranges: Range[], order: string[]): Range[] {
-  const sorted = [...ranges].sort((a, b) => order.indexOf(a.part) - order.indexOf(b.part) || a.start - b.start);
-  const out: Range[] = [];
-  for (const range of sorted) {
-    const last = out.at(-1);
-    if (last?.part === range.part && range.start <= last.end + 1) last.end = Math.max(last.end, range.end);
-    else out.push({ ...range });
+    if (end > start) out.push({ part, start, end });
   }
   return out;
 }
 
-/**
- * Rounded out to whole sentences where one ends nearby. Search cuts a passage at a word count,
- * and "she'll introduce me to Priya once…" hides the very condition a reader needs.
- */
-function toSentences({ part, start, end }: Range, text: string): Range {
-  const before = text.slice(Math.max(0, start - SENTENCE_REACH), start);
-  const lastEnd = [...before.matchAll(/[.!?]["”’)]*\s+/g)].at(-1);
-  if (lastEnd) start += lastEnd.index + lastEnd[0].length - before.length;
-  else if (before.length === start) start = 0;
+/** Between two fragments of a search excerpt (`ts_headline`), and in what people type. */
+const GAP = " ... ";
 
-  if (!/[.!?]["”’)]*$/.test(text.slice(start, end))) {
-    const after = text.slice(end, end + SENTENCE_REACH);
-    const nextEnd = /[.!?]["”’)]*(?=\s|$)/.exec(after);
-    if (nextEnd) end += nextEnd.index + nextEnd[0].length;
-    else if (end + after.length === text.length) end = text.length;
+/**
+ * Each fragment where it comes after the one before it, or null when one is not there. Taken in
+ * the longest runs the text really has, so dots the writer typed stay part of their sentence:
+ * by itself, the "yes" of "about it ... yes ... she is in" is also in "yesterday".
+ */
+function findInOrder(text: string, fragments: string[]): Range[] | null {
+  const out: Range[] = [];
+  let from = 0;
+  for (let i = 0; i < fragments.length; ) {
+    let next = fragments.length;
+    let start = -1;
+    let words = "";
+    for (; next > i; next--) {
+      words = fragments.slice(i, next).join(GAP);
+      start = text.indexOf(words, from);
+      if (start >= 0) break;
+    }
+    if (start < 0) return null;
+    from = start + words.length;
+    out.push({ start, end: from });
+    i = next;
   }
-  return { part, start, end };
-}
-
-/** The part of a long range that shares the most words with the claim, no larger than the card. */
-function closestWindow({ part, start: from, end: to }: Range, text: string, claim: string): Range {
-  const long = text.slice(from, to);
-  const { text: window, offset } = pickNoteWindow(long, claim, CARD_CHARS - 2 * SENTENCE_REACH);
-  const words = window.replace(/^…/, "");
-  const start = from + Math.max(0, long.indexOf(words, offset));
-  return toSentences({ part, start, end: start + words.length }, text);
+  return out.length ? out : null;
 }
 
 /**
- * Everything that was shown, when it fits on the card. Otherwise the parts that share the most
- * words with the sentence the citation backs: the model does not say which words it used, so
- * this is the closest match among the words it really saw, never something it did not see.
+ * Where an excerpt sits. It can carry things the source does not: the date line a search passage
+ * opens with (`chunkHeader`), the "…" of a trimmed window, and the gap between two fragments.
+ * All of it is found or none: half an excerpt could be the half that says something else.
  */
-function fitCard(ranges: Range[], texts: ReadonlyMap<string, string>, claim: string): Range[] {
-  if (ranges.reduce((total, range) => total + size(range), 0) <= CARD_CHARS) return ranges;
+function locate(texts: ReadonlyMap<string, string>, shown: string): Piece[] {
+  for (const cut of [shown, shown.slice(shown.indexOf("\n") + 1)]) {
+    const fragments = flat(cut)
+      .split(GAP)
+      .map((words) => words.replace(/^…|…$/g, "").trim())
+      .filter(Boolean);
+    for (const [part, text] of texts) {
+      const found = findInOrder(text, fragments);
+      if (found) return found.map((range) => ({ part, ...range }));
+    }
+  }
+  return [];
+}
 
-  const terms = contentTokens(claim);
-  const scored = ranges
-    .map((range) => {
-      const text = texts.get(range.part)!;
-      const cut = size(range) <= CARD_CHARS ? range : closestWindow(range, text, claim);
-      const lower = text.slice(cut.start, cut.end).toLowerCase();
-      return { ...cut, score: terms.filter((t) => lower.includes(t)).length };
-    })
-    .sort((a, b) => b.score - a.score);
+/** The words that say something, by how they start: "offered" meets "offer", in any script. */
+const wordStarts = (text: string) =>
+  new Set(
+    (text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])
+      .filter((word) => (word.length > 1 || /\d/.test(word)) && !FTS_STOPWORDS.has(word))
+      .map((word) => word.slice(0, 5))
+  );
 
-  const kept: Range[] = [];
+/**
+ * Everything that was shown, when it fits on the card. Otherwise the sentences that share the
+ * most with the ones the citation backs, a rare word counting for more: the model does not say
+ * which words it used, so this is the closest match among those it really saw. Each claim takes
+ * one in turn, so the first of three does not use up the card, and what room is left goes to
+ * the sentences around them.
+ */
+function fitCard(shown: Piece[], texts: ReadonlyMap<string, string>, claims: readonly string[]): Piece[] {
+  if (shown.reduce((total, piece) => total + size(piece), 0) <= CARD_CHARS) return shown;
+
+  const words = shown.map(({ part, start, end }) => wordStarts(texts.get(part)!.slice(start, end)));
+  const seenIn = new Map<string, number>();
+  for (const set of words) for (const word of set) seenIn.set(word, (seenIn.get(word) ?? 0) + 1);
+
+  const kept = new Set<number>();
   let room = CARD_CHARS;
-  for (const range of scored) {
-    if (kept.length && (range.score === 0 || size(range) > room)) continue;
-    kept.push(range);
-    room -= size(range);
+  const keep = (i: number) => {
+    if (kept.has(i) || size(shown[i]) > room) return;
+    kept.add(i);
+    room -= size(shown[i]);
+  };
+
+  let open = claims.map((claim) => ({ left: wordStarts(claim), picked: false }));
+  while (open.length) {
+    open = open.filter((claim) => {
+      let best = -1;
+      let bestScore = 0;
+      words.forEach((set, i) => {
+        const hits = [...claim.left].filter((word) => set.has(word));
+        // One shared word can be chance: it is enough for a claim's first sentence only.
+        if (hits.length < (claim.picked ? 2 : 1)) return;
+        const score = hits.reduce((total, word) => total + 1 / seenIn.get(word)!, 0);
+        if (score > bestScore) [best, bestScore] = [i, score];
+      });
+      if (best < 0) return false;
+      keep(best);
+      for (const word of words[best]) claim.left.delete(word);
+      claim.picked = true;
+      return true;
+    });
   }
-  return kept;
+
+  if (!kept.size) for (let i = 0; i < shown.length && size(shown[i]) <= room; i++) keep(i);
+  const touch = (a?: Piece, b?: Piece) => Boolean(a && b && a.part === b.part && b.start <= a.end + 1);
+  for (const i of [...kept]) {
+    if (touch(shown[i], shown[i + 1])) keep(i + 1);
+    if (touch(shown[i - 1], shown[i])) keep(i - 1);
+  }
+  return shown.filter((_, i) => kept.has(i));
 }
 
-/** Place the words an answer was shown in their source. Empty when none of them are there. */
-export function pinPassages(parts: SourceParts, shown: readonly string[], claim: string): PinnedPassage[] {
+/**
+ * Place the words an answer was shown in their source, by the sentences they fall in. `claims`
+ * are the answer's own sentences that cite it. Empty when none of the words are there.
+ */
+export function pinPassages(parts: SourceParts, shown: readonly string[], claims: readonly string[]): PinnedPassage[] {
   const texts = new Map(Object.entries(parts).map(([part, text]) => [part, flat(text)] as const));
-  const order = [...texts.keys()];
-  const found = shown.flatMap((text) => locate(texts, text)).map((range) => toSentences(range, texts.get(range.part)!));
+  const found = shown.flatMap((text) => locate(texts, text));
+  const pieces = [...texts].flatMap(([part, text]) => {
+    const ranges = found.filter((range) => range.part === part);
+    if (!ranges.length) return [];
+    return splitSentences(part, text).filter((piece) => ranges.some((r) => r.start < piece.end && piece.start < r.end));
+  });
 
   const pinned = new Map<string, PinnedPassage>();
-  for (const { part, start, end } of merge(fitCard(merge(found, order), texts, claim), order)) {
+  for (const { part, start, end } of fitCard(pieces, texts, claims)) {
     const text = texts.get(part)!;
+    const words = text.slice(start, end);
     const passage = pinned.get(part) ?? { part, version: fingerprint(text), spans: [] };
-    passage.spans.push({ start, length: end - start, hash: fingerprint(text.slice(start, end)) });
+    passage.spans.push({ start, length: end - start, sum: checksum(words), hash: fingerprint(words) });
     pinned.set(part, passage);
   }
   return [...pinned.values()];
 }
 
-/** A span's place in text that was edited since, or -1 when its words are no longer there. */
-function findMoved(text: string, span: PinnedSpan): number {
-  if (text.length > MAX_SEARCH_CHARS) return -1;
-  for (let start = 0; start + span.length <= text.length; start++) {
-    if (fingerprint(text.slice(start, start + span.length)) === span.hash) return start;
-  }
-  return -1;
+/** A prime under 2^26 and a base over any character code, so every step below stays exact. */
+const MOD = 67_108_859;
+const BASE = 65_537;
+
+function checksum(text: string): number {
+  let sum = 0;
+  for (let i = 0; i < text.length; i++) sum = (sum * BASE + text.charCodeAt(i)) % MOD;
+  return sum;
 }
 
-/** What became of the words an answer used: `edited` around them, or `gone` from the source. */
-export type PassageChange = "edited" | "gone" | null;
+/**
+ * A sentence's place in text that was edited since, or null when it is no longer there. The
+ * checksum moves along one character at a time, so a long note takes milliseconds; the real
+ * fingerprint is worked out only where it agrees.
+ */
+function findMoved(text: string, { length, sum, hash }: PinnedSpan): Range | null {
+  if (length > text.length) return null;
+  let lead = 1;
+  for (let i = 1; i < length; i++) lead = (lead * BASE) % MOD;
+  let here = checksum(text.slice(0, length));
+  for (let start = 0; ; start++) {
+    const end = start + length;
+    if (here === sum && fingerprint(text.slice(start, end)) === hash) return { start, end };
+    if (end >= text.length) return null;
+    const without = here + MOD - ((text.charCodeAt(start) * lead) % MOD);
+    here = (without * BASE + text.charCodeAt(end)) % MOD;
+  }
+}
+
+/**
+ * What became of the words an answer was shown: `edited` around them, only `partly` there, or
+ * `gone` from the source.
+ */
+export type PassageChange = "edited" | "partly" | "gone" | null;
+
+/**
+ * The pinned words as the source has them now. Null when none of them are left: the caller says
+ * so, and never passes other words off as cited.
+ */
+export function readPassages(
+  parts: SourceParts,
+  passages: readonly PinnedPassage[]
+): { text: string; change: Exclude<PassageChange, "gone"> } | null {
+  let change: Exclude<PassageChange, "gone"> = null;
+  const excerpts: { words: string; opens: boolean; closes: boolean }[] = [];
+  for (const { part, version, spans } of passages) {
+    const text = flat(parts[part]);
+    const same = fingerprint(text) === version;
+    const found = spans
+      .map((span) => (same ? { start: span.start, end: span.start + span.length } : findMoved(text, span)))
+      .filter((range) => range !== null)
+      .sort((a, b) => a.start - b.start);
+    if (found.length < spans.length) change = "partly";
+    else if (!same) change ??= "edited";
+
+    // Sentences that still follow one another read on; a gap between two is marked.
+    const runs: Range[] = [];
+    for (const { start, end } of found) {
+      const last = runs.at(-1);
+      if (last && start <= last.end + 1) last.end = Math.max(last.end, end);
+      else runs.push({ start, end });
+    }
+    for (const { start, end } of runs) {
+      excerpts.push({ words: text.slice(start, end), opens: start === 0, closes: end >= text.length });
+    }
+  }
+  if (!excerpts.length) return null;
+  const text = `${excerpts[0].opens ? "" : "… "}${excerpts.map((e) => e.words).join(" … ")}${excerpts.at(-1)!.closes ? "" : " …"}`;
+  return { text, change };
+}
 
 /**
  * What a chip shows. The cited words when they are still there; otherwise what the same field
@@ -162,32 +266,6 @@ export function openPassages(
 ): { snippet: string; change: PassageChange } {
   if (!passages?.length) return { snippet: live, change: null };
   const read = readPassages(parts, passages);
-  if (read) return { snippet: read.text, change: read.changed ? "edited" : null };
+  if (read) return { snippet: read.text, change: read.change };
   return { snippet: flat(parts[passages[0].part]).slice(0, CARD_CHARS) || live, change: "gone" };
-}
-
-/**
- * The pinned words as the source has them now, and whether the source was edited since. Null
- * when none of them are left: the caller says so, and never passes other words off as cited.
- */
-export function readPassages(
-  parts: SourceParts,
-  passages: readonly PinnedPassage[]
-): { text: string; changed: boolean } | null {
-  let changed = false;
-  const excerpts: { words: string; opens: boolean; closes: boolean }[] = [];
-  for (const { part, version, spans } of passages) {
-    const text = flat(parts[part]);
-    const same = fingerprint(text) === version;
-    if (!same) changed = true;
-    for (const span of spans) {
-      const start = same ? span.start : findMoved(text, span);
-      if (start < 0) continue;
-      const end = start + span.length;
-      excerpts.push({ words: text.slice(start, end).trim(), opens: start === 0, closes: end >= text.length });
-    }
-  }
-  if (!excerpts.length) return null;
-  const text = `${excerpts[0].opens ? "" : "…"}${excerpts.map((e) => e.words).join(" … ")}${excerpts.at(-1)!.closes ? "" : "…"}`;
-  return { text, changed };
 }
