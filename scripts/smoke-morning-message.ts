@@ -31,7 +31,7 @@ import { mayUseMorningMessage, morningAudience } from "../src/lib/morning-messag
 import { loadMentionedToday, loadMorningItems, recordMentions } from "../src/lib/morning-message/load";
 import { MORNING_URL, type MorningItem } from "../src/lib/morning-message/rules";
 import { hasMorningWork, sendMorningMessages, type MorningStats } from "../src/lib/morning-message/send";
-import type { PushTransport } from "../src/lib/push";
+import { sendPushToUser, type PushTransport } from "../src/lib/push";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { addDaysYmd } from "../src/lib/reminder-due-bucket";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
@@ -495,7 +495,7 @@ async function main() {
       console.error = real;
     }
   };
-  const reportedFor = (userId: string) => reports.filter((r) => r.startsWith("[orbit:job.reminders.morning]") && r.includes(`user=${userId}`)).length;
+  const reportedFor = (userId: string, where = "job.reminders.morning") => reports.filter((r) => r.startsWith(`[orbit:${where}]`) && r.includes(`user=${userId}`)).length;
   {
     const U = await account("a-load-fails");
     const next = await account("b-is-fine");
@@ -512,27 +512,70 @@ async function main() {
     same("so 9:00 sends it", await send([U, next], ny(TODAY, 9)), stats({ people: 1, sent: 1 }));
   }
 
-  // An error once a push is out: the day is kept, or the next hour would send a second one. The table
-  // goes missing while the push is on its way, so the sender's next write to it fails.
-  for (const [what, table] of [["remembering what was mentioned", "reminder_mentions"], ["noting that the device worked", "push_subscriptions"]] as const) {
-    const U = await account(`after-${table}`);
-    await remind(U, "Feed the cat", ny(TODAY, 15));
-    const missing = `${table}_gone`;
-    const run = await quietly(() =>
-      send([U], NOW, {
-        push: async (target, raw) => {
-          const answer = await push(target, raw);
-          await db.execute(sql`alter table ${sql.identifier(table)} rename to ${sql.identifier(missing)}`);
-          return answer;
-        },
-      })
-    );
-    await db.execute(sql`alter table ${sql.identifier(missing)} rename to ${sql.identifier(table)}`);
-    same(`${what} fails: reported`, [run.failed, reportedFor(U)], [1, 1]);
+  // The database failing part of the way through. A column is missing from when `hide` is called until
+  // `fn` ends, so every statement in between that names it fails.
+  const withoutColumn = async <T>(table: string, column: string, fn: (hide: () => Promise<void>) => Promise<T>): Promise<T> => {
+    const rename = (from: string, to: string) =>
+      db.execute(sql`alter table ${sql.identifier(table)} rename column ${sql.identifier(from)} to ${sql.identifier(to)}`);
+    let hidden = false;
+    const hide = async () => {
+      if (!hidden) await rename(column, `${column}_gone`);
+      hidden = true;
+    };
+    try {
+      return await quietly(() => fn(hide));
+    } finally {
+      if (hidden) await rename(`${column}_gone`, column);
+    }
+  };
+  /** The push goes out, and then the column is missing. */
+  const pushThen = (hide: () => Promise<void>): PushTransport => async (target, raw) => {
+    const answer = await push(target, raw);
+    await hide();
+    return answer;
+  };
+
+  // Before anything went out: reading their devices fails.
+  {
+    const U = await account("devices-unread");
+    const id = await remind(U, "Feed the cat", ny(TODAY, 15));
+    const run = await withoutColumn("push_subscriptions", "auth", async (hide) => {
+      await hide();
+      return send([U], NOW);
+    });
+    same("their devices cannot be read: a failure, reported", [run, reportedFor(U)], [stats({ people: 1, failed: 1 }), 1]);
+    same("nothing went out or counts as mentioned, and the day is given back", [pushesTo(U), await mentioned(U), await lastDay(U)], [[], [], null]);
+    same("so 9:00 sends it", [await send([U], ny(TODAY, 9)), pushesTo(U), await mentioned(U)], [stats({ people: 1, sent: 1 }), ["phone"], [id]]);
+  }
+
+  // Once a push is out, an error keeps the day, or the next hour would send a second one.
+  {
+    const U = await account("mentions-unsaved");
+    await remind(U, "Clean the oven", ny(TODAY, 15));
+    const run = await withoutColumn("reminder_mentions", "times", (hide) => send([U], NOW, { push: pushThen(hide) }));
+    same("what was mentioned cannot be saved: sent, and reported", [run, reportedFor(U)], [stats({ people: 1, sent: 1, failed: 1 }), 1]);
     same("the day is kept", await lastDay(U), TODAY);
     same("and nothing is pushed again at 9:00", [await send([U], ny(TODAY, 9)), pushesTo(U)], [stats(), ["phone"]]);
+
+    const V = await account("device-unstamped", {}, ["phone", "laptop"]);
+    const id = await remind(V, "Fold the laundry", ny(TODAY, 15));
+    const second = await withoutColumn("push_subscriptions", "last_success_at", (hide) => send([V], NOW, { push: pushThen(hide) }));
+    same("a device's success cannot be saved: the other still gets its push", pushesTo(V).sort(), ["laptop", "phone"]);
+    same("the message is sent, remembered and the day kept", [second, await mentioned(V), await lastDay(V)], [stats({ people: 1, sent: 1 }), [id], TODAY]);
+    same("each unsaved success is reported, and not as the person's failure", [reportedFor(V, "push.bookkeeping"), reportedFor(V)], [2, 0]);
+    same("and nothing goes out at 9:00", [await send([V], ny(TODAY, 9)), pushesTo(V).length], [stats(), 2]);
+
+    // Every kind of note at once: two that worked, one refused, one gone for good.
+    const W = await account("device-notes", {}, ["one", "two"]);
+    await addDevice(W, "refused", 500);
+    await addDevice(W, "gone", 410);
+    const message = { title: "1 thing for today", body: "Tap to see it.", url: MORNING_URL, kind: "morning" };
+    const counted = await withoutColumn("push_subscriptions", "id", (hide) => sendPushToUser(W, message, pushThen(hide)));
+    same("the counts are what the push service answered, saved or not", counted, { sent: 2, failed: 1, removed: 1 });
+    same("every device was tried, and every unsaved note reported", [pushesTo(W).sort(), reportedFor(W, "push.bookkeeping")], [["gone", "one", "refused", "two"], 4]);
   }
-  same("no report holds a name or a title", [reports.length, [...seeded].filter((text) => reports.some((r) => r.includes(text)))], [3, []]);
+  const secrets = [...seeded, "push.test", "for today", "Tap to see"];
+  same("no report holds a name, a title, a device's address or the message", [reports.length, secrets.filter((text) => reports.some((r) => r.includes(text)))], [9, []]);
 
   // Changed after this run read who is due, before it reached them.
   {

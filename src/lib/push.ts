@@ -17,6 +17,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { pushSubscriptions } from "@/db/schema";
+import { reportError } from "@/lib/report-error";
 
 export type PushPayload = { title: string; body: string; url: string; kind: string };
 export type PushTarget = { endpoint: string; keys: { p256dh: string; auth: string } };
@@ -26,6 +27,8 @@ export type PushTransport = (target: PushTarget, payload: string) => Promise<{ s
 const MAX_FAILURES = 5;
 /** A message older than this is not worth showing: the moment it was about may have passed. */
 const TTL_SEC = 12 * 3600;
+/** A push service that stops answering must not hold up every device and person after it. */
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export function vapidPublicKey(): string | null {
   return process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null;
@@ -41,6 +44,7 @@ const webPushTransport: PushTransport = async (target, payload) => {
   try {
     const res = await webpush.sendNotification(target, payload, {
       TTL: TTL_SEC,
+      timeout: REQUEST_TIMEOUT_MS,
       urgency: "normal",
       vapidDetails: {
         subject: process.env.VAPID_SUBJECT!.trim(),
@@ -59,8 +63,12 @@ const webPushTransport: PushTransport = async (target, payload) => {
 export type PushResult = { sent: number; failed: number; removed: number };
 
 /**
- * Send one message to every subscription the account has. Never throws; with push not
- * configured (and no transport injected) it sends nothing.
+ * Send one message to every subscription the account has. With push not configured (and no
+ * transport injected) it sends nothing.
+ *
+ * Throws only when the account's subscriptions cannot be read, before anything is sent. After
+ * that a failed database write is reported and the next device still gets its push; the result
+ * counts what the push service answered, saved or not.
  */
 export async function sendPushToUser(userId: string, payload: PushPayload, transport?: PushTransport): Promise<PushResult> {
   const result: PushResult = { sent: 0, failed: 0, removed: 0 };
@@ -71,23 +79,32 @@ export async function sendPushToUser(userId: string, payload: PushPayload, trans
   if (subs.length === 0) return result;
   const body = JSON.stringify(payload);
   const gone: string[] = [];
+  const save = async (write: PromiseLike<unknown>) => {
+    try {
+      await write;
+    } catch (err) {
+      reportError(err, { where: "push.bookkeeping", userId });
+    }
+  };
   for (const sub of subs) {
     const { statusCode } = await send({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, body).catch(() => ({ statusCode: 0 }));
     if (statusCode >= 200 && statusCode < 300) {
       result.sent++;
-      await db.update(pushSubscriptions).set({ failureCount: 0, lastSuccessAt: new Date() }).where(eq(pushSubscriptions.id, sub.id));
+      await save(db.update(pushSubscriptions).set({ failureCount: 0, lastSuccessAt: new Date() }).where(eq(pushSubscriptions.id, sub.id)));
     } else if (statusCode === 404 || statusCode === 410 || sub.failureCount + 1 >= MAX_FAILURES) {
       gone.push(sub.id);
     } else {
       result.failed++;
-      await db
-        .update(pushSubscriptions)
-        .set({ failureCount: sql`${pushSubscriptions.failureCount} + 1` })
-        .where(eq(pushSubscriptions.id, sub.id));
+      await save(
+        db
+          .update(pushSubscriptions)
+          .set({ failureCount: sql`${pushSubscriptions.failureCount} + 1` })
+          .where(eq(pushSubscriptions.id, sub.id))
+      );
     }
   }
   if (gone.length > 0) {
-    await db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), inArray(pushSubscriptions.id, gone)));
+    await save(db.delete(pushSubscriptions).where(and(eq(pushSubscriptions.userId, userId), inArray(pushSubscriptions.id, gone))));
     result.removed = gone.length;
   }
   return result;

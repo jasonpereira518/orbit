@@ -14,7 +14,7 @@ import { getDb, rowsOf } from "@/db";
 import { morningAudience } from "@/lib/morning-message/audience";
 import { loadMorningItems, recordMentions } from "@/lib/morning-message/load";
 import { inMorningWindow, morningPushText, type MorningItem } from "@/lib/morning-message/rules";
-import { pushConfigured, sendPushToUser, type PushPayload, type PushTransport } from "@/lib/push";
+import { pushConfigured, sendPushToUser, type PushTransport } from "@/lib/push";
 import { isValidTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
 import { reportError } from "@/lib/report-error";
 
@@ -112,27 +112,26 @@ async function messagePerson(person: DuePerson, now: Date, stats: MorningStats, 
   stats.people++;
 
   let items: MorningItem[];
-  let message: PushPayload | null;
+  let sent: number;
   try {
     items = await loadMorningItems(userId, tz, now);
-    message = items.length > 0 ? morningPushText(items, today) : null;
+    if (items.length === 0) {
+      stats.quiet++;
+      return;
+    }
+    ({ sent } = await sendPushToUser(userId, morningPushText(items, today), push));
   } catch (err) {
+    // Nothing went out: `sendPushToUser` throws only before its first send.
     await giveDayBack(person, claim.prev);
     throw err;
   }
-  if (!message) {
-    stats.quiet++;
-    return;
-  }
-
-  // Not in the try above: this can throw after a push has gone out, when it notes the result.
-  const { sent } = await sendPushToUser(userId, message, push);
   if (sent === 0) {
     await giveDayBack(person, claim.prev);
     stats.failed++;
     return;
   }
   stats.sent++;
+  // Outside the try: a push is out, so an error here must keep the day.
   await recordMentions(userId, items, today);
 }
 
