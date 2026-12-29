@@ -28,6 +28,15 @@ async function scrollTo(page: Page, y: number) {
   await page.waitForTimeout(600);
 }
 
+/* A loading.tsx above the landing page has the server send a skeleton, with the page hidden behind it
+ * until a script swaps the two. A link to a section then has nothing to scroll to, and often stays at
+ * the top. The page is already made when it is asked for, so it needs no skeleton. */
+test("the page is sent whole, so a link to a section finds it", async ({ request }) => {
+  const html = await (await request.get("/")).text();
+  expect(html).toContain('id="cta"');
+  expect(html, "no part of it waits for a script to show it").not.toMatch(/<template id="B:|<div hidden[^>]* id="S:/);
+});
+
 /** Twice: the first scroll swaps the sections above from estimated to real heights. */
 async function scrollToComet(page: Page) {
   for (let pass = 0; pass < 2; pass++) {

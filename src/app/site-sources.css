@@ -10,13 +10,13 @@
 @source "(site)/(docs)/privacy/page.tsx";
 @source "(site)/(docs)/terms/loading.tsx";
 @source "(site)/(docs)/terms/page.tsx";
+@source "(site)/connect/loading.tsx";
 @source "(site)/connect/page.tsx";
 @source "(site)/error.tsx";
 @source "(site)/interest/loading.tsx";
 @source "(site)/interest/page.tsx";
 @source "(site)/interest/privacy/page.tsx";
 @source "(site)/layout.tsx";
-@source "(site)/loading.tsx";
 @source "(site)/page.tsx";
 @source "layout.tsx";
 @source "../components/analytics/pageview-beacon.tsx";
