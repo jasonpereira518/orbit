@@ -141,6 +141,8 @@ export async function getSettings() {
     chatAutoApply: (settings?.chatAutoApply ?? 0) !== 0,
     /** Radar's Monday email. On unless switched off (Settings, or its one-click link). */
     radarDigestEnabled: (settings?.radarDigestEnabled ?? 1) !== 0,
+    /** The morning push of what is due, on this account's devices. On unless switched off. */
+    morningMessageEnabled: (settings?.morningMessageEnabled ?? 1) !== 0,
     /**
      * Whether AI features will run — NOT whether a key is saved. A Lifetime account on
      * Orbit's managed key is `true` with no key at all; a Lifetime account that has used its

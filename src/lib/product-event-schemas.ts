@@ -50,7 +50,7 @@ export const SURVEYS = ["post_first_capture", "day7_not_activated", "followup_us
 export const CANCEL_REASONS = ["too_expensive", "not_using", "missing_feature", "privacy", "season_over", "other"] as const;
 export const SHARE_CHANNELS = ["copy", "x", "linkedin", "native", "ticket"] as const;
 export const SEARCH_SURFACES = ["contacts_page", "command_palette", "api"] as const;
-export const NOTIFICATION_KINDS = ["due", "meeting", "chat", "test", "radar_moment"] as const;
+export const NOTIFICATION_KINDS = ["due", "meeting", "chat", "test", "radar_moment", "morning"] as const;
 /** How many stars a constellation open drew, bucketed: an exact count is close to a fingerprint. */
 export const CONSTELLATION_SIZES = ["lt100", "lt1k", "lt5k", "5k_plus"] as const;
 export const CONSTELLATION_RECOVERIES = ["chunk_retry", "stale_reload"] as const;

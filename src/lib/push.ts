@@ -3,7 +3,8 @@
  * with the app closed (spec rule 5, "it reaches you").
  *
  * One subscription per browser or installed app (`push_subscriptions`), saved when the person
- * presses "Turn on" in Radar's settings. A message goes to every subscription the account has.
+ * presses "Turn on" in Settings or in Radar's settings. A message goes to every subscription the
+ * account has.
  * The push service answers 404 or 410 for a subscription that is gone for good (the person
  * revoked permission, uninstalled, cleared site data): that row is deleted. Any other failure
  * counts up, and a subscription that has failed `MAX_FAILURES` times in a row is dropped too.
@@ -142,6 +143,36 @@ export async function savePushSubscription(userId: string, target: PushTarget, u
       target: pushSubscriptions.endpoint,
       set: { userId, p256dh: target.keys.p256dh, auth: target.keys.auth, userAgent: ua, failureCount: 0 },
     });
+}
+
+/**
+ * Put back a subscription the browser still holds, without taking it from anyone: saving moves
+ * an endpoint, so on a shared browser merely opening Settings would otherwise take the device.
+ * True when it was missing or already this account's; false, and nothing changed, when it is
+ * another account's. `failureCount` stays: only a delivered push clears it.
+ */
+export async function refreshPushSubscription(userId: string, target: PushTarget, userAgent: string | null): Promise<boolean> {
+  const db = await getDb();
+  const ua = userAgent?.slice(0, 300) ?? null;
+  const rows = await db
+    .insert(pushSubscriptions)
+    .values({ userId, endpoint: target.endpoint, p256dh: target.keys.p256dh, auth: target.keys.auth, userAgent: ua })
+    .onConflictDoUpdate({
+      target: pushSubscriptions.endpoint,
+      set: { p256dh: target.keys.p256dh, auth: target.keys.auth, userAgent: ua },
+      setWhere: eq(pushSubscriptions.userId, userId),
+    })
+    .returning();
+  return rows.length > 0;
+}
+
+/** The "Send test" button: one message to the account's devices, so a person can see it arrive. */
+export function sendTestPush(userId: string, transport?: PushTransport): Promise<PushResult> {
+  return sendPushToUser(
+    userId,
+    { title: "Orbit can reach you here", body: "Morning messages will show up like this.", url: "/settings", kind: "test" },
+    transport
+  );
 }
 
 export async function removePushSubscription(userId: string, endpoint: string): Promise<void> {

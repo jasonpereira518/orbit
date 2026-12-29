@@ -42,6 +42,7 @@ import {
   setRadarAutopilot,
   snoozeRecommendation,
 } from "../src/actions/radar";
+import { keepPushDevice, removePushDevice, savePushDevice, setMorningMessage } from "../src/actions/push";
 
 // Request-only Next APIs, shimmed so the actions can run outside a request. The real module
 // objects (not ESM namespaces): the app reads the property at call time.
@@ -88,6 +89,7 @@ async function snapshot() {
       aiProvider: userSettings.aiProvider,
       aiModel: userSettings.aiModel,
       radarAutopilot: userSettings.radarAutopilot,
+      morningMessageEnabled: userSettings.morningMessageEnabled,
     })
     .from(userSettings)
     .where(eq(userSettings.userId, USER));
@@ -278,6 +280,23 @@ async function main() {
   await malformed("saveRadarPushSubscription(endpoint oversized)", () =>
     saveRadarPushSubscription({ ...sub, endpoint: `https://fcm.googleapis.com/${LONG}` }));
   await malformed("saveRadarPushSubscription(string)", () => saveRadarPushSubscription("https://evil.example"));
+
+  // ── This device and the morning message ─────────────────────────────────────────────────
+  for (const [name, action] of [["savePushDevice", savePushDevice], ["keepPushDevice", keepPushDevice]] as const) {
+    await wellFormed(name, () => action(sub), (r) => r.ok === true);
+    await malformed(`${name}(extra key)`, () => action({ ...sub, userId: "x" }));
+    await malformed(`${name}(keys missing)`, () => action({ endpoint: "https://fcm.googleapis.com/fcm/send/other" }));
+    await malformed(`${name}(string)`, () => action("https://evil.example"));
+    const before = await snapshot();
+    const local = await action({ ...sub, endpoint: "https://localhost/push" });
+    check(`${name}(private address): refused, writes nothing`, local.ok === false && before === (await snapshot()), local);
+  }
+  await malformed("removePushDevice(object)", () => removePushDevice({} as never));
+  await malformed("removePushDevice(oversized)", () => removePushDevice(LONG));
+  await wellFormed("setMorningMessage", () => setMorningMessage(false), (r) => r.ok === true);
+  await malformed("setMorningMessage(string)", () => setMorningMessage("yes" as never));
+  await malformed("setMorningMessage(number)", () => setMorningMessage(1 as never));
+  await malformed("setMorningMessage(undefined)", () => setMorningMessage(undefined as never));
 
   // No such card: "Recommendation not found" is the lib talking, past the schema.
   await wellFormed("confirmCalendarInvite", () => confirmCalendarInvite(GOOD_UUID), (r) => r.ok === false);

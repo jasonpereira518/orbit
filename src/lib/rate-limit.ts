@@ -119,6 +119,7 @@ const BUCKET_LABELS: Record<string, string> = {
   importDaily: "daily import",
   unsubscribeMiss: "unsubscribe",
   "people-to-meet": "weekly people suggestion",
+  "push-test": "test notification",
   "org-suggest": "company and school suggestion",
 };
 
@@ -494,6 +495,8 @@ export const RATE_LIMITS = {
   unsubscribeMiss: { limit: 20, windowSec: 3600 },
   /** The dashboard's "People to meet": one Find-people discovery run per account per week. */
   peopleToMeet: { limit: 1, windowSec: 7 * 86_400 },
+  /** "Send test" push. A few tries while setting a device up; each one is a send per device. */
+  pushTest: { limit: 5, windowSec: 3600 },
 } as const satisfies Record<string, BucketPolicy>;
 
 /** Active (unrevoked) API keys and MCP URLs per account (L-22). Counted, not bucketed. */
