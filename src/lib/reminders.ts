@@ -24,6 +24,7 @@ import {
   getGoalAlignedContactIds,
 } from "@/lib/dashboard-aggregates";
 import { loadTodayDue } from "@/lib/due-counts";
+import { loadMentionedToday } from "@/lib/morning-message/load";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { ensureStoredScoresCurrent, type ClosenessScalars } from "@/lib/closeness-cohort";
@@ -939,7 +940,8 @@ export async function getDashboardData(
   // userName may be a promise so the Clerk profile fetch can run concurrently
   // with the DB queries below (its only consumer is graphPreview.summary).
   // `now` is for tests that pin the clock; the page never passes it.
-  options?: { userName?: string | Promise<string | undefined>; tz?: string; now?: Date }
+  // `fromMorning`: opened from the morning message, so what it named today is listed first.
+  options?: { userName?: string | Promise<string | undefined>; tz?: string; now?: Date; fromMorning?: boolean }
 ) {
   const db = await getDb();
 
@@ -988,11 +990,12 @@ export async function getDashboardData(
     // dashboard-aggregates.ts.
     getDashboardCounts(userId),
     // The Today list and what is due in all, in one statement (due-counts.ts).
-    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then(async (tz) => ({
-      tz,
-      day: ymdInZone(now, tz),
-      ...(await loadTodayDue(userId, tz, now)),
-    })),
+    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then(async (tz) => {
+      const day = ymdInZone(now, tz);
+      // One more read, so only when asked: the ordinary dashboard keeps its statement budget.
+      const first = options?.fromMorning ? await loadMentionedToday(userId, day) : [];
+      return { tz, day, ...(await loadTodayDue(userId, tz, now, { first })) };
+    }),
     getGoalAlignedContactIds(userId, GOAL_ALIGNED_CAP),
     loadClusterTallies(userId),
     // Who may be drawn, grouped by what their cluster depends on. Eligibility is decided in

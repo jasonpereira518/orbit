@@ -29,7 +29,7 @@ function data(items: TodayDueItem[], over: Partial<DayData["today"]> = {}, conta
   const people = new Set(items.map((i) => i.contactId).filter(Boolean)).size;
   return {
     stats: { totalContacts: contacts },
-    today: { tz: "UTC", day: "2026-12-22", items, total: items.length, people, tasks: items.length - people, next: null, ...over },
+    today: { tz: "UTC", day: "2026-12-22", items, total: items.length, people, tasks: items.length - people, next: null, first: [], ...over },
     contactById: new Map([sarah, olivia, tom].map((c) => [c.id, c])),
     suggestions: [{ relatedContactIds: ["tom"] }],
     recentContacts: [sarah, tom],
@@ -44,6 +44,11 @@ describe("dashboardDay", () => {
     assert.equal(d.headline.sub, "First up: Send Sarah the write-up, due 12 days ago.");
     assert.ok(d.lead.do === "due" && d.lead.row.id === "r1" && d.lead.row.action === "write" && d.lead.row.person?.first === "Sarah");
     assert.ok(d.rows[0]?.kind === "due" && d.rows[0].due.id === "r1");
+  });
+
+  it("lists what the morning message named ahead of today's meeting", () => {
+    const d = day(data([followUp, item({})], { first: ["olivia"] }), [meeting()]);
+    assert.deepEqual(d.rows.map((r) => (r.kind === "meeting" ? r.meeting.id : r.due.id)), ["olivia", "m1", "r1"]);
   });
 
   it("dates the list by the viewer's day, not the server's", () => {

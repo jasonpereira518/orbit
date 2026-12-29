@@ -27,12 +27,14 @@ import {
   userSettings,
 } from "../src/db/schema";
 import { POST as morningRoute } from "../src/app/api/reminders/morning/route";
+import { loadTodayDue } from "../src/lib/due-counts";
 import { mayUseMorningMessage, morningAudience } from "../src/lib/morning-message/audience";
 import { loadMentionedToday, loadMorningItems, recordMentions } from "../src/lib/morning-message/load";
 import { MORNING_URL, type MorningItem } from "../src/lib/morning-message/rules";
 import { hasMorningWork, sendMorningMessages, type MorningStats } from "../src/lib/morning-message/send";
 import { sendPushToUser, type PushTransport } from "../src/lib/push";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { getDashboardData } from "../src/lib/reminders";
 import { addDaysYmd } from "../src/lib/reminder-due-bucket";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 import { checker } from "./smoke/check";
@@ -337,6 +339,46 @@ async function main() {
     same("nor this one's people for them", await lead(V), [paired, plain, ada].sort());
     await db.delete(reminderMentions).where(eq(reminderMentions.userId, U));
     same("and another account's mentions keep nothing out here", ids(await load(U)).sort(), [paired, plain, ada].sort());
+  }
+
+  // Today, opened from the message: what it named is listed first.
+  {
+    const U = `${PREFIX}opened`;
+    const at805 = ny(TODAY, 8 + 5 / 60);
+    const older: string[] = [];
+    for (const n of [9, 8, 7, 6, 5, 4]) older.push(await remind(U, `Older ${n}`, ny(daysAgo(n), 9)));
+    const priya = await person(U, "Priya Shah");
+    const other = await remind(U, "Send Priya the notes", ny(daysAgo(3), 9), { contactId: priya });
+    const call = await remind(U, "Call Priya", ny(TODAY, 8), { contactId: priya });
+    const forms = await remind(U, "Send the forms", ny(TODAY, 14));
+    const ada = await person(U, "Ada Close", { nextFollowUpAt: ny(TODAY, 15) });
+    await makeInner(ada);
+    const read = (first?: string[]) => loadTodayDue(U, TZ, at805, first && { first });
+    const listed = async (first?: string[]) => (await read(first)).items.map((i) => i.id);
+
+    // Seven fit: the six older, then Priya's older one.
+    const plain = await read();
+    same("with no ids, the list is as before: longest overdue first, a 3pm follow-up not yet due",
+      [plain.items.map((i) => i.id), plain.followUps, plain.total, plain.first], [[...older, other], 0, 9, []]);
+    same("an empty list of ids changes nothing", await read([]), plain);
+
+    const named = [call, forms, ada];
+    const opened = await read(named);
+    same("with them, the three named lead, the 3pm follow-up among them at 8:05", opened.items.map((i) => i.id), [...named, ...older.slice(0, 4)]);
+    same("and are reported in list order", opened.first, named);
+    same("the counts take in the whole day", [opened.followUps, opened.total], [1, 10]);
+
+    await setReminder(call, { status: "done" });
+    same("once one is ticked off, the other two lead and it is gone", await listed(named), [forms, ada, ...older.slice(0, 5)]);
+    same("and the person's other item is in its ordinary place, though their id is asked for",
+      await listed([...named, priya]), [forms, ada, ...older.slice(0, 5)]);
+    for (const id of older.slice(0, 2)) await db.delete(reminders).where(eq(reminders.id, id));
+    same("where it shows: behind the older ones", (await listed(named)).slice(2), [...older.slice(2), other]);
+    await setReminder(call, { status: "pending" });
+
+    await db.insert(reminderMentions).values(named.map((itemId) => ({ userId: U, itemId, dueDay: TODAY, lastDay: TODAY })));
+    const dashboard = async (fromMorning?: boolean) => (await getDashboardData(U, { tz: TZ, now: at805, fromMorning })).today.first;
+    same("the dashboard reads the ids only when opened from the message", [await dashboard(true), await dashboard()], [named, []]);
   }
 
   // Sending it. Every push tried is kept; a device answers 201 unless `answers` says otherwise.

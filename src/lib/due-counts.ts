@@ -1,7 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { dueDaySql } from "@/lib/reminders-page-query";
-import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { lastDueInstant, ymdInZone } from "@/lib/reminder-due-bucket";
 import { OWN_REMINDER_AUTHORS, alertableContactSql, alertableReminderSql, ownReminderAuthorsSql } from "@/lib/met-contact";
 import { TODAY_LIMIT, TODAY_MEETINGS } from "@/lib/dashboard-today";
 import type { ReminderActionKind, ReminderPriority } from "@/db/schema";
@@ -246,6 +246,8 @@ export type TodayDue = {
   tasks: number;
   /** On a clear day only: the first thing that comes due after now. */
   next: { title: string; at: Date } | null;
+  /** The `items` that were asked for first, in list order. */
+  first: string[];
 };
 
 /**
@@ -254,35 +256,45 @@ export type TodayDue = {
  *
  * The tile counts a meeting Orbit keeps (`keptMeetingSql`); the due rows, the headline and
  * "N more" do not.
+ *
+ * `first` is what the morning message named, by row id: those lead. The message counts the whole
+ * day as due, so asked for them this does too, or a 3pm follow-up would be missing at 8:05.
  */
-export async function loadTodayDue(userId: string, tz: string, now: Date = new Date()): Promise<TodayDue> {
+export async function loadTodayDue(
+  userId: string,
+  tz: string,
+  now: Date = new Date(),
+  { first = [] }: { first?: readonly string[] } = {}
+): Promise<TodayDue> {
   const db = await getDb();
   const today = ymdInZone(now, tz);
   const nowIso = now.toISOString();
+  const dueBy = first.length ? lastDueInstant(now, tz) : now;
+  const named = first.length ? sql`id in (${sql.join(first.map((id) => sql`${id}`), sql`, `)})` : sql`false`;
   const result = await db.execute(sql`
     with due as (
       select 'reminder' as kind, reminders.id, reminders.contact_id, reminders.due_date as at, ${dueDaySql(tz)} as day,
              ${reminderTierSql} as tier,
              ${keptMeetingSql(now)} as meeting
         from reminders
-       where ${dueReminderWhereSql(userId, tz, today, now)}
+       where ${dueReminderWhereSql(userId, tz, today, dueBy)}
       union all
       select 'follow-up', contacts.id, contacts.id, contacts.next_follow_up_at,
              (contacts.next_follow_up_at at time zone ${tz})::date, ${followUpTierSql}, false
         from contacts
-       where ${dueFollowUpWhereSql(userId, now)}
+       where ${dueFollowUpWhereSql(userId, dueBy)}
     ),
-    listed as (select * from due where not meeting),
+    listed as (select *, ${named} as named from due where not meeting),
     top as (
       select * from (
         -- Due the same day: a reminder has its own words, a follow-up only a name.
         select listed.*, row_number() over (
-                 partition by coalesce(contact_id, id) order by tier, day, (kind = 'follow-up'), at, id
+                 partition by coalesce(contact_id, id) order by named desc, tier, day, (kind = 'follow-up'), at, id
                ) as nth
           from listed
       ) each_person
       where nth = 1
-      order by tier, at, id
+      order by named desc, tier, at, id
       limit ${TODAY_LIMIT + TODAY_MEETINGS}
     )
     select
@@ -297,7 +309,7 @@ export async function loadTodayDue(userId: string, tz: string, now: Date = new D
                 'title', coalesce(r.title, 'Follow up with ' || coalesce(nullif(c.preferred_name, ''), c.full_name)),
                 'description', r.description, 'actionKind', r.action_kind, 'priority', r.priority, 'listId', r.list_id,
                 'noteBatchId', r.note_batch_id, 'waitingOnThem', coalesce(r.category = 'waiting_on', false)
-              ) order by top.tier, top.at, top.id), '[]'::json)
+              ) order by top.named desc, top.tier, top.at, top.id), '[]'::json)
          from top
          left join reminders r on top.kind = 'reminder' and r.id = top.id
          left join contacts c on c.id = top.contact_id) as items,
@@ -335,5 +347,6 @@ export async function loadTodayDue(userId: string, tz: string, now: Date = new D
     people: Number(row.people),
     tasks: Number(row.tasks),
     next: row.next && { ...row.next, at: new Date(row.next.at) },
+    first: row.items.flatMap((i) => (first.includes(i.id) ? [i.id] : [])),
   };
 }

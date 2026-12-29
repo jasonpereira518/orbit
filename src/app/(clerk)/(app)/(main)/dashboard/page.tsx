@@ -43,14 +43,20 @@ async function rememberTimeZone(userId: string) {
   if (isValidTimeZone(zone)) after(() => captureRadarTimeZone(userId, zone).catch(() => undefined));
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const now = new Date();
+  // The morning push opens ?from=morning. A repeated `from` is an array and does not count.
+  const fromMorning = (await searchParams).from === "morning";
   // Start the bundle BEFORE the visibility await below. That await is free on a full page
   // load (the layouts resolved it on the same request), but a sidebar click skips the
   // shared layouts, so there it is real round trips — and awaiting it first put them in
   // front of the dashboard's own queries. The bundle feeds every card from one network
   // scan (don't split it into per-card fetches); each section awaits it.
-  const bundle = fetchDashboard();
+  const bundle = fetchDashboard({ fromMorning });
   // Unhandled until a section awaits it; an early rejection must not crash the render.
   bundle.catch(() => {});
 

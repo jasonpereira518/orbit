@@ -157,8 +157,10 @@ function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
   );
 }
 
-export async function fetchDashboard() {
+export async function fetchDashboard(opts?: { fromMorning?: boolean }) {
   const userId = await requireUserId();
+  // The client can call this, so a flag is all it takes: which rows lead is read here.
+  const fromMorning = opts?.fromMorning === true;
   // One exception to the deferred rebuild below: an account that has never had a queue
   // built has nothing to render, so deferring would show an empty card on the first
   // visit and the real one only on the second. Builds once, then never again.
@@ -186,6 +188,7 @@ export async function fetchDashboard() {
       "dashboard.load",
       () =>
         getDashboardData(userId, {
+          fromMorning,
           // Profile read runs concurrently with the DB work; resolved at its single use
           // site (graphPreview.summary.userName).
           userName: getDisplayProfile()

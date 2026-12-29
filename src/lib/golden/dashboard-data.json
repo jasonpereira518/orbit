@@ -854,6 +854,7 @@
   "suggestions": [],
   "today": {
     "day": "2026-09-15",
+    "first": [],
     "followUps": 5,
     "important": 2,
     "items": [

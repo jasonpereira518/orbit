@@ -76,6 +76,36 @@ describe("rankToday", () => {
     assert.equal(r.more, 0);
   });
 
+  it("leads with what the morning message named, ahead of the meetings", () => {
+    const r = rankToday({
+      meetings: [meeting("m", "p8", "2026-12-22T15:00:00Z")],
+      due: people(5),
+      dueTotal: 5,
+      first: new Set(["d3"]),
+    });
+    assert.equal(keys(r), "d3,m,d0,d1,d2");
+    assert.equal(r.more, 1);
+  });
+
+  it("keeps a named item that the five rows would have cut", () => {
+    const r = rankToday({ meetings: [], due: people(7), dueTotal: 7, first: new Set(["d6", "d5"]) });
+    assert.equal(keys(r), "d5,d6,d0,d1,d2");
+    assert.equal(r.more, 2);
+  });
+
+  it("leads with the meeting that carries a named item", () => {
+    const r = rankToday({
+      meetings: [meeting("early", "p9", "2026-12-22T15:00:00Z"), meeting("late", "p3", "2026-12-22T19:00:00Z")],
+      due: people(5),
+      dueTotal: 5,
+      first: new Set(["d3", "d4"]),
+    });
+    assert.equal(keys(r), "late,d4,early,d0,d1");
+    const lead = r.rows[0];
+    assert.equal(lead.kind === "meeting" && lead.also?.id, "d3");
+    assert.equal(r.more, 1);
+  });
+
   it("is empty on a clear day", () => {
     assert.deepEqual(rankToday({ meetings: [], due: [], dueTotal: 0 }), { rows: [], more: 0 });
   });

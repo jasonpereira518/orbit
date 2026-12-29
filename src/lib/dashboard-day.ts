@@ -63,7 +63,7 @@ export type DashboardDay = {
 /** What this needs from the dashboard bundle (`getDashboardData`). */
 export type DayData = {
   stats: { totalContacts: number };
-  today: Pick<TodayDue, "items" | "total" | "people" | "tasks" | "next"> & { tz: string; day: string };
+  today: Pick<TodayDue, "items" | "total" | "people" | "tasks" | "next" | "first"> & { tz: string; day: string };
   contactById: ReadonlyMap<string, Named & { lastInteractionAt?: Date | null }>;
   suggestions: readonly { relatedContactIds: string[] | null }[];
   recentContacts: readonly Named[];
@@ -166,7 +166,7 @@ export function dashboardDay({
           ? { do: "reach", person: reach }
           : { do: "add" },
     faces: faces.map((person) => ({ person, waiting: ringed.has(person.id) })),
-    ...rankToday({ meetings, due, dueTotal: showDue ? today.total : 0 }),
+    ...rankToday({ meetings, due, dueTotal: showDue ? today.total : 0, first: new Set(today.first) }),
     next: showDue ? nextLine(today.next, today) : null,
     fresh: data.stats.totalContacts === 0,
   };
