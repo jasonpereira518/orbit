@@ -64,6 +64,9 @@ const AI_FIXES = {
 
 /** A second line that adds nothing beside a button saying the same. */
 const ONLY_TRY_AGAIN = /^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i;
+/** Beside any other button, or none, this is a question with nothing to press for it. */
+const BARE_TRY_AGAIN = /^(please )?try (that |it )?again\??$/i;
+const MAY_WORK = "It may work if you try again";
 
 /** Takes a stored "(ref …)" off both lines, so it is never shown or sent as text. */
 function withoutCode(problem: Problem): Problem {
@@ -87,17 +90,29 @@ function firstButton({ words, fix, retry, report }: Problem): CardButton | null 
   return report === false ? null : TELL_JASON;
 }
 
-/** What went wrong in two lines, whatever the card is saying by now. */
-export function ownLines({ words, detail }: Problem): Pick<CardView, "title" | "detail"> {
+/** The two lines as the caller wrote them. */
+function writtenLines({ words, detail }: Problem): Pick<CardView, "title" | "detail"> {
   const lines = detail === undefined ? splitWords(words) : { title: words, detail };
   return { title: lines.title, detail: lines.detail || null };
 }
 
+const asShown = (detail: string | null) => (detail && BARE_TRY_AGAIN.test(detail) ? MAY_WORK : detail);
+
+/**
+ * What went wrong in two lines, whatever the card is saying by now. For a place with no Try
+ * again button. What is sent to Jason stays as written.
+ */
+export function ownLines(problem: Problem): Pick<CardView, "title" | "detail"> {
+  const { title, detail } = writtenLines(problem);
+  return { title, detail: asShown(detail) };
+}
+
 function firstView(problem: Problem): CardView {
-  const lines = ownLines(problem);
+  const lines = writtenLines(problem);
   const button = firstButton(problem);
   const repeatsButton = button?.kind === "retry" && ONLY_TRY_AGAIN.test(lines.detail ?? "");
-  return { phase: "shown", title: lines.title, detail: repeatsButton ? null : lines.detail, button };
+  const detail = repeatsButton ? null : button?.kind === "retry" ? lines.detail : asShown(lines.detail);
+  return { phase: "shown", title: lines.title, detail, button };
 }
 
 function stillTitle(title: string): string {

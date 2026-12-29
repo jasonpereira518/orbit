@@ -166,7 +166,7 @@ describe("the two lines", () => {
     const split = createErrorCard({ words: "Couldn’t save that — try again?" }).view();
     assert.equal(split.phase, "shown");
     assert.equal(split.title, "Couldn’t save that");
-    assert.equal(split.detail, "Try again?");
+    assert.equal(split.detail, "It may work if you try again");
     const own = createErrorCard({ words: "Couldn’t send — Gmail said no", detail: "Your draft is kept" }).view();
     assert.equal(own.title, "Couldn’t send — Gmail said no");
     assert.equal(own.detail, "Your draft is kept");
@@ -176,6 +176,24 @@ describe("the two lines", () => {
     assert.equal(createErrorCard({ words: "Couldn’t save that — try again?", retry }).view().detail, null);
     assert.equal(createErrorCard({ words: TIMEOUT_MESSAGE, retry }).view().detail, null);
     assert.equal(createErrorCard({ words: DATABASE_OUTAGE_MESSAGE, retry }).view().detail, "Try again in a little while");
+  });
+
+  it("turns a bare try again into a sentence when the button says something else", async () => {
+    const may = "It may work if you try again";
+    for (const bare of ["Try again?", "Try again", "Please try again", "Try that again?"]) {
+      const words = `Couldn’t save that — ${bare}`;
+      assert.equal(createErrorCard({ words }).view().detail, may, bare);
+      assert.equal(createErrorCard({ words, report: false }).view().detail, may, bare);
+      assert.equal(createErrorCard({ words, fix: { label: "Choose another file", onPress: () => {} } }).view().detail, may, bare);
+      assert.equal(createErrorCard({ words: "Couldn’t save that", detail: bare }).view().detail, may, bare);
+    }
+    assert.equal(ownLines({ words: "Couldn’t save that — try again?" }).detail, may);
+    // One that says when is news of its own.
+    assert.equal(createErrorCard({ words: "Couldn’t save that — try again in a moment" }).view().detail, "Try again in a moment");
+    // Only what is shown changes: Jason gets the words as the caller wrote them.
+    const { sent, send } = recorder();
+    await createErrorCard({ words: "Couldn’t save that — try again?" }, send).press();
+    assert.deepEqual(sent, [{ words: "Couldn’t save that — try again?", ref: null }]);
   });
 
   it("takes a stored code off the words and sends it beside them", async () => {

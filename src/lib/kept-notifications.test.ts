@@ -147,7 +147,7 @@ describe("rows read back from storage", () => {
       { id: "undo", tone: "action", title: "Deleted — Ada" },
     ]);
     assert.equal(rows.get("coded")?.title, "Couldn’t save that");
-    assert.equal(rows.get("coded")?.description, "Try again?");
+    assert.equal(rows.get("coded")?.description, "It may work if you try again");
     assert.equal(rows.get("own")?.title, "Couldn’t merge Ada — Grace", "a caller's own second line: not split");
     assert.equal(rows.get("own")?.description, "Nothing changed");
     assert.equal(rows.get("undo")?.title, "Deleted — Ada", "only errors are rewritten");

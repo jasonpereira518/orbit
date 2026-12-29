@@ -142,7 +142,7 @@ async function sending() {
   reset();
   toast.error("Couldn’t save that — try again?");
   check("no sonner action; the card has the button", last().data.action === undefined && card().view().button?.kind === "tell");
-  check("two lines", card().view().title === "Couldn’t save that" && card().view().detail === "Try again?", card().view());
+  check("two lines", card().view().title === "Couldn’t save that" && card().view().detail === "It may work if you try again", card().view());
   check("ten seconds", last().data.duration === 10_000);
   toast.error("Couldn’t open that", { duration: 2_000 });
   check("…unless the caller says how long", last().data.duration === 2_000);
@@ -442,7 +442,7 @@ async function theBell() {
   toast.error("Couldn’t log that — try again?");
   check("a card that will be kept leaves toward the bell", last().data.className === "orbit-toast-kept");
   timeOut();
-  check("timed out: filed as plain strings", filed("Couldn’t log that")?.description === "Try again?", bell());
+  check("timed out: filed as plain strings", filed("Couldn’t log that")?.description === "It may work if you try again", bell());
   check("…with Tell Jason", filed("Couldn’t log that")?.actionLabel === "Tell Jason");
   toast.error("Couldn’t open that");
   closeByHand();
@@ -490,7 +490,7 @@ async function theBell() {
   await wait();
   check("a report that didn’t send", phase() === "unsent");
   timeOut();
-  check("…files what went wrong, not that", filed("Couldn’t load the map")?.description === "Try again?" && filed("That didn’t send") === undefined, bell());
+  check("…files what went wrong, not that", filed("Couldn’t load the map")?.description === "It may work if you try again" && filed("That didn’t send") === undefined, bell());
 
   console.log("…and not what has been dealt with");
   const before = bell().length;

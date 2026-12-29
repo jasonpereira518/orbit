@@ -2,7 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { createExternalStore, listen } from "@/lib/create-external-store";
-import { splitReference, splitWords } from "@/lib/errors";
+import { ownLines } from "@/lib/error-card";
+import { splitReference } from "@/lib/errors";
 import { safeReturnPath } from "@/lib/safe-return-path";
 
 /**
@@ -140,7 +141,7 @@ function tidy(entry: KeptNotification): KeptNotification {
   const description =
     typeof entry.description === "string" ? splitReference(entry.description).message : "";
   if (description) return { ...next, title, description };
-  const lines = splitWords(title);
+  const lines = ownLines({ words: title });
   return { ...next, title: lines.title, description: lines.detail ?? undefined };
 }
 

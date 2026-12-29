@@ -54,7 +54,7 @@ An error nobody has given a button yet keeps Tell Jason, as today. That is the d
 - Two short lines. The first says what didn't happen. The second says what it means for the person: whether anything was lost, whether they were charged, what is paused.
 - Never in the words: codes, vendor internals, setting names, "server", "endpoint", "invalid". Naming a service the person connected (Google, Notion) is fine.
 - The existing voice stays (`scripts/smoke-toast-copy.ts`): "Couldn’t", curly apostrophes, no "failed", no closing period, no "!".
-- Existing messages are written "What — then what". The card splits at the first " — ": the left part is line one, the right part is line two with a capital. So all 520 fit the new card without being rewritten. If the card has a Try again button, a second line that only says "try again" is dropped.
+- Existing messages are written "What — then what". The card splits at the first " — ": the left part is line one, the right part is line two with a capital. So all 520 fit the new card without being rewritten. If the card has a Try again button, a second line that only says "try again" is dropped. With any other button, or none, a bare "try again" reads "It may work if you try again"; one that says when ("try again in a moment") stays. What Tell Jason sends is the message as written.
 - AI failure messages keep their trigger words ("API key", "rate limit", "timed out"), which usage records depend on. They are Orbit's plain words already.
 
 ## The five places
