@@ -218,9 +218,12 @@ const PLAN_FIXES: ReadonlySet<string> = new Set([
   MANAGED_LIMIT_MESSAGES.max,
 ]);
 
-/** The other AI failures a person can fix, in AI settings. Waiting fixes the rest. */
+/**
+ * The other AI failures a person can fix, in AI settings. Orbit's own AI not answering is not
+ * one: the person has nothing to change there, so Tell Jason or Try again fits.
+ */
 const AI_SETTINGS_FIXES: ReadonlySet<string> = new Set([
-  ...AI_ACCESS_MESSAGES,
+  ...AI_ACCESS_MESSAGES.filter((message) => message !== MANAGED_PROVIDER_FAILURE_MESSAGE),
   AI_KEY_REJECTED_MESSAGE,
   ...AI_PROVIDER_LABELS.flatMap((label) =>
     [AI_FAILURE_COPY.auth, AI_FAILURE_COPY.quota, AI_FAILURE_COPY.model_unavailable].map((template) => template(label))

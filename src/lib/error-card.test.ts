@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { AI_ACCESS_MESSAGES, MANAGED_LIMIT_MESSAGES } from "@/lib/ai-access-copy";
+import {
+  AI_ACCESS_MESSAGES,
+  MANAGED_LIMIT_MESSAGES,
+  MANAGED_PROVIDER_FAILURE_MESSAGE,
+} from "@/lib/ai-access-copy";
 import { createErrorCard, type Problem } from "@/lib/error-card";
 import {
   AI_KEY_REJECTED_MESSAGE,
@@ -52,7 +56,8 @@ describe("aiFixFor", () => {
 
   it("sends every other AI problem the person can fix to AI settings", () => {
     const planWords: string[] = [MANAGED_LIMIT_MESSAGES.free, MANAGED_LIMIT_MESSAGES.orbit, MANAGED_LIMIT_MESSAGES.max];
-    for (const words of AI_ACCESS_MESSAGES.filter((m) => !planWords.includes(m))) {
+    const elsewhere = [...planWords, MANAGED_PROVIDER_FAILURE_MESSAGE];
+    for (const words of AI_ACCESS_MESSAGES.filter((m) => !elsewhere.includes(m))) {
       assert.equal(aiFixFor(words), "ai-settings", words);
     }
     assert.equal(aiFixFor(MISSING_AI_API_KEY_MESSAGE), "ai-settings");
@@ -60,6 +65,12 @@ describe("aiFixFor", () => {
     assert.equal(aiFixFor("Gemini didn’t accept your API key — check it in Settings"), "ai-settings");
     assert.equal(aiFixFor("Anthropic says your account is out of credit — top up with them, then try again"), "ai-settings");
     assert.equal(aiFixFor("That OpenRouter model isn’t available — pick another in Settings"), "ai-settings");
+  });
+
+  it("offers no fix when it is Orbit’s own AI that didn’t answer", () => {
+    assert.equal(aiFixFor(MANAGED_PROVIDER_FAILURE_MESSAGE), null);
+    assert.equal(button({ words: MANAGED_PROVIDER_FAILURE_MESSAGE })?.kind, "tell");
+    assert.equal(button({ words: MANAGED_PROVIDER_FAILURE_MESSAGE, retry })?.kind, "retry");
   });
 
   it("leaves alone what waiting fixes, and anything not word for word", () => {
@@ -118,6 +129,36 @@ describe("which button", () => {
     await card.press("click");
     assert.deepEqual(events, ["click"]);
   });
+
+  it("hands a throwing fix to the browser instead of rejecting", async () => {
+    const boom = new Error("boom");
+    const card = createErrorCard({
+      words: "Couldn’t open that",
+      fix: {
+        label: "Reconnect Gmail",
+        onPress: () => {
+          throw boom;
+        },
+      },
+    });
+    const host = globalThis as { reportError?: (err: unknown) => void };
+    const { reportError } = host;
+    const logged = console.error;
+    const reported: unknown[] = [];
+    const printed: unknown[] = [];
+    console.error = (err: unknown) => void printed.push(err);
+    try {
+      host.reportError = (err) => void reported.push(err);
+      await card.press();
+      delete host.reportError;
+      await card.press();
+    } finally {
+      host.reportError = reportError;
+      console.error = logged;
+    }
+    assert.deepEqual(reported, [boom]);
+    assert.deepEqual(printed, [boom]);
+  });
 });
 
 describe("the two lines", () => {
@@ -143,6 +184,28 @@ describe("the two lines", () => {
     assert.equal(old.view().title, "Couldn’t read that file");
     await old.press();
     assert.deepEqual(sent, [{ words: "Couldn’t read that file", ref: "a1b2c3d4" }]);
+  });
+
+  it("cleans a code off the caller’s second line too", async () => {
+    const { sent, send } = recorder();
+    const card = createErrorCard({ words: "Couldn’t send", detail: "Gmail said no (ref a1b2c3d4)" }, send);
+    assert.equal(card.view().detail, "Gmail said no");
+    assert.equal(card.problem.detail, "Gmail said no");
+    await card.press();
+    assert.deepEqual(sent, [{ words: "Couldn’t send — Gmail said no", ref: "a1b2c3d4" }]);
+    assert.equal(createErrorCard({ words: "Couldn’t send", detail: "(ref a1b2c3d4)" }).view().detail, null);
+  });
+
+  it("says what it is about through `problem`, cleaned", async () => {
+    const card = createErrorCard({
+      words: "Couldn’t save that (ref aaaa1111)",
+      retry: failing(new UserFacingError("That contact is gone (ref bbbb2222)")).run,
+    });
+    assert.equal(card.problem.words, "Couldn’t save that");
+    assert.equal(card.problem.ref, "aaaa1111");
+    await card.press();
+    assert.equal(card.problem.words, "That contact is gone");
+    assert.equal(card.problem.ref, "bbbb2222");
   });
 
   it("prefers the code the caller gave", async () => {
@@ -189,6 +252,19 @@ describe("Try again", () => {
     };
     assert.equal(await titleAfter("That note didn’t save"), "That note still didn’t save");
     assert.equal(await titleAfter("Gmail wouldn’t send it"), "That still didn’t work");
+  });
+
+  it("knows the same failure when its code is still on the words", async () => {
+    const { sent, send } = recorder();
+    const card = createErrorCard(
+      { words: "Couldn’t save that", retry: failing(new UserFacingError("Couldn’t save that (ref bbbbbbbb)")).run },
+      send
+    );
+    await card.press();
+    assert.equal(card.view().phase, "still");
+    assert.equal(card.view().title, "Still couldn’t save that");
+    await card.press();
+    assert.deepEqual(sent, [{ words: "Couldn’t save that", ref: "bbbbbbbb" }]);
   });
 
   it("counts a timeout as the same failure", async () => {

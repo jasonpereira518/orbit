@@ -45,7 +45,8 @@ export type CardView = {
 };
 
 export type ErrorCard = {
-  problem: Problem;
+  /** What the card is about now, with any code off its words: a retry can change it. */
+  readonly problem: Problem;
   /** The same object until something changes, so `useSyncExternalStore` can read it. */
   view(): CardView;
   subscribe(listener: () => void): () => void;
@@ -63,10 +64,16 @@ const AI_FIXES = {
 /** A second line that adds nothing beside a button saying the same. */
 const ONLY_TRY_AGAIN = /^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i;
 
-/** Takes a stored "(ref …)" off the words, so it is never shown or sent as text. */
+/** Takes a stored "(ref …)" off both lines, so it is never shown or sent as text. */
 function withoutCode(problem: Problem): Problem {
-  const { message, ref } = splitReference(problem.words);
-  return { ...problem, words: message, ref: problem.ref || ref };
+  const words = splitReference(problem.words);
+  const detail = problem.detail === undefined ? undefined : splitReference(problem.detail);
+  return {
+    ...problem,
+    words: words.message,
+    detail: detail?.message,
+    ref: problem.ref || words.ref || detail?.ref || null,
+  };
 }
 
 function firstButton({ words, fix, retry, report }: Problem): CardButton | null {
@@ -86,13 +93,21 @@ function firstView(problem: Problem): CardView {
       : { title: problem.words, detail: problem.detail };
   const button = firstButton(problem);
   const repeatsButton = button?.kind === "retry" && ONLY_TRY_AGAIN.test(lines.detail ?? "");
-  return { phase: "shown", title: lines.title, detail: repeatsButton ? null : lines.detail, button };
+  return { phase: "shown", title: lines.title, detail: repeatsButton ? null : lines.detail || null, button };
 }
 
 function stillTitle(title: string): string {
   if (title.startsWith("Couldn’t ")) return `Still couldn’t ${title.slice("Couldn’t ".length)}`;
   const unsaved = title.match(/^(That\b.*) didn’t save$/);
   return unsaved ? `${unsaved[1]} still didn’t save` : "That still didn’t work";
+}
+
+/** As a throwing click handler would be: seen by Sentry's global handler, not by the caller. */
+function surface(err: unknown) {
+  if (typeof globalThis.reportError === "function") globalThis.reportError(err);
+  // An error, not a warning, where there is no handler to hand it to.
+  // eslint-disable-next-line no-console
+  else console.error(err);
 }
 
 export function createErrorCard(problem: Problem, send: typeof tellJason = tellJason): ErrorCard {
@@ -118,16 +133,19 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = tellJ
   }
 
   function showSecondFailure(err: unknown) {
-    const words = friendlyError(err, subject.words);
-    const ref = takeRef(words);
+    const said = friendlyError(err, subject.words);
+    // Off before comparing, or the same failure with a code on it reads as a new one.
+    const { message: words, ref: stored } = splitReference(said);
+    const ref = takeRef(said) || stored;
 
     if (words !== subject.words && words !== TIMEOUT_MESSAGE) {
       // No retry and none of the first failure's own lines: this is news of its own.
-      subject = withoutCode({ words, ref, report: subject.report });
+      subject = { words, ref, report: subject.report };
       show(firstView(subject));
       return;
     }
 
+    // With no new code the first one stays: it still points at the same action.
     if (ref) subject = { ...subject, ref };
     const button = subject.report === false ? null : TELL_JASON;
     show({
@@ -161,7 +179,9 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = tellJ
   }
 
   return {
-    problem,
+    get problem() {
+      return subject;
+    },
     view: () => view,
     subscribe(listener) {
       listeners.add(listener);
@@ -173,8 +193,13 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = tellJ
       if (view.phase === "trying" || view.phase === "sending") return;
       // A card with nothing left to do (sent, done, offline) has no button to press.
       const kind = view.button?.kind;
-      if (kind === "fix") subject.fix?.onPress(event);
-      else if (kind === "retry" && subject.retry) await tryAgain(subject.retry);
+      if (kind === "fix") {
+        try {
+          subject.fix?.onPress(event);
+        } catch (err) {
+          surface(err);
+        }
+      } else if (kind === "retry" && subject.retry) await tryAgain(subject.retry);
       else if (kind === "tell") await tell();
     },
   };
