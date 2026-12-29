@@ -320,4 +320,22 @@ We met on Aug 3 originally.`;
   check("  basis relative", r.commitments[0]?.dateBasis === "relative");
 }
 
+// 20. An old note read late: "Dec 1" written on Nov 20 is THAT December, already past, not
+//     a reminder for next year. The year is read from the note's date, never from today.
+{
+  const notes = "Send Priya the deck by Dec 1. Kickoff Jan 8.";
+  const late = new Date(2026, 11, 22, 12, 0, 0, 0);
+  const nov20 = new Date(2026, 10, 20, 12, 0, 0, 0);
+  const items = [item({ raw_date_phrase: "Dec 1", date: "" }), item({ raw_date_phrase: "Jan 8", date: "" })];
+  const r = validateCommitments(items, notes, { today: late, anchor: nov20 });
+  check("a deadline that passed before the note was read is past", r.rejected.past === 1, JSON.stringify(r.commitments.map((c) => isoDay(c.dueDate))));
+  check("  and one still ahead is kept", r.commitments.length === 1 && isoDay(r.commitments[0].dueDate) === "2027-01-08");
+  // Notes about a meeting still to come: "Dec 28" is this December, before the meeting.
+  const ahead = validateCommitments([item({ raw_date_phrase: "Dec 28", date: "" })], "Send the deck by Dec 28.", {
+    today: late,
+    anchor: new Date(2027, 0, 15, 12, 0, 0, 0),
+  });
+  check("a note about a future meeting still reads this year", isoDay(ahead.commitments[0]?.dueDate) === "2026-12-28", isoDay(ahead.commitments[0]?.dueDate));
+}
+
 console.log("\nAll date-commitment smoke checks passed.");

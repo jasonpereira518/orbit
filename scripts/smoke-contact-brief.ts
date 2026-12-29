@@ -89,6 +89,8 @@ function check(label: string, condition: boolean, detail?: string) {
 let modelCalls = 0;
 let lastPrompt = "";
 let lastBody = "";
+// Runs inside the next model call, before it answers: a write landing while the model works.
+let duringModel: (() => Promise<void>) | null = null;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -102,7 +104,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       lastPrompt = JSON.stringify(body.contents ?? []).replace(/\\n/g, "\n");
     } catch { lastPrompt = ""; }
-    const brief: Record<string, unknown> = { summary: "You met Priya at the summit.", standing: "Nothing is open.", next_step: null };
+    if (duringModel) { const run = duringModel; duringModel = null; await run(); }
+    const summary = lastPrompt.includes("Undo me") ? "She said: Undo me." : "You met Priya at the summit.";
+    const brief: Record<string, unknown> = { summary, standing: "Nothing is open.", next_step: null };
     // Answer the way a sloppy model would when goals are in the prompt: one real goal, the
     // same goal twice, and one id that was never offered.
     const shown = [...lastBody.matchAll(/- ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) — /g)].map((m) => m[1]);
@@ -156,11 +160,23 @@ async function modelPath() {
   await generateAndStoreContactBrief(user, c.id, { force: true });
   check("an explicit regenerate always asks", modelCalls === 3, String(modelCalls));
 
+  console.log("\nA note undone while the brief is being written never lands in it");
+  const [undone] = await db.insert(interactions).values({
+    userId: user, contactId: c.id, interactionType: "note", interactionDate: new Date(2026, 8, 20, 12), rawNotes: "Undo me",
+  }).returning();
+  duringModel = () => db.delete(interactions).where(eq(interactions.id, undone.id)).then(() => undefined);
+  await generateAndStoreContactBrief(user, c.id);
+  const afterRace = await db.query.contacts.findFirst({ where: eq(contacts.id, c.id), columns: { aiSummary: true } });
+  const raceBrief = await getContactBrief(user, c.id);
+  check("the model was shown the note", modelCalls === 4, String(modelCalls));
+  check("  but the summary written from it is not stored", !afterRace?.aiSummary?.includes("Undo me"), afterRace?.aiSummary ?? "");
+  check("  nor the brief built on it", raceBrief?.basisInteractionId !== undone.id);
+
   // KNOW-10: a name and nothing else gives the model nothing to say. Even a click on Refresh
   // must not pay for "You have a contact record for X but no details".
   const [bare] = await db.insert(contacts).values({ userId: user, fullName: "Minimal Person" }).returning();
   const bareOut = await generateAndStoreContactBrief(user, bare.id, { force: true });
-  check("a contact with nothing on file → no model call, even when asked", modelCalls === 3, String(modelCalls));
+  check("a contact with nothing on file → no model call, even when asked", modelCalls === 4, String(modelCalls));
   check("  and says what to add instead", /how you met|log a note/i.test(bareOut?.aiError ?? ""), String(bareOut?.aiError));
 
   // The digest replaces raw chat messages in the prompt; meetings stay.

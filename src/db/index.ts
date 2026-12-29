@@ -10,7 +10,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "./schema";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { noteQuery } from "@/lib/query-counter";
-import { RELATED_SQL_LOWER } from "@/lib/related-contacts";
+import { RELATED_SQL_LOWER } from "@/lib/related-contacts-sql";
 import { AI_DERIVED_SOURCE, EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { sha256Hex } from "@/lib/crypto";
 import { randomUUID } from "node:crypto";
@@ -3349,7 +3349,8 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
 // Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
 // 264 = strategy signals, user decisions, and versioned knowledge history.
-export const SCHEMA_VERSION = 264;
+// 265 = preserve transferred profile history when the merged contact is removed.
+export const SCHEMA_VERSION = 265;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3757,7 +3758,10 @@ const KNOWLEDGE_DDL = [
             DELETE FROM strategy_decisions WHERE user_id=OLD.user_id AND subject=subject_key;
           END IF;
           DELETE FROM knowledge_history WHERE user_id=OLD.user_id
-            AND source_kind=TG_TABLE_NAME AND source_key=subject_key;
+            AND source_kind=TG_TABLE_NAME AND source_key=subject_key
+            -- Merged profile snapshots already belong to the survivor. Its eventual
+            -- erasure removes them via knowledge_history.contact_id ON DELETE CASCADE.
+            AND (TG_TABLE_NAME <> 'contacts' OR contact_id IS NULL OR contact_id::text=subject_key);
           IF TG_OP='DELETE' THEN RETURN OLD; END IF;
         END IF;
       END IF;
@@ -4166,12 +4170,11 @@ export const SCALE_DDL: string[] = [
      ON contact_profiles(user_id, contact_id)`,
   `CREATE INDEX IF NOT EXISTS contact_experiences_contact_idx
      ON contact_experiences(user_id, contact_id, sort_index)`,
-  // "Who has ever worked at X". Read by experienceArm in src/lib/hybrid-search.ts -- but
+  // "Who has ever worked at X". Read by wordsArm in src/lib/search-words-arm.ts -- but
   // for its LEADING COLUMN ONLY: EXPLAIN over 60k rows across 120 tenants shows a bitmap
   // index scan whose Index Cond is user_id alone, scoping the scan to one tenant, after
-  // which the organization patterns are applied as a post-index filter. The arm ORs
-  // word-boundary patterns (leading wildcard, unindexable) with its exact/prefix tiers,
-  // and that disjunction is what stops the second column from being used.
+  // which the organization patterns are applied as a post-index filter. They start with a
+  // wildcard, and that is what stops the second column from being used.
   //
   // It is NOT read by experienceExists in filterCondition, despite an earlier comment here
   // saying so: Postgres hashes that correlated subquery into a SubPlan and seq-scans
@@ -5273,12 +5276,14 @@ export function neonClient() {
  * search just falls back for that row.
  */
 export async function backfillEmbeddingVectors(
-  sql: ReturnType<typeof neon>,
-  limit = 500
+  sql: Pick<ReturnType<typeof neon>, "query">,
+  limit = 500,
+  /** Spliced in as an identifier, so a closed union: the two tables that have the column. */
+  table: "contact_embeddings" | "memory_chunks" = "contact_embeddings"
 ) {
   const result = await sql.query(
     `SELECT id, embedding
-     FROM contact_embeddings
+     FROM ${table}
      WHERE embedding_vector IS NULL
        AND embedding IS NOT NULL
      LIMIT ${Number(limit) || 500}`
@@ -5302,7 +5307,7 @@ export async function backfillEmbeddingVectors(
     .join(", ");
   try {
     await sql.query(
-      `UPDATE contact_embeddings AS ce
+      `UPDATE ${table} AS ce
        SET embedding_vector = v.vec
        FROM (VALUES ${tuples}) AS v(id, vec)
        WHERE ce.id = v.id`,
@@ -5321,7 +5326,7 @@ export async function backfillEmbeddingVectors(
     try {
       const literal = formatVectorLiteral(row.embedding);
       await sql.query(
-        `UPDATE contact_embeddings
+        `UPDATE ${table}
          SET embedding_vector = $1::vector
          WHERE id = $2`,
         [literal, row.id]

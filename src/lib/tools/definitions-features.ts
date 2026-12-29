@@ -209,7 +209,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     name: "get_event_roster",
     title: "Who is at an event",
     description:
-      "The roster of one event: each person's attendeeId, name, company, title, role, whether " +
+      "The user's own notes on one event, and its roster: each person's attendeeId, name, company, title, role, whether " +
       "the user marked that they spoke to them, and their contact id when they are already a contact. " +
       "Filter to the people the user spoke to, or to people already in their contacts.",
     inputSchema: {
@@ -233,7 +233,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
           (args.in_contacts === undefined || Boolean(r.contactId) === args.in_contacts)
       );
       return {
-        event: { id: event.id, title: event.title, date: day(event.startsAt) },
+        event: { id: event.id, title: event.title, date: day(event.startsAt), notes: event.notes },
         total: roster.length,
         people: roster.slice(0, args.limit).map((r) => ({
           // For mark_spoke_to: a roster row is named by its own id, contact or not.

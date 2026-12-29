@@ -163,6 +163,8 @@ export const CONTEXT_CODES: ReadonlySet<string> = new Set([
   "goal_match",
   "focus_match",
   "project_match",
+  "semantic_fit",
+  "steering_match",
   "touched_recently",
   "dismissed_recently",
   "already_scheduled",

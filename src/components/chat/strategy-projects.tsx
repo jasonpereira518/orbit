@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useState } from "react";
 import { listStrategyProjects, reviewStrategyProject } from "@/actions/strategy";
 import { toast } from "@/lib/toast";
@@ -18,7 +19,7 @@ export function StrategyProjects({ active }: { active: boolean }) {
     let live = true;
     listStrategyProjects().then(rows => {
       if (live) setItems(rows);
-    }).catch(() => { if (live) toast.error("Couldn’t load project assumptions."); });
+    }).catch(() => { if (live) toast.error("Couldn’t load project assumptions"); });
     return () => { live = false; };
   }, [active]);
 
@@ -28,7 +29,7 @@ export function StrategyProjects({ active }: { active: boolean }) {
       setItems(await reviewStrategyProject(id, decision, text));
       setEditing("");
     } catch {
-      toast.error("Couldn’t save this change. Please try again.");
+      toast.error("Couldn’t save this change. Please try again");
     } finally {
       setBusy(false);
     }
@@ -45,7 +46,7 @@ export function StrategyProjects({ active }: { active: boolean }) {
             {p.detail || p.title} · {p.decision}{p.review && " · New activity"}
           </summary>
           <p className="my-2 text-xs text-muted-foreground">
-            {p.source} · {p.date.toLocaleDateString()} · {p.summary || p.title}
+            {p.source} · {formatDay(p.date)} · {p.summary || p.title}
           </p>
           {editing === p.id ? (
             <div className="flex flex-col gap-2">

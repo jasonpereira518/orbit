@@ -46,6 +46,15 @@ for (const size of SIZES) {
       const title = await rect(page, '[data-landing-hero] [data-intro-step="1"]');
       expect(title.top, "hero title starts below the header").toBeGreaterThanOrEqual(header.bottom);
 
+      // The solid button and Watch demo share one line inside the copy column. A third button
+      // didn't fit beside them at 900x700.
+      const column = await rect(page, "[data-landing-hero]");
+      const solid = await rect(page, '[data-landing-hero] [data-intro-step="3"] a');
+      const demo = await rect(page, '[data-landing-hero] [data-intro-step="3"] button');
+      expect(Math.abs(demo.top - solid.top), "hero buttons share a line").toBeLessThan(2);
+      expect(demo.left, "Watch demo sits to the right").toBeGreaterThan(solid.right);
+      expect(demo.right, "hero buttons stay in the column").toBeLessThanOrEqual(column.right);
+
       // Mid-pin, every step label sits between the header and the bottom of the window
       // (at 1280x600 step 01 ran under the header and step 03 off the bottom). Shorter
       // windows get the timeline instead, and then there is no pin to check.

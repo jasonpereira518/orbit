@@ -62,7 +62,7 @@ export default async function GranolaMeetingPage({
       </PageHeader>
 
       {meeting.note.body && (
-        <section className="space-y-2 rounded-2xl border border-border/70 bg-card p-6">
+        <section className="space-y-2 panel p-6">
           <h2 className="text-sm font-medium text-ink">Summary</h2>
           {/* Granola's own text, as written: its headings and bullets are plain lines. */}
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{meeting.note.body}</p>
@@ -72,7 +72,7 @@ export default async function GranolaMeetingPage({
       {meeting.note.myNotes && (
         <section className="space-y-2">
           <h2 className="text-sm font-medium text-ink">My notes</h2>
-          <p className="whitespace-pre-wrap rounded-2xl border border-border/70 bg-card p-5 text-sm leading-relaxed">
+          <p className="whitespace-pre-wrap panel p-5 text-sm leading-relaxed">
             {meeting.note.myNotes}
           </p>
         </section>

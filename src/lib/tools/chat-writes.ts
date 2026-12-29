@@ -225,6 +225,7 @@ const CORE_WRITES: readonly ChatWrite[] = [
       if (!before) throw new UserFacingError("That contact is gone — it may have been deleted");
       const patch: Record<string, string> = {};
       const previous: Record<string, string | null> = {};
+      let notesAdded: string | undefined;
       for (const [key, column] of Object.entries(CONTACT_FIELDS)) {
         if (typeof i[key] !== "string" || !i[key]) continue;
         patch[column] = text(i[key], key === "how_met" ? 500 : 500);
@@ -232,14 +233,13 @@ const CORE_WRITES: readonly ChatWrite[] = [
       }
       if (typeof i.notes_append === "string" && i.notes_append) {
         const day = new Date().toISOString().slice(0, 10);
-        const line = `[${day}] ${text(i.notes_append, 2000)}`;
-        patch.notes = before.notes?.trim() ? `${before.notes.trimEnd()}\n\n${line}` : line;
-        previous.notes = before.notes ?? null;
+        notesAdded = `[${day}] ${text(i.notes_append, 2000)}`;
+        patch.notes = before.notes?.trim() ? `${before.notes.trimEnd()}\n\n${notesAdded}` : notesAdded;
       }
       if (!Object.keys(patch).length) throw new UserFacingError("Nothing to change");
       // Confirmed by the person before it runs: theirs.
       await updateContactForUser(userId, contactId, patch, { skipRevalidate: true, by: "user" });
-      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_contact_fields", input: { contactId, fields: previous } } };
+      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_contact_fields", input: { contactId, fields: previous, ...(notesAdded ? { notesAdded } : {}) } } };
     },
   },
   {
@@ -260,7 +260,10 @@ const CORE_WRITES: readonly ChatWrite[] = [
       const added = (Array.isArray(i.tags) ? i.tags : []).map((t) => text(t, 40)).filter(Boolean);
       const next = [...new Set([...current, ...added])];
       await updateContactForUser(userId, contactId, { tagNames: next }, { skipRevalidate: true });
-      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, tags: current } } };
+      // Only the tags this change put on: one the contact already had stays through an undo.
+      const had = new Set(current.map((t) => t.toLowerCase()));
+      const fresh = added.filter((t) => !had.has(t.toLowerCase()));
+      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, added: fresh } } };
     },
   },
   {
@@ -280,7 +283,8 @@ const CORE_WRITES: readonly ChatWrite[] = [
       const current = before.contactTags.map((ct) => ct.tag.name);
       const drop = new Set((Array.isArray(i.tags) ? i.tags : []).map((t) => text(t, 40).toLowerCase()));
       await updateContactForUser(userId, contactId, { tagNames: current.filter((t) => !drop.has(t.toLowerCase())) }, { skipRevalidate: true });
-      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, tags: current } } };
+      const removed = current.filter((t) => drop.has(t.toLowerCase()));
+      return { resultId: contactId, href: `/contacts/${contactId}`, undo: { tool: "restore_tags", input: { contactId, removed } } };
     },
   },
   {
@@ -609,15 +613,42 @@ const CORE_UNDO = {
   async delete_interaction(userId: string, input: Record<string, unknown>) {
     await deleteInteractionForUser(userId, s(input.interactionId), { skipRevalidate: true });
   },
+  /**
+   * Notes lose only the paragraph this change added, so what was written since stays. It used to
+   * put back the notes from before the change; cards saved then still carry them in `fields`.
+   */
   async restore_contact_fields(userId: string, input: Record<string, unknown>) {
+    const contactId = s(input.contactId);
     const fields = (input.fields ?? {}) as Record<string, string | null>;
     // A field that was empty before goes back to empty, not to the proposed value.
     const patch = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v ?? ""]));
-    await updateContactForUser(userId, s(input.contactId), patch, { skipRevalidate: true });
+    if (typeof input.notesAdded === "string" && input.notesAdded) {
+      const now = await ownedContact(userId, contactId);
+      if (!now) throw new UserFacingError("That contact is gone — it may have been deleted");
+      // Padded so only a whole paragraph matches. One edited since is theirs now, and left alone.
+      const notes = `\n\n${now.notes ?? ""}\n\n`;
+      const at = notes.lastIndexOf(`\n\n${input.notesAdded}\n\n`);
+      if (at >= 0) patch.notes = `${notes.slice(0, at)}${notes.slice(at + input.notesAdded.length + 2)}`.trim();
+    }
+    if (Object.keys(patch).length) await updateContactForUser(userId, contactId, patch, { skipRevalidate: true });
   },
+  /**
+   * Reverses only the tags one change `added` or `removed`, against the tags as they stand now.
+   * It used to put back the whole list from before the change, which dropped a tag added since
+   * and revived one undone since. Cards saved before that was fixed still carry that list
+   * (`tags`), the only record they have, so it is honoured for them.
+   */
   async restore_tags(userId: string, input: Record<string, unknown>) {
-    const tags = Array.isArray(input.tags) ? input.tags.map(s) : [];
-    await updateContactForUser(userId, s(input.contactId), { tagNames: tags }, { skipRevalidate: true });
+    const contactId = s(input.contactId);
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(s) : []);
+    let tagNames = list(input.tags);
+    if (!Array.isArray(input.tags)) {
+      const now = await ownedContact(userId, contactId);
+      if (!now) throw new UserFacingError("That contact is gone — it may have been deleted");
+      const added = new Set(list(input.added).map((t) => t.toLowerCase()));
+      tagNames = [...now.contactTags.map((ct) => ct.tag.name).filter((t) => !added.has(t.toLowerCase())), ...list(input.removed)];
+    }
+    await updateContactForUser(userId, contactId, { tagNames }, { skipRevalidate: true });
   },
   async delete_created_contact(userId: string, input: Record<string, unknown>) {
     await deleteContactForUser(userId, s(input.contactId));

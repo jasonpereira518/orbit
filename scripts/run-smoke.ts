@@ -31,12 +31,12 @@
  *
  * Run: npx tsx scripts/run-smoke.ts [--ci | --bugs] [--check] [--shard i/n] [--list] [--only <name>...]
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXIT_KNOWN_BUG } from "./smoke/check";
+import { runScript, TSX_CLI } from "./smoke/run-script";
 
 type Tier = "pure" | "pglite" | "manual" | "bug";
 
@@ -76,6 +76,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-onboarding-finish": "pure",
   "smoke-onboarding-copy": "pure",
   "smoke-orbit-art": "pure",
+  "smoke-solar-system": "pure",
   "smoke-tour-stops": "pure",
   "smoke-chat-parsers": "pure",
   "smoke-chat-sessions": "pure",
@@ -182,6 +183,8 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-user-clock": "pure",
   "smoke-split-meetings": "pure",
   "smoke-chat-route": "pure",
+  "smoke-chat-change-copy": "pure",
+  "smoke-row-hover": "pure",
   "smoke-chat-directives": "pure",
   "smoke-chat-web-decision": "pure",
   "smoke-chat-limits": "pure",
@@ -280,7 +283,6 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-event-wall-clock": "pure",
   "smoke-events-page": "pure",
   "smoke-event-linkedin-finder": "pure",
-  "smoke-event-notes-sync": "pure",
   "smoke-event-professional-filter": "pure",
   "smoke-event-recommendations": "pure",
   "smoke-closeness-materialized": "pure",
@@ -564,6 +566,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-knowledge": "pglite",
   "smoke-constellation-admin": "pglite",
   "smoke-site-access": "pglite",
+  "smoke-sign-ups-closed": "pglite",
   "smoke-invite-ledger": "pglite",
   "smoke-attribution-chain": "pglite",
   "smoke-metrics-rollup": "pglite", // metrics_daily: idempotent, agrees with direct counts
@@ -612,6 +615,9 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-health-token": "pglite",
   "smoke-health": "pglite",
   "smoke-hybrid-search": "pglite",
+  "smoke-people-search-ranking": "pglite",
+  "smoke-search-words-arm": "pglite",
+  "smoke-contact-count": "pglite",
   "smoke-chat-import-engine": "pglite",
   "smoke-chat-import-actions": "pglite",
   "smoke-import-engine": "pglite",
@@ -695,6 +701,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-chat-lookup-tools": "pglite",
   "smoke-calendar-events": "pglite",
   "smoke-chat-calendar": "pglite",
+  "smoke-chat-cards": "pglite",
   "smoke-chat-prefetch": "pglite",
   "smoke-calendar-reminders": "pglite",
   "smoke-meeting-calendar-context": "pglite",
@@ -1008,20 +1015,8 @@ function main() {
   const hermetic = pathToFileURL(join(process.cwd(), "scripts", "smoke", "hermetic.mjs")).href;
   env.NODE_OPTIONS = [env.NODE_OPTIONS, `--import ${hermetic}`].filter(Boolean).join(" ");
 
-  // The CLI entry point rather than the `.bin` shim.
-  //
-  // On Windows the shim comes in three flavours and none of them spawns: `.bin/tsx` is a shell
-  // script for Git Bash, which `spawnSync` cannot execute, and `.bin/tsx.cmd` is refused with
-  // EINVAL because Node stopped spawning batch files without an explicit shell. Both fail with
-  // `status: null` and no error text, which this runner's summary rendered as every script
-  // failing in 0.0s — so the whole suite looked broken on Windows while each script passed
-  // when run by hand.
-  //
-  // Running the CLI's own JS under `process.execPath` sidesteps the shims entirely and needs
-  // no shell (which would bring quoting problems of its own), and it is what the shims do.
-  const tsxCli = join("node_modules", "tsx", "dist", "cli.mjs");
-  if (!existsSync(tsxCli)) {
-    console.error(`run-smoke: ${tsxCli} not found — run npm ci first.`);
+  if (!existsSync(TSX_CLI)) {
+    console.error(`run-smoke: ${TSX_CLI} not found — run npm ci first.`);
     process.exit(2);
   }
 
@@ -1030,25 +1025,13 @@ function main() {
     const started = Date.now();
     const timeout = TIMEOUT_MS[name] ?? DEFAULT_TIMEOUT_MS;
     process.stdout.write(`\n━━━ ${name} (${MANIFEST[name]}) ━━━\n`);
-    // stdout stays INHERITED so a long or hanging script prints as it goes — piping it
-    // meant nothing appeared until the child exited, which for a hang is not until the
-    // timeout fires. Only stderr is piped, and only because the PENDING marker is written
-    // there (see below); it is replayed the instant the child exits, so a failing script's
-    // stack trace is still shown, just after its stdout rather than interleaved with it.
-    const r = spawnSync(process.execPath, [tsxCli, join("scripts", `${name}.ts`)], {
-      env,
-      stdio: ["inherit", "inherit", "pipe"],
-      timeout,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const r = runScript(join("scripts", `${name}.ts`), env, timeout);
     if (r.stderr) process.stderr.write(r.stderr);
     const ms = Date.now() - started;
-    const timedOut = r.error && (r.error as NodeJS.ErrnoException).code === "ETIMEDOUT";
     // A bug-tier script under --bugs passes by still reproducing its documented bug
     // (exit 3), and FAILS by passing: the fix has landed and the script needs promoting.
     const expectBug = bugs && MANIFEST[name] === "bug";
-    const ok = !timedOut && (expectBug ? r.status === EXIT_KNOWN_BUG : r.status === 0);
+    const ok = expectBug ? r.status === EXIT_KNOWN_BUG : r.status === 0;
 
     // A script that degraded rather than fully verified something signals it with a
     // "PENDING: <reason>" line on STDERR — stderr, not stdout, precisely so that stdout can
@@ -1056,7 +1039,7 @@ function main() {
     // the first user of this). This is a general runner capability, not special-cased to
     // one script: any smoke script with an environment-dependent gap can use it, and a
     // green exit code alone can no longer read as "fully verified" for that row.
-    const pendingReasons = [...(r.stderr ?? "").matchAll(/^PENDING:\s*(.+)$/gm)].map((m) => m[1].trim());
+    const pendingReasons = [...r.stderr.matchAll(/^PENDING:\s*(.+)$/gm)].map((m) => m[1].trim());
     const pending = ok && pendingReasons.length > 0;
 
     results.push({
@@ -1064,7 +1047,7 @@ function main() {
       ok,
       ms,
       pending,
-      note: timedOut
+      note: r.timedOut && r.status === null
         ? `timed out after ${timeout / 1000}s`
         : expectBug
           ? r.status === EXIT_KNOWN_BUG
@@ -1076,7 +1059,9 @@ function main() {
           ? `exit ${r.status ?? r.signal}`
           : pending
             ? `PENDING: ${pendingReasons.join("; ")}`
-            : "",
+            : r.timedOut
+              ? `passed, then stuck exiting until the ${timeout / 1000}s timeout (nodejs/node#54918)`
+              : "",
     });
   }
 

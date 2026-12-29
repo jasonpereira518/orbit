@@ -28,7 +28,7 @@ export function OutreachCampaignCard({
   const isRunning = campaign.backgroundJob?.status === "running";
 
   return (
-    <div className={cn("rounded-2xl border border-border/70 bg-card p-5", CARD_HOVER_WITHIN)}>
+    <div className={cn("panel p-5", CARD_HOVER_WITHIN)}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Link href={`/outreach/${campaign.id}`} className="min-w-0 flex-1">
           <div className="flex items-center gap-2">

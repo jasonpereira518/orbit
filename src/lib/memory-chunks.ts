@@ -28,7 +28,8 @@ export function indexSignal(row: {id: string; content: string; contentHash: stri
   return {chunkId: row.id, userId: row.userId, occurredAt: row.occurredAt,
     revision: SIGNAL_VERSION + row.contentHash, ...signals(body)};
 }
-import { computeContentHash } from "@/lib/search";
+import { reportAndContinue } from "@/lib/report-error";
+import { computeContentHash, persistEmbeddingVectors } from "@/lib/search";
 
 export type MemorySourceKind = "interaction" | "note_batch" | "brief" | "email_event";
 
@@ -244,7 +245,8 @@ export function buildMemoryChunks(input: {
  * note is edited and matching old positions to new ones is guesswork. What IS carried across
  * is the embedding: any incoming chunk whose `content_hash` already exists for this source
  * keeps its `embedded_hash` and vector, so editing the third paragraph of a note does not
- * pay to re-embed the first two.
+ * pay to re-embed the first two. `persistCarriedVectors` then refills the pgvector column,
+ * which the insert cannot write.
  *
  * Through `runAtomicWrite` because neon-http has no transactions — see `@/db`.
  */
@@ -280,8 +282,8 @@ export async function syncMemoryChunks(
     const carried = embedded.get(draft.contentHash);
     if (carried) reused++;
     return {
-      userId,
       id: randomUUID(),
+      userId,
       sourceKind: input.sourceKind,
       sourceId: input.sourceId,
       contactId: draft.contactId,
@@ -317,8 +319,23 @@ export async function syncMemoryChunks(
     }
     return statements;
   });
+  await persistCarriedVectors(values);
 
   return { written: values.length, reused };
+}
+
+/**
+ * Refill `embedding_vector` for chunks that kept their embedding. The column is created at
+ * runtime and is not in `schema.ts`, so the insert above leaves it NULL, and the drain never
+ * revisits a chunk whose `embedded_hash` already matches: without this an edited note's
+ * untouched passages drop out of vector search for good. If it fails, the hourly
+ * `backfillEmbeddingVectors` pass picks the rows up, so the note's own save must not fail.
+ */
+async function persistCarriedVectors(rows: Array<{ id: string; embedding: number[] | null }>) {
+  const carried = rows.flatMap(({ id, embedding }) => (embedding?.length ? [{ id, embedding }] : []));
+  await persistEmbeddingVectors(carried, "memory_chunks").catch(
+    reportAndContinue({ where: "job.memory.carry-vectors", level: "warning" }, undefined)
+  );
 }
 
 /**
@@ -360,6 +377,7 @@ export async function syncMemoryChunksMany(
           contentHash: memoryChunks.contentHash,
           embeddedHash: memoryChunks.embeddedHash,
           embedding: memoryChunks.embedding,
+          embeddingModel: memoryChunks.embeddingModel,
         })
         .from(memoryChunks)
         .where(
@@ -389,6 +407,7 @@ export async function syncMemoryChunksMany(
       const carried = embedded?.get(draft.contentHash);
       if (carried) reused++;
       return {
+        id: randomUUID(),
         userId,
         sourceKind,
         sourceId: source.sourceId,
@@ -396,12 +415,12 @@ export async function syncMemoryChunksMany(
         contactIds: draft.contactIds,
         occurredAt: draft.occurredAt,
         chunkIndex: draft.chunkIndex,
-        id: randomUUID(),
         content: draft.content,
         contentHash: draft.contentHash,
         sourceHash: source.sourceHash ?? null,
         embeddedHash: carried?.embeddedHash ?? null,
         embedding: carried?.embedding ?? null,
+        embeddingModel: carried?.embeddingModel ?? null,
       };
     });
     counts.push({ written: rows.length, reused });
@@ -427,6 +446,7 @@ export async function syncMemoryChunksMany(
     }
     return statements;
   });
+  await persistCarriedVectors(values);
 
   return counts;
 }

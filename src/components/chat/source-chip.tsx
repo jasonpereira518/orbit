@@ -94,7 +94,7 @@ export function EvidenceSnippetBody({ snippet }: { snippet: Extract<Snippet, { f
             <ContactAvatar
               contactId={snippet.contactId}
               fullName={snippet.contactName ?? ""}
-              profileImageUrl={null}
+              profileImageUrl={"photoUrl" in snippet ? snippet.photoUrl : null}
               size="sm"
               className="size-6 shrink-0"
             />

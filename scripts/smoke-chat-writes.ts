@@ -28,11 +28,12 @@ import {
   reminders,
   tags,
 } from "../src/db/schema";
+import { isDeepStrictEqual } from "node:util";
 import { commitProposedAction, undoProposedAction } from "../src/actions/chat-actions";
 import { updateContactForUser } from "../src/lib/contact-writes";
 import type { StoredProposedAction } from "../src/lib/chat-proposed-actions";
 import { createProposalSink, MAX_PROPOSALS, proposerTools } from "../src/lib/tools/chat-proposals";
-import { CHAT_WRITES } from "../src/lib/tools/chat-writes";
+import { CHAT_WRITES, runUndo } from "../src/lib/tools/chat-writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor } from "../src/lib/tools/registry";
 
@@ -153,6 +154,28 @@ async function main() {
     );
     await undoProposedAction(message.id, c.id);
     const back = await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) });
+    // Two more changes to the same person, then the OLDER one is undone.
+    const write = CHAT_WRITES.find((w) => w.name === "update_contact")!;
+    const older = await write.commit(USER, { contactId: ada.id, notes_append: "Likes tea" }, { messageId: message.id, actionId: "older" });
+    const newer = await write.commit(USER, { contactId: ada.id, notes_append: "Met at Config" }, { messageId: message.id, actionId: "newer" });
+    await runUndo(USER, older.undo!);
+    const kept = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes ?? "";
+    check("…undoing an older change keeps the notes added since", !kept.includes("Likes tea") && kept.includes("Met at Config") && kept.startsWith("Met at the Royal Society."), JSON.stringify(kept));
+    await runUndo(USER, newer.undo!);
+    const none = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes;
+    check("…and undoing the newer one leaves what was there first", none === "Met at the Royal Society.", JSON.stringify(none));
+    const undoTea = { tool: "restore_contact_fields" as const, input: { contactId: ada.id, fields: {}, notesAdded: "[2026-12-26] Likes tea" } };
+    for (const [how, before, after] of [
+      ["a newer paragraph that starts the same way", "First.\n\n[2026-12-26] Likes tea\n\n[2026-12-26] Likes tea and coffee", "First.\n\n[2026-12-26] Likes tea and coffee"],
+      ["a paragraph edited since", "First.\n\n[2026-12-26] Likes tea with milk", "First.\n\n[2026-12-26] Likes tea with milk"],
+    ] as const) {
+      await updateContactForUser(USER, ada.id, { notes: before }, { skipRevalidate: true });
+      await runUndo(USER, undoTea);
+      const left = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes;
+      check(`…undo leaves alone ${how}`, left === after, JSON.stringify(left));
+    }
+    await runUndo(USER, { tool: "restore_contact_fields", input: { contactId: ada.id, fields: { title: null, notes: "Met at the Royal Society." } } });
+    check("…a card saved before this still puts its notes back", (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes === "Met at the Royal Society.");
     check("…undo restores the previous title and notes", (back?.title ?? "") === "" && back?.notes === "Met at the Royal Society.", JSON.stringify({ title: back?.title, notes: back?.notes }));
   }
   {
@@ -301,6 +324,44 @@ async function main() {
     await commitProposedAction(m3.id, card("delete_event").id);
     check("delete_event: gone", !(await db.query.events.findFirst({ where: eq(events.id, party.id) })));
     check("…the other contacts untouched", Boolean(await db.query.contacts.findFirst({ where: and(eq(contacts.id, ada.id), eq(contacts.userId, USER)) })));
+  }
+
+  console.log("\nUndoing a tag change leaves every other tag change alone");
+  {
+    const tagNames = async () =>
+      (await db.select({ name: tags.name }).from(contactTags).innerJoin(tags, eq(tags.id, contactTags.tagId)).where(eq(contactTags.contactId, ada.id))).map((r) => r.name).sort().join();
+    const tagCard = (id: string, tool: string, names: string[], over: Partial<StoredProposedAction> = {}): StoredProposedAction => ({
+      id, args: { kind: "tool", tool, input: { contactId: ada.id, tags: names } }, preview: id, status: "proposed", ...over,
+    });
+    await updateContactForUser(USER, ada.id, { tagNames: ["alum"] }, { skipRevalidate: true });
+    const [m] = await db
+      .insert(chatMessages)
+      .values({
+        threadId: thread.id, userId: USER, role: "assistant", content: "x",
+        proposedActions: [
+          tagCard("t-first", "add_tags", ["dinner", "Alum"]),
+          tagCard("t-second", "add_tags", ["board"]),
+          tagCard("t-remove", "remove_tags", ["alum"]),
+          // Saved before an undo knew which tags were its own: the whole earlier list is all it has.
+          tagCard("t-legacy", "add_tags", ["old"], { status: "done", undo: { tool: "restore_tags", input: { contactId: ada.id, tags: ["alum"] } } }),
+        ],
+      })
+      .returning();
+    const first = await commitProposedAction(m.id, "t-first");
+    const saved = ((await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, m.id) }))?.proposedActions ?? []).find((x) => x.id === "t-first");
+    check("a commit hands back the undo it stored, so the card offers it without a reload", first.ok && Boolean(first.undo) && isDeepStrictEqual(first.undo, saved?.undo), JSON.stringify(first));
+    check("…and where its View goes", first.ok && first.href === `/contacts/${ada.id}`);
+    await commitProposedAction(m.id, "t-second");
+    await undoProposedAction(m.id, "t-first");
+    check("undoing the older change keeps the newer tag, and one they already had", (await tagNames()) === "alum,board", await tagNames());
+    await undoProposedAction(m.id, "t-second");
+    check("undoing the newer one does not bring the older back", (await tagNames()) === "alum", await tagNames());
+    await commitProposedAction(m.id, "t-remove");
+    await updateContactForUser(USER, ada.id, { tagNames: ["by-hand"] }, { skipRevalidate: true });
+    await undoProposedAction(m.id, "t-remove");
+    check("undoing a removal keeps a tag added by hand since", (await tagNames()) === "alum,by-hand", await tagNames());
+    await undoProposedAction(m.id, "t-legacy");
+    check("a card saved before this still undoes to its stored list", (await tagNames()) === "alum", await tagNames());
   }
 
   console.log("\nThe fences");

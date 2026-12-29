@@ -142,12 +142,12 @@ export function evidenceForAnswer(text: string, sources: Readonly<Record<string,
     const id = "e" + m[1];
     const source = sources[id];
     if (!source) continue;
-    const marker = m.index!;
+    const marker = m.index;
     const between = text.slice(lastEnd,marker);
     if (between.trim()) {
       start = lastEnd;
       for (const boundary of between.matchAll(/\n|[.!?]\s+(?=\S)/g)) {
-        start = lastEnd + boundary.index! + boundary[0].length;
+        start = lastEnd + boundary.index + boundary[0].length;
       }
       while (start < marker && /\s/.test(text[start])) start++;
     }

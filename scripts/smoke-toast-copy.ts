@@ -34,7 +34,7 @@ const TOAST_CALL = /\btoast\.(error|success|message|warning|info)\(/g;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
+    const path = join(dir, name).replaceAll("\\", "/");
     if (statSync(path).isDirectory()) return walk(path);
     return /\.(ts|tsx)$/.test(name) ? [path] : [];
   });

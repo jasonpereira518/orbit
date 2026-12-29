@@ -193,12 +193,9 @@ async function judge(input:string, pass:number):Promise<Vote> {
 async function request(input: string, pass=0): Promise<Vote|Grade> {
   for (let attempt=0;attempt<4;attempt++) {
     const start = Date.now();
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+key},
-      body:JSON.stringify({model, temperature:0, max_completion_tokens:200, store:false,
-        response_format:{type:"json_object"}, messages:[{role:"system",content:isolated ? rubric+" "+passes[pass] : instructions},{role:"user",content:input}]}),
-      signal:AbortSignal.timeout(60000),
-    }).catch(error => {
+    if (!key) throw Error("Missing evaluation key");
+    const { requestBlindEvaluation } = await import("../src/lib/ai-access");
+    const response = await requestBlindEvaluation(key, model, isolated ? rubric+" "+passes[pass] : instructions, input).catch(error => {
       if (attempt===3) throw error;
       return null;
     });

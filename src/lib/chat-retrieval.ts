@@ -5,7 +5,7 @@ import { fenceUntrusted } from "@/lib/ai-security";
 import { RERANK_TUNING, rerankQuestion } from "@/lib/decisions/catalog";
 import { askPerItem, type Decider } from "@/lib/decisions/jev";
 import { sanitizeProfileLine } from "@/lib/contact-profile-format";
-import type { RankedContact, SearchFilters } from "@/lib/hybrid-search";
+import type { RankedContact, SearchFilters } from "@/lib/v7/hybrid-search";
 import { pickNoteWindow } from "@/lib/note-window";
 
 /**

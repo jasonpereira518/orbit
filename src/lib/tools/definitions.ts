@@ -20,6 +20,7 @@ import { z } from "zod";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { actionItems, contacts, interactions } from "@/db/schema";
+import { hybridSearchContacts as searchChatContacts } from "@/lib/v7/hybrid-search";
 import { hybridSearchContacts } from "@/lib/hybrid-search";
 import { matchContactsByName } from "@/lib/chat-lanes";
 import { findOrgRosters } from "@/lib/chat-roster";
@@ -52,18 +53,20 @@ import {
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
+import { contentTokens as chatTokens } from "@/lib/v7/search-tokens";
 import { searchMemories } from "@/lib/memory-search";
 import { getQueryEmbedding } from "@/lib/embedding-cache";
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
 import { listUpcomingEvents } from "@/lib/calendar-events";
 import { eventView, getMeetingContext, hhmmInZone, userTimeZone, type MeetingSelector } from "@/lib/meeting-context";
 import { addDaysYmd, ymdInZone } from "@/lib/reminder-due-bucket";
-import { freeSlots } from "@/lib/calendar-free";
+import { eventDays, freeSlots } from "@/lib/calendar-free";
 import { isPaywallError } from "@/lib/entitlements";
 import { requirePlanForSurface, requireReleasedSurface } from "@/lib/surface-visibility";
 import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-research";
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 const BOTH = ["mcp", "chat"] as const;
 const MCP_ONLY = ["mcp"] as const;
@@ -163,7 +166,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       ],
     },
     async run(userId, args: { query: string; limit: number }, ctx) {
-      const ranked = await hybridSearchContacts(userId, {
+      const search = ctx.surface === "chat" ? searchChatContacts : hybridSearchContacts;
+      const ranked = await search(userId, {
         query: args.query,
         limit: args.limit,
         // MCP's allowlist drops `notes`, so it is not read for that surface at all.
@@ -571,7 +575,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         target: args.target,
         alreadyKnown,
-        introducers: ranked.map((c) => ({
+        introducers: (await withShownLastTouch(userId, ranked)).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,
@@ -620,6 +624,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // exactly what every one of those accounts gets from passage search anyway.
       const embedding = await getQueryEmbedding(userId, args.query).catch(() => null);
       const passages = await searchMemories(userId, {
+        tokenize: chatTokens,
         query: args.query,
         embedding,
         contactIds: args.contactId ? [args.contactId] : null,
@@ -715,9 +720,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const words = (args.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const rows = (await listUpcomingEvents(userId, { from, to, contactId: args.contactId, limit: 200 }))
         .filter((e) => {
-          const day = ymdInZone(e.startAt, tz);
-          if (args.after && day < args.after) return false;
-          if (args.before && day > args.before) return false;
+          const days = eventDays(e, tz);
+          if (args.after && days.last < args.after) return false;
+          if (args.before && days.first > args.before) return false;
           return words.every((w) => e.title.toLowerCase().includes(w));
         })
         .slice(0, args.limit);

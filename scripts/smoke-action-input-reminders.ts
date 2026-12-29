@@ -266,6 +266,27 @@ async function main() {
   const restored = await restoreReminderAction(deleted!);
   check("restoreReminderAction: well-formed snapshot restores", restored.restored === true, restored);
 
+  // Deleting a contact's follow-up also clears their clock, and the undo carries it back through
+  // the same checks: an extra field here used to be enough to refuse the whole undo.
+  {
+    const due = new Date("2027-01-15T12:00:00.000Z");
+    const [dana] = await db.insert(contacts).values({ userId: USER, fullName: "Dana Booked", nextFollowUpAt: due, followUpStatus: "pending" }).returning();
+    const [own] = await db.insert(reminders).values({ userId: USER, contactId: dana.id, title: "Follow up with Dana", dueDate: due, status: "pending" }).returning();
+    const clock = async () => (await db.query.contacts.findFirst({ where: eq(contacts.id, dana.id) }))?.nextFollowUpAt?.toISOString() ?? null;
+    const gone = await deleteReminderAction(own.id);
+    check("deleteReminderAction: a contact's follow-up clears their clock", (await clock()) === null, await clock());
+    await malformed("restoreReminderAction(clearedFollowUp: bad date)", "undo", () =>
+      restoreReminderAction({ ...gone!, clearedFollowUp: { contactId: dana.id, previousNextFollowUpAt: "soon", previousFollowUpStatus: "pending" } } as never));
+    const back = await restoreReminderAction(gone!);
+    check("restoreReminderAction: puts the clock back", back.restored === true && (await clock()) === due.toISOString(), await clock());
+    const bulk = await bulkReminderAction([own.id], { op: "delete" });
+    check("bulkReminderAction(delete): clears the clock too", (await clock()) === null, await clock());
+    if (bulk.ok) await undoBulkReminderAction(bulk.value.snapshot);
+    check("undoBulkReminderAction(delete): puts the clock back", (await clock()) === due.toISOString(), await clock());
+    await db.delete(contacts).where(eq(contacts.id, dana.id));
+    await db.delete(reminders).where(eq(reminders.id, own.id));
+  }
+
   // ── bulkReminderAction → undoBulkReminderAction ──
   const second = await createReminder({ title: "Second one" });
   await malformed("bulkReminderAction(ids: string)", "result", () =>

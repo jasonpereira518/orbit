@@ -43,6 +43,8 @@ export type RankedMemory = {
 };
 
 export type MemorySearchOptions = {
+  /** Chat retains V7 word boundaries independently of People and Radar. */
+  tokenize?: typeof contentTokens;
   query: string;
   embedding?: number[] | null;
   /** Only passages naming at least one of these people. */
@@ -95,9 +97,9 @@ function scope(userId: string, options: MemorySearchOptions): SQL {
 /**
  * The words arm.
  *
- * OR-expanded the same way `ftsArm` expands a contact query, with the same token list from
- * `@/lib/search-tokens` — a question that finds a contact by a word must find that word's
- * passage too, or retrieval and grounding disagree about what the question was about.
+ * OR-expanded, so that any word of the question is enough, as it is for finding a contact — a
+ * question that finds a contact by a word must find that word's passage too, or retrieval and
+ * grounding disagree about what the question was about.
  */
 async function lexicalArm(
   userId: string,
@@ -105,7 +107,7 @@ async function lexicalArm(
   armLimit: number
 ): Promise<Array<{ id: string; snippet: string }>> {
   const db = await getDb();
-  const tokens = contentTokens(options.query);
+  const tokens = (options.tokenize ?? contentTokens)(options.query);
   // `websearch_to_tsquery` handles the phrase as written; the OR-expansion is what rescues a
   // question whose exact phrasing appears nowhere ("payments infrastructure" vs "payments").
   const tsquery = tokens.length

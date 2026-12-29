@@ -125,7 +125,7 @@ function parserCheck() {
   const unguarded: string[] = [];
   let guarded = 0;
   for (const file of routeFiles(root).sort()) {
-    const route = relative(root, file).replace(/\/route\.ts$/, "");
+    const route = relative(root, file).replaceAll("\\", "/").replace(/\/route\.ts$/, "");
     const source = readFileSync(file, "utf8");
     const body = code(source);
     for (const m of body.matchAll(METHOD)) {

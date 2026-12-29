@@ -417,7 +417,12 @@ export async function GET(request: Request) {
       // request was served. Nothing needs it to be immediate — an uncopied row just misses
       // vector search until it is picked up here.
       const neonSql = neonClient();
-      if (neonSql) stats.embeddingsBackfilled = await backfillEmbeddingVectors(neonSql);
+      if (neonSql) {
+        stats.embeddingsBackfilled =
+          (await backfillEmbeddingVectors(neonSql)) +
+          // Note passages too: a re-chunk keeps the embedding but has to refill this column.
+          (await backfillEmbeddingVectors(neonSql, 200, "memory_chunks"));
+      }
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.pgvector-copy" });

@@ -330,7 +330,15 @@ export async function retryFailedSend(userId: string, sendId: string, fromName: 
   if (!RETRYABLE_ORIGINS.has(old.origin)) {
     return { ok: false, reason: "not_retryable", message: "Retry that from where you sent it" };
   }
+  // From the mailbox it was written in or not at all: `enqueueEmail` falls back to another one,
+  // and a reply's thread only exists in its own.
+  const provider = old.provider === "demo" ? undefined : old.provider;
+  const sender = await resolveSender(userId, provider);
+  if (!sender.ok || sender.provider !== old.provider || sender.fromEmail.toLowerCase() !== old.fromEmail.toLowerCase()) {
+    return { ok: false, reason: "not_connected", message: `Reconnect ${old.fromEmail} to send that again` };
+  }
   const queued = await enqueueEmail(userId, {
+    provider,
     to: old.to,
     cc: old.cc,
     bcc: old.bcc,

@@ -4,8 +4,9 @@ import { contacts } from "@/db/schema";
 import type { ParsedQuery } from "@/lib/chat-retrieval";
 import type { OrgRoster } from "@/lib/chat-roster";
 import { filterWords, plural, toRefs, type StepEmitter } from "@/lib/chat-steps";
-import { hybridSearchContacts, listContactsMatching } from "@/lib/hybrid-search";
+import { hybridSearchContacts, listContactsMatching } from "@/lib/v7/hybrid-search";
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
+import { contentTokens as chatTokens } from "@/lib/v7/search-tokens";
 import { searchMemories } from "@/lib/memory-search";
 import { strategyEnabled, strategyPlan } from "./strategy";
 import { anecdoteEvidence, strategicEvidence, type strategyContext } from "./strategy-store";
@@ -214,6 +215,7 @@ export async function factLane(
   }
   const [memories, meetings, direct] = await Promise.all([
     searchMemories(userId, {
+      tokenize: chatTokens,
       query,
       embedding: options.embedding,
       contactIds: person ? [person.id] : null,

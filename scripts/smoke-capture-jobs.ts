@@ -222,6 +222,9 @@ async function main() {
     for (const [key, index, decision] of [["0-Ada Lovelace", 0, "accept"], ["1-Grace Hopper", 1, "reject"], ["2-Alan Turing", 2, "accept"]] as const) {
       await recordCaptureDecisionRow(USER, broken.id, key, { decision, index, mergeContactId: null, relationshipScore: 3, tagNames: [], decidedAt: new Date().toISOString() });
     }
+    // Her card moved to "Analytical Engines" above. This case is about the retry, so put her back
+    // where the note finds her: at another company she would rightly be a new contact to review.
+    await db.update(contacts).set({ company: "Acme" }).where(and(eq(contacts.userId, USER), eq(contacts.fullName, "Ada Lovelace")));
     const batchesBeforeBroken = (await db.query.noteBatches.findMany({ where: eq(noteBatches.userId, USER) })).length;
     let sabotaged = false;
     const sabotage: CaptureRunnerDeps = {
@@ -490,6 +493,15 @@ async function main() {
     check("the files are kept as merged, not discarded", sources.every((r) => r.status === "merged"));
     check("a second fold finds nothing left to claim", (await mergeCaptureBatchRows(USER, batch)) === null);
     check("the combined job is the one the page resumes", (await findActiveCaptureJob(USER))?.id === combined!.id);
+    await discardCaptureJobRow(USER, combined!.id);
+    check("Start over frees every file of the upload", (await findCapturedFileRows(USER, [summitHash])).length === 0, JSON.stringify(await findCapturedFileRows(USER, [summitHash])));
+    check("  and its text can be pasted again", !(await findJobBySourceHash(USER, hashSourceNote("Met Maya at the summit."))));
+    check("Undo brings the upload back", (await restoreCaptureJobRow(USER, combined!.id))?.status === "reviewing");
+    check(
+      "  with its files, ready to save",
+      (await findCapturedFileRows(USER, [summitHash])).length === 1 &&
+        (await db.query.captureJobs.findMany({ where: inArray(captureJobs.id, [one.id, two.id]) })).every((r) => r.status === "merged")
+    );
 
     for (const [index, item] of combined!.result!.items.entries()) {
       await recordCaptureDecisionRow(USER, combined!.id, item.key, {

@@ -223,7 +223,7 @@ export function ImportHistory({
   useImperativeHandle(ref, () => ({ open }), [open]);
 
   return (
-    <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+    <section className="space-y-4 panel p-6">
       <div>
         <h2 className="text-lg font-medium text-ink">Import history</h2>
         <p className="mt-1 text-sm text-muted-foreground">

@@ -40,6 +40,7 @@ import type {
   ResolveResponse,
 } from "./contract";
 import { splitName } from "@/lib/names/parse";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /** Above this, and alone, a match is shown directly as "you know this person". */
 const CONFIDENT_CONFIDENCE = 0.9;
@@ -239,7 +240,8 @@ export async function buildSnapshot(
     .filter(Boolean)
     .slice(0, 5);
 
-  const lastInteractionAt = row.lastInteractionAt;
+  const [shown] = await withShownLastTouch(userId, [row]);
+  const lastInteractionAt = shown.lastInteractionAt;
   const gapDays = lastInteractionAt ? daysAgo(lastInteractionAt) : null;
 
   const snapshot: ContactSnapshot = {
@@ -291,7 +293,7 @@ export async function buildSnapshot(
   return {
     snapshot,
     starterContext: {
-      contact: row,
+      contact: shown,
       tags,
       recentInteractions: row.interactions.map((i) => ({
         interactionType: i.interactionType,

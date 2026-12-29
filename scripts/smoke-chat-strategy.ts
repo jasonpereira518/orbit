@@ -9,7 +9,7 @@ import { factLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
 import { backfillStrategy, strategyContext, decideProject, sweepStrategy } from "../src/lib/strategy-store";
-import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder, complementaryExperts, expertiseTerms } from "../src/lib/strategy";
+import { strategyPlan, publicStrategyLookup, strategyGuidance, useHybridOrder as hybridOrderEnabled, complementaryExperts, expertiseTerms } from "../src/lib/strategy";
 import { listActiveProjectsForUser } from "../src/lib/projects/store";
 import { resolvePassage } from "../src/lib/chat-evidence-snippet";
 
@@ -21,12 +21,12 @@ async function main() {
   const plan = strategyPlan(stripe, userId)!;
   const previousRank = process.env.ORBIT_STRATEGY_FAST_RANK;
   delete process.env.ORBIT_STRATEGY_FAST_RANK;
-  assert(!useHybridOrder(userId, false));
+  assert(!hybridOrderEnabled(userId, false));
   process.env.ORBIT_STRATEGY_FAST_RANK = "on";
-  assert(useHybridOrder(userId, false));
-  assert(!useHybridOrder(userId, true));
+  assert(hybridOrderEnabled(userId, false));
+  assert(!hybridOrderEnabled(userId, true));
   process.env.ORBIT_STRATEGY_FAST_RANK = "off";
-  assert(!useHybridOrder(userId, false));
+  assert(!hybridOrderEnabled(userId, false));
   if (previousRank === undefined) delete process.env.ORBIT_STRATEGY_FAST_RANK;
   else process.env.ORBIT_STRATEGY_FAST_RANK = previousRank;
   assert.deepEqual(publicStrategyLookup(plan, "research_company", { name: "Stripe", domain: "private.test" }), { name: "Stripe" });
@@ -153,7 +153,7 @@ async function main() {
   assert.match(advice, /own best expert/);
   process.env.ORBIT_STRATEGY_USERS = "pilot";
   assert.equal(strategyPlan(stripe, userId), null);
-  assert(!useHybridOrder(userId, false));
+  assert(!hybridOrderEnabled(userId, false));
   assert(strategyPlan(stripe, "pilot"));
   console.log("Strategy benchmarks and isolation checks passed");
 }

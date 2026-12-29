@@ -366,28 +366,32 @@ export async function generateAndStoreContactBrief(
     aiSummary: true,
     rawNotes: true,
   } as const;
-  // Unfiltered: drives the stored recent discussions and the basis interaction, as before.
-  const recent = await db.query.interactions.findMany({
-    where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)),
-    columns: recentColumns,
-    orderBy: [desc(interactions.interactionDate)],
-    limit: 20,
-  });
-  // The prompt's transcript only: with a digest, raw chat messages are left out. Excluded in
-  // SQL, not after the limit, so dozens of messages cannot push a meeting out of the newest
-  // 20. coalesce keeps NULL-source rows (NOT over NULL would drop them).
-  const promptInteractions = hasDigest
-    ? await db.query.interactions.findMany({
-        where: and(
-          eq(interactions.userId, userId),
-          eq(interactions.contactId, contactId),
-          sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
-        ),
-        columns: recentColumns,
-        orderBy: [desc(interactions.interactionDate)],
-        limit: 20,
-      })
-    : recent;
+  const readInteractions = async () => {
+    // Unfiltered: drives the stored recent discussions and the basis interaction, as before.
+    const recent = await db.query.interactions.findMany({
+      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)),
+      columns: recentColumns,
+      orderBy: [desc(interactions.interactionDate)],
+      limit: 20,
+    });
+    // The prompt's transcript only: with a digest, raw chat messages are left out. Excluded in
+    // SQL, not after the limit, so dozens of messages cannot push a meeting out of the newest
+    // 20. coalesce keeps NULL-source rows (NOT over NULL would drop them).
+    const promptInteractions = hasDigest
+      ? await db.query.interactions.findMany({
+          where: and(
+            eq(interactions.userId, userId),
+            eq(interactions.contactId, contactId),
+            sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
+          ),
+          columns: recentColumns,
+          orderBy: [desc(interactions.interactionDate)],
+          limit: 20,
+        })
+      : recent;
+    return { recent, promptInteractions };
+  };
+  const { recent, promptInteractions } = await readInteractions();
 
   // What the brief could never see before: the things this relationship actually owes.
   // Loaded in parallel and each guarded, because a brief that fails because one side query
@@ -651,6 +655,16 @@ export async function generateAndStoreContactBrief(
   }
 
   if (!summary?.trim()) return { summary: contact.aiSummary, standing: null, aiError };
+
+  // A note logged and then undone (or edited) while the model was writing: this brief was
+  // written from notes that no longer stand, and the write that changed them queued its own
+  // refresh. Storing it anyway let whichever run finished last win, so an undone note could
+  // stay in the summary. The later run owns the brief; this one steps aside.
+  // ponytail: covers the interaction rows only; a tag or reminder changed mid-run still races,
+  // and the page's stale-hash check repairs those on the next open.
+  if (JSON.stringify(await readInteractions()) !== JSON.stringify({ recent, promptInteractions })) {
+    return { summary: contact.aiSummary, standing: null, aiError };
+  }
 
   await db
     .update(contacts)

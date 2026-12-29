@@ -29,7 +29,6 @@ import {
   WEB_SEARCH_SCOPE,
   anthropicSearchCount,
   reserveWebSearch,
-  resumeMaxUses,
   secondsToNextMonth,
   settleWebSearch,
   webSearchMonthKey,
@@ -149,8 +148,6 @@ async function main() {
   forgetManagedAiPause();
   check("…and switching it back lets searches run", (await refusal(() => reserveWebSearch(`smoke-wsb-back-${Date.now()}`))) === null);
 
-  check("a pause_turn resume gets what is left of the budget", resumeMaxUses(2, 0) === 2 && resumeMaxUses(2, 1) === 1);
-  check("…never 0, which the API rejects", resumeMaxUses(2, 2) === 1 && resumeMaxUses(2, 5) === 1);
   check(
     "Anthropic's search count is read off usage.server_tool_use",
     anthropicSearchCount({ usage: { server_tool_use: { web_search_requests: 3 } } }) === 3 &&

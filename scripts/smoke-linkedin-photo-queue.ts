@@ -78,13 +78,21 @@ run(async () => {
   await cleanup();
 
   // a: 3 accounts, b: 2, c and d: 1 each (tie broken by slug). e already has a photo,
-  // f was blocked, g has a fresh negative row, h a stale one (so it is due again).
+  // f was blocked, g has a fresh negative row, h a stale one (so it is due again),
+  // z already has its own durable photo (so fill mode skips wasting quota on it).
   const seed = { a: 3, b: 2, d: 1, c: 1, e: 1, f: 1, g: 1, h: 1 };
   for (const [k, n] of Object.entries(seed)) {
     for (let i = 0; i < n; i++) {
       await db.insert(contacts).values({ userId: `${P}u${i}`, fullName: k, linkedinUrl: `https://www.linkedin.com/in/${P}${k}` });
     }
   }
+  await db.insert(contacts).values({
+    userId: `${P}u0`,
+    fullName: "z-already-has-photo",
+    linkedinUrl: `https://www.linkedin.com/in/${P}z`,
+    profileImageUrl: "https://example.com/z.jpg",
+    profileImageSource: "google",
+  });
   await db.insert(linkedinAvatars).values([
     { slug: `${P}e`, imageUrl: photo("e"), source: "unavatar" },
     { slug: `${P}f`, imageUrl: null, source: "unavatar", blockedAt: new Date(), blockedBy: "admin" },
@@ -139,6 +147,10 @@ run(async () => {
   check("paused again, 2 strikes, LinkedIn off ~60 min", res === "paused" && row.stats.strikes === 2 && off2 > 59 * 60_000, `${res} ${row.stats.strikes} ${off2}`);
   check("d still pending", (await rowOf("d")) === undefined);
   check("backoff caps at 6 h", pauseMsFor(10) === 6 * 3_600_000);
+  check("HTTP 999 parks direct scraping for 24 h", pauseMsFor(0, 999) === 24 * 3_600_000);
+  await db.execute(sql`UPDATE cron_runs SET stats = stats || ${JSON.stringify({ lastRefusal: 999, directOffUntil: Date.now() + 24 * 3_600_000 })}::jsonb WHERE id = ${runId}`);
+  const blockedMetrics = await getLinkedInPhotoQueueMetrics();
+  check("HTTP 999 uses honest fallback-capacity ETA", blockedMetrics.etaSource === "fallback" && blockedMetrics.etaMs !== null && blockedMetrics.dailyFallbackLimit > 0, JSON.stringify({ etaSource: blockedMetrics.etaSource, etaMs: blockedMetrics.etaMs, dailyFallbackLimit: blockedMetrics.dailyFallbackLimit }));
 
   console.log("\nResume now asks LinkedIn at once; a real answer resets strikes; Stop lands within one person...");
   resetLinkedInDirectCooldownForTesting();

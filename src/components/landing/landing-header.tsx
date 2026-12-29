@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { LandingAuthControls } from "@/components/landing/landing-auth-controls";
 import { LandingSectionNav } from "@/components/landing/landing-section-nav";
-import { LandingTrailer } from "@/components/landing/landing-trailer";
+import { LandingTrailer, type LandingTrailerHandle } from "@/components/landing/landing-trailer";
 import { useActiveLandingSection } from "@/components/landing/use-active-landing-section";
 import { OrbitLogo } from "@/components/orbit-logo";
 import { cn } from "@/lib/utils";
@@ -80,11 +80,13 @@ export function LandingHeader({
   clerkOn,
   demoMode = false,
   signedIn = false,
+  trailerRef,
 }: {
   pastHero: boolean;
   clerkOn: boolean;
   demoMode?: boolean;
   signedIn?: boolean;
+  trailerRef?: Ref<LandingTrailerHandle>;
 }) {
   const reduced = useReducedMotionPreference();
   const isLgUp = useIsLgUp();
@@ -157,7 +159,7 @@ export function LandingHeader({
               : "justify-between px-8 py-5 md:px-10"
           )}
         >
-          <LandingTrailer reducedMotion={reduced}>
+          <LandingTrailer ref={trailerRef} reducedMotion={reduced}>
             <OrbitLogo size="md" priority />
             <span
               className={cn(

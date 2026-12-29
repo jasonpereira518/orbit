@@ -1,5 +1,5 @@
 import { listMemories } from "@/lib/chat-memory";
-import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder, expertiseTerms, complementaryExperts } from "./strategy";
+import { audienceRole, audienceTerms, recentProject, strategyPlan, useHybridOrder as hybridOrderEnabled, expertiseTerms, complementaryExperts } from "./strategy";
 import { strategyContext } from "./strategy-store";
 import { historicalContext } from "./knowledge-history";
 import { memorySourceHash } from "./memory-chunks";
@@ -74,11 +74,12 @@ import { resolveAiAccess, type AiAccess } from "@/lib/ai-access";
 import { defaultResolveScope, getQueryEmbedding } from "@/lib/embedding-cache";
 import { interactionTypeLabel } from "@/lib/interaction-types";
 import { isoDay } from "@/lib/suggested-reminder-utils";
-import { hybridSearchContacts, type RankedContact } from "@/lib/hybrid-search";
+import { hybridSearchContacts, type RankedContact } from "@/lib/v7/hybrid-search";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadRecruitersForChat } from "@/actions/recruiters";
 import { loadWritingInstructions, writingInstructionsFromRow } from "@/lib/writing-instructions-store";
 import { sanitizeDraft } from "@/lib/chat-draft";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { loadRelationshipContexts, renderRelationshipBlock, type RelationshipContext } from "@/lib/relationship-context";
 
 /**
@@ -593,7 +594,7 @@ async function retrieveRankedContacts(
     );
   }
   const { contacts: ranked, engine: rankEngine } = ranks
-    ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal, useHybridOrder(userId, !!decider))
+    ? await rerankCandidatesWithEngine(userId, searchQuery, candidates, complete, parsedQuery.semanticQuery, decider, routing?.signal, hybridOrderEnabled(userId, !!decider))
     : { contacts: candidates.slice(0, FINAL_CONTACT_COUNT), engine: null };
   if (expertise.length >= 2) {
     const experts = complementaryExperts(expertise, [...candidates, ...await expertiseP].filter(c => c.filterMatched));
@@ -1197,7 +1198,7 @@ export async function prepareChatContext(
       },
     });
     if (focused) {
-      focusRelationship = focused;
+      [focusRelationship] = await withShownLastTouch(userId, [focused]);
       const focusEntry: RankedContact = {
         id: focused.id,
         fullName: focused.fullName,
@@ -1490,22 +1491,30 @@ export async function prepareChatContext(
  */
 export function buildChatBlocks(ctx: ChatContext): ChatBlocks {
   const subtitle = new Map<string, string>();
+  const company = new Map<string, string>();
   for (const roster of ctx.orgRosters) {
-    for (const p of roster.people) if (p.title) subtitle.set(p.id, p.title);
+    for (const p of roster.people) {
+      if (p.title) subtitle.set(p.id, p.title);
+      if (roster.kind === "company") company.set(p.id, roster.name);
+    }
   }
   // Retrieval's own row wins: the same "title · company" line the cards have always shown.
   for (const c of ctx.retrieved) {
     const line = [c.title, c.company].filter(Boolean).join(" · ");
     if (line) subtitle.set(c.id, line);
+    if (c.company) company.set(c.id, c.company);
   }
   return {
     people: Object.fromEntries(
-      [...ctx.contactNames].map(([id, name]) => [id, { name, subtitle: subtitle.get(id) ?? null }])
+      [...ctx.contactNames].map(([id, name]) => [
+        id,
+        { name, subtitle: subtitle.get(id) ?? null, company: company.get(id) ?? null },
+      ])
     ),
     lists: Object.fromEntries(
       ctx.orgRosters.map((r, i) => [
         `r${i + 1}`,
-        { label: r.name, total: r.total, truncated: r.truncated, people: r.people },
+        { label: r.name, kind: r.kind, total: r.total, truncated: r.truncated, people: r.people },
       ])
     ),
   };

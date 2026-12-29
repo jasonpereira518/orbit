@@ -223,7 +223,7 @@ function PanelBody({
   if (s.phase === "finishing" || s.phase === "analyzing" || s.phase === "pausing") {
     return (
       // `recorder-swap`: on Stop, the live bar settles into this card rather than being swapped out.
-      <div className="recorder-swap space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      <div className="recorder-swap space-y-4 panel p-6">
         {s.analysisError ? (
           <div role="alert" className="space-y-3">
             <p className="flex items-center gap-2 font-medium text-foreground">
@@ -278,7 +278,7 @@ function PanelBody({
   // ── Asking for the share (a new meeting, or a resume) ─────────────────────────────
   if (recorder.state === "requesting") {
     return (
-      <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      <div className="space-y-4 panel p-6">
         <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
           <Loader2 className="size-4 animate-spin" />{" "}
           {micMode
@@ -294,7 +294,7 @@ function PanelBody({
     const nearCap = MAX_MEETING_MS - s.totalMs < 5 * 60_000;
     return (
       // The start button gives way to this bar, and the red dot pops in before it pulses.
-      <div className="recorder-swap space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      <div className="recorder-swap space-y-4 panel p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="flex items-center gap-2 font-medium text-foreground">
@@ -479,7 +479,7 @@ function PanelBody({
   // ── Paused ─────────────────────────────────────────────────────────────────────────
   if (s.phase === "paused") {
     return (
-      <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      <div className="space-y-4 panel p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
             <p className="flex items-center gap-2 font-medium text-foreground">
@@ -633,7 +633,7 @@ function PanelBody({
         </div>
       )}
 
-      <div className="space-y-5 rounded-2xl border border-border/70 bg-card p-6">
+      <div className="space-y-5 panel p-6">
         <h2 className="font-medium text-ink">Record a meeting</h2>
         {!captureSupported && micSupported && (
           <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-3 text-sm">

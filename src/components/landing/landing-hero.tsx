@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { LandingAuthControls } from "@/components/landing/landing-auth-controls";
+import { WatchDemoButton } from "@/components/landing/watch-demo-button";
 
 /**
  * The hero copy block (server-rendered — it is the page's LCP and must
@@ -40,15 +41,18 @@ export function LandingHeroCopy({
         — so a good connection doesn&apos;t go cold before it becomes an
         opportunity.
       </p>
-      {/* Hidden below md — the fixed header carries the same two buttons at
-        * every width, so on a phone this pair was pure duplication. */}
-      <div data-intro-step="3" className="mt-8 hidden sm:mt-10 md:flex md:justify-center hero-split:justify-start">
+      {/* Hidden below md — the fixed header carries Sign in and Get Started at every width, and
+        * on a phone tapping the logo plays the trailer. Sign in is left to the header here too:
+        * three buttons don't fit the copy column on a small laptop. */}
+      <div data-intro-step="3" className="mt-8 hidden flex-wrap gap-3 sm:mt-10 md:flex md:justify-center hero-split:justify-start">
         <LandingAuthControls
           clerkOn={clerkOn}
           demoMode={demoMode}
           signedIn={signedIn}
           variant="hero"
+          hideSignIn
         />
+        <WatchDemoButton />
       </div>
     </div>
   );

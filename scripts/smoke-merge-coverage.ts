@@ -34,7 +34,7 @@ import { run } from "./smoke/_env";
 import { readFileSync } from "node:fs";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
-import { contactMerges, contacts, interactions, reminders } from "../src/db/schema";
+import { knowledgeHistory, contactMerges, contacts, interactions, reminders } from "../src/db/schema";
 import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import { checker } from "./smoke/check";
 import { fakeUserId, insertContact, insertInteraction, insertReminder, purgeUsers } from "./smoke/factories";
@@ -151,7 +151,14 @@ run(async () => {
   const note = await insertInteraction(db, USER, loser.id);
   const reminder = await insertReminder(db, USER, loser.id, { title: "Send Alan the paper" });
 
+  const [snapshot] = await db.insert(knowledgeHistory).values({
+    userId: USER, contactId: loser.id, sourceKind: "contacts", sourceKey: loser.id,
+    effectiveAt: new Date(), origin: "snapshot", facts: { title: "Former role" },
+  }).returning();
+  const snapshotOwner = async () => (await db.select().from(knowledgeHistory)
+    .where(eq(knowledgeHistory.id, snapshot.id)))[0]?.contactId;
   const { mergeId } = await mergeContacts(USER, winner.id, loser.id, { deferInvalidation: true });
+  t.check("profile history moves to the winner", await snapshotOwner() === winner.id);
   const [noteAfter] = await db.select().from(interactions).where(eq(interactions.id, note.id));
   const [reminderAfter] = await db.select().from(reminders).where(eq(reminders.id, reminder.id));
   t.check("the interaction now belongs to the winner", noteAfter?.contactId === winner.id);
@@ -164,6 +171,7 @@ run(async () => {
 
   console.log("\n...and unmerge hands both back...");
   await unmergeContacts(USER, mergeId);
+  t.check("undo restores original history", await snapshotOwner() === loser.id);
   const [noteBack] = await db.select().from(interactions).where(eq(interactions.id, note.id));
   const [reminderBack] = await db.select().from(reminders).where(eq(reminders.id, reminder.id));
   const [loserBack] = await db.select().from(contacts).where(and(eq(contacts.id, loser.id), eq(contacts.userId, USER)));

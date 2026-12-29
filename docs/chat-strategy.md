@@ -6,7 +6,7 @@ The [restoration report](ai-evals/v7-restoration.md) records the original settin
 
 ## Rollout
 
-Use the existing build migration through schema 264. Set the pilot list **before deploying** to restrict chat and background discovery. Leaving it unset enables these features for all otherwise eligible accounts. No provider key is needed for the role index or relationship matching.
+Use the existing build migration through schema 265 (retains transferred contact history on merge). Set the pilot list **before deploying** to restrict chat and background discovery. Leaving it unset enables these features for all otherwise eligible accounts. No provider key is needed for the role index or relationship matching.
 
 Database history triggers apply to all accounts once migrated, including accounts outside the pilot. The switches control backfill and consumption. Review retention before deploying. Stopping the switches alone will continue to record changes.
 

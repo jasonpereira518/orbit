@@ -4,7 +4,7 @@ import { calendarSubscriptions } from "@/db/schema";
 import { decryptOrNull, encrypt } from "@/lib/crypto";
 import { parseIcsEvents, type ParsedCalendarEvent } from "@/lib/calendar-import";
 import { counterpartsOf } from "@/lib/calendar-classify";
-import { expandIcsEvents, seriesUidOf } from "@/lib/recurrence";
+import { expandIcsEvents, latestPastOccurrences, seriesUidOf } from "@/lib/recurrence";
 import { decideCalendarEvents } from "@/lib/decisions/calendar";
 import { calendarEventsToCandidates } from "@/lib/events/discovery/from-calendar";
 import { recordDiscoveryCandidates } from "@/lib/events/discovery/record";
@@ -218,37 +218,18 @@ export async function applyNetworkingEvents(
 
 /**
  * Which occurrence of each series is allowed to PRODUCE a post-meeting follow-up in THIS batch:
- * the `externalIdBase` of its most recent PAST occurrence (ties broken by whichever is seen
- * last), subject to `postMeetingReminder`'s own 21-day rule. This governs which occurrence is
- * even considered within one sync; `makePostMeetingReminder`'s series-keyed description is what
- * additionally makes the series get at most one follow-up EVER, across every sync that follows —
- * see that function's own comment.
- *
- * `isOccurrenceUid` alone (skip every synthesized occurrence, keep only the series' bare-uid
- * master) is not sufficient: the ICS expansion window is 90 days back, so a series whose
- * DTSTART is more than 90 days old never EMITS its master occurrence at all — every occurrence
- * this function sees for that series carries a suffixed, "occurrence" uid, and the old
- * `isOccurrenceUid` check suppressed every one of them. That satisfies "at most one per series"
- * only in the degenerate, zero-follow-ups sense.
- *
- * A non-recurring event is its own series of one (`seriesUidOf` returns its uid unchanged), so
- * it is trivially always the "most recent" — and only — member of its series, which is what
- * keeps this behaving exactly as before for the non-recurring case.
+ * the `externalIdBase` of its latest past one (`latestPastOccurrences`), subject to
+ * `postMeetingReminder`'s own 21-day rule. This governs which occurrence is even considered
+ * within one sync; `makePostMeetingReminder`'s series-keyed description is what additionally
+ * makes the series get at most one follow-up EVER, across every sync that follows — see that
+ * function's own comment.
  */
 function seriesFollowUpEligibility(events: NetworkEvent[]): Set<string> {
-  const now = Date.now();
-  const bestPerSeries = new Map<string, { externalIdBase: string; timestamp: number }>();
-  for (const event of events) {
-    const timestamp = event.timestamp.getTime();
-    if (timestamp > now) continue; // only a PAST occurrence can anchor a follow-up
-    const uid = event.externalIdBase.replace(/^cal:/, "");
-    const seriesUid = seriesUidOf(uid);
-    const current = bestPerSeries.get(seriesUid);
-    if (!current || timestamp >= current.timestamp) {
-      bestPerSeries.set(seriesUid, { externalIdBase: event.externalIdBase, timestamp });
-    }
-  }
-  return new Set([...bestPerSeries.values()].map((v) => v.externalIdBase));
+  const latest = latestPastOccurrences(
+    events.map((e) => ({ uid: e.externalIdBase.replace(/^cal:/, ""), start: e.timestamp })),
+    new Date()
+  );
+  return new Set([...latest].map((uid) => `cal:${uid}`));
 }
 
 /**

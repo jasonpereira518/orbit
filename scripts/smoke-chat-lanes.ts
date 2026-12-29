@@ -17,7 +17,7 @@ import "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, interactions } from "../src/db/schema";
-import { listContactsMatching, CONTACT_LISTING_CAP } from "../src/lib/hybrid-search";
+import { listContactsMatching, CONTACT_LISTING_CAP } from "../src/lib/v7/hybrid-search";
 import { filterLane, matchContactsByName, personLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";

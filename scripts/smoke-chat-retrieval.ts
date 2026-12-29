@@ -12,7 +12,7 @@ import {
   sanitizeParsedQuery,
   understandQuery,
 } from "../src/lib/chat-retrieval";
-import type { RankedContact } from "../src/lib/hybrid-search";
+import type { RankedContact } from "../src/lib/v7/hybrid-search";
 
 function check(label: string, condition: boolean, detail?: string) {
   if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);

@@ -20,3 +20,13 @@ export function normalizeCompanyKey(value: string) {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/**
+ * Legal-entity suffixes, in the form `normalizeCompanyKey` leaves them. Nearly every company
+ * has one, so on its own such a word picks nobody out: searches drop it as a term rather
+ * than match it against stored company names.
+ */
+export const LEGAL_SUFFIXES: ReadonlySet<string> = new Set([
+  "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "plc",
+  "sa", "ag", "bv", "nv", "pty", "llp",
+]);
