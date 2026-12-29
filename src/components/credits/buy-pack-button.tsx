@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { InlineError } from "@/components/ui/error-card";
 import { friendlyError } from "@/lib/errors";
 import { CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
+import { cn } from "@/lib/utils";
 
 /**
  * "Buy a pack ($5)" — one Stripe Checkout for one pack of credits. Never automatic: the person
@@ -24,7 +25,8 @@ export function BuyPackButton({
   const [pending, start] = useTransition();
   const [error, setError] = useState<{ words: string; ref?: string } | null>(null);
   return (
-    <div className="inline-flex flex-col gap-1">
+    // The card takes a line of its own, so it doesn't sit beside its neighbours in a row.
+    <div className={cn("inline-flex flex-col gap-1", error?.ref && "w-full items-start")}>
       <Button
         size={size}
         variant={variant}
