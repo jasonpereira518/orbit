@@ -43,7 +43,8 @@ export type ComposeRequest = {
   chat?: { messageId: string; draft?: string };
   /**
    * The text of the tab `stored` opened, 700 ms after a change, and at once when it is sent or the
-   * window closes. Never blank. `aiBody` is Orbit's own text behind it, a new one after "Draft again".
+   * window closes. Never blank. `aiBody` is Orbit's own text behind it, a new one after "Draft again",
+   * and all of it once words came from somewhere else, such as Cosmo.
    */
   onKeep?: (text: Pick<ComposeText, "subject" | "body" | "aiBody">) => void;
   /** The LinkedIn text is a connection note: 200 characters. */

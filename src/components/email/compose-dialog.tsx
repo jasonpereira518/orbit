@@ -224,7 +224,8 @@ export function ComposeDialog({
     const now = keptTab && heldRef.current?.tabs[keptTab].now;
     if (!now || !now.body.trim() || (now.subject === kept.current?.subject && now.body === kept.current.body)) return;
     kept.current = now;
-    request.onKeep?.({ subject: now.subject, body: now.body, aiBody: now.aiBody });
+    // Nobody can vouch for handed-in words, so they count as Orbit's: never learned as the person's.
+    request.onKeep?.({ subject: now.subject, body: now.body, aiBody: now.handed ? now.body : now.aiBody });
   }, [keptTab, request]);
   const keptText = keptTab && held?.tabs[keptTab].now;
   useEffect(() => {

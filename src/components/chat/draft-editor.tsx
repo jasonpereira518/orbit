@@ -45,6 +45,8 @@ export function DraftEditor({
   name,
   onSave,
   onAiText,
+  busy,
+  setBusy,
   onClose,
 }: {
   text: string;
@@ -56,6 +58,9 @@ export function DraftEditor({
    * to. Whose words those are isn't known here, and this way they never pass for the person's.
    */
   onAiText?: (text: string) => void;
+  /** The rewrite under way, which the caller holds for its Send button too. */
+  busy: RefineKind | null;
+  setBusy: (kind: RefineKind | null) => void;
   /** Its subject line, while this visit still has it: only the body is stored. */
   subject?: string;
   /** Who the message is for, for the field's accessible name. */
@@ -66,7 +71,6 @@ export function DraftEditor({
   const [initial] = useState(text);
   /** Earlier versions, newest last. Undo pops it. */
   const [stack, setStack] = useState<string[]>([]);
-  const [busy, setBusy] = useState<RefineKind | null>(null);
   const [copied, flashCopied] = useCopied();
   const [status, setStatus] = useState("");
   const editStartRef = useRef(text);

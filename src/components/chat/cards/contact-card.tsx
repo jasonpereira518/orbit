@@ -14,6 +14,7 @@ import { preloadComposer } from "@/components/email/compose-host";
 import { useComposeLive } from "@/components/email/use-compose-live";
 import type { ChatRecommendation } from "@/db/schema";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
+import type { RefineKind } from "@/lib/chat-refine";
 import { companyBrandText } from "@/lib/company-brand";
 import { openCompose } from "@/lib/compose-events";
 import { friendlyError } from "@/lib/errors";
@@ -116,6 +117,10 @@ function PersonTools({
   const [written, setWritten] = useState(Boolean(draft));
   const [subject, setSubject] = useState("");
   const [drafting, setDrafting] = useState(false);
+  /** The rewrite under way. The composer waits for it, or it would land over what comes back from there. */
+  const [rewriting, setRewriting] = useState<RefineKind | null>(null);
+  /** Counts the texts the composer sent back. Each starts the editor over, whose Undo would save an older one over it. */
+  const [composed, setComposed] = useState(0);
   // Kept on the saved answer so a reload brings the draft back. Quiet: the text stays on
   // screen whatever happens, and an unsaved answer has nowhere to keep it yet.
   const saveDraft = useMemo(
@@ -154,10 +159,11 @@ function PersonTools({
       // `saveDraft` names the answer it belongs to, so it lands there even when the chat has left the page.
       onKeep: (kept) => {
         // Stored cut short, it would pass for the whole message. The composer still has all of it.
-        if (Array.from(kept.body).length > DRAFT_MAX_CHARS) return;
+        if (kept.body.length > DRAFT_MAX_CHARS) return;
         aiBody.current = kept.aiBody;
         setSubject(kept.subject);
         setDraft(kept.body);
+        setComposed((n) => n + 1);
         saveDraft?.(kept.body);
       },
       // What left from the composer's other tabs is not this email.
@@ -192,7 +198,7 @@ function PersonTools({
                 onClick={() => openInComposer(messageId)}
                 onPointerEnter={preloadComposer}
                 onFocus={preloadComposer}
-                disabled={!draft.trim()}
+                disabled={!draft.trim() || rewriting !== null}
               />
             )
           ) : (
@@ -216,11 +222,14 @@ function PersonTools({
         draft={
           written && (
             <DraftEditor
+              key={composed}
               text={draft}
               onText={setDraft}
               subject={subject}
               name={rec.name}
               onSave={saveDraft}
+              busy={rewriting}
+              setBusy={setRewriting}
               onAiText={(text) => {
                 aiBody.current = text;
               }}

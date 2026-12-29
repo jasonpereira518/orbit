@@ -6,6 +6,7 @@ import {
   ensureOnboarded,
   everyDetail,
   fitsPhone,
+  holdCalls,
   messageIn,
   openComposer,
   press,
@@ -15,6 +16,7 @@ import {
   reports,
   STUB,
   turnRadarOn,
+  typeAsCosmo,
   untilHydrated,
   type Recorded,
   type RecordedWindow,
@@ -29,33 +31,12 @@ const nextDraft = (page: Page, what: { fail?: boolean; delay?: number }) => page
 const refuse = (page: Page, what: Partial<Recorded>) =>
   page.evaluate((w) => void Object.assign((window as unknown as RecordedWindow).recorded, w), what);
 
-/** Holds every server call that mentions `what`, until the function it returns is called. */
-async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
-  let release = () => {};
-  const held = new Promise<void>((done) => (release = done));
-  await page.route("**", async (route) => {
-    if (route.request().postData()?.includes(what)) await held;
-    await route.continue();
-  });
-  return async () => {
-    release();
-    await page.unrouteAll({ behavior: "wait" });
-  };
-}
-
 test.beforeEach(async ({ page }) => {
   await recordLeaving(page);
   await ensureOnboarded(page);
 });
 
 const aboutIn = (box: Locator) => box.getByLabel("What’s this about?");
-
-/** Puts text in the box as Cosmo's `type_into` does (voice-engine.tsx): not the person typing. */
-const typeAsCosmo = (message: Locator, text: string) =>
-  message.evaluate((el: HTMLTextAreaElement, value) => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, text);
 
 test("opening the composer is free", async ({ page }) => {
   await addPerson(page, everyDetail("Opal Free"));

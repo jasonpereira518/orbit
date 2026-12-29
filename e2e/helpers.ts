@@ -175,6 +175,20 @@ export function reports(page: Page): { aiText: string | null; finalText: string 
   return seen;
 }
 
+/** Holds every server call that mentions `what`, until the function it returns is called. */
+export async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**", async (route) => {
+    if (route.request().postData()?.includes(what)) await held;
+    await route.continue();
+  });
+  return async () => {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+
 /** Adds someone with the details a case needs, and lands on their page. */
 export async function addPerson(page: Page, person: Person): Promise<void> {
   await page.goto("/contacts/new");
@@ -212,6 +226,13 @@ export const everyDetail = (name: string) => {
 export const composer = (page: Page, name: string) => page.getByRole("dialog", { name: `Message ${name}` });
 export const messageIn = (box: Locator) => box.getByRole("textbox", { name: "Message", exact: true });
 export const press = (box: Locator, name: string | RegExp) => box.getByRole("button", { name, exact: typeof name === "string" }).click();
+
+/** Puts text in the box as Cosmo's `type_into` does (voice-engine.tsx): not the person typing. */
+export const typeAsCosmo = (message: Locator, text: string) =>
+  message.evaluate((el: HTMLTextAreaElement, value) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, text);
 
 /** Presses "Message" on the profile until the composer is ready to write in. */
 export async function openComposer(page: Page, name: string): Promise<Locator> {

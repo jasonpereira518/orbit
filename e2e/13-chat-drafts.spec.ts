@@ -7,12 +7,14 @@ import {
   everyDetail,
   fillUntilEnabled,
   fitsPhone,
+  holdCalls,
   messageIn,
   openComposer,
   press,
   recorded,
   recordLeaving,
   reports,
+  typeAsCosmo,
 } from "./helpers";
 
 // Drafts in a chat answer, opened in the composer. The answers come from e2e/ai-stub-server.mjs.
@@ -267,7 +269,11 @@ test("a person card’s draft keeps its subject and its text", async ({ page }) 
   // "Draft" alone where the card is narrow.
   await page.getByRole("button", { name: /^Draft( message)?$/ }).click({ timeout: 90_000 });
   await expect(cardText(page, name)).toHaveValue(/stub draft/);
+  const release = await holdCalls(page, '"shorter"');
   await page.getByRole("button", { name: "Shorter" }).click();
+  // The rewrite would land over whatever a composer opened now sends back.
+  await expect(page.getByRole("button", { name: "Send email" })).toBeDisabled();
+  await release();
   const shorter = "Hi, a shorter stub draft.";
   await expect(cardText(page, name)).toHaveValue(shorter);
 
@@ -285,6 +291,8 @@ test("a person card’s draft keeps its subject and its text", async ({ page }) 
   const kept = told(page, "Hi Petra, how is the print shop?");
   await close(box);
   await kept;
+  // The card's own steps end here: the one before is from before the composer, and Undo would save it over this.
+  await expect(page.getByRole("button", { name: "Undo the last change" })).toBeDisabled();
   await expect(cardText(page, name)).toHaveValue("Hi Petra, how is the print shop?");
   await expect(page.getByText("The print shop", { exact: true })).toBeVisible();
 
@@ -301,7 +309,7 @@ test("a person card’s draft keeps its subject and its text", async ({ page }) 
   await expect(page.getByRole("button", { name: "Send email" })).toHaveCount(0);
 });
 
-test("a draft Orbit writes again in the composer is not counted as the person’s change to the first", async ({ page }) => {
+test("a draft Orbit writes again in the composer is not counted as the person’s change to the first, nor is what Cosmo types", async ({ page }) => {
   const name = "Agnes Again";
   const reported = reports(page);
   await addPerson(page, everyDetail(name));
@@ -315,6 +323,14 @@ test("a draft Orbit writes again in the composer is not counted as the person’
   await expect(textIn(block)).toHaveValue(second);
   await press(block, "Copy email");
   await expect.poll(() => reported).toEqual([{ surface: "chat", kind: "email", aiText: second, finalText: second }]);
+
+  await openFrom(block, name);
+  const typed = "Hi Agnes, from Cosmo.";
+  await typeAsCosmo(messageIn(box), typed);
+  await close(box);
+  await expect(textIn(block)).toHaveValue(typed);
+  await press(block, "Copy email");
+  await expect.poll(() => reported.slice(1)).toEqual([{ surface: "chat", kind: "email", aiText: typed, finalText: typed }]);
 });
 
 test("an older copy on the device: Undo twice brings the answer’s newer text back, on screen and in the answer after a reload", async ({ page }) => {
