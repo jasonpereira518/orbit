@@ -33,7 +33,11 @@ import {
   captureJobLooksStuck,
   settleCaptureJob,
   mergeCaptureBatchRows,
+  toCaptureJobView,
 } from "../src/lib/capture-jobs";
+import { listPendingCapturesFor } from "../src/lib/capture-history";
+import { loadNotificationPanel } from "../src/lib/notification-panel";
+import { AI_INCOMPLETE_MESSAGE, splitReference } from "../src/lib/errors";
 import { randomUUID } from "node:crypto";
 import { saveNoteBatch, type SaveNoteBatchInput, type SaveNoteBatchOptions } from "../src/lib/note-batch-save";
 import { assembleCaptureCorpus, runCaptureJobById, type CaptureRunnerDeps } from "../src/lib/capture-job-runner";
@@ -599,6 +603,57 @@ async function main() {
 
   await db.delete(captureJobs).where(and(eq(captureJobs.userId, USER), eq(captureJobs.status, "discarded")));
   await reset();
+  console.log("\nA row stored with a code reads clean…");
+  {
+    await reset();
+    const words = "Couldn’t read that file";
+    const stored = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Met Ada." });
+    await db.update(captureJobs).set({ status: "failed", error: `${words} (ref a1b2c3d4)` }).where(eq(captureJobs.id, stored.id));
+
+    const view = toCaptureJobView((await db.query.captureJobs.findFirst({ where: eq(captureJobs.id, stored.id) }))!);
+    check("the job the page reads", view.error === words, String(view.error));
+    const [pending] = await listPendingCapturesFor(USER);
+    const listed = pending?.kind === "job" ? pending.error : undefined;
+    check("the pending list in the history", listed === words, JSON.stringify(pending));
+    const panel = await loadNotificationPanel(USER, new Date(), { withAlerts: false });
+    const bell = panel.items.find((i) => i.id === `capture:${stored.id}`);
+    check("the bell", bell?.body === words, String(bell?.body));
+  }
+
+  console.log("\nA combined save keeps Orbit’s own words about the file that broke…");
+  {
+    await reset();
+    const drop = randomUUID();
+    const parse = async (_u: string, corpus: string) => fakeParse(corpus);
+    const ids: string[] = [];
+    for (const inputText of ["Lunch with Ada.", "Drinks with Grace."]) {
+      const part = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText, batchGroupId: drop });
+      await runCaptureJobById(part.id, { parse, enrich: false });
+      ids.push(part.id);
+    }
+    const combined = (await mergeCaptureBatchRows(USER, drop))!;
+    for (const [index, item] of combined.result!.items.entries()) {
+      await recordCaptureDecisionRow(USER, combined.id, item.key, {
+        decision: "accept", index, mergeContactId: null, relationshipScore: 3, tagNames: [], decidedAt: new Date().toISOString(),
+      });
+    }
+    await db.update(captureJobs).set({ status: "saving", claimToken: null }).where(eq(captureJobs.id, combined.id));
+    const after = await runCaptureJobById(combined.id, {
+      enrich: false,
+      save: async () => {
+        throw new Error(AI_INCOMPLETE_MESSAGE);
+      },
+    });
+    const view = toCaptureJobView(after!);
+    check("the review says what the file said", view.status === "failed" && view.error === AI_INCOMPLETE_MESSAGE, String(view.error));
+    const part = await db.query.captureJobs.findFirst({ where: eq(captureJobs.id, ids[0]!) });
+    check(
+      "  and each row holds one code, after the words",
+      [after!.error, part!.error].every((e) => splitReference(e).message === AI_INCOMPLETE_MESSAGE && splitReference(e).ref !== null),
+      `${after!.error} | ${part!.error}`
+    );
+  }
+
   console.log("\nOne paste, several meetings…");
   {
     await reset();

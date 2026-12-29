@@ -49,7 +49,7 @@ import { deleteEventConnection } from "@/lib/events/connections";
 import { purgeUserData } from "@/lib/user-data";
 import { deleteEmailIntelData } from "@/lib/email-intel/store";
 import { DISCONNECT_DELETE_CATEGORIES } from "@/lib/data-categories";
-import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { type ActionResult, asActionResult, storedWords, UserFacingError } from "@/lib/errors";
 import { demoWorkspaceEmail, isDemoWorkspace } from "@/lib/demo-workspace";
 import { demoGmailConnectionStatus } from "@/lib/demo-workspace-connections";
 import { recordDemoRecruiterScan } from "@/lib/demo-workspace-actions";
@@ -353,7 +353,7 @@ function toScanStatus(row: typeof imports.$inferSelect): GmailScanStatus {
     recruitersFound: stats.recruitersFound ?? 0,
     messagesScanned: stats.messagesScanned ?? 0,
     discoveryComplete: Boolean(stats.discoveryComplete),
-    errorMessage: row.errorMessage,
+    errorMessage: storedWords(row.errorMessage),
     updatedAt: row.updatedAt.toISOString(),
   };
 }

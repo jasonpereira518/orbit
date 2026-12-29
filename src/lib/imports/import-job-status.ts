@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { imports } from "@/db/schema";
 import { isImportId } from "@/lib/imports/import-ids";
+import { storedWords } from "@/lib/errors";
 
 export type ImportJobStatus = {
   id: string;
@@ -60,7 +61,7 @@ export async function readImportJobStatus(userId: string, importId: string): Pro
     contactsCreated: row.contactsCreated ?? 0,
     contactsUpdated: row.contactsUpdated ?? 0,
     duplicatesFound: row.duplicatesFound ?? 0,
-    errorMessage: row.errorMessage,
+    errorMessage: storedWords(row.errorMessage),
     interactionsLogged: row.stats?.interactionsLogged ?? 0,
     remindersCreated: row.stats?.remindersCreated ?? 0,
     failedRows: row.stats?.failedRows ?? 0,

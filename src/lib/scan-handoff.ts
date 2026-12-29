@@ -162,7 +162,7 @@ export async function findScanHandoff(rawToken: string): Promise<ScanHandoff | n
     transcript: row.transcript,
     pageCount: row.pageCount,
     sources: row.sources,
-    error: row.error,
+    error: storedWords(row.error),
     expiresAt: row.expiresAt,
     captureJobId: row.captureJobId,
   };

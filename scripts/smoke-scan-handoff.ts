@@ -154,6 +154,11 @@ async function main() {
   await recordHandoffError(retryRow!.id, "That photo could not be read.");
   const errored = await handoffJobFor(USER, retry.token);
   check("the desktop is told why", errored?.error?.includes("could not be read") === true, errored?.error ?? "");
+  await recordHandoffError(retryRow!.id, "Couldn’t read that file (ref a1b2c3d4)");
+  const desktop = (await handoffJobFor(USER, retry.token))?.error;
+  check("a reason stored with a code reaches the desktop without it", desktop === "Couldn’t read that file", String(desktop));
+  const phone = (await findScanHandoff(retry.token))?.error;
+  check("  and the grant the QR watcher reads", phone === "Couldn’t read that file", String(phone));
   // Walking back to the laptop for a fresh QR code just to retake one photo is a bad trade.
   check("the token still resolves, so the phone can retry", Boolean(await findScanHandoff(retry.token)));
   await cancelScanHandoff(USER, retry.token);

@@ -18,6 +18,10 @@ import { POST as capturePoll } from "../src/app/api/capture/jobs/[id]/status/rou
 import { POST as importPoll } from "../src/app/api/imports/[id]/status/route";
 import { getCaptureJob } from "../src/actions/capture-jobs";
 import { getImportJobStatus } from "../src/actions/imports";
+import { getGmailScanStatus } from "../src/actions/gmail";
+import { getOutlookScanStatus } from "../src/actions/outlook";
+import { GMAIL_SCAN_IMPORT_TYPE } from "../src/lib/gmail-scan-type";
+import { OUTLOOK_SCAN_IMPORT_TYPE } from "../src/lib/outlook-scan-type";
 import { getDb } from "../src/db";
 import { captureJobs, imports } from "../src/db/schema";
 
@@ -78,6 +82,21 @@ run(async () => {
       const other = await importPoll(req(`/api/imports/${theirImport!.id}/status`, "https://orbit.test"), params(theirImport!.id));
       const otherBody = await other.json();
       check("another user's import is an error, not its progress", other.status === 500 && !("rowsProcessed" in otherBody), JSON.stringify(otherBody));
+    }
+
+    console.log("\nA failure stored with a code reads clean...");
+    {
+      const words = "Couldn’t read that file";
+      await db.update(imports).set({ status: "failed", errorMessage: `${words} (ref a1b2c3d4)` }).where(eq(imports.id, mineImport!.id));
+      const progress = (await getImportJobStatus(mineImport!.id)).errorMessage;
+      check("in an import's progress", progress === words, String(progress));
+      const asType = (importType: string) => db.update(imports).set({ importType }).where(eq(imports.id, mineImport!.id));
+      await asType(GMAIL_SCAN_IMPORT_TYPE);
+      const gmail = (await getGmailScanStatus(mineImport!.id))?.errorMessage;
+      check("in a Gmail scan's status", gmail === words, String(gmail));
+      await asType(OUTLOOK_SCAN_IMPORT_TYPE);
+      const outlook = (await getOutlookScanStatus(mineImport!.id))?.errorMessage;
+      check("in an Outlook scan's status", outlook === words, String(outlook));
     }
   } finally {
     await db.delete(captureJobs).where(eq(captureJobs.id, mineJob!.id));

@@ -81,7 +81,7 @@ import {
   summaryToTakeaways,
 } from "@/lib/capture/person-enrichment";
 import { recordMetAtEvent } from "@/lib/events/store";
-import { withReference } from "@/lib/errors";
+import { storedWords, withReference } from "@/lib/errors";
 
 export type CaptureRunnerDeps = {
   parse?: typeof runCaptureParse;
@@ -444,7 +444,7 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
         .where(and(eq(captureJobs.id, partId), inArray(captureJobs.status, [...PART_SAVABLE])));
       part = (await runSave(partId, deps)) ?? part;
     }
-    if (part.status !== "saved") throw new Error(part.error ?? "One of the notes couldn’t be saved");
+    if (part.status !== "saved") throw new Error(storedWords(part.error) ?? "One of the notes couldn’t be saved");
     const saved = part.result?.saved;
     if (!saved) continue;
     summaries.push(saved);
