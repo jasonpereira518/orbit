@@ -114,7 +114,7 @@ import {
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
-import { reportError } from "@/lib/report-error";
+import { reportAndContinue, reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
 import { nameAliases } from "@/lib/name-mentions";
@@ -135,6 +135,7 @@ import { enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
 import { scheduleDispatch } from "@/lib/email/schedule";
 import { getSendCapability, type MailboxId, type SendBlockReason } from "@/lib/email/sender";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { takeBackOffers } from "@/lib/stale-offers";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { removeRelationshipKind } from "@/lib/relationship-engine/apply";
@@ -1040,6 +1041,14 @@ export async function updateInteraction(
   if (input.actionItems !== undefined) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, interactionId, existing.contactId, input.actionItems);
+  }
+  if (input.rawNotes !== undefined) {
+    await takeBackOffers(userId, {
+      contactId: existing.contactId,
+      note: row.rawNotes,
+      edited: { from: existing.rawNotes, savedAt: existing.createdAt },
+      noteDate: row.interactionDate,
+    }).catch(reportAndContinue({ where: "job.stale-offers.edit", userId }, []));
   }
 
   await scheduleEmbeddingRebuild(userId, existing.contactId);
