@@ -223,6 +223,7 @@
 @source "../lib/duplicate-count-memo.ts";
 @source "../lib/duplicates.ts";
 @source "../lib/entitlements.ts";
+@source "../lib/error-card.ts";
 @source "../lib/error-events.ts";
 @source "../lib/error-ref.ts";
 @source "../lib/errors.ts";
@@ -231,6 +232,7 @@
 @source "../lib/events/wall-clock.ts";
 @source "../lib/fact-lists.ts";
 @source "../lib/feedback-events.ts";
+@source "../lib/feedback-report.ts";
 @source "../lib/floating-panel.ts";
 @source "../lib/forced-theme.ts";
 @source "../lib/format-elapsed.ts";
@@ -302,6 +304,7 @@
 @source "../lib/product-events.ts";
 @source "../lib/provider-connections.ts";
 @source "../lib/query-counter.ts";
+@source "../lib/quiet-retry.ts";
 @source "../lib/radar/triggers.ts";
 @source "../lib/rate-limit.ts";
 @source "../lib/recruiters.ts";
@@ -342,6 +345,7 @@
 @source "../lib/surface-visibility.ts";
 @source "../lib/surfaces.ts";
 @source "../lib/tab-title-badge.ts";
+@source "../lib/tell-jason.ts";
 @source "../lib/throttle-latch.ts";
 @source "../lib/time-budget.ts";
 @source "../lib/timeline-cost.ts";

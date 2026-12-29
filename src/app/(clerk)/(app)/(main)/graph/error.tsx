@@ -12,10 +12,10 @@ import { resetConstellationModules } from "@/components/graph/constellation-modu
  */
 export default function GraphError({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   return (
     <ErrorFallback
@@ -23,9 +23,10 @@ export default function GraphError({
       where="boundary.graph"
       retry={() => {
         resetConstellationModules();
-        unstable_retry();
+        retry();
       }}
       home={{ href: "/dashboard", label: "Go to dashboard" }}
+      reassure
     />
   );
 }
