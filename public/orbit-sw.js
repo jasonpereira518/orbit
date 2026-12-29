@@ -82,14 +82,17 @@ self.addEventListener("notificationclick", (event) => {
  * Take the person to `url`. A tab is reused only when it is already on that page: any other may
  * hold something half written. Only the tabs this worker controls are looked at, because it cannot
  * move the rest (`navigate` rejects); with none of those, a new one is opened.
+ *
+ * A tap lets the worker do one thing to a window, only for a moment, and `focus` spends it. So the
+ * tab comes forward at once, while it loads, and if it will not move it stays as it is: it is on
+ * that page already, and `openWindow` would be refused by then.
  */
 async function openPage(url) {
   const { pathname } = new URL(url, self.location.origin);
   const tabs = await self.clients.matchAll({ type: "window" });
   const tab = tabs.find((client) => new URL(client.url).pathname === pathname);
   if (!tab) return self.clients.openWindow(url);
-  const moved = tab.navigate(url).catch(() => self.clients.openWindow(url));
-  // Brought forward while it loads: a browser allows that only for a moment after the tap.
+  const moved = tab.navigate(url).catch(() => undefined);
   await tab.focus().catch(() => undefined);
   return moved;
 }

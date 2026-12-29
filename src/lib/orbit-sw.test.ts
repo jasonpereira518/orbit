@@ -91,8 +91,10 @@ test("a tab already on that page is moved to the address and brought forward", a
 
 test("a tab the worker does not control gets a new one instead", async () => {
   assert.deepEqual(await tap(FROM_MORNING, [{ path: "/dashboard", controlled: false }]), [`new tab ${FROM_MORNING}`]);
-  const refused = await tap(FROM_MORNING, [{ path: "/dashboard", navigateFails: true }]);
-  assert.equal(refused.at(-1), `new tab ${FROM_MORNING}`);
+});
+
+test("a tab on that page that will not move still comes forward, and no second window is asked for", async () => {
+  assert.deepEqual(await tap(FROM_MORNING, [{ path: "/dashboard", navigateFails: true }]), ["focus /dashboard"]);
 });
 
 test("a missing or off-site address falls back to the dashboard", () => {

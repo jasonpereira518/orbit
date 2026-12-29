@@ -36,6 +36,7 @@ import { buildRadarMomentEmail } from "@/lib/radar/digest-email";
 import { digestLineFor } from "@/lib/radar/email-text";
 import { liveFindSql } from "@/lib/radar/opportunity-score";
 import type { RadarReason, RecommendationKind } from "@/lib/radar/types";
+import { reportError } from "@/lib/report-error";
 
 /** Local hours [from, to) in which an alert may go out. */
 export const RADAR_MOMENT_WINDOW = { fromHour: 8, toHour: 20 } as const;
@@ -237,8 +238,14 @@ export async function sendRadarMoments(
       stats.people++;
       stats.alerted += cards.length;
       for (const card of cards) {
-        const r = await sendPushToUser(person.user_id, momentPushText(card), opts.push);
-        stats.pushed += r.sent;
+        try {
+          const r = await sendPushToUser(person.user_id, momentPushText(card), opts.push);
+          stats.pushed += r.sent;
+        } catch (err) {
+          // The cards are claimed, so the email is what still tells this person, and the next.
+          stats.failed++;
+          reportError(err, { where: "job.radar.moments.push", userId: person.user_id });
+        }
       }
       const email = person.email?.trim();
       if (!deliver || !email || person.email_on !== 1 || person.last_day === clock.ymd) continue;
