@@ -7,7 +7,7 @@
  */
 import { IMPORTANT_TIER } from "@/lib/due-counts";
 import type { PushPayload } from "@/lib/push";
-import { localClock } from "@/lib/radar/digest";
+import { localClock } from "@/lib/local-clock";
 import { daysBetweenYmd } from "@/lib/reminder-due-bucket";
 
 export const MORNING_WINDOW = { fromHour: 8, toHour: 11 } as const;
