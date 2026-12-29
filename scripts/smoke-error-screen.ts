@@ -8,6 +8,7 @@
  *
  * Run: npx tsx scripts/smoke-error-screen.ts
  */
+import { readFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { mock } from "node:test";
 import { parseHTML } from "linkedom";
@@ -474,6 +475,7 @@ async function tellJason() {
 
 async function everyBoundary() {
   console.log("every boundary");
+  check("the root layout has the screen, or each boundary brings its own copy to every page (12 KB)", readFileSync("src/app/layout.tsx", "utf8").includes("<SharedErrorScreen />"));
   const files = [
     APP, "(clerk)/(app)/(main)/graph/error.tsx", "(clerk)/(admin)/error.tsx", "(clerk)/(auth)/error.tsx", "(clerk)/(checkout)/error.tsx",
     "(clerk)/(marketing)/error.tsx", "(site)/error.tsx", "error.tsx", "scan/[token]/error.tsx",
