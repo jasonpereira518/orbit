@@ -8,7 +8,6 @@
 import { formatDay } from "@/lib/dates";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { addDays } from "date-fns";
 import { Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -116,7 +115,8 @@ export function CaptureSummary({
   });
   const actionItemCount = planned.filter((p) => p.kind === "action_item").length;
   const followUpWhy = useMemo(() => followUpReasons(result, decisions, planned), [result, decisions, planned]);
-  const dueLabel = result.anchorIso ? formatDay(addDays(new Date(`${result.anchorIso}T12:00:00`), 14)) : "in 2 weeks";
+  const firstActionItem = planned.find((p) => p.kind === "action_item");
+  const dueLabel = firstActionItem ? formatDay(firstActionItem.dueDate) : "in 2 weeks";
   const editingEntry = editing ? accepted.find((a) => a.item.key === editing) ?? null : null;
   const canSave = hasMeeting || accepted.length > 0 || checkedDates > 0;
 

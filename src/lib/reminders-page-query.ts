@@ -32,6 +32,7 @@ import {
   type RemindersPageFilters,
 } from "@/lib/reminders-page";
 import { isUuid } from "@/lib/input/ids";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
@@ -264,6 +265,8 @@ export async function queryRemindersPage(
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
+  const touches = page.flatMap((r) => (r.contactId ? [{ id: r.contactId, lastInteractionAt: r.contactLastTouch }] : []));
+  const lastTouchOf = new Map((await withShownLastTouch(userId, touches)).map((t) => [t.id, t.lastInteractionAt]));
 
   const items: ReminderRow[] = page.map((r) => ({
     id: r.id,
@@ -291,7 +294,7 @@ export async function queryRemindersPage(
       : null,
     contactEmail: r.contactEmail ?? null,
     contactPhone: r.contactPhone ?? null,
-    contactLastTouch: r.contactLastTouch ? r.contactLastTouch.toISOString() : null,
+    contactLastTouch: (r.contactId && lastTouchOf.get(r.contactId)?.toISOString()) || null,
     noteBatchId: r.noteBatchId,
     sourceExcerpt: r.sourceExcerpt,
     rawDatePhrase: r.rawDatePhrase,

@@ -12,8 +12,9 @@ Deepgram-managed OpenAI model thinks) and **ElevenLabs as an alternative**. Desi
   edge slots, steps out of the way of dialogs, focused fields and `data-cosmo-avoid` areas, and
   on a phone tucks into an edge tab while the keyboard is up. Hidden during the guided tour.
 - **Nudge chip:** when something is worth a word (a meeting soon, things due, a meeting with no
-  note, new on Radar; `src/lib/cosmo/nudge.ts`) the orb glows and shows one chip, dismissable
-  for the day. A call started from it opens with that topic, worded by the server.
+  note, new on Radar; `src/lib/cosmo/nudge.ts`) the orb glows and holds one chip, shown while
+  Cosmo is hovered or reached by keyboard (so not on a touch screen, where the glow is the sign) and
+  dismissable for the day. A call started from it opens with that topic, worded by the server.
 - **What's due, out loud:** Cosmo names only the important things due, at most three, and says
   the rest as a number. Important means a critical or high reminder, a reminder the person wrote
   themselves, or a follow-up with someone in the inner circle or marked high priority (`IMPORTANT_TIER` in `src/lib/due-counts.ts`). The

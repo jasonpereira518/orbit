@@ -296,6 +296,25 @@ async function dbChecks() {
     `${signalsOf(beforeLi, li.id)} -> ${signalsOf(afterLi, li.id)}`
   );
 
+  section("A dismissed suggestion stays dismissed");
+  const pendingFor = async (contactId: string) =>
+    (await db.query.aiSuggestions.findMany({ where: eq(aiSuggestions.userId, USER) })).filter(
+      (r) => r.status === "pending" && r.relatedContactIds?.includes(contactId)
+    ).length;
+  const dana = await person("Dismissed Dana");
+  await touched(dana.id, [{ type: "email", direction: "out", days: 9 }]);
+  await refreshOutreachSuggestions(USER);
+  check("suggested to begin with", (await pendingFor(dana.id)) === 1);
+  const [danaRow] = (await db.query.aiSuggestions.findMany({ where: eq(aiSuggestions.userId, USER) })).filter((r) =>
+    r.relatedContactIds?.includes(dana.id)
+  );
+  await db.update(aiSuggestions).set({ status: "dismissed" }).where(eq(aiSuggestions.id, danaRow!.id));
+  await refreshOutreachSuggestions(USER);
+  check("the next rebuild leaves them out", (await pendingFor(dana.id)) === 0);
+  await db.update(aiSuggestions).set({ createdAt: realDaysAgo(31) }).where(eq(aiSuggestions.id, danaRow!.id));
+  await refreshOutreachSuggestions(USER);
+  check("a month later they can come up again", (await pendingFor(dana.id)) === 1);
+
   await db.delete(aiSuggestions).where(eq(aiSuggestions.userId, USER));
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));

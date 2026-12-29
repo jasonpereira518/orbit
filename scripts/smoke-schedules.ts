@@ -129,6 +129,21 @@ check("a late or early tick covers the same window as an on-time one",
 check("Radar's pass runs at the :30 tick, never at :00", dueJobs(new Date("2026-11-16T10:30:00Z")).some((j) => j.id === "radar-run") &&
   !dueJobs(new Date("2026-11-16T11:00:00Z")).some((j) => j.id === "radar-run"));
 check("a late :30 tick still starts Radar's pass once", dueJobs(new Date("2026-11-16T10:31:50Z")).some((j) => j.id === "radar-run"));
+// A tick that never arrived: what it would have started once a day or less starts on the next one.
+const ids = (jobs: { id: string }[]) => jobs.map((j) => j.id).sort().join(", ");
+const at0700 = new Date("2026-11-16T07:00:00Z");
+const plain = ids(dueJobs(at0700));
+check("a missed 06:30 tick's billing check runs at 07:00", ids(dueJobs(at0700, JOB_SCHEDULES, new Date("2026-11-16T06:00:10Z"))) === ids([...dueJobs(at0700), { id: "billing-reconcile" }]),
+  ids(dueJobs(at0700, JOB_SCHEDULES, new Date("2026-11-16T06:00:10Z"))));
+check("nothing is made up when the last tick arrived", ids(dueJobs(at0700, JOB_SCHEDULES, new Date("2026-11-16T06:31:00Z"))) === plain);
+check("nor when no tick is on record", ids(dueJobs(at0700, JOB_SCHEDULES, null)) === plain);
+check("a retried tick does not repeat the day's jobs", !dueJobs(at0700, JOB_SCHEDULES, new Date("2026-11-16T06:59:58Z")).some((j) => j.id === "billing-reconcile"));
+const afterWeeks = dueJobs(at0700, JOB_SCHEDULES, new Date("2026-01-01T00:00:00Z"));
+check("after a long outage each daily, weekly and monthly job starts once",
+  ["ops-rollup", "speech-usage", "billing-reconcile", "weekly-digest", "contacts-upkeep"].every((id) => afterWeeks.filter((j) => j.id === id).length === 1), ids(afterWeeks));
+const tickRoute = readFileSync("src/app/api/cron/tick/route.ts", "utf8");
+check("the tick reads the last one before it records itself", tickRoute.indexOf('lastCronRunStart("cron.tick")') !== -1 &&
+  tickRoute.indexOf('lastCronRunStart("cron.tick")') < tickRoute.indexOf('startCronRun("cron.tick")'));
 // A step that curls $APP_URL / $CRON_SECRET with no env block hits an empty host and a
 // blank bearer, so the sweep silently never runs. Every such step declares what it uses.
 for (const chunk of ops.split(/^ {6}- name: /m).slice(1)) {

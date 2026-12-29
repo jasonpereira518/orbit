@@ -125,7 +125,7 @@ function check(label: string, ok: boolean, detail?: unknown) {
 
 type Sent = { url: string; key: string | null; headers: Record<string, string>; body: string | null };
 const sent: Sent[] = [];
-let respondWith: "ok" | "key_refused" | "anthropic_out_of_credit" = "ok";
+let respondWith: "ok" | "key_refused" | "anthropic_out_of_credit" | "anthropic_key_revoked" = "ok";
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -152,6 +152,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json(
       { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } },
       { status: 400 },
+    );
+  }
+  if (respondWith === "anthropic_key_revoked" && /api\.anthropic\.com/.test(url)) {
+    return Response.json(
+      { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } },
+      { status: 401 },
     );
   }
   if (/embedContent|batchEmbedContents/.test(url)) {
@@ -862,6 +868,14 @@ async function transitions() {
     isAiAccessError(r.err) && (r.err as AiAccessError).reason === "managed_limit" && r.count === 0, r.err);
   check("…with words that say so (a Pro account's: pack or Max)", friendlyError(r.err, "x") === refusalCopyFor("managed_limit", "orbit") && /move to Max/.test(friendlyError(r.err, "x")));
   check("…and the UI is told the same", (await getAiAccessStatus(U.capped)).reason === "managed_limit");
+  // A batch submitted while there WERE credits is paid for: it must still be readable.
+  const holdsBefore = (await db.select().from(creditHolds).where(eq(creditHolds.userId, U.capped))).length;
+  const batch = { provider: "anthropic", model: "claude-haiku-4-5", operation: "relationship.digest" } as const;
+  const cappedNow = await resolveAiAccess(U.capped);
+  const reader = cappedNow.batchReader({ ...batch, keyOwner: "orbit" });
+  check("…but a batch already submitted on Orbit's key can still be collected", reader?.provider === "anthropic" && reader.model === batch.model, reader);
+  check("…holding nothing more for it", (await db.select().from(creditHolds).where(eq(creditHolds.userId, U.capped))).length === holdsBefore);
+  check("…and one sent on a key they have since removed cannot", cappedNow.batchReader({ ...batch, keyOwner: "user" }) === null);
 
   console.log("\nOnly the call already in flight gets through");
   await setAllowance(1);
@@ -1033,6 +1047,30 @@ async function transitions() {
   } finally {
     respondWith = "ok";
     await db.delete(errorEvents).where(quotaEvents);
+    forgetManagedAiPause();
+  }
+
+  console.log("\nOrbit's own key is revoked");
+  const authEvents = and(eq(errorEvents.source, "ai.managed"), eq(errorEvents.kind, "auth"));
+  await db.delete(errorEvents).where(authEvents);
+  try {
+    // A 400 that merely mentions a key is a bad request: it must not move anyone off Anthropic.
+    const worded = Object.assign(new Error("tools.0: invalid schema, unknown key 'x'"), { status: 400 });
+    const managedGrant = { provider: "anthropic", model: "x", source: "managed", keyOwner: "orbit", operation: "x" } as const;
+    await managedPoolState();
+    await runOnGrant(managedGrant, Promise.reject(worded)).catch(() => null);
+    check("a bad request that mentions a key leaves the provider in", !(await managedPoolState()).spent.has("anthropic"));
+    forgetManagedAiPause();
+    check("…on every instance", !(await managedPoolState()).spent.has("anthropic"));
+
+    respondWith = "anthropic_key_revoked";
+    r = await lastSent(() => json(U.proNone));
+    check("the call that found the key refused is answered by Orbit's OpenAI key", r.req?.key === OPENAI_MANAGED && !r.err, r.err);
+    forgetManagedAiPause();
+    check("a fresh pool read (any instance) has Anthropic out", (await managedPoolState()).spent.has("anthropic"));
+  } finally {
+    respondWith = "ok";
+    await db.delete(errorEvents).where(authEvents);
     forgetManagedAiPause();
   }
 }

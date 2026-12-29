@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import { LandingPage } from "@/components/landing/landing-page";
 import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { SHARE_CARD } from "@/lib/share-card";
 import { areSignUpsClosed } from "@/lib/signup-mode";
+
+/** Title and description are the root layout's defaults, which describe this page. */
+export const metadata: Metadata = { ...SHARE_CARD };
 
 /* Remade in the background at most every ten minutes, which is how long the closing button takes to
  * notice sign-ups opening or closing. `force-static` is what lets a static page ask Clerk at all: the

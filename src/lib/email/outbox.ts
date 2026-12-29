@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { getDb, rowsOf } from "@/db";
+import { getDb, isUniqueViolation, rowsOf } from "@/db";
 import {
   emailSends,
   gmailConnections,
@@ -129,11 +129,6 @@ export type EnqueueResult =
   | { ok: false; reason: EnqueueRefusal; message: string };
 
 const refuse = (reason: EnqueueRefusal): EnqueueResult => ({ ok: false, reason, message: ENQUEUE_COPY[reason] });
-
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "23505" || e?.cause?.code === "23505";
-}
 
 function cleanSubject(subject: string): string {
   const one = subject.replace(/\s+/g, " ").trim();
@@ -298,6 +293,11 @@ export async function dispatchEmailSend(id: string, opts: { worker?: string } = 
     if (prior && prior !== "unknown") return settleSent(send, worker, prior);
     if (prior === "unknown" && send.failureKind === "ambiguous") {
       return settleFailed(send, worker, "ambiguous", "May have sent — no read access to check Sent");
+    }
+    // Past the limit only when earlier attempts never settled: each one took its function down
+    // with it. Trying again would do the same, on every run, ahead of everyone else's mail.
+    if (send.attempts > MAX_EMAIL_ATTEMPTS) {
+      return settleFailed(send, worker, prior === "unknown" ? "ambiguous" : "exhausted", "Every attempt was cut off");
     }
   }
 
@@ -468,7 +468,8 @@ export async function hasDueEmailSends(): Promise<boolean> {
 /**
  * The backstop. `after()` dispatches interactive sends; this catches everything it didn't —
  * a recycled function, a retry, a lapsed lease, and (P4) scheduled sends. Runs from the
- * ten-minute ops workflow. Rows go oldest-due first, one at a time, within the budget.
+ * half-hourly tick (`src/lib/schedules.ts`). Rows go oldest-due first, one at a time, within
+ * the budget.
  */
 export async function drainEmailSends(opts: { budgetMs: number; max: number }) {
   const db = await getDb();

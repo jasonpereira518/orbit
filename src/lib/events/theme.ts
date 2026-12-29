@@ -146,10 +146,40 @@ export function eventThemeVars(storedColor: string): EventThemeVars {
   };
 }
 
-/** A cover-less hero still needs something to look at. Built from the clamped accent. */
-export function eventGradient(storedColor: string): string {
+/**
+ * The colours of a cover-less event's night sky (`EventStarMap` draws the stars).
+ *
+ * White text sits on every one of these, so each is held at 4.5:1 or better against white,
+ * whatever colour the event is: `clampForContrast` darkens a yellow that would not make it.
+ */
+function skyPalette(storedColor: string) {
   const { h, s } = hexToHsl(normalizeHex(storedColor) ?? "#6b7280");
-  const a = hslToHex({ h, s: Math.min(s, 0.62), l: 0.42 });
-  const b = hslToHex({ h: h + 38, s: Math.min(s, 0.55), l: 0.28 });
-  return `linear-gradient(135deg, ${a} 0%, ${b} 100%)`;
+  const under = (hue: number, saturation: number, l: number) =>
+    clampForContrast(hslToHex({ h: hue, s: Math.min(s, saturation), l }), "light");
+  // A cooler neighbour for the second glow, except from orange to lime, where that way lies
+  // khaki: those lean back towards red.
+  const neighbour = h > 15 && h < 100 ? h - 40 : h + 34;
+  return {
+    glow: under(h, 0.7, 0.34),
+    haze: under(h, 0.7, 0.2),
+    ember: under(neighbour, 0.55, 0.22),
+    high: under(h + 10, 0.5, 0.1),
+    low: under(h + 6, 0.5, 0.06),
+    deep: "#04060d",
+  };
+}
+
+/** Every colour in `eventSky`, for the contrast check. */
+export function eventSkyColors(storedColor: string): string[] {
+  return Object.values(skyPalette(storedColor));
+}
+
+/** The sky behind the stars, as a CSS `background-image`. The same in both themes, like a photo. */
+export function eventSky(storedColor: string): string {
+  const c = skyPalette(storedColor);
+  return [
+    `radial-gradient(62% 105% at 64% 42%, ${c.glow}, ${c.haze} 40%, transparent 78%)`,
+    `radial-gradient(52% 85% at 6% 108%, ${c.ember}, transparent 72%)`,
+    `linear-gradient(135deg, ${c.high}, ${c.low} 55%, ${c.deep})`,
+  ].join(", ");
 }

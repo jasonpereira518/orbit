@@ -398,6 +398,81 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------------
+  console.log("\nUndoing a merge takes the other person's details back off the one who was kept...");
+  await reset();
+  {
+    const read = async (id: string) =>
+      rowsOf<Record<string, string | null>>(await db.execute(sql`SELECT * FROM contacts WHERE id = ${id}::uuid`))[0]!;
+    const theirs = {
+      full_name: "Sam Lee", company: "Globex", title: "VP Sales", email: "sam@globex.io", phone: "+14155550199",
+      linkedin_url: "https://www.linkedin.com/in/sam-lee-globex", location: "Austin", how_met: "A trade show",
+      notes: "Owes me the Q3 contract.", source: "linkedin_messages", first_interaction_at: "2020-01-01T00:00:00Z", last_interaction_at: "2026-06-01T00:00:00Z",
+    };
+    const mine = {
+      full_name: "Sam Lee", company: "Acme", notes: "Climbing friend.",
+      first_interaction_at: "2024-01-01T00:00:00Z", last_interaction_at: "2026-01-01T00:00:00Z",
+    };
+    const fields = ["company", "title", "email", "phone", "linkedin_url", "location", "how_met", "notes", "source"];
+    const show = (row: Record<string, string | null>) => JSON.stringify(Object.fromEntries(fields.map((field) => [field, row[field]])));
+
+    const [kept, other] = [await newContact(mine), await newContact(theirs)];
+    const before = await read(kept);
+    await unmergeContacts(USER, (await mergeContacts(USER, kept, other)).mergeId);
+    const after = await read(kept);
+    check("the kept contact reads as it did before", show(after) === show(before), show(after));
+    check("  its first and last touch too",
+      ["first_interaction_at", "last_interaction_at"].every((at) => new Date(after[at]!).getTime() === new Date(before[at]!).getTime()),
+      `${after.first_interaction_at} – ${after.last_interaction_at}`);
+
+    // What was written on it while they were one contact is the user's, whoever they meant.
+    const [edited, second] = [await newContact({ ...mine, full_name: "Ann Lee" }), await newContact({ ...theirs, full_name: "Ann Lee", email: "ann@globex.io" })];
+    const { mergeId } = await mergeContacts(USER, edited, second);
+    await db.execute(sql`UPDATE contacts SET title = 'Chief of Staff', notes = notes || E'\\n\\nMoved to Denver.' WHERE id = ${edited}::uuid`);
+    await unmergeContacts(USER, mergeId);
+    const now = await read(edited);
+    check("what the user has changed since stays", now.title === "Chief of Staff" && now.email === null, show(now));
+    check("  and so do notes added since", now.notes === "Climbing friend.\n\nMoved to Denver.", JSON.stringify(now.notes));
+
+    const [blank, noted] = [await newContact({ full_name: "Kim Lee" }), await newContact({ full_name: "Kim Lee", notes: "Likes jazz." })];
+    const merged = await mergeContacts(USER, blank, noted);
+    await db.execute(sql`UPDATE contacts SET notes = notes || E'\\n\\nMet in Oslo.' WHERE id = ${blank}::uuid`);
+    await unmergeContacts(USER, merged.mergeId);
+    check("  also where all the notes were the other's", (await read(blank)).notes === "Met in Oslo.", JSON.stringify((await read(blank)).notes));
+
+    // "Investor" opens a longer note of the kept contact's own.
+    const [investor, short] = [await newContact({ ...mine, full_name: "Lou Lee", notes: "Climbing friend.\n\nInvestor at Sequoia." }), await newContact({ full_name: "Lou Lee", notes: "Investor" })];
+    await unmergeContacts(USER, (await mergeContacts(USER, investor, short)).mergeId);
+    check("  and the kept contact's own notes are never cut", (await read(investor)).notes === "Climbing friend.\n\nInvestor at Sequoia.", JSON.stringify((await read(investor)).notes));
+
+    // Two merged in, one taken out: what the other also knew shows, until that one goes too.
+    const [empty, acme, globex] = [
+      await newContact({ full_name: "Max Lee" }),
+      await newContact({ full_name: "Max Lee", company: "Acme", phone: "+14155550101", last_interaction_at: "2025-01-01T00:00:00Z" }),
+      await newContact({ full_name: "Max Lee", company: "Acme", phone: "+14155550199", title: "CTO", last_interaction_at: "2024-08-01T00:00:00Z" }),
+    ];
+    const one = await mergeContacts(USER, empty, acme);
+    const other2 = await mergeContacts(USER, empty, globex);
+    await unmergeContacts(USER, one.mergeId);
+    const left = await read(empty);
+    check("a second person merged in keeps their details on the contact", left.company === "Acme" && left.phone === "+14155550199" && left.title === "CTO", show(left));
+    check("  and their last touch", new Date(left.last_interaction_at!).toISOString().startsWith("2024-08-01"), String(left.last_interaction_at));
+    await unmergeContacts(USER, other2.mergeId);
+    const bare = await read(empty);
+    check("  until they are taken out as well", bare.company === null && bare.phone === null && bare.title === null && bare.last_interaction_at === null, `${show(bare)} ${bare.last_interaction_at}`);
+
+    // A into B into C, and A taken out first: C's own company happens to be A's as well.
+    const [a, b, c] = [
+      await newContact({ full_name: "Pat Lee", company: "Acme", phone: "+14155550111" }),
+      await newContact({ full_name: "Pat Lee" }),
+      await newContact({ full_name: "Pat Lee", company: "Acme" }),
+    ];
+    const first = await mergeContacts(USER, b, a);
+    await mergeContacts(USER, c, b);
+    await unmergeContacts(USER, first.mergeId);
+    check("a detail of its own is never taken for the other's", (await read(c)).company === "Acme", show(await read(c)));
+  }
+
+  // ---------------------------------------------------------------------------------
   console.log("\nRadar: a ban follows the merge, a colliding card is archived, unmerge restores both...");
   {
     await reset();
