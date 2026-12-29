@@ -98,7 +98,7 @@
       ],
       "reminders": 3,
       "followUps": 5,
-      "important": 5,
+      "important": 6,
       "total": 8,
       "people": 3,
       "tasks": 0,
@@ -3032,7 +3032,7 @@
       }
     ],
     "dueCount": 8,
-    "importantDueCount": 5,
+    "importantDueCount": 6,
     "dueBreakdown": {
       "reminders": 3,
       "followUps": 5
@@ -6671,6 +6671,19 @@
       "items": [
         {
           "kind": "reminder",
+          "id": "<reminders:Send Sarah the retrieval write-up>",
+          "contactId": "<contacts:Sarah Chen>",
+          "at": "<ts>",
+          "title": "Send Sarah the retrieval write-up",
+          "description": "She asked for a one-pager after the AWS Summit conversation.",
+          "actionKind": "follow_up",
+          "priority": "normal",
+          "listId": "<reminder_lists:Inbox>",
+          "noteBatchId": null,
+          "waitingOnThem": false
+        },
+        {
+          "kind": "reminder",
           "id": "<reminders:Send Grace the quarterly update>",
           "contactId": "<contacts:Grace Whitfield>",
           "at": "<ts>",
@@ -6722,11 +6735,11 @@
           "waitingOnThem": false
         }
       ],
-      "reminders": 2,
+      "reminders": 3,
       "followUps": 4,
-      "important": 3,
-      "total": 6,
-      "people": 2,
+      "important": 5,
+      "total": 7,
+      "people": 3,
       "tasks": 0,
       "next": null,
       "first": []

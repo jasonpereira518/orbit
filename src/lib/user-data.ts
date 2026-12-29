@@ -396,7 +396,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
   },
   reminders: {
     exports: [own(reminders), own(reminderLists), own(suggestedReminders), own(reminderMentions, "item_id", "due_day")],
-    counts: [reminders, reminderLists, suggestedReminders, reminderMentions],
+    counts: [reminders, reminderLists, suggestedReminders],
     run: async (db, userId) => {
       // Before `reminders` (and before `contacts`, further down): its FKs are `set null`,
       // so deleting those first would rewrite these rows on the way to deleting them anyway.
