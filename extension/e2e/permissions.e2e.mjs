@@ -11,8 +11,10 @@
  *      person beside a different page. (Before: the old person stayed.)
  *   3. Clicking the icon on that tab, with the panel already open, reads it.
  *   4. Browsing within the same site keeps following, with no click.
- *   5. Leaving for another site drops the grant, and the panel says so.
+ *   5. Leaving for another site drops the grant, and the panel says so at
+ *      once, not when the other site has finished loading.
  *   6. Going back to a tab that was clicked earlier reads it again.
+ *   7. Clicking while a page is still being built reads it again when it is done.
  *
  * The build talks to an unreachable API, with no sign-in, on purpose (see
  * build:e2e) — none of this depends on the server, and the test must never
@@ -29,16 +31,42 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const EXTENSION = process.env.E2E_EXTENSION_DIR ?? join(HERE, "..", "dist-e2e");
 
 /** A person page the generic adapter can name, via JSON-LD. */
-const personPage = (name) => `<!doctype html><html><head><title>${name}</title>
+const personPage = (name, extra = "") => `<!doctype html><html><head><title>${name}</title>
 <script type="application/ld+json">{"@type":"Person","name":"${name}","jobTitle":"Engineer"}</script>
-</head><body><main><h1>${name}</h1><p>Profile page for the e2e test.</p></main></body></html>`;
+</head><body><main><h1>${name}</h1><p>Profile page for the e2e test.</p></main>${extra}</body></html>`;
+
+/** A page that has no name until its image arrives, the way a site built by script does. */
+const latePage = (name) => `<!doctype html><html><head><title>Loading</title></head>
+<body><main id="main">Loading</main><script>
+function build() {
+  document.title = ${JSON.stringify(name)};
+  document.getElementById("main").innerHTML = "<h1>${name}</h1>";
+  const data = document.createElement("script");
+  data.type = "application/ld+json";
+  data.textContent = JSON.stringify({ "@type": "Person", name: ${JSON.stringify(name)} });
+  document.head.append(data);
+}
+</script><img src="/held" onload="build()"></body></html>`;
 
 const PAGES = {
   "/avery": personPage("Avery Quill"),
   "/blake": personPage("Blake Harrow"),
   "/casey": personPage("Casey Linden"),
+  "/slow": personPage("Blake Harrow", '<img src="/held">'),
+  "/late": latePage("Dana Moss"),
 };
+
+// A page with /held on it keeps loading until the test lets it finish.
+const held = [];
+function finishLoading() {
+  for (const res of held.splice(0)) {
+    res.writeHead(200, { "content-type": "image/svg+xml" });
+    res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+  }
+}
+
 const server = createServer((req, res) => {
+  if (req.url === "/held") return void held.push(res);
   const body = PAGES[req.url.split("?")[0]];
   res.writeHead(body ? 200 : 404, { "content-type": "text/html" });
   res.end(body ?? "not found");
@@ -86,15 +114,26 @@ try {
   check("the panel follows to Casey", r.ok, r.text);
 
   console.log("5. leaving for another site drops the grant");
-  await chrome.navigate("U", `${SITE_ONE}/blake`);
+  await chrome.navigate("U", `${SITE_ONE}/slow`);
   r = await chrome.waitForPanel((t) => t.includes(HINT));
-  check("the panel asks for a click again", r.ok, r.text);
+  check("the panel asks for a click again, while that site is still loading", r.ok && held.length > 0, r.text);
   check("…and doesn't keep showing Casey", r.ok && !r.text.includes("Casey Linden"), r.text);
+  finishLoading();
 
   console.log("6. a tab clicked earlier is still readable");
   await chrome.activate("T");
   r = await chrome.waitForPanel((t) => t.includes("Avery Quill"));
   check("back on the first tab, the panel names Avery", r.ok, r.text);
+
+  console.log("7. a page clicked while it is still being built is read again");
+  await chrome.openTab("L", `${SITE_ONE}/late`);
+  await chrome.activate("L");
+  await chrome.clickAction("L");
+  r = await chrome.waitForPanel((t) => t.includes("This page"));
+  check("the click reads what is there so far", r.ok, r.text);
+  finishLoading();
+  r = await chrome.waitForPanel((t) => t.includes("Dana Moss"));
+  check("the panel names Dana once the page is done, with no second click", r.ok, r.text);
 } finally {
   await chrome.close();
   server.close();

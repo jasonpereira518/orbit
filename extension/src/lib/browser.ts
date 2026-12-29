@@ -18,7 +18,7 @@ import type { PageContext } from "@contract";
 import { INTENT_KEY } from "./intents";
 import type { HarvestedLinkedInAvatar } from "./page";
 
-export type ActiveTab = { id?: number; url?: string };
+export type ActiveTab = { id?: number; url?: string; status?: chrome.tabs.Tab["status"] };
 
 /** What the injected extractor parked on the page. */
 export type ExtractorBundle = {
@@ -44,7 +44,8 @@ export type Browser = {
   runExtractor(tabId: number): Promise<ExtractorBundle | undefined>;
   /**
    * Subscribe to "the tab the panel is beside may now show something else":
-   * the active tab navigated or finished loading, or another tab was activated.
+   * the active tab navigated, or started or finished loading, or another tab
+   * was activated.
    * Returns the unsubscribe function.
    */
   onTabChange(listener: () => void): () => void;
@@ -87,7 +88,7 @@ export const chromeBrowser: Browser = {
 
   async activeTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    return tab ? { id: tab.id, url: tab.url } : undefined;
+    return tab ? { id: tab.id, url: tab.url, status: tab.status } : undefined;
   },
 
   async runExtractor(tabId) {
@@ -128,7 +129,9 @@ export const chromeBrowser: Browser = {
       tab: chrome.tabs.Tab
     ) => {
       if (!tab.active) return;
-      if (change.url || change.status === "complete") listener();
+      // "loading" matters when the tab moves to a site Orbit holds no grant for:
+      // Chrome hides the new address, so nothing else says the page has gone.
+      if (change.url || change.status === "loading" || change.status === "complete") listener();
     };
     const onActivated = () => listener();
     chrome.tabs.onUpdated.addListener(onUpdated);

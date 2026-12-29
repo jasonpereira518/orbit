@@ -20,7 +20,7 @@ export function createFakeBrowser(
   return {
     log,
     openTab: (url) => note("openTab", url),
-    activeTab: async () => ({ id: 1, url: "https://www.linkedin.com/in/amara-osei" }),
+    activeTab: async () => ({ id: 1, url: "https://www.linkedin.com/in/amara-osei", status: "complete" }),
     runExtractor: async () => undefined,
     onTabChange: () => () => {},
     permissions: {

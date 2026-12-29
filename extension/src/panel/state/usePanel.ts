@@ -300,13 +300,32 @@ export function usePanel() {
   const lastTargetRef = useRef<string | null>(null);
   const lastIntentRef = useRef<string | null>(null);
   const windowIdRef = useRef<number | null>(null);
+  /**
+   * The tab a click or the mount read while its page was still loading. A site
+   * built by script may have shown nothing yet, so it gets one more read when
+   * it finishes. Only those two: doing it for every page someone browses to
+   * would double the resolve and model calls.
+   */
+  const unfinishedTabRef = useRef<number | null>(null);
 
-  /** Re-read if the panel is now beside something else — or `force` it. */
+  /** Re-read if the panel is now beside something else — or `force` it, for a click. */
   const follow = useCallback(
     async (force = false) => {
       const tab = await browser().activeTab();
       const key = targetKey(tab);
-      if (!force && key === lastTargetRef.current) return;
+      const loading = tab?.status === "loading";
+      if (force) {
+        // The panel sends people to turn settings on, so a click asks again.
+        meCacheRef.current = null;
+        unfinishedTabRef.current = loading ? (tab?.id ?? null) : null;
+      } else {
+        const finished = !loading && tab?.id === unfinishedTabRef.current;
+        if (finished) unfinishedTabRef.current = null;
+        if (key === lastTargetRef.current) {
+          if (finished && !dirtyRef.current) void run();
+          return;
+        }
+      }
       lastTargetRef.current = key;
 
       // A half-typed note or an edited capture field outranks the page: once
@@ -358,7 +377,9 @@ export function usePanel() {
 
     void (async () => {
       // Asked in the same tick as the mount read above, so both see one tab.
-      lastTargetRef.current = targetKey(await browser().activeTab());
+      const tab = await browser().activeTab();
+      lastTargetRef.current = targetKey(tab);
+      unfinishedTabRef.current = tab?.status === "loading" ? (tab.id ?? null) : null;
       windowIdRef.current = await browser().currentWindowId();
       // The click that OPENED the panel is already being served by the mount
       // read; consume it so the change event below doesn't run it again.

@@ -87,11 +87,13 @@ real extension against an unreachable API, then checks:
 - an unclicked tab shows the hint, not the previous person
 - a click with the panel already open reads that tab
 - same-origin browsing keeps following
-- cross-origin navigation drops the grant
+- cross-origin navigation drops the grant, and the panel says so before the other
+  site has finished loading
 - a previously clicked tab is still readable
+- a page clicked while it is still being built is read again when it is done
 
-Run against the pre-change extension, the same script fails 9 of its 10 checks
-(repeated December 30, 2026, on Chrome 159.0.8154.113, with the same result).
+Run against the pre-change extension, the same script fails 11 of its 12 checks
+(December 30, 2026, Chrome 159.0.8154.113).
 
 ## Not covered by automation, so check by hand before a release
 
