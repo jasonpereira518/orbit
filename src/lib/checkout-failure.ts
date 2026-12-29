@@ -9,8 +9,9 @@ import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { reportError } from "@/lib/report-error";
 
 /**
- * `error` alone is a refusal: words about the buyer's own account. `problem` is set when Orbit
- * is at fault, and carries the code for Tell Jason so the words never have to.
+ * `problem` is set when `checkoutFailed` answered: Orbit is at fault, and the code goes to
+ * Tell Jason so the words never have to carry it. `error` alone is shown as plain words: a
+ * refusal, or whatever plan switching has to say, which reports its own faults.
  */
 export type CheckoutResult = { url: string } | { error: string; problem?: { ref: string } };
 

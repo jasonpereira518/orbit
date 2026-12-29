@@ -31,9 +31,10 @@ export function BuyPackButton({
         size={size}
         variant={variant}
         disabled={pending}
-        onClick={() =>
+        onClick={() => {
+          // Outside the transition, which would hold the update until checkout answered.
+          setError(null);
           start(async () => {
-            setError(null);
             try {
               const result = await startCreditPackCheckout();
               if ("url" in result) {
@@ -45,8 +46,8 @@ export function BuyPackButton({
             } catch (err) {
               setError({ words: friendlyError(err, "Checkout didn’t open — try again") });
             }
-          })
-        }
+          });
+        }}
       >
         {pending && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
         {pending ? "Opening checkout…" : label}

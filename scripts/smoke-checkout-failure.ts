@@ -56,6 +56,7 @@ async function main() {
   const { startSubscriptionCheckout, startCreditPackCheckout } = await import("../src/actions/billing");
   const { SubscriptionCheckoutButton } = await import("../src/components/pricing/subscription-checkout-button");
   const { BuyPackButton } = await import("../src/components/credits/buy-pack-button");
+  const { setCompedPlan } = await import("../src/lib/user-settings");
 
   const db = await getDb();
   const newestRow = async () =>
@@ -139,9 +140,27 @@ async function main() {
     await until(() => view.alert()?.textContent?.startsWith("Jason knows") === true);
     check(`${name}: Jason gets the code`, sent.includes(ref), sent);
     check(`${name}: and still no code on screen`, !view.host.innerHTML.includes(ref), view.host.innerHTML);
+
+    // Pressed again, with Stripe not yet answering: the old message must not sit beside it.
+    let answer!: (value: unknown) => void;
+    const answers = session;
+    session = () => new Promise((resolve) => { answer = resolve; });
+    await view.click(/Start|Buy/);
+    await until(() => answer !== undefined && /Opening checkout/.test(view.host.textContent ?? ""));
+    check(`${name}: pressing again clears the message`, view.alert() === null, view.alert()?.textContent);
+    // Let it finish: React holds later updates behind an action that is still running.
+    answer({ id: "cs_test_smoke", url: null });
+    await until(() => !/Opening checkout/.test(view.host.textContent ?? ""));
+    session = answers;
   }
 
   console.log("a refusal");
+  const unreported = await rows();
+  await setCompedPlan("demo-user", "lifetime");
+  const lifetime = await startSubscriptionCheckout("orbit");
+  check("Lifetime: words alone", "error" in lifetime && lifetime.error.startsWith("You have Orbit Lifetime") && !("problem" in lifetime), lifetime);
+  check("Lifetime: nothing is reported", (await rows()) === unreported);
+  await setCompedPlan("demo-user", null);
   delete process.env.STRIPE_SECRET_KEY;
   const before = await rows();
   for (const [name, call] of actions) {
