@@ -272,6 +272,10 @@ assert.equal(button({ words: "Couldn’t create that API key" })?.kind, "tell");
 assert.equal(button({ words: TIMEOUT_MESSAGE, retry })?.kind, "retry");
 assert.equal(button({ words: TIMEOUT_MESSAGE })?.kind, "tell");
 
+// a stored message nobody cleaned
+const old = createErrorCard({ words: "Couldn’t read that file (ref a1b2c3d4)" });
+assert.equal(old.view().title, "Couldn’t read that file"); // and pressing Tell Jason sends those words, with ref "a1b2c3d4"
+
 // a second line that only says "try again" goes, but only beside a Try again button
 assert.equal(createErrorCard({ words: "Couldn’t save that — try again?", retry }).view().detail, null);
 assert.equal(createErrorCard({ words: TIMEOUT_MESSAGE, retry }).view().detail, null);
@@ -292,7 +296,7 @@ assert.deepEqual(card.view(), { phase: "still", title: "Still couldn’t save th
 ```
 
 - [ ] **Step 2: Run them** → FAIL.
-- [ ] **Step 3: Implement.** Order for the first view: the caller's `fix`; offline or outage (none); `aiFixFor`; `retry`; Tell Jason unless `report` is false; none. "Only says try again" is `/^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i`. After a failed retry, run the error through `friendlyError(err, problem.words)`: the same words, or a timeout, give the "still" view; any other words give the first view for those words, without `retry`. `aiFixFor` returns `"plan"` for `MANAGED_LIMIT_MESSAGES.free`, `.orbit` and `.max`, and `"ai-settings"` for the rest of `AI_ACCESS_MESSAGES`, `AI_KEY_REJECTED_MESSAGE`, and each provider label's `auth`, `quota` and `model_unavailable` message.
+- [ ] **Step 3: Implement.** The card takes any "(ref …)" off its words first (`splitReference`) and uses that code when it wasn't given one, so a stored message nobody cleaned still can't show it or send it in the text. Order for the first view: the caller's `fix`; offline or outage (none); `aiFixFor`; `retry`; Tell Jason unless `report` is false; none. "Only says try again" is `/^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i`. After a failed retry, run the error through `friendlyError(err, problem.words)`: the same words, or a timeout, give the "still" view; any other words give the first view for those words, without `retry`. `aiFixFor` returns `"plan"` for `MANAGED_LIMIT_MESSAGES.free`, `.orbit` and `.max`, and `"ai-settings"` for the rest of `AI_ACCESS_MESSAGES`, `AI_KEY_REJECTED_MESSAGE`, and each provider label's `auth`, `quota` and `model_unavailable` message.
 - [ ] **Step 4: Run them** → PASS.
 - [ ] **Step 5: Commit** `feat(errors): one place decides an error's words and button`.
 
