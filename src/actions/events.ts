@@ -15,7 +15,7 @@ import { revalidatePath } from "next/cache";
 import { requireSyncUser, requireUserForReleasedSurface } from "@/lib/plan-guards";
 import { requireReleasedSurface } from "@/lib/surface-visibility";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
-import { fetchEventPage, EventPageError } from "@/lib/events/fetch-page";
+import { fetchEventPage, EventPageError, eventPageWords } from "@/lib/events/fetch-page";
 import { canonicalizeEventUrl } from "@/lib/events/canonical-url";
 import { enrichEvent } from "@/lib/events/enrich";
 import { IcsFeedGoneError, syncIcsFeed } from "@/lib/events/discovery/from-ics-feed";
@@ -306,7 +306,7 @@ function pickEventEdits(patch: Record<string, unknown>) {
     const value = patch[key];
     if (value === undefined) return undefined;
     if (value === null && nullable) return null;
-    if (typeof value !== "string") throw new UserFacingError(`Invalid ${key}`);
+    if (typeof value !== "string") throw new UserFacingError("That change didn’t save — reload the page and try again");
     return value.slice(0, EVENT_TEXT_MAX);
   };
   const out: Partial<Record<string, unknown>> = {};
@@ -319,12 +319,12 @@ function pickEventEdits(patch: Record<string, unknown>) {
   if (patch.attendanceMode !== undefined) {
     const mode = patch.attendanceMode;
     if (mode !== null && !EVENT_ATTENDANCE_MODES.includes(mode as never)) {
-      throw new UserFacingError("Invalid attendance mode");
+      throw new UserFacingError("That change didn’t save — reload the page and try again");
     }
     out.attendanceMode = mode;
   }
   if (patch.role !== undefined) {
-    if (!EVENT_ROLES.includes(patch.role as never)) throw new UserFacingError("Invalid role");
+    if (!EVENT_ROLES.includes(patch.role as never)) throw new UserFacingError("That change didn’t save — reload the page and try again");
     out.role = patch.role;
   }
   return out as Pick<
@@ -413,7 +413,7 @@ export async function previewResync(
     const details = await fetchEventPage(event.url);
     return { ok: true, changes: diffEventAgainstPage(event, details) };
   } catch (error) {
-    if (error instanceof EventPageError) return { ok: false, error: error.message };
+    if (error instanceof EventPageError) return { ok: false, error: eventPageWords(error) };
     return { ok: false, ...(await actionFailure(error, "Couldn’t read that page — try again?", "events.preview-resync")) };
   }
 }
@@ -918,8 +918,9 @@ export async function connectEventFeed(
   } catch (error) {
     if (error instanceof IcsFeedGoneError) return { ok: false, error: error.message };
     if (error instanceof EventPageError) {
-      // `net-guard` and the fetcher both produce user-facing messages already.
-      return { ok: false, error: error.message };
+      // `net-guard` and the fetcher write their refusals for the person; `eventPageWords`
+      // covers the two that name a status or a byte count.
+      return { ok: false, error: eventPageWords(error) };
     }
     return {
       ok: false,

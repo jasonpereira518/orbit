@@ -63,7 +63,6 @@ export type { ImportHistoryItem };
 import {
   classifyImportError,
   describeImportFailure,
-  splitReference,
   type ImportFailureCode,
 } from "@/lib/import-errors";
 import { ImportUndoButton } from "@/components/imports/import-finish-card";
@@ -372,7 +371,6 @@ export function ImportDetailBody({
     item.status === "failed"
       ? describeImportFailure(failureCodeOf(item))
       : null;
-  const ref = splitReference(item.errorMessage).ref;
   const undone = undoneLine(item.stats);
 
   return (
@@ -496,12 +494,6 @@ export function ImportDetailBody({
               </p>
             ) : null}
           </div>
-        ) : null}
-
-        {ref ? (
-          <p className="text-[0.7rem] text-muted-foreground">
-            Reference {ref} — quote this if you ask us about it
-          </p>
         ) : null}
       </div>
     </>

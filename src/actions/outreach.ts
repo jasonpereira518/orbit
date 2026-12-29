@@ -456,10 +456,10 @@ export async function createCampaign(rawInput: {
   return campaign;
 }
 
-function campaignText(value: unknown, field: string, nullable: boolean): string | null | undefined {
+function campaignText(value: unknown, nullable: boolean): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null && nullable) return null;
-  if (typeof value !== "string") throw new UserFacingError(`Invalid ${field}`);
+  if (typeof value !== "string") throw new UserFacingError("That change didn’t save — reload the page and try again");
   return value.slice(0, CAMPAIGN_TEXT_MAX);
 }
 
@@ -473,21 +473,21 @@ function pickCampaignFields(input: Record<string, unknown>) {
     defaultChannel?: OutreachChannel;
     status?: string;
   } = {};
-  const name = campaignText(input.name, "name", false);
+  const name = campaignText(input.name, false);
   if (name !== undefined) fields.name = name ?? "";
-  const audienceQuery = campaignText(input.audienceQuery, "audience", false);
+  const audienceQuery = campaignText(input.audienceQuery, false);
   if (audienceQuery !== undefined) fields.audienceQuery = audienceQuery ?? "";
-  const messageIntent = campaignText(input.messageIntent, "message intent", true);
+  const messageIntent = campaignText(input.messageIntent, true);
   if (messageIntent !== undefined) fields.messageIntent = messageIntent;
-  const replyCta = campaignText(input.replyCta, "call to action", true);
+  const replyCta = campaignText(input.replyCta, true);
   if (replyCta !== undefined) fields.replyCta = replyCta;
-  const tone = campaignText(input.tone, "tone", false);
+  const tone = campaignText(input.tone, false);
   if (tone !== undefined) fields.tone = (tone ?? "").slice(0, 64);
-  const status = campaignText(input.status, "status", false);
+  const status = campaignText(input.status, false);
   if (status !== undefined) fields.status = (status ?? "").slice(0, 32);
   if (input.defaultChannel !== undefined) {
     if (!OUTREACH_CHANNELS.includes(input.defaultChannel as OutreachChannel)) {
-      throw new UserFacingError("Invalid channel");
+      throw new UserFacingError("That change didn’t save — reload the page and try again");
     }
     fields.defaultChannel = input.defaultChannel as OutreachChannel;
   }

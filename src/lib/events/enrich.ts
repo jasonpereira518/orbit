@@ -16,7 +16,7 @@
  * retains the Node event loop and hangs any `tsx` script, and the smoke scripts load this.
  */
 import { persistEventCover } from "@/lib/events/cover";
-import { EventPageError, type FetchPageDeps } from "@/lib/events/guarded-fetch";
+import { EventPageError, eventPageWords, type FetchPageDeps } from "@/lib/events/guarded-fetch";
 import { fetchEventPage } from "@/lib/events/fetch-page";
 import { restampEventInteractions } from "@/lib/events/connect";
 import { resolveField } from "@/lib/events/resync";
@@ -153,7 +153,7 @@ export async function enrichEvent(
     return { ok: true, restamped };
   } catch (error) {
     const message =
-      error instanceof EventPageError ? error.message : "That page could not be read.";
+      error instanceof EventPageError ? eventPageWords(error) : "That page could not be read.";
     await updateEventForUser(userId, eventId, {
       enrichedAt: new Date(),
       enrichError: message,
