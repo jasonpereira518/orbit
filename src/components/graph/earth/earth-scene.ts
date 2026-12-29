@@ -1,9 +1,11 @@
-import { EARTH_MAP, EARTH_NAME, EARTH_TIP } from "@/components/graph/earth/earth-look";
+import { EARTH_NAME, EARTH_TIP, EARTH_TIME } from "@/components/graph/earth/earth-look";
 import { earthPainter, type EarthPainter } from "@/components/graph/earth/earth-painter";
-import { WHOLE, between, clampView, drag, earthAt, lightScale, opening, see, turnTo, type Earth, type Stage, type View } from "@/lib/earth/camera";
-import type { EarthData, EarthPlace, LatLon } from "@/lib/earth/earth-types";
+import { CLOSEST, WHOLE, between, clampView, drag, earthAt, lightScale, opening, see, turnTo, zoomAt, type Earth, type Stage, type View } from "@/lib/earth/camera";
+import type { EarthData, EarthSpotlight, LatLon } from "@/lib/earth/earth-types";
 import { distanceKm } from "@/lib/earth/distance";
-import { layoutNames, touched, type NamedLight } from "@/lib/earth/name-layout";
+import { pacer } from "@/lib/earth/pace";
+import { layoutNames, rings, touched, type NamedLight } from "@/lib/earth/name-layout";
+import { sunAt, sunHeight, timeIn } from "@/lib/earth/sun";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 
 /**
@@ -19,14 +21,17 @@ export type Scene = {
   lookAt(at: LatLon): void;
   /** Back to where it opened. */
   home(): void;
-  setWhole(whole: boolean): void;
+  /** One step closer or further: onto the open city, if there is one. */
+  zoomBy(step: 1 | -1): void;
   view(): View;
   show(on: boolean): void;
   destroy(): void;
 };
+export type ZoomEnds = { closest: boolean; furthest: boolean };
 export type SceneEvents = {
   onPick(place: number | null): void;
-  onWhole(whole: boolean): void;
+  /** Whether there is any further to go. */
+  onZoom(ends: ZoomEnds): void;
 };
 
 const GLIDE_MS = 2100;
@@ -36,6 +41,11 @@ const ROOM_MS = 340;
 const MOST_NAMES = 70;
 const MOST_LINES = 60;
 const LINE_STEPS = 48;
+/** An area comes apart into its towns between these: by the second there is room to touch each. */
+const APART = { from: 3.1, to: 3.9 };
+/** From here in, each name says what time it is there. */
+const TIMES_FROM = 2.2;
+const MINUTE = 60_000;
 /** The most canvas pixels to fill: a big sharp screen gets a slightly softer Earth, not a slow one. */
 const MAX_PIXELS = 6e6;
 
@@ -46,10 +56,24 @@ const easeOut = (t: number) => 1 - (1 - t) ** 3;
 /** The glide down is for the first look in a visit. */
 let glided = false;
 
-type Light = { place: EarthPlace; core: number; order: number; text: number; el: HTMLElement | null; /** Where its name is, while it has one. */ name: { x: number; y: number } | null };
+type Light = {
+  place: EarthSpotlight;
+  /** The area this town is in, and where that area's own light sits. */
+  area: EarthSpotlight | null;
+  /** An area with towns of its own. */
+  parts: boolean;
+  core: number;
+  order: number;
+  /** How wide its name is, and the time after it. */
+  text: number;
+  time: { says: string; wide: number };
+  el: HTMLElement | null;
+  /** Where its name is, while it has one. */
+  name: { x: number; y: number } | null;
+};
 const NAME_H = 17;
 type Line = { place: number; order: number; points: { lat: number; lon: number; lift: number; k: number }[] };
-type Seen = { light: Light; x: number; y: number; lit: number };
+type Seen = { light: Light; x: number; y: number; lit: number; day: number };
 
 function layer(root: HTMLElement): HTMLCanvasElement {
   const c = document.createElement("canvas");
@@ -117,17 +141,27 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
 
   const glow = stamp([[0, "rgba(255,206,110,.75)"], [0.22, "rgba(246,178,70,.34)"], [0.55, "rgba(226,140,40,.09)"], [1, "rgba(200,110,20,0)"]]);
   const core = stamp([[0, "#fffaf0"], [0.5, "#ffe5a8"], [1, "rgba(255,196,92,0)"]]);
+  // On a sunlit coast gold needs something dark behind it.
+  const shade = stamp([[0, "rgba(4,9,20,.66)"], [0.45, "rgba(4,9,20,.36)"], [1, "rgba(4,9,20,0)"]]);
 
   let stage: Stage = { w: 0, h: 0, side: 0, sheet: 0 };
   let view: View = { lat: 20, lon: -40, zoom: WHOLE };
   let homeView: View | null = null;
   let lights: Light[] = [];
+  let cities = 0;
   let lines: Line[] = [];
   let seen: Seen[] = [];
   const sides = new Map<number, number>();
   let picked: number | null = null;
   let hovered: number | null = null;
-  let whole: boolean | null = null;
+  /** The last tap, if it opened a light. */
+  let opened: (Finger & { at: number }) | null = null;
+  /** Where that turned to. */
+  let looked: LatLon | null = null;
+  let ends = "";
+  let sun = sunAt(Date.now());
+  let minute = 0;
+  let next: ReturnType<typeof setTimeout> | undefined;
   let [showing, ready, gone] = [true, false, false];
 
   // What is moving. Each on its own clock, so a hand on the Earth stops the turn and nothing else.
@@ -137,11 +171,12 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   let lit = 1;
   let coast: { x: number; y: number } | null = null;
   let wantZoom: number | null = null;
+  /** What to come closer to: the pointer, or null for the middle. */
+  let toward: { x: number; y: number } | null = null;
 
   let raf = 0;
   let last = 0;
-  let slow = 0;
-  let soft = 1;
+  const pace = pacer();
   function wake() {
     if (raf || gone || !showing || !stage.w) return;
     raf = requestAnimationFrame(frame);
@@ -174,26 +209,39 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     if (wantZoom !== null) {
       const zoom = view.zoom + (wantZoom - view.zoom) * (1 - Math.exp(-dt / 70));
       const there = Math.abs(wantZoom - zoom) < 0.002;
-      view = clampView({ ...view, zoom: there ? wantZoom : zoom });
+      view = closer(there ? wantZoom : zoom);
       if (there) wantZoom = null;
     }
-    const alive = Boolean(turning || room || lighting || coast || wantZoom !== null);
-    const moving = alive || hand.size > 0;
+    const moves = Boolean(turning || room || lighting || coast || wantZoom !== null);
+    const moving = moves || hand.size > 0;
     // A machine that can't keep up gets a softer Earth while it turns, and a sharp one at rest.
-    if (moving && last && gap < 250) {
-      slow = slow * 0.85 + gap * 0.15;
-      if (slow > 26 && soft > 0.4) [soft, slow] = [soft * 0.75, 16];
+    if (moving && last && gap < 250) pace.frame(gap);
+    last = moves ? now : 0;
+    if (draw(moving) || moves) wake();
+  }
+  const closer = (zoom: number) => (toward ? zoomAt(view, zoom, toward, stage) : clampView({ ...view, zoom }));
+
+  /** The sun and the clocks. A minute is a quarter of a degree of sun, which nobody can see move. */
+  function tick() {
+    clearTimeout(next);
+    if (gone || !showing) return;
+    const now = Date.now();
+    if (Math.floor(now / MINUTE) !== minute) {
+      minute = Math.floor(now / MINUTE);
+      sun = sunAt(now);
+      for (const light of lights) setTime(light);
+      wake();
     }
-    last = alive ? now : 0;
-    draw(moving);
-    if (alive) wake();
+    next = setTimeout(tick, MINUTE - (now % MINUTE) + 50);
   }
 
-  function draw(moving: boolean) {
+  /** Says whether it wants another frame: squares of the map can still be fading in. */
+  function draw(moving: boolean): boolean {
     const { w, h } = stage;
     const sharp = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h)));
     const e = earthAt(view, stage);
-    painter!.draw(e, w, h, moving ? sharp * soft : sharp);
+    const close = Math.min(1, Math.max(0.12, (view.zoom - 0.8) / 2.2));
+    const more = painter!.draw(e, stage, { sun, close, scale: moving ? sharp * pace.soft : sharp, atRest: sharp, still: still() });
     if (lightsAt.width !== Math.round(w * sharp) || lightsAt.height !== Math.round(h * sharp)) {
       lightsAt.width = Math.round(w * sharp);
       lightsAt.height = Math.round(h * sharp);
@@ -203,11 +251,12 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     drawLines(e);
     drawLights(e);
     drawNames();
-    const nowWhole = view.zoom < 0.5;
-    if (nowWhole !== whole) {
-      whole = nowWhole;
-      events.onWhole(nowWhole);
+    const [closest, furthest] = [view.zoom > CLOSEST - 0.01, view.zoom < WHOLE + 0.01];
+    if (`${closest}${furthest}` !== ends) {
+      ends = `${closest}${furthest}`;
+      events.onZoom({ closest, furthest });
     }
+    return more;
   }
 
   /** How far a city's light has come on, nearest to you first. */
@@ -216,6 +265,8 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   function drawLines(e: Earth) {
     ctx.strokeStyle = "#f3cf83";
     ctx.lineCap = "round";
+    // Close up a line is only something crossing the picture, on its way somewhere else.
+    const faint = 1 - 0.6 * clamp01((view.zoom - 1.6) / 1.4);
     for (const line of lines) {
       const upTo = LINE_STEPS * on(line.order);
       if (!upTo) continue;
@@ -227,7 +278,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
         const to = see(e, p, p.lift);
         const near = clamp01((to.z + 0.12) / 0.25);
         if (near > 0) {
-          ctx.globalAlpha = (open ? 0.75 : 0.24) * near * (0.35 + 0.65 * Math.sin(p.k * Math.PI));
+          ctx.globalAlpha = (open ? 0.75 : 0.24) * faint * near * (0.35 + 0.65 * Math.sin(p.k * Math.PI));
           ctx.beginPath();
           ctx.moveTo(from.x, from.y);
           ctx.lineTo(to.x, to.y);
@@ -241,56 +292,84 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
 
   function drawLights(e: Earth) {
     seen = [];
-    const crowd = lightScale(lights.length, stage, view.zoom);
+    const crowd = lightScale(cities, stage, view.zoom);
     const size = (0.72 + 0.28 * Math.min(1, view.zoom)) * crowd;
+    const apart = easeInOut(clamp01((view.zoom - APART.from) / (APART.to - APART.from)));
     for (const light of lights) {
-      const p = see(e, light.place);
-      const up = clamp01((p.z - 0.04) / 0.1) * on(light.order);
+      // An area's towns set out from its light, and are lit once they have left it.
+      if (light.area ? apart === 0 : light.parts && apart === 1) continue;
+      const p = see(e, light.area && apart < 1 ? between({ ...light.area, zoom: 1 }, { ...light.place, zoom: 1 }, apart) : light.place);
+      const share = light.area ? apart : light.parts ? 1 - apart : 1;
+      const up = clamp01((p.z - 0.04) / 0.1) * on(light.order) * share;
       if (up === 0 || p.x < -40 || p.x > stage.w + 40 || p.y < -40 || p.y > stage.h + 40) continue;
-      seen.push({ light, x: p.x, y: p.y, lit: up });
+      seen.push({ light, x: p.x, y: p.y, lit: up, day: clamp01((sunHeight(sun, light.place) + 0.09) / 0.31) });
+    }
+    for (const { light, x, y, lit: up, day } of seen) {
+      if (day === 0) continue;
+      const r = light.core * size * 4.4;
+      ctx.globalAlpha = up * day;
+      ctx.drawImage(shade, x - r, y - r, r * 2, r * 2);
     }
     ctx.globalCompositeOperation = "lighter";
     for (let i = seen.length - 1; i >= 0; i--) {
-      const { light, x, y, lit: up } = seen[i];
+      const { light, x, y, lit: up, day } = seen[i];
       const r = light.core * size;
-      ctx.globalAlpha = up * Math.sqrt(crowd);
+      ctx.globalAlpha = up * Math.sqrt(crowd) * (1 - 0.3 * day);
       ctx.drawImage(glow, x - r * 6.5, y - r * 6.5, r * 13, r * 13);
       ctx.globalAlpha = up;
       ctx.drawImage(core, x - r * 1.25, y - r * 1.25, r * 2.5, r * 2.5);
     }
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
-    const open = seen.find((s) => s.light.place.id === picked);
-    if (open) {
-      ctx.strokeStyle = "rgba(253,224,150,.95)";
-      ctx.lineWidth = 1.4;
+    ctx.strokeStyle = "rgba(253,224,150,.95)";
+    ctx.lineWidth = 1.4;
+    for (const ring of rings(seen.filter((s) => s.lit >= 0.5 && isOpen(s.light)).map((s) => ({ x: s.x, y: s.y, r: Math.max(13, s.light.core * size + 8) })))) {
       ctx.beginPath();
-      ctx.arc(open.x, open.y, Math.max(13, open.light.core * size + 8), 0, 7);
+      ctx.arc(ring.x, ring.y, ring.r, 0, 7);
       ctx.stroke();
     }
   }
+  /** The open light. An open area is also each of its towns, and an open town is in its area. */
+  const isOpen = ({ place, area }: Light) => picked !== null && (place.id === picked || area?.id === picked || (picked < 0 && lights.some((l) => l.place.id === picked && l.area?.id === place.id)));
 
   function nameOf(light: Light): HTMLElement {
     if (light.el) return light.el;
     const el = document.createElement("span");
     el.className = EARTH_NAME;
-    write(el, light.place);
+    write(el, light);
     names.append(el);
     return (light.el = el);
   }
-  function write(el: HTMLElement, place: EarthPlace) {
+  function write(el: HTMLElement, { place, time }: Light) {
     const count = document.createElement("b");
     count.textContent = place.count.toLocaleString();
-    el.replaceChildren(`${place.name} `, count);
+    const there = document.createElement("i");
+    there.className = EARTH_TIME;
+    there.textContent = time.says;
+    el.replaceChildren(`${place.name} `, count, there);
+  }
+  const wide = (text: string, font: string) => {
+    ctx.save();
+    ctx.font = `${font} ${getComputedStyle(names).fontFamily}`;
+    const { width } = ctx.measureText(text);
+    ctx.restore();
+    return width;
+  };
+  function setTime(light: Light) {
+    const says = timeIn(light.place.zone, Date.now());
+    if (says === light.time.says) return;
+    light.time = { says, wide: says ? wide(says, "400 12px") + 7 : 0 };
+    if (light.el) write(light.el, light);
   }
 
   function drawNames() {
-    const near = seen.filter((s) => s.lit > 0.6 || s.light.place.id === picked);
-    const some = near.slice(0, MOST_NAMES);
-    const open = near.find((s) => s.light.place.id === picked);
-    if (open && !some.includes(open)) some.push(open);
-    const boxes: NamedLight[] = some.map(({ light, x, y }) => ({ id: light.place.id, x, y, r: light.core, w: light.text, h: NAME_H }));
-    const placed = layoutNames(boxes, stage, sides, picked);
+    const timed = view.zoom > TIMES_FROM;
+    names.dataset.timed = String(timed);
+    const near = seen.filter((s) => s.lit > 0.6 || (s.lit > 0 && s.light.place.id === picked));
+    const open = new Set(near.filter((s) => isOpen(s.light)).map((s) => s.light.place.id));
+    const some = near.filter((s, i) => i < MOST_NAMES || open.has(s.light.place.id));
+    const boxes: NamedLight[] = some.map(({ light, x, y }) => ({ id: light.place.id, x, y, r: light.core, w: nameWidth(light), h: NAME_H }));
+    const placed = layoutNames(boxes, stage, sides, open);
     for (const [id, p] of placed) sides.set(id, p.spot);
     for (const light of lights) {
       const p = placed.get(light.place.id);
@@ -303,13 +382,14 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     }
     drawTip();
   }
+  const nameWidth = (light: Light) => light.text + (view.zoom > TIMES_FROM ? light.time.wide : 0);
   /** A light with no room for its name says it when the mouse is on it. */
   function drawTip() {
     const s = hovered === null ? undefined : seen.find((o) => o.light.place.id === hovered);
     const wanted = s && !s.light.name;
     tip.style.opacity = wanted ? "1" : "0";
     if (!s || !wanted) return;
-    write(tip, s.light.place);
+    write(tip, s.light);
     const x = Math.min(Math.max(8, s.x - tip.offsetWidth / 2), stage.w - stage.side - tip.offsetWidth - 8);
     tip.style.transform = `translate(${x.toFixed(1)}px,${(s.y - s.light.core - 32).toFixed(1)}px)`;
   }
@@ -349,13 +429,13 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   const hand = new Map<number, Finger>();
   let trail: (Finger & { t: number })[] = [];
   let moved = 0;
-  const at = (e: PointerEvent): Finger => {
+  const at = (e: MouseEvent): Finger => {
     const box = root.getBoundingClientRect();
     return { x: e.clientX - box.left, y: e.clientY - box.top };
   };
   function hit(finger: Finger, reach: number): number | null {
     const dots = seen.filter((s) => s.lit >= 0.3).map(({ light, x, y }) => ({ id: light.place.id, x, y, r: light.core }));
-    const labels = lights.flatMap((l) => (l.name ? { id: l.place.id, x: l.name.x, y: l.name.y, w: l.text, h: NAME_H } : []));
+    const labels = lights.flatMap((l) => (l.name ? { id: l.place.id, x: l.name.x, y: l.name.y, w: nameWidth(l), h: NAME_H } : []));
     return touched(finger, dots, labels, reach);
   }
   function spread() {
@@ -382,7 +462,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       const a = spread();
       hand.set(e.pointerId, now);
       const b = spread();
-      view = clampView({ ...view, zoom: view.zoom + Math.log2(Math.max(1, b.d) / Math.max(1, a.d)) * 0.8 });
+      view = zoomAt(view, view.zoom + Math.log2(Math.max(1, b.d) / Math.max(1, a.d)), a, stage);
       view = drag(view, b.x - a.x, b.y - a.y, stage);
     } else {
       const [dx, dy] = [now.x - was.x, now.y - was.y];
@@ -405,7 +485,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       return;
     }
     if (e.type === "pointercancel") return wake();
-    if (moved < 5) events.onPick(hit(was, e.pointerType === "mouse" ? 10 : 20));
+    if (moved < 5) tap(hit(was, e.pointerType === "mouse" ? 10 : 20), was, e.timeStamp);
     else if (trail.length > 1 && !still() && e.timeStamp - trail[trail.length - 1].t < 60) {
       const [a, b] = [trail[0], trail[trail.length - 1]];
       const ms = Math.max(8, b.t - a.t);
@@ -420,15 +500,40 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     drawTip();
   }
   const leave = () => hover(null);
+  function lookAt(to: LatLon) {
+    looked = to;
+    if (ready) turn(turnTo(turning?.to ?? view, to, settled()));
+    else first = to;
+  }
+  /** A second press straight after one that opened a light is a double-click, not another choice. */
+  function tap(id: number | null, spot: Finger, now: number) {
+    if (opened && now - opened.at < 500 && Math.hypot(spot.x - opened.x, spot.y - opened.y) < 10) {
+      // It stopped the turn the first one began, so that carries on.
+      if (looked) lookAt(looked);
+      return;
+    }
+    opened = id === null ? null : { ...spot, at: now };
+    looked = null;
+    events.onPick(id);
+  }
+  function twice(e: MouseEvent) {
+    if (!opened) glideTo(view.zoom + 1, at(e));
+  }
+  function glideTo(zoom: number, point: { x: number; y: number } | null) {
+    [turning, coast, toward] = [null, null, point];
+    wantZoom = clampView({ ...view, zoom }).zoom;
+    if (still()) [view, wantZoom] = [closer(wantZoom), null];
+    wake();
+  }
   function wheel(e: WheelEvent) {
     e.preventDefault();
     const lines = e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 300 : 1;
     // A trackpad pinch arrives as a wheel with Ctrl held, in much smaller steps.
-    const step = -e.deltaY * lines * (e.ctrlKey ? 0.008 : 0.0016);
-    [turning, coast] = [null, null];
-    wantZoom = clampView({ ...view, zoom: (wantZoom ?? view.zoom) + step }).zoom;
-    if (still()) [view, wantZoom] = [{ ...view, zoom: wantZoom }, null];
-    wake();
+    const step = -e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.0026);
+    // On a city, or its name, it is the city you mean and not the ground beside it.
+    const point = at(e);
+    const on = hit(point, 8);
+    glideTo((wantZoom ?? view.zoom) + step, seen.find((s) => s.light.place.id === on) ?? point);
   }
   root.addEventListener("pointerdown", down);
   root.addEventListener("pointermove", move);
@@ -436,6 +541,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   root.addEventListener("pointercancel", up);
   root.addEventListener("pointerleave", leave);
   root.addEventListener("wheel", wheel, { passive: false });
+  root.addEventListener("dblclick", twice);
 
   /** Shown once both are in: the map, and where to look. */
   let mapped = false;
@@ -450,7 +556,8 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     root.dataset.ready = "true";
     wake();
   }
-  const load = painter.load(EARTH_MAP).then(() => {
+  tick();
+  const load = painter.load().then(() => {
     mapped = true;
     reveal();
   });
@@ -465,22 +572,22 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       const near = data.home ?? homeView ?? data.places[0];
       const order = [...data.places].sort((a, b) => (near ? distanceKm(near, a) - distanceKm(near, b) : 0));
       const rank = new Map(order.map((p, i) => [p.id, i / Math.max(1, order.length)]));
-      const font = getComputedStyle(names).fontFamily;
-      ctx.save();
-      const measure = (text: string, weight: number) => {
-        ctx.font = `${weight} 13px ${font}`;
-        return ctx.measureText(text).width;
-      };
       for (const l of lights) l.el?.remove();
-      lights = data.places.map((place) => ({
+      const light = (place: EarthSpotlight, area: EarthSpotlight | null, parts: boolean): Light => ({
         place,
+        area,
+        parts,
         core: Math.min(9, 1.9 + Math.sqrt(place.count) * 0.92),
-        order: rank.get(place.id) ?? 0,
-        text: measure(`${place.name} `, 500) + measure(place.count.toLocaleString(), 600) + 2,
+        order: rank.get(area?.id ?? place.id) ?? 0,
+        text: wide(`${place.name} `, "500 13px") + wide(place.count.toLocaleString(), "600 13px") + 2,
+        time: { says: "", wide: 0 },
         el: null,
         name: null,
-      }));
-      ctx.restore();
+      });
+      // Fullest first, areas and towns alike: names are given out in this order.
+      lights = data.places.flatMap((p) => [light(p, null, p.towns !== undefined), ...(p.towns ?? []).map((t) => light(t, p, false))]).sort((a, b) => b.place.count - a.place.count);
+      lights.forEach(setTime);
+      cities = data.places.length;
       const home = data.home;
       lines = home
         ? data.places
@@ -521,15 +628,19 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       reveal();
       wake();
     },
-    lookAt(to) {
-      if (ready) turn(turnTo(turning?.to ?? view, to, settled()));
-      else first = to;
-    },
+    lookAt,
     home: () => homeView && turn(homeView),
-    setWhole: (out) => turn({ ...view, zoom: out ? WHOLE : 1 }),
+    zoomBy(step) {
+      // From low orbit, further is the whole globe: there is nothing worth stopping at between them.
+      const next = Math.max(WHOLE, Math.round(turning?.to.zoom ?? view.zoom) + step);
+      const zoom = next > CLOSEST - 0.5 ? CLOSEST : next;
+      const open = step > 0 ? lights.find((l) => l.place.id === picked) : undefined;
+      turn(clampView({ ...view, ...(open && { lat: open.place.lat, lon: open.place.lon }), zoom }));
+    },
     view: () => turning?.to ?? view,
     show(on) {
       showing = on;
+      tick();
       wake();
     },
     destroy() {
@@ -541,6 +652,8 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       root.removeEventListener("pointercancel", up);
       root.removeEventListener("pointerleave", leave);
       root.removeEventListener("wheel", wheel);
+      root.removeEventListener("dblclick", twice);
+      clearTimeout(next);
       painter.destroy();
       root.replaceChildren();
       delete root.dataset.ready;

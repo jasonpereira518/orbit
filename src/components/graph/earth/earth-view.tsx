@@ -1,21 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Globe, Home, MapPin, ZoomIn } from "lucide-react";
+import { Home, MapPin, Minus, Plus } from "lucide-react";
 import { getEarth } from "@/actions/earth";
 import { EARTH_PILL, EARTH_ROUND } from "@/components/graph/earth/earth-look";
 import { EarthPeopleList, people } from "@/components/graph/earth/earth-people";
 import { EarthPlaces } from "@/components/graph/earth/earth-places";
-import { createScene, type Scene } from "@/components/graph/earth/earth-scene";
+import { createScene, type Scene, type ZoomEnds } from "@/components/graph/earth/earth-scene";
 import { EarthSearch } from "@/components/graph/earth/earth-search";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PANEL_GAP, PANEL_W, stageFor } from "@/lib/earth/camera";
-import type { EarthData, EarthPlace } from "@/lib/earth/earth-types";
+import { lightWith, type EarthData, type EarthPlace } from "@/lib/earth/earth-types";
 import { earthStart, leaveForPerson, type EarthPanel } from "@/lib/earth/earth-visit";
 import { cn } from "@/lib/utils";
 
 /**
- * The people you know, on the Earth at night: a gold light on every city where you know someone.
+ * The people you know, on the Earth as it is right now: a gold light on every city where you know
+ * someone, day where it is day and night where it is night.
  * `earth-scene.ts` draws and turns it; this is everything around it, and what is open.
  *
  * It stays mounted once opened, so going back to it is instant. `shown` is whether it is the view
@@ -27,7 +28,7 @@ export function EarthView({ shown }: { shown: boolean }) {
   const [failed, setFailed] = useState(false);
   const [panel, setPanel] = useState<EarthPanel | null>(start?.panel ?? null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [whole, setWhole] = useState(false);
+  const [ends, setEnds] = useState<ZoomEnds>({ closest: false, furthest: false });
   /** The browser can't draw it, so the list of places stands in. */
   const [flat, setFlat] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -41,7 +42,7 @@ export function EarthView({ shown }: { shown: boolean }) {
 
   const narrow = stageFor(size.w || 1000, size.h, true).side === 0;
   const place = panel?.place ?? null;
-  const open = data?.places.find((p) => p.id === place);
+  const open = data ? lightWith(data.places, place) : undefined;
 
   const load = useCallback(() => {
     getEarth().then(setData, () => setFailed(true));
@@ -56,7 +57,7 @@ export function EarthView({ shown }: { shown: boolean }) {
     const root = rootRef.current!;
     const made = createScene(sceneAt.current!, {
       onPick: (id) => setPanel(id === null ? null : { place: id }),
-      onWhole: setWhole,
+      onZoom: setEnds,
     });
     scene.current = made;
     if (!made) setFlat(true);
@@ -182,8 +183,12 @@ export function EarthView({ shown }: { shown: boolean }) {
           )}
           {!flat && (
             <div className="absolute bottom-3 z-20 flex gap-2 transition-[right] duration-base ease-house" style={{ right: side || PANEL_GAP }}>
-              <button type="button" aria-label={whole ? "Come closer" : "See the whole Earth"} title={whole ? "Come closer" : "Whole Earth"} onClick={() => scene.current?.setWhole(!whole)} className={EARTH_ROUND}>
-                {whole ? <ZoomIn className="size-4" aria-hidden /> : <Globe className="size-4" aria-hidden />}
+              {/* aria-disabled, not disabled: a button that stops working under your finger loses the focus too. */}
+              <button type="button" aria-label="Go further out" title="Further" aria-disabled={ends.furthest} onClick={() => scene.current?.zoomBy(-1)} className={EARTH_ROUND}>
+                <Minus className="size-4" aria-hidden />
+              </button>
+              <button type="button" aria-label={open ? `Come closer to ${open.name}` : "Come closer"} title="Closer" aria-disabled={ends.closest} onClick={() => scene.current?.zoomBy(1)} className={EARTH_ROUND}>
+                <Plus className="size-4" aria-hidden />
               </button>
               <button type="button" aria-label="Back to where it opened" title="Home" onClick={() => scene.current?.home()} className={EARTH_ROUND}>
                 <Home className="size-4" aria-hidden />
@@ -199,7 +204,8 @@ export function EarthView({ shown }: { shown: boolean }) {
           panel={panel}
           title={open?.name ?? "No city yet"}
           count={open?.count ?? data.unplaced}
-          cities={open?.cities ?? []}
+          cities={data.places.find((p) => p.id === place)?.cities ?? []}
+          at={open}
           onClose={close}
           onOpenPerson={remember}
           className={cn(

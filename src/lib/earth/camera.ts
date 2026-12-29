@@ -19,12 +19,15 @@ export type Point = { x: number; y: number; z: number };
 
 export const WHOLE = 0;
 export const LOW_ORBIT = 1;
-/** Half as close again: enough to pull New York and Philadelphia apart on a phone. */
-export const CLOSEST = 1.6;
+/** Some 500 km across on a laptop, a third of that on a phone: a city and its towns. */
+export const CLOSEST = 5.2;
+/** By here you look straight down. Any closer at a slant and there would be nothing but horizon. */
+const DOWN = 3.6;
 
 /** Where the horizon and the middle of the view sit, as shares of the free height. */
 const HORIZON = 0.25;
 const MIDDLE = 0.66;
+const MIDDLE_DOWN = 0.52;
 /** Room for the buttons along the top. */
 const TOOLBAR = 58;
 const EDGE = 14;
@@ -46,6 +49,7 @@ export function stageFor(w: number, h: number, panel: boolean): Stage {
 const RAD = Math.PI / 180;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const ease = (t: number) => t * t * (3 - 2 * t);
 const wrap = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 /** Degrees to turn from one longitude to another, never more than half way round. */
@@ -57,23 +61,29 @@ export function clampView(v: View): View {
   return { lat: clamp(v.lat, -58, 80), lon: wrap(v.lon), zoom: clamp(v.zoom, WHOLE, CLOSEST) };
 }
 
-function ball({ zoom }: View, stage: Stage): { x: number; y: number; r: number; middle: number } {
+/** The ball on screen, where the middle of the view is, and how far off straight down you look. */
+function ball({ zoom }: View, stage: Stage): { x: number; y: number; r: number; tilt: number } {
   const w = stage.w - stage.side;
   const h = stage.h - stage.sheet;
   const whole = { y: h / 2 + 16, r: Math.max(40, Math.min(w, h - 90) / 2 - 4) };
   // Tall screens would otherwise be all ball and a sliver of country.
   const orbit = Math.min(h * 1.13, w * 1.25);
-  const k = Math.min(1, zoom);
-  const r = Math.exp(mix(Math.log(whole.r), Math.log(orbit), k)) * 2 ** Math.max(0, zoom - 1);
-  // Coming closer flattens the horizon but leaves it where it is.
-  const y = zoom >= 1 ? h * HORIZON + r : mix(whole.y, h * HORIZON + orbit, k);
-  return { x: w / 2, y, r, middle: mix(whole.y, h * MIDDLE, k) };
+  const tiltIn = (y: number, r: number, middle: number) => Math.asin(clamp((y - middle) / r, -1, 1));
+  if (zoom <= LOW_ORBIT) {
+    const r = Math.exp(mix(Math.log(whole.r), Math.log(orbit), zoom));
+    const y = mix(whole.y, h * HORIZON + orbit, zoom);
+    return { x: w / 2, y, r, tilt: tiltIn(y, r, mix(whole.y, h * MIDDLE, zoom)) };
+  }
+  const r = orbit * 2 ** (zoom - LOW_ORBIT);
+  const over = ease(clamp((zoom - LOW_ORBIT) / (DOWN - LOW_ORBIT), 0, 1));
+  const middle = h * mix(MIDDLE, MIDDLE_DOWN, over);
+  const tilt = tiltIn(h * HORIZON + orbit, orbit, h * MIDDLE) * (1 - over);
+  return { x: w / 2, y: middle + r * Math.sin(tilt), r, tilt };
 }
-const tiltOf = (b: { y: number; r: number; middle: number }) => Math.asin(clamp((b.y - b.middle) / b.r, -1, 1));
 
 export function earthAt(view: View, stage: Stage): Earth {
   const b = ball(view, stage);
-  return { x: b.x, y: b.y, r: b.r, lat: clamp(view.lat - tiltOf(b) / RAD, -89, 89), lon: view.lon };
+  return { x: b.x, y: b.y, r: b.r, lat: clamp(view.lat - b.tilt / RAD, -89, 89), lon: view.lon };
 }
 
 /** A place on screen. `z` is above 0 on the side facing you; `lift` raises it off the ground. */
@@ -89,6 +99,20 @@ export function see(e: Earth, at: LatLon, lift = 1): Point {
   };
 }
 
+/** The place at a point on screen, or null where there is only sky. */
+export function groundAt(e: Earth, { x, y }: { x: number; y: number }): LatLon | null {
+  const right = (x - e.x) / e.r;
+  const up = (e.y - y) / e.r;
+  const out = 1 - right * right - up * up;
+  if (out <= 0) return null;
+  const look = e.lat * RAD;
+  const z = Math.sqrt(out);
+  return {
+    lat: Math.asin(clamp(up * Math.cos(look) + z * Math.sin(look), -1, 1)) / RAD,
+    lon: wrap(e.lon + Math.atan2(right, z * Math.cos(look) - up * Math.sin(look)) / RAD),
+  };
+}
+
 /** The part of the stage nothing covers. */
 export function frameOf(stage: Stage) {
   return { left: EDGE, right: stage.w - stage.side - EDGE, top: Math.min(TOOLBAR, (stage.h - stage.sheet) * 0.24), bottom: stage.h - (stage.sheet ? stage.sheet + EDGE : BUTTONS) };
@@ -99,7 +123,7 @@ export function frameOf(stage: Stage) {
  */
 export function lightScale(cities: number, stage: Stage, zoom: number): number {
   const room = (stage.w * stage.h) / 540_000; // a laptop is 1
-  const crowd = cities / Math.max(0.1, room) / 2 ** Math.max(0, zoom - LOW_ORBIT);
+  const crowd = cities / Math.max(0.1, room) / 4 ** Math.max(0, zoom - LOW_ORBIT);
   return clamp((60 / Math.max(1, crowd)) ** 0.3, 0.3, 1);
 }
 /** In clear view: this side of the horizon, and not under a panel or the buttons. */
@@ -115,9 +139,16 @@ export function turnTo(view: View, at: LatLon, stage: Stage): View {
   return clampView({ ...at, zoom: near.zoom });
 }
 
-/** Part way from one view to another, the short way round. */
+/**
+ * Part way from one view to another, the short way round. Close up, a long way is flown and not
+ * dragged: it rises until both ends would fit on screen, then comes back down.
+ */
 export function between(a: View, b: View, k: number): View {
-  return { lat: mix(a.lat, b.lat, k), lon: k === 0 ? a.lon : wrap(a.lon + shortTurn(a.lon, b.lon) * k), zoom: mix(a.zoom, b.zoom, k) };
+  const turn = shortTurn(a.lon, b.lon);
+  const far = Math.hypot(b.lat - a.lat, turn * Math.cos(((a.lat + b.lat) / 2) * RAD));
+  const fits = LOW_ORBIT + Math.max(0, Math.log2(40 / Math.max(far, 0.01)));
+  const rise = Math.max(0, Math.min(a.zoom, b.zoom) - fits);
+  return { lat: mix(a.lat, b.lat, k), lon: k === 0 ? a.lon : wrap(a.lon + turn * k), zoom: mix(a.zoom, b.zoom, k) - rise * Math.sin(k * Math.PI) };
 }
 
 /** The view after dragging by so many pixels, with the ground staying under the finger. */
@@ -125,7 +156,29 @@ export function drag(view: View, dx: number, dy: number, stage: Stage): View {
   const b = ball(view, stage);
   // Near a pole the ground turns under you faster than anyone wants to follow.
   const across = b.r * Math.max(0.35, Math.cos(view.lat * RAD));
-  return clampView({ lat: view.lat + dy / (b.r * Math.cos(tiltOf(b))) / RAD, lon: view.lon - dx / across / RAD, zoom: view.zoom });
+  return clampView({ lat: view.lat + dy / (b.r * Math.cos(b.tilt)) / RAD, lon: view.lon - dx / across / RAD, zoom: view.zoom });
+}
+
+/**
+ * Closer or further, with the ground at a point on screen staying at that point.
+ *
+ * Toward the horizon the ground is so foreshortened that holding a point still would turn half the
+ * Earth past, so there it is held less and less, and at the very edge it simply comes closer.
+ */
+export function zoomAt(view: View, zoom: number, point: { x: number; y: number }, stage: Stage): View {
+  let next = clampView({ ...view, zoom });
+  // Between the whole globe and low orbit the ball itself moves, and chasing a point would spin it.
+  const under = Math.min(view.zoom, next.zoom) >= LOW_ORBIT ? groundAt(earthAt(view, stage), point) : null;
+  if (!under) return next;
+  const loose = see(earthAt(next, stage), under);
+  const hold = clamp((see(earthAt(view, stage), under).z - 0.2) / 0.25, 0, 1);
+  const to = { x: mix(loose.x, point.x, hold), y: mix(loose.y, point.y, hold) };
+  for (let i = 0; hold > 0 && i < 4; i++) {
+    const p = see(earthAt(next, stage), under);
+    if (p.z < 0.12) break;
+    next = drag(next, to.x - p.x, to.y - p.y, stage);
+  }
+  return next;
 }
 
 /** Low orbit over the spot that shows the most people. */

@@ -95,16 +95,19 @@ An event with no cover photo wears a night sky in its own color (`src/components
 
 ## Your people on Earth
 
-The Constellation's other view (`src/components/graph/earth/`; the rules are in `src/lib/earth/`): the Earth at night from low orbit, with a gold light on every city where you know someone. The page always opens on the sky.
+The Constellation's other view (`src/components/graph/earth/`; the rules are in `src/lib/earth/`): the Earth from low orbit as it is right now, day where it is day and night where it is night, with a gold light on every city where you know someone. The page always opens on the sky.
 
-- One light per city, brighter with more people. Towns within 75 km share one, named after the largest: "Raleigh area". With hundreds of cities every light gets smaller, so they stay apart.
+- One light per city, brighter with more people. Towns within 75 km share one, named after the largest: "Raleigh area". Close up it comes apart into its towns. With hundreds of cities every light gets smaller, so they stay apart.
 - When names would touch, the city with fewer people loses its name, never its light. The Places list always has every city.
 - A place that is only a state, a country or "Remote" gets no light. Those people are counted under "no city yet", because a light in the wrong city is worse than none.
 - Gold lines go from your own city to the others, faint until you open one. No city of your own, no lines.
-- The land is quiet blue and unlit. The only lights on this Earth are people you know.
+- Gold lights are only ever people you know. At night the world's real city lights show too, in a dim blue that never competes. In daylight a gold light sits on a small pool of shade, so it still stands out.
+- The sun is where it really is, for the date as well as the hour, and moves once a minute. Dusk is a warm band between the two. Close up, each name says what time it is there, and an open city says whether that is day, night, sunrise or sunset.
+- It zooms from the whole globe to a few hundred kilometres across, and tips as it goes until you look straight down. That is where NASA's picture runs out of detail: it shows a city's shape, not its streets.
 - It glides down from the whole globe the first time in a visit, in about two seconds, and never again until the next. With reduced motion it is simply there.
-- The map is `public/graph/earth-night-1.webp`, made from the landing page's own Earth by `scripts/brand/render-earth-night.ts`. A changed map needs a new number in its name.
-- The city list is GeoNames, free to use with credit (CC BY 4.0). The credit sits at the foot of the Places list and has to stay.
+- The map is NASA's: Blue Marble by day and Black Marble by night, cut into squares in `public/graph/earth-2/` by `scripts/brand/cut-earth-map.ts` (it says where to get the originals). Browsers keep these for a year, so a changed map needs a new number in that folder's name.
+- The two closest levels come from NASA's free map service, passed on by Orbit (`src/app/earth-tiles/`), so NASA never learns who is looking or at what. When NASA doesn't answer, Orbit's own map is stretched instead.
+- The city list is GeoNames, free to use with credit (CC BY 4.0). The credit sits at the foot of the Places list, with NASA's, and has to stay.
 
 ## Meetings
 

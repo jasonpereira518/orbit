@@ -5,11 +5,12 @@ import { X } from "lucide-react";
 import { getEarthPeople } from "@/actions/earth";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { EARTH_ROW } from "@/components/graph/earth/earth-look";
+import { EarthTimeThere } from "@/components/graph/earth/earth-time-there";
 import { IntentLink } from "@/components/ui/intent-link";
 import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { EarthPanel } from "@/lib/earth/earth-visit";
-import type { EarthPerson } from "@/lib/earth/earth-types";
+import type { EarthPerson, EarthSpotlight } from "@/lib/earth/earth-types";
 import { cn } from "@/lib/utils";
 
 /** "1 person", "27 people". */
@@ -24,6 +25,7 @@ export function EarthPeopleList({
   title,
   count,
   cities,
+  at,
   onClose,
   onOpenPerson,
   className,
@@ -33,6 +35,8 @@ export function EarthPeopleList({
   count: number;
   /** The cities in an area, when there is more than one. */
   cities: string[];
+  /** Where it is, for the time there. */
+  at: EarthSpotlight | undefined;
   onClose: () => void;
   onOpenPerson: () => void;
   className?: string;
@@ -93,6 +97,7 @@ export function EarthPeopleList({
             {title}
           </h2>
           <p className="mt-0.5 text-sm text-night-gold">{place === null ? people(count) : `${people(count)} you know`}</p>
+          {at && <EarthTimeThere at={at} />}
           {cities.length > 1 && <p className="mt-0.5 line-clamp-2 text-xs text-white/60">{cities.join(", ")}</p>}
           {place === null && <p className="mt-1 text-xs text-white/70">Add a city on someone’s profile and they light up here. A state or a country isn’t enough to place them.</p>}
         </div>

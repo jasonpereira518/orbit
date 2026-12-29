@@ -11,6 +11,7 @@ import cityList from "../src/lib/earth/cities.json";
 import { buildCityIndex, matchPlace, type City } from "../src/lib/earth/match-place";
 import { distanceKm } from "../src/lib/earth/distance";
 import { AREA_KM, groupPlaces } from "../src/lib/earth/group-places";
+import { timeIn } from "../src/lib/earth/sun";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = "") {
@@ -282,7 +283,17 @@ check("everyone in it is counted", triangle.places[0]?.count === 28, triangle.pl
 check("it remembers what was typed", triangle.places[0]?.typed.length === 4, triangle.places[0]?.typed);
 check("it lists its cities, fullest first", triangle.places[0]?.cities.join() === "Chapel Hill,Durham,Raleigh", triangle.places[0]?.cities);
 check("people without a city are counted apart", triangle.unplaced.count === 12 && triangle.unplaced.typed.length === 2, triangle.unplaced);
+{
+  const [area] = triangle.places;
+  check("up close it is three towns", area?.towns?.map((t) => `${t.name} ${t.count}`).join() === "Chapel Hill 21,Durham 4,Raleigh 3", area?.towns);
+  check("each where it really is", Math.abs(area!.towns![1].lat - 35.99) < 0.03 && Math.abs(area!.towns![1].lon + 78.9) < 0.03, area?.towns?.[1]);
+  check("whose people add up", area?.towns?.reduce((n, t) => n + t.count, 0) === area?.count);
+  check("and who can be found again, a town at a time", area?.towns?.map((t) => t.typed.length).join() === "2,1,1" && area?.towns?.flatMap((t) => t.typed).sort().join() === [...area!.typed].sort().join(), area?.towns?.map((t) => t.typed));
+  check("no town answers to its area's number, or to anyone else's", new Set([area!.id, ...area!.towns!.map((t) => t.id)]).size === 4 && area!.towns!.every((t) => t.id < 0), area?.towns?.map((t) => t.id));
+  check("not even in the largest city of all", groupPlaces(index, [{ text: index.cities[0].name, count: 1 }, { text: "Suzhou", count: 1 }]).places.flatMap((p) => p.towns ?? []).every((t) => t.id < 0));
+}
 const one = groupPlaces(index, rows({ "Austin, TX": 6 }));
+check("a city on its own has no towns", one.places[0]?.towns === undefined && one.places[0]?.zone === "America/Chicago", one.places[0]);
 check("a city on its own keeps its plain name", one.places[0]?.name === "Austin", one.places[0]?.name);
 const far = groupPlaces(index, rows({ "Boston, MA": 2, "New York, NY": 9, "Philadelphia, PA": 1, "London, UK": 1 }));
 check("cities further apart keep their own lights", far.places.length === 4, far.places.map((p) => p.name));
@@ -303,6 +314,14 @@ check("70,000 towns, give or take", index.cities.length > 60_000 && index.cities
 check("every one is somewhere on Earth", index.cities.every((c) => Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180 && c.name.length > 0));
 const ny = matchPlace(index, "NYC");
 check("New York is where New York is", Math.abs(ny!.lat - 40.71) < 0.05 && Math.abs(ny!.lon + 74.01) < 0.05, ny);
+{
+  const zoneOf = (typed: string) => matchPlace(index, typed)?.zone;
+  const want: Record<string, string> = { "New York": "America/New_York", "San Francisco": "America/Los_Angeles", London: "Europe/London", Mumbai: "Asia/Kolkata", Phoenix: "America/Phoenix", Sydney: "Australia/Sydney" };
+  const wrong = Object.entries(want).filter(([typed, zone]) => zoneOf(typed) !== zone).map(([typed]) => `${typed}: ${zoneOf(typed)}`);
+  check("every city knows its time zone", wrong.length === 0, wrong);
+  const unknown = [...new Set(index.cities.map((c) => c.zone))].filter((z) => timeIn(z, 0) === "");
+  check("and every zone is one a clock can read", unknown.length === 0, unknown);
+}
 check("it is ready in well under a second", builtIn < 1_500, `${Math.round(builtIn)} ms`);
 const t0 = performance.now();
 for (let i = 0; i < 5_000; i++) matchPlace(index, i % 2 ? "Raleigh-Durham-Chapel Hill Area" : `Nowhere ${i}, United States`);

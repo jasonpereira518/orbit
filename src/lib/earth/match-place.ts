@@ -22,8 +22,10 @@ export type City = {
   region: string;
   lat: number;
   lon: number;
+  /** "America/New_York", for the time there. */
+  zone: string;
 };
-export type CityList = { cities: string; regions: string; countries: string };
+export type CityList = { cities: string; regions: string; countries: string; zones: string };
 export type CityIndex = {
   cities: City[];
   byName: Map<string, City[]>;
@@ -136,9 +138,10 @@ export function buildCityIndex(list: CityList): CityIndex {
     if (!at) byName.set(key, [city]);
     else if (at[at.length - 1] !== city) at.push(city);
   };
+  const zones = list.zones.split("\n");
   for (const line of list.cities.split("\n")) {
-    const [name, aliases, country, region, lat, lon] = line.split("\t");
-    const city = { rank: cities.length, name, country, region, lat: Number(lat), lon: Number(lon) };
+    const [name, aliases, country, region, lat, lon, zone] = line.split("\t");
+    const city = { rank: cities.length, name, country, region, lat: Number(lat), lon: Number(lon), zone: zones[Number(zone)] };
     cities.push(city);
     add(normalizePlace(name), city);
     if (aliases) for (const alias of aliases.split(";")) add(alias, city);

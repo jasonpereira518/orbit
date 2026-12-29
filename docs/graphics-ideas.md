@@ -75,7 +75,7 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 
 | # | Where | Before | The idea | Size | Status |
 |---|---|---|---|---|---|
-| 20 | Your people on Earth | No map anywhere, though contacts can have a location | The real Earth at night, with a gold light on each city where you know someone; tap one to see who | L | **Built, waiting to merge**, #942 |
+| 20 | Your people on Earth | No map anywhere, though contacts can have a location | The real Earth, day or night as it is right now, with a gold light on each city where you know someone; zoom into a city, tap it to see who | L | **Built, waiting to merge**, #942 |
 | 21 | Your year in Orbit | Nothing | A year-end picture to share: people met, meetings, companies | L | Open |
 | 22 | Waiting for a meeting summary | The standard loading planet | That meeting's own star trails drawing themselves | S | Open |
 | 23 | Past meetings list | Text rows | A tiny star trail on each recorded meeting | S | Open |

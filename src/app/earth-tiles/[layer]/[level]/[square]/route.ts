@@ -1,0 +1,43 @@
+/**
+ * NASA's closest map squares, passed along, for someone zoomed right in on the Earth.
+ *
+ * The browser could ask NASA itself, but then NASA would see whose computer is looking at which
+ * city. This asks with nothing of theirs attached. (A rewrite would not do: it sends the whole
+ * request on, cookies included.) The CDN keeps each square for a year, or until the next deploy.
+ *
+ * Public on purpose, like the squares in `public/`: the address ends in `.jpg`, so the proxy and its
+ * session check never run. What it can fetch is only the squares `hasTile` knows, from one host.
+ *
+ * No maxDuration: a distinct value makes its own Vercel function, and Hobby caps a deployment.
+ */
+import { NEAR, hasTile, tileUrl, type Layer } from "@/lib/earth/map-tiles";
+import { nasaTile } from "@/lib/earth/nasa-tile";
+
+const GIVE_UP_MS = 8_000;
+const YEAR = "public, max-age=31536000, s-maxage=31536000, immutable";
+/** Ten times the largest there is. */
+const MOST_BYTES = 1_000_000;
+
+const none = (status: number) => new Response(null, { status, headers: { "Cache-Control": status === 404 ? "public, max-age=86400" : "no-store" } });
+
+export async function GET(req: Request, { params }: { params: Promise<{ layer: string; level: string; square: string }> }) {
+  // The CDN keeps every spelling of an address apart, so `?1`, `?2` and on would each ask NASA again.
+  if (/[?%]/.test(req.url)) return none(404);
+  const asked = await params;
+  if (!Object.hasOwn(NEAR, asked.layer)) return none(404);
+  const layer = asked.layer as Layer;
+  const [level, row, col] = [asked.level, ...asked.square.replace(/\.jpg$/, "").split("-")].map(Number);
+  // One address for each square: anything that isn't spelled the way the app spells it is nothing.
+  if (![level, row, col].every(Number.isInteger) || level < NEAR[layer].from || !hasTile(layer, level, row, col) || tileUrl(layer, level, row, col) !== `/earth-tiles/${layer}/${asked.level}/${asked.square}`) return none(404);
+
+  try {
+    const res = await fetch(nasaTile(layer, level, row, col), { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(GIVE_UP_MS) });
+    if (!res.ok || res.headers.get("content-type") !== "image/jpeg") return none(502);
+    const picture = await res.arrayBuffer();
+    if (picture.byteLength === 0 || picture.byteLength > MOST_BYTES) return none(502);
+    return new Response(picture, { headers: { "Content-Type": "image/jpeg", "Cache-Control": YEAR } });
+  } catch {
+    // The Earth shows Orbit's own, softer map there instead.
+    return none(502);
+  }
+}

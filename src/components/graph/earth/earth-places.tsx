@@ -39,7 +39,11 @@ export function EarthPlaces({ places, open, onPick }: { places: EarthPlace[]; op
         <a href="https://www.geonames.org" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
           GeoNames
         </a>{" "}
-        (CC BY 4.0)
+        (CC BY 4.0). Map:{" "}
+        <a href="https://visibleearth.nasa.gov" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
+          NASA
+        </a>
+        .
       </p>
     </div>
   );

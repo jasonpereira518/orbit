@@ -34,6 +34,7 @@ test("the Earth: open a city, open a person, come back to the same city, and ret
   await page.getByRole("list", { name: "Cities where you know someone" }).getByRole("button", { name: /^Lisbon/ }).click();
   const city = page.getByRole("heading", { level: 2, name: /^Lisbon/ });
   await expect(city).toBeVisible();
+  await expect(page.getByText(/^\d{1,2}:\d{2}\s?[AP]M there, (daytime|night|around sunrise|around sunset)$/), "what time it is there").toBeVisible();
   await page.getByRole("link", { name: new RegExp(inLisbon) }).click();
   await expect(page).toHaveURL(/\/contacts\/[0-9a-f-]+$/, { timeout: 60_000 });
   await expect(page.getByRole("heading", { level: 1, name: inLisbon })).toBeVisible();

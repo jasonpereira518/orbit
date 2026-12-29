@@ -160,7 +160,8 @@ for (const size of WIDTHS) {
         await expect(lagos).toBeVisible();
         await audit(page, "/graph (Places)");
         await lagos.click();
-        await expect(page.getByRole("link", { name: /Amara Okonkwo-Lindqvist/ })).toBeVisible();
+        // One of her for every time the setup has run: it runs again after any failure in this file.
+        await expect(page.getByRole("link", { name: /Amara Okonkwo-Lindqvist/ }).first()).toBeVisible();
         await audit(page, "/graph (a city)");
         expect(await horizontalOverflow(page), "horizontal overflow on the Earth").toEqual({ document: 0, column: 0 });
       });

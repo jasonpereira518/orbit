@@ -185,8 +185,10 @@
     "src/actions/imports.ts",
     "src/lib/imports/google-picker.ts"
   ],
+  "smoke-earth-map.ts": [
+    "public/graph/earth-night-1.webp"
+  ],
   "smoke-earth-view.ts": [
-    "public/graph/earth-night-1.webp",
     "src/components/graph/earth/earth-places.tsx",
     "src/components/graph/earth/earth-view.tsx",
     "src/components/graph/sky-or-earth.tsx",

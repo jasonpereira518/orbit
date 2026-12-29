@@ -60,21 +60,40 @@ export function touched(at: { x: number; y: number }, lights: Dot[], names: (Box
   return (on(0, 0) ?? nearest ?? on(4, 6))?.id ?? null;
 }
 
-/** `lights` in order of importance; `sides` is where each name was last time. */
-export function layoutNames(lights: NamedLight[], stage: Stage, sides: Map<number, number>, picked?: number | null): Map<number, PlacedName> {
+type Ring = { x: number; y: number; r: number };
+/** The rings around what is open. Where two would cross, as towns do from further out, one goes round both. */
+export function rings(circles: Ring[]): Ring[] {
+  const out = [...circles];
+  for (let i = 0; i < out.length; i++)
+    for (let j = i + 1; j < out.length; j++) {
+      const [a, b] = [out[i], out[j]];
+      const apart = Math.hypot(b.x - a.x, b.y - a.y);
+      if (apart >= a.r + b.r) continue;
+      const r = Math.max(a.r, b.r, (apart + a.r + b.r) / 2);
+      // From the edge of one to the edge of the other; or the larger, if the smaller is inside it.
+      const k = apart === 0 || r === a.r ? 0 : r === b.r ? 1 : (r - a.r) / apart;
+      out.splice(j, 1);
+      out[i] = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, r };
+      // It is bigger now, and may cross one that was clear before.
+      [i, j] = [-1, out.length];
+    }
+  return out;
+}
+
+/** `lights` in order of importance; `sides` is where each name was last time; `open` have a ring to stay clear of. */
+export function layoutNames(lights: NamedLight[], stage: Stage, sides: Map<number, number>, open: ReadonlySet<number> = new Set()): Map<number, PlacedName> {
   const frame = frameOf(stage);
   const right = stage.w - stage.side - 6;
   const bottom = frame.bottom + 6;
   const taken: Box[] = lights.map((l) => ({ x: l.x - LIGHT, y: l.y - LIGHT, w: LIGHT * 2, h: LIGHT * 2 }));
   const placed = new Map<number, PlacedName>();
-  const first = lights.find((l) => l.id === picked);
-  const inOrder = first ? [first, ...lights.filter((o) => o !== first)] : lights;
+  const inOrder = [...lights.filter((l) => open.has(l.id)), ...lights.filter((l) => !open.has(l.id))];
   // Twice: once its neighbours have their own names beside them, a name can sit closer to their
   // lights and still not be taken for theirs.
   for (const again of [false, true])
     for (const l of inOrder) {
       if (placed.has(l.id)) continue;
-      const gap = (l === first ? 20 : 12) + l.r * 0.6;
+      const gap = (open.has(l.id) ? 20 : 12) + l.r * 0.6;
       const was = sides.get(l.id);
       const order = was === undefined ? SPOTS.keys() : [was, ...SPOTS.keys()];
       for (const spot of order) {

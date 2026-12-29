@@ -36,7 +36,10 @@ const staticAssetCaching = [
   "/imports/:file(.+\\.webp)",
   "/waitlist/:file(.+\\.(?:png|webp|gif))",
   "/orbit-logo.png",
-].map((source) => ({ source, headers: [{ key: "Cache-Control", value: STATIC_IMAGE_CACHE }] }));
+]
+  .map((source) => ({ source, headers: [{ key: "Cache-Control", value: STATIC_IMAGE_CACHE }] }))
+  // The Earth's map: the number in its folder changes when it does (src/lib/earth/map-tiles.ts).
+  .concat({ source: "/graph/earth-2/:file(.+\\.webp)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] });
 
 const realNodeModulesDir = (() => {
   try {

@@ -5,7 +5,8 @@
 import { z } from "zod";
 
 export const earthPeopleInputSchema = z.strictObject({
-  place: z.number().int().min(0).max(1_000_000).nullable(),
+  /** Below zero is a town inside an area: `group-places.ts`. */
+  place: z.number().int().min(-1_000_000).max(1_000_000).nullable(),
   page: z.number().int().min(0).max(5_000),
 });
 export const earthSearchInputSchema = z.string().max(120);

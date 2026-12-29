@@ -183,9 +183,9 @@ function weight() {
   check("opening the sky doesn't load the Earth", !page.some((f) => f.includes("/graph/earth/")), page.filter((f) => f.includes("/graph/earth/")));
   check("the browser never gets the city list or the database", !view.some(heavy), view.filter(heavy));
   check("the Earth's code is what this looked at", view.some((f) => f.endsWith("earth-painter.ts")) && view.some((f) => f.endsWith("camera.ts")));
-  const map = "public/graph/earth-night-1.webp";
-  check("the map is under 200 KB", existsSync(map) && statSync(map).size < 200_000);
-  check("the credit GeoNames asks for is there", /GeoNames/.test(readFileSync("src/components/graph/earth/earth-places.tsx", "utf8")));
+  const places = readFileSync("src/components/graph/earth/earth-places.tsx", "utf8");
+  check("the credit GeoNames asks for is there", /GeoNames/.test(places) && /CC BY 4\.0/.test(places));
+  check("and NASA's", /NASA/.test(places));
 }
 
 visits()

@@ -1,18 +1,44 @@
-import type { Earth } from "@/lib/earth/camera";
+import type { Earth, Stage } from "@/lib/earth/camera";
+import type { LatLon } from "@/lib/earth/earth-types";
+import { BASE_LEVEL, CLOSEST_LEVEL, EARTH_MAP, STORED, TILE, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, type Layer, type Square } from "@/lib/earth/map-tiles";
 
 /**
- * Draws the Earth at night. A ball is simple enough to work out per pixel from one flat map, so
- * there is no 3D library here: a few KB instead of a few hundred.
+ * Draws the Earth, lit by the sun where it really is. A ball is simple enough to work out per
+ * pixel from flat maps, so there is no 3D library here: a few KB instead of a few hundred.
+ *
+ * The whole Earth is one small picture. Over it lie at most two sheets of sharper squares: the one
+ * this view wants, and the best of what was there before, which shows until the new one is in.
  */
 export type EarthPainter = {
-  load(url: string): Promise<void>;
-  /** `scale` is canvas pixels per CSS pixel; `w` and `h` are the stage in CSS pixels. */
-  draw(earth: Earth, w: number, h: number, scale: number): void;
+  /** The whole Earth, by day and by night. */
+  load(): Promise<void>;
+  /** `true` while squares are still fading in, and another frame is wanted. */
+  draw(earth: Earth, stage: Stage, how: Drawing): boolean;
   destroy(): void;
+};
+
+export type Drawing = {
+  sun: LatLon;
+  /** 0 in orbit, 1 right down over a city. */
+  close: number;
+  /** Canvas pixels per CSS pixel: this frame's, and what it will be when nothing moves. */
+  scale: number;
+  atRest: number;
+  /** For someone who asked for less motion: squares appear, and don't fade in. */
+  still: boolean;
 };
 
 /** A map still on its way after this long is given up on: the lights are shown without it. */
 const MAP_WAIT_MS = 20_000;
+/** NASA didn't answer this many times in a row: leave it alone a while, and show Orbit's own map. */
+const MISSES = 3;
+const REST_MS = 60_000;
+const FADE_MS = 260;
+/** Squares put on the graphics card in one frame. More, and a turning Earth would stutter. */
+const PER_FRAME = 3;
+/** And asked for in one frame, nearest the middle first. A new level can want forty at once. */
+const ASKS_PER_FRAME = 6;
+const MOST_SQUARES = 48;
 
 const VERT = `#version 300 es
 in vec2 at;
@@ -20,14 +46,39 @@ void main() { gl_Position = vec4(at, 0., 1.); }`;
 
 const FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D map;  // red: land; green: how light that land is
+uniform sampler2D dayMap, nightMap;   // the whole Earth
+uniform sampler2D dayA, nightA, dayB, nightB; // sheets of squares; B lies over A
+uniform vec4 whereA, whereB;          // first column, first row, columns across the whole map, 1 if there
+uniform vec4 whereNightA, whereNightB;
+uniform vec4 sizeA, sizeB;            // columns and rows by day, then by night
+uniform vec4 shown[${MOST_SQUARES}]; // how far each square has faded in: day and night of A, then of B
 uniform vec2 size;
 uniform float scale;
 uniform vec3 ball;      // x, y, radius
 uniform vec2 look;      // longitude, latitude
+uniform vec3 sun;       // which way it is
+uniform float close;    // 0 in orbit, 1 right down
 out vec4 color;
 const float PI = 3.14159265;
 const vec2 GLOW = vec2(.25, .97); // where the gold on the edge is strongest
+
+// A sheet is a window on an endless map: square 9 of a sheet 8 wide goes where square 1 was, so
+// moving along only ever loads the new edge. Gives where to look, how much of it to show, and
+// which square that is.
+vec4 spot(vec4 where, vec2 n, vec2 at) {
+  if (where.w == 0.) return vec4(0.);
+  vec2 p = vec2(at.x * where.z, at.y * where.z * .5) - where.xy;
+  p.x -= where.z * floor(p.x / where.z);
+  if (p.x >= n.x || p.y < 0. || p.y >= n.y) return vec4(0.);
+  vec2 edge = smoothstep(vec2(0.), vec2(.25), p) * smoothstep(vec2(0.), vec2(.25), n - p);
+  vec2 slot = mod(floor(p) + where.xy, n);
+  return vec4((p + where.xy) / n, edge.x * edge.y, slot.y * n.x + slot.x);
+}
+#define LAY(c, sheet, where, n, part) { \
+  vec4 s = spot(where, n, at); \
+  float k = s.z * shown[int(s.w + .5)].part; \
+  vec2 grow = vec2(where.z, where.z * .5) / n; \
+  if (k > 0.) c = mix(c, textureGrad(sheet, s.xy, dx * grow, dy * grow).rgb, k); }
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, size.y * scale - gl_FragCoord.y) / scale;
@@ -38,40 +89,102 @@ void main() {
 
   float up = q.y * cos(look.y) + z * sin(look.y);
   float ahead = z * cos(look.y) - q.y * sin(look.y);
-  vec2 at = vec2(fract((look.x + atan(q.x, ahead)) / (2. * PI) + .5), .5 - asin(clamp(up, -1., 1.)) / PI);
+  float lon = look.x + atan(q.x, ahead), lat = asin(clamp(up, -1., 1.));
+  vec2 at = vec2(fract(lon / (2. * PI) + .5), .5 - lat / PI);
   // Where the map's two edges meet, the step from one to the other is not a real one: without
   // this it would draw a line of specks down the Pacific.
   vec2 dx = dFdx(at), dy = dFdy(at);
   dx.x -= round(dx.x);
   dy.x -= round(dy.x);
-  vec3 land = textureGrad(map, at, dx, dy).rgb;
 
-  float tone = clamp((land.g - .28) / .5, 0., 1.);
-  vec3 c = mix(vec3(.012, .021, .040), vec3(.040, .060, .094) + tone * vec3(.072, .098, .135), land.r);
-  c *= mix(.75, 1.35, pow(z, .6));
+  float high = dot(vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat)), sun); // the sun: 1 overhead
+  float day = smoothstep(-.09, .22, high);
 
-  float side = .5 + .5 * dot(q / max(r, .001), normalize(GLOW));
+  vec3 ground = textureGrad(dayMap, at, dx, dy).rgb;
+  LAY(ground, dayA, whereA, sizeA.xy, x)
+  LAY(ground, dayB, whereB, sizeB.xy, z)
+  float light = dot(ground, vec3(.30, .59, .11));
+  // Water is blue for how bright it is: the deep sea is nearly black, and ice nearly white. The
+  // deepest lakes are drawn black outright.
+  float blueness = ground.b - max(ground.r, ground.g * .86);
+  float water = max(max(smoothstep(.02, .16, blueness), smoothstep(.25, .5, blueness / (ground.b + .01))), 1. - smoothstep(.03, .06, light));
+
+  vec3 c = vec3(0.);
+  if (day > 0.) {
+    float noon = smoothstep(0., .75, high);
+    vec3 land = pow(ground, vec3(mix(1.02, .70, close))) * (.70 + .42 * noon) * mix(1., .92, close) * vec3(1.05, .975, .95);
+    vec3 sea = mix(vec3(.010, .036, .080), vec3(.040, .150, .225), smoothstep(.02, .34, light)) * (.55 + .55 * noon);
+    c = mix(land, sea, water * .9);
+  }
+  if (day < 1.) {
+    float tone = clamp((light - .10) / .5, 0., 1.);
+    vec3 dark = mix(vec3(.040, .060, .094) + tone * vec3(.085, .115, .16), vec3(.012, .021, .040), water);
+    // Everyone's lights are a quiet blue. Gold is only ever for people you know.
+    vec3 lamps = textureGrad(nightMap, at, dx, dy).rgb;
+    LAY(lamps, nightA, whereNightA, sizeA.zw, y)
+    LAY(lamps, nightB, whereNightB, sizeB.zw, w)
+    dark += (1. - exp(-1.5 * max(0., lamps.r - .14))) * vec3(.17, .215, .29) * mix(.75, 1., close);
+    c = mix(dark, c, day);
+  }
+  // Multiplied out: pow() of a negative number is undefined, and on some phones that is black.
+  float dusk = (high - .045) / .075, low = exp(-dusk * dusk);
+  c = mix(c, c * vec3(1.42, 1.02, .70) + vec3(.085, .040, .008) * (1. - .75 * water), low * .62);
+  c *= mix(.80, 1.22, pow(z, .6));
+
+  // The air at the edge: blue where the sun is up, gold where it is low, and Orbit's gold line all round.
+  float edge = (high - .02) / .16, glow = exp(-edge * edge), lit = smoothstep(-.12, .25, high);
+  float side = max(0., .5 + .5 * dot(q / max(r, .001), normalize(GLOW)));
   float warm = pow(side, 2.4);
-  c += vec3(.16, .26, .46) * pow(1. - z, 3.4) * .55 * (.45 + .55 * side);
-  c += vec3(.95, .70, .34) * pow(1. - z, 9.) * .42 * warm;
+  vec3 blue = vec3(.30, .55, 1.), gold = vec3(1., .74, .36);
+  c += blue * pow(1. - z, 3.2) * (.16 + .55 * lit) * (.45 + .55 * side);
+  c += gold * pow(1. - z, 9.) * .36 * warm * (1. - .55 * lit + .5 * glow);
 
   float d = (r - 1.) * ball.z;
   float line = exp(-d * d / 1.1) * (.20 + .80 * warm);
   float air = exp(-max(0., d) / (5. + ball.z * .012)) * step(-1., d);
-  vec3 a = vec3(1., .87, .60) * line
-    + (vec3(.98, .74, .38) * warm * .34 + vec3(.25, .42, .80) * .16 * (1. - warm)) * air * (1. - inside);
-  color = vec4(c * inside + a, clamp(inside + max(a.r, a.b), 0., 1.));
+  vec3 a = mix(vec3(1., .87, .60), vec3(.96, .94, .86), lit * .6) * line
+    + (gold * warm * (.34 - .2 * lit + .12 * glow) + blue * (.10 * (1. - warm) + .34 * lit * side)) * air * (1. - inside);
+  color = vec4((r < 1. + px ? clamp(c, 0., 1.) * inside : vec3(0.)) + a, clamp(inside + max(a.r, a.b), 0., 1.));
 }`;
 
-/** null when the browser can't draw it. */
-export function earthPainter(canvas: HTMLCanvasElement, onRestored: () => void): EarthPainter | null {
-  const gl = canvas.getContext("webgl2", { antialias: false, powerPreference: "low-power" });
-  if (!gl) return null;
-  let at: Record<"size" | "scale" | "ball" | "look", WebGLUniformLocation | null>;
-  let picture: ImageBitmap | null = null;
+type Cell = { key: string; state: "coming" | "here" | "never"; since: number; stop?: AbortController };
+/** One layer of a sheet: a texture, and what is in each of its places. */
+type Pane = { layer: Layer; cols: number; rows: number; col: number; row: number; level: number; texture: WebGLTexture; cells: (Cell | null)[]; shown: Float32Array; touched: boolean };
+type Sheet = { level: number; day: Pane; night: Pane };
 
-  function setUp(gl: WebGL2RenderingContext): boolean {
-    const program = gl.createProgram();
+const mod = (n: number, by: number) => ((n % by) + by) % by;
+const RAD = Math.PI / 180;
+
+/** null when the browser can't draw it. `onChange` is called when there is more to show. */
+export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): EarthPainter | null {
+  const context = canvas.getContext("webgl2", { antialias: false, powerPreference: "low-power" });
+  if (!context) return null;
+  const gl = context;
+  const at = new Map<string, WebGLUniformLocation | null>();
+  let program: WebGLProgram | null = null;
+  const base: Partial<Record<Layer, ImageBitmap>> = {};
+  const baseAt: Partial<Record<Layer, WebGLTexture>> = {};
+  let sheets: Sheet[] = [];
+  let level = BASE_LEVEL;
+  let missed = 0;
+  let restUntil = 0;
+  let asks = 0;
+  /** There was more to ask for than one frame allows. */
+  let hungry = false;
+  let gone = false;
+  let small: CanvasRenderingContext2D | null = null;
+  const shown = new Float32Array(MOST_SQUARES * 4);
+  /** Arrived, and waiting for a frame to go on the card in. */
+  let waiting: { pane: Pane; cell: Cell; slot: number; picture: ImageBitmap }[] = [];
+
+  const uniform = (name: string) => {
+    if (!at.has(name)) at.set(name, gl.getUniformLocation(program!, name));
+    return at.get(name)!;
+  };
+
+  function setUp(): boolean {
+    program = gl.createProgram();
+    at.clear();
     for (const [type, source] of [
       [gl.VERTEX_SHADER, VERT],
       [gl.FRAGMENT_SHADER, FRAG],
@@ -89,67 +202,293 @@ export function earthPainter(canvas: HTMLCanvasElement, onRestored: () => void):
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); // the shader's only input
-    const find = (name: string) => gl.getUniformLocation(program, name);
-    at = { size: find("size"), scale: find("scale"), ball: find("ball"), look: find("look") };
+    ["dayMap", "nightMap", "dayA", "nightA", "dayB", "nightB"].forEach((name, unit) => gl.uniform1i(uniform(name), unit));
+    // Every one of them has to point at something, or nothing is drawn.
+    for (let unit = 0; unit < 6; unit++) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
+    gl.activeTexture(gl.TEXTURE7); // where textures are made and filled, away from the ones in use
     return true;
   }
-  function hang(gl: WebGL2RenderingContext) {
-    if (!picture) return;
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
-    gl.generateMipmap(gl.TEXTURE_2D);
+  function soften() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const sharp = gl.getExtension("EXT_texture_filter_anisotropic");
     if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
   }
-  if (!setUp(gl)) return null;
+  function hang(layer: Layer) {
+    const picture = base[layer];
+    if (!picture) return;
+    gl.activeTexture(gl.TEXTURE7);
+    baseAt[layer] = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, baseAt[layer]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, layer === "day" ? gl.RGB : gl.R8, layer === "day" ? gl.RGB : gl.RED, gl.UNSIGNED_BYTE, picture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    soften();
+    // Round the Earth it joins up. Over a pole it doesn't: the ice of one end would show at the other.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  if (!setUp()) return null;
+
+  function pane(layer: Layer, level: number, cols: number, rows: number): Pane {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    // Enough smaller copies for the slant toward the horizon, and none so small that squares run together.
+    gl.texStorage2D(gl.TEXTURE_2D, 5, layer === "day" ? gl.RGB8 : gl.R8, cols * TILE, rows * TILE);
+    soften();
+    return { layer, level, cols, rows, col: 0, row: 0, texture, cells: Array<Cell | null>(cols * rows).fill(null), shown: new Float32Array(MOST_SQUARES), touched: false };
+  }
+  function drop(sheet: Sheet) {
+    for (const p of [sheet.day, sheet.night]) {
+      p.cells.forEach((c) => c?.stop?.abort());
+      // A picture being unpacked can't be stopped. Emptied, its place is no longer its own, so it is
+      // let go when it arrives. Kept, it would be written into whichever sheet was touched last.
+      p.cells.fill(null);
+      gl.deleteTexture(p.texture);
+    }
+    waiting = waiting.filter((w) => {
+      const ours = w.pane === sheet.day || w.pane === sheet.night;
+      if (ours) w.picture.close();
+      return !ours;
+    });
+  }
+
+  /** The same ground from the whole-Earth picture, for a square with nothing of its own to say. */
+  function fromBase(p: Pane, square: Square): TexImageSource | null {
+    const picture = base[p.layer];
+    if (!picture) return null;
+    if (!small) {
+      const c = document.createElement("canvas");
+      c.width = c.height = TILE;
+      small = c.getContext("2d", { alpha: false });
+    }
+    if (!small) return null;
+    const { deg } = gridOf(p.level);
+    const k = picture.width / 360;
+    small.drawImage(picture, square.col * deg * k, square.row * deg * k, deg * k, deg * k, 0, 0, TILE, TILE);
+    return small.canvas;
+  }
+  function put(p: Pane, slot: number, picture: TexImageSource) {
+    gl.bindTexture(gl.TEXTURE_2D, p.texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, (slot % p.cols) * TILE, Math.floor(slot / p.cols) * TILE, p.layer === "day" ? gl.RGB : gl.RED, gl.UNSIGNED_BYTE, picture);
+    p.touched = true;
+  }
+
+  async function fetchSquare(p: Pane, cell: Cell, slot: number, square: Square) {
+    const near = p.level > STORED[p.layer].to;
+    try {
+      const res = await fetch(tileUrl(p.layer, p.level, square.row, square.col), { signal: cell.stop!.signal, priority: "low" });
+      if (!res.ok) throw new Error(`The Earth's map answered ${res.status}`);
+      const picture = await createImageBitmap(await res.blob());
+      if (gone || p.cells[slot] !== cell) return picture.close();
+      if (near) missed = 0;
+      waiting.push({ pane: p, cell, slot, picture });
+      onChange();
+    } catch {
+      if (cell.stop!.signal.aborted || p.cells[slot] !== cell) return;
+      // Whatever is under it shows instead. Moving away and back asks again.
+      cell.state = "never";
+      if (near && ++missed >= MISSES) [missed, restUntil] = [0, performance.now() + REST_MS];
+      onChange();
+    }
+  }
+
+  /** Points a pane at what is on screen, and asks for what it doesn't have. True once it is all there. */
+  function aim(p: Pane, earth: Earth, stage: Stage, asking: boolean): boolean {
+    const { col, row, squares } = squaresFor(earth, stage, p.level, p, p.col);
+    [p.col, p.row] = [col, row];
+    const now = performance.now();
+    for (const square of squares) {
+      const slot = mod(square.row, p.rows) * p.cols + mod(square.at, p.cols);
+      const key = `${square.row}/${square.at}`;
+      const was = p.cells[slot];
+      if (was?.key === key) continue;
+      // What was here is the wrong ground, so it goes, whether or not the right one is asked for now.
+      was?.stop?.abort();
+      p.cells[slot] = null;
+      p.shown[slot] = 0;
+      if (!asking) continue;
+      if (asks === 0) {
+        hungry = true;
+        continue;
+      }
+      asks--;
+      const cell: Cell = { key, state: "coming", since: now };
+      p.cells[slot] = cell;
+      if (hasTile(p.layer, p.level, square.row, square.col)) {
+        cell.stop = new AbortController();
+        void fetchSquare(p, cell, slot, square);
+      } else {
+        // Nothing is not the same as empty: its neighbors blur into it at the seam.
+        const plain = fromBase(p, square);
+        if (plain) put(p, slot, plain);
+        [cell.state, cell.since] = [plain ? "here" : "never", -Infinity];
+      }
+    }
+    // A place that has moved out of the sheet holds the wrong ground until it is filled again.
+    p.cells.forEach((cell, slot) => {
+      if (!cell) return;
+      const [r, a] = cell.key.split("/").map(Number);
+      if (r >= row && r < row + p.rows && a >= col && a < col + p.cols) return;
+      cell.stop?.abort();
+      p.cells[slot] = null;
+      p.shown[slot] = 0;
+    });
+    return squares.every((s) => p.cells[mod(s.row, p.rows) * p.cols + mod(s.at, p.cols)]?.state === "here");
+  }
+
+  /** Both halves of a sheet. City lights below the first level are in the whole-Earth picture. */
+  function aimSheet(s: Sheet, earth: Earth, stage: Stage): boolean {
+    // One finer than wanted is on its way out, and NASA's are only asked for while they are wanted.
+    const asking = s.level === level || (s.level < level && s.level <= STORED.day.to);
+    const all = aim(s.day, earth, stage, asking);
+    if (s.night.level > BASE_LEVEL) aim(s.night, earth, stage, asking);
+    return all;
+  }
+  function choose(earth: Earth, stage: Stage, atRest: number) {
+    [asks, hungry] = [ASKS_PER_FRAME, false];
+    const most = performance.now() < restUntil ? STORED.day.to : CLOSEST_LEVEL;
+    level = levelFor(needFor(earth, atRest), Math.min(level, most), most);
+    const size = sheetSize(stage.w * atRest, stage.h * atRest);
+    const drop1 = (s: Sheet) => {
+      drop(s);
+      sheets = sheets.filter((o) => o !== s);
+    };
+    for (const s of sheets) if (s.day.cols !== size.cols || s.day.rows !== size.rows || s.level > most) drop1(s);
+    const full = sheets.map((s) => aimSheet(s, earth, stage));
+    if (level === BASE_LEVEL || sheets.some((s) => s.level === level)) return;
+    // Room for one more. Coming closer, keep the sharper if it is all there; otherwise the coarser,
+    // which covers more and will be whole sooner.
+    if (sheets.length === 2) drop1(level > sheets[1].level && full[1] ? sheets[0] : sheets[1]);
+    const made: Sheet = { level, day: pane("day", level, size.cols, size.rows), night: pane("night", level - 1, Math.ceil(size.cols / 2) + 1, Math.ceil(size.rows / 2) + 1) };
+    sheets = [...sheets, made].sort((a, b) => a.level - b.level);
+    aimSheet(made, earth, stage);
+  }
+
+  /** Puts what has arrived on the card, and says whether anything is still fading in. */
+  function settle(still: boolean): boolean {
+    const now = performance.now();
+    for (const { pane: p, cell, slot, picture } of waiting.splice(0, PER_FRAME)) {
+      if (p.cells[slot] === cell) {
+        put(p, slot, picture);
+        [cell.state, cell.since] = ["here", still ? -Infinity : now];
+      }
+      picture.close();
+    }
+    let fading = waiting.length > 0 || hungry;
+    for (const s of sheets)
+      for (const p of [s.day, s.night]) {
+        if (p.touched) {
+          gl.bindTexture(gl.TEXTURE_2D, p.texture);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          p.touched = false;
+        }
+        p.cells.forEach((cell, slot) => {
+          const k = cell?.state === "here" ? Math.min(1, (now - cell.since) / FADE_MS) : 0;
+          p.shown[slot] = k;
+          if (cell?.state === "here" && k < 1) fading = true;
+        });
+      }
+    return fading;
+  }
+
+  function bind(unit: number, texture: WebGLTexture | undefined) {
+    if (!texture) return;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+  }
+  function showSheet(sheet: Sheet | undefined, name: "A" | "B", unit: number) {
+    if (!sheet) {
+      gl.uniform4f(uniform(`where${name}`), 0, 0, 1, 0);
+      gl.uniform4f(uniform(`whereNight${name}`), 0, 0, 1, 0);
+      return;
+    }
+    const { day, night } = sheet;
+    const across = (p: Pane) => 360 / gridOf(p.level).deg;
+    bind(unit, day.texture);
+    bind(unit + 1, night.texture);
+    gl.uniform4f(uniform(`where${name}`), day.col, day.row, across(day), 1);
+    gl.uniform4f(uniform(`whereNight${name}`), night.col, night.row, across(night), night.level > BASE_LEVEL ? 1 : 0);
+    gl.uniform4f(uniform(`size${name}`), day.cols, day.rows, night.cols, night.rows);
+  }
 
   // A phone takes the graphics memory back from a tab it has put aside, then returns it empty.
-  const lost = (e: Event) => e.preventDefault();
+  const lost = (e: Event) => {
+    e.preventDefault();
+    sheets.forEach(drop);
+    sheets = [];
+  };
   const restored = () => {
-    if (!setUp(gl)) return;
-    hang(gl);
-    onRestored();
+    if (!setUp()) return;
+    hang("day");
+    hang("night");
+    onChange();
   };
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", restored);
 
   const giveUp = new AbortController();
+  async function loadBase(layer: Layer) {
+    const res = await fetch(`${EARTH_MAP}/${layer}.webp`, { signal: giveUp.signal });
+    if (!res.ok) throw new Error(`The Earth's map answered ${res.status}`);
+    const map = await createImageBitmap(await res.blob());
+    if (giveUp.signal.aborted) return map.close();
+    base[layer] = map;
+    hang(layer);
+    onChange();
+  }
 
   return {
-    async load(url) {
+    async load() {
       const late = setTimeout(() => giveUp.abort(), MAP_WAIT_MS);
       try {
-        const res = await fetch(url, { signal: giveUp.signal });
-        if (!res.ok) throw new Error(`The Earth's map answered ${res.status}`);
-        const map = await createImageBitmap(await res.blob());
-        if (giveUp.signal.aborted) return map.close();
-        picture = map;
-        hang(gl);
+        // Without the night's lights it is still the Earth; without the ground it isn't.
+        const night = loadBase("night").catch(() => {});
+        await loadBase("day");
+        await night;
       } finally {
         clearTimeout(late);
       }
     },
-    draw(earth, w, h, scale) {
-      if (!picture || gl.isContextLost()) return;
+    draw(earth, stage, { sun, close, scale, atRest, still }) {
+      if (!base.day || gl.isContextLost()) return false;
+      const { w, h } = stage;
+      gl.activeTexture(gl.TEXTURE7);
+      choose(earth, stage, atRest);
+      const fading = settle(still);
+
       const [cw, ch] = [Math.round(w * scale), Math.round(h * scale)];
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
       }
       gl.viewport(0, 0, cw, ch);
-      gl.uniform2f(at.size, w, h);
-      gl.uniform1f(at.scale, scale);
-      gl.uniform3f(at.ball, earth.x, earth.y, earth.r);
-      gl.uniform2f(at.look, (earth.lon * Math.PI) / 180, (earth.lat * Math.PI) / 180);
+      bind(0, baseAt.day);
+      bind(1, baseAt.night);
+      showSheet(sheets[0], "A", 2);
+      showSheet(sheets[1], "B", 4);
+      sheets.flatMap((s) => [s.day, s.night]).forEach((p, part) => p.shown.forEach((k, slot) => (shown[slot * 4 + part] = k)));
+      gl.uniform4fv(uniform("shown[0]"), shown);
+      gl.uniform2f(uniform("size"), w, h);
+      gl.uniform1f(uniform("scale"), scale);
+      gl.uniform3f(uniform("ball"), earth.x, earth.y, earth.r);
+      gl.uniform2f(uniform("look"), earth.lon * RAD, earth.lat * RAD);
+      gl.uniform3f(uniform("sun"), Math.cos(sun.lat * RAD) * Math.cos(sun.lon * RAD), Math.cos(sun.lat * RAD) * Math.sin(sun.lon * RAD), Math.sin(sun.lat * RAD));
+      gl.uniform1f(uniform("close"), close);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return fading;
     },
     destroy() {
+      gone = true;
       giveUp.abort();
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
-      picture?.close();
-      picture = null;
+      sheets.forEach(drop);
+      sheets = [];
+      base.day?.close();
+      base.night?.close();
       gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
   };

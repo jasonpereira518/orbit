@@ -13,7 +13,7 @@ import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { escapeLike } from "@/lib/contact-search-rank";
 import { distanceKm } from "@/lib/earth/distance";
 import { AREA_KM, groupPlaces, type Grouped } from "@/lib/earth/group-places";
-import { EARTH_HITS, EARTH_PAGE, type EarthData, type EarthFound, type EarthPeople } from "@/lib/earth/earth-types";
+import { EARTH_HITS, EARTH_PAGE, lightWith, type EarthData, type EarthFound, type EarthPeople } from "@/lib/earth/earth-types";
 import { buildCityIndex, matchPlace, type CityIndex } from "@/lib/earth/match-place";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 
@@ -54,7 +54,7 @@ export async function loadEarth(userId: string): Promise<EarthData> {
   ]);
   const home = matchPlace(index, settings?.career?.city ?? settings?.career?.profile?.location);
   return {
-    places: places.map(({ id, name, cities, count, lat, lon }) => ({ id, name, cities, count, lat, lon })),
+    places: places.map(({ typed: _, towns, ...p }) => ({ ...p, ...(towns && { towns: towns.map(({ typed: _, ...t }) => t) }) })),
     unplaced: unplaced.count,
     home: home && { lat: home.lat, lon: home.lon },
   };
@@ -68,7 +68,7 @@ export async function loadEarthPeople(userId: string, place: number | null, page
   // many there are.
   const spelled = (typed: string[]): SQL =>
     sql`${contacts.location} in (select jsonb_array_elements_text(${JSON.stringify(typed)}::jsonb))`;
-  const there = place === null ? or(isNull(contacts.location), spelled(unplaced.typed)) : spelled(places.find((p) => p.id === place)?.typed ?? []);
+  const there = place === null ? or(isNull(contacts.location), spelled(unplaced.typed)) : spelled(lightWith(places, place)?.typed ?? []);
   const rows = await db
     .select(person)
     .from(contacts)

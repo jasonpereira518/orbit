@@ -109,6 +109,13 @@ run(async () => {
   const second = await loadEarthPeople(ME, area, 1);
   const names = [...first.people, ...second.people].map((p) => p.name);
   check("the pages add up to the count, nobody twice", !second.more && new Set(names).size === 34 && names.length === 34, names.length);
+  const towns = at("Durham area")?.towns ?? [];
+  check("up close, an area is its towns", towns.map((t) => `${t.name} ${t.count}`).sort().join() === "Chapel Hill 17,Durham 17" && towns.every((t) => t.zone === "America/New_York"), towns);
+  const chapel = await loadEarthPeople(ME, towns.find((t) => t.name === "Chapel Hill")!.id, 0);
+  check("each opens its own people and no others", chapel.people.length === 17 && !chapel.more && chapel.people.every((p) => Number(p.name.slice(-2)) % 2 === 1), chapel.people.map((p) => p.name));
+  check("a town where you know nobody is empty", (await loadEarthPeople(ME, -1, 0)).people.length === 0);
+  const theirs = await loadEarthPeople(OTHER, towns[0].id, 0);
+  check("and the same town holds only the asker's own", theirs.people.every((p) => p.name.startsWith("Secret")), theirs.people.map((p) => p.name));
   const [ada] = (await loadEarthPeople(ME, at("Austin")!.id, 0)).people;
   check("each says who they are", ada.name === "Ada Austin" && ada.title === "Engineer" && ada.company === "Lone Star", ada);
   const none = await loadEarthPeople(ME, null, 0);

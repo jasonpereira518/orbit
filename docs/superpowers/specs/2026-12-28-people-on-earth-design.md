@@ -1,5 +1,7 @@
 # Your people on Earth: design and plan
 
+> **Changed on 2026-12-29:** the map, the light and how close you can come. See [A sharper Earth](#a-sharper-earth-2026-12-29) at the end; where the two disagree, that section is right.
+
 2026-12-28. Look chosen by Jason: B, low orbit. Plan approved by Jason the same day ("Build it"), including the city list download.
 
 ## What and why
@@ -102,3 +104,26 @@ Each step starts with a failing test.
 6. Push to `claude/sign-in-night-sky` and send Jason pictures and a short clip. PR 897 was merged before this was done, so it has a pull request of its own.
 
 It can't be checked on a real iPhone or Android phone here, only at phone sizes in a desktop browser.
+
+## A sharper Earth (2026-12-29)
+
+Jason, after seeing it: "I want to use a higher quality model of the earth. I would want to zoom into cities more. Based on timezones it should also show day time night time or in between based on it." He approved the look from a picture, and the plan, the next day ("Build it").
+
+| | Before | Now |
+|---|---|---|
+| Map | 2,048 pixels wide, night only | NASA's, 20,480 wide stored in Orbit and 81,920 from NASA, day and night |
+| Closest view | About 5,000 km across | About 500 km across, looking straight down |
+| Light | Always night | The real sun, for the date and the hour |
+| Close up | One light for an area | A light for each of its towns, with the time there |
+
+**Where the map comes from.** `scripts/brand/cut-earth-map.ts` cuts NASA's two free pictures into 512-pixel squares on the same grid NASA's own map service uses. Squares of open sea or unlit ground are left out, and `src/lib/earth/map-tiles.json` lists the ones that exist, so the browser never asks for one that doesn't. The whole Earth at once is 210 KB, and the opening view with its squares about 850 KB; the rest loads as you look at it. All of it is 7 MB.
+
+**The closest views** are NASA's own squares, two levels finer. `src/app/earth-tiles/` fetches them for the browser: it sends NASA nothing about the visitor, refuses anything that isn't a square on the map spelled the one way the app spells it, and lets browsers and Vercel keep what it gets for a year. It is open to anyone, like any picture on the site, so it never touches the database. After three misses in a row the browser leaves it alone for a minute.
+
+**Drawing it.** Still hand-written, with no 3D library. The whole Earth is one small picture; over it lie at most two sheets of sharper squares, the level this view wants and the best of what was there before. A sheet is filled like a treadmill, so moving along loads only the new edge. A lost graphics card is recovered from. A computer that can't keep up gets a softer Earth while it turns, and the sharp one back at rest or once it can.
+
+**The sun and the clocks.** `src/lib/earth/sun.ts` works out where the sun is overhead from the date and time alone. Each city's time zone comes with the city list, and the browser turns it into a local time, so daylight saving is right without Orbit keeping any rules of its own.
+
+**Towns.** An area's towns are sent with it, and each opens its own people. A town's id is below zero so it can never be mistaken for a light's.
+
+**Left out:** street maps (they need a paid map service, or one that sees who is looking), clouds and live weather, and moving the clock to another hour.

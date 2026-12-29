@@ -3,7 +3,8 @@
  *
  * Towns close together share one light, named after the largest: at globe scale Raleigh, Durham
  * and Chapel Hill are one dot, and three stacked dots can't be tapped. It is decided by real
- * distance, never by what overlaps on screen, or the counts would change as you zoom.
+ * distance, never by what overlaps on screen, or the counts would change as you zoom. Close up,
+ * the light comes apart into its towns, and theirs add up to its own.
  */
 import { distanceKm } from "@/lib/earth/distance";
 import { matchPlaceOnce, type City, type CityIndex } from "@/lib/earth/match-place";
@@ -13,10 +14,23 @@ export const AREA_KM = 75;
 const AREA_LAT = 0.7;
 
 export type PlaceRow = { text: string | null; count: number };
+export type Town = {
+  /** Below zero, so it is never taken for the area its largest town gives a number to. */
+  id: number;
+  name: string;
+  count: number;
+  lat: number;
+  lon: number;
+  zone: string;
+  typed: string[];
+};
 export type Place = {
   /** The largest city's rank in the list: stable for as long as the list is. */
   id: number;
   name: string;
+  zone: string;
+  /** The towns of an area, fullest first, each where it really is. None for a city on its own. */
+  towns?: Town[];
   /** The cities people here actually typed, fullest first. */
   cities: string[];
   count: number;
@@ -62,6 +76,10 @@ export function groupPlaces(index: CityIndex, rows: PlaceRow[]): Grouped {
       count: members.reduce((n, [, m]) => n + m.count, 0),
       lat: lead.lat,
       lon: lead.lon,
+      zone: lead.zone,
+      ...(members.length > 1 && {
+        towns: byCount.map(([c, m]) => ({ id: -1 - c.rank, name: c.name, count: m.count, lat: c.lat, lon: c.lon, zone: c.zone, typed: [...m.typed].sort() })),
+      }),
       typed: byCount.flatMap(([, m]) => [...m.typed].sort()),
     };
   });

@@ -26,9 +26,11 @@ const plainVowels = (name: string) => name.normalize("NFD").replace(/\u0304/g, "
 const withoutNotes = (name: string) => name.replace(/ DUPLICATE OF .*$| \((historical|village)\)$/i, "");
 
 const cities = table("cities5000.txt")
-  .map((r) => ({ id: r[0], name: CALLED[r[0]] ?? plainVowels(withoutNotes(r[1])), official: withoutNotes(r[1]), ascii: withoutNotes(r[2]), others: r[3], lat: Number(r[4]), lon: Number(r[5]), country: r[8], region: r[10], people: Number(r[14]) }))
+  .map((r) => ({ id: r[0], name: CALLED[r[0]] ?? plainVowels(withoutNotes(r[1])), official: withoutNotes(r[1]), ascii: withoutNotes(r[2]), others: r[3], lat: Number(r[4]), lon: Number(r[5]), country: r[8], region: r[10], people: Number(r[14]), zone: r[17] }))
   .sort((a, b) => b.people - a.people || Number(a.id) - Number(b.id));
 
+/** Each city says which of these it is in, by number. */
+const zones = [...new Set(cities.map((c) => c.zone))];
 const lines = cities.map((c) => {
   const own = normalizePlace(c.name);
   const others = new Set([normalizePlace(c.ascii), normalizePlace(c.official)]);
@@ -38,7 +40,7 @@ const lines = cities.map((c) => {
   }
   others.delete(own);
   others.delete("");
-  return [c.name, [...others].join(";"), c.country, c.region, c.lat.toFixed(2), c.lon.toFixed(2)].join("\t");
+  return [c.name, [...others].join(";"), c.country, c.region, c.lat.toFixed(2), c.lon.toFixed(2), zones.indexOf(c.zone)].join("\t");
 });
 
 const used = new Set(cities.map((c) => `${c.country}.${c.region}`));
@@ -46,5 +48,5 @@ const regions = table("admin1CodesASCII.txt").filter((r) => used.has(r[0])).map(
 const countries = table("countryInfo.txt").map((r) => `${r[0]}\t${r[4]}`);
 
 const out = "src/lib/earth/cities.json";
-writeFileSync(out, `${JSON.stringify({ cities: lines.join("\n"), regions: regions.join("\n"), countries: countries.join("\n") })}\n`);
+writeFileSync(out, `${JSON.stringify({ cities: lines.join("\n"), regions: regions.join("\n"), countries: countries.join("\n"), zones: zones.join("\n") })}\n`);
 console.log(`${lines.length} towns, ${regions.length} regions, ${countries.length} countries: ${(readFileSync(out).length / 1e6).toFixed(2)} MB`);

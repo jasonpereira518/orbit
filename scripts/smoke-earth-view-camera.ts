@@ -16,6 +16,7 @@ import {
   drag,
   earthAt,
   frameOf,
+  groundAt,
   inFrame,
   lightScale,
   opening,
@@ -23,10 +24,11 @@ import {
   shortTurn,
   stageFor,
   turnTo,
+  zoomAt,
   type Stage,
   type View,
 } from "../src/lib/earth/camera";
-import { layoutNames, touched, type NamedLight } from "../src/lib/earth/name-layout";
+import { layoutNames, rings, touched, type NamedLight } from "../src/lib/earth/name-layout";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = "") {
@@ -87,6 +89,80 @@ for (const [name, stage] of Object.entries(STAGES)) {
   check("a line lifts off the ground", see(e, from, 1.1).y !== see(e, from).y);
 }
 
+console.log("\nComing closer");
+const KM = 6371;
+for (const [name, stage] of Object.entries(STAGES)) {
+  const free = { w: stage.w - stage.side, h: stage.h - stage.sheet };
+  const close = earthAt({ ...from, zoom: CLOSEST }, stage);
+  check(`you end up looking straight down on ${name}`, near(close.lat, from.lat, 0.01) && close.y - close.r < 0 && close.y + close.r > stage.h, close);
+  const across = (free.w / close.r) * KM;
+  check(`at a few hundred kilometres of it on ${name}`, across > 150 && across < 700, Math.round(across));
+  let [last, rough, away] = [earthAt({ ...from, zoom: 1 }, stage), 0, 0];
+  for (let zoom = 1.02; zoom <= CLOSEST; zoom += 0.02) {
+    const e = earthAt({ ...from, zoom }, stage);
+    if (e.r <= last.r || e.lat < last.lat - 1e-9 || e.lat - last.lat > 1) rough++;
+    const p = see(e, from);
+    if (!near(p.x, free.w / 2, 1) || p.y < free.h * 0.45 || p.y > free.h * 0.7) away++;
+    last = e;
+  }
+  check(`tipping over smoothly, with the same place in the middle, on ${name}`, rough === 0 && away === 0, { rough, away });
+}
+{
+  const stage = STAGES["a laptop"];
+  let worst = 0;
+  for (const zoom of [WHOLE, 0.6, LOW_ORBIT, 2, 3.4, CLOSEST])
+    for (const [x, y] of [[440, 400], [300, 350], [700, 560], [430, 260]]) {
+      const e = earthAt({ ...from, zoom }, stage);
+      const g = groundAt(e, { x, y });
+      if (g) worst = Math.max(worst, Math.hypot(see(e, g).x - x, see(e, g).y - y));
+    }
+  check("a spot on screen and its place on Earth agree", worst < 0.01, worst);
+  check("the sky is no place", groundAt(earthAt(from, stage), { x: 440, y: 20 }) === null);
+}
+for (const [name, stage] of Object.entries(STAGES)) {
+  const f = frameOf(stage);
+  let [slip, turned] = [0, 0];
+  for (const [kx, ky] of [[0.2, 0.75], [0.5, 0.6], [0.85, 0.9]]) {
+    const point = { x: f.left + (f.right - f.left) * kx, y: f.top + (f.bottom - f.top) * ky };
+    let v = from;
+    const under = groundAt(earthAt(v, stage), point)!;
+    for (let zoom = LOW_ORBIT; zoom < CLOSEST; zoom += 0.1) {
+      const next = zoomAt(v, zoom + 0.1, point, stage);
+      turned = Math.max(turned, Math.abs(shortTurn(v.lon, next.lon)));
+      v = next;
+      const p = see(earthAt(v, stage), under);
+      slip = Math.max(slip, Math.hypot(p.x - point.x, p.y - point.y));
+    }
+  }
+  // Every point on the screen, the horizon too: the ground there turns fastest for the least movement.
+  // Holding a point 60 degrees off still through one level takes about 35 degrees of turn, which is
+  // as much as anyone can follow. Held all the way to the edge it was 50, most of it in one jump.
+  let [step, whole] = [0, 0];
+  for (const start of [from, { ...CITIES.London, zoom: LOW_ORBIT }])
+    for (const by of [0.1, 0.3])
+      for (let x = 10; x < stage.w; x += 40)
+        for (let y = 10; y < stage.h; y += 40) {
+          let v = start;
+          let round = 0;
+          for (let zoom = LOW_ORBIT; zoom < LOW_ORBIT + 1; zoom += by) {
+            const next = zoomAt(v, zoom + by, { x, y }, stage);
+            const t = Math.hypot(shortTurn(v.lon, next.lon) * Math.cos(next.lat * (Math.PI / 180)), next.lat - v.lat);
+            [step, round, v] = [Math.max(step, t / by), round + t, next];
+          }
+          whole = Math.max(whole, round);
+        }
+  check(`nowhere on ${name} does it spin away`, step < 70 && whole < 40, { step: Math.round(step), whole: Math.round(whole) });
+  check(`what is under the pointer stays under it on ${name}`, slip < 3, slip);
+  check(`and nothing lurches on ${name}`, turned < 12, turned);
+}
+{
+  const stage = STAGES["a laptop"];
+  const plain = zoomAt({ ...from, zoom: 0.4 }, 0.6, { x: 500, y: 300 }, stage);
+  check("out at the whole globe, it only comes closer", plain.lat === from.lat && plain.lon === from.lon && plain.zoom === 0.6);
+  check("a pointer on the sky does too", zoomAt(from, 1.5, { x: 440, y: 20 }, stage).lon === from.lon);
+  check("and it stops at the ends", zoomAt(from, 99, { x: 400, y: 400 }, stage).zoom === CLOSEST && zoomAt(from, -4, { x: 400, y: 400 }, stage).zoom === WHOLE);
+}
+
 console.log("\nTurning to a city");
 for (const [name, stage] of Object.entries(STAGES))
   for (const [city, at] of Object.entries(CITIES)) {
@@ -111,6 +187,14 @@ check("and back", near(shortTurn(-157.86, 174.76), -27.38, 0.01));
   const b: View = { lat: 21, lon: -157, zoom: 1 };
   const mid = between(a, b, 0.5);
   check("halfway is in the Pacific, not Africa", Math.abs(shortTurn(mid.lon, -171.5)) < 1, mid);
+  const ny: View = { ...CITIES["New York"], zoom: 4.5 };
+  const london: View = { ...CITIES.London, zoom: 4.5 };
+  const over = Math.min(...[0.3, 0.4, 0.5, 0.6, 0.7].map((k) => between(ny, london, k).zoom));
+  check("a long way close up, it rises over the trip", over < 2.5 && over >= LOW_ORBIT, over);
+  check("and comes back down to where it was", between(ny, london, 0).zoom === 4.5 && near(between(ny, london, 1).zoom, 4.5, 1e-9));
+  const philly: View = { lat: 39.95, lon: -75.17, zoom: 4.5 };
+  check("next door, it hardly does", between(ny, philly, 0.5).zoom > 4, between(ny, philly, 0.5).zoom);
+  check("in low orbit it never does", between(a, b, 0.5).zoom === 1);
   check("it starts and ends where it should", between(a, b, 0).lon === 174 && near(Math.abs(shortTurn(between(a, b, 1).lon, -157)), 0, 1e-9));
 }
 
@@ -125,6 +209,10 @@ console.log("\nBy hand");
   let v = from;
   for (let i = 0; i < 400; i++) v = drag(v, 40, -40, stage);
   check("turning for ever stays on the map", Math.abs(v.lon) <= 180 && Math.abs(v.lat) <= 90 && Number.isFinite(v.lat + v.lon), v);
+  for (const zoom of [2.5, 4, CLOSEST]) {
+    const [p, q] = [see(earthAt({ ...at, zoom }, stage), at), see(earthAt(drag({ ...at, zoom }, 60, 30, stage), stage), at)];
+    check(`and at zoom ${zoom}`, near(q.x - p.x, 60, 3) && near(q.y - p.y, 30, 3), { x: q.x - p.x, y: q.y - p.y });
+  }
   check("zoom stops at both ends", clampView({ ...from, zoom: 9 }).zoom === CLOSEST && clampView({ ...from, zoom: -3 }).zoom === WHOLE);
 }
 
@@ -208,7 +296,17 @@ check("touching a light opens that light", missed === 0, missed);
   const first = layoutNames([pair[0]], stage, new Map());
   const again = layoutNames([{ ...pair[0], x: 405, y: 301 }], stage, new Map([[1, first.get(1)!.spot]]));
   check("a name keeps its side while the Earth moves", again.get(1)!.spot === first.get(1)!.spot);
-  check("the picked city is named before any other", layoutNames(pair, stage, new Map(), 2).has(2));
+  check("the picked city is named before any other", layoutNames(pair, stage, new Map(), new Set([2])).has(2));
+  const beside = layoutNames([pair[0]], stage, new Map(), new Set([1])).get(1)!;
+  check("and its name stands clear of its ring", beside.x - pair[0].x > 16, beside);
+}
+{
+  const [a, b, far] = [{ x: 100, y: 100, r: 13 }, { x: 116, y: 108, r: 13 }, { x: 160, y: 100, r: 13 }];
+  check("towns with room each get a ring", rings([a, far]).length === 2);
+  const [one, ...more] = rings([a, b]);
+  check("two whose rings would cross share one", more.length === 0 && [a, b].every((c) => Math.hypot(c.x - one.x, c.y - one.y) + 6 < one.r), one);
+  check("which can reach a third, and takes it in too", rings([a, b, { x: 136, y: 100, r: 13 }]).length === 1);
+  check("nothing open, no ring", rings([]).length === 0);
 }
 {
   // The East Coast on a phone, where five cities share a thumb's width. The free spots near New
