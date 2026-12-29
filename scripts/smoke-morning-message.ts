@@ -384,11 +384,11 @@ async function main() {
   // Sending it. Every push tried is kept; a device answers 201 unless `answers` says otherwise.
   const pushes: { to: string; device: string; raw: string }[] = [];
   const answers = new Map<string, number>();
-  const push: PushTransport = async ({ endpoint }, raw) => {
+  const push = (async ({ endpoint }, raw) => {
     const [to, device] = new URL(endpoint).pathname.slice(1).split("/");
     pushes.push({ to, device, raw });
     return { statusCode: answers.get(`${to}/${device}`) ?? 201 };
-  };
+  }) satisfies PushTransport;
   const addDevice = (userId: string, device: string, answer = 201) => {
     answers.set(`${userId}/${device}`, answer);
     return db.insert(pushSubscriptions).values({ userId, endpoint: `https://push.test/${userId}/${device}`, p256dh: "p", auth: "a" });
