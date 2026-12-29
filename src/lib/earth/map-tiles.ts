@@ -71,6 +71,10 @@ export const sheetSize = (w: number, h: number, level = NASA_LEVEL) =>
   level === CLOSEST_LEVEL ? { cols: Math.min(8, Math.ceil(w / 200) + 1), rows: Math.min(6, Math.ceil(h / 256) + 1) } : { cols: Math.min(8, Math.ceil(w / 270) + 1), rows: Math.min(6, Math.ceil(h / 366) + 2) };
 
 const MOST_OF_IT = 0.75;
+/** Europe's comes in over NASA's between these, as shares of NASA's full size. */
+const FADES = { from: 0.8, to: 0.9 };
+/** How much of Europe's shows, 0 to 1: it comes and goes with the zoom, so it never pops. */
+export const closestShare = (e: Earth, scale: number) => Math.min(1, Math.max(0, (needFor(e, scale) / density(NASA_LEVEL) - FADES.from) / (FADES.to - FADES.from)));
 /**
  * Whether to lay Europe's squares over NASA's last. Theirs are so much crisper that they are worth
  * having once NASA's is at about full size, which is as close as a phone gets, as long as a sheet
@@ -78,11 +82,11 @@ const MOST_OF_IT = 0.75;
  */
 export function wantsClosest(e: Earth, stage: Stage, scale: number, was: boolean): boolean {
   const stretched = needFor(e, scale) / density(NASA_LEVEL);
-  if (stretched > 1 / STRETCH) return true;
+  if (stretched > (was ? 0.92 : 1) / STRETCH) return true;
   const { cols, rows } = sheetSize(stage.w * scale, stage.h * scale, CLOSEST_LEVEL);
   const tall = ((e.r * scale * Math.PI) / 180) * gridOf(CLOSEST_LEVEL).deg * (was ? 1.08 : 1);
   const wide = tall * Math.cos((e.lat * Math.PI) / 180);
-  return stretched > (was ? 0.83 : 0.9) && (cols - 1) * wide >= stage.w * scale * MOST_OF_IT && (rows - 1) * tall >= stage.h * scale * MOST_OF_IT;
+  return stretched > (was ? FADES.from : 0.9) && (cols - 1) * wide >= stage.w * scale * MOST_OF_IT && (rows - 1) * tall >= stage.h * scale * MOST_OF_IT;
 }
 
 export type Square = {

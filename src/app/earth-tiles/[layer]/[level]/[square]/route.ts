@@ -20,6 +20,9 @@ const GIVE_UP_MS = 8_000;
 const EUROPE_GIVE_UP_MS = 15_000;
 const takeTurns = atMost(CLOSEST_AT_ONCE, 24);
 const YEAR = "public, max-age=31536000, s-maxage=31536000, immutable";
+/** Black: nothing there. Right at sea, but on land it may be a slip of theirs, so it is asked for again. */
+const NEARLY_EMPTY = 6_000;
+const DAY = "public, max-age=86400, s-maxage=86400";
 /** Ten times the largest there is. */
 const MOST_BYTES = 1_000_000;
 
@@ -41,10 +44,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ layer: s
       return res.ok && res.headers.get("content-type") === "image/jpeg" ? res.arrayBuffer() : null;
     };
     const europe = layer === "day" && level === CLOSEST_LEVEL;
-    const picture = await (europe ? takeTurns(() => ask(europeTile(row, col), EUROPE_GIVE_UP_MS)) : ask(nasaTile(layer, level, row, col), GIVE_UP_MS));
+    const picture = await (europe ? takeTurns(async () => (req.signal.aborted ? null : ask(europeTile(row, col), EUROPE_GIVE_UP_MS))) : ask(nasaTile(layer, level, row, col), GIVE_UP_MS));
     if (!picture) return none(502);
-    if (picture.byteLength === 0 || picture.byteLength > MOST_BYTES) return none(502);
-    return new Response(picture, { headers: { "Content-Type": "image/jpeg", "Cache-Control": YEAR } });
+    const [a, b] = new Uint8Array(picture);
+    if (a !== 0xff || b !== 0xd8 || picture.byteLength > MOST_BYTES) return none(502);
+    return new Response(picture, { headers: { "Content-Type": "image/jpeg", "Cache-Control": europe && picture.byteLength < NEARLY_EMPTY ? DAY : YEAR } });
   } catch {
     // The Earth shows the softer map it already has there instead.
     return none(502);

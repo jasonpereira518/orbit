@@ -141,9 +141,9 @@ Jason: "I want to make it so that it is higher quality when you zoom in. The dot
 - Europe's colors are calmed and pulled toward NASA's underneath, so the step from one to the other is in detail and not in color, and names stay readable.
 - All of that happens on the graphics card, only where Europe's squares are.
 
-**Being a good guest.** Their server draws each square when asked, in two to three seconds, and refused or timed out on about 25 at once. So a browser asks for three at a time and lets each one finish, because a finished one is kept by Vercel until the next deploy and by the browser for a year. Orbit's server also lets only three through at a time. After three misses in a row the browser stops asking for a minute and shows NASA's. The same pass-along address serves both maps, so neither of them learns who is looking.
+**Being a good guest.** Their server draws each square when asked, in two to three seconds, and refused or timed out on about 25 at once. So a browser asks for three at a time and lets each one finish, because a finished one is kept by Vercel until the next deploy and by the browser for a year. Orbit's server also lets only three through at a time. That is for each running copy of it: Vercel may run several when it's busy, so it is a brake and not a promise. After three misses in a row the browser stops asking for a minute and shows NASA's, and a square that failed is tried again after a minute too. A square that is almost empty is kept for a day and not a year, in case it was a slip. The same pass-along address serves both maps, so neither of them learns who is looking.
 
-**When it is used.** As soon as NASA's is at about full size and a sheet of Europe's covers all but the edges of the screen. That is the closest zoom on every screen, phones too, up to about 60° north.
+**When it is used.** As soon as NASA's is at about full size and a sheet of Europe's covers all but the edges of the screen. That is the closest zoom on nearly every screen, phones too, up to about 60° north. It fades in on the way, so it never pops.
 
 **Night.** City lights go one level finer as well, still NASA's.
 

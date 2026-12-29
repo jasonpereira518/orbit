@@ -14,7 +14,7 @@ import sharp from "sharp";
 import { CLOSEST, LOW_ORBIT, WHOLE, earthAt, groundAt, stageFor, type View } from "../src/lib/earth/camera";
 import { atMost } from "../src/lib/earth/at-most";
 import { europeTile } from "../src/lib/earth/europe-tile";
-import { BASE_LEVEL, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, NEAR, STORED, TILE, density, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, wantsClosest, type Layer } from "../src/lib/earth/map-tiles";
+import { BASE_LEVEL, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, NEAR, STORED, TILE, closestShare, density, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, wantsClosest, type Layer } from "../src/lib/earth/map-tiles";
 import { nasaTile } from "../src/lib/earth/nasa-tile";
 import { GET } from "../src/app/earth-tiles/[layer]/[level]/[square]/route";
 
@@ -143,6 +143,13 @@ function choosing() {
         }
       }
   check("before it has to, it only comes when it covers all but the edges", tried > 20 && holes === 0, { tried, holes });
+  // Below full size NASA's is as sharp, so Europe's comes and goes with the zoom and never pops.
+  const share = (zoom: number) => closestShare(at("laptop", 35.8, zoom).e, 1.5);
+  check("it fades in on the way", share(CLOSEST) === 1 && share(3.8) === 0 && Array.from({ length: 140 }, (_, i) => share(3.8 + i * 0.01) - share(3.79 + i * 0.01)).every((d) => d >= 0 && d < 0.12));
+  check("a hand trembling anywhere never makes it come and go", (Object.keys(screens) as (keyof typeof screens)[]).every((name) => [0, 35.8, 51.5, 60, 66].every((lat) => {
+    for (let zoom = 3.4; zoom < CLOSEST - 0.02; zoom += 0.02) if (at(name, lat, zoom + 0.02).wants && !at(name, lat, zoom, true).wants) return false;
+    return true;
+  })));
   const flip = Array.from({ length: 200 }, (_, i) => 3.4 + i * 0.009).find((zoom) => at("laptop", 35.8, zoom).wants)!;
   check("and it doesn't flicker at the edge", at("laptop", 35.8, flip - 0.05, true).wants && !at("laptop", 35.8, flip - 0.05).wants && !at("laptop", 35.8, flip - 0.4, true).wants, flip);
   check("a sheet of it fits what the painter can hold", Object.values(screens).every(([w, h, k]) => { const n = sheetSize(w * k, h * k, CLOSEST_LEVEL); return n.cols * n.rows <= 48; }));
@@ -175,7 +182,8 @@ async function passedAlong() {
   check("come through Orbit's own address", tileUrl("day", 7, row, col) === `/earth-tiles/day/7/${row}-${col}.jpg`, tileUrl("day", 7, row, col));
   const asked: { url: string; init?: RequestInit }[] = [];
   const real = globalThis.fetch;
-  let answer: () => Promise<Response> = async () => new Response(new Uint8Array([255, 216, 255]), { headers: { "content-type": "image/jpeg", "set-cookie": "a=b" } });
+  const jpeg = (bytes: number) => new Uint8Array(bytes).fill(1).map((b, i) => [255, 216, 255][i] ?? b);
+  let answer: () => Promise<Response> = async () => new Response(jpeg(60_000), { headers: { "content-type": "image/jpeg", "set-cookie": "a=b" } });
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     asked.push({ url: String(url), init });
     return answer();
@@ -183,7 +191,7 @@ async function passedAlong() {
   const get = (layer: string, level: string, square: string, spelled = `${layer}/${level}/${square}`) => GET(new Request(`https://orbit.test/earth-tiles/${spelled}`, { headers: { cookie: "__session=secret", "x-forwarded-for": "203.0.113.9" } }), { params: Promise.resolve({ layer, level, square }) });
   try {
     const ok = await get("day", "7", `${row}-${col}.jpg`);
-    check("a real one arrives", ok.status === 200 && ok.headers.get("content-type") === "image/jpeg" && (await ok.arrayBuffer()).byteLength === 3);
+    check("a real one arrives", ok.status === 200 && ok.headers.get("content-type") === "image/jpeg" && (await ok.arrayBuffer()).byteLength === 60_000);
     check("kept for a year, so NASA is asked once", /immutable/.test(ok.headers.get("cache-control") ?? "") && /s-maxage=31536000/.test(ok.headers.get("cache-control") ?? ""), ok.headers.get("cache-control"));
     check("with nothing else NASA sent", ok.headers.get("set-cookie") === null);
     check("from NASA, by its own numbering", asked[0]?.url === nasaTile("day", 7, row, col) && asked[0].url.startsWith("https://gibs.earthdata.nasa.gov/") && asked[0].url.endsWith(`/7/${row}/${col}.jpeg`), asked[0]?.url);
@@ -198,6 +206,16 @@ async function passedAlong() {
     check("the closest one is Europe's", near.status === 200 && url.href === europeTile(...eu) && url.origin === "https://titiler.terrascope.be" && url.searchParams.get("LAYERS") === "esa-worldcover-s2rgbnir-10m-2021-v2_tcc", url.href);
     check("the very square asked for, at the size it is drawn", south < 40.71 && north > 40.71 && west < -74.01 && east > -74.01 && Math.abs(north - south - gridOf(8).deg) < 1e-9 && Math.abs(east - west - gridOf(8).deg) < 1e-9 && url.searchParams.get("WIDTH") === String(TILE) && url.searchParams.get("HEIGHT") === String(TILE), [south, west, north, east]);
     check("kept as long, and as private", /immutable/.test(near.headers.get("cache-control") ?? "") && !/secret|203\.0\.113/.test(JSON.stringify([...new Headers(asked.at(-1)?.init?.headers)])));
+
+    // Black is nothing there, which is right at sea and may be a slip on land. It must not be kept for a year.
+    const usual = answer;
+    answer = async () => new Response(jpeg(1_800), { headers: { "content-type": "image/jpeg" } });
+    const black = await get("day", "8", `${eu.join("-")}.jpg`);
+    check("a nearly empty one is asked for again the next day", black.status === 200 && black.headers.get("cache-control") === "public, max-age=86400, s-maxage=86400", black.headers.get("cache-control"));
+    answer = usual;
+    const seen = asked.length;
+    const left = await GET(new Request(`https://orbit.test/earth-tiles/day/8/${eu.join("-")}.jpg`, { signal: AbortSignal.abort() }), { params: Promise.resolve({ layer: "day", level: "8", square: `${eu.join("-")}.jpg` }) });
+    check("someone who has left isn't kept a place in line", left.status === 502 && asked.length === seen);
 
     // Someone could ask for squares all day long; Europe's server only ever sees three at once.
     let [open, most] = [0, 0];
@@ -228,6 +246,7 @@ async function passedAlong() {
     for (const [what, make] of [
       ["the map is down", async () => { throw new Error("no route"); }],
       ["the map says no", async () => new Response("busy", { status: 503 })],
+      ["the map calls something else a picture", async () => new Response("<html>", { headers: { "content-type": "image/jpeg" } })],
       ["the map sends a page instead", async () => new Response("<html>", { headers: { "content-type": "text/html" } })],
     ] as [string, () => Promise<Response>][]) {
       answer = make;

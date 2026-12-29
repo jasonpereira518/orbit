@@ -1,6 +1,6 @@
 import type { Earth, Stage } from "@/lib/earth/camera";
 import type { LatLon } from "@/lib/earth/earth-types";
-import { BASE_LEVEL, CLOSEST_AT_ONCE, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, STORED, TILE, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, wantsClosest, type Layer, type Square } from "@/lib/earth/map-tiles";
+import { BASE_LEVEL, CLOSEST_AT_ONCE, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, STORED, TILE, closestShare, gridOf, hasTile, levelFor, needFor, sheetSize, squaresFor, tileUrl, wantsClosest, type Layer, type Square } from "@/lib/earth/map-tiles";
 
 /**
  * Draws the Earth, lit by the sun where it really is. A ball is simple enough to work out per
@@ -98,7 +98,7 @@ vec3 photograph(vec3 c, vec4 s, float k, vec2 gx, vec2 gy) {
   t = mix(t, around, .22);
   t = mix(vec3(dot(t, LIGHT)), t, 1.05) * vec3(.80, .92, .70);
   t = mix(t, t * (c + .05) / (dot(c, LIGHT) + .05), .35);
-  return mix(c, t, k);
+  return mix(c, max(t, 0.), k); // pow() of a negative number is undefined
 }
 
 void main() {
@@ -170,6 +170,7 @@ void main() {
   color = vec4((r < 1. + px ? clamp(c, 0., 1.) * inside : vec3(0.)) + a, clamp(inside + max(a.r, a.b), 0., 1.));
 }`;
 
+/** `since` is when it came, or failed to. */
 type Cell = { key: string; state: "coming" | "here" | "never"; since: number; stop?: AbortController };
 /** One layer of a sheet: a texture, and what is in each of its places. */
 type Pane = { layer: Layer; cols: number; rows: number; col: number; row: number; level: number; texture: WebGLTexture; cells: (Cell | null)[]; shown: Float32Array; touched: boolean };
@@ -196,8 +197,9 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   let level = BASE_LEVEL;
   const missed: Record<Source, number> = { nasa: 0, europe: 0 };
   const restUntil: Record<Source, number> = { nasa: 0, europe: 0 };
-  /** How many of Europe's are on their way. */
+  /** How many of Europe's are on their way, and how much of it shows. */
   let coming = 0;
+  let europes = 0;
   let asks = 0;
   /** There was more to ask for than one frame allows. */
   let hungry = false;
@@ -324,8 +326,8 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       if (cell.stop?.signal.aborted) return;
       if (from && ++missed[from] >= MISSES) [missed[from], restUntil[from]] = [0, performance.now() + REST_MS];
       if (p.cells[slot] !== cell) return;
-      // Whatever is under it shows instead. Moving away and back asks again.
-      cell.state = "never";
+      // Whatever is under it shows instead. Moving away and back asks again, and so does time.
+      [cell.state, cell.since] = ["never", performance.now()];
       onChange();
     } finally {
       if (from === "europe") {
@@ -344,8 +346,8 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       const slot = mod(square.row, p.rows) * p.cols + mod(square.at, p.cols);
       const key = `${square.row}/${square.at}`;
       const was = p.cells[slot];
-      if (was?.key === key) continue;
-      // What was here is the wrong ground, so it goes, whether or not the right one is asked for now.
+      if (was?.key === key && !(was.state === "never" && now - was.since > REST_MS)) continue;
+      // What was here is the wrong ground, or none, so it goes, whether or not the right one is asked for now.
       was?.stop?.abort();
       p.cells[slot] = null;
       p.shown[slot] = 0;
@@ -369,7 +371,7 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
         // Nothing is not the same as empty: its neighbors blur into it at the seam.
         const picture = plain(p, square);
         if (picture) put(p, slot, picture);
-        [cell.state, cell.since] = [picture ? "here" : "never", -Infinity];
+        [cell.state, cell.since] = picture ? ["here", -Infinity] : ["never", Infinity];
       }
     }
     // A place that has moved out of the sheet holds the wrong ground until it is filled again.
@@ -399,13 +401,17 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
     const now = performance.now();
     const most = now < restUntil.nasa ? STORED.day.to : NASA_LEVEL;
     const nasas = levelFor(needFor(earth, atRest), Math.min(level, most), most);
-    level = nasas === NASA_LEVEL && now >= restUntil.europe && wantsClosest(earth, stage, atRest, level === CLOSEST_LEVEL) ? CLOSEST_LEVEL : nasas;
+    const wanted = nasas === NASA_LEVEL && wantsClosest(earth, stage, atRest, sheets.some((s) => s.level === CLOSEST_LEVEL));
+    level = wanted && now >= restUntil.europe ? CLOSEST_LEVEL : nasas;
+    europes = closestShare(earth, atRest);
     const sizeAt = (l: number) => sheetSize(stage.w * atRest, stage.h * atRest, l);
     const drop1 = (s: Sheet) => {
       drop(s);
       sheets = sheets.filter((o) => o !== s);
     };
-    const fits = ({ level: l, day }: Sheet) => day.cols === sizeAt(l).cols && day.rows === sizeAt(l).rows && (l <= most || (l === CLOSEST_LEVEL && most === NASA_LEVEL));
+    // Europe's goes when it isn't wanted, or it would be left behind as one sharp patch. What there
+    // is of it stays while its server is left alone.
+    const fits = ({ level: l, day }: Sheet) => day.cols === sizeAt(l).cols && day.rows === sizeAt(l).rows && (l === CLOSEST_LEVEL ? wanted : l <= most);
     for (const s of sheets) if (!fits(s)) drop1(s);
     // Europe's never lies on anything but NASA's last.
     const under = sheets.findIndex((s) => s.level === NASA_LEVEL);
@@ -426,6 +432,8 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   /** Puts what has arrived on the card, and says whether anything is still fading in. */
   function settle(still: boolean): boolean {
     const now = performance.now();
+    // One that arrives can be what the next sheet was waiting for, and that is chosen a frame later.
+    let fading = waiting.length > 0 || hungry;
     for (const { pane: p, cell, slot, picture } of waiting.splice(0, PER_FRAME)) {
       if (p.cells[slot] === cell) {
         put(p, slot, picture);
@@ -433,7 +441,6 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       }
       picture.close();
     }
-    let fading = waiting.length > 0 || hungry;
     for (const s of sheets)
       for (const p of [s.day, s.night]) {
         if (p.touched) {
@@ -443,7 +450,7 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
         }
         p.cells.forEach((cell, slot) => {
           const k = cell?.state === "here" ? Math.min(1, (now - cell.since) / FADE_MS) : 0;
-          p.shown[slot] = k;
+          p.shown[slot] = isEuropes(p) ? k * europes : k;
           if (cell?.state === "here" && k < 1) fading = true;
         });
       }
