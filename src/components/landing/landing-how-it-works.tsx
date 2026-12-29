@@ -21,7 +21,7 @@ const STEPS = [
     who: "You do this",
     you: true,
     title: "Follow up",
-    body: "Owen is home in London by now. Orbit drafts the note, you review and send.",
+    body: "Owen is home in New York by now. Orbit drafts the note, you review and send.",
   },
   {
     who: "Orbit does this",
@@ -116,7 +116,7 @@ function StillEarth() {
           </g>
         ))}
         <g fill="#e8f3f1" fontSize="3.4">
-          <text x={you.x - 2.6} y={you.y - 0.6} textAnchor="end">
+          <text x={you.x - 2.2} y={you.y + 3.4} textAnchor="end">
             You
           </text>
           <text x={owen.x + 2.6} y={owen.y - 0.6}>
@@ -138,14 +138,14 @@ function OwensCard() {
         </span>
         <div>
           <p className="text-lg leading-snug font-medium text-[#f3f8f6]">Owen Brooks</p>
-          <p className="text-[#b4c4c0]">Recruiter, Figma</p>
+          <p className="text-[#b4c4c0]">Recruiter, Google</p>
         </div>
       </div>
       <div className="earth-notes">
         <dl data-note>
           <Fact name="Met">Campus career fair</Fact>
           <Fact name="Topic">Summer internships</Fact>
-          <Fact name="Lives in">London</Fact>
+          <Fact name="Lives in">New York</Fact>
           <Fact name="Last email">Today</Fact>
         </dl>
         <div data-note>

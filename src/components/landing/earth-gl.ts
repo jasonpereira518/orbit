@@ -100,7 +100,8 @@ export function earthPainter(canvas: HTMLCanvasElement): EarthPainter | null {
   return {
     async load(url) {
       wanted = url;
-      const picture = await createImageBitmap(await (await fetch(url)).blob());
+      const reply = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      const picture = await createImageBitmap(await reply.blob());
       if (wanted === url) {
         gl.deleteTexture(map);
         map = gl.createTexture();

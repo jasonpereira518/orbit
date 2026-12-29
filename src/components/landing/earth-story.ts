@@ -1,10 +1,10 @@
 import { earthPainter } from "@/components/landing/earth-gl";
-import { along, OWEN, see, YOU, type Earth, type Spot } from "@/components/landing/earth-place";
+import { along, OWEN, see, STILL, YOU, type Earth, type Spot } from "@/components/landing/earth-place";
 import { ease } from "@/lib/motion";
 
 /**
  * Tells "How it works" on the Earth (landing-how-it-works.tsx) with the scroll, and only with the
- * scroll: you meet Owen at a career fair, Owen flies home to London, your follow-up goes after
+ * scroll: you meet Owen at a career fair, Owen flies home to New York, your follow-up goes after
  * them, they go quiet, and the reply comes back gold. Scrolling up undoes it. When the page stops,
  * it glides to rest and draws no frames.
  *
@@ -31,17 +31,17 @@ const NOTES = [
 /** When the card's two buttons are pressed: just before each message leaves. */
 const PRESSES = [0.55, 0.805];
 
-/** Other people you know: latitude, longitude, and when each lights up (0 to 1). */
+/** Other people you know: latitude, longitude, and when each lights up (0 to 1), nearest you first. */
 const PEOPLE: readonly (readonly [number, number, number])[] = [
-  [37.8, -122.4, 0.62], [30.3, -97.7, 0.4], [47.6, -122.3, 0.66], [34, -118.2, 0.6],
-  [45.5, -73.6, 0.12], [41.9, -87.6, 0.24], [39.7, -105, 0.46], [33.7, -84.4, 0.2],
-  [25.8, -80.2, 0.22], [19.4, -99.1, 0.44], [49.3, -123.1, 0.68], [43.7, -79.4, 0.14],
-  [42.4, -71.1, 0.06], [38.9, -77, 0.08], [29.8, -95.4, 0.38], [4.7, -74.1, 0.42],
-  [-12, -77, 0.6], [-34.6, -58.4, 0.86], [-33.4, -70.7, 0.84], [-22.9, -43.2, 0.8],
-  [-23.5, -46.6, 0.78], [10.5, -66.9, 0.4], [38.7, -9.1, 0.8], [40.4, -3.7, 0.84],
-  [53.3, -6.3, 0.78], [48.9, 2.4, 0.88], [52.4, 4.9, 0.9], [64.1, -21.9, 0.7],
-  [33.6, -7.6, 0.86], [14.7, -17.4, 0.82], [5.6, -0.2, 0.94], [59.9, 10.8, 0.96],
-  [52.5, 13.4, 0.96], [41.9, 12.5, 1], [-8, -35, 0.74], [51, -114, 0.54],
+  [34, -118.2, 0.05], [40.8, -111.9, 0.09], [33.4, -112.1, 0.1], [47.6, -122.3, 0.1],
+  [49.3, -123.1, 0.12], [39.7, -105, 0.14], [51, -114, 0.15], [30.3, -97.7, 0.23],
+  [45, -93.3, 0.24], [29.8, -95.4, 0.25], [41.9, -87.6, 0.28], [19.4, -99.1, 0.29],
+  [61.2, -149.9, 0.3], [33.7, -84.4, 0.32], [43.7, -79.4, 0.34], [21.3, -157.9, 0.36],
+  [38.9, -77, 0.37], [45.5, -73.6, 0.38], [25.8, -80.2, 0.39], [42.4, -71.1, 0.41],
+  [9, -79.5, 0.5], [18.5, -66.1, 0.55], [4.7, -74.1, 0.57], [-0.2, -78.5, 0.58],
+  [10.5, -66.9, 0.59], [64.1, -21.9, 0.63], [-12, -77, 0.68], [53.3, -6.3, 0.77],
+  [-16.5, -68.1, 0.78], [38.7, -9.1, 0.86], [-33.4, -70.7, 0.9], [-8, -35, 0.97],
+  [-34.6, -58.4, 0.98], [-23.5, -46.6, 0.98], [-22.9, -43.2, 1],
 ];
 
 const WHITE = "214,232,255";
@@ -51,6 +51,10 @@ const GOLD = "255,205,100";
 const MAPS = ["/landing/earth/earth-color-2048.webp", "/landing/earth/earth-color-4096.webp"];
 const LARGE = "(width >= 64rem)"; // as in earth-story.css
 const GLIDE = 0.1; // seconds; how softly it follows the scroll
+/** On phones the Earth is seen from just south of the equator, which puts Owen's home high enough on
+ * it to leave the card room below: `HOME` above its middle, in parts of its radius. */
+const LOW = -3;
+const HOME = -see({ x: 0, y: 0, r: 1, lon: STILL.lon, lat: LOW }, OWEN).y;
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const during = (p: number, [a, b, c, d]: number[]) => ease(p, a, b) * (1 - ease(p, c, d));
@@ -102,7 +106,7 @@ export function tellEarthStory(root: HTMLElement) {
     box = { w, h: frame.clientHeight, tall: stage.clientHeight, u, large, left: text.right, floor, fit: 1, cardW, cardH };
     if (!large) {
       // The Earth has to clear the words above it, which leaves the card this much.
-      const room = box.h - box.floor - drop() - (top + text.height + 12) - 0.31 * radius();
+      const room = box.h - box.floor - drop() - (top + text.height + 12) - (1 - HOME) * radius();
       box.fit = Math.min(1, room / box.cardH);
     }
     if (!painter || !pinned || box.fit < 0.8 || top < 72 * u) root.dataset.still = "";
@@ -116,7 +120,7 @@ export function tellEarthStory(root: HTMLElement) {
     const { w, h, u, large, left, fit, floor, cardH } = box;
     const p = Math.max(0, q);
     const near = ease(p, 0.24, 0.39);
-    const lon = mix(-112, -76, ease(p, 0, 0.22)) + (large ? 40 : 37) * near + 3 * p + 60 * Math.min(0, q);
+    const lon = mix(-142, -114, ease(p, 0, 0.22)) + 14 * near + 3 * p + 60 * Math.min(0, q); // to STILL.lon
     if (large) {
       // As large as fits between the header and the bottom, and it comes a little closer.
       const [top, bottom] = [80 * u, h - 8 * u];
@@ -129,11 +133,10 @@ export function tellEarthStory(root: HTMLElement) {
         y: (top + bottom) / 2,
       };
     }
-    // On phones it rises from the bottom, as high as leaves the card room under London.
+    // On phones it rises from the bottom, as high as leaves the card room under New York.
     const r = radius();
-    const london = h - floor - cardH * fit - drop();
-    const up = see({ x: 0, y: 0, r, lon: -36, lat: 9 }, OWEN).y;
-    return { r, lon, lat: 9, x: w / 2, y: london - up + h * 0.075 * (1 - ease(p, 0, 0.2)) };
+    const y = h - floor - cardH * fit - drop() + HOME * r;
+    return { r, lon, lat: LOW, x: w / 2, y: y + h * 0.075 * (1 - ease(p, 0, 0.2)) };
   };
 
   const glow = (at: { x: number; y: number }, r: number, color: string, light: number) => {
@@ -199,7 +202,7 @@ export function tellEarthStory(root: HTMLElement) {
     }
 
     const you = see(e, YOU);
-    const london = see(e, OWEN);
+    const home = see(e, OWEN);
     const here = t(0.03, 0.08);
     const met = t(0.235, 0.26);
     const flight = t(0.275, 0.365);
@@ -225,7 +228,7 @@ export function tellEarthStory(root: HTMLElement) {
     pen.lineWidth = 1.6 * width;
     for (let i = 0; i < 3; i++) {
       const wave = (t(0.68, 0.9) * 2.2 + i / 3) % 1;
-      ring(london, (8 + 17 * wave) * k, quiet * (1 - reply) * (1 - wave) * 0.9);
+      ring(home, (8 + 17 * wave) * k, quiet * (1 - reply) * (1 - wave) * 0.9);
     }
 
     // The reply comes back gold, and stays.
@@ -240,12 +243,12 @@ export function tellEarthStory(root: HTMLElement) {
     // One card stays beside Owen and changes as the story moves.
     const up = t(0.35, 0.39);
     const cardW = box.cardW * fit;
-    const cardX = Math.min(w - 16 * u - cardW, london.x - cardW * (large ? 0.3 : 0.62));
-    const cardY = london.y + drop();
+    const cardX = Math.min(w - 16 * u - cardW, home.x - cardW * (large ? 0.3 : 0.62));
+    const cardY = home.y + drop();
     if (up > 0) {
       pen.beginPath();
-      pen.moveTo(london.x, london.y + 8 * k);
-      pen.lineTo(london.x, mix(london.y + 8 * k, cardY, up));
+      pen.moveTo(home.x, home.y + 8 * k);
+      pen.lineTo(home.x, mix(home.y + 8 * k, cardY, up));
       pen.strokeStyle = `rgba(206,222,240,${0.55 * up})`;
       pen.lineWidth = 1;
       pen.stroke();
@@ -266,7 +269,7 @@ export function tellEarthStory(root: HTMLElement) {
       el.style.transform = `translateY(${18 * u * (1 - ease(p, a, b) - ease(p, c, d))}px)`;
     });
     youName.style.opacity = String(here);
-    youName.style.transform = `translate(${Math.max(8, you.x - 13 * u - youName.offsetWidth)}px, ${you.y - 10 * u}px) translateY(-50%)`;
+    youName.style.transform = `translate(${Math.max(8, you.x - 13 * u - youName.offsetWidth)}px, ${you.y + 10 * u}px) translateY(-50%)`; // below the clouds off the coast
     owenName.style.opacity = String(met * (1 - up));
     owenName.style.transform = `translate(${Math.min(w - 12 - owenName.offsetWidth, owen.x + 14 * u)}px, ${owen.y + 2 * u}px) translateY(-50%)`;
   };
@@ -320,8 +323,8 @@ export function tellEarthStory(root: HTMLElement) {
   };
   const watch = (screens: number, on: boolean) => {
     const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting !== on) return;
+      (reports) => {
+        if (reports.at(-1)!.isIntersecting !== on) return;
         near = on;
         if (on) return void load();
         painter?.unload();
@@ -335,11 +338,11 @@ export function tellEarthStory(root: HTMLElement) {
   };
 
   // Out of view it does nothing at all.
-  const seen = new IntersectionObserver(([entry]) => {
+  const seen = new IntersectionObserver((reports) => {
     cancelAnimationFrame(raf);
     raf = last = 0;
     q = NaN;
-    inView = entry.isIntersecting;
+    inView = reports.at(-1)!.isIntersecting; // several can come at once, oldest first
     redraw();
   });
   const refresh = () => {

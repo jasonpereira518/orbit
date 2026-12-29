@@ -5,13 +5,13 @@ export type Earth = { x: number; y: number; r: number; lon: number; lat: number 
 /** Latitude, longitude. */
 export type Spot = readonly [number, number];
 
-/** You, in New York, and Owen, home in London. */
-export const YOU: Spot = [40.7, -74];
-export const OWEN: Spot = [51.5, -0.1];
+/** You, in San Francisco, and Owen, home in New York. */
+export const YOU: Spot = [37.8, -122.4];
+export const OWEN: Spot = [40.7, -74];
 
 /** The Earth at the end of the story. The still picture (how-it-works/earth.webp) is what
  * earth-gl.ts draws for this one, in a 100 by 100 box. */
-export const STILL: Earth = { x: 50, y: 50, r: 46, lon: -33, lat: 26 };
+export const STILL: Earth = { x: 50, y: 50, r: 46, lon: -97, lat: 26 };
 
 const RAD = Math.PI / 180;
 
