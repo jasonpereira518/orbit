@@ -379,7 +379,7 @@ assert.equal(coded?.description, "Try again?");
 ```
 
 - [ ] **Step 2: Run them** → FAIL.
-- [ ] **Step 3: Implement.** Errors record in `onAutoClose` only; pop-ups filed for having an action keep today's behavior. Entries read from storage with tone "error" go through `splitReference`, then `splitWords`. Tell Jason from the bell calls `tellJason`, then shows `toast.success("Jason knows")`, or the "That didn’t send" card with `keep: false`. `KeptRow` renders a link when there is an `href`, so it still works after a reload.
+- [ ] **Step 3: Implement.** Errors record in `onAutoClose` only; pop-ups filed for having an action keep today's behavior. An error closed by hand no longer flies toward the bell as it leaves, since nothing is filed: in `theme.css`, a card being hovered or holding focus takes the plain exit (a hovered pop-up never times out). Entries read from storage with tone "error" go through `splitReference`, then `splitWords`. Tell Jason from the bell calls `tellJason`, then shows `toast.success("Jason knows")`, or the "That didn’t send" card with `keep: false`. `KeptRow` renders a link when there is an `href`, so it still works after a reload.
 - [ ] **Step 4: Run them** → PASS.
 - [ ] **Step 5: Commit** `feat(errors): the bell keeps only errors that left by themselves`.
 
@@ -412,7 +412,7 @@ assert.equal(coded?.description, "Try again?");
 ```
 
 - [ ] **Step 2: Run it** → FAIL.
-- [ ] **Step 3: Implement.** An `offline` intent already means "safe to send twice", so `runToastAction` offers Try again exactly when one is given; its key is `reminder:${offline.subject}`. Open cards are kept in a map by key, and starting a save under a key dismisses the card there. The contact saves listed above move into `runEdit`:
+- [ ] **Step 3: Implement.** An `offline` intent already means "safe to send twice", so `runToastAction` offers Try again exactly when one is given; its key is `reminder:${offline.subject}`. Open cards are kept in a map from key to the pop-up's id, and starting a save under a key dismisses the card there. The key can't be the id itself: sonner drops a pop-up sent again under an id it dismissed less than 200ms before, and a save can fail faster than that. The contact saves listed above move into `runEdit`:
   - `runEdit` shows a pencil icon. `runToastAction` shows a bell when it has an `offline` intent, since only reminders have one.
   - A card dismissed because a newer save took its key is finished: if its own Try again is still running and then fails, it does not come back.
   - Their optimistic update goes inside `save`, so a retry shows it again. Their rollback goes in `onFailure`.
@@ -520,6 +520,21 @@ assert.match(res.problem.ref, /^[0-9a-f]{8}$/);
 - [ ] **Step 5: Add "## Errors" to `docs/brand.md`** after "Forms", as bullets: the three-row button rule from the spec; two lines split at " — "; what never appears in the words; `toast.failure(result)` for returned failures, `runEdit` for saves that are safe to repeat, and `retry` never on anything that creates, sends or charges; red is only the dot.
 - [ ] **Step 6: Run** both guards and `node scripts/list-source-readers.mjs --update` → PASS.
 - [ ] **Step 7: Commit** `feat(errors): plain words everywhere, with a guard`.
+
+---
+
+### Task 12: Room on the settings page (run before Task 11)
+
+The pop-up's code is on every page, and it takes `/settings` from 398 KB to 403 KB of a 400 KB limit (`scripts/check-bundle-budget.mjs`). The limit is meant to go down, so this makes room instead of raising it.
+
+**Files:**
+- Modify: `src/components/settings/data-settings.tsx`, `delete-data-dialog.tsx`, `delete-account-dialog.tsx`
+
+- [ ] **Step 1: Measure.** `npm run build`, then `node scripts/dev/bundle-report.mjs --json <file>`; note `app_js_gz_kb` for `/settings`, `/capture`, `/dashboard`, `/` and `/pricing`.
+- [ ] **Step 2: Load the two delete dialogs when they are first opened**, with `next/dynamic` and `ssr: false`, the way `note-batch-result.tsx` loads its dialog. The buttons that open them stay on the page as they are, with the same words and look. The first press opens the dialog, focus goes into it and comes back to the button, and reopening starts empty as today. What the dialogs do, and the typed confirmation, don't change.
+- [ ] **Step 3: Measure again.** Expected: `/settings` at 398 KB or less, and `check-bundle-budget.mjs` exits 0. If it isn't, find the next thing on that page that only matters after a press.
+- [ ] **Step 4: Run** the smokes that read these files, the typecheck and eslint on them → PASS.
+- [ ] **Step 5: Commit** `perf(settings): load the delete dialogs when they are opened`.
 
 ---
 
