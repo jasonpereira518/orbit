@@ -270,6 +270,15 @@ console.log("Within-file dedupe");
   check("the kept row is filled in from the duplicate", ada?.title === "Programmer" && ada?.phone === "+44 20 7946 0000", show(ada));
   const bobs = rows.filter((r) => r.fullName.toLowerCase() === "bob smith");
   check("same name + same phone digits collapses; a different phone does not", bobs.length === 2, show(bobs));
+  const maya = (tel: string) => ["BEGIN:VCARD", "VERSION:3.0", "FN:Maya Chen", `TEL:${tel}`, "END:VCARD"];
+  const written = parseContactsFile([...maya("+1 (415) 555-0132"), ...maya("415-555-0132"), ...maya("+1 212 555 0132")].join("\n")).rows;
+  check("a number with its country code is the same one without", written.length === 2, show(written));
+  const noted = (note: string) => [...maya("415-555-0132").slice(0, -1), `NOTE:${note}`, "END:VCARD"];
+  const both = parseContactsFile([...noted("Met at PyCon."), ...noted("Allergic to nuts.")].join("\n")).rows;
+  check("  and the notes of both are kept", both.length === 1 && both[0].notes === "Met at PyCon.\n\nAllergic to nuts.", show(both));
+  const profile = (slug: string, tel: string) => ["BEGIN:VCARD", "VERSION:3.0", "FN:Maya Chen", `TEL:${tel}`, `URL:https://www.linkedin.com/in/${slug}`, "END:VCARD"];
+  const two = parseContactsFile([...profile("maya-1", "+1 (415) 555-0132"), ...profile("maya-2", "415-555-0132")].join("\n")).rows;
+  check("  but two LinkedIn profiles are two people", two.length === 2 && two.every((r) => r.linkedinUrl), show(two));
   check("…and the collapsed Bob gained the company", bobs.some((b) => b.company === "Acme"), show(bobs));
   check(
     "a shared role address (info@) is not an identity — two people stay two",

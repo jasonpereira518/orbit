@@ -96,11 +96,7 @@ function checkText(where: string, text: string) {
     if (broken(text))
       problems.push(`${where}  [${rule}]  ${text.slice(0, 90)}`);
   }
-  // These three keep theirs until #775 lands (consistency PR 12b).
-  if (
-    text.trimEnd().endsWith("!") &&
-    !/\/outreach\/(campaign-workspace|find-prospects-search|linkedin-browser-use-dialog)\.tsx/.test(where)
-  )
+  if (text.trimEnd().endsWith("!"))
     problems.push(`${where}  [trailing "!"]  ${text.slice(0, 90)}`);
 }
 

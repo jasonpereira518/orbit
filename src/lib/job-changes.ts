@@ -135,6 +135,23 @@ function titleKey(title: string | null | undefined): string {
     .trim();
 }
 
+const SHORT_FOR: Record<string, string> = {
+  sr: "senior", snr: "senior", jr: "junior", mgr: "manager", dir: "director", assoc: "associate", asst: "assistant",
+  vp: "vice president", svp: "senior vice president", evp: "executive vice president", avp: "assistant vice president",
+  ceo: "chief executive officer", cto: "chief technology officer", cfo: "chief financial officer", coo: "chief operating officer",
+  cmo: "chief marketing officer", cio: "chief information officer", gm: "general manager", md: "managing director",
+  swe: "software engineer", cofounder: "co founder",
+};
+const PM_IS = ["product manager", "project manager", "program manager"];
+
+/** "VP of Engineering" and "Vice President, Engineering": one title in two spellings, so no change of job. */
+function sameTitle(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((title) =>
+    titleKey(title).split(" ").filter((word) => !["of", "the", "and"].includes(word)).map((word) => SHORT_FOR[word] ?? word).join(" "));
+  // "PM" is any of the three, which are not each other.
+  return x === y || PM_IS.some((role) => x.replace(/\bpm\b/, role) === y.replace(/\bpm\b/, role));
+}
+
 /**
  * Whether a freshly reported current role is one of the stored current roles: same
  * employer family, and the same title when both sides name one. What the cheap re-check
@@ -150,7 +167,7 @@ export function isStoredCurrentRole(
     (s) =>
       s.isCurrent &&
       employerKey(s.organization) === key &&
-      (!s.title || !role.title || titleKey(s.title) === titleKey(role.title))
+      (!s.title || !role.title || sameTitle(s.title, role.title))
   );
 }
 
@@ -173,7 +190,7 @@ function hashKey(parts: Array<string | number | null>): string {
  * Returns nothing without a baseline, so a contact's first-ever history never reads as a
  * string of career changes.
  */
-export function detectJobChanges(before: JobBaseline, after: IncomingExperience[]): DetectedJobChange[] {
+export function detectJobChanges(before: JobBaseline, after: IncomingExperience[], now: Date = new Date()): DetectedJobChange[] {
   if (!before.hasBaseline) return [];
 
   const prevCurrent = before.roles.filter((r) => r.isCurrent && employerKey(r.organization));
@@ -196,8 +213,13 @@ export function detectJobChanges(before: JobBaseline, after: IncomingExperience[
     const key = employerKey(role.organization);
     if (prevKeys.has(key)) {
       // Same employer family: a new title there is a promotion or a change of role.
-      const prev = prevCurrent.find((r) => employerKey(r.organization) === key)!;
-      if (prev.title && role.title && titleKey(prev.title) !== titleKey(role.title)) {
+      // Somebody may hold two at once, "Co-Founder" and "CEO". Neither replaced the other, so one
+      // found beside all they had is news only when it has just begun.
+      const titled = prevCurrent.filter((r) => r.title && employerKey(r.organization) === key);
+      const gone = titled.find((r) => !nextCurrent.some((next) => next.title && isStoredCurrentRole(next, [r])));
+      const began = role.startYear !== null && isCongratsWorthy({ kind: "title_change", startedYear: role.startYear, startedMonth: role.startMonth }, now);
+      const prev = gone ?? (began ? titled[0] : undefined);
+      if (prev && role.title && !isStoredCurrentRole(role, titled)) {
         changes.push({
           kind: "title_change",
           fromOrg: prev.organization,

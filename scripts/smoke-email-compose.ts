@@ -117,6 +117,8 @@ async function main() {
     check("an empty body is refused", !empty.ok && empty.reason === "empty_body");
     const long = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "x".repeat(201), body: "Hi", contactId: null, fromName: null });
     check("an over-long subject is refused", !long.ok && long.reason === "too_long");
+    const letter = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "Hi", body: `${"An update. ".repeat(460)}Reply by Friday.`, contactId: null, fromName: null });
+    check("so is an over-long body, never sent without its ending", !letter.ok && letter.reason === "too_long", JSON.stringify(letter));
 
     await resetBucket();
     const ok = await sendComposed(USER, {
