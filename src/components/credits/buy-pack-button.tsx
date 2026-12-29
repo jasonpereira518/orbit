@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { startCreditPackCheckout } from "@/actions/billing";
 import { Button } from "@/components/ui/button";
+import { InlineError } from "@/components/ui/error-card";
 import { friendlyError } from "@/lib/errors";
 import { CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
 
@@ -21,9 +22,9 @@ export function BuyPackButton({
   label?: string;
 }) {
   const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ words: string; ref?: string } | null>(null);
   return (
-    <span className="inline-flex flex-col gap-1">
+    <div className="inline-flex flex-col gap-1">
       <Button
         size={size}
         variant={variant}
@@ -38,9 +39,9 @@ export function BuyPackButton({
                 window.location.href = result.url;
                 return;
               }
-              setError(result.error);
+              setError({ words: result.error, ref: result.problem?.ref });
             } catch (err) {
-              setError(friendlyError(err, "Couldn’t start checkout — try again"));
+              setError({ words: friendlyError(err, "Checkout didn’t open — try again") });
             }
           })
         }
@@ -48,11 +49,14 @@ export function BuyPackButton({
         {pending && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
         {pending ? "Opening checkout…" : label}
       </Button>
-      {error && (
+      {error?.ref ? (
+        // The color is set here because this can sit in a line of muted text.
+        <InlineError signedIn problem={error} className="text-foreground" />
+      ) : error ? (
         <span role="alert" className="text-xs text-destructive">
-          {error}
+          {error.words}
         </span>
-      )}
-    </span>
+      ) : null}
+    </div>
   );
 }

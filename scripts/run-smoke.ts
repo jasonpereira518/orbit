@@ -98,6 +98,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-openrouter-oauth": "pure",
   "smoke-report-error": "pure",
   "smoke-error-toast": "pure",
+  "smoke-checkout-failure": "pglite",
   "smoke-error-screen": "pure",
   "smoke-toast-actions": "pure",
   "smoke-edit-retry": "pure",
