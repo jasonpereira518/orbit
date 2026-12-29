@@ -236,11 +236,27 @@ test("a LinkedIn message marked as sent from an email draft leaves the email to 
   await messageIn(box).fill("Hi Ottilie, here instead.");
   await press(box, "Copy and open LinkedIn");
   await press(box, "Mark as sent");
-  await expect(markedToast(page)).toBeVisible();
+  // The pointer rests on the toasts, which stops their clock. From here on it's the keyboard.
+  await markedToast(page).hover();
   await expect(box).toHaveCount(0);
   await expect(block.getByRole("button", { name: "Send email" })).toBeVisible();
   await expect(block.getByText("Sent to")).toHaveCount(0);
   await expect(textIn(block)).toHaveValue(emailTo(name));
+
+  // Nor does Undo on that message's toast take back the email, sent since.
+  await block.getByRole("button", { name: "Send email" }).press("Enter");
+  await expect(messageIn(box)).toHaveValue(emailTo(name));
+  await box.getByRole("button", { name: "Open in Gmail" }).press("Enter");
+  const mark = box.getByRole("button", { name: "Mark as sent" });
+  await expect(mark).toBeEnabled();
+  await mark.press("Enter");
+  await expect(block.getByText(`Sent to ${name} · `)).toBeVisible();
+  await expect(markedToast(page)).toHaveCount(2);
+  // The newest comes first.
+  await markedToast(page).last().getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Undone" })).toBeVisible();
+  await expect(block.getByText(`Sent to ${name} · `)).toBeVisible();
+  await expect(block.getByRole("button", { name: "Send email" })).toHaveCount(0);
 });
 
 test("a person card’s draft keeps its subject and its text", async ({ page }) => {

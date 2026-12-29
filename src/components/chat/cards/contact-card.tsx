@@ -166,7 +166,8 @@ function PersonTools({
         setSent({ at });
         setDraftOpen(false);
       },
-      onUndone: () => {
+      onUndone: (channel) => {
+        if (channel !== "email") return;
         setSent(null);
         setDraftOpen(true);
       },

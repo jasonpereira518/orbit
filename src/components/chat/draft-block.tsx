@@ -290,7 +290,9 @@ function DraftEditorBlock({
       onSent: (at, channel) => {
         if (channel === draft.channel) setSent({ at });
       },
-      onUndone: () => setSent(null),
+      onUndone: (channel) => {
+        if (channel === draft.channel) setSent(null);
+      },
     });
   }
 

@@ -507,7 +507,7 @@ export function ComposeDialog({
     router.refresh();
     return () => {
       changeHeld(userId, owner, tab, (h) => ({ ...h, ...putBack(h, tab, sent) }));
-      request.onUndone?.();
+      request.onUndone?.(tab);
       router.refresh();
     };
   }

@@ -52,10 +52,10 @@ export type ComposeRequest = {
   returnTo?: string;
   /**
    * The email is queued, or the message was marked as sent; `onUndone` follows if Undo takes it
-   * back. `at` is when it goes or went, as an ISO time, and `channel` the tab it left from.
+   * back. `at` is when it goes or went, as an ISO time, and `channel`, in both, the tab it left from.
    */
   onSent?: (at: string, channel: ComposeChannel) => void;
-  onUndone?: () => void;
+  onUndone?: (channel: ComposeChannel) => void;
 };
 
 /** A waiting or failed email, opened again to be changed. Sent from that window, one from chat still counts as its answer's draft. */
