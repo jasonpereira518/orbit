@@ -162,6 +162,16 @@ export function ErrorFallback({
   );
 }
 
+/**
+ * Draws nothing. The root layout has it so that this file and what it imports are part of the
+ * layout's code, which every page under it shares. A page's first load holds the error boundary of
+ * each level above it, and each comes with its own copy of whatever the layouts don't have: without
+ * this an app page downloaded this screen twice, and the words for every error with it.
+ */
+export function SharedErrorScreen() {
+  return null;
+}
+
 type Report = {
   sending: boolean;
   outcome: (Pick<CardView, "phase" | "title"> & { reason?: string | null }) | null;
