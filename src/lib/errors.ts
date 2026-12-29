@@ -1,4 +1,8 @@
-import { AI_ACCESS_MESSAGES, MANAGED_PROVIDER_FAILURE_MESSAGE } from "@/lib/ai-access-copy";
+import {
+  AI_ACCESS_MESSAGES,
+  MANAGED_LIMIT_MESSAGES,
+  MANAGED_PROVIDER_FAILURE_MESSAGE,
+} from "@/lib/ai-access-copy";
 import { rememberRef, takeRef } from "@/lib/error-ref";
 
 /**
@@ -206,6 +210,31 @@ const AI_FAILURE_COPY = {
     `That ${p} model isn’t available — pick another in Settings`,
   other: (p: string) => `${p} couldn’t answer that — try again in a moment`,
 } as const;
+
+/** The refusals that moving plan or buying a pack answers. Lifetime has neither to offer. */
+const PLAN_FIXES: ReadonlySet<string> = new Set([
+  MANAGED_LIMIT_MESSAGES.free,
+  MANAGED_LIMIT_MESSAGES.orbit,
+  MANAGED_LIMIT_MESSAGES.max,
+]);
+
+/** The other AI failures a person can fix, in AI settings. Waiting fixes the rest. */
+const AI_SETTINGS_FIXES: ReadonlySet<string> = new Set([
+  ...AI_ACCESS_MESSAGES,
+  AI_KEY_REJECTED_MESSAGE,
+  ...AI_PROVIDER_LABELS.flatMap((label) =>
+    [AI_FAILURE_COPY.auth, AI_FAILURE_COPY.quota, AI_FAILURE_COPY.model_unavailable].map((template) => template(label))
+  ),
+]);
+
+/**
+ * Where a person goes to fix this failure, or null. Exact words only: "Couldn’t create that
+ * API key" is about Orbit's own keys, not AI.
+ */
+export function aiFixFor(words: string): "ai-settings" | "plan" | null {
+  if (PLAN_FIXES.has(words)) return "plan";
+  return AI_SETTINGS_FIXES.has(words) ? "ai-settings" : null;
+}
 
 /**
  * The reference appended to a failure that is stored as one string (an import row), whose real

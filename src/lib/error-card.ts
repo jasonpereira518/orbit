@@ -1,0 +1,181 @@
+/**
+ * What an error card says, which button it has, and what a press does. No React, so the
+ * pop-up, the bell, the whole-page screen and checkout all decide the same way.
+ *
+ * It ships with every page, so it imports nothing heavy and nothing from the server.
+ *
+ * The rule: if the person can fix it, the button is the fix; if it may work next time, Try
+ * again; otherwise Tell Jason.
+ */
+import { takeRef } from "@/lib/error-ref";
+import {
+  DATABASE_OUTAGE_MESSAGE,
+  OFFLINE_MESSAGE,
+  TIMEOUT_MESSAGE,
+  aiFixFor,
+  friendlyError,
+  splitReference,
+  splitWords,
+} from "@/lib/errors";
+import { tellJason } from "@/lib/tell-jason";
+
+export type Problem = {
+  words: string;
+  /** The caller's own second line. When given, `words` is not split. */
+  detail?: string;
+  ref?: string | null;
+  /** The caller's own button. */
+  fix?: { label: string; onPress: (event?: unknown) => void };
+  /** Do it again: resolves when it worked, rejects when it didn't. */
+  retry?: () => Promise<void>;
+  /** false: never offer Tell Jason. */
+  report?: boolean;
+};
+
+export type CardButton =
+  | { kind: "fix"; label: string; href?: string }
+  | { kind: "retry"; label: string }
+  | { kind: "tell"; label: string };
+
+export type CardView = {
+  phase: "shown" | "trying" | "still" | "sending" | "sent" | "unsent" | "done";
+  title: string;
+  detail: string | null;
+  button: CardButton | null;
+};
+
+export type ErrorCard = {
+  problem: Problem;
+  /** The same object until something changes, so `useSyncExternalStore` can read it. */
+  view(): CardView;
+  subscribe(listener: () => void): () => void;
+  /** Ignored while trying or sending. */
+  press(event?: unknown): Promise<void>;
+};
+
+const TRY_AGAIN: CardButton = { kind: "retry", label: "Try again" };
+const TELL_JASON: CardButton = { kind: "tell", label: "Tell Jason" };
+const AI_FIXES = {
+  "ai-settings": { kind: "fix", label: "Open AI settings", href: "/settings#settings-ai" },
+  plan: { kind: "fix", label: "See plans and credits", href: "/settings#settings-plan" },
+} as const satisfies Record<string, CardButton>;
+
+/** A second line that adds nothing beside a button saying the same. */
+const ONLY_TRY_AGAIN = /^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i;
+
+/** Takes a stored "(ref …)" off the words, so it is never shown or sent as text. */
+function withoutCode(problem: Problem): Problem {
+  const { message, ref } = splitReference(problem.words);
+  return { ...problem, words: message, ref: problem.ref || ref };
+}
+
+function firstButton({ words, fix, retry, report }: Problem): CardButton | null {
+  if (fix) return { kind: "fix", label: fix.label };
+  // Nothing could be sent or saved, so there is nothing to press.
+  if (words === OFFLINE_MESSAGE || words === DATABASE_OUTAGE_MESSAGE) return null;
+  const aiFix = aiFixFor(words);
+  if (aiFix) return AI_FIXES[aiFix];
+  if (retry) return TRY_AGAIN;
+  return report === false ? null : TELL_JASON;
+}
+
+function firstView(problem: Problem): CardView {
+  const lines =
+    problem.detail === undefined
+      ? splitWords(problem.words)
+      : { title: problem.words, detail: problem.detail };
+  const button = firstButton(problem);
+  const repeatsButton = button?.kind === "retry" && ONLY_TRY_AGAIN.test(lines.detail ?? "");
+  return { phase: "shown", title: lines.title, detail: repeatsButton ? null : lines.detail, button };
+}
+
+function stillTitle(title: string): string {
+  if (title.startsWith("Couldn’t ")) return `Still couldn’t ${title.slice("Couldn’t ".length)}`;
+  const unsaved = title.match(/^(That\b.*) didn’t save$/);
+  return unsaved ? `${unsaved[1]} still didn’t save` : "That still didn’t work";
+}
+
+export function createErrorCard(problem: Problem, send: typeof tellJason = tellJason): ErrorCard {
+  // What the card is about now. A retry can fail a different way, which replaces it.
+  let subject = withoutCode(problem);
+  let view = firstView(subject);
+  const listeners = new Set<() => void>();
+
+  function show(next: CardView) {
+    view = next;
+    for (const listener of listeners) listener();
+  }
+
+  async function tryAgain(retry: () => Promise<void>) {
+    show({ ...view, phase: "trying" });
+    try {
+      await retry();
+    } catch (err) {
+      showSecondFailure(err);
+      return;
+    }
+    show({ ...view, phase: "done", button: null });
+  }
+
+  function showSecondFailure(err: unknown) {
+    const words = friendlyError(err, subject.words);
+    const ref = takeRef(words);
+
+    if (words !== subject.words && words !== TIMEOUT_MESSAGE) {
+      // No retry and none of the first failure's own lines: this is news of its own.
+      subject = withoutCode({ words, ref, report: subject.report });
+      show(firstView(subject));
+      return;
+    }
+
+    if (ref) subject = { ...subject, ref };
+    const button = subject.report === false ? null : TELL_JASON;
+    show({
+      phase: "still",
+      title: stillTitle(view.title),
+      // Only promised when there is a button to tell him with.
+      detail: button ? "Jason can look into it" : null,
+      button,
+    });
+  }
+
+  async function tell() {
+    show({ ...view, phase: "sending" });
+    const { words, detail, ref = null } = subject;
+    const result = await send({ words: detail ? `${words} — ${detail}` : words, ref });
+    show(
+      result.sent
+        ? {
+            phase: "sent",
+            title: "Jason knows",
+            detail: "He’ll see what went wrong, so there’s nothing to explain",
+            button: null,
+          }
+        : {
+            phase: "unsent",
+            title: "That didn’t send",
+            detail: result.message ?? "Try again in a moment",
+            button: TELL_JASON,
+          }
+    );
+  }
+
+  return {
+    problem,
+    view: () => view,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async press(event) {
+      if (view.phase === "trying" || view.phase === "sending") return;
+      // A card with nothing left to do (sent, done, offline) has no button to press.
+      const kind = view.button?.kind;
+      if (kind === "fix") subject.fix?.onPress(event);
+      else if (kind === "retry" && subject.retry) await tryAgain(subject.retry);
+      else if (kind === "tell") await tell();
+    },
+  };
+}
