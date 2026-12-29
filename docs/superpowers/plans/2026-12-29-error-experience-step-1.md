@@ -245,7 +245,8 @@ export type CardView = {
   button: CardButton | null;
 };
 export type ErrorCard = {
-  problem: Problem;
+  /** What the card is about now, words and detail without a code. */
+  readonly problem: Problem;
   view(): CardView;                      // same object until something changes
   subscribe(listener: () => void): () => void;
   press(event?: unknown): Promise<void>; // ignored while trying or sending
@@ -296,7 +297,7 @@ assert.deepEqual(card.view(), { phase: "still", title: "Still couldn’t save th
 ```
 
 - [ ] **Step 2: Run them** → FAIL.
-- [ ] **Step 3: Implement.** The card takes any "(ref …)" off its words first (`splitReference`) and uses that code when it wasn't given one, so a stored message nobody cleaned still can't show it or send it in the text. Order for the first view: the caller's `fix`; offline or outage (none); `aiFixFor`; `retry`; Tell Jason unless `report` is false; none. "Only says try again" is `/^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i`. After a failed retry, run the error through `friendlyError(err, problem.words)`: the same words, or a timeout, give the "still" view; any other words give the first view for those words, without `retry`. `aiFixFor` returns `"plan"` for `MANAGED_LIMIT_MESSAGES.free`, `.orbit` and `.max`, and `"ai-settings"` for the rest of `AI_ACCESS_MESSAGES`, `AI_KEY_REJECTED_MESSAGE`, and each provider label's `auth`, `quota` and `model_unavailable` message.
+- [ ] **Step 3: Implement.** The card takes any "(ref …)" off its words first (`splitReference`) and uses that code when it wasn't given one, so a stored message nobody cleaned still can't show it or send it in the text. Order for the first view: the caller's `fix`; offline or outage (none); `aiFixFor`; `retry`; Tell Jason unless `report` is false; none. "Only says try again" is `/^(please )?try (that |it )?again( in a (moment|minute|little while))?\??$/i`. After a failed retry, run the error through `friendlyError(err, problem.words)`: the same words, or a timeout, give the "still" view; any other words give the first view for those words, without `retry`. `aiFixFor` returns `"plan"` for `MANAGED_LIMIT_MESSAGES.free`, `.orbit` and `.max`, and `"ai-settings"` for the rest of `AI_ACCESS_MESSAGES` except `MANAGED_PROVIDER_FAILURE_MESSAGE` (Orbit's own AI didn't answer: not the person's to fix), `AI_KEY_REJECTED_MESSAGE`, and each provider label's `auth`, `quota` and `model_unavailable` message.
 - [ ] **Step 4: Run them** → PASS.
 - [ ] **Step 5: Commit** `feat(errors): one place decides an error's words and button`.
 
