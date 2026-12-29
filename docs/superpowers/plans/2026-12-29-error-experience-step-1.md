@@ -409,6 +409,7 @@ assert.equal(coded?.description, "Try again?");
 // runEdit whose save throws a UserFacingError → no Try again (the same words would come back)
 // runEdit fails under key "contact:1:name", then again under the same key → the first card is dismissed before save runs
 // …and if that first card was still trying, and then fails → it is not sent again
+// the save fails, the person types more, Try again works → the editor stays open with what they typed
 ```
 
 - [ ] **Step 2: Run it** → FAIL.
@@ -416,6 +417,8 @@ assert.equal(coded?.description, "Try again?");
   - `runEdit` shows a pencil icon. `runToastAction` shows a bell when it has an `offline` intent, since only reminders have one.
   - A card dismissed because a newer save took its key is finished: if its own Try again is still running and then fails, it does not come back.
   - Their optimistic update goes inside `save`, so a retry shows it again. Their rollback goes in `onFailure`.
+  - A retry can finish after the person has moved on. When it works, it closes an editor only if that editor still holds exactly what was saved, for the same reminder or interaction, and it never loads another interaction's details over the open one. Otherwise what they typed since would be lost. The success pop-up and `router.refresh()` still happen.
+  - Pressing a card's button while a dialog or sheet is open works, and doesn't close the dialog or lose what is typed in it.
   - Keys: `contact:<id>:<name | field | cadence | kind | pin | order>`, `interaction:<id>`, `action-item:<id>`, `reminder:<id>:note`.
   - `contact-profile-overview` throws when `!res.ok` instead of toasting twice.
   - Both reminder call sites that emit `reminder.done` for the guided tour pass it as `afterRetry` too.
