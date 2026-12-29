@@ -104,10 +104,10 @@ describe("reportedFailure", () => {
     assert.equal(error.mock.callCount() + warn.mock.callCount(), 0);
   });
 
-  it("reports an unknown fault and puts the reference in the message", () => {
+  it("reports an unknown fault and returns the reference beside the message", () => {
     const out = reportedFailure(new Error("kaboom"), "Could not save", { where: "test.fault" });
+    assert.equal(out.error, "Could not save");
     assert.match(out.ref ?? "", /^[0-9a-f]{8}$/);
-    assert.ok(out.error.includes(out.ref as string));
     assert.equal(error.mock.callCount(), 1);
     assert.match(firstArg(error), /^\[orbit:test\.fault\] ref=[0-9a-f]{8}$/);
   });
