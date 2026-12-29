@@ -436,7 +436,6 @@
     "src/components/contacts/people-list-shell.tsx",
     "src/components/events/edit-event-dialog.tsx",
     "src/components/feedback/feedback-panel.tsx",
-    "src/components/outreach/unified-outreach-hub.tsx",
     "src/components/settings/integrations-dialog.tsx",
     "src/components/ui/segmented-control.tsx"
   ],
