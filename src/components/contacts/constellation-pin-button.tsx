@@ -2,11 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { Check, Loader2, Plus, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
 import { setConstellationPin } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 
 type Pin = "in" | "out" | null;
 

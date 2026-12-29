@@ -22,39 +22,18 @@
  *     shape shows a paragraph about Server Components; in development it shows raw
  *     provider bodies. Use `friendlyError(err, "<copy>")`.
  *   - No `toast.error(res.error)` where `res` can carry a code. Use `toast.failure(res)`.
+ *   - `toast` comes from `@/lib/toast`, never straight from sonner, which would show an error
+ *     with no button and nothing in the bell.
  *
  * Run: npx tsx scripts/smoke-toast-copy.ts
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { finishCopy, type FinishSummary } from "../src/lib/imports/import-finish";
 import { unfinishedLine, type QueuedImport } from "../src/lib/imports/import-queue";
 
 const ROOT = "src";
 const TOAST_CALL = /\btoast\.(error|failure|success|message|warning|info)\(/g;
-
-/**
- * The action files whose failures come back as words with a code beside them (`actionFailure`,
- * `UserFacingError`). `toast.error(res.error)` shows the words and drops the code, so a report
- * could no longer be matched to its error; `toast.failure(res)` takes both.
- */
-const CODED_ACTIONS = [
-  "calendar-prep",
-  "calendar",
-  "capture-jobs",
-  "capture",
-  "chat-imports",
-  "chat",
-  "events",
-  "ignored-people",
-  "imports",
-  "linkedin-connections",
-  "linkedin-export-files",
-  "meetings",
-  "outreach",
-  "scan",
-];
-const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join("|")})"`);
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -63,6 +42,21 @@ function walk(dir: string): string[] {
     return /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
 }
+
+/**
+ * The action files whose failures come back as words with a code beside them.
+ * `toast.error(res.error)` shows the words and drops the code, so a report could no longer be
+ * matched to its error; `toast.failure(res)` takes both.
+ */
+const CODED_ACTIONS = walk("src/actions")
+  .filter((file) => /\b(?:actionFailure|reportedFailure)\(/.test(readFileSync(file, "utf8")))
+  .map((file) => basename(file, ".ts"));
+// A guard on the guard: with the helpers renamed, no file would be covered and all would pass.
+if (!CODED_ACTIONS.length) throw new Error("no action returns a code — have the helpers been renamed?");
+const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join("|")})"`);
+
+/** What a file takes from sonner itself. */
+const SONNER_IMPORT = /\b(?:import|export)\s([^;]*?)\sfrom\s+["']sonner["']/g;
 
 /** Index of the paren that closes the call whose argument list starts at `i`. */
 function callEnd(src: string, i: number): number {
@@ -128,6 +122,12 @@ for (const file of walk(ROOT)) {
   const src = readFileSync(file, "utf8");
   const line = (at: number) => src.slice(0, at).split("\n").length;
   const coded = IMPORTS_CODED_ACTION.test(src);
+
+  for (const m of src.matchAll(SONNER_IMPORT)) {
+    if (file !== join(ROOT, "lib", "toast.tsx") && /\btoast\b|\*/.test(m[1])) {
+      problems.push(`${file}:${line(m.index!)}  [toast from sonner — import it from "@/lib/toast"]`);
+    }
+  }
 
   for (const m of src.matchAll(TOAST_CALL)) {
     toastCalls++;

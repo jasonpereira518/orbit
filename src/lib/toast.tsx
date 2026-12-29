@@ -7,11 +7,9 @@ import {
   type Action,
   type ExternalToast,
 } from "sonner";
-import { ErrorCardBody } from "@/components/ui/error-card";
-import { ExpandableMessage, needsSeeMore } from "@/components/ui/expandable-message";
-import { ExpandableText } from "@/components/ui/expandable-text";
+import { errorCardContent, maybeExpandable, maybeExpandableDescription } from "@/components/ui/toast-content";
 import { keepNotification } from "@/lib/kept-notifications";
-import { createErrorCard, type CardView, type Problem } from "@/lib/error-card";
+import { createErrorCard, ownLines, type CardView, type ErrorCard, type Problem } from "@/lib/error-card";
 import { takeRef } from "@/lib/error-ref";
 import { OFFLINE_MESSAGE, friendlyError } from "@/lib/errors";
 import { isOffline, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
@@ -20,47 +18,6 @@ import type { OfflineIntent } from "@/lib/offline-queue";
 
 /** Said when a change is held for later instead of sent. */
 export const QUEUED_OFFLINE_COPY = "You’re offline — this will sync when you reconnect";
-
-function maybeExpandable(message: ReactNode, onLayoutChange?: () => void) {
-  if (typeof message !== "string" || !needsSeeMore(message)) return message;
-  return <ExpandableMessage message={message} onLayoutChange={onLayoutChange} />;
-}
-
-/**
- * Give a long description a "See more" instead of just cutting it off.
- *
- * The title has had an expander for a while; the description was clamped at
- * three lines with an ellipsis and no way past it, so anything a caller put
- * beyond that was simply unreadable. `ExpandableText` measures rather than
- * counting characters, so the control only appears when the text genuinely
- * overflows — a three-line description shows no button at all.
- *
- * Expanded it is still capped: the content column in `ui/sonner.tsx` has a
- * max height and scrolls, which is what stops a stack trace turning the toast
- * into a full-height panel. The clamp lives here rather than on
- * `classNames.description`, because a clamp on the wrapper would keep cutting
- * at three lines no matter what this expanded to.
- */
-function maybeExpandableDescription(
-  data?: ExternalToast,
-  onLayoutChange?: () => void
-): ExternalToast | undefined {
-  if (!data || typeof data.description !== "string") return data;
-  return {
-    ...data,
-    description: (
-      <ExpandableText
-        text={data.description}
-        lines={3}
-        // `classNames.description` sizes the wrapper; this matches it on the
-        // paragraph, which `ExpandableText` otherwise renders at `text-sm`.
-        className="text-[13px] leading-5 text-muted-foreground"
-        buttonClassName="orbit-toast-expander"
-        onLayoutChange={onLayoutChange}
-      />
-    ),
-  };
-}
 
 type Send = (title: ReactNode, data?: ExternalToast) => string | number;
 
@@ -262,7 +219,7 @@ function plain(
 ): string | number {
   const fn = (t: ReactNode, d?: ExternalToast) => sonnerToast[variant](t, d);
   return deduped(variant, message, data, (d) => {
-    const rest = d?.id !== undefined && callOff.has(d.id) ? takeOver(d.id, stripKeep(d)) : stripKeep(d);
+    const rest = d?.id !== undefined && liveCards.has(d.id) ? takeOver(d.id, stripKeep(d)) : stripKeep(d);
     const isError = variant === "error";
     if (d?.keep === false || !(isError || d?.action)) return send(fn, message, rest);
     return withKeep(() => keptFrom(isError ? "error" : "action", message, d), rest, (dd) =>
@@ -287,19 +244,30 @@ const isBusy = (phase: CardView["phase"]) => phase === "trying" || phase === "se
 /** There is something here the person has not dealt with. */
 const isOpen = (phase: CardView["phase"]) => !isBusy(phase) && phase !== "sent" && phase !== "done";
 
-/**
- * Calls off the card under each id. A press can outlast its card, so a card that was replaced,
- * or taken down by code, has to be told not to show what came of it.
- */
-const callOff = new Map<string | number, () => void>();
+type LiveCard = {
+  card: ErrorCard;
+  /** False once it was closed by hand, until what it was doing brings it back. */
+  up: boolean;
+  /** Replaced, or taken down by code. */
+  calledOff: boolean;
+};
+
+/** The cards on screen, and those closed while a press on them was still running. */
+const liveCards = new Map<string | number, LiveCard>();
+
+/** A press can outlast its card, so the card has to be told not to show what came of it. */
+function callOff(id: string | number) {
+  const live = liveCards.get(id);
+  if (live) live.calledOff = true;
+  liveCards.delete(id);
+}
 
 /**
  * Another kind of toast is taking a card's id. Sonner would lay it over the card and keep what
  * it doesn't name, down to a busy card's endless duration.
  */
 function takeOver(id: string | number, data: ExternalToast | undefined): ExternalToast {
-  callOff.get(id)?.();
-  callOff.delete(id);
+  callOff(id);
   return { duration: undefined, className: undefined, onAutoClose: undefined, onDismiss: undefined, ...data };
 }
 
@@ -308,13 +276,11 @@ function takeOver(id: string | number, data: ExternalToast | undefined): Externa
  * closed: sonner reports both the same way, and waits a frame first, so it is noted here.
  */
 function dismiss(id?: string | number): string | number | undefined {
-  for (const [key, off] of callOff) {
-    if (id !== undefined && key !== id) continue;
-    off();
-    callOff.delete(key);
-  }
+  for (const key of id === undefined ? [...liveCards.keys()] : [id]) callOff(key);
   return sonnerToast.dismiss(id);
 }
+
+const sameWords = (a: Problem, b: Problem) => a.words === b.words && a.detail === b.detail;
 
 /**
  * Put an error card on screen, and keep the toast around it in step: sonner's timer restarts
@@ -327,32 +293,43 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
     return showCard(problem, { ...data, keep, id: OFFLINE_ID });
   }
 
-  const card = createErrorCard(problem);
+  let card = createErrorCard(problem);
   let id = data.id;
-  let up = false;
-  let calledOff = false;
-  const off = () => {
-    calledOff = true;
-  };
-  if (id !== undefined) callOff.get(id)?.();
+  if (id !== undefined) {
+    const before = liveCards.get(id);
+    if (before?.up && sameWords(before.card.problem, card.problem)) {
+      // Its answer is on the way, and a fresh card would lose it. A repeat with a button of its
+      // own is a newer failure.
+      if (isBusy(before.card.view().phase) && !problem.retry && !problem.fix) return id;
+      // A parent may show the words its child already showed, without the code.
+      if (problem.ref === undefined && !card.problem.ref) {
+        card = createErrorCard({ ...problem, ref: before.card.problem.ref });
+      }
+    }
+    callOff(id);
+  }
+  const live: LiveCard = { card, up: false, calledOff: false };
 
   const close = () => {
     if (id !== undefined) dismiss(id);
   };
   const remeasure = () => {
     // Sonner lets go a frame after it is asked to, and a toast sent again in that frame stays.
-    if (up && !calledOff) draw();
+    if (live.up && !live.calledOff) draw();
   };
   const left = (then: ExternalToast["onDismiss"]): ExternalToast["onDismiss"] => (t) => {
-    up = false;
+    live.up = false;
     // Kept while something is running: it may yet bring the card back.
-    if (!isBusy(card.view().phase)) callOff.delete(t.id);
+    if (!isBusy(card.view().phase)) liveCards.delete(t.id);
     then?.(t);
   };
 
   const kept = (): Kept | null => {
-    const { phase, title, detail, button } = card.view();
-    if (keep === false || !up || calledOff || !isOpen(phase)) return null;
+    const view = card.view();
+    const { phase, button } = view;
+    if (keep === false || !live.up || live.calledOff || !isOpen(phase)) return null;
+    // "That didn’t send" is about the report, not about what went wrong.
+    const { title, detail } = phase === "unsent" ? ownLines(card.problem) : view;
     const { words, fix, report } = card.problem;
     const canTell = button !== null && report !== false && isFeedbackAvailable();
     return {
@@ -369,7 +346,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
 
   function draw(): string | number {
     const { phase } = card.view();
-    up = true;
+    live.up = true;
     // Sonner lays this over what the id was last given, so what has to go is named: the class
     // that flies to the bell, and a description or action, which are in the card.
     const options = {
@@ -379,7 +356,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
       onDismiss: left(data.onDismiss),
     };
     id = withKeep(kept, options, (d) =>
-      sonnerToast.error(<ErrorCardBody card={card} onLayoutChange={remeasure} onClose={close} />, {
+      sonnerToast.error(errorCardContent(card, remeasure, close), {
         ...d,
         id,
         description: undefined,
@@ -387,21 +364,21 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
         duration: isBusy(phase) ? Infinity : phase === "sent" ? SENT_MS : (data.duration ?? ERROR_MS),
       })
     );
-    callOff.set(id, off);
+    liveCards.set(id, live);
     return id;
   }
 
   card.subscribe(() => {
-    if (calledOff) return;
+    if (live.calledOff) return;
     const { phase } = card.view();
     if (phase === "done") close();
     // Trying again found the connection gone, and that has one card for everything.
     else if (card.problem.words === OFFLINE_MESSAGE && id !== OFFLINE_ID) showCard(card.problem, { ...data, keep, id });
-    else if (up) draw();
+    else if (live.up) draw();
     // They closed it while this ran. Bad news still has to reach them; good news can go unsaid.
     else if (isOpen(phase)) {
       setTimeout(() => {
-        if (!calledOff) draw();
+        if (!live.calledOff) draw();
       }, AFTER_EXIT_MS);
     }
   });
@@ -433,7 +410,7 @@ function showError(
   const problem: Problem = {
     words: message,
     detail: description ? (description as string) : undefined,
-    ref: ref === undefined ? takeRef(message) : ref,
+    ref: ref === undefined ? (takeRef(message) ?? undefined) : ref,
     fix,
     retry,
     report,

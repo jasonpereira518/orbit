@@ -164,8 +164,8 @@ async function sending() {
 async function sameWords() {
   console.log("the same words again");
   reset();
-  const first = toast.error("Couldn’t save that");
-  check("update the card that is up", toast.error("Couldn’t save that") === first && onScreen.length === 1);
+  const shown = toast.error("Couldn’t save that");
+  check("update the card that is up", toast.error("Couldn’t save that") === shown && onScreen.length === 1);
 
   const retry = async () => {};
   reset();
@@ -191,15 +191,59 @@ async function sameWords() {
 
   console.log("a repeat while the first is being reported");
   reset();
-  const answer = holdReport();
-  toast.error("Couldn’t save that");
+  let answer = holdReport();
+  const busy = toast.error("Couldn’t save that");
   void card().press();
-  check("sending", phase() === "sending");
-  toast.error("Couldn’t save that");
-  const sentSoFar = calls.length;
+  let before = calls.length;
+  check("leaves it alone", toast.error("Couldn’t save that") === busy && calls.length === before && phase() === "sending", phase());
   answer(200);
   await wait();
-  check("the first one’s answer doesn’t draw over it", calls.length === sentSoFar && phase() === "shown", phase());
+  check("…so they see its answer", last().id === busy && phase() === "sent", phase());
+
+  reset();
+  answer = holdReport();
+  toast.error("Couldn’t save that", { id: "save" });
+  void card().press();
+  toast.error("Couldn’t save your bio", { id: "save" });
+  before = calls.length;
+  check("other words under its id replace it", last().id === "save" && phase() === "shown");
+  answer(200);
+  await wait();
+  check("…and its answer doesn’t draw over them", calls.length === before && phase() === "shown", phase());
+
+  reset();
+  const first = pending();
+  toast.error("Couldn’t save that", { id: "save", retry: first.retry });
+  void card().press();
+  before = calls.length;
+  toast.error("Couldn’t save that", { id: "save" });
+  check("trying again is left alone too", calls.length === before && phase() === "trying", phase());
+  toast.error("Couldn’t save that", { id: "save", retry });
+  check("…unless the repeat has a Try again of its own", calls.length === before + 1 && phase() === "shown", phase());
+
+  reset();
+  holdReport();
+  toast.error("Couldn’t save that", { id: "save" });
+  void card().press();
+  closeByHand();
+  before = calls.length;
+  toast.error("Couldn’t save that", { id: "save" });
+  check("one they closed doesn’t keep the repeat from showing", calls.length === before + 1 && phase() === "shown");
+
+  console.log("a repeat without the code");
+  const ref = () => card().problem.ref ?? null;
+  reset();
+  toast.failure({ error: "Couldn’t save that", ref: "K7QM2F4X" });
+  toast.error("Couldn’t save that");
+  check("keeps the one the card had", ref() === "K7QM2F4X" && onScreen.length === 1, ref());
+  toast.error("Couldn’t save that", { ref: "B3D8H2N6" });
+  check("…unless it brings its own", ref() === "B3D8H2N6", ref());
+  toast.failure({ error: "Couldn’t save that", ref: null });
+  check("…or says there is none", ref() === null, ref());
+  toast.failure({ error: "Couldn’t save that", ref: "K7QM2F4X" });
+  timeOut();
+  toast.error("Couldn’t save that");
+  check("…or the card has gone", ref() === null, ref());
 }
 
 async function tryAgain() {
@@ -329,6 +373,7 @@ async function height() {
   const { onLayoutChange } = props();
   onLayoutChange();
   check("a change of height sends it again, under its own id", calls.length === 2 && calls[1].id === calls[0].id && calls[1].message !== calls[0].message);
+  check("…and for the same ten seconds", calls[1].data.duration === 10_000, calls[1].data.duration);
   timeOut();
   onLayoutChange();
   check("…but never brings back one that has gone", calls.length === 2);
@@ -367,12 +412,21 @@ async function theBell() {
   timeOut();
   check("offline twice is one row, with the later time", bell().filter((n) => n.title === "Couldn’t reach Orbit").length === 1 && saved.get("orbit:kept-notifications:v1") !== firstOffline);
 
+  let answer = holdReport();
+  toast.failure({ error: "Couldn’t load the map — try again?" });
+  void card().press();
+  answer(500);
+  await wait();
+  check("a report that didn’t send", phase() === "unsent");
+  timeOut();
+  check("…files what went wrong, not that", filed("Couldn’t load the map")?.description === "Try again?" && filed("That didn’t send") === undefined, bell());
+
   console.log("…and not what has been dealt with");
   const before = bell().length;
   toast.error("Couldn’t send a test", { keep: false });
   check("keep: false", last().data.className === undefined);
   timeOut();
-  const answer = holdReport();
+  answer = holdReport();
   toast.error("Couldn’t load the file");
   void card().press();
   check("a card that is busy doesn’t leave toward the bell", last().data.className === undefined, last().data.className);

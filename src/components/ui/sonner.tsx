@@ -261,7 +261,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           icon: "orbit-toast-icon mt-px flex size-6 shrink-0 items-center justify-center rounded-md",
           title: "text-[13px] leading-5 font-medium break-words whitespace-pre-wrap",
           // No clamp here on purpose. A string description is wrapped in
-          // `ExpandableText` by `maybeExpandableDescription` in lib/toast.tsx,
+          // `ExpandableText` by `maybeExpandableDescription` in ui/toast-content.tsx,
           // which owns the three-line clamp and the "See more" — a clamp on
           // this wrapper would keep cutting at three lines even once expanded.
           // These styles still apply to a description passed as a ReactNode,

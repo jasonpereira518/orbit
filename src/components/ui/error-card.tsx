@@ -114,7 +114,8 @@ export function ErrorCardBody({
 /** The same two lines and button on the page itself, beside what went wrong. */
 export function InlineError({ problem, ...rest }: InlineErrorProps) {
   // Keyed by what went wrong, so a parent can build `problem` as it renders without starting
-  // the card over, and a different problem gets a card of its own.
+  // the card over, and a different problem gets a card of its own. The words, second line and
+  // code are all it compares, so a new `retry` or `fix` for the same three is not picked up.
   return <InlineErrorCard key={JSON.stringify([problem.words, problem.detail, problem.ref])} problem={problem} {...rest} />;
 }
 

@@ -5,7 +5,7 @@ import {
   MANAGED_LIMIT_MESSAGES,
   MANAGED_PROVIDER_FAILURE_MESSAGE,
 } from "@/lib/ai-access-copy";
-import { createErrorCard, type Problem } from "@/lib/error-card";
+import { createErrorCard, ownLines, type Problem } from "@/lib/error-card";
 import {
   AI_KEY_REJECTED_MESSAGE,
   DATABASE_OUTAGE_MESSAGE,
@@ -376,6 +376,15 @@ describe("Tell Jason", () => {
     });
     await card.press();
     assert.deepEqual(sent.map((p) => p.words), ["Couldn’t open that", "Couldn’t open that"]);
+  });
+
+  it("still has what went wrong when the report didn’t send", async () => {
+    const { send } = recorder({ sent: false, message: null });
+    const split = createErrorCard({ words: "Couldn’t open that — it was moved" }, send);
+    const given = createErrorCard({ words: "Couldn’t send", detail: "Your draft is kept" }, send);
+    await Promise.all([split.press(), given.press()]);
+    assert.deepEqual(ownLines(split.problem), { title: "Couldn’t open that", detail: "It was moved" });
+    assert.deepEqual(ownLines(given.problem), { title: "Couldn’t send", detail: "Your draft is kept" });
   });
 
   it("shows the limiter’s words when it gave some", async () => {

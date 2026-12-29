@@ -86,14 +86,17 @@ function firstButton({ words, fix, retry, report }: Problem): CardButton | null 
   return report === false ? null : TELL_JASON;
 }
 
+/** What went wrong in two lines, whatever the card is saying by now. */
+export function ownLines({ words, detail }: Problem): Pick<CardView, "title" | "detail"> {
+  const lines = detail === undefined ? splitWords(words) : { title: words, detail };
+  return { title: lines.title, detail: lines.detail || null };
+}
+
 function firstView(problem: Problem): CardView {
-  const lines =
-    problem.detail === undefined
-      ? splitWords(problem.words)
-      : { title: problem.words, detail: problem.detail };
+  const lines = ownLines(problem);
   const button = firstButton(problem);
   const repeatsButton = button?.kind === "retry" && ONLY_TRY_AGAIN.test(lines.detail ?? "");
-  return { phase: "shown", title: lines.title, detail: repeatsButton ? null : lines.detail || null, button };
+  return { phase: "shown", title: lines.title, detail: repeatsButton ? null : lines.detail, button };
 }
 
 function stillTitle(title: string): string {

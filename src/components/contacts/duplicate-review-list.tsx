@@ -4,7 +4,6 @@ import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +18,7 @@ import {
 import type { DuplicateCandidate, DuplicatePair } from "@/lib/duplicate-review";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 function describe(c: DuplicateCandidate) {

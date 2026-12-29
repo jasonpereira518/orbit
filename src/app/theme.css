@@ -3214,7 +3214,7 @@ html [data-sonner-toaster] {
    as the icon chip and the rail, so the control reads as part of the toast
    rather than as body text. `--toast-accent` is set per type on the toast
    itself and inherits; `default` toasts set none and fall back to the app
-   accent. Set from `maybeExpandableDescription` in lib/toast.tsx. */
+   accent. Set from `maybeExpandableDescription` in ui/toast-content.tsx. */
 [data-sonner-toaster] li.orbit-toast .orbit-toast-expander {
   color: var(--toast-accent, var(--primary));
 }
