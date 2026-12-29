@@ -43,12 +43,12 @@ const minimalPerson = { name: "Sarah Chen", source_excerpt: "Coffee with Sarah."
   check("relevance defaults to null when the model omits it", parsed.people[0].relevance === null);
   const scored = multiPersonNoteParseSchema.parse({ people: [{ ...minimalPerson, relevance: 4 }] });
   check("relevance round-trips", scored.people[0].relevance === 4);
-  let threw = false;
-  try {
-    multiPersonNoteParseSchema.parse({ people: [{ ...minimalPerson, relevance: 9 }] });
-  } catch {
-    threw = true;
-  }
-  check("relevance outside 1-5 is rejected like closeness", threw);
+  const odd = multiPersonNoteParseSchema.parse({
+    people: [{ ...minimalPerson, relevance: 9, relationship_score_suggestion: 0, confidence: 92 }, minimalPerson],
+  });
+  check(
+    "a score out of range is no score, and costs nobody else in the note",
+    odd.people.length === 2 && odd.people[0].relevance === null && odd.people[0].relationship_score_suggestion === null && odd.people[0].confidence === null
+  );
 }
 console.log("\nsmoke-note-parse-schema: all checks passed");

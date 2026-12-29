@@ -45,6 +45,7 @@ import {
   clearContactFollowUpForUser,
   trackFollowUpSet,
   undoClearContactFollowUpForUser,
+  reminderToReschedule,
   requireReminderTitle,
   type ClearFollowUpSnapshot,
 } from "@/lib/reminder-writes";
@@ -80,6 +81,7 @@ import {
   snoozeReminderTo,
   unsnoozeReminder,
   type CompletionSnapshot,
+  type ClearedFollowUp,
   type DismissSnapshot,
   type SnoozeSnapshot,
 } from "@/lib/reminders";
@@ -135,8 +137,18 @@ function validSnoozeSnapshot(snap: SnoozeSnapshot): boolean {
   );
 }
 
+function validClearedFollowUp(cleared: ClearedFollowUp | undefined): boolean {
+  return (
+    cleared === undefined ||
+    (typeof cleared?.contactId === "string" &&
+      typeof cleared.previousNextFollowUpAt === "string" &&
+      !Number.isNaN(Date.parse(cleared.previousNextFollowUpAt)) &&
+      (cleared.previousFollowUpStatus === null ||
+        FOLLOW_UP_STATUSES.has(cleared.previousFollowUpStatus)))
+  );
+}
+
 function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
-  const cleared = snap?.clearedFollowUp;
   return (
     typeof snap?.reminderId === "string" &&
     REMINDER_STATUSES.has(snap.previousStatus) &&
@@ -144,12 +156,7 @@ function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
     Array.isArray(snap.closedActionItemIds) &&
     snap.closedActionItemIds.length <= 500 &&
     snap.closedActionItemIds.every((id) => typeof id === "string") &&
-    (cleared === undefined ||
-      (typeof cleared?.contactId === "string" &&
-        typeof cleared.previousNextFollowUpAt === "string" &&
-        !Number.isNaN(Date.parse(cleared.previousNextFollowUpAt)) &&
-        (cleared.previousFollowUpStatus === null ||
-          FOLLOW_UP_STATUSES.has(cleared.previousFollowUpStatus))))
+    validClearedFollowUp(snap.clearedFollowUp)
   );
 }
 
@@ -635,13 +642,7 @@ export async function scheduleContactFollowUpAt(
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { id: true, fullName: true, preferredName: true },
   }));
-  const existingRead = settle(db.query.reminders.findFirst({
-    where: and(
-      eq(reminders.userId, userId),
-      eq(reminders.contactId, contactId),
-      eq(reminders.status, "pending")
-    ),
-  }));
+  const existingRead = settle(reminderToReschedule(userId, contactId));
   const inboxId = unwrap(await inboxRead);
 
   const contact = unwrap(await contactRead);
@@ -921,13 +922,15 @@ export async function deleteReminderAction(id: string) {
   const userId = await requireUserId();
   const snapshot = await dismissReminder(userId, id);
   revalidateReminderPaths();
+  if (snapshot?.clearedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return snapshot;
 }
 
 function validDismissSnapshot(snap: DismissSnapshot): boolean {
   return (
     typeof snap?.reminderId === "string" &&
-    REMINDER_STATUSES.has(snap.previousStatus)
+    REMINDER_STATUSES.has(snap.previousStatus) &&
+    validClearedFollowUp(snap.clearedFollowUp)
   );
 }
 
@@ -940,6 +943,7 @@ export async function restoreReminderAction(rawSnapshot: DismissSnapshot) {
   if (!validDismissSnapshot(snapshot)) return { restored: false };
   const result = await restoreDismissedReminder(userId, snapshot);
   revalidateReminderPaths();
+  if (snapshot.clearedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return result;
 }
 

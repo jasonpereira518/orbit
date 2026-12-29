@@ -15,7 +15,7 @@
  * applied by the caller (`@/lib/tools/registry`), because they differ by surface and a tool
  * that decided its own presentation would have to know who was asking.
  */
-import { viewerTimeZone } from "@/lib/viewer-time-zone";
+import { opensAhead, viewerTimeZone } from "@/lib/viewer-time-zone";
 import { z } from "zod";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -58,12 +58,14 @@ import { searchMeetingPassagesFor } from "@/lib/meetings-list";
 import { listUpcomingEvents } from "@/lib/calendar-events";
 import { eventView, getMeetingContext, hhmmInZone, userTimeZone, type MeetingSelector } from "@/lib/meeting-context";
 import { addDaysYmd, ymdInZone } from "@/lib/reminder-due-bucket";
-import { freeSlots } from "@/lib/calendar-free";
+import { eventDays, freeSlots } from "@/lib/calendar-free";
 import { isPaywallError } from "@/lib/entitlements";
 import { requirePlanForSurface, requireReleasedSurface } from "@/lib/surface-visibility";
 import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-research";
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { hasHappened } from "@/lib/interaction-provenance";
 
 const BOTH = ["mcp", "chat"] as const;
 const MCP_ONLY = ["mcp"] as const;
@@ -220,7 +222,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           },
         }),
         db.query.interactions.findMany({
-          where: and(eq(interactions.userId, userId), eq(interactions.contactId, args.contactId)),
+          where: and(eq(interactions.userId, userId), eq(interactions.contactId, args.contactId), hasHappened()),
           orderBy: [desc(interactions.interactionDate)],
           limit: 10,
           columns: {
@@ -440,6 +442,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const where = and(
         eq(interactions.userId, userId),
         eq(interactions.contactId, args.contactId),
+        ...((await opensAhead(userId, args.since)) ? [] : [hasHappened()]),
         ...(since ? [gte(interactions.interactionDate, since)] : []),
         ...(until ? [lte(interactions.interactionDate, until)] : [])
       );
@@ -571,7 +574,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         target: args.target,
         alreadyKnown,
-        introducers: ranked.map((c) => ({
+        introducers: (await withShownLastTouch(userId, ranked)).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,
@@ -715,9 +718,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const words = (args.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const rows = (await listUpcomingEvents(userId, { from, to, contactId: args.contactId, limit: 200 }))
         .filter((e) => {
-          const day = ymdInZone(e.startAt, tz);
-          if (args.after && day < args.after) return false;
-          if (args.before && day > args.before) return false;
+          const days = eventDays(e, tz);
+          if (args.after && days.last < args.after) return false;
+          if (args.before && days.first > args.before) return false;
           return words.every((w) => e.title.toLowerCase().includes(w));
         })
         .slice(0, args.limit);

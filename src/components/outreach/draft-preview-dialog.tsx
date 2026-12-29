@@ -266,7 +266,7 @@ export function DraftPreviewDialog({
                 className="rounded-2xl font-mono text-xs leading-relaxed"
               />
             ) : (
-              <div className="rounded-2xl border border-border/70 bg-card p-4 text-sm leading-relaxed whitespace-pre-wrap text-ink font-[family-name:var(--font-sans)]">
+              <div className="panel p-4 text-sm leading-relaxed whitespace-pre-wrap text-ink font-[family-name:var(--font-sans)]">
                 {body || "No message draft written yet."}
               </div>
             )}

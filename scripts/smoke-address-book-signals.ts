@@ -81,6 +81,14 @@ async function main() {
   console.log("employer from a work email");
   t.check("a company domain", employerFromEmail("priya@harbor-health.com") === "Harbor Health");
   t.check("not public mail", employerFromEmail("priya@gmail.com") === null);
+  for (const domain of [
+    "comcast.net", "att.net", "verizon.net", "sbcglobal.net", "btinternet.com", "aim.com", "list.ru", "bk.ru", "wanadoo.es", "tiscali.co.uk", "yahoo.fr", "yahoo.co.uk", "hotmail.co.uk", "live.nl", "outlook.de",
+    "gmx.de", "web.de", "msn.com", "mac.com", "pm.me", "hey.com", "qq.com", "163.com", "rocketmail.com", "privaterelay.appleid.com",
+  ]) {
+    t.check(`not a mail provider: ${domain}`, employerFromEmail(`ana@${domain}`) === null, String(employerFromEmail(`ana@${domain}`)));
+  }
+  t.check("people who work at one still do", employerFromEmail("ana@corp.comcast.com") === "Comcast" && employerFromEmail("bo@att.com") === "Att");
+  t.check("a company that shares a mail brand's name", employerFromEmail("cy@live.io") === "Live" && employerFromEmail("di@mac.studio") === "Mac");
   t.check("not a university", employerFromEmail("p@cs.unc.edu") === null && employerFromEmail("p@ox.ac.uk") === null);
   t.check("not government", employerFromEmail("p@nasa.gov") === null);
   {

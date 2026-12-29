@@ -30,8 +30,9 @@ delete process.env.CLERK_SECRET_KEY;
 
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts, userSettings } from "../src/db/schema";
+import { contacts, interactions, userSettings } from "../src/db/schema";
 import { listContactsPage } from "../src/actions/contacts";
+import { buildSnapshot } from "../src/lib/extension/resolve";
 import {
   CONTACT_SORTS,
   QUIET_OPTIONS,
@@ -199,6 +200,48 @@ async function dbChecks() {
     firstQuiet.total === 4,
     `got ${firstQuiet.total} — the count has to run through the same conditions as the rows`
   );
+
+  section("A meeting still to come is not a conversation");
+  {
+    // Calendar sync moves the stamp to the furthest meeting it logs, up to 60 days ahead.
+    const booked = async (name: string, created: number, touches: { days: number; cal?: boolean }[]) => {
+      const [c] = await db
+        .insert(contacts)
+        .values({ userId: USER, fullName: name, createdAt: daysAgo(created), lastInteractionAt: daysAgo(Math.min(...touches.map((t) => t.days))) })
+        .returning();
+      nameById.set(c!.id, name);
+      await db.insert(interactions).values(
+        touches.map((t, i) => ({ userId: USER, contactId: c!.id, interactionType: "meeting", interactionDate: daysAgo(t.days), source: t.cal ? "calendar_sync" : "manual", externalId: t.cal ? `cal:${name}-${i}:${c!.id}` : null }))
+      );
+      return c!.id;
+    };
+    const quietId = await booked("I Booked Quiet", 400, [{ days: 200 }, { days: -26, cal: true }]);
+    await booked("J Booked Recent", 400, [{ days: 5 }, { days: -20, cal: true }]);
+    const tomorrowId = await booked("K Tomorrow", 400, [{ days: 150 }, { days: -0.6, cal: true }]);
+    await booked("L New Invite", 0, [{ days: -12, cal: true }]);
+    const todayId = await booked("M Dated Ahead", 400, [{ days: 300 }, { days: -0.5 }]);
+
+    await booked("N Just Imported", 3, [{ days: 200 }, { days: -26, cal: true }]);
+
+    const quietNow = await walk({ quiet: 90, sort: "last_touch" });
+    check("someone quiet stays in Gone quiet when a call is booked", quietNow.includes("I Booked Quiet"), quietNow.join(", "));
+    check("  and the day before it", quietNow.includes("K Tomorrow"), quietNow.join(", "));
+    check("  and someone imported this week, last spoken to long ago", quietNow.includes("N Just Imported"), quietNow.join(", "));
+    check("  someone you spoke to last week is still left out", !quietNow.includes("J Booked Recent"));
+    check("  and so is someone an invite added today", !quietNow.includes("L New Invite"));
+    check("a note dated a few hours ahead of UTC still counts as a conversation", !quietNow.includes("M Dated Ahead"));
+
+    const all = (await listContactsPage({ sort: "last_touch", limit: 50 })).items;
+    const shown = (id: string) => all.find((i) => i.id === id)?.lastInteractionAt;
+    const daysOld = (d: Date | null | undefined) => (d ? Math.round((Date.now() - new Date(d).getTime()) / 86_400_000) : null);
+    check("the row shows the last real conversation, not the booked one", daysOld(shown(quietId)) === 200, String(shown(quietId)));
+    check("  the day before too", daysOld(shown(tomorrowId)) === 150, String(shown(tomorrowId)));
+    check("  and a note dated ahead keeps its date", (shown(todayId)?.getTime() ?? 0) > Date.now(), String(shown(todayId)));
+    const { snapshot } = (await buildSnapshot(USER, quietId, []))!;
+    check("the extension's recent list holds what happened, not what is booked", snapshot.recentInteractions.length === 1 && daysOld(new Date(snapshot.recentInteractions[0]!.interactionDate!)) === 200, JSON.stringify(snapshot.recentInteractions));
+    const paged = await walk({ sort: "last_touch" });
+    check("paging past them drops and repeats nobody", paged.length === all.length && new Set(paged).size === all.length, `${paged.length} of ${all.length}`);
+  }
 
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));

@@ -9,8 +9,8 @@ import {
   type EmailFailureKind,
   type EmailOrigin,
 } from "@/db/schema";
-import { DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
-import { SEND_SUBJECT_MAX } from "@/lib/chat-send";
+import { cleanMessage, DRAFT_MAX_CHARS } from "@/lib/chat-draft";
+import { SEND_SUBJECT_MAX, TOO_LONG_TO_SEND } from "@/lib/chat-send";
 import { hasBlobTokenInEnv } from "@/lib/contact-avatar";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import type { ComposeChannel } from "@/lib/compose-text";
@@ -244,12 +244,12 @@ async function followUpName(userId: string, contactId: string | null, to: string
 
 /** Queue a composed email: cleaned, signed, sent after the undo window. */
 export async function sendComposed(userId: string, input: ComposeInput): Promise<ComposeResult> {
-  const body = sanitizeDraft(input.body);
+  const body = cleanMessage(input.body);
   if (!body) return { ok: false, reason: "empty_body", message: ENQUEUE_COPY.empty_body };
   if (Array.from(body).length > DRAFT_MAX_CHARS) {
-    return { ok: false, reason: "too_long", message: "That message is too long to send" };
+    return { ok: false, reason: "too_long", message: TOO_LONG_TO_SEND };
   }
-  const subject = (sanitizeDraft(input.subject) ?? "").replace(/\s+/g, " ").trim();
+  const subject = (cleanMessage(input.subject) ?? "").replace(/\s+/g, " ").trim();
   if (Array.from(subject).length > SEND_SUBJECT_MAX) {
     return { ok: false, reason: "too_long", message: "That subject is too long" };
   }
@@ -382,7 +382,15 @@ export async function retryFailedSend(userId: string, sendId: string, fromName: 
   if (!RETRYABLE_ORIGINS.has(old.origin)) {
     return { ok: false, reason: "not_retryable", message: "Retry that from where you sent it" };
   }
+  // From the mailbox it was written in or not at all: `enqueueEmail` falls back to another one,
+  // and a reply's thread only exists in its own.
+  const provider = old.provider === "demo" ? undefined : old.provider;
+  const sender = await resolveSender(userId, provider);
+  if (!sender.ok || sender.provider !== old.provider || sender.fromEmail.toLowerCase() !== old.fromEmail.toLowerCase()) {
+    return { ok: false, reason: "not_connected", message: `Reconnect ${old.fromEmail} to send that again` };
+  }
   const queued = await enqueueEmail(userId, {
+    provider,
     to: old.to,
     cc: old.cc,
     bcc: old.bcc,

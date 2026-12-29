@@ -6,7 +6,8 @@
  * Rendered inside the bottom-right job stack (`GlobalJobProgressBar`), which already owns the
  * corner and publishes its height so toasts sit above it. It is a second view of the state in
  * `meeting-session.tsx` and does exactly two things: Pause/Resume, and a link back to the
- * full panel. Finishing is deliberately NOT here — it summarizes the meeting, and the
+ * full panel. A meeting under way takes two rows: what it is doing, then the live sound wave,
+ * which is how you know Orbit can hear. Finishing is deliberately NOT here — it summarizes the meeting, and the
  * summary has to be started from /capture (see the header of `meeting-session.tsx`).
  */
 
@@ -17,6 +18,7 @@ import { Loader2, Mic, MicOff, Pause, Play, StickyNote } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { MeetingSaveStatus } from "@/components/capture/meeting-save-status";
 import { SideNotes } from "@/components/capture/meeting-side-notes";
+import { SoundWave } from "@/components/capture/sound-wave";
 import { formatElapsed } from "@/lib/format-elapsed";
 import { useMeetingFlow, useMeetingSession } from "@/components/capture/meeting-session";
 import { cn } from "@/lib/utils";
@@ -34,6 +36,9 @@ export function MeetingWidget() {
   const requesting = recorder.state === "requesting";
   const working = phase === "pausing" || phase === "finishing" || phase === "analyzing";
   const ready = phase === "setup" && flow.hasPendingAnalysis;
+  // Pausing too, though it only lasts while the last words are saved: were it one row, or without
+  // the open notes box, the card would jump under the pointer that just pressed Pause.
+  const underWay = canNote || phase === "pausing";
 
   const label = ready
     ? "Meeting summary ready"
@@ -57,55 +62,19 @@ export function MeetingWidget() {
         {working || requesting ? (
           <Loader2 className="size-4 animate-spin text-primary" />
         ) : phase === "live" ? (
-          <span className="relative flex size-2.5">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-60 motion-reduce:animate-none" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-red-500" />
-          </span>
+          <span className="block size-2.5 rounded-full bg-red-500" />
         ) : (
           <span className={cn("block size-2.5 rounded-full", ready ? "bg-primary" : "bg-amber-500")} />
         )}
       </span>
 
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-ink">
-          {label}
-          {(phase === "live" || phase === "paused") && (
-            <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">
-              {formatElapsed(s.totalMs)}
-            </span>
-          )}
-        </p>
-        {phase === "paused" && (
-          <>
-            {s.shareKept && (
-              <p className="truncate text-xs text-muted-foreground">
-                {recorder.surface === "mic" ? "Microphone still on" : "Still sharing"} — Resume is one click
-              </p>
-            )}
-            <MeetingSaveStatus pending={s.pendingCount} failed={s.failedCount} onRetry={s.retryFailedParts} />
-          </>
+      <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+        {label}
+        {canNote && (
+          <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">{formatElapsed(s.totalMs)}</span>
         )}
-        {phase === "live" && <EventEnded endIso={s.calendarEndIso} quiet={recorder.callQuiet} />}
-        {s.fatal && <p className="truncate text-xs text-destructive">{s.fatal}</p>}
-      </div>
+      </p>
 
-      {phase === "live" && (
-        <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => s.pause()}>
-          <Pause className="size-3.5 fill-current" /> Pause
-        </Button>
-      )}
-      {phase === "paused" && !requesting && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          disabled={s.atCap || s.busyAction !== null}
-          onClick={s.resume}
-        >
-          <Play className="size-3.5 fill-current" /> Resume
-        </Button>
-      )}
       {phase === "live" && recorder.micActive && recorder.surface !== "mic" && (
         <Button
           type="button"
@@ -142,7 +111,49 @@ export function MeetingWidget() {
         {ready ? "Review" : "Open"}
       </Link>
       </div>
-      {canNote && noting && <SideNotes compact autoFocus value={s.sideNotes} onChange={s.setSideNotes} />}
+
+      {/* Under the buttons, not beside them, where there was room for about five letters. */}
+      {phase === "paused" && s.shareKept && (
+        <p className="truncate text-xs text-muted-foreground">
+          {recorder.surface === "mic" ? "Microphone still on" : "Still sharing"} — Resume is one click
+        </p>
+      )}
+      {phase === "paused" && (
+        <MeetingSaveStatus pending={s.pendingCount} failed={s.failedCount} onRetry={s.retryFailedParts} />
+      )}
+      {phase === "live" && <EventEnded endIso={s.calendarEndIso} quiet={recorder.callQuiet} />}
+      {s.fatal && <p className="truncate text-xs text-destructive">{s.fatal}</p>}
+
+      {underWay && (
+        <div className="flex items-center gap-3">
+          <SoundWave
+            micLevel={recorder.micLevel}
+            callLevel={recorder.callLevel}
+            micOnly={recorder.surface === "mic"}
+            micOn={recorder.micActive}
+            callOn={recorder.surface !== null && (phase === "live" || s.shareKept)}
+            muted={recorder.micMuted}
+            live={phase === "live"}
+          />
+          {phase === "live" ? (
+            <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => s.pause()}>
+              <Pause className="size-3.5 fill-current" /> Pause
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              disabled={phase === "pausing" || requesting || s.atCap || s.busyAction !== null}
+              onClick={s.resume}
+            >
+              <Play className="size-3.5 fill-current" /> Resume
+            </Button>
+          )}
+        </div>
+      )}
+      {underWay && noting && <SideNotes compact autoFocus value={s.sideNotes} onChange={s.setSideNotes} />}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contactMerges, contacts, duplicateSuggestions, userSettings } from "../src/db/schema";
 import { mergeConfidentDuplicates } from "../src/lib/duplicate-sweep";
-import { unmergeContacts } from "../src/lib/contact-merge";
+import { dismissDuplicatePair, recordDuplicateSuggestion, unmergeContacts } from "../src/lib/contact-merge";
 import { resolveOrCreateContact } from "../src/lib/contact-resolve";
 import { getDuplicateReview } from "../src/lib/duplicate-review";
 import { DUPLICATE_TUNING, MENTION_TUNING } from "../src/lib/decisions/catalog";
@@ -128,6 +128,30 @@ async function sweepVeto() {
   check("…and queued for review, below the confidence line so the queue shows it", Boolean(pair) && (pair?.confidence ?? 1) < 0.85, review.proposed.map((p) => [p.reason, p.confidence]));
   check("…carrying the model's read", pair?.decision?.engine === "jev" && (pair?.decision?.sameProbability ?? 1) <= 0.2, pair?.decision);
 
+  const unasked = await mergeConfidentDuplicates(USER);
+  check("…and still held on a later sweep that has no model to ask", unasked.merged === 0 && (await alive(google)) && (await alive(meta)), unasked);
+  const db0 = await getDb();
+  await db0.update(contacts).set({ email: "mc@chen.example" }).where(eq(contacts.userId, USER));
+  await db0.execute(
+    (await import("drizzle-orm")).sql`INSERT INTO contact_identities (user_id, contact_id, kind, value) VALUES (${USER}, ${google}::uuid, 'email', 'mc@chen.example') ON CONFLICT DO NOTHING`
+  );
+  const proven = await mergeConfidentDuplicates(USER);
+  check("…until they turn out to share an email, which settles it", proven.merged === 1 && !(await alive(meta)), proven);
+
+  // A pair already on the page as an ordinary "same name?" when the model holds it back.
+  await reset();
+  const first = await add("Lena Ortiz", "Google", "Designer", new Date(Date.now() - 60_000));
+  const second = await add("Lena Ortiz", "Meta", "Designer");
+  await recordDuplicateSuggestion(USER, first, second, "Same full name", 0.6);
+  const beforeHold = await db0.query.duplicateSuggestions.findFirst({ where: eq(duplicateSuggestions.userId, USER) });
+  await mergeConfidentDuplicates(USER, { engines: jev(sameByCompany()) });
+  const afterHold = await mergeConfidentDuplicates(USER);
+  check("a hold is kept even when the pair was already waiting for review", beforeHold?.status === "pending" && afterHold.merged === 0 && (await alive(second)), afterHold);
+  await dismissDuplicatePair(USER, first, second, "Different people");
+  await recordDuplicateSuggestion(USER, first, second, "Same name + company — held for review", 0.84);
+  const settled = await db0.query.duplicateSuggestions.findFirst({ where: eq(duplicateSuggestions.userId, USER) });
+  check("…and never reopens one a person already answered", settled?.status === "dismissed" && !settled.reason.includes("company"), settled);
+
   await reset();
   await add("Priya Natarajan", "Stripe", "Product Manager", new Date(Date.now() - 60_000));
   const b = await add("Priya Natarajan", "Stripe", "Senior Product Manager");
@@ -187,7 +211,8 @@ async function resolveVeto() {
   console.log("\nA single write asks before folding on a name");
   await reset();
   const existing = await add("Michael Chen", "Google", "Software Engineer");
-  const input = { fullName: "Michael Chen", company: "Meta", title: "Software Engineer" };
+  // No company on the new record, so the rules alone would fold it on name + title.
+  const input = { fullName: "Michael Chen", title: "Software Engineer" };
   const WRITE = { skipRevalidate: true, skipEmbedding: true, skipSummary: true, skipCloseness: true };
   const kept = await resolveOrCreateContact(USER, input, { ...WRITE, engines: jev(sameByCompany()) });
   check("a confident 'different people' creates a new contact instead of folding", kept.outcome === "created" && kept.contactId !== existing);
@@ -199,6 +224,12 @@ async function resolveVeto() {
   const e2 = await add("Michael Chen", "Google", "Software Engineer");
   const folded = await resolveOrCreateContact(USER, input, { ...WRITE, engines: NO_ENGINES });
   check("without a decision model the write folds exactly as before", folded.outcome === "matched" && folded.contactId === e2);
+
+  // Two employers is not one person, with or without a model: asked about, never folded.
+  const elsewhere = await resolveOrCreateContact(USER, { ...input, company: "Meta" }, { ...WRITE, engines: NO_ENGINES });
+  const asked = await db.query.duplicateSuggestions.findFirst({ where: eq(duplicateSuggestions.userId, USER) });
+  check("the same name and title at another company is a new contact, queued for review",
+    elsewhere.outcome === "created" && elsewhere.contactId !== e2 && asked?.status === "pending" && asked.confidence < 0.85, asked);
 }
 
 async function mentionsAndTargets() {

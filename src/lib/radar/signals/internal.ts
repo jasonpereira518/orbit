@@ -13,8 +13,9 @@
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { EVIDENCE_FLOOR } from "@/lib/closeness-evidence";
-import { attendedEventFilter } from "@/lib/events/store";
+import { attendedEventFilter, dayOnlyEventEnd } from "@/lib/events/store";
 import { AI_DERIVED_SOURCE } from "@/lib/interaction-provenance";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import { ENCOUNTER_TYPES, metContactSql } from "@/lib/met-contact";
 import { jobChangeSentence } from "@/lib/contact-profile-format";
@@ -53,7 +54,8 @@ function asDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export async function produceInternalSignals(userId: string, now: Date): Promise<RadarSignal[]> {
+/** `tz` is the user's zone, when the caller is already reading it. */
+export async function produceInternalSignals(userId: string, now: Date, tz: Promise<string> = viewerTimeZone(userId)): Promise<RadarSignal[]> {
   const db = await getDb();
   const [messages, meetings, events, items, opportunities, briefs, jobs, moves, threads, encounters] = await Promise.all([
     // LinkedIn threads, one row per contact whose latest message is in the window. Direction
@@ -85,8 +87,8 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
        ORDER BY contact_id, interaction_date ASC
     `),
     // Events the user attended or will attend, with the contacts linked to their rosters.
-    db.execute(sql`
-      SELECT e.id, a.contact_id, e.title, e.starts_at, e.ends_at
+    tz.then((zone) => db.execute(sql`
+      SELECT e.id, a.contact_id, e.title, e.starts_at, COALESCE(${dayOnlyEventEnd(zone)}, e.ends_at) AS ends_at
         FROM events e
         JOIN event_attendees a ON a.event_id = e.id AND a.user_id = e.user_id
        WHERE e.user_id = ${userId}
@@ -94,7 +96,7 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
          AND ${attendedEventFilter()}
          AND e.starts_at >= ${daysBefore(now, POST_EVENT_DAYS)}
          AND e.starts_at <= ${daysAfter(now, PREP_AHEAD_DAYS)}
-    `),
+    `)),
     // Open action items per contact: how many, the oldest, and what the oldest says.
     db.execute(sql`
       SELECT contact_id,

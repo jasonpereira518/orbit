@@ -88,7 +88,7 @@ export function MeetingSummaryCard({
 
   return (
     <section
-      className={cn("space-y-4 rounded-2xl border border-border/70 bg-card p-5", className)}
+      className={cn("space-y-4 panel p-5", className)}
       aria-label="Meeting summary"
     >
       <header className="space-y-1">

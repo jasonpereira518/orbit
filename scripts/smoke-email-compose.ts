@@ -137,6 +137,8 @@ async function main() {
     check("an empty body is refused", !empty.ok && empty.reason === "empty_body");
     const long = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "x".repeat(201), body: "Hi", contactId: null, fromName: null });
     check("an over-long subject is refused", !long.ok && long.reason === "too_long");
+    const letter = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "Hi", body: `${"An update. ".repeat(460)}Reply by Friday.`, contactId: null, fromName: null });
+    check("so is an over-long body, never sent without its ending", !letter.ok && letter.reason === "too_long", JSON.stringify(letter));
 
     await resetBucket();
     const ok = await sendComposed(USER, {
@@ -181,7 +183,22 @@ async function main() {
     const viaOutlook = await sendComposed(USER, { to: ["maya@work.io"], cc: [], bcc: [], subject: "Via Outlook", body: "Hi", contactId: maya!.id, fromName: null, provider: "outlook" });
     const outlookRow = viaOutlook.ok ? await db.query.emailSends.findFirst({ where: eq(schema.emailSends.id, viaOutlook.sendId) }) : null;
     check("choosing Outlook queues from Outlook", outlookRow?.provider === "outlook" && outlookRow.fromEmail === "me@contoso.io", JSON.stringify(viaOutlook));
-    if (viaOutlook.ok) await db.update(schema.emailSends).set({ status: "canceled" }).where(eq(schema.emailSends.id, viaOutlook.sendId));
+    if (!viaOutlook.ok) throw new Error("stop");
+    const failOutlook = (id: string) => db.update(schema.emailSends).set({ status: "failed", failureKind: "permanent" }).where(eq(schema.emailSends.id, id));
+    await failOutlook(viaOutlook.sendId);
+    const outlookRetry = await retryFailedSend(USER, viaOutlook.sendId, null);
+    const outlookRetryRow = outlookRetry.ok ? await db.query.emailSends.findFirst({ where: eq(schema.emailSends.id, outlookRetry.sendId) }) : null;
+    check("a retry goes from the mailbox it was written in", outlookRetryRow?.provider === "outlook" && outlookRetryRow.fromEmail === "me@contoso.io", JSON.stringify({ outlookRetry, from: outlookRetryRow?.fromEmail }));
+    if (!outlookRetry.ok) throw new Error("stop");
+    await failOutlook(outlookRetry.sendId);
+    await db.update(schema.outlookConnections).set({ scopes: MICROSOFT_SCOPES.contacts }).where(eq(schema.outlookConnections.userId, USER));
+    const lost = await retryFailedSend(USER, outlookRetry.sendId, null);
+    const lostRow = await db.query.emailSends.findFirst({ where: eq(schema.emailSends.id, outlookRetry.sendId) });
+    check("  and when that mailbox can't send any more, it is refused, not sent from another", !lost.ok && lost.reason === "not_connected" && lostRow?.status === "failed", JSON.stringify(lost));
+    await db.update(schema.outlookConnections).set({ scopes: MICROSOFT_SCOPES.mailSend, emailAddress: "new@contoso.io" }).where(eq(schema.outlookConnections.userId, USER));
+    const swapped = await retryFailedSend(USER, outlookRetry.sendId, null);
+    check("  nor from a different account since connected", !swapped.ok, JSON.stringify(swapped));
+    await db.delete(schema.outlookConnections).where(eq(schema.outlookConnections.userId, USER));
     setOutlookSendOverride(null);
     setProviderOverride("outlook", null);
 

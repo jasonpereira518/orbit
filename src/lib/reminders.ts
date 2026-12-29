@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf, runAtomicWrite, type AtomicStatement } from "@/db";
 import { awaitingReplies, awaitingReplyDescription } from "@/lib/awaiting-reply";
 import {
@@ -15,6 +15,7 @@ import { eventId } from "@/lib/product-event-ids";
 import type { FOLLOWUP_VIA } from "@/lib/product-event-schemas";
 import { isCometContact } from "@/lib/comet";
 import { metContactIds } from "@/lib/met-contact";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { clusterCountsFromTallies, clusterRefFor } from "@/lib/constellation-clusters";
 import { computeNetworkMetrics } from "@/lib/network-metrics";
 import { rememberedPeerLinkSummary } from "@/lib/network-metrics-memo";
@@ -37,6 +38,7 @@ import {
 } from "@/lib/dashboard-network";
 import { compareDueFollowUps, DUE_FOLLOW_UP_CAP } from "@/lib/due-follow-ups";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
+import { keepInTouchDescription } from "@/lib/keep-in-touch";
 import { getConstellationConfig } from "@/lib/constellation-config";
 import {
   DORMANT_DAYS,
@@ -54,6 +56,9 @@ import {
  * this process cannot re-derive, so adding it here would wipe every job signal the moment
  * somebody opened the dashboard.
  */
+/** How long a dismissed person stays out of the suggestions. */
+const DISMISSED_QUIET_DAYS = 30;
+
 const AUTO_SUGGESTION_TYPES = [
   "dormant_high_value",
   "post_event",
@@ -279,7 +284,8 @@ async function buildOutreachSuggestions(userId: string) {
   const dormantHighValue = all.filter(
     (c) =>
       isDiscoveryEligible(c) &&
-      (c.priorityLevel >= 2 || c.relationshipScore >= 4) &&
+      // An interval someone set is the ask itself, so it needs no star and no strength.
+      (c.cadenceDays !== null || c.priorityLevel >= 2 || c.relationshipScore >= 4) &&
       daysAgo(c.lastInteractionAt) >= idleThresholdFor(c.cadenceDays, DORMANT_DAYS)
   );
   for (const c of dormantHighValue) {
@@ -291,6 +297,8 @@ async function buildOutreachSuggestions(userId: string) {
       // said check in monthly" is a reason, where "gone quiet" is just an observation.
       description: c.cadencePhrase
         ? `You said "${c.cadencePhrase}" — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`
+        : c.cadenceDays !== null
+        ? keepInTouchDescription(c.cadenceDays, idle)
         : `Gone quiet — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`,
       relatedContactIds: [c.id],
       confidenceScore: 80,
@@ -336,10 +344,27 @@ async function buildOutreachSuggestions(userId: string) {
 
   // Only people the user has actually met or talked with (`met-contact.ts`). Applied last, to
   // the already-chosen candidates, so every rule above stays as it was.
-  const met = await metContactIds(userId);
+  // And nobody dismissed lately: the rule that suggested them still holds, so without this the
+  // next rebuild brought them straight back. Counted from when the suggestion was made, the
+  // only date the row keeps; a rebuild remakes pending rows, so that is close to the dismissal.
+  const [met, dismissed] = await Promise.all([
+    metContactIds(userId),
+    db.query.aiSuggestions.findMany({
+      where: and(
+        eq(aiSuggestions.userId, userId),
+        eq(aiSuggestions.status, "dismissed"),
+        inArray(aiSuggestions.suggestionType, [...AUTO_SUGGESTION_TYPES]),
+        gte(aiSuggestions.createdAt, new Date(Date.now() - DISMISSED_QUIET_DAYS * 86_400_000))
+      ),
+      columns: { relatedContactIds: true },
+    }),
+  ]);
+  const leaveAlone = new Set(dismissed.flatMap((row) => row.relatedContactIds ?? []));
+  const rank = (s: { relatedContactIds: string[] }) => followUpCandidateScore(byId.get(s.relatedContactIds[0])!);
   const suggestions = [...candidateByContact.values()]
-    .filter((s) => met.has(s.relatedContactIds[0]))
-    .sort((a, b) => b.confidenceScore - a.confidenceScore)
+    .filter((s) => met.has(s.relatedContactIds[0]) && !leaveAlone.has(s.relatedContactIds[0]))
+    // Every lapsed interval scores the same, so a tie goes to who matters more and is more overdue.
+    .sort((a, b) => b.confidenceScore - a.confidenceScore || rank(b) - rank(a))
     .slice(0, MAX_AUTO_SUGGESTIONS);
 
   // Clear pending auto suggestions and write the fresh ones in one atomic write (one
@@ -1195,6 +1220,10 @@ export async function getDashboardData(
     lastInteractionAt?: Date | null;
   }>();
   const contactNameById = new Map<string, string>();
+  // What the rows say, not what the graph is drawn from.
+  const shownTouch = new Map(
+    (await withShownLastTouch(userId, [...detail].map(([id, d]) => ({ id, lastInteractionAt: d.lastInteractionAt ?? null })))).map((r) => [r.id, r.lastInteractionAt])
+  );
   for (const [id, d] of detail) {
     contactById.set(id, {
       id,
@@ -1203,7 +1232,7 @@ export async function getDashboardData(
       title: d.title,
       company: lightById.get(id)?.company ?? null,
       avatarUrl: d.profileImageUrl ?? null,
-      lastInteractionAt: d.lastInteractionAt ?? null,
+      lastInteractionAt: shownTouch.get(id) ?? null,
     });
     contactNameById.set(id, d.preferredName || d.fullName);
   }
@@ -1240,7 +1269,7 @@ export async function getDashboardData(
       topCompany: null as { name: string; count: number } | null,
     },
     recentContacts,
-    dueFollowUps,
+    dueFollowUps: dueFollowUps.map((c) => ({ ...c, lastInteractionAt: shownTouch.get(c.id) ?? null })),
     reminders: filteredReminders,
     suggestions: filteredSuggestions,
     totalSuggestions: suggestions.total,
@@ -1465,17 +1494,65 @@ export type CompletionSnapshot = {
   reminderId: string;
   previousStatus: string;
   closedActionItemIds: string[];
-  /**
-   * Present only when this completion also cleared the contact's follow-up clock, because the
-   * reminder WAS that follow-up (same contact, same due instant). Optional so a snapshot minted
-   * before the field existed still validates and still undoes.
-   */
-  clearedFollowUp?: {
-    contactId: string;
-    previousNextFollowUpAt: string;
-    previousFollowUpStatus: string | null;
-  };
+  clearedFollowUp?: ClearedFollowUp;
 };
+
+/**
+ * Present on a snapshot only when completing or deleting the reminder also cleared the contact's
+ * follow-up clock, because the reminder WAS that follow-up (same contact, same due instant).
+ * Optional so a snapshot minted before the field existed still validates and still undoes.
+ */
+export type ClearedFollowUp = {
+  contactId: string;
+  previousNextFollowUpAt: string;
+  previousFollowUpStatus: string | null;
+};
+
+/**
+ * Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
+ * outreach queue, the extension, capture) writes the SAME instant to the reminder and to
+ * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing or
+ * deleting it ends the follow-up. A different instant is a separate commitment and leaves the
+ * clock alone. Returns what Undo needs to put it back.
+ */
+async function clearFollowUpOf(
+  userId: string,
+  reminder: { contactId: string | null; dueDate: Date | null }
+): Promise<ClearedFollowUp | undefined> {
+  if (!reminder.contactId || !reminder.dueDate) return undefined;
+  const db = await getDb();
+  const mine = and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId));
+  const contact = await db.query.contacts.findFirst({
+    where: mine,
+    columns: { nextFollowUpAt: true, followUpStatus: true },
+  });
+  if (contact?.nextFollowUpAt?.getTime() !== reminder.dueDate.getTime()) return undefined;
+  await db
+    .update(contacts)
+    .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
+    .where(mine);
+  return {
+    contactId: reminder.contactId,
+    previousNextFollowUpAt: reminder.dueDate.toISOString(),
+    previousFollowUpStatus: contact.followUpStatus ?? null,
+  };
+}
+
+/**
+ * Undo `clearFollowUpOf`, only while the clock is still what it left (cleared): a follow-up
+ * booked since is newer and wins — the same rule as `unsnoozeReminder`.
+ */
+async function restoreFollowUp(userId: string, cleared: ClearedFollowUp): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      nextFollowUpAt: new Date(cleared.previousNextFollowUpAt),
+      followUpStatus: cleared.previousFollowUpStatus,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, cleared.contactId), eq(contacts.userId, userId), isNull(contacts.nextFollowUpAt)));
+}
 
 /**
  * Days between completing a follow-up and when it was due, rounded to the nearest whole day:
@@ -1510,15 +1587,6 @@ export async function completeReminder(
     columns: { status: true, contactId: true, dueDate: true },
   });
   if (!reminder) return null;
-
-  // Read the contact's clock BEFORE any write, as `snoozeReminderTo` does, so Undo can put it back.
-  const contact =
-    reminder.contactId && reminder.dueDate
-      ? await db.query.contacts.findFirst({
-          where: and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId)),
-          columns: { nextFollowUpAt: true, followUpStatus: true },
-        })
-      : null;
 
   // `completed_at` is stamped on the transition only. A reminder that is already done keeps
   // the instant it was first completed (a double-click, a retry, an offline replay), and a
@@ -1556,27 +1624,7 @@ export async function completeReminder(
     )
     .returning();
 
-  // Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
-  // outreach queue, the extension, capture) writes the SAME instant to the reminder and to
-  // `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing it
-  // finishes the follow-up. A different instant is a separate commitment and leaves the clock alone.
-  let clearedFollowUp: CompletionSnapshot["clearedFollowUp"];
-  if (
-    reminder.contactId &&
-    reminder.dueDate &&
-    contact?.nextFollowUpAt &&
-    contact.nextFollowUpAt.getTime() === reminder.dueDate.getTime()
-  ) {
-    await db
-      .update(contacts)
-      .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
-      .where(and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId)));
-    clearedFollowUp = {
-      contactId: reminder.contactId,
-      previousNextFollowUpAt: contact.nextFollowUpAt.toISOString(),
-      previousFollowUpStatus: contact.followUpStatus ?? null,
-    };
-  }
+  const clearedFollowUp = await clearFollowUpOf(userId, reminder);
 
   return {
     reminderId,
@@ -1627,24 +1675,7 @@ export async function reopenReminder(
       );
   }
 
-  // The clock only while it is still what the completion left (cleared): a follow-up booked
-  // since is newer and wins — the same rule as `unsnoozeReminder`.
-  if (snap.clearedFollowUp) {
-    await db
-      .update(contacts)
-      .set({
-        nextFollowUpAt: new Date(snap.clearedFollowUp.previousNextFollowUpAt),
-        followUpStatus: snap.clearedFollowUp.previousFollowUpStatus,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(contacts.id, snap.clearedFollowUp.contactId),
-          eq(contacts.userId, userId),
-          isNull(contacts.nextFollowUpAt)
-        )
-      );
-  }
+  if (snap.clearedFollowUp) await restoreFollowUp(userId, snap.clearedFollowUp);
 
   return { restored: true };
 }
@@ -1657,6 +1688,7 @@ export async function reopenReminder(
 export type DismissSnapshot = {
   reminderId: string;
   previousStatus: string;
+  clearedFollowUp?: ClearedFollowUp;
 };
 
 export async function dismissReminder(
@@ -1666,7 +1698,7 @@ export async function dismissReminder(
   const db = await getDb();
   const reminder = await db.query.reminders.findFirst({
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
-    columns: { status: true },
+    columns: { status: true, contactId: true, dueDate: true },
   });
   if (!reminder || reminder.status === "dismissed") return null;
 
@@ -1678,7 +1710,8 @@ export async function dismissReminder(
   // One per reminder: a dismiss, restore and second dismiss is still "dismissed once".
   track("followup_dismissed", { reminder_id: reminderId }, { userId, id: eventId("followup_dismissed", reminderId) });
 
-  return { reminderId, previousStatus: reminder.status };
+  const clearedFollowUp = await clearFollowUpOf(userId, reminder);
+  return { reminderId, previousStatus: reminder.status, ...(clearedFollowUp ? { clearedFollowUp } : {}) };
 }
 
 /** Reverse a `dismissReminder`, only while the reminder is still dismissed. */
@@ -1698,5 +1731,6 @@ export async function restoreDismissedReminder(
       )
     )
     .returning(); // bare: a field selector breaks over the Db union
+  if (restored.length > 0 && snap.clearedFollowUp) await restoreFollowUp(userId, snap.clearedFollowUp);
   return { restored: restored.length > 0 };
 }

@@ -1,24 +1,20 @@
 /**
- * Retrieval accuracy eval: recall@12 and recall@60 over fixture questions.
- * Without an AI key: lexical arms only. With a key (GEMINI_API_KEY or
- * OPENAI_API_KEY in env, local only — the local stand-ins for Orbit's managed keys, used
- * via a Lifetime comp on the eval user): + semantic arm and rerank stage.
+ * Passage retrieval eval. People search is scored by `npm run eval:search`.
+ *
+ * Seeds the contacts the notes hang off, then the notes from `passage-search-eval.json`,
+ * indexes them through the real sweep (`backfillMemoryChunks`) and scores `searchMemories`:
+ * recall@8 and MRR over buried-fact, no-person, date- and person-scoped questions, plus
+ * `forbidHits` — a scoped question that returns a note its date or person should have
+ * excluded. Those are gated. `paraphrase` cases share no word with their note on purpose,
+ * so they are REPORTED, not gated, without a key: they measure what the semantic arm buys.
+ * With a key (GEMINI_API_KEY or OPENAI_API_KEY in env, local only — the local stand-ins for
+ * Orbit's managed keys, used via a Lifetime comp on the eval user) the passages are embedded
+ * through the real drain and `--min-paraphrase R` gates them too.
  * Runs on a throwaway PGlite directory unless ORBIT_PGLITE_DIR is set, so it never
  * contends with a dev server's .data/pglite (PGlite is single-writer).
  *
- * A gate, not just a report: exits 1 when recall falls under the floor. Lexical-only runs
- * default to the floor measured on Sep 19 2026 (19/24 = 79.2%); with a key, pass the
- * floor from your own baseline run: --min-recall12 0.9 --min-recall60 0.95.
- * Run: npx tsx scripts/eval-retrieval.ts [--min-recall12 R] [--min-recall60 R]
- *
- * PASSAGES (second section). The same harness then seeds notes from
- * `passage-search-eval.json`, indexes them through the real sweep (`backfillMemoryChunks`),
- * and scores `searchMemories`: recall@8 and MRR over buried-fact, no-person, date- and
- * person-scoped questions, plus `forbidHits` — a scoped question that returns a note its
- * date or person should have excluded. Those are gated. `paraphrase` cases share no word
- * with their note on purpose, so they are REPORTED, not gated, without a key: they measure
- * what the semantic arm buys. With a key the passages are embedded through the real drain
- * and `--min-paraphrase R` gates them too.
+ * A gate, not just a report: exits 1 when a floor is missed.
+ * Run: npx tsx scripts/eval-retrieval.ts [--min-passage-recall R] [--min-passage-mrr R] [--min-paraphrase R]
  */
 import { config } from "dotenv";
 import { mkdtempSync } from "node:fs";
@@ -37,17 +33,11 @@ import { contacts, contactEmbeddings, tags, contactTags, interactions, memoryChu
 import { loadPassageFixture, seedPassageNotes } from "./lib/eval-passage-notes";
 import { searchMemories } from "../src/lib/memory-search";
 import { runEmbeddingBackfill } from "../src/lib/embedding-backfill";
-import { hybridSearchContacts } from "../src/lib/hybrid-search";
-import { rebuildContactEmbeddingsBatch } from "../src/lib/search";
 import { getQueryEmbedding } from "../src/lib/embedding-cache";
-import { rerankCandidates } from "../src/lib/chat-retrieval";
 import { managedKeysConfigured } from "../src/lib/ai-access";
 import { setCompedPlan } from "../src/lib/user-settings";
 
 const U = "eval-retrieval-user";
-
-/** Lexical-only recall measured on Sep 19 2026: 19 of the 24 expected contacts. */
-const LEXICAL_FLOOR = 19 / 24;
 
 /**
  * Lexical-only passage floors, measured on Sep 21 2026 when this section was added: 10/10
@@ -69,7 +59,6 @@ type Fixture = {
     email: string; fullName: string; company: string; title: string; school: string;
     industry: string; location: string; notes: string; tags: string[];
   }>;
-  cases: Array<{ question: string; expect: string[]; kind: string }>;
 };
 
 async function main() {
@@ -113,57 +102,13 @@ async function main() {
   const configured = managedKeysConfigured();
   const hasKey = configured.gemini || configured.openai;
   if (hasKey) await setCompedPlan(U, "lifetime", { note: "eval-retrieval harness" });
-  if (hasKey) {
-    console.log("AI key detected: building embeddings + running semantic arm & rerank.");
-    await rebuildContactEmbeddingsBatch(U, [...idByEmail.values()]);
-  } else {
-    console.log("No AI key: lexical arms only (fts + trigram).");
-  }
-
-  let hit12 = 0, hit60 = 0, expectedTotal = 0;
-  const failures: string[] = [];
-
-  for (const evalCase of fixture.cases) {
-    const embedding = hasKey
-      ? await getQueryEmbedding(U, evalCase.question).catch(() => null)
-      : null;
-    const wide = await hybridSearchContacts(U, {
-      query: evalCase.question, embedding, limit: 60,
-    });
-    const top = hasKey ? await rerankCandidates(U, evalCase.question, wide) : wide.slice(0, 12);
-
-    const wideIds = new Set(wide.map((c) => c.id));
-    const topIds = new Set(top.slice(0, 12).map((c) => c.id));
-    const expectedIds = evalCase.expect.map((e) => idByEmail.get(e)!);
-
-    expectedTotal += expectedIds.length;
-    const in12 = expectedIds.filter((id) => topIds.has(id)).length;
-    const in60 = expectedIds.filter((id) => wideIds.has(id)).length;
-    hit12 += in12;
-    hit60 += in60;
-    const mark = in12 === expectedIds.length ? "PASS" : in60 === expectedIds.length ? "wide" : "MISS";
-    console.log(`  [${mark}] (${evalCase.kind}) "${evalCase.question}" — ${in12}/${expectedIds.length} @12, ${in60}/${expectedIds.length} @60`);
-    if (mark === "MISS") failures.push(evalCase.question);
-  }
-
-  console.log("");
-  console.log(`recall@12: ${(hit12 / expectedTotal * 100).toFixed(1)}%  (${hit12}/${expectedTotal})`);
-  console.log(`recall@60: ${(hit60 / expectedTotal * 100).toFixed(1)}%  (${hit60}/${expectedTotal})`);
-  if (failures.length) console.log(`misses: ${failures.join(" | ")}`);
+  if (hasKey) console.log("AI key detected: the passages will be embedded.");
 
   const arg = (flag: string) => {
     const i = process.argv.indexOf(flag);
     return i >= 0 ? Number(process.argv[i + 1]) : null;
   };
-  // Without a key only the lexical arms run, and their floor is known; with one, the floor
-  // is whatever your baseline measured, so it has to be passed in.
-  const floor12 = arg("--min-recall12") ?? (hasKey ? null : LEXICAL_FLOOR);
-  const floor60 = arg("--min-recall60") ?? (hasKey ? null : LEXICAL_FLOOR);
-  const r12 = hit12 / expectedTotal;
-  const r60 = hit60 / expectedTotal;
   const below: string[] = [];
-  if (floor12 != null && r12 < floor12 - 1e-9) below.push(`recall@12 ${r12.toFixed(3)} < ${floor12}`);
-  if (floor60 != null && r60 < floor60 - 1e-9) below.push(`recall@60 ${r60.toFixed(3)} < ${floor60}`);
 
   // ------------------------------------------------------------------ passages -----------
   const passages = loadPassageFixture(path.join(process.cwd(), "scripts", "eval-fixtures"));

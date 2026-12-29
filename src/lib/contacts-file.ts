@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { isRoleEmail } from "@/lib/duplicates";
+import { bothNotes, isRoleEmail, linkedinSlug, phoneTail } from "@/lib/duplicates";
 import { headerFields } from "@/lib/imports/csv-header";
 import {
   looksLikeConnectionsExport,
@@ -838,7 +838,7 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
   const keysOf = (row: ContactsFileRow) => {
     const email = row.email.toLowerCase();
-    const digits = row.phone.replace(/\D/g, "");
+    const digits = phoneTail(row.phone);
     return {
       email: email && !isRoleEmail(email) ? email : "",
       namePhone: digits.length >= 5 ? `${nameKey(row.fullName)}|${digits}` : "",
@@ -847,9 +847,10 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
   for (const row of rows) {
     const keys = keysOf(row);
-    const existing =
-      (keys.email ? byEmail.get(keys.email) : undefined) ??
-      (keys.namePhone ? byNamePhone.get(keys.namePhone) : undefined);
+    // Two profiles are two people, whatever else they share.
+    const existing = [keys.email ? byEmail.get(keys.email) : undefined, keys.namePhone ? byNamePhone.get(keys.namePhone) : undefined].find(
+      (at) => at !== undefined && !(kept[at].linkedinUrl && row.linkedinUrl && linkedinSlug(kept[at].linkedinUrl) !== linkedinSlug(row.linkedinUrl))
+    );
 
     if (existing === undefined) {
       const at = kept.push({ ...row }) - 1;
@@ -860,6 +861,7 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
     merged++;
     const target = kept[existing];
+    target.notes = bothNotes(target.notes, row.notes);
     for (const field of Object.keys(target) as (keyof ContactsFileRow)[]) {
       if (!target[field] && row[field]) target[field] = row[field];
     }
