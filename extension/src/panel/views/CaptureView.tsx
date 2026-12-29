@@ -14,6 +14,7 @@ import { Loader2, Plus, UserCheck, Zap } from "lucide-react";
 import type { MatchCandidate, PageContext } from "@contract";
 import type { OrbitApi } from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { RecordRow, humanSource, type RecordField } from "../components/RecordRow";
 import { StarterList } from "../components/StarterList";
@@ -246,7 +247,7 @@ export function CaptureView({
                   <CandidateRow
                     candidate={candidate}
                     onPick={(c) =>
-                      chrome.tabs.create({ url: `${APP_URL}/contacts/${c.id}` })
+                      browser().openTab(`${APP_URL}/contacts/${c.id}`)
                     }
                   />
                 </li>

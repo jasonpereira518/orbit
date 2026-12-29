@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, Users } from "lucide-react";
 import type { PageContext, RecentEventsResponse } from "@contract";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import type { OrbitApi } from "@/lib/api";
 import { Notice } from "../components/Notice";
@@ -74,7 +75,7 @@ export function LogConnectionsView({ page, api }: { page: PageContext; api: Orbi
           title="No recent events"
           body="Add the event in Orbit first (Events → Add event, its name is enough), then come back here."
           action={
-            <Button variant="outline" onClick={() => chrome.tabs.create({ url: `${APP_URL}/events` })}>
+            <Button variant="outline" onClick={() => browser().openTab(`${APP_URL}/events`)}>
               Open Events
             </Button>
           }
@@ -100,9 +101,9 @@ export function LogConnectionsView({ page, api }: { page: PageContext; api: Orbi
     try {
       const result = await api.logConnections({ eventId: event.id, people: chosen });
       // Ids only in the URL; the debrief reads the names back from Orbit.
-      void chrome.tabs.create({
-        url: `${APP_URL}/capture?eventId=${result.eventId}&attendees=${result.attendeeIds.join(",")}`,
-      });
+      browser().openTab(
+        `${APP_URL}/capture?eventId=${result.eventId}&attendees=${result.attendeeIds.join(",")}`
+      );
       setState({ kind: "idle" });
       setTicked(new Set());
     } catch (error) {

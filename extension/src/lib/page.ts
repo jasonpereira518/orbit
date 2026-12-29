@@ -1,4 +1,5 @@
 import type { PageContext } from "@contract";
+import { browser } from "./browser";
 
 export type PageReadReason =
   | "restricted"
@@ -36,18 +37,9 @@ function originOf(url: string): string | undefined {
 
 /**
  * Read the current tab.
- *
- * Two injections rather than one: the extractor is a bundled IIFE, and a
- * bundled IIFE's completion value is not reliably what `executeScript` reports.
- * So the file parks its result on a global and a second trivial call reads it.
- * Both are milliseconds, and it removes a whole class of "works in dev, returns
- * undefined in prod" bundler dependence.
- *
- * Injection happens on demand under `activeTab` — there is no declared content
- * script, so nothing runs on any page until the user clicks the toolbar icon.
  */
 export async function readActivePage(): Promise<PageReadResult> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = await browser().activeTab();
   if (!tab?.id) {
     return { ok: false, reason: "no-tab", message: "No active tab." };
   }
@@ -73,30 +65,7 @@ export async function readActivePage(): Promise<PageReadResult> {
   }
 
   try {
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["inject/extract.js"],
-    });
-
-    const [result] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        const w = window as unknown as {
-          __orbitPageContext?: unknown;
-          __orbitLinkedinAvatars?: HarvestedLinkedInAvatar[];
-        };
-        return {
-          page: w.__orbitPageContext,
-          linkedinAvatars: Array.isArray(w.__orbitLinkedinAvatars)
-            ? w.__orbitLinkedinAvatars
-            : [],
-        };
-      },
-    });
-
-    const bundle = result?.result as
-      | { page?: PageContext | { error: string }; linkedinAvatars?: HarvestedLinkedInAvatar[] }
-      | undefined;
+    const bundle = await browser().runExtractor(tab.id);
     const value = bundle?.page;
     if (!value) {
       return {

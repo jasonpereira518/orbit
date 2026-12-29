@@ -1,0 +1,36 @@
+import { afterEach, expect, it } from "vitest";
+import type { PageContext } from "@contract";
+import { chromeBrowser, installBrowser, type Browser } from "@/lib/browser";
+import { readActivePage } from "@/lib/page";
+import { createFakeBrowser } from "../dev/fake-browser";
+
+const PAGE = { url: "https://example.com/avery" } as PageContext;
+const at = (url: string, over: Partial<Browser> = {}) =>
+  installBrowser(createFakeBrowser({ activeTab: async () => ({ id: 1, url }), ...over }));
+
+afterEach(() => installBrowser(chromeBrowser));
+
+it("returns the page and the photos found on it", async () => {
+  const avatars = [{ slug: "avery", photoUrl: "https://example.com/a.jpg" }];
+  at(PAGE.url, { runExtractor: async () => ({ page: PAGE, linkedinAvatars: avatars }) });
+  expect(await readActivePage()).toEqual({ ok: true, page: PAGE, linkedinAvatars: avatars });
+});
+
+it("a tab with no visible address was never given to Orbit", async () => {
+  at("");
+  expect(await readActivePage()).toMatchObject({ ok: false, reason: "no-permission" });
+});
+
+it("says why a browser page can't be read", async () => {
+  at("chrome://extensions");
+  expect(await readActivePage()).toMatchObject({
+    ok: false,
+    reason: "restricted",
+    message: "Orbit can't read browser pages.",
+  });
+});
+
+it("an extractor that returns nothing asks for another click", async () => {
+  at(PAGE.url, { runExtractor: async () => undefined });
+  expect(await readActivePage()).toMatchObject({ ok: false, reason: "injection-failed" });
+});

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CircleAlert, MousePointerClick, UserX, WifiOff } from "lucide-react";
 import type { MatchCandidate } from "@contract";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { relativeTime } from "@/lib/format";
 import { isConnectionsPage, isPersonPage, isScanPage } from "@/lib/page";
@@ -155,7 +156,7 @@ export function App() {
               <div className="space-y-3 pt-1">
                 <Button
                   onClick={() => {
-                    chrome.tabs.create({ url: `${APP_URL}/sign-in` });
+                    browser().openTab(`${APP_URL}/sign-in`);
                     setSignInClicked(true);
                   }}
                 >
@@ -193,7 +194,7 @@ export function App() {
             <Button
               variant="outline"
               onClick={() =>
-                chrome.tabs.create({ url: `${APP_URL}/contacts/new` })
+                browser().openTab(`${APP_URL}/contacts/new`)
               }
             >
               Add someone manually
@@ -271,7 +272,7 @@ export function App() {
         <AmbiguousView
           candidates={state.resolved.candidates}
           onPick={(candidate: MatchCandidate) =>
-            chrome.tabs.create({ url: `${APP_URL}/contacts/${candidate.id}` })
+            browser().openTab(`${APP_URL}/contacts/${candidate.id}`)
           }
           onCreateNew={() => setForceCreate(true)}
         />

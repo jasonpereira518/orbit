@@ -21,25 +21,11 @@ import type {
   MeResponse,
   PageContext,
 } from "@contract";
+import { installBrowser } from "@/lib/browser";
+import { createFakeBrowser } from "./fake-browser";
 
-/* The panel calls a handful of chrome.* APIs. Stub them before the components
- * are imported so a plain page can render them. */
-type ChromeStub = {
-  tabs: { create: (o: unknown) => void };
-  permissions: {
-    getAll: () => Promise<{ origins: string[] }>;
-    request: () => Promise<boolean>;
-    remove: () => Promise<boolean>;
-  };
-};
-(globalThis as unknown as { chrome: ChromeStub }).chrome = {
-  tabs: { create: (o) => console.log("tabs.create", o) },
-  permissions: {
-    getAll: async () => ({ origins: ["https://*.linkedin.com/*"] }),
-    request: async () => true,
-    remove: async () => true,
-  },
-};
+// A plain page has no chrome.*, so the panel talks to the fake instead.
+installBrowser(createFakeBrowser());
 
 // Deliberately NOT importing App: it reaches usePanel -> Clerk, which throws
 // outside a real extension. Every view below is imported directly instead.

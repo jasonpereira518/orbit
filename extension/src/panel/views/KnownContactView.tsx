@@ -25,6 +25,7 @@ import {
 import type { ContactSnapshot, PageContext } from "@contract";
 import { ApiError, type OrbitApi } from "@/lib/api";
 import { stripTracking } from "@/inject/dom/url";
+import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/format";
@@ -484,7 +485,7 @@ export function KnownContactView({
               icon={<ArrowUpRight size={15} />}
               label="Open"
               onClick={() =>
-                chrome.tabs.create({ url: `${APP_URL}/contacts/${contact.id}` })
+                browser().openTab(`${APP_URL}/contacts/${contact.id}`)
               }
             />
             <QuickAction

@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   extension:
-    name: extension typecheck · build
+    name: extension typecheck · lint · test · build
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -40,4 +40,6 @@ jobs:
           cache-dependency-path: extension/package-lock.json
       - run: npm --prefix extension ci --no-audit --no-fund
       - run: npm --prefix extension run typecheck
+      - run: npm --prefix extension run lint
+      - run: npm --prefix extension run test
       - run: npm --prefix extension run build
