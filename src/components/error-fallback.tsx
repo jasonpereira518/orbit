@@ -156,8 +156,9 @@ export function ErrorFallback({
         <Link href={home.href} className={cn(buttonVariants({ variant: "outline" }))}>
           {home.label}
         </Link>
-        {/* Only inside the app, where someone is signed in to send it. */}
-        {canReport && <TellJason showing={showing} digest={error.digest} />}
+        {/* Only inside the app, where someone is signed in to send it. Not offline or in an outage,
+            as a report could neither arrive nor be saved. */}
+        {canReport && !offline && !outage && <TellJason showing={showing} digest={error.digest} />}
       </div>
     </div>
   );

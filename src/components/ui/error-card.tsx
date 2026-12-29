@@ -50,6 +50,14 @@ export function ErrorCardBody({
     onLayoutChange?.();
   }, [canTell, onLayoutChange]);
 
+  // The button goes once the report has sent, and would take the focus of whoever is on it.
+  const sent = view.phase === "sent";
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    if (sent && hadFocus.current) wordsRef.current?.focus({ preventScroll: true });
+  }, [sent]);
+
   const busyLabel = BUSY_LABELS[view.phase];
   const writeInstead = view.phase === "unsent" && inApp;
 
@@ -67,7 +75,12 @@ export function ErrorCardBody({
 
   return (
     <div data-slot="error-card" className="flex min-w-0 flex-col items-start">
-      <div data-slot="error-card-words" className="flex w-full min-w-0 flex-col gap-0.5">
+      <div
+        ref={wordsRef}
+        tabIndex={sent ? -1 : undefined}
+        data-slot="error-card-words"
+        className="flex w-full min-w-0 flex-col gap-0.5 outline-none"
+      >
         <div className="text-sm leading-5 font-medium">
           <ExpandableMessage key={view.title} message={view.title} onLayoutChange={onLayoutChange} />
         </div>
@@ -91,6 +104,10 @@ export function ErrorCardBody({
             </Link>
           ) : (
             <button
+              // Undone while the button is still on the page, so it can tell.
+              ref={(node) => () => {
+                hadFocus.current = document.activeElement === node;
+              }}
               type="button"
               // Not `disabled`: that would drop the focus of whoever pressed it.
               aria-disabled={busyLabel ? true : undefined}

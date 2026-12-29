@@ -377,6 +377,8 @@ async function words() {
 
 async function unchanged() {
   console.log("an outage, and offline");
+  // Inside the app, where Tell Jason could show: neither screen offers it, as nothing would arrive.
+  setFeedbackWidgetMounted(true);
   await open(APP, [server(DATABASE_OUTAGE_DIGEST)]);
   check("an outage shows at once in its own words",
     said() === "Temporarily unavailableOrbit is down right nowThis is on our side, not yours. Try again in a little while.Try againGo to dashboard", said());
@@ -401,6 +403,7 @@ async function unchanged() {
   page.window.dispatchEvent(new page.window.Event("online"));
   await settle();
   check("being back online loads the page", said() === "The page" && steps.join() === "refresh", { said: said(), steps });
+  setFeedbackWidgetMounted(false);
 }
 
 async function tellJason() {
