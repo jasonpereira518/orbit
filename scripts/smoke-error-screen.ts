@@ -50,8 +50,12 @@ for (const el of [page.document.documentElement, page.document.body]) {
 }
 
 let focused: string[] = [];
-Object.defineProperty(page.window.HTMLElement.prototype, "focus", {
-  value(this: HTMLElement) { focused.push(this.textContent ?? ""); },
+// Focus falls back to <body> when what had it is taken off the page, as in a browser.
+let active: Element | null = null;
+const take = (el: Element) => { focused.push(el.textContent ?? ""); active = el; };
+Object.defineProperty(page.window.HTMLElement.prototype, "focus", { value(this: HTMLElement) { take(this); } });
+Object.defineProperty(page.document, "activeElement", {
+  get: () => (active && page.document.documentElement.contains(active as never) ? active : page.document.body),
 });
 
 type Boundary = ComponentType<{ error: unknown; reset: () => void; retry: () => void }>;
@@ -78,14 +82,17 @@ plant("../src/lib/sentry-lazy", { reportClientError: (err: unknown) => { toSentr
 /** What a retry did, in order. */
 let steps: string[] = [];
 plant("../src/components/graph/constellation-modules", { resetConstellationModules: () => { steps.push("reset"); } });
+let meeting = false;
+plant("../src/components/capture/meeting-session", { useMeetingFlow: () => ({ busy: meeting }) });
 
-const { createElement } = nodeRequire("react") as typeof import("react");
+const { createElement, Suspense, use } = nodeRequire("react") as typeof import("react");
 const { createRoot } = nodeRequire("react-dom/client") as typeof import("react-dom/client");
 const { ErrorBoundary } = nodeRequire("next/dist/client/components/error-boundary") as { ErrorBoundary: ComponentType<{ errorComponent: Boundary; children?: ReactNode }> };
 const { AppRouterContext } = nodeRequire("next/dist/shared/lib/app-router-context.shared-runtime") as typeof import("next/dist/shared/lib/app-router-context.shared-runtime");
 const { PathnameContext } = nodeRequire("next/dist/shared/lib/hooks-client-context.shared-runtime") as typeof import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 const { DATABASE_OUTAGE_DIGEST } = nodeRequire("../src/lib/errors") as typeof import("../src/lib/errors");
 const { setFeedbackWidgetMounted, takeFeedbackOpenRequest } = nodeRequire("../src/lib/feedback-events") as typeof import("../src/lib/feedback-events");
+const { openVoice, closeVoice } = nodeRequire("../src/lib/voice/dock-store") as typeof import("../src/lib/voice/dock-store");
 
 let failures = 0;
 function check(name: string, cond: boolean, extra?: unknown) {
@@ -94,15 +101,33 @@ function check(name: string, cond: boolean, extra?: unknown) {
   console.log(`  FAIL ${name}`, extra ?? "");
 }
 
+// The screens print the error they were given, which is what a console is for but not here.
+const given = new Set<unknown>();
+const complaints: unknown[][] = [];
+console.error = (...args: unknown[]) => { if (!args.some((arg) => given.has(arg))) complaints.push(args); };
+
 const DIGEST = "517068523";
 const server = (digest = DIGEST) => () =>
   Object.assign(new Error("An error occurred in the Server Components render."), { digest });
+const chunk = () => Object.assign(new Error("Loading chunk 12 failed."), { name: "ChunkLoadError" });
+type Answer = (() => unknown) & { gate?: Promise<void>; inLayout?: boolean };
+let arrive = () => {};
+/** An answer that is out until `arrive()`. */
+const slow = (make: () => unknown): Answer =>
+  Object.assign(() => make(), { gate: new Promise<void>((resolve) => { arrive = resolve; }) });
 const boundary = (file: string) => (nodeRequire(`../src/app/${file}`) as { default: Boundary }).default;
 const APP = "(clerk)/(app)/error.tsx";
 
 /** React works in immediates, which the mocked clock leaves alone. */
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
-const pass = async (ms: number) => { mock.timers.tick(ms); await settle(); };
+const pass = async (ms: number) => {
+  // In steps, so that what one timer starts gets to happen before the next goes off.
+  for (; ms > 0; ms -= 1_000) { mock.timers.tick(Math.min(ms, 1_000)); await settle(); }
+};
+
+/** React leaves a skeleton up for 0.3 seconds, by the real clock, which it took before this one was mocked. */
+const realTimeout = setTimeout;
+const skeletonOver = async () => { await new Promise((r) => realTimeout(r, 400)); await settle(); };
 
 let container: Element | Document;
 let unmount = () => {};
@@ -120,13 +145,15 @@ async function press(label: string) {
 
 /**
  * Opens a page that throws `answers` in turn, one for each time it is loaded, and then works. Each
- * is its own page, so no two share a turn.
+ * is its own page, so no two share a turn. `skeleton` gives it a loading.tsx, and an answer marked
+ * `inLayout` is thrown by the layout around it, which the root's boundary catches.
  */
-async function open(file: string, answers: (() => unknown)[], { whole = false } = {}) {
+async function open(file: string, answers: Answer[], { whole = false, skeleton = false } = {}) {
   unmount();
   await settle();
-  focused = []; toSentry = []; steps = [];
+  focused = []; toSentry = []; steps = []; active = null;
   events.length = 0;
+  route(() => new Response(null, { status: 200 }));
   if (whole) {
     container = page.document as unknown as Document;
     page.document.title = "Contacts · Orbit";
@@ -138,18 +165,32 @@ async function open(file: string, answers: (() => unknown)[], { whole = false } 
   let loads = 0;
   // One error a load: React draws a page that throws more than once before giving up on it.
   const thrown = answers.map((make) => make());
+  for (const error of thrown) given.add(error);
+  const useAnswer = (inLayout: boolean) => {
+    if (loads >= answers.length || Boolean(answers[loads].inLayout) !== inLayout) return;
+    const { gate } = answers[loads];
+    if (gate) use(gate);
+    throw thrown[loads];
+  };
   const Page = () => {
-    if (loads < thrown.length) throw thrown[loads];
+    useAnswer(false);
     const done = "The page";
     return whole ? createElement("html", null, createElement("body", null, done)) : done;
   };
-  const router = { refresh: () => { loads++; steps.push("refresh"); } };
+  const Layout = ({ children }: { children?: ReactNode }) => { useAnswer(true); return children; };
+  const router = { refresh: () => { loads++; steps.push("refresh"); draw(); } };
   const root = createRoot(container, { onCaughtError() {}, onUncaughtError: (err) => check("it draws", false, err) });
   unmount = () => root.unmount();
-  const tree = (inside: ReactNode) =>
-    createElement(AppRouterContext.Provider, { value: router as never },
-      createElement(PathnameContext.Provider, { value: `/page-${path++}` }, inside));
-  root.render(tree(createElement(ErrorBoundary, { errorComponent: boundary(file) }, createElement(Page))));
+  const value = `/page-${path++}`;
+  const draw = () => {
+    const drawn = createElement(Page);
+    const inside = createElement(ErrorBoundary, { errorComponent: boundary(file) },
+      skeleton ? createElement(Suspense, { fallback: "Loading" }, drawn) : drawn);
+    root.render(createElement(AppRouterContext.Provider, { value: router as never },
+      createElement(PathnameContext.Provider, { value },
+        whole ? inside : createElement(ErrorBoundary, { errorComponent: boundary("error.tsx") }, createElement(Layout, null, inside)))));
+  };
+  draw();
   await settle();
 }
 
@@ -185,6 +226,126 @@ async function wait() {
   await open(APP, [server(), server("99")]);
   await pass(1_000);
   check("a different second failure is sent", toSentry.length === 2, toSentry.length);
+
+  await open(APP, [server(), Object.assign(server(), { inLayout: true })]);
+  await pass(1_000);
+  await pass(20_000);
+  check("a retry whose answer comes up in another boundary isn’t followed by one more",
+    steps.join() === "refresh" && labels().join() === "Try again,Back to the homepage", { steps, said: said() });
+}
+
+/** The screen comes up after ten seconds, and the retry's answer after that. */
+async function lateAnswer() {
+  console.log("an answer after the screen");
+  setFeedbackWidgetMounted(true);
+  const box = page.document.body.appendChild(page.document.createElement("textarea")) as unknown as HTMLElement;
+  const wait = async (answer: () => unknown = server(), options = {}) => {
+    await open(APP, [server(), slow(answer)], options);
+    await pass(1_000);
+    await pass(9_000);
+  };
+  const alone = () => ({ said: said(), focused, events: events.length, alert: find("[role=alert]")?.textContent });
+
+  await wait();
+  const first = find("h1");
+  check("the screen is up after ten seconds", said().startsWith("This page didn’t loadOrbit already tried twice.") && focused.length === 1 && events.length === 1, alone());
+  arrive();
+  await settle();
+  check("then the answer swaps it for one saying the same", find("h1") !== first && said().startsWith("This page didn’t loadOrbit already tried twice."), alone());
+  check("…which isn’t read out or counted again", find("[role=alert]") === null && events.length === 1 && toSentry.length === 1, alone());
+  check("…and takes back the focus that the swap lost", active === find("h1") && focused.length === 2, alone());
+  await pass(60_000);
+  check("…and isn’t followed by another retry", steps.join() === "refresh", steps);
+
+  await wait();
+  box.focus();
+  focused = [];
+  arrive();
+  await settle();
+  check("someone typing elsewhere keeps their focus", focused.length === 0 && active === box, alone());
+
+  await wait(server(DATABASE_OUTAGE_DIGEST));
+  arrive();
+  await settle();
+  check("an answer that changes the words is read out", find("[role=alert]")?.textContent?.startsWith("Orbit is down right now") === true && events.length === 2, alone());
+
+  await open(APP, [server(), slow(server())], { skeleton: true });
+  await pass(1_000);
+  check("a loading skeleton can stand in between", said() === "Loading", said());
+  await pass(61_000);
+  arrive();
+  await skeletonOver();
+  await pass(20_000);
+  check("…and a slow answer behind it shows the screen, with no other retry", said().startsWith("This page didn’t load") && steps.join() === "refresh", { said: said(), steps });
+  check("…read out and counted, as nothing was up before", find("[role=alert]") !== null && events.length === 1, alone());
+
+  let reply = (_: Response) => {};
+  await wait();
+  route(() => new Promise((resolve) => { reply = resolve; }));
+  await press("Tell Jason");
+  arrive();
+  await settle();
+  check("a report still sending goes on sending", labels().join() === "Try again,Go to dashboard,Sending…", labels());
+  await press("Sending…");
+  pressable().at(-1)!.focus();
+  reply(Response.json({ ok: true }));
+  await settle();
+  check("…once, and says when Jason knows", sent.length === 1 && find("[role=status]")?.textContent === "Jason knows" && labels().length === 2, { sent, said: said() });
+  check("…keeping the focus of whoever was on the button", active === find("[role=status]"), active?.textContent);
+
+  await wait();
+  route(() => Response.json({ ok: true }));
+  await press("Tell Jason");
+  arrive();
+  await settle();
+  check("one that was sent stays sent", said().endsWith("Jason knows") && labels().length === 2, said());
+  check("…without being read out again", find("[role=status]") === null, (container as Element).innerHTML);
+
+  await wait();
+  route(() => new Response(null, { status: 500 }));
+  await press("Tell Jason");
+  arrive();
+  await settle();
+  check("one that didn’t send still offers the panel", labels().at(-1) === "Write to Jason" && said().endsWith("That didn’t send"), said());
+  box.remove();
+  setFeedbackWidgetMounted(false);
+}
+
+async function heldBack() {
+  console.log("when the retry must hold back");
+  await open(APP, [chunk]);
+  route(() => Promise.reject(new TypeError("Failed to fetch")));
+  await pass(1_000);
+  check("a connection that is gone without anyone noticing shows as that", said().startsWith("No connectionCan’t reach Orbit"), said());
+  check("…with no retry, which would end in the browser’s own page", steps.length === 0, steps);
+  route(() => new Response(null, { status: 200 }));
+  page.window.dispatchEvent(new page.window.Event("offline"));
+  page.window.dispatchEvent(new page.window.Event("online"));
+  await settle();
+  check("…and the page loads once it is back", said() === "The page" && steps.join() === "refresh", { said: said(), steps });
+
+  const call = () => openVoice(null, {} as never);
+  for (const file of [APP, "(clerk)/(app)/(main)/graph/error.tsx"]) {
+    for (const [what, on, off] of [
+      ["a meeting", () => { meeting = true; }, () => { meeting = false; }],
+      ["a voice call", call, closeVoice],
+    ] as const) {
+      on();
+      await open(file, [server()]);
+      check(`${file}: during ${what} the screen shows at once`, said().startsWith("This page didn’t loadYour contacts and notes are safe."), said());
+      await pass(20_000);
+      check("…and nothing is retried", steps.length === 0, steps);
+      off();
+    }
+  }
+  await open(APP, [server()]);
+  await pass(500);
+  call();
+  await settle();
+  check("a call that starts during the wait ends it", said().startsWith("This page didn’t loadYour contacts and notes are safe."), said());
+  await pass(20_000);
+  check("…and nothing is retried", steps.length === 0, steps);
+  closeVoice();
 }
 
 async function words() {
@@ -195,7 +356,9 @@ async function words() {
   const text = "This page didn’t loadOrbit already tried twice. Your contacts and notes are safe.Try againGo to dashboardTell Jason";
   check("says so, reassures, and has nothing else", said() === text, said());
   check("…with no code anywhere", !(container as Element).innerHTML.includes(DIGEST));
-  check("…as an alert that keeps the “How was …?” prompt away", find("[role=alert]")?.hasAttribute("data-page-fault") === true);
+  check("…reads out the heading and the sentence, not the buttons",
+    find("[role=alert]")?.textContent === "This page didn’t loadOrbit already tried twice. Your contacts and notes are safe.", find("[role=alert]")?.textContent);
+  check("…and keeps the “How was …?” prompt away", find("[data-page-fault]")?.contains(find("[role=alert]")) === true);
   await press("Try again");
   check("Try again loads the page", said() === "The page", said());
 
@@ -261,12 +424,26 @@ async function tellJason() {
   check("says it is sending", labels().join() === "Try again,Go to dashboard,Sending…", labels());
   await press("Sending…");
   check("…and sends once however often it is pressed", sent.length === 1, sent);
+  pressable().at(-1)!.focus();
   answer(Response.json({ ok: true }));
   await settle();
   check("one press sends which page, with the code beside the words",
     sent[0].words === "Error screen on /contacts" && sent[0].ref === DIGEST, sent);
   check("“Jason knows” takes the button’s place",
     find("[role=status]")?.textContent === "Jason knows" && labels().join() === "Try again,Go to dashboard", said());
+  check("…and the focus it had", active === find("[role=status]"), active?.textContent);
+
+  await fail();
+  route(() => Response.json({ ok: true }));
+  await press("Tell Jason");
+  check("…and takes none that was elsewhere", active === find("h1"), active?.textContent);
+
+  for (const status of [429, 422]) {
+    await fail();
+    route(() => Response.json({ message: "You've hit the feedback limit. Try again in 3 minutes." }, { status }));
+    await press("Tell Jason");
+    check(`a ${status} says why`, find("[role=status]")?.textContent === "That didn’t sendYou've hit the feedback limit. Try again in 3 minutes.", said());
+  }
 
   for (const [how, reply] of [
     ["an error from the server", () => new Response(null, { status: 500 })],
@@ -321,6 +498,19 @@ async function globalError() {
   await press("Try again");
   check("Try again loads the page", page.document.body.textContent === "The page", page.document.body.textContent);
 
+  await open("global-error.tsx", [server(), slow(server())], { whole: true });
+  await pass(1_000);
+  await pass(9_000);
+  arrive();
+  await settle();
+  check("an answer after the screen isn’t counted again", find("h1") !== null && events.length === 1 && toSentry.length === 1 && steps.join() === "refresh", { events, toSentry, steps });
+  check("…and takes back the focus that the swap lost", active === find("h1") && focused.length === 2, focused);
+
+  await open("global-error.tsx", [chunk], { whole: true });
+  check("code that didn’t download shows at once, as the connection may be gone", find("h1")?.textContent === "This page didn’t load");
+  await pass(20_000);
+  check("…and isn’t retried", steps.length === 0, steps);
+
   browser.onLine = false;
   await open("global-error.tsx", [server()], { whole: true });
   check("offline it shows at once", find("h1")?.textContent === "This page didn’t load" && !page.document.body.textContent!.includes("tried twice"));
@@ -330,17 +520,18 @@ async function globalError() {
 }
 
 async function main() {
-  // The screens print the error they were given, which is what a console is for but not here.
-  console.error = () => {};
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   // First: once React has drawn into part of a document, it won't hear presses on the whole of it.
   await globalError();
   await wait();
   await words();
+  await lateAnswer();
+  await heldBack();
   await unchanged();
   await tellJason();
   await everyBoundary();
   unmount();
+  check("React has nothing to say about any of it", complaints.length === 0, complaints);
   if (failures) {
     console.log(`\n${failures} check(s) failed`);
     process.exit(1);

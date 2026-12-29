@@ -42,7 +42,10 @@ const chunk = (): Failure => Object.assign(new Error("Loading chunk 12 failed.")
 
 /** React works in immediates, which the mocked clock leaves alone. */
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
-const pass = async (ms: number) => { mock.timers.tick(ms); await settle(); };
+const pass = async (ms: number) => {
+  // In steps, so that what one timer starts gets to happen before the next goes off.
+  for (; ms > 0; ms -= 1_000) { mock.timers.tick(Math.min(ms, 1_000)); await settle(); }
+};
 
 describe("one quiet retry a minute", () => {
   it("is due once per boundary and path", () => {
@@ -53,6 +56,16 @@ describe("one quiet retry a minute", () => {
     assert.equal(quietRetryDue("boundary.app:/reminders", 1), true);
     assert.equal(quietRetryDue("boundary.app:/contacts", 60_001), true);
   });
+
+  it("forgets the pages that no longer matter", () => {
+    const { markQuietRetry } = newDocument();
+    const set = mock.method(Map.prototype, "set");
+    for (let page = 0; page < 40; page++) markQuietRetry(`/page-${page}`, page * 60_000);
+    const kept = set.mock.calls.filter((call) => call.arguments[0] === "/page-39").map((call) => (call.this as Map<string, unknown>).size);
+    set.mock.restore();
+    assert.equal(kept.length, 1, "one memory, not several");
+    assert.ok(kept[0] <= 10, `${kept[0]} pages kept`);
+  });
 });
 
 for (const strict of [false, true]) {
@@ -62,6 +75,9 @@ for (const strict of [false, true]) {
     let retries: number;
     let root: Root;
     let seen: { waiting: boolean; tried: boolean };
+    let rest: Omit<ReturnType<QuietRetry["useQuietRetry"]>, "waiting" | "tried">;
+    /** The connection check, when a test has one. */
+    let connected: (() => Promise<boolean>) | undefined;
     /** Everything drawn, so a flash of the error screen can't slip by between two looks. */
     let drawn: string[];
     let n = 0;
@@ -73,6 +89,7 @@ for (const strict of [false, true]) {
       key = `boundary.app:/page-${strict}-${n++}`;
       retries = 0;
       drawn = [];
+      connected = undefined;
       root = createRoot(fakeContainer());
     });
     afterEach(async () => {
@@ -81,20 +98,27 @@ for (const strict of [false, true]) {
       mock.timers.reset();
     });
 
-    function Screen({ error, skip }: { error: Failure; skip: boolean }) {
-      seen = quiet.useQuietRetry(error, () => { retries++; }, { key, skip });
-      drawn.push(seen.waiting ? "waiting" : "screen");
+    function Screen({ error, skip, says }: { error: Failure; skip: boolean; says: string }) {
+      const { waiting, tried, ...others } = quiet.useQuietRetry(error, () => { retries++; }, { key, skip, says, connected });
+      seen = { waiting, tried };
+      rest = others;
+      drawn.push(waiting ? "waiting" : "screen");
       return null;
     }
     /** `instance` changes when the boundary puts up a new screen, which is what Next's does. */
-    async function draw(error: Failure, { skip = false, instance = 1 } = {}) {
-      const screen = createElement(Screen, { key: instance, error, skip });
+    async function draw(error: Failure, { skip = false, instance = 1, says = "This page didn’t load" } = {}) {
+      const screen = createElement(Screen, { key: instance, error, skip, says });
       root.render(strict ? createElement(StrictMode, null, screen) : screen);
       await settle();
     }
     async function leave() {
       root.render(null);
       await settle();
+    }
+    /** What Next does when the retry's answer isn't the page's data. */
+    function loadAgain() {
+      quiet = newDocument();
+      root = createRoot(fakeContainer());
     }
 
     it("waits a second, then retries once", async () => {
@@ -221,8 +245,7 @@ for (const strict of [false, true]) {
       await draw(server());
       await pass(1_000);
       assert.equal(retries, 1);
-      quiet = newDocument();
-      root = createRoot(fakeContainer());
+      loadAgain();
       await draw(server(), { instance: 2 });
       assert.deepEqual(seen, { waiting: false, tried: true });
       assert.equal(quiet.isRepeatFailure(key, server()), true);
@@ -258,6 +281,191 @@ for (const strict of [false, true]) {
       }
     });
 
+    // A page may take five minutes to answer (`maxDuration`), long after the turn is over.
+    for (const slow of [61_000, 299_000]) {
+      it(`an answer after ${slow / 1_000} seconds doesn't start another retry`, async () => {
+        await draw(server());
+        await pass(1_000);
+        await pass(slow);
+        await draw(server("99"), { instance: 2 });
+        assert.deepEqual(seen, { waiting: false, tried: true });
+        await pass(20_000);
+        assert.equal(retries, 1);
+      });
+
+      it(`…nor one after ${slow / 1_000} seconds behind a loading skeleton`, async () => {
+        await draw(server());
+        await pass(1_000);
+        await leave();
+        await pass(slow);
+        // It may be a new failure of a page that came back, so it isn't said to be the second try.
+        await draw(server("99"), { instance: 2 });
+        assert.deepEqual(seen, { waiting: false, tried: false });
+        await pass(20_000);
+        assert.equal(retries, 1);
+      });
+
+      it(`…nor one after ${slow / 1_000} seconds that loads the page again`, async () => {
+        await draw(server());
+        await pass(1_000);
+        await pass(slow);
+        loadAgain();
+        await draw(server(), { instance: 2 });
+        assert.deepEqual(seen, { waiting: false, tried: true });
+        assert.equal(rest.repeat, true, "and Sentry has had it");
+        await pass(20_000);
+        assert.equal(retries, 1);
+      });
+    }
+
+    it("a page loaded again by a retry makes none of its own, wherever the error comes up", async () => {
+      const page = key;
+      for (let load = 0; load < 7; load++) {
+        key = `boundary.${load % 2 ? "root" : "app"}:${page}`;
+        await draw(server(), { instance: load });
+        await pass(1_500);
+        if (retries <= load) break; // Nothing asked for the page, so nothing loads it again.
+        loadAgain();
+      }
+      assert.equal(retries, 1);
+      await leave();
+      await pass(120_000);
+      key = "boundary.app:/somewhere-else";
+      await draw(server(), { instance: 8 });
+      assert.equal(seen.waiting, false, "for as long as it lives");
+    });
+
+    it("a page the person goes to while the retry is out has a turn of its own", async () => {
+      await draw(server());
+      await pass(1_000);
+      key = `${key}-next`;
+      await draw(server(), { instance: 2 });
+      assert.deepEqual(seen, { waiting: true, tried: false });
+      await pass(1_000);
+      assert.equal(retries, 2);
+    });
+
+    it("once the retry's screen has gone, only the same failure is the second try", async () => {
+      await draw(server());
+      await pass(1_000);
+      await leave();
+      await pass(3_000);
+      await draw(server("99"), { instance: 2 });
+      assert.deepEqual(seen, { waiting: false, tried: false });
+    });
+
+    it("knows code that didn't download from the note, which stays short", async () => {
+      const long = Object.assign(chunk(), { message: `Loading chunk ${"9".repeat(5_000)} failed.` });
+      await draw(long);
+      await pass(1_000);
+      assert.ok([...tab.values()].join().length < 500, `${[...tab.values()].join().length} characters`);
+      loadAgain();
+      await draw(Object.assign(chunk(), { message: long.message }), { instance: 2 });
+      assert.deepEqual(seen, { waiting: false, tried: true });
+      assert.equal(rest.repeat, true);
+      assert.equal(quiet.isRepeatFailure(key, chunk()), false);
+    });
+
+    it("keeps no message in the note when there is a digest to go by", async () => {
+      await draw(Object.assign(server(), { message: "duplicate key ada@example.com" }));
+      await pass(1_000);
+      assert.equal(tab.size, 1);
+      assert.ok(![...tab.values()].join().includes("ada"), [...tab.values()].join());
+    });
+
+    it("is late only when its screen is up already, saying the same", async () => {
+      const first = server();
+      await draw(first);
+      const { showing } = rest;
+      await pass(1_000);
+      await pass(3_000);
+      await draw(server(), { instance: 2 });
+      assert.equal(rest.late, false, "nothing was up while it waited");
+      assert.notEqual(rest.showing, showing);
+
+      for (const [says, late] of [["This page didn’t load", true], ["Orbit is down right now", false]] as const) {
+        key = `${key}-${late}`;
+        await draw(server(), { instance: 3 });
+        const { showing } = rest;
+        await pass(1_000);
+        await pass(9_000);
+        assert.deepEqual(seen, { waiting: false, tried: true });
+        assert.equal(rest.late, false, "the first time it is news");
+        await pass(20_000);
+        await draw(server("99"), { instance: 4, says });
+        assert.equal(rest.late, late, says);
+        assert.equal(rest.showing === showing, true, "still the one screen");
+        await draw(server("99"), { instance: 5 });
+        assert.equal(rest.late, false, "the retry has one answer: this is the person's own");
+        assert.notEqual(rest.showing, showing);
+        await leave();
+      }
+    });
+
+    it("asks about the connection first, and doesn't retry without one", async () => {
+      let asked = 0;
+      connected = async () => { asked++; return false; };
+      await draw(chunk());
+      await pass(999);
+      assert.equal(asked, 0);
+      await pass(1);
+      assert.equal(asked, 1);
+      assert.deepEqual(seen, { waiting: false, tried: false });
+      await pass(20_000);
+      assert.equal(retries, 0);
+      assert.equal(tab.size, 0, "no note");
+      assert.equal(quiet.quietRetryDue(key), true, "and the turn is still there");
+    });
+
+    describe("while the connection is being checked", () => {
+      let answer: (there: boolean) => void;
+      let error: Failure;
+      beforeEach(async () => {
+        connected = () => new Promise((resolve) => { answer = resolve; });
+        error = server();
+        await draw(error);
+        await pass(1_000);
+        assert.equal(retries, 0);
+        assert.equal(seen.waiting, true);
+      });
+
+      it("retries when it is there", async () => {
+        await pass(4_000);
+        answer(true);
+        await settle();
+        assert.equal(retries, 1);
+        await pass(4_999);
+        assert.equal(seen.waiting, true);
+        await pass(1);
+        assert.deepEqual(seen, { waiting: false, tried: true }, "ten seconds in all");
+      });
+
+      it("doesn't retry once the person has left", async () => {
+        await leave();
+        answer(true);
+        await settle();
+        assert.equal(retries, 0);
+        assert.equal(tab.size, 0);
+      });
+
+      it("doesn't retry once a call has started", async () => {
+        await draw(error, { skip: true });
+        assert.deepEqual(seen, { waiting: false, tried: false });
+        answer(true);
+        await settle();
+        assert.equal(retries, 0);
+      });
+
+      it("shows the screen after ten seconds all the same, and leaves it at that", async () => {
+        await pass(9_000);
+        assert.deepEqual(seen, { waiting: false, tried: false });
+        answer(true);
+        await settle();
+        assert.equal(retries, 0);
+        assert.deepEqual(seen, { waiting: false, tried: false });
+      });
+    });
+
     it("tells the same failure from a new one", async () => {
       const first = server();
       await draw(first);
@@ -267,8 +475,11 @@ for (const strict of [false, true]) {
       assert.equal(quiet.isRepeatFailure(key, server("99")), false);
       assert.equal(quiet.isRepeatFailure(key, chunk()), false);
       assert.equal(quiet.isRepeatFailure("boundary.app:/elsewhere", server()), false);
-      await pass(60_000);
-      assert.equal(quiet.isRepeatFailure(key, server()), false);
+      await pass(61_000);
+      assert.equal(quiet.isRepeatFailure(key, server()), true, "its answer is still to come");
+      await draw(server(), { instance: 2 });
+      assert.equal(rest.repeat, true);
+      assert.equal(quiet.isRepeatFailure(key, server()), false, "the next one is news");
     });
   });
 }

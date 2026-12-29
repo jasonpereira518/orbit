@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { reportClientError } from "@/lib/sentry-lazy";
 import { reportErrorShown } from "@/lib/client-events";
-import { isRepeatFailure, useQuietRetry } from "@/lib/quiet-retry";
+import { useQuietRetry } from "@/lib/quiet-retry";
 
 const WHERE = "boundary.global";
 
@@ -31,26 +31,33 @@ export default function GlobalError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  const key = `${WHERE}:${usePathname()}`;
   // The browser's own flag, because the connectivity store is more than this page should load.
   // An outage can't end up here: the root layout reads no database.
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-  const { waiting, tried } = useQuietRetry(error, retry, { key, skip: offline });
+  const { waiting, tried, repeat, late } = useQuietRetry(error, retry, {
+    key: usePathname(),
+    // With a digest the server answered, so the connection was there a moment ago. Without one it
+    // may be the connection that went, and a retry would end in the browser's own error page.
+    skip: offline || !error.digest,
+  });
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Kept while it waits: the layout takes its title with it, and the tab would show the address.
   const [titleBefore] = useState(() => (typeof document === "undefined" ? "" : document.title) || "Orbit");
 
   useEffect(() => {
     // Through the lazy loader: the server render must not load the SDK (see `sentry-lazy.ts`).
-    if (!isRepeatFailure(key, error)) reportClientError(error);
+    if (!repeat) reportClientError(error);
     // Once per error, whatever else changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error]);
 
   useEffect(() => {
     if (waiting) return;
-    reportErrorShown(WHERE, error);
+    if (!late) reportErrorShown(WHERE, error);
+    // A late answer swaps this same screen for a new one, which is no news to who is on it.
+    if (late && document.activeElement !== document.body) return;
     headingRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error, waiting]);
 
   if (waiting) {
