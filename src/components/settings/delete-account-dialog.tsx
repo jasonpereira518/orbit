@@ -31,11 +31,12 @@ export function DeleteAccountDialog({
   const [pending, start] = useTransition();
   const confirmed = typed.trim().toLowerCase() === ACCOUNT_DELETE_CONFIRMATION;
 
-  // Every way out leaves it blank, so it never reopens with the word still typed.
-  const change = (next: boolean) => {
-    onOpenChange(next);
-    if (!next) setTyped("");
-  };
+  // Blank on every opening, whoever closed it: the phrase never outlives the dialog.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setTyped("");
+  }
 
   const submit = () => {
     if (!confirmed || pending) return;
@@ -56,7 +57,7 @@ export function DeleteAccountDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={change}>
+    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-destructive">Delete your account</DialogTitle>
@@ -77,7 +78,7 @@ export function DeleteAccountDialog({
           />
         </label>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={() => change(false)} disabled={pending}>
+          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancel
           </Button>
           <Button variant="destructive" size="sm" onClick={submit} disabled={!confirmed || pending}>

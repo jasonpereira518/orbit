@@ -82,19 +82,20 @@ export function DeleteDataDialog({
     };
   }, [open]);
 
+  // Blank on every opening, whoever closed it: nothing ticked or typed outlives the dialog. The note
+  // goes once they have closed it too, but one that comes after that waits for the next opening.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setPicked(new Set());
+    setTyped("");
+    if (!open) setPartial(null);
+  }
+
   const effective = expandCategories([...picked]);
   const locked = lockedByImplication([...picked]);
   const confirmed = typed.trim().toLowerCase() === CONFIRMATION;
   const ready = effective.size > 0 && confirmed && !pending;
-
-  // Every way out (Cancel, Esc, the backdrop, a finished delete) leaves the dialog blank,
-  // so it never reopens with boxes still ticked or the word still typed.
-  const close = () => {
-    onOpenChange(false);
-    setPicked(new Set());
-    setTyped("");
-    setPartial(null);
-  };
 
   const toggle = (id: DataCategory) => {
     setPicked((prev) => {
@@ -128,7 +129,7 @@ export function DeleteDataDialog({
           router.refresh();
           return;
         }
-        close();
+        onOpenChange(false);
         toast.success(
           deleted.length === DATA_CATEGORY_IDS.length
             ? "All data deleted"
@@ -142,10 +143,7 @@ export function DeleteDataDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-    >
+    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-destructive">
@@ -265,7 +263,7 @@ export function DeleteDataDialog({
           <Button
             variant="ghost"
             size="sm"
-            onClick={close}
+            onClick={() => onOpenChange(false)}
             disabled={pending}
           >
             Cancel

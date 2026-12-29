@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
-import { Download, Trash2, UserX } from "lucide-react";
+import { Download, Loader2, Trash2, UserX } from "lucide-react";
 import { downloaded } from "@/lib/async";
 import { toast } from "@/lib/toast";
 import { friendlyError, UserFacingError } from "@/lib/errors";
@@ -25,28 +25,41 @@ async function loadDialogs() {
 }
 
 type Which = "data" | "account";
+/** A press that is waiting for the dialogs, and what had the focus when it was made. */
+type Press = { which: Which; button: HTMLElement; focused: Element | null };
+
+/** Whether they have gone on to something else since, which a dialog would take them away from. */
+function hasMovedOn({ button, focused }: Press): boolean {
+  const now = document.activeElement;
+  // On the page around the button is nowhere in particular: Safari doesn't focus a pressed button.
+  if (now && now !== focused && !now.contains(button)) return true;
+  return document.querySelector('[aria-modal="true"], [data-slot="dialog-content"], [data-slot="sheet-content"]') !== null;
+}
 
 function useDeleteDialogs() {
   const [dialogs, setDialogs] = useState<Awaited<ReturnType<typeof loadDialogs>> | null>(null);
   const [open, setOpen] = useState<Which | null>(null);
-  // The last press while they load. Only that one opens, or two dialogs would come up at once.
-  const wanted = useRef<Which | null>(null);
+  // Only the last press opens anything, or two dialogs would come up at once.
+  const lastPress = useRef<Press | null>(null);
+  const [waiting, setWaiting] = useState<Which | null>(null);
 
   async function press(which: Which, button: HTMLElement) {
     if (dialogs) return setOpen(which);
-    const loading = wanted.current !== null;
-    wanted.current = which;
+    const loading = lastPress.current !== null;
+    lastPress.current = { which, button, focused: document.activeElement };
+    setWaiting(which);
     if (loading) return;
     try {
       const loaded = await loadDialogs();
       // Drawn closed first, so that the dialog comes in the way it does on every later press.
       flushSync(() => setDialogs(loaded));
-      setOpen(wanted.current);
+      if (!hasMovedOn(lastPress.current)) setOpen(lastPress.current.which);
     } catch {
       // Unless they have left the page since.
       if (button.isConnected) toast.error("That didn’t open — check your connection and try again");
     } finally {
-      wanted.current = null;
+      lastPress.current = null;
+      setWaiting(null);
     }
   }
 
@@ -57,21 +70,28 @@ function useDeleteDialogs() {
 
   return {
     dialogs,
+    waiting,
     buttonProps: (which: Which) => ({
       onClick: (event: MouseEvent<HTMLElement>) => void press(which, event.currentTarget),
       onPointerEnter: prepare,
       onFocus: prepare,
+      "aria-busy": waiting === which || undefined,
     }),
     dialogProps: (which: Which) => ({
       open: open === which,
-      onOpenChange: (next: boolean) => setOpen(next ? which : null),
+      // Itself and no other: a delete can finish, and close its dialog, long after that was
+      // dismissed, when the other one is up.
+      onOpenChange: (next: boolean) => setOpen((now) => (next ? which : now === which ? null : now)),
     }),
   };
 }
 
+/** In the icon's place, so the button keeps its size. */
+const SPINNER = <Loader2 className="size-3.5 animate-spin" aria-hidden />;
+
 export function DataSettings() {
   const [exporting, startExport] = useTransition();
-  const { dialogs, buttonProps, dialogProps } = useDeleteDialogs();
+  const { dialogs, waiting, buttonProps, dialogProps } = useDeleteDialogs();
 
   return (
     <SettingsSection
@@ -138,7 +158,7 @@ export function DataSettings() {
           className="w-fit text-destructive hover:border-destructive/40 hover:bg-destructive/10"
           {...buttonProps("data")}
         >
-          <Trash2 className="size-3.5" />
+          {waiting === "data" ? SPINNER : <Trash2 className="size-3.5" />}
           Delete data…
         </Button>
         {dialogs && <dialogs.DeleteDataDialog {...dialogProps("data")} />}
@@ -154,7 +174,7 @@ export function DataSettings() {
           className="w-fit text-destructive hover:border-destructive/40 hover:bg-destructive/10"
           {...buttonProps("account")}
         >
-          <UserX className="size-3.5" />
+          {waiting === "account" ? SPINNER : <UserX className="size-3.5" />}
           Delete account…
         </Button>
         {dialogs && <dialogs.DeleteAccountDialog {...dialogProps("account")} />}
