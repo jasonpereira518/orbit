@@ -11,7 +11,7 @@
  * Cards are reserved for the two things that are actionable and dismissible as
  * a unit: the diff and the starters.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   CalendarClock,
@@ -46,6 +46,7 @@ export function KnownContactView({
   state,
   api,
   onChanged,
+  onDirtyChange,
   arrived = false,
 }: {
   contact: ContactSnapshot;
@@ -53,6 +54,7 @@ export function KnownContactView({
   state: PanelState;
   api: OrbitApi;
   onChanged: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   /** Just saved from this panel: the first blocks rise in under the closed seal. */
   arrived?: boolean;
 }) {
@@ -65,6 +67,10 @@ export function KnownContactView({
   const [summaryDraft, setSummaryDraft] = useState("");
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [radarBusy, setRadarBusy] = useState(false);
+
+  const unsaved =
+    note.trim() !== "" || (editingSummary && summaryDraft !== (contact.aiSummary ?? ""));
+  useEffect(() => onDirtyChange?.(unsaved), [unsaved, onDirtyChange]);
 
   const changes = (state.resolved?.changes ?? []).filter(
     (change) => !dismissed.includes(change.field)
@@ -85,8 +91,11 @@ export function KnownContactView({
         rawNotes: text,
         interactionType: type,
       });
-      setNote("");
-      setPanel("none");
+      // A logged suggestion isn't the note in the box, which may be half typed.
+      if (type === "note") {
+        setNote("");
+        setPanel("none");
+      }
       toast("Note added");
       onChanged();
     } catch {
@@ -277,6 +286,7 @@ export function KnownContactView({
                 autoFocus
                 rows={4}
                 value={summaryDraft}
+                readOnly={summaryBusy}
                 onChange={(e) => setSummaryDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setEditingSummary(false);
@@ -414,14 +424,23 @@ export function KnownContactView({
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                 void logNote(note);
               }
-              if (e.key === "Escape") setPanel("none");
+              if (e.key === "Escape" && !note.trim()) setPanel("none");
             }}
+            // Words added while it saves would be cleared along with the saved ones.
+            readOnly={busy}
             placeholder="What happened?"
             rows={3}
             className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-2 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
           />
           <div className="mt-1.5 flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setPanel("none")}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setNote("");
+                setPanel("none");
+              }}
+            >
               Cancel
             </Button>
             <Button

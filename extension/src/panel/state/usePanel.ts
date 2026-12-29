@@ -11,6 +11,7 @@ import { ApiError, createApi } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { shouldAccept, targetKey } from "@/lib/intents";
 import { readActivePage, type PageReadReason, type PageReadResult } from "@/lib/page";
+import { decideFollow } from "./follow";
 import { useSession } from "./useSession";
 
 export type PanelPhase =
@@ -82,7 +83,13 @@ export function usePanel() {
   const session = useSession();
   const [state, setState] = useState<PanelState>(INITIAL);
   const abortRef = useRef<AbortController | null>(null);
+  // Something typed here isn't saved yet. Nothing may redraw the screen under it.
   const dirtyRef = useRef(false);
+  // The session changed while something was typed, so the read it calls for is still to come.
+  const readOwedRef = useRef(false);
+  // The page on screen; null while the next one is being read. An answer about
+  // any other page has come too late to show.
+  const shownRef = useRef<PageContext | null>(null);
   // The last page Orbit actually resolved, kept independent of `state` so a
   // failed re-resolve of that *same* page can fall back to it (the "Offline —
   // showing what Orbit had" promise) without ever showing it under a
@@ -112,11 +119,19 @@ export function usePanel() {
     [api]
   );
 
+  // A session that ended must leave nothing behind for the next sign-in, which
+  // may be someone else's, to read as still current.
+  const forgetAccount = useCallback(() => {
+    meCacheRef.current = null;
+    lastResolvedRef.current = null;
+  }, []);
+
   const loadStarters = useCallback(
     async (page: PageContext, contactId: string | null) => {
       setState((s) => ({ ...s, startersLoading: true }));
       try {
         const result = await api.starters({ page, contactId, limit: 3 });
+        if (page !== shownRef.current) return;
         setState((s) => ({
           ...s,
           starters: result.starters,
@@ -127,7 +142,7 @@ export function usePanel() {
       } catch {
         // Suggestions are a nice-to-have: on failure the seed stays and the
         // section quietly stops loading rather than showing an error.
-        setState((s) => ({ ...s, startersLoading: false }));
+        if (page === shownRef.current) setState((s) => ({ ...s, startersLoading: false }));
       }
     },
     [api]
@@ -137,10 +152,7 @@ export function usePanel() {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-
-    // A session that ended must not leave a cached `me` behind for the next
-    // sign-in, which may be someone else's, to read as still current.
-    if (session.isLoaded && !session.isSignedIn) meCacheRef.current = null;
+    shownRef.current = null;
 
     // Reset the data slices but keep the shell — in a persistent panel,
     // blanking to INITIAL on every navigation is a full-panel flash several
@@ -150,7 +162,9 @@ export function usePanel() {
     // whether this run is for the same page as last time.
     setState((s) => ({
       ...s,
+      pendingUrl: null,
       resolving: true,
+      settling: false,
       starters: [],
       parsed: null,
       parsing: false,
@@ -184,15 +198,17 @@ export function usePanel() {
       return;
     }
     const page = read.page;
-    // Same page as the last successful resolve → keep whatever `resolved` is
-    // already in state (so a failed re-resolve still has it to fall back on).
-    // A genuinely different page → clear it, so a resolve failure there can't
-    // surface a *previous* person's record under the new identity zone.
-    const samePage = lastResolvedRef.current?.url === page.url;
+    shownRef.current = page;
+    // Same page as the last successful resolve → put that record back, even if
+    // a tab Orbit can't read came between (so a failed re-resolve still has it
+    // to fall back on). A genuinely different page → clear it, so a resolve
+    // failure there can't surface a *previous* person's record under the new
+    // identity zone.
+    const last = lastResolvedRef.current;
     setState((s) => ({
       ...s,
       page,
-      resolved: samePage ? s.resolved : null,
+      resolved: last?.url === page.url ? last.resolved : null,
       // The tab has just been read, so stop asking for a click now rather than
       // when the server answers.
       phase: s.phase === "needs-permission" || s.phase === "unsupported" ? "loading" : s.phase,
@@ -259,8 +275,7 @@ export function usePanel() {
       if (controller.signal.aborted) return;
       const apiError = error as ApiError;
       const offline = apiError.code === "offline";
-      // The server ended the session: same reason as above.
-      if (apiError.code === "unauthorized") meCacheRef.current = null;
+      if (apiError.code === "unauthorized") forgetAccount();
       setState((s) => ({
         ...s,
         phase: apiError.code === "unauthorized" ? "signed-out" : "error",
@@ -273,12 +288,16 @@ export function usePanel() {
         // data (kept above) or it was already cleared for a new page.
       }));
     }
-  }, [api, loadMe, loadStarters, session.isLoaded, session.isSignedIn]);
+  }, [api, forgetAccount, loadMe, loadStarters, session.isLoaded, session.isSignedIn]);
 
   useEffect(() => {
-    void run();
+    if (session.isLoaded && !session.isSignedIn) forgetAccount();
+    // A session that ends mid-sentence changes nothing on screen until the text
+    // is saved or cancelled (see `setDirty`).
+    if (dirtyRef.current) readOwedRef.current = true;
+    else void run();
     return () => abortRef.current?.abort();
-  }, [run]);
+  }, [run, forgetAccount, session.isLoaded, session.isSignedIn]);
 
   /**
    * Follow the tab.
@@ -312,29 +331,30 @@ export function usePanel() {
   const follow = useCallback(
     async (force = false) => {
       const tab = await browser().activeTab();
-      const key = targetKey(tab);
       const loading = tab?.status === "loading";
+      const finished = !loading && tab?.id === unfinishedTabRef.current;
       if (force) {
         // The panel sends people to turn settings on, so a click asks again.
         meCacheRef.current = null;
         unfinishedTabRef.current = loading ? (tab?.id ?? null) : null;
-      } else {
-        const finished = !loading && tab?.id === unfinishedTabRef.current;
-        if (finished) unfinishedTabRef.current = null;
-        if (key === lastTargetRef.current) {
-          if (finished && !dirtyRef.current) void run();
-          return;
-        }
+      } else if (finished) {
+        unfinishedTabRef.current = null;
       }
-      lastTargetRef.current = key;
 
-      // A half-typed note or an edited capture field outranks the page: once
-      // a draft exists the panel is bound to the draft, not to the tab.
-      if (dirtyRef.current) {
-        setState((s) => ({ ...s, pendingUrl: tab?.url || "another tab" }));
+      const nextKey = targetKey(tab);
+      const decision = decideFollow({
+        servedKey: lastTargetRef.current,
+        nextKey,
+        dirty: dirtyRef.current,
+        forced: force || finished,
+      });
+      if (decision === "read") {
+        lastTargetRef.current = nextKey;
+        void run();
         return;
       }
-      void run();
+      const pendingUrl = decision === "hold" ? tab?.url || "another tab" : null;
+      setState((s) => (s.pendingUrl === pendingUrl ? s : { ...s, pendingUrl }));
     },
     [run]
   );
@@ -378,8 +398,11 @@ export function usePanel() {
     void (async () => {
       // Asked in the same tick as the mount read above, so both see one tab.
       const tab = await browser().activeTab();
-      lastTargetRef.current = targetKey(tab);
-      unfinishedTabRef.current = tab?.status === "loading" ? (tab.id ?? null) : null;
+      // A session that changed mid-sentence read nothing, so what is served hasn't changed.
+      if (!dirtyRef.current) {
+        lastTargetRef.current = targetKey(tab);
+        unfinishedTabRef.current = tab?.status === "loading" ? (tab.id ?? null) : null;
+      }
       windowIdRef.current = await browser().currentWindowId();
       // The click that OPENED the panel is already being served by the mount
       // read; consume it so the change event below doesn't run it again.
@@ -398,31 +421,56 @@ export function usePanel() {
 
   /**
    * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
-   * keeps the body on screen, dimmed, rather than dropping it to skeletons.
+   * keeps the body on screen, dimmed, rather than dropping it to skeletons. While something is
+   * typed the body stays exactly as it is: skeletons would take the text with them.
    */
   const refresh = useCallback(async (options?: { quiet?: boolean }) => {
-    if (!state.page) return;
-    const flag = options?.quiet ? "settling" : "resolving";
-    setState((s) => ({ ...s, [flag]: true }));
+    const page = state.page;
+    // A write can finish after the panel has moved on: nothing here to update.
+    if (!page || page !== shownRef.current) return;
+    const flag = options?.quiet ? "settling" : dirtyRef.current ? null : "resolving";
+    const done = flag ? { [flag]: false } : {};
+    if (flag) setState((s) => ({ ...s, [flag]: true }));
     try {
-      const resolved = await api.resolve(state.page);
-      lastResolvedRef.current = { url: state.page.url, resolved };
-      setState((s) => ({ ...s, resolved, [flag]: false }));
+      const resolved = await api.resolve(page);
+      if (page !== shownRef.current) return;
+      lastResolvedRef.current = { url: page.url, resolved };
+      setState((s) => ({ ...s, ...done, resolved, phase: "ready", error: null, errorCode: null }));
     } catch {
-      setState((s) => ({ ...s, [flag]: false }));
+      if (page === shownRef.current) setState((s) => ({ ...s, ...done }));
     }
   }, [api, state.page]);
 
-  const setDirty = useCallback((value: boolean) => {
-    dirtyRef.current = value;
-  }, []);
+  /** Read the page again: "Try again", or "I've signed in". */
+  const reload = useCallback(
+    () => (dirtyRef.current ? refresh() : run()),
+    [refresh, run]
+  );
+
+  /**
+   * A view says whether it holds something typed and unsaved. Letting go of it
+   * does at once whatever it was holding up: the next page, or a sign-out.
+   */
+  const setDirty = useCallback(
+    (value: boolean) => {
+      // From a page since left, such as a save that finished late: not its call.
+      if (state.page !== shownRef.current) return;
+      const letGo = dirtyRef.current && !value;
+      dirtyRef.current = value;
+      if (!letGo) return;
+      const readOwed = readOwedRef.current;
+      readOwedRef.current = false;
+      void follow(readOwed);
+    },
+    [follow, state.page]
+  );
 
   /** Discard the held draft and move to the page the user is actually on. */
   const followPending = useCallback(() => {
     dirtyRef.current = false;
-    setState((s) => ({ ...s, pendingUrl: null }));
-    void run();
-  }, [run]);
+    readOwedRef.current = false;
+    void follow(true);
+  }, [follow]);
 
-  return { state, setState, api, reload: run, refresh, setDirty, followPending };
+  return { state, setState, api, reload, refresh, setDirty, followPending };
 }
