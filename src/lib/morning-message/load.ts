@@ -34,10 +34,11 @@ type DueRow = {
   contact_id: string | null;
   tier: number;
   at: string;
-  /** Of the reminder: what makes it a promise, and when it was made. */
+  /** Of the reminder: what makes it a promise, whose, and when it was made. */
   note_batch_id: string | null;
   category: string | null;
   action_kind: string | null;
+  owed_by: string | null;
   said_at: string | null;
   /** The latest time in touch, only for a follow-up with no reminder behind it. */
   touched_at: string | null;
@@ -49,7 +50,7 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
   const oldestDay = addDaysYmd(today, -MAX_DAYS_LATE);
   // The whole day counts as due, for follow-ups too: one booked for 3pm is due at 8:00.
   const dueBy = lastDueInstant(now, tz);
-  // Two days wide of the limit, whatever the zone; `pickMorningItems` cuts to the exact day.
+  // A day wide of the limit, whatever the zone; `pickMorningItems` cuts to the exact day.
   const oldestAt = new Date(dueBy.getTime() - (MAX_DAYS_LATE + 2) * 86_400_000).toISOString();
 
   // The follow-up hides the reminder behind it from the first read, so it speaks for its priority too.
@@ -58,9 +59,10 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
   const [dueReminders, dueFollowUps, mentions] = await Promise.all([
     db.execute(sql`
       select reminders.id, reminders.contact_id, ${reminderTierSql} as tier, reminders.due_date as at,
-             reminders.note_batch_id, reminders.category, reminders.action_kind,
+             reminders.note_batch_id, reminders.category, reminders.action_kind, line.owed_by,
              said.interaction_date as said_at, null as touched_at
         from reminders
+        left join action_items line on line.id = reminders.action_item_id and line.user_id = ${userId}
         left join interactions said on said.id = reminders.source_interaction_id and said.user_id = ${userId}
        where ${dueReminderWhereSql(userId, tz, today, dueBy)}
          and ${dueDaySql(tz)} >= ${oldestDay}::date
@@ -69,7 +71,7 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
     db.execute(sql`
       select coalesce(behind.id, contacts.id) as id, contacts.id as contact_id, ${followUpTier} as tier,
              contacts.next_follow_up_at as at, behind.note_batch_id, behind.category, behind.action_kind,
-             said.interaction_date as said_at,
+             line.owed_by, said.interaction_date as said_at,
              case when behind.id is null then (
                select max(${interactions.interactionDate}) from interactions
                 where ${interactions.userId} = ${userId}
@@ -82,7 +84,7 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
         from contacts
         left join lateral (
           select reminders.id, reminders.note_batch_id, reminders.category, reminders.action_kind,
-                 reminders.source_interaction_id, ${reminderTierSql} as tier, ${keptMeetingSql(now)} as meeting
+                 reminders.source_interaction_id, reminders.action_item_id, ${reminderTierSql} as tier, ${keptMeetingSql(now)} as meeting
             from reminders
            where reminders.user_id = ${userId}
              and reminders.contact_id = contacts.id
@@ -93,6 +95,7 @@ export async function loadMorningItems(userId: string, tz: string, now: Date): P
                     reminders.id
            limit 1
         ) behind on true
+        left join action_items line on line.id = behind.action_item_id and line.user_id = ${userId}
         left join interactions said on said.id = behind.source_interaction_id and said.user_id = ${userId}
        where ${dueFollowUpWhereSql(userId, dueBy)}
          and contacts.next_follow_up_at >= ${oldestAt}::timestamptz
@@ -130,6 +133,7 @@ function inTouch(row: DueRow, dueDay: string, tz: string): boolean {
 /** The day they said they would do it, for a reminder from their notes that is theirs to do. */
 function promisedDay(row: DueRow, tz: string, today: string): string | null {
   if (!row.note_batch_id || !row.said_at || row.category === "waiting_on" || row.action_kind === "meet") return null;
+  if (row.owed_by === "them") return null;
   const day = interactionDay(row.said_at, tz);
   return day <= today ? day : null;
 }

@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { eq, like, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
+  actionItems,
   appSurfaceFlags,
   contacts,
   cronRuns,
@@ -214,10 +215,22 @@ async function main() {
     const change = async (label: string, set: Partial<typeof reminders.$inferInsert>, want: string | null) => {
       await setReminder(promise, set);
       same(label, await promised(), [[promise, want]]);
-      await setReminder(promise, { ...notes, actionKind: "task", dueDate: ny(TODAY, 15) });
+      await setReminder(promise, { ...notes, actionItemId: null, actionKind: "task", dueDate: ny(TODAY, 15) });
     };
+    /** The line in the notes the reminder was made from, and who it says owes it. */
+    const line = async (owedBy: "me" | "them", userId = U) => {
+      const [item] = await db
+        .insert(actionItems)
+        .values({ userId, contactId: lena, interactionId: said, text: "Send the intro", itemHash: randomUUID(), owedBy })
+        .returning();
+      return item.id;
+    };
+    const theirs = await line("them");
     await change("something they are waiting on is not a promise", { category: "waiting_on" }, null);
-    await change("nor is a meeting", { actionKind: "meet", dueDate: ny(daysAgo(1), 15) }, null);
+    await change("nor is something the other person owes", { actionItemId: theirs }, null);
+    await change("what the account’s owner owes is", { actionItemId: await line("me") }, "2026-12-08");
+    await change("another account's line does not say who owes it", { actionItemId: await line("them", `${PREFIX}promises-other`) }, "2026-12-08");
+    await change("a meeting is not", { actionKind: "meet", dueDate: ny(daysAgo(1), 15) }, null);
     await change("nor one that did not come from notes", { noteBatchId: null }, null);
     await change("nor one with no source", { sourceInteractionId: null }, null);
     await db.update(interactions).set({ interactionDate: ny(addDaysYmd(TODAY, 1), 9) }).where(eq(interactions.id, said));
@@ -228,6 +241,8 @@ async function main() {
     await makeInner(lena);
     await setReminder(promise, { priority: "normal" });
     same("a follow-up reads it from the reminder behind it", await promised(), [[promise, "2026-12-08"]]);
+    await setReminder(promise, { actionItemId: theirs });
+    same("and who owes it", await promised(), [[promise, null]]);
   }
 
   // A bare date is stored at UTC noon, which in Auckland is already the next day.
@@ -633,6 +648,23 @@ async function main() {
     same("so 9:00 sends it", await send([U, next], ny(TODAY, 9)), stats({ people: 1, sent: 1 }));
   }
 
+  // Loading fails, and then the day cannot be given back: both are told, each as what it is.
+  {
+    const U = await account("day-stuck");
+    const lena = await person(U, "Lena Moss");
+    const said = await touch(U, lena, { interactionType: "meeting" });
+    await db.execute(sql`update interactions set interaction_date = 'infinity' where id = ${said}`);
+    await remind(U, "Send Lena the intro", ny(TODAY, 15), { contactId: lena, noteBatchId: randomUUID(), sourceInteractionId: said });
+    await db.execute(sql`alter table user_settings add constraint smoke_day_stuck check (user_id <> 'smoke-morning-day-stuck' or morning_message_last_day is not null) not valid`);
+    try {
+      same("the day cannot be given back: still one failure", await quietly(() => send([U], NOW)), stats({ people: 1, failed: 1 }));
+    } finally {
+      await db.execute(sql`alter table user_settings drop constraint smoke_day_stuck`);
+    }
+    same("the first error is the person's, the other has its own name", [reportedFor(U), reportedFor(U, "job.reminders.morning.give-back")], [1, 1]);
+    t.check("and the first is the one that stopped the message", reports.some((r) => r.startsWith("[orbit:job.reminders.morning] ") && r.includes(U) && !r.includes("smoke_day_stuck")));
+  }
+
   // The database failing part of the way through. A column is missing from when `hide` is called until
   // `fn` ends, so every statement in between that names it fails.
   const withoutColumn = async <T>(table: string, column: string, fn: (hide: () => Promise<void>) => Promise<T>): Promise<T> => {
@@ -696,7 +728,7 @@ async function main() {
     same("every device was tried, and every unsaved note reported", [pushesTo(W).sort(), reportedFor(W, "push.bookkeeping")], [["gone", "one", "refused", "two"], 4]);
   }
   const secrets = [...seeded, "push.test", "for today", "Tap to see"];
-  same("no report holds a name, a title, a device's address or the message", [reports.length, secrets.filter((text) => reports.some((r) => r.includes(text)))], [9, []]);
+  same("no report holds a name, a title, a device's address or the message", [reports.length, secrets.filter((text) => reports.some((r) => r.includes(text)))], [11, []]);
 
   // Changed after this run read who is due, before it reached them.
   {

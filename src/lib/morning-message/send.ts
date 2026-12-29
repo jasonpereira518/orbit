@@ -5,7 +5,8 @@
  * The day is claimed on `morning_message_last_day` before anything is loaded or sent, in one
  * statement, so two runs never both send. It is given back only while it is certain that nobody was
  * reached; the next hour's run then tries again. After that an error keeps the day: a crash may lose
- * a message, and never repeats one.
+ * a message, and does not repeat one. One case can: a push service that took the push but whose
+ * answer was lost counts as not reached. The second message then replaces the first on screen.
  *
  * Driven hourly by `/api/reminders/morning`.
  */
@@ -122,7 +123,9 @@ async function messagePerson(person: DuePerson, now: Date, stats: MorningStats, 
     ({ sent } = await sendPushToUser(userId, morningPushText(items, today), push));
   } catch (err) {
     // Nothing went out: `sendPushToUser` throws only before its first send.
-    await giveDayBack(person, claim.prev);
+    await giveDayBack(person, claim.prev).catch((stuck) =>
+      reportError(stuck, { where: "job.reminders.morning.give-back", userId })
+    );
     throw err;
   }
   if (sent === 0) {

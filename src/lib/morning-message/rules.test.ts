@@ -95,8 +95,11 @@ test("a promise is dated by how long ago it was made", () => {
   const cases = [
     ["2026-12-28", "One is a promise you made today."],
     ["2026-12-27", "One is a promise you made yesterday."],
+    ["2026-12-26", "One is a promise you made on Saturday."], // 2 days
     ["2026-12-24", "One is a promise you made on Thursday."],
-    ["2026-12-21", "One is a promise you made last week."],
+    ["2026-12-22", "One is a promise you made on Tuesday."], // 6
+    ["2026-12-21", "One is a promise you made last week."], // 7
+    ["2026-12-15", "One is a promise you made last week."], // 13
     ["2026-12-14", "One is a promise you made on December 14."],
   ];
   for (const [promisedDay, text] of cases) assert.equal(body(item({ promisedDay }), item()), text);
@@ -107,6 +110,8 @@ test("a late item says since when", () => {
   const cases = [
     ["2026-12-27", "One has been waiting since yesterday."],
     ["2026-12-24", "One has been waiting since Thursday."],
+    ["2026-12-22", "One has been waiting since Tuesday."], // 6 days
+    ["2026-12-21", "One has been waiting since December 21."], // 7
     ["2026-12-18", "One has been waiting since December 18."],
   ];
   for (const [dueDay, text] of cases) assert.equal(body(item({ dueDay }), item()), text);
