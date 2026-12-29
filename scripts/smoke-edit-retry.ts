@@ -7,8 +7,9 @@
  *
  * The real components, rendered by real React into linkedom. Their Server Actions, the router and
  * the frames they open in (dialog, sheet, popover) are stand-ins planted in `require.cache`
- * before anything loads, as in smoke-extension-auth.ts. Whether a press on the card closes a real
- * dialog is Base UI's doing and can only be seen in a browser.
+ * before anything loads, as in smoke-extension-auth.ts. That a press on the card leaves a real
+ * dialog or sheet open is Base UI's doing and can only be seen in a browser; a popover it would
+ * close, and `components/ui/popover.tsx` stops that.
  *
  * Run: npx tsx scripts/smoke-edit-retry.ts
  */
@@ -30,6 +31,7 @@ g.self = page.window;
 // React looks for `oninput` to decide whether typing can be heard as `input` events.
 g.document = Object.assign(page.document, { oninput: null });
 g.HTMLElement = page.window.HTMLElement;
+g.Element = page.window.Element;
 g.ResizeObserver = class { observe() {} disconnect() {} };
 g.IntersectionObserver = class { observe() {} disconnect() {} };
 Object.defineProperty(page.window, "location", { value: { pathname: "/contacts/c1" }, configurable: true });
@@ -496,10 +498,48 @@ async function order() {
   check("Try again sends the same order", sent.length === 2 && sent[0] === sent[1] && sent[1].includes('["i2","i1"]'), sent);
 }
 
+async function popover() {
+  console.log("a press on the card while a popover is open");
+  type Details = { reason: string; event: { target?: unknown; relatedTarget?: unknown }; cancel: () => void };
+  let change!: (open: boolean, details: Details) => void;
+  plant("@base-ui/react/popover", {
+    Popover: { Root: (props: { onOpenChange: typeof change }) => { change = props.onOpenChange; return null; } },
+  });
+  // The real one this time: the stand-in is only for the parts above.
+  const path = nodeRequire.resolve("../src/components/ui/popover");
+  delete nodeRequire.cache[path];
+  const { Popover } = nodeRequire(path) as typeof import("../src/components/ui/popover");
+
+  const heard: boolean[] = [];
+  await draw(createElement(Popover, { onOpenChange: (open: boolean) => { heard.push(open); } }));
+  const toaster = page.document.createElement("ol");
+  toaster.setAttribute("data-sonner-toaster", "true");
+  toaster.innerHTML = "<li><button><span>Try again</span></button></li>";
+  main.append(toaster);
+  const inCard = toaster.querySelector("span");
+  const elsewhere = page.document.createElement("p");
+  const closes = (reason: string, event: Details["event"]) => {
+    let cancelled = false;
+    heard.length = 0;
+    change(false, { reason, event, cancel: () => { cancelled = true; } });
+    if (cancelled === heard.length > 0) throw new Error(`${reason} was both stopped and passed on, or neither`);
+    return !cancelled;
+  };
+  check("doesn’t close it", !closes("outside-press", { target: inCard }));
+  check("nor does the focus going to the card", !closes("focus-out", { target: elsewhere, relatedTarget: inCard }));
+  check("a press anywhere else does", closes("outside-press", { target: elsewhere }));
+  check("…as does the focus going anywhere else", closes("focus-out", { target: inCard, relatedTarget: elsewhere }));
+  check("…or nowhere", closes("focus-out", { target: elsewhere, relatedTarget: null }));
+  check("Escape still closes it from the card", closes("escape-key", { target: inCard }));
+  heard.length = 0;
+  change(true, { reason: "trigger-press", event: { target: inCard }, cancel() {} });
+  check("and it still opens", heard.join() === "true", heard);
+}
+
 async function run() {
   const { setFeedbackWidgetMounted } = nodeRequire("../src/lib/feedback-events") as typeof import("../src/lib/feedback-events");
   setFeedbackWidgetMounted(true);
-  for (const part of [reminderNote, factList, contactName, interaction, shownAtOnce, theRest, order]) {
+  for (const part of [reminderNote, factList, contactName, interaction, shownAtOnce, theRest, order, popover]) {
     // One part that can't go on must not hide the others.
     await part().catch((err) => check(`${part.name} ran to the end`, false, err instanceof Error ? err.message : err));
   }

@@ -112,7 +112,7 @@ async function tryingAgain() {
   let refreshed = 0;
   const after: unknown[] = [];
   let action = scripted<{ id: string }>(no, () => ({ id: "r1" }));
-  const mark = (extra: object = {}) =>
+  const mark = () =>
     runToastAction({
       run: action.run,
       success: "Marked done",
@@ -121,7 +121,6 @@ async function tryingAgain() {
       undo: () => async () => ({ restored: true }),
       offline: done(),
       afterRetry: (result: { id: string }) => { after.push(result.id); },
-      ...extra,
     });
   check("the caller hears it didn’t work", (await mark()) === undefined);
   check("the card offers Try again", view()?.button?.kind === "retry", view());
