@@ -38,6 +38,7 @@ import { ErrorCardBody, InlineError } from "../src/components/ui/error-card";
 import { createErrorCard, type ErrorCard } from "../src/lib/error-card";
 import { MISSING_AI_API_KEY_MESSAGE, OFFLINE_MESSAGE, friendlyError } from "../src/lib/errors";
 import { setFeedbackWidgetMounted, takeFeedbackOpenRequest } from "../src/lib/feedback-events";
+import { hasLiveAction, runKeptAction } from "../src/lib/kept-notifications";
 import { toast } from "../src/lib/toast";
 
 let failures = 0;
@@ -110,7 +111,7 @@ function holdReport() {
   return (status: number) => answer(status);
 }
 
-type Filed = { title: string; description?: string; actionLabel?: string };
+type Filed = { id: string; tone: string; title: string; description?: string; actionLabel?: string; href?: string };
 const bell = () => JSON.parse(saved.get("orbit:kept-notifications:v1") ?? "[]") as Filed[];
 const filed = (title: string) => bell().find((n) => n.title === title);
 
@@ -384,7 +385,7 @@ async function height() {
 }
 
 async function theBell() {
-  console.log("the bell keeps what it kept before");
+  console.log("the bell keeps what left by itself");
   setFeedbackWidgetMounted(true);
   reset();
   toast.error("Couldn’t log that — try again?");
@@ -394,11 +395,30 @@ async function theBell() {
   check("…with Tell Jason", filed("Couldn’t log that")?.actionLabel === "Tell Jason");
   toast.error("Couldn’t open that");
   closeByHand();
-  check("closed by hand: filed", filed("Couldn’t open that") !== undefined);
+  check("closed by hand: not filed", filed("Couldn’t open that") === undefined, bell());
+  toast.error("Couldn’t print that", { description: createElement("b", null, "No") });
+  closeByHand();
+  check("…nor one sonner draws itself", filed("Couldn’t print that") === undefined, bell());
+  toast.success("Moved to the list", { action: { label: "View", onClick: () => {} } });
+  closeByHand();
+  check("a pop-up with an action is still filed when closed by hand", filed("Moved to the list")?.actionLabel === "View", bell());
   toast.error("Couldn’t rename that", { action: { label: "Rename", onClick: () => {} } });
   timeOut();
   check("a caller’s own button keeps its label", filed("Couldn’t rename that")?.actionLabel === "Rename");
   const heard: string[] = [];
+  toast.error("Couldn’t sync that", { retry: async () => {} });
+  timeOut();
+  check("Try again is filed as Tell Jason", filed("Couldn’t sync that")?.actionLabel === "Tell Jason", filed("Couldn’t sync that"));
+  toast.error(MISSING_AI_API_KEY_MESSAGE);
+  const aiTitle = card().view().title;
+  timeOut();
+  check("Orbit’s own fix is filed as a link", filed(aiTitle)?.actionLabel === "Open AI settings" && filed(aiTitle)?.href === "/settings#settings-ai", filed(aiTitle));
+  toast.error("Couldn’t merge those", { report: false });
+  timeOut();
+  check("report: false is filed without a button", filed("Couldn’t merge those") !== undefined && filed("Couldn’t merge those")?.actionLabel === undefined, filed("Couldn’t merge those"));
+  toast.error("Couldn’t split those", { report: false, action: { label: "Open them", onClick: () => {} } });
+  timeOut();
+  check("…unless it has a fix", filed("Couldn’t split those")?.actionLabel === "Open them", filed("Couldn’t split those"));
   toast.error("Couldn’t load that", { onDismiss: () => heard.push("closed"), onAutoClose: () => heard.push("timed out") });
   timeOut();
   closeByHand();
@@ -433,6 +453,7 @@ async function theBell() {
   answer(200);
   await wait();
   timeOut();
+  check("timed out after “Jason knows”: not filed", filed("Couldn’t load the file") === undefined, bell());
   toast.error("Couldn’t pin that", { retry: async () => {} });
   await card().press();
   await wait();
@@ -440,6 +461,45 @@ async function theBell() {
   props().onClose();
   await wait();
   check("a preview, a reported one, a retry that worked, a fix that was pressed", bell().length === before, bell());
+  setFeedbackWidgetMounted(false);
+}
+
+async function tellingFromTheBell() {
+  console.log("Tell Jason from the bell");
+  setFeedbackWidgetMounted(true);
+  reset();
+  const sentBodies: { words: string; ref?: string }[] = [];
+  let status = 200;
+  g.fetch = async (_url: string, init: { body: string }) => {
+    sentBodies.push(JSON.parse(init.body));
+    return new Response("{}", { status });
+  };
+  const fileAndPress = async (title: string, ref: string, data?: { description: string }) => {
+    toast.failure({ error: title, ref }, data);
+    timeOut();
+    const row = bell().find((n) => n.actionLabel === "Tell Jason" && title.startsWith(n.title))!;
+    check("the row has a live button", hasLiveAction(row.id), row);
+    reset();
+    runKeptAction(row.id);
+    await wait();
+  };
+
+  await fileAndPress("Couldn’t tag that — try again?", "K7QM2F4X");
+  check("one press sends the words and the code", sentBodies.length === 1 && sentBodies[0].words === "Couldn’t tag that — try again?" && sentBodies[0].ref === "K7QM2F4X", sentBodies);
+  check("…and says Jason knows", calls.length === 1 && last().message === "Jason knows", calls);
+  check("the code is never stored", !saved.get("orbit:kept-notifications:v1")!.includes("K7QM2F4X"));
+
+  status = 500;
+  sentBodies.length = 0;
+  await fileAndPress("Couldn’t star that", "B3D8H2N6", { description: "Your list is unchanged" });
+  check("when it doesn’t send, a card says so", calls.length === 1 && card().view().title === "That didn’t send" && card().view().button?.kind === "tell", calls);
+  check("…one that isn’t headed back to the bell", last().data.className === undefined, last().data.className);
+  status = 200;
+  await card().press();
+  await wait();
+  check("…and can send the same words and code again", sentBodies.length === 2 && sentBodies[1].words === "Couldn’t star that — Your list is unchanged" && sentBodies[1].ref === "B3D8H2N6" && phase() === "sent", sentBodies);
+  timeOut();
+  check("…and is not filed", filed("That didn’t send") === undefined && filed("Couldn’t star that") !== undefined && bell().filter((n) => n.title === "Couldn’t star that").length === 1, bell());
   setFeedbackWidgetMounted(false);
 }
 
@@ -562,6 +622,7 @@ async function main() {
   await replaced();
   await height();
   await theBell();
+  await tellingFromTheBell();
   await pressingFromTheToast();
   await drawing();
   console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);

@@ -1,6 +1,6 @@
 "use client";
 
-import { isFeedbackAvailable, reportProblem } from "@/lib/feedback-events";
+import { isFeedbackAvailable } from "@/lib/feedback-events";
 import type { ReactNode } from "react";
 import {
   toast as sonnerToast,
@@ -108,9 +108,9 @@ function stripKeep(data?: OrbitToastData): ExternalToast | undefined {
  * two and nothing else.
  *
  * Recorded when the toast goes away rather than when it appears, so the panel
- * holds what you did NOT deal with. Both exits count: a timeout is the case the
- * user asked for, and a deliberate dismiss still deserves the safety net,
- * because a swipe is easy to do by accident and an error has nowhere else to go.
+ * holds what you did NOT deal with. An error counts only when it left by itself:
+ * closing it says it was seen. One with an action counts either way, because a
+ * swipe is easy to do by accident.
  */
 function withKeep(
   /** What the bell would say, asked again as the toast leaves: null once it is dealt with. */
@@ -123,9 +123,10 @@ function withKeep(
   // The id comes from the toast sonner hands back to the callback rather than
   // from the `fire()` return value, so nothing has to be declared before it is
   // assigned just to be visible in here.
-  const record = (toastId: string | number) => {
+  const record = (toastId: string | number, byHand = false) => {
     const entry = kept();
-    if (entry) keepNotification({ id: String(toastId), ...entry });
+    if (!entry || (byHand && entry.tone === "error")) return;
+    keepNotification({ id: String(toastId), ...entry });
   };
 
   return fire({
@@ -139,7 +140,7 @@ function withKeep(
       data?.onAutoClose?.(t);
     },
     onDismiss: (t) => {
-      record(t.id);
+      record(t.id, true);
       data?.onDismiss?.(t);
     },
   });
@@ -152,6 +153,7 @@ type Kept = {
   title: string;
   description?: string;
   actionLabel?: string;
+  href?: string;
   onAction?: () => void;
 };
 
@@ -286,14 +288,14 @@ const sameWords = (a: Problem, b: Problem) => a.words === b.words && a.detail ==
  * Put an error card on screen, and keep the toast around it in step: sonner's timer restarts
  * only when the duration changes, and it measures again only when it is sent the card again.
  */
-function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string | number {
+function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: ErrorCard): string | number {
   if (problem.words === OFFLINE_MESSAGE && data.id !== OFFLINE_ID) {
     // It can't have the id it was given, so whatever that id was showing is cleared.
     if (data.id !== undefined) dismiss(data.id);
     return showCard(problem, { ...data, keep, id: OFFLINE_ID });
   }
 
-  let card = createErrorCard(problem);
+  let card = made ?? createErrorCard(problem);
   let id = data.id;
   if (id !== undefined) {
     const before = liveCards.get(id);
@@ -330,7 +332,9 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
     if (keep === false || !live.up || live.calledOff || !isOpen(phase)) return null;
     // "That didn’t send" is about the report, not about what went wrong.
     const { title, detail } = phase === "unsent" ? ownLines(card.problem) : view;
-    const { words, fix, report } = card.problem;
+    const { words, detail: own, ref, fix, report } = card.problem;
+    // Orbit's own fix is a page to go to, which the bell can still offer after a reload.
+    const link = button?.kind === "fix" && button.href ? button : null;
     const canTell = button !== null && report !== false && isFeedbackAvailable();
     return {
       // Not the toast's id: the offline card always has the same one, and the bell keeps the
@@ -339,8 +343,14 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
       tone: "error",
       title,
       description: detail ?? undefined,
-      actionLabel: fix ? fix.label : canTell ? "Tell Jason" : undefined,
-      onAction: fix ? () => fix.onPress() : canTell ? () => reportProblem(words) : undefined,
+      actionLabel: fix?.label ?? link?.label ?? (canTell ? "Tell Jason" : undefined),
+      href: link?.href,
+      // The code stays in this closure: it is sent, never shown or stored.
+      onAction: fix
+        ? () => fix.onPress()
+        : canTell && !link
+          ? () => void tellFromBell({ words, detail: own, ref })
+          : undefined,
     };
   };
 
@@ -384,6 +394,15 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData): string |
   });
 
   return draw();
+}
+
+/** The bell's Tell Jason: it sends, and only a report that didn't go puts a card back up. */
+async function tellFromBell(problem: Problem) {
+  const card = createErrorCard(problem);
+  await card.press();
+  if (card.view().phase === "sent") toast.success("Jason knows");
+  // Not kept: it came from the bell, and its row has already been dealt with.
+  else showCard(problem, { keep: false }, card);
 }
 
 /** A caller's `{ label, onClick }`, or null for an action only sonner can draw. */

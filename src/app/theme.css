@@ -3229,9 +3229,15 @@ html [data-sonner-toaster] {
 
    `.orbit-toast-kept` is set per-toast from `lib/toast.tsx`, on exactly the
    toasts that get recorded, so the two outcomes look different. One more class
-   than the plain exit rules below, so it wins. */
+   than the plain exit rules below, so it wins.
+
+   An error closed by hand is not recorded, so it must not look as if it is. One
+   being hovered or holding focus can only be leaving that way (a hovered pop-up
+   never times out), and takes the plain exit. */
 [data-sonner-toaster]
-  li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"] {
+  li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"]:not(
+    [data-type="error"]:is(:hover, :focus-within)
+  ) {
   --y: translate(1.5rem, -2.25rem) scale(0.92);
   opacity: 0;
 }

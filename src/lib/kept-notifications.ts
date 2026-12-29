@@ -2,6 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { createExternalStore, listen } from "@/lib/create-external-store";
+import { splitReference, splitWords } from "@/lib/errors";
+import { safeReturnPath } from "@/lib/safe-return-path";
 
 /**
  * Toasts that outlive their four seconds.
@@ -34,6 +36,8 @@ export type KeptNotification = {
   read?: boolean;
   /** Label of the toast's action button, when it had one. */
   actionLabel?: string;
+  /** Where that button goes, for one that is a page of Orbit's: it still works after a reload. */
+  href?: string;
 };
 
 const STORAGE_KEY = "orbit:kept-notifications:v1";
@@ -125,6 +129,22 @@ function collapseRepeats() {
 }
 
 /**
+ * An error row says two clean lines, however it was stored: older ones hold the whole sentence,
+ * code and all. A link is followed only within Orbit, because localStorage is only as
+ * trustworthy as whatever last wrote to it.
+ */
+function tidy(entry: KeptNotification): KeptNotification {
+  const next = { ...entry, href: safeReturnPath(entry.href) ?? undefined };
+  if (entry.tone !== "error") return next;
+  const title = splitReference(entry.title).message;
+  const description =
+    typeof entry.description === "string" ? splitReference(entry.description).message : "";
+  if (description) return { ...next, title, description };
+  const lines = splitWords(title);
+  return { ...next, title: lines.title, description: lines.detail ?? undefined };
+}
+
+/**
  * Read the mirror once, on the first client subscription rather than at module
  * scope: touching localStorage during render would make the server and client
  * snapshots disagree and trip hydration.
@@ -145,7 +165,7 @@ function hydrate() {
         typeof (item as KeptNotification).title === "string" &&
         typeof (item as KeptNotification).at === "number"
       ) {
-        const entry = item as KeptNotification;
+        const entry = tidy(item as KeptNotification);
         entries.set(entry.id, entry);
       }
     }
@@ -167,11 +187,11 @@ export function keepNotification(
   hydrate();
   if (entries.has(entry.id)) return;
   const { onAction, ...rest } = entry;
-  const next: KeptNotification = {
+  const next = tidy({
     ...rest,
     at: entry.at ?? Date.now(),
     read: false,
-  };
+  });
   // A repeat replaces the earlier row (fresh time, fresh action) instead of stacking.
   for (const [id, existing] of entries) {
     if (sameThing(existing, next)) {
