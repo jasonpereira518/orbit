@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
+  chatMessages,
   contactIdentities,
   contacts,
   emailSends,
@@ -357,7 +358,7 @@ export type PendingSend = {
   sendAt: string;
   failureKind: EmailFailureKind | null;
   origin: EmailOrigin;
-  /** The chat answer this was drafted in, when it was. */
+  /** The chat answer this was drafted in, while there still is one. */
   chatMessageId: string | null;
   bodyText: string;
   /** Set when this is a scheduled send (P4), not one waiting out its undo window. */
@@ -395,6 +396,15 @@ export async function listContactPendingSends(userId: string, contactId: string)
     )
     .orderBy(desc(emailSends.createdAt))
     .limit(10);
+  // An answer can be gone before its email is (a temporary chat is, once left), and a send tied to
+  // one that is gone is refused.
+  const answerIds = rows.flatMap((r) => (r.origin === "chat" && isUuid(r.originRef) ? [r.originRef] : []));
+  const answers = answerIds.length
+    ? await db.query.chatMessages.findMany({
+        where: and(eq(chatMessages.userId, userId), inArray(chatMessages.id, answerIds)),
+        columns: { id: true },
+      })
+    : [];
   return rows.map((r) => ({
     id: r.id,
     status: r.status as PendingSend["status"],
@@ -403,7 +413,7 @@ export async function listContactPendingSends(userId: string, contactId: string)
     sendAt: r.sendAt.toISOString(),
     failureKind: r.failureKind,
     origin: r.origin,
-    chatMessageId: r.origin === "chat" ? r.originRef : null,
+    chatMessageId: answers.find((a) => a.id === r.originRef)?.id ?? null,
     bodyText: r.bodyText,
     scheduledFor:
       r.status === "queued" && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000

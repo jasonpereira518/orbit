@@ -1,6 +1,7 @@
 "use server";
 
 import { requireUserId } from "@/lib/auth";
+import "@/lib/email/origin-registrations";
 import { cancelEmailSend, getEmailSendStatus } from "@/lib/email/outbox";
 import { getSendCapability, type SendCapability } from "@/lib/email/sender";
 

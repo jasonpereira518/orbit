@@ -1,8 +1,8 @@
 import type { EmailFailureKind, EmailOrigin, EmailSendRecord } from "@/db/schema";
 
 /**
- * What each kind of send does beyond sending. The dispatcher calls these after the row is
- * settled, so they run exactly once per outcome, and in the drain as well as in a request —
+ * What each kind of send does beyond sending. The outbox calls these after the row is settled
+ * or canceled, so they run exactly once per outcome, and in the drain as well as in a request —
  * a hook must not call `requireUserId()` or anything else that needs a request.
  *
  * `interactionSource` keeps each surface's existing `interactions.source`, so current readers
@@ -13,6 +13,7 @@ export type OriginHooks = {
   interactionExternalId(send: EmailSendRecord, contactId: string): string;
   onSent?(send: EmailSendRecord): Promise<void>;
   onFailed?(send: EmailSendRecord, kind: EmailFailureKind, message: string): Promise<void>;
+  onCanceled?(send: EmailSendRecord): Promise<void>;
 };
 
 const defaults = (source: string): OriginHooks => ({

@@ -118,9 +118,12 @@ async function main() {
   assert.deepEqual([leak.attendees, leak.lastTime], [[], null]);
 
   // ---- a draft's sent line
-  const line = (at: number) => renderToStaticMarkup(createElement(SentLine, { name: "Ben", at: new Date(at).toISOString() }));
+  const line = (at: number, oneOfSeveral = false) =>
+    renderToStaticMarkup(createElement(SentLine, { name: "Ben", at: new Date(at).toISOString(), oneOfSeveral }));
   assert.match(line(Date.now() - DAY), /Sent to Ben · /, "gone already");
   assert.match(line(Date.now() + DAY), /Scheduled for (?!around)/, "still waiting");
+  assert.match(line(Date.now() - DAY, true), /An email from this answer went to Ben · /, "gone, or another one to them has");
+  assert.match(line(Date.now() + DAY, true), /An email from this answer is scheduled for (?!around)/, "waiting, or another one is");
 
   await clean();
   console.log("chat-cards smoke passed");

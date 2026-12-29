@@ -114,7 +114,7 @@ export type ChatSendContext = {
   alreadySent: { at: string; to: string | null } | null;
 };
 
-/** Everything the confirm dialog shows before anything is sent. Read-only. */
+/** Where a spoken "send it" would go, and which mailbox it would leave from. Read-only. */
 export async function getChatSendContext(messageId: string, contactId: string): Promise<ChatSendContext | null> {
   const userId = await requireUserForSurface("page.chat");
   const contact = await chatSendTarget(userId, messageId, contactId);
@@ -145,7 +145,7 @@ export async function sendChatDraftViaGmail(input: {
   contactId: string;
   subject?: string | null;
   body: string;
-  /** The address the dialog showed. Compared only; it is never where the mail goes. */
+  /** The address `getChatSendContext` gave. Compared only; it is never where the mail goes. */
   shownTo: string;
 }): Promise<ChatSendResult> {
   // The shape first, before the session, the send capability or the outbox: a malformed post

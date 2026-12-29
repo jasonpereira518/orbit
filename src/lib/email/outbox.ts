@@ -223,12 +223,17 @@ export async function cancelEmailSend(
   id: string
 ): Promise<"canceled" | "already_sent" | "not_found"> {
   const db = await getDb();
-  const canceled = await db
+  const [canceled] = await db
     .update(emailSends)
     .set({ status: "canceled", updatedAt: new Date() })
     .where(and(eq(emailSends.id, id), eq(emailSends.userId, userId), eq(emailSends.status, "queued")))
     .returning();
-  if (canceled.length) return "canceled";
+  if (canceled) {
+    await originHooks(canceled.origin)
+      .onCanceled?.(canceled)
+      .catch((err) => reportError(err, { where: `email.on-canceled.${canceled.origin}`, userId }));
+    return "canceled";
+  }
   const existing = await db.query.emailSends.findFirst({
     where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
     columns: { status: true },

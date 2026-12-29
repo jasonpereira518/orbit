@@ -23,7 +23,8 @@ import { requireUserForSurface } from "@/lib/plan-guards";
 import { UserFacingError } from "@/lib/errors";
 import { parseInput } from "@/lib/action";
 import { saveProposedEmailEdit } from "@/lib/chat-draft-save";
-import { chatDraftBlockEditSchema, proposedEmailRefSchema } from "@/lib/email/action-input";
+import { chatSendTarget, reopenProposedEmails } from "@/lib/chat-send-target";
+import { chatDraftBlockEditSchema, proposedEmailRefSchema, proposedEmailReopenSchema } from "@/lib/email/action-input";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
 import { chatWriteNamed, parseWriteInput, runUndo } from "@/lib/tools/chat-writes";
@@ -42,11 +43,9 @@ async function claim(
   userId: string,
   messageId: string,
   actionId: string,
-  nextStatus: "committing" | "dismissed" | "undoing" | "proposed",
+  nextStatus: "committing" | "dismissed" | "undoing",
   /** The state the action must be in to be claimed: `done` for an undo, `proposed` otherwise. */
-  from: "proposed" | "done" = "proposed",
-  /** Only a proposal of this chat write. */
-  tool?: string
+  from: "proposed" | "done" = "proposed"
 ): Promise<ClaimOk | ClaimFail> {
   const db = await getDb();
   const row = await db.query.chatMessages.findFirst({
@@ -58,7 +57,6 @@ async function claim(
   const index = actions.findIndex((a) => a.id === actionId);
   if (index === -1) return { ok: false, reason: "not_found" };
   const current = actions[index];
-  if (tool && current.args.tool !== tool) return { ok: false, reason: "not_found" };
   if (from === "proposed") {
     if (current.status === "done") return { ok: false, reason: "already_done" };
     if (current.status === "dismissed") return { ok: false, reason: "already_dismissed" };
@@ -107,8 +105,8 @@ async function settle(
         sql`${chatMessages.proposedActions} = ${before}::jsonb`
       )
     );
-  // Best-effort: if this lost a race (should not happen — nothing else touches a `committing`
-  // row), the action is left `committing` rather than corrupted, and is visible as such.
+  // Best-effort: a save or a reopening of another card in the same answer can get in between. Then
+  // this one stays `committing`, and its card says "Working…" though the change itself was made.
 }
 
 const REASON_COPY: Record<ClaimFail["reason"], string> = {
@@ -213,16 +211,18 @@ export async function saveProposedEmail(
 }
 
 /**
- * An email that was sent, or marked as sent, was taken back: its card waits again. Only an
- * email's, because marking its card done is all that commit did. Any other change is reversed
- * by `undoProposedAction`.
+ * An email that was sent, or marked as sent, was taken back: its card waits again. Not while an
+ * email from this answer to them is still on record as sent, such as one marked in another window.
+ * Any other change is reversed by `undoProposedAction`.
  */
-export async function reopenProposedEmail(messageId: string, actionId: string): Promise<{ ok: boolean }> {
-  const ref = parseInput(proposedEmailRefSchema, { messageId, actionId }, "chat.reopenProposedEmail");
+export async function reopenProposedEmail(messageId: string, contactId: string): Promise<{ ok: boolean }> {
+  const ref = parseInput(proposedEmailReopenSchema, { messageId, contactId }, "chat.reopenProposedEmail");
   if (!ref.ok) return { ok: false };
   const userId = await requireUserForSurface("page.chat");
-  const { ok } = await claim(userId, ref.value.messageId, ref.value.actionId, "proposed", "done", "draft_email");
-  return { ok };
+  const target = await chatSendTarget(userId, ref.value.messageId, ref.value.contactId);
+  if (target?.sentAt) return { ok: false };
+  await reopenProposedEmails(userId, ref.value.messageId, ref.value.contactId);
+  return { ok: true };
 }
 
 /**

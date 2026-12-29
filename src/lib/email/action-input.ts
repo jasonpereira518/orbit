@@ -105,7 +105,7 @@ export const composeDraftInputSchema = z
 /** `getVoiceMessages`: the messages one draft was modelled on. */
 export const voiceMessageIdsSchema = z.array(z.string().uuid()).min(1).max(3);
 
-/** `sendChatDraftViaGmail`: which draft, for whom, and the address the dialog showed. */
+/** `sendChatDraftViaGmail`: which draft, for whom, and the address `getChatSendContext` gave. */
 export const chatSendInputSchema = z
   .object({
     messageId: lookupId,
@@ -125,8 +125,11 @@ export const chatDraftBlockEditSchema = z
   })
   .strict();
 
-/** `saveProposedEmail` and `reopenProposedEmail`: which proposal, on which answer. */
+/** `saveProposedEmail`: which proposal, on which answer. */
 export const proposedEmailRefSchema = z.object({ messageId: z.string().uuid(), actionId: lookupId }).strict();
+
+/** `reopenProposedEmail`: which answer's email, and to whom, as its send is recorded. */
+export const proposedEmailReopenSchema = z.object({ messageId: z.string().uuid(), contactId: z.string().uuid() }).strict();
 
 /** Which draft block in the answer; an answer holds a handful. */
 export const chatDraftBlockIndexSchema = z.number().int().min(0).max(1_000);

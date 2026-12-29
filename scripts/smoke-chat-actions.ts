@@ -23,7 +23,7 @@ import type { StoredProposedAction } from "../src/lib/chat-proposed-actions";
 import { createProposalSink } from "../src/lib/tools/chat-proposals";
 import { commitProposedAction, dismissProposedAction, reopenProposedEmail, saveProposedEmail } from "../src/actions/chat-actions";
 import { inTurn, sleep } from "../src/lib/async";
-import { PROPOSED_EMAIL_MAX } from "../src/lib/chat-draft";
+import { DRAFT_MAX_CHARS } from "../src/lib/chat-draft";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 
 const USER = "demo-user";
@@ -221,7 +221,7 @@ async function main() {
   console.log("an email worked on in the composer is kept on its card");
   {
     const seedEmail = async () => {
-      const { messageId: m, actions } = await seedMessage((cid) => [
+      const { messageId: m, contactId, actions } = await seedMessage((cid) => [
         ["draft_email", { contactId: cid, subject: "Coffee in May", body: "First words" }],
         ["create_reminder", { title: "Not an email" }],
       ]);
@@ -229,7 +229,7 @@ async function main() {
       const stored = async (id = a) =>
         (await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, m) }))!.proposedActions!.find((x) => x.id === id)!;
       const save = (body: string, subject = "Coffee in June") => saveProposedEmail(m, a, { subject, body });
-      return { m, a, reminder, storedAction: stored, save, reopen: () => reopenProposedEmail(m, a) };
+      return { m, a, reminder, storedAction: stored, save, reopen: () => reopenProposedEmail(m, contactId) };
     };
 
     const { m, a, reminder, storedAction, save, reopen } = await seedEmail();
@@ -246,7 +246,7 @@ async function main() {
     check("a cleared subject is left out, so the first one doesn't come back", !("subject" in (await storedAction()).args.input), JSON.stringify(await storedAction()));
     check("a blank email is not stored", !(await save("  ")).saved && (await storedAction()).args.input.body === "New words");
 
-    check("4,001 characters are not stored, and the card can still be marked done", !(await save("x".repeat(4001))).saved && (await commitProposedAction(m, a)).ok);
+    await commitProposedAction(m, a);
     const [theirThread] = await db.insert(chatThreads).values({ userId: "someone-else" }).returning();
     const theirs = cards([["draft_email", { contactId: "00000000-0000-4000-8000-000000000001", body: "Their words" }]], {
       contacts: new Map([["00000000-0000-4000-8000-000000000001", "Someone Else"]]),
@@ -263,17 +263,15 @@ async function main() {
       (await storedAction()).args.input.body === "New words" && !("body" in (await storedAction(reminder)).args.input) && theirRow?.proposedActions?.[0]?.args.input.body === "Their words"
     );
 
-    check("a sent email taken back is proposed again, once", (await reopen()).ok && (await storedAction()).status === "proposed" && !(await reopen()).ok);
-    check("with the words it was sent with", (await storedAction()).args.input.body === "New words" && (await storedAction()).edited === true);
     await commitProposedAction(m, reminder);
-    check("a done reminder can't be reopened this way", !(await reopenProposedEmail(m, reminder)).ok && (await storedAction(reminder)).status === "done");
-    await db.update(chatMessages).set({ proposedActions: [{ ...theirs[0]!, status: "done" }] }).where(eq(chatMessages.id, theirMsg!.id));
-    check("nor can someone else's email", !(await reopenProposedEmail(theirMsg!.id, theirs[0]!.id)).ok);
+    check("a sent email taken back is proposed again", (await reopen()).ok && (await storedAction()).status === "proposed");
+    check("with the words it was sent with", (await storedAction()).args.input.body === "New words" && (await storedAction()).edited === true);
+    check("a done reminder in the same answer isn't", (await storedAction(reminder)).status === "done");
 
     const full = await seedEmail();
     check(
       "the longest email the card sends to be saved is the longest that is",
-      (await full.save("x".repeat(PROPOSED_EMAIL_MAX))).saved && !(await full.save("x".repeat(PROPOSED_EMAIL_MAX + 1))).saved
+      (await full.save("x".repeat(DRAFT_MAX_CHARS))).saved && !(await full.save("x".repeat(DRAFT_MAX_CHARS + 1))).saved
     );
 
     // What the card does with the composer's last edit and its "sent", which come in the same

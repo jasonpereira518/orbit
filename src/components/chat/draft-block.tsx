@@ -49,6 +49,7 @@ export function DraftBlock({
   messageId,
   question,
   sentAt,
+  oneOfSeveral,
   onSaved,
   ...to
 }: {
@@ -61,11 +62,13 @@ export function DraftBlock({
   question?: string;
   /** When this email went to them, or is booked to, as the thread was loaded. */
   sentAt?: string;
+  /** The answer holds more emails to them, so `sentAt` may be another one's. */
+  oneOfSeveral?: boolean;
   /** Told the text each time a save lands, so the message in memory matches what is stored. */
   onSaved?: (index: number, edit: { subject: string; body: string }) => void;
 } & Recipient) {
   if (streaming || !draft.closed) return <DraftPreview draft={draft} to={to} live={streaming} />;
-  return <DraftEditorBlock draft={draft} messageId={messageId} question={question} sentAt={sentAt} to={to} onSaved={onSaved} />;
+  return <DraftEditorBlock draft={draft} messageId={messageId} question={question} sentAt={sentAt} oneOfSeveral={oneOfSeveral} to={to} onSaved={onSaved} />;
 }
 
 function kindLabel(channel: DraftParts["channel"]) {
@@ -133,6 +136,7 @@ function DraftEditorBlock({
   messageId,
   question,
   sentAt,
+  oneOfSeveral,
   to,
   onSaved,
 }: {
@@ -140,6 +144,7 @@ function DraftEditorBlock({
   messageId?: string;
   question?: string;
   sentAt?: string;
+  oneOfSeveral?: boolean;
   to: Recipient;
   onSaved?: (index: number, edit: { subject: string; body: string }) => void;
 }) {
@@ -153,7 +158,7 @@ function DraftEditorBlock({
   const [confirmCopy, setConfirmCopy] = useState(false);
   const composeLive = useComposeLive();
   const threadId = useChatThreadId();
-  const [sent, setSent] = useState<{ at: string } | null>(sentAt ? { at: sentAt } : null);
+  const [sent, setSent] = useState<{ at: string; oneOfSeveral?: boolean } | null>(sentAt ? { at: sentAt, oneOfSeveral } : null);
   // The block as the answer wrote it, or as the composer drafted it again, compared with what is
   // copied or sent (`recordDraftOutcome`).
   const aiBody = useRef<string | null>(draft.body);
@@ -405,7 +410,7 @@ function DraftEditorBlock({
           {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           {copied ? "Copied" : email ? "Copy email" : "Copy note"}
         </ChatButton>
-        {sent && <SentLine name={name} at={sent.at} />}
+        {sent && <SentLine name={name} {...sent} />}
       </div>
     </DraftCard>
   );

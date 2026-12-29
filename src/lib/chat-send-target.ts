@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { chatMessages, contacts, emailSends, interactions } from "@/db/schema";
 import { draftContactIdsIn } from "@/lib/chat-draft-block";
@@ -60,4 +60,31 @@ export async function chatSendTarget(
     email: contact.email,
     sentAt: logged?.interactionDate ?? pending?.sendAt ?? null,
   };
+}
+
+/**
+ * An answer's email to this person isn't going out: its `draft_email` card, if it says done,
+ * waits again. One UPDATE over the stored array and no read first, so nothing done to another
+ * card in the same moment is written over.
+ */
+export async function reopenProposedEmails(userId: string, messageId: string, contactId: string): Promise<void> {
+  if (!isUuid(messageId)) return;
+  const card = { status: "done", args: { tool: "draft_email", input: { contactId } } };
+  const db = await getDb();
+  await db
+    .update(chatMessages)
+    .set({
+      proposedActions: sql`(
+        SELECT jsonb_agg(
+                 CASE WHEN a.card @> ${JSON.stringify(card)}::jsonb THEN jsonb_set(a.card, '{status}', '"proposed"') ELSE a.card END
+                 ORDER BY a.n)
+          FROM jsonb_array_elements(${chatMessages.proposedActions}) WITH ORDINALITY AS a(card, n))`,
+    })
+    .where(
+      and(
+        eq(chatMessages.id, messageId),
+        eq(chatMessages.userId, userId),
+        sql`${chatMessages.proposedActions} @> ${JSON.stringify([card])}::jsonb`
+      )
+    );
 }

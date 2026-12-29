@@ -51,6 +51,8 @@ export type AnswerPerson = {
   messageId?: string;
   /** When this draft was already emailed to this person, from the timeline. */
   sentAt?: string;
+  /** The answer holds more than one email to them, and `sentAt` is one of those. */
+  oneOfSeveral?: boolean;
 };
 
 export const personKey = ({ rec }: AnswerPerson) => rec.recruiter_id || rec.contact_id || rec.name;
@@ -98,7 +100,7 @@ function PersonName({ href, name, className }: { href: string | null; name: stri
  * it in use, which keeps `PeopleFold` from opening anyone else; `data-draft` that its draft is open.
  */
 function PersonTools({
-  person: { rec, question, messageId, sentAt },
+  person: { rec, question, messageId, sentAt, oneOfSeveral },
   contactId,
 }: {
   person: AnswerPerson;
@@ -108,7 +110,7 @@ function PersonTools({
   const threadId = useChatThreadId();
   const [mode, setMode] = useState<PersonMode>("idle");
   const [draftOpen, setDraftOpen] = useState(false);
-  const [sent, setSent] = useState<{ at: string } | null>(sentAt ? { at: sentAt } : null);
+  const [sent, setSent] = useState<{ at: string; oneOfSeveral?: boolean } | null>(sentAt ? { at: sentAt, oneOfSeveral } : null);
 
   // Drafts are written when asked for, not with every answer: most would never be read.
   const [draft, setDraft] = useState(rec.edited_draft ?? rec.draft_message ?? "");
@@ -182,7 +184,7 @@ function PersonTools({
 
   return (
     <div data-busy={mode !== "idle" || draftOpen || drafting || undefined} data-draft={draftOpen || undefined} className="space-y-3">
-      {sent && <SentLine name={rec.name} at={sent.at} />}
+      {sent && <SentLine name={rec.name} {...sent} />}
       <PersonActions
         contactId={contactId}
         name={rec.name}

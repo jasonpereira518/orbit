@@ -352,10 +352,12 @@ async function main() {
     "reopenProposedEmail(no such message)",
     "chat.reopenProposedEmail",
     () => reopenProposedEmail(UUID_A, UUID_B),
-    (o) => value(o)?.ok === false
+    // Nothing is on record as sent, and there is no card to put back.
+    (o) => value(o)?.ok === true
   );
   await malformed("reopenProposedEmail(messageId: not a uuid)", "notOk", () => reopenProposedEmail("1 OR 1=1", UUID_B));
-  await malformed("reopenProposedEmail(actionId: 1 MB)", "notOk", () => reopenProposedEmail(UUID_A, huge(1_000_000)));
+  await malformed("reopenProposedEmail(contactId: not a uuid)", "notOk", () => reopenProposedEmail(UUID_A, "1 OR 1=1"));
+  await malformed("reopenProposedEmail(contactId: 1 MB)", "notOk", () => reopenProposedEmail(UUID_A, huge(1_000_000)));
 
   // ── sendComposedEmail ──
   await pastTheGate(

@@ -92,7 +92,7 @@ import { notifyAnswerLanded } from "@/lib/chat-answer-notify";
 import { afterTurn, enqueue, setSteering, steeredId, type QueuedMessage } from "@/lib/chat-queue";
 import { ChatMarkdown } from "@/components/chat/chat-markdown";
 import { DraftBlock, type DraftSegment } from "@/components/chat/draft-block";
-import { replaceDraftBlock } from "@/lib/chat-draft-block";
+import { draftBlocksIn, replaceDraftBlock } from "@/lib/chat-draft-block";
 import { ChatActivity } from "@/components/chat/chat-activity";
 import { OrbitMark } from "@/components/chat/orbit-mark";
 import { AnswerActions } from "@/components/chat/answer-actions";
@@ -2900,6 +2900,20 @@ const AssistantBubble = memo(function AssistantBubble({
     () => new Map(msg.recommendations.filter((r) => r.contact_id).map((r) => [r.contact_id!, r])),
     [msg.recommendations]
   );
+  // Who this answer holds more than one email to. A sent one is on record by answer and person, so
+  // it can't be told which of them it was. Read only where something was sent.
+  const severalEmailsTo = useMemo(() => {
+    const seen = new Set<string>();
+    const several = new Set<string>();
+    if (!msg.sentTo) return several;
+    for (const id of [
+      ...draftBlocksIn(msg.answer).map((d) => (d.channel === "email" ? d.contactId : null)),
+      ...(msg.proposedActions ?? []).map((a) => (a.args.tool === "draft_email" ? a.contactId : null)),
+    ]) {
+      if (id) (seen.has(id) ? several : seen).add(id);
+    }
+    return several;
+  }, [msg.sentTo, msg.answer, msg.proposedActions]);
   const personOf = (r: ChatRecommendation): AnswerPerson => ({
     rec: r,
     question,
@@ -2910,6 +2924,7 @@ const AssistantBubble = memo(function AssistantBubble({
     // person, and a streamed-but-unsaved one has no row to check against.
     messageId: msg.persisted ? msg.id : undefined,
     sentAt: r.contact_id ? msg.sentTo?.[r.contact_id] : undefined,
+    oneOfSeveral: Boolean(r.contact_id && severalEmailsTo.has(r.contact_id)),
   });
   // While streaming the cards come from the blocks the server sent; once saved, from the
   // stored recommendations — the same people, the latter after the server's checks.
@@ -2924,6 +2939,7 @@ const AssistantBubble = memo(function AssistantBubble({
       question={question}
       // `sentTo` is about emails. A note to the same person is another message.
       sentAt={draft.channel === "email" && draft.contactId ? msg.sentTo?.[draft.contactId] : undefined}
+      oneOfSeveral={Boolean(draft.contactId && severalEmailsTo.has(draft.contactId))}
       name={draft.contactId ? nameById.get(draft.contactId) ?? msg.blocks?.people[draft.contactId]?.name ?? null : null}
       photoUrl={draft.contactId ? photoById.get(draft.contactId) : undefined}
       company={draft.contactId ? roles.get(draft.contactId)?.company : undefined}
@@ -2983,6 +2999,8 @@ const AssistantBubble = memo(function AssistantBubble({
             nameById={nameById}
             photoById={photoById}
             roleById={roles}
+            sentTo={msg.sentTo}
+            severalEmailsTo={severalEmailsTo}
             pending={!msg.persisted}
             onSettled={(actionId, next) => onActionSettled?.(msg.id, actionId, next)}
           />

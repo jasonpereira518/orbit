@@ -85,13 +85,18 @@ const ANSWERS = {
     called
       ? ["Here is an email ", "for you to check."]
       : { name: "draft_email", input: { contactId: id, subject: "Coffee in May", body: `Hi ${first},\n\nAre you free for a coffee — any day in May?\n\nBest,\nQuill` } },
+  // One proposed, one drafted, and the person's card.
+  "Write two emails to": (id, first, called) =>
+    called
+      ? [`::people[${id}]\n\n`, `\`\`\`draft email to=${id}\nSubject: Tea in June\n\nHi ${first}, or tea in June?\n\`\`\``]
+      : { name: "draft_email", input: { contactId: id, subject: "Coffee in May", body: `Hi ${first}, are you free for a coffee?` } },
 };
 
 /** The streamed chat answer: two chunks, one of `ANSWERS` or prose quoting the question so turns can be told apart. */
 function chatAnswerFor(body) {
   const user = userTextOf(body);
   // The last one, because earlier turns come before the question.
-  const [, what, name] = [...user.matchAll(/(Draft an email to|Draft a LinkedIn note to|Who is|Propose an email to) ([A-Z][a-z]+ [A-Z][a-z]+)/g)].at(-1) ?? [];
+  const [, what, name] = [...user.matchAll(/(Draft an email to|Draft a LinkedIn note to|Who is|Propose an email to|Write two emails to) ([A-Z][a-z]+ [A-Z][a-z]+)/g)].at(-1) ?? [];
   const id = name && user.match(new RegExp(`\\[id=([0-9a-f-]{36})\\] ${name}`))?.[1];
   const called = [body?.messages?.at(-1)?.content].flat().some((block) => block?.type === "tool_result");
   if (id) return ANSWERS[what](id, name.split(" ")[0], called);

@@ -7,9 +7,6 @@
 /** The most a draft may be. Matches the send path's body cap, so an edit can always be sent. */
 export const DRAFT_MAX_CHARS = 5000;
 
-/** The most an email chat proposes may be: what `draft_email` takes (`@/lib/tools/chat-writes-features`). */
-export const PROPOSED_EMAIL_MAX = 4000;
-
 function isStripped(code: number): boolean {
   if (code < 32) return code !== 9 && code !== 10 && code !== 13;
   return (

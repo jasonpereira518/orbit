@@ -214,7 +214,10 @@
     "src/lib/outreach-send.ts"
   ],
   "smoke-email-origins.ts": [
-    "src/actions/recruiter-messages.ts"
+    "src/actions/email-sends.ts",
+    "src/actions/recruiter-messages.ts",
+    "src/lib/email/origin-registrations.ts",
+    "src/lib/voice/spoken-confirm.ts"
   ],
   "smoke-email-sends.ts": [
     "src/app/api/email/drain/route.ts",

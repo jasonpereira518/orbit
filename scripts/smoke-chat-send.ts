@@ -16,6 +16,7 @@ import "./smoke/_env";
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
 (process.env as Record<string, string>).NODE_ENV = "development";
+import { isDeepStrictEqual } from "node:util";
 import { and, eq, like, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { chatMessages, chatThreads, contacts, emailSends, gmailConnections, interactions, rateLimitBuckets } from "../src/db/schema";
@@ -34,10 +35,13 @@ import {
 } from "../src/lib/chat-send";
 import { safeReturnPath } from "../src/lib/safe-return-path";
 import { getChatThread } from "../src/actions/chat";
+import { reopenProposedEmail } from "../src/actions/chat-actions";
 import { getChatSendContext, sendChatDraftViaGmail } from "../src/actions/chat-send";
 import { contactIdentities } from "../src/db/schema";
+import { editRequest } from "../src/lib/compose-events";
 import { listContactPendingSends, sendComposed, type ComposeInput } from "../src/lib/email/compose";
 import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
+import { createProposalSink } from "../src/lib/tools/chat-proposals";
 import { completeFollowUpWithTouch, undoFollowUpTouchAction } from "../src/actions/reminders";
 
 let failures = 0;
@@ -270,14 +274,18 @@ async function main() {
   check("so a second click cannot mail them twice", !blocked.ok && blocked.reason === "already_sent" && sends.length === 1);
   // Gmail's rfc822msgid search finds nothing (the stub passes non-send URLs to the real fetch,
   // so stub the search too): the retry must then give up rather than resend blind.
-  const searchFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes("/messages?q=")) return new Response("nope", { status: 500 });
-    return searchFetch(input, init);
-  }) as typeof fetch;
-  const second = await flush();
-  globalThis.fetch = searchFetch;
+  const flushBlind = async () => {
+    const searchFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/messages?q=")) return new Response("nope", { status: 500 });
+      return searchFetch(input, init);
+    }) as typeof fetch;
+    const outcomes = await flush();
+    globalThis.fetch = searchFetch;
+    return outcomes;
+  };
+  const second = await flushBlind();
   check("a retry that cannot check Sent gives up instead of resending", second.join() === "failed" && sends.length === 1, second.join());
   await reset();
   mode = "noid";
@@ -429,6 +437,72 @@ async function main() {
   await markSent("email");
   const twice = await markSent("email");
   check("marked twice, the second is an ordinary touch", twice.logged.source === "follow_up" && twice.logged.externalId === null);
+
+  console.log("the card that proposed it");
+  const sink = createProposalSink({ contacts: new Map([[contact!.id, "Ben Carter"], [other!.id, "Not Recommended"]]) });
+  sink.propose("create_reminder", { title: "Not an email" });
+  sink.propose("draft_email", { contactId: contact!.id, body: "Hi Ben" });
+  sink.propose("draft_email", { contactId: other!.id, body: "Hi there" });
+  const allDone = sink.list().map((a) => ({ ...a, status: "done" as const }));
+  const benWaits = allDone.map((a, i) => (i === 1 ? { ...a, status: "proposed" as const } : a));
+  const answerOf = async (userId: string) =>
+    (await db.insert(chatMessages).values({ threadId: thread!.id, userId, role: "assistant", content: "x", proposedActions: allDone }).returning())[0]!.id;
+  const [cardMsg, theirCardMsg] = [await answerOf(USER), await answerOf("someone-else")];
+  const cardsAre = async (expected: unknown, id = cardMsg) => {
+    const now = (await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, id) }))!.proposedActions!;
+    // Key by key: jsonb keeps its own order inside an object, and the array's order is ours.
+    return isDeepStrictEqual(now, expected);
+  };
+  /** Ben's email from this answer, just queued, with every card in the answer done. */
+  const queuedFromCard = async () => {
+    await db.update(chatMessages).set({ proposedActions: allDone }).where(eq(chatMessages.id, cardMsg));
+    return outboxAfter({ chat: { messageId: cardMsg } });
+  };
+
+  let fromCard = await queuedFromCard();
+  check("cancelling the email puts its card back to waiting, and no other card", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(benWaits)));
+  await db.update(chatMessages).set({ proposedActions: allDone }).where(eq(chatMessages.id, cardMsg));
+  check("cancelling it again changes nothing", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(allDone)));
+
+  await queuedFromCard();
+  mode = "http400";
+  check("an email Gmail refuses does the same", (await flush()).join() === "failed" && (await cardsAre(benWaits)));
+  await queuedFromCard();
+  mode = "network";
+  const unsure = [...(await flush()), ...(await flushBlind())].join();
+  check("one that may have gone leaves its card done", unsure === "retry,failed" && (await cardsAre(allDone)), unsure);
+
+  fromCard = await queuedFromCard();
+  await db.update(emailSends).set({ originRef: theirCardMsg }).where(eq(emailSends.id, fromCard.id));
+  await cancelEmailSend(USER, fromCard.id);
+  check("nobody else’s card is touched", (await cardsAre(allDone, theirCardMsg)) && (await cardsAre(allDone)));
+
+  const reopen = async (id = cardMsg) => (await reopenProposedEmail(id, contact!.id)).ok;
+  await queuedFromCard();
+  check("a card isn’t reopened while its email is waiting to go", !(await reopen()) && (await cardsAre(allDone)));
+  await flush();
+  check("nor once it has gone", !(await reopen()) && (await cardsAre(allDone)));
+  await reset();
+  const marked = await completeFollowUpWithTouch(contact!.id, { channel: "email", notes: "Hi Ben", chatMessageId: cardMsg });
+  check("nor while it is marked as sent", !(await reopen()) && (await cardsAre(allDone)));
+  await undoFollowUpTouchAction(marked.snapshot);
+  check("it is once the mark is undone", (await reopen()) && (await cardsAre(benWaits)));
+  check("and a card already waiting is fine", (await reopen()) && (await cardsAre(benWaits)));
+  await reopen(theirCardMsg);
+  check("someone else’s card stays as it is", await cardsAre(allDone, theirCardMsg));
+
+  console.log("an answer deleted while its email waits");
+  await queuedFromCard();
+  const [tied] = await listContactPendingSends(USER, contact!.id);
+  await db.delete(chatMessages).where(eq(chatMessages.id, cardMsg));
+  const [loose] = await listContactPendingSends(USER, contact!.id);
+  check("the waiting email stops naming it", tied?.chatMessageId === cardMsg && loose?.id === tied.id && loose.chatMessageId === null, JSON.stringify([tied, loose]));
+  await cancelEmailSend(USER, loose!.id);
+  const edited = await compose({ chat: editRequest(contact!.id, loose!).chat });
+  check("so Edit opens an email that can be sent", edited.ok, JSON.stringify(edited));
+
+  const long = await outboxAfter({ body: "x".repeat(4_001) });
+  check("an email over 4,000 characters goes out whole", long.origin === "chat" && long.bodyText.length === 4_001, String(long.bodyText.length));
 
   console.log("the source");
   const src = await import("node:fs").then((fs) => fs.readFileSync("src/actions/chat-send.ts", "utf8"));

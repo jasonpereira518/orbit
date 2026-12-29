@@ -229,37 +229,53 @@ test("a LinkedIn note opens on the LinkedIn tab and counts to 200", async ({ pag
   await expect(block.getByRole("button", { name: "Open message" })).toHaveCount(0);
 });
 
-test("a LinkedIn message marked as sent from an email draft leaves the email to send", async ({ page }) => {
-  const name = "Ottilie Other";
-  await addPerson(page, everyDetail(name));
-  await ask(page, `Draft an email to ${name}`);
-  const block = emailDraft(page, name);
-  const box = await openFrom(block, name);
+/** Opens the email in `from`, whose text is in `text`, and sends a LinkedIn message from its composer instead. */
+async function linkedInLeavesTheEmail(page: Page, name: string, from: Locator, text: Locator): Promise<void> {
+  const email = await text.inputValue();
+  const box = await openFrom(from, name);
   await box.getByRole("tab", { name: "LinkedIn" }).click();
-  await messageIn(box).fill("Hi Ottilie, here instead.");
+  await messageIn(box).fill("Hi there, here instead.");
   await press(box, "Copy and open LinkedIn");
   await press(box, "Mark as sent");
   // The pointer rests on the toasts, which stops their clock. From here on it's the keyboard.
   await markedToast(page).hover();
   await expect(box).toHaveCount(0);
-  await expect(block.getByRole("button", { name: "Send email" })).toBeVisible();
-  await expect(block.getByText("Sent to")).toHaveCount(0);
-  await expect(textIn(block)).toHaveValue(emailTo(name));
+  await expect(from.getByRole("button", { name: "Send email" })).toBeVisible();
+  await expect(from.getByText("Sent to")).toHaveCount(0);
+  await expect(text).toHaveValue(email);
 
   // Nor does Undo on that message's toast take back the email, sent since.
-  await block.getByRole("button", { name: "Send email" }).press("Enter");
-  await expect(messageIn(box)).toHaveValue(emailTo(name));
+  await from.getByRole("button", { name: "Send email" }).press("Enter");
+  await expect(messageIn(box)).toHaveValue(email);
   await box.getByRole("button", { name: "Open in Gmail" }).press("Enter");
   const mark = box.getByRole("button", { name: "Mark as sent" });
   await expect(mark).toBeEnabled();
   await mark.press("Enter");
-  await expect(block.getByText(`Sent to ${name} · `)).toBeVisible();
+  await expect(from.getByText(`Sent to ${name} · `)).toBeVisible();
   await expect(markedToast(page)).toHaveCount(2);
   // The newest comes first.
   await markedToast(page).last().getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Undone" })).toBeVisible();
-  await expect(block.getByText(`Sent to ${name} · `)).toBeVisible();
-  await expect(block.getByRole("button", { name: "Send email" })).toHaveCount(0);
+  await expect(from.getByText(`Sent to ${name} · `)).toBeVisible();
+  await expect(from.getByRole("button", { name: "Send email" })).toHaveCount(0);
+}
+
+test("a LinkedIn message marked as sent from an email draft leaves the email to send", async ({ page }) => {
+  const name = "Ottilie Other";
+  await addPerson(page, everyDetail(name));
+  await ask(page, `Draft an email to ${name}`);
+  const block = emailDraft(page, name);
+  await expect(textIn(block)).toHaveValue(emailTo(name), { timeout: 90_000 });
+  await linkedInLeavesTheEmail(page, name, block, textIn(block));
+});
+
+test("and so does one marked as sent from a person card’s draft", async ({ page }) => {
+  const name = "Carla Carded";
+  await addPerson(page, everyDetail(name));
+  await ask(page, `Who is ${name}`);
+  await page.getByRole("button", { name: /^Draft( message)?$/ }).click({ timeout: 90_000 });
+  await expect(cardText(page, name)).toHaveValue(/stub draft/);
+  await linkedInLeavesTheEmail(page, name, page.locator("main"), cardText(page, name));
 });
 
 test("a person card’s draft keeps its subject and its text", async ({ page }) => {
@@ -453,8 +469,8 @@ test("the composer from chat fits a phone", async ({ page }) => {
 /** As it is shown: the stub's dash is Orbit's own, and is tidied away. */
 const proposedTo = (name: string) => `Hi ${name.split(" ")[0]},\n\nAre you free for a coffee, any day in May?\n\nBest,\nQuill`;
 const proposal = (from: Page | Locator, name: string) => from.getByRole("button", { name: `Review and send: Email ${name}: ` });
-const doneLine = (page: Page) => page.locator("main").getByText("Done", { exact: true });
-/** The arguments of `saveProposedEmail`, and of the two calls that name only the card. */
+const sentLine = (page: Page, name: string) => page.locator("main").getByText(`Sent to ${name} · `);
+/** The arguments of `saveProposedEmail`, and of the calls that mark its card and put it back. */
 const SAVE_CALL = /^\["[0-9a-f-]{36}","[0-9a-f-]{36}",\{/;
 const CARD_CALL = /^\["[0-9a-f-]{36}","[0-9a-f-]{36}"\]$/;
 const cardTold = (page: Page) =>
@@ -467,7 +483,7 @@ async function openProposal(from: Page | Locator, page: Page, name: string): Pro
   return box;
 }
 
-test("a proposed email opens in the composer; marking it sent marks it done, and Undo proposes it again", async ({ page }) => {
+test("a proposed email opens in the composer; marked as sent it says so, and Undo proposes it again", async ({ page }) => {
   const name = "Perry Proposed";
   const reported = reports(page);
   await addPerson(page, everyDetail(name));
@@ -479,13 +495,13 @@ test("a proposed email opens in the composer; marking it sent marks it done, and
   expect(new URL((await recorded(page)).opened[0]).searchParams.get("to")).toBe("perry.proposed@example.com");
   await press(box, "Mark as sent");
   await expect(box).toHaveCount(0);
-  await expect(doneLine(page)).toBeVisible();
+  await expect(sentLine(page, name)).toBeVisible();
   await expect(proposal(page, name)).toHaveCount(0);
   expect(reported).toEqual([{ surface: "chat", kind: "email", aiText: proposedTo(name), finalText: proposedTo(name) }]);
 
   await markedToast(page).getByRole("button", { name: "Undo" }).click();
   await expect(proposal(page, name)).toBeVisible();
-  await expect(doneLine(page)).toHaveCount(0);
+  await expect(sentLine(page, name)).toHaveCount(0);
   await page.goto(chat);
   box = await openProposal(page, page, name);
   await expect(messageIn(box)).toHaveValue(proposedTo(name));
@@ -504,7 +520,7 @@ test("a proposed email opens in the composer; marking it sent marks it done, and
   await press(box, "Mark as sent");
   await told;
   await page.goto(chat);
-  await expect(doneLine(page)).toBeVisible({ timeout: 60_000 });
+  await expect(sentLine(page, name)).toBeVisible({ timeout: 60_000 });
   await expect(proposal(page, name)).toHaveCount(0);
 });
 
@@ -528,14 +544,14 @@ test("an edited proposal is still edited after a reload", async ({ page }) => {
   await expect(messageIn(box)).toHaveValue(mine);
   await expect(box.getByLabel("Subject")).toHaveValue("");
 
-  // More than a card can hold. The card keeps the last text that fitted, and is still marked done.
-  await messageIn(box).fill("x".repeat(4_001));
+  // More than a card can hold. The card keeps the last text that fitted, and still says it was sent.
+  await messageIn(box).fill("x".repeat(5_001));
   await close(box);
   await expect(page.locator("main").getByText(mine)).toBeVisible();
   box = await openProposal(page, page, name);
   await expect(messageIn(box)).toHaveValue(mine);
   await press(box, "Undo");
-  await expect(messageIn(box)).toHaveValue("x".repeat(4_001));
+  await expect(messageIn(box)).toHaveValue("x".repeat(5_001));
   await press(box, /^(Open in Gmail|Copy message)$/);
   // The card doesn't say whose words it holds, so they are never learned as the person's.
   await expect.poll(() => reported.map((r) => r.aiText)).toEqual([mine]);
@@ -543,11 +559,11 @@ test("an edited proposal is still edited after a reload", async ({ page }) => {
   await press(box, "Mark as sent");
   await told;
   await page.goto(chat);
-  await expect(doneLine(page)).toBeVisible({ timeout: 60_000 });
+  await expect(sentLine(page, name)).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("main").getByText(mine)).toBeVisible();
 });
 
-test("a last edit marked as sent at once is on the card and the card is done, from another page and with a slow save", async ({ page }) => {
+test("a last edit marked as sent at once is on the card, which says it was sent, from another page and with a slow save", async ({ page }) => {
   const name = "Lasse Late";
   await addPerson(page, everyDetail(name));
   await page.getByRole("link", { name: "Chat", exact: true }).first().click();
@@ -570,8 +586,75 @@ test("a last edit marked as sent at once is on the card and the card is done, fr
   await release();
   await told;
   await page.goto(chat);
-  await expect(doneLine(page)).toBeVisible({ timeout: 60_000 });
+  await expect(sentLine(page, name)).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("main").getByText("Hi Lasse, last words.")).toBeVisible();
+});
+
+test("an email marked as sent in a second window as well: its card says it was sent, and Undo leaves it so", async ({ page }) => {
+  const name = "Twyla Twice";
+  await addPerson(page, everyDetail(name));
+  const chat = await ask(page, `Propose an email to ${name}`);
+  const box = await openProposal(page, page, name);
+
+  const second = await page.context().newPage();
+  await recordLeaving(second);
+  await second.goto(chat);
+  const other = await openProposal(second, second, name);
+  await press(other, "Open in Gmail");
+  const first = cardTold(second);
+  await press(other, "Mark as sent");
+  await first;
+  await second.close();
+
+  await press(box, "Open in Gmail");
+  const refused = cardTold(page);
+  await press(box, "Mark as sent");
+  await refused;
+  await expect(sentLine(page, name)).toBeVisible();
+  const kept = cardTold(page);
+  await markedToast(page).getByRole("button", { name: "Undo" }).click();
+  await kept;
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Undone" })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText("Already added")).toHaveCount(0);
+  await expect(sentLine(page, name)).toBeVisible();
+  await expect(proposal(page, name)).toHaveCount(0);
+  await page.goto(chat);
+  await expect(sentLine(page, name)).toBeVisible({ timeout: 60_000 });
+  await expect(proposal(page, name)).toHaveCount(0);
+});
+
+test("a proposed email to a person with no saved address is still done after a reload", async ({ page }) => {
+  const name = "Astrid Addressless";
+  await addPerson(page, { name });
+  const chat = await ask(page, `Propose an email to ${name}`);
+  const box = await openProposal(page, page, name);
+  await press(box, "Copy message");
+  const told = cardTold(page);
+  await press(box, "Mark as sent");
+  await expect(sentLine(page, name)).toBeVisible();
+  await told;
+  // Nothing says when it went, so the card falls back on its own mark.
+  await page.goto(chat);
+  await expect(page.locator("main").getByText("Done", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(proposal(page, name)).toHaveCount(0);
+});
+
+test("two emails to one person in one answer: after a reload neither claims to be the one that was sent", async ({ page }) => {
+  const name = "Delia Double";
+  await addPerson(page, everyDetail(name));
+  const chat = await ask(page, `Write two emails to ${name}`);
+  const block = emailDraft(page, name);
+  const box = await openFrom(block, name);
+  await press(box, "Open in Gmail");
+  await press(box, "Mark as sent");
+  // The one that was used knows.
+  await expect(block.getByText(`Sent to ${name} · `)).toBeVisible();
+  await page.goto(chat);
+  // The proposed one, the drafted one, and the person's own card.
+  await expect(page.locator("main").getByText(`An email from this answer went to ${name} · `)).toHaveCount(3, { timeout: 60_000 });
+  await expect(proposal(page, name)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send email" })).toHaveCount(0);
 });
 
 const askBar = (page: Page) => page.getByRole("search", { name: "Ask your network" });
