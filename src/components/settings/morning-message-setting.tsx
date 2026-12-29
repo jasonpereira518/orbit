@@ -23,7 +23,7 @@ export function MorningMessageSetting({ initialEnabled }: { initialEnabled: bool
       try {
         const result = await setMorningMessage(next);
         if (!result.ok) {
-          toast.error(result.message);
+          toast.error(result.error);
           return;
         }
         setEnabled(next);

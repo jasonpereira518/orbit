@@ -35,7 +35,7 @@ import {
 } from "@/components/settings/sections";
 import { requireUserId } from "@/lib/auth";
 import { mayUseMorningMessage } from "@/lib/morning-message/audience";
-import { vapidPublicKey } from "@/lib/push";
+import { pushConfigured } from "@/lib/push";
 import { tourResumable } from "@/lib/tour/tour-state";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
@@ -262,7 +262,7 @@ export default async function SettingsPage({
                 <NotificationSettings
                   initialAccountEnabled={initialSettings.desktopNotificationsEnabled}
                   morningPush={
-                    mayUseMorningMessage(userId) && vapidPublicKey()
+                    mayUseMorningMessage(userId) && pushConfigured()
                       ? { messageEnabled: initialSettings.morningMessageEnabled }
                       : undefined
                   }

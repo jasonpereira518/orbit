@@ -43,7 +43,7 @@ const SETUP_FAULTS = [0, 400, 401, 403];
 /** A push service that stops answering must not hold up every device and person after it. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
-export function vapidPublicKey(): string | null {
+function vapidPublicKey(): string | null {
   return process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null;
 }
 
@@ -85,18 +85,26 @@ function answerOf(err: unknown): PushAnswer {
 export type PushResult = { sent: number; failed: number; removed: number };
 
 /**
- * Send one message to every subscription the account has. With push not configured (and no
- * transport injected) it sends nothing.
+ * Send one message to every subscription the account has, or only to the one at `onlyTo` when that
+ * is the account's. With push not configured (and no transport injected) it sends nothing.
  *
  * Throws only when the account's subscriptions cannot be read or the library cannot be loaded,
  * before anything is sent. After that a failed database write is reported and the next device
  * still gets its push; the result counts what the push service answered, saved or not.
  */
-export async function sendPushToUser(userId: string, payload: PushPayload, transport?: PushTransport): Promise<PushResult> {
+export async function sendPushToUser(
+  userId: string,
+  payload: PushPayload,
+  transport?: PushTransport,
+  onlyTo?: string
+): Promise<PushResult> {
   const result: PushResult = { sent: 0, failed: 0, removed: 0 };
   if (!transport && !pushConfigured()) return result;
   const db = await getDb();
-  const subs = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+  const subs = await db
+    .select()
+    .from(pushSubscriptions)
+    .where(and(eq(pushSubscriptions.userId, userId), onlyTo === undefined ? undefined : eq(pushSubscriptions.endpoint, onlyTo)));
   if (subs.length === 0) return result;
   const send = transport ?? (await loadWebPush());
   const body = JSON.stringify(payload);
@@ -195,12 +203,16 @@ export async function refreshPushSubscription(userId: string, target: PushTarget
   return rows.length > 0;
 }
 
-/** The "Send test" button: one message to the account's devices, so a person can see it arrive. */
-export function sendTestPush(userId: string, transport?: PushTransport): Promise<PushResult> {
+/**
+ * The "Send test" button: one message to the browser it was pressed in, so a person can see it
+ * arrive. Another device answering would say nothing about this one.
+ */
+export function sendTestPush(userId: string, endpoint: string, transport?: PushTransport): Promise<PushResult> {
   return sendPushToUser(
     userId,
     { title: "Orbit can reach you here", body: "Morning messages will show up like this.", url: "/settings", kind: "test" },
-    transport
+    transport,
+    endpoint
   );
 }
 

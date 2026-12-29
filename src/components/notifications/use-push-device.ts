@@ -3,25 +3,20 @@
 import { useEffect, useState } from "react";
 import { SW_PATH } from "@/lib/browser-notifications";
 import { friendlyError } from "@/lib/errors";
-import { readPushDevice, type PushDeviceState } from "@/lib/push-device";
+import { dropOutdated, keyBytes, readPushDevice, type PushDeviceResult, type PushDeviceState } from "@/lib/push-device";
 import { toast } from "@/lib/toast";
 
-type Answer = { ok: boolean; message?: string };
-
-/** The VAPID public key as the bytes `pushManager.subscribe` wants. */
-function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
-  const pad = "=".repeat((4 - (base64url.length % 4)) % 4);
-  const raw = atob((base64url + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  const out = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
+/** The push subscription this browser holds, if any. */
+export async function heldSubscription(): Promise<PushSubscription | null> {
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  return (await reg?.pushManager.getSubscription()) ?? null;
 }
 
 /**
  * A server action queued when a `history.replaceState` lands is dropped and never settles, and
  * the settings page does that on an OAuth return. So ask once more; asking twice is harmless.
  */
-function askAgainIfDropped(ask: () => Promise<Answer>): Promise<Answer> {
+function askAgainIfDropped(ask: () => Promise<PushDeviceResult>): Promise<PushDeviceResult> {
   return new Promise((resolve, reject) => {
     const again = setTimeout(() => void ask().then(resolve, reject), 6_000);
     void ask().then(resolve, reject).finally(() => clearTimeout(again));
@@ -34,9 +29,9 @@ function askAgainIfDropped(ask: () => Promise<Answer>): Promise<Answer> {
  * builds. `keep`, when given, must be a stable function: it is asked once, on mount.
  */
 export function usePushDevice(io: {
-  save: (sub: PushSubscriptionJSON) => Promise<Answer>;
-  keep?: (sub: PushSubscriptionJSON) => Promise<Answer>;
-  remove: (endpoint: string) => Promise<Answer>;
+  save: (sub: PushSubscriptionJSON) => Promise<PushDeviceResult>;
+  keep?: (sub: PushSubscriptionJSON) => Promise<PushDeviceResult>;
+  remove: (endpoint: string) => Promise<PushDeviceResult>;
 }): { state: PushDeviceState; busy: boolean; turnOn(): Promise<void>; turnOff(): Promise<void> } {
   const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
   const { save, keep, remove } = io;
@@ -51,10 +46,7 @@ export function usePushDevice(io: {
       key,
       supported,
       permission: supported ? Notification.permission : "default",
-      subscription: async () => {
-        const reg = await navigator.serviceWorker.getRegistration("/");
-        return (await reg?.pushManager.getSubscription())?.toJSON() ?? null;
-      },
+      subscription: heldSubscription,
       keep: keep && ((sub) => askAgainIfDropped(() => keep(sub))),
     })
       .catch((): PushDeviceState => "unsupported")
@@ -76,11 +68,12 @@ export function usePushDevice(io: {
       }
       await navigator.serviceWorker.register(SW_PATH, { scope: "/" });
       const reg = await navigator.serviceWorker.ready;
+      await dropOutdated(await reg.pushManager.getSubscription(), key, remove);
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
       const result = await save(sub.toJSON());
       if (!result.ok) {
         await sub.unsubscribe().catch(() => false);
-        toast.error(result.message ?? "Couldn’t turn on push in this browser — try again?");
+        toast.error(result.error);
         return;
       }
       setState("on");
@@ -95,8 +88,7 @@ export function usePushDevice(io: {
   const turnOff = async () => {
     setBusy(true);
     try {
-      const reg = await navigator.serviceWorker.getRegistration("/");
-      const sub = await reg?.pushManager.getSubscription();
+      const sub = await heldSubscription();
       let said: string | undefined;
       if (sub) {
         const result = await remove(sub.endpoint);

@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/settings/settings-section";
-import { usePushDevice } from "@/components/notifications/use-push-device";
+import { heldSubscription, usePushDevice } from "@/components/notifications/use-push-device";
 import { keepPushDevice, removePushDevice, savePushDevice, sendTestPush } from "@/actions/push";
 import { friendlyError } from "@/lib/errors";
 import { PUSH_HINTS } from "@/lib/push-device";
@@ -50,10 +50,17 @@ export function DeviceNotificationsRow({
   const sendTest = () =>
     start(async () => {
       try {
-        const result = await sendTestPush();
+        // To this browser only. With none held, the empty address finds no device and the answer says so.
+        const result = await sendTestPush((await heldSubscription())?.endpoint ?? "");
         // `keep: false`: a test is not news for the notification center.
-        if (result.ok) toast.success(result.message ?? "Test sent", { keep: false });
-        else toast.error(result.message, { keep: false });
+        if (result.ok) {
+          toast.success(result.message ?? "Test sent", {
+            description:
+              "If nothing pops up, check this browser’s notifications in your system settings, and Focus or Do Not Disturb.",
+            duration: 8000,
+            keep: false,
+          });
+        } else toast.error(result.error, { keep: false });
       } catch (err) {
         toast.error(friendlyError(err, "Couldn’t send a test — try again?"), { keep: false });
       }

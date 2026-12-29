@@ -42,7 +42,7 @@ import {
   setRadarAutopilot,
   snoozeRecommendation,
 } from "../src/actions/radar";
-import { keepPushDevice, removePushDevice, savePushDevice, setMorningMessage } from "../src/actions/push";
+import { keepPushDevice, removePushDevice, savePushDevice, sendTestPush, setMorningMessage } from "../src/actions/push";
 
 // Request-only Next APIs, shimmed so the actions can run outside a request. The real module
 // objects (not ESM namespaces): the app reads the property at call time.
@@ -293,6 +293,8 @@ async function main() {
   }
   await malformed("removePushDevice(object)", () => removePushDevice({} as never));
   await malformed("removePushDevice(oversized)", () => removePushDevice(LONG));
+  await malformed("sendTestPush(object)", () => sendTestPush({} as never));
+  await malformed("sendTestPush(oversized)", () => sendTestPush(LONG));
   await wellFormed("setMorningMessage", () => setMorningMessage(false), (r) => r.ok === true);
   await malformed("setMorningMessage(string)", () => setMorningMessage("yes" as never));
   await malformed("setMorningMessage(number)", () => setMorningMessage(1 as never));

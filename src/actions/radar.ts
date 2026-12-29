@@ -7,6 +7,7 @@
  */
 import { cookies, headers } from "next/headers";
 import { parsePushSubscription, removePushSubscription, savePushSubscription } from "@/lib/push";
+import type { PushDeviceResult } from "@/lib/push-device";
 import { after } from "next/server";
 import { z } from "zod";
 import { parseInput } from "@/lib/action";
@@ -323,20 +324,20 @@ export async function setRadarMomentEmail(on: boolean): Promise<RadarActionResul
 }
 
 /** "Turn on" push for this browser: the subscription the browser just made, saved for the account. */
-export async function saveRadarPushSubscription(raw: unknown): Promise<RadarActionResult> {
+export async function saveRadarPushSubscription(raw: unknown): Promise<PushDeviceResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const parsed = parseInput(pushSubscriptionSchema, raw, "radar.save-push-subscription");
-  if (!parsed.ok) return refused(parsed.error);
+  if (!parsed.ok) return parsed;
   const target = parsePushSubscription(parsed.value);
-  if (!target) return { ok: false, message: "This browser gave Orbit a subscription it can’t use — try again?" };
+  if (!target) return { ok: false, error: "This browser gave Orbit a subscription it can’t use — try again?" };
   const ua = (await headers()).get("user-agent");
   await savePushSubscription(userId, target, ua);
   return { ok: true, message: "Push on for this device" };
 }
 
-export async function removeRadarPushSubscription(endpoint: string): Promise<RadarActionResult> {
+export async function removeRadarPushSubscription(endpoint: string): Promise<PushDeviceResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
-  if (typeof endpoint !== "string" || endpoint.length > 1000) return { ok: false, message: "Couldn’t turn that off — try again?" };
+  if (typeof endpoint !== "string" || endpoint.length > 1000) return { ok: false, error: "Couldn’t turn that off — try again?" };
   await removePushSubscription(userId, endpoint);
   return { ok: true, message: "Push off for this device" };
 }

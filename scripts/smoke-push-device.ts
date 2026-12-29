@@ -18,6 +18,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { pushSubscriptions, userSettings } from "../src/db/schema";
 import { loadWebPush, refreshPushSubscription, savePushSubscription, sendPushToUser, sendTestPush, type PushTransport } from "../src/lib/push";
+import "./lib/css-modules-stub";
 import { checker } from "./smoke/check";
 import { deviceAt, startPushService } from "./smoke/push-service";
 
@@ -34,11 +35,16 @@ let signedInAs: string | null = null;
   (nodeRequire.cache as Record<string, unknown>)[path] = stub;
 }
 
-// Request-only Next APIs, shimmed so the actions can run outside a request.
+// Request-only Next APIs, shimmed so the actions and the Settings page can run outside a request.
 (nodeRequire("next/cache") as { revalidatePath: () => void }).revalidatePath = () => {};
-(nodeRequire("next/headers") as { headers: () => Promise<Headers> }).headers = async () => new Headers({ "user-agent": "smoke" });
+(nodeRequire("next/server") as { after: () => void }).after = () => {};
+Object.assign(nodeRequire("next/headers") as object, {
+  headers: async () => new Headers({ "user-agent": "smoke" }),
+  cookies: async () => ({ get: () => undefined, getAll: () => [] }),
+});
 
 const actions = nodeRequire("../src/actions/push") as typeof import("../src/actions/push");
+const settingsPage = nodeRequire("../src/app/(clerk)/(app)/settings/page") as typeof import("../src/app/(clerk)/(app)/settings/page");
 
 const t = checker();
 // Accounts of this run's own: the suite's database is shared, and nothing here cleans it.
@@ -49,6 +55,7 @@ const OUTSIDER = `smoke-push-outsider-${RUN}`;
 const keys = { p256dh: `B${"A".repeat(86)}`, auth: "a".repeat(22) };
 const device = (name: string) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${RUN}-${name}`, keys });
 
+const NOTHING_WENT_OUT = "Nothing went out. Turn this device off and on again, then send another test.";
 const MORNING = { title: "2 things for today", body: "Tap to see them.", url: "/dashboard?from=morning", kind: "morning" };
 const devicesOf = async (userId: string) => (await getDb()).select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
 
@@ -146,6 +153,22 @@ async function realSends() {
     const unreachable = await reportsFrom(() => sendPushToUser(nobody, MORNING));
     check("no connection is reported by its code", unreachable.length === 1 && unreachable[0].includes("ECONNREFUSED"), unreachable.join());
 
+    // "Send test", all the way: it may say so only when this browser's own push was taken.
+    const tester = await account("tester", "this-browser/201", "other/201", "refusing/403");
+    const [mine, other, refusing] = await devicesOf(tester);
+    signedInAs = tester;
+    const before = service.received.length;
+    const good = await actions.sendTestPush(mine.endpoint);
+    check("a test this browser's push service took is sent", good.ok && good.message === "Test sent", JSON.stringify(good));
+    const went = service.received.slice(before).map((p) => p.path);
+    check("to this browser only", went.join() === new URL(mine.endpoint).pathname && other.endpoint !== mine.endpoint, went.join());
+    for (const [what, endpoint] of [["one it refused", refusing.endpoint], ["one for a device that is not saved", ""]]) {
+      let bad: Awaited<ReturnType<typeof actions.sendTestPush>> | undefined;
+      await reportsFrom(async () => (bad = await actions.sendTestPush(endpoint)));
+      check(`${what} is not`, bad?.ok === false && bad.error === NOTHING_WENT_OUT, JSON.stringify(bad));
+    }
+    signedInAs = ME;
+
     // An error of the library's own can spell out what it was given.
     const loose = Object.assign(new Error(`bad key ${vapid.privateKey} for ${subject}`), { name: "TypeError" });
     const thrown = await reportsFrom(() => sendPushToUser(refused, MORNING, async () => Promise.reject(loose)));
@@ -171,6 +194,27 @@ async function realSends() {
   await setFailures(28);
   check("the 29th failure in a row keeps the device", (await sendPushToUser(flaky, MORNING, failing)).failed === 1 && (await devicesOf(flaky))[0]?.failureCount === 29);
   check("the 30th deletes it", (await sendPushToUser(flaky, MORNING, failing)).removed === 1 && (await devicesOf(flaky)).length === 0);
+}
+
+/** Settings offers "Notifications on this device" only when a push could really be sent. */
+async function settingsRow() {
+  const env = process.env as Record<string, string | undefined>;
+  /** The props given to `NotificationSettings`, wherever it sits on the page. */
+  const find = (node: unknown): { morningPush?: object } | undefined => {
+    if (Array.isArray(node)) return node.map(find).find(Boolean);
+    if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+    const { type, props } = node as { type: { name?: string }; props: { children?: unknown; morningPush?: object } };
+    return type?.name === "NotificationSettings" ? props : find(props.children);
+  };
+  const offered = async () => {
+    const props = find(await settingsPage.default({ searchParams: Promise.resolve({}) }));
+    return props ? Boolean(props.morningPush) : "no notification settings";
+  };
+  env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "smoke";
+  t.check("with the public key alone, Settings does not offer this device", (await offered()) === false);
+  Object.assign(env, { VAPID_PRIVATE_KEY: "smoke", VAPID_SUBJECT: "mailto:smoke@example.com" });
+  t.check("with all three it does", (await offered()) === true);
+  for (const key of ["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"]) delete env[key];
 }
 
 async function main() {
@@ -205,29 +249,33 @@ async function main() {
   t.check("that one is gone", (await row("shared")) === undefined);
   t.check("the other stays", (await row("phone"))?.userId === ME);
 
-  // The test push.
-  const pushes: string[] = [];
-  const push: PushTransport = async (_target, raw) => (pushes.push(raw), { statusCode: 201 });
-  const sent = await sendTestPush(ME, push);
-  t.check("the test reaches the saved device", sent.sent === 1 && pushes.length === 1, JSON.stringify(sent));
+  // The test push goes to the browser that asked, and to no other device.
+  const pushes: { to: string; raw: string }[] = [];
+  const push: PushTransport = async ({ endpoint }, raw) => (pushes.push({ to: endpoint, raw }), { statusCode: 201 });
+  await savePushSubscription(ME, device("laptop"), "ua-laptop");
+  await savePushSubscription(OTHER, device("theirs"), "theirs");
+  const sent = await sendTestPush(ME, device("phone").endpoint, push);
+  t.check("the test reaches this device only", sent.sent === 1 && pushes.map((p) => p.to).join() === device("phone").endpoint, JSON.stringify([sent, pushes]));
   t.check(
     "it says what it is and opens Settings",
-    pushes[0] === JSON.stringify({ title: "Orbit can reach you here", body: "Morning messages will show up like this.", url: "/settings", kind: "test" }),
-    pushes[0]
+    pushes[0]?.raw === JSON.stringify({ title: "Orbit can reach you here", body: "Morning messages will show up like this.", url: "/settings", kind: "test" }),
+    pushes[0]?.raw
   );
+  for (const [whose, name] of [["another account's device", "theirs"], ["a device nobody saved", "unknown"]]) {
+    const nothing = await sendTestPush(ME, device(name).endpoint, push);
+    t.check(`${whose} gets no test`, nothing.sent === 0 && pushes.length === 1, JSON.stringify([nothing, pushes.length]));
+  }
 
   // Push is not set up here (no VAPID keys), so the action reaches nobody and must say so.
   const answers: Awaited<ReturnType<typeof actions.sendTestPush>>[] = [];
-  for (let i = 0; i < 6; i++) answers.push(await actions.sendTestPush());
-  t.check(
-    "a test that reaches nobody says what to do",
-    answers[0].ok === false && answers[0].message === "Nothing went out. Turn this device off and on again, then send another test.",
-    JSON.stringify(answers[0])
-  );
-  t.check("five an hour", answers.slice(0, 5).every((a) => a.message === answers[0].message));
-  t.check("the sixth is refused", answers[5].ok === false && /hit the test notification limit/.test(answers[5].message ?? ""), JSON.stringify(answers[5]));
+  for (let i = 0; i < 6; i++) answers.push(await actions.sendTestPush(device("phone").endpoint));
+  const said = answers.map((a) => (a.ok ? "sent" : a.error));
+  t.check("a test that reaches nobody says what to do", said[0] === NOTHING_WENT_OUT, said[0]);
+  t.check("five an hour", said.slice(0, 5).every((a) => a === said[0]));
+  t.check("the sixth is refused", /hit the test notification limit/.test(said[5]), said[5]);
 
   await realSends();
+  await settingsRow();
 
   // The account's switch.
   const morning = async () => (await db.select().from(userSettings).where(eq(userSettings.userId, ME)))[0]?.morningMessageEnabled;
@@ -246,11 +294,11 @@ async function main() {
       savePushDevice: await actions.savePushDevice(device("outsider-new")),
       keepPushDevice: await actions.keepPushDevice(device("outsider-new")),
       removePushDevice: await actions.removePushDevice(device("outsider").endpoint),
-      sendTestPush: await actions.sendTestPush(),
+      sendTestPush: await actions.sendTestPush(device("outsider").endpoint),
       setMorningMessage: await actions.setMorningMessage(false),
     };
     for (const [name, r] of Object.entries(refusals)) {
-      t.check(`${name} refuses an account outside the audience`, r.ok === false && r.message === "This isn’t available on your account yet", JSON.stringify(r));
+      t.check(`${name} refuses an account outside the audience`, r.ok === false && r.error === "This isn’t available on your account yet", JSON.stringify(r));
     }
     t.check("and no device changes", before === (await allRows()));
     const [theirSettings] = await db.select().from(userSettings).where(eq(userSettings.userId, OUTSIDER));
