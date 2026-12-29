@@ -384,10 +384,8 @@ async function loadRecentInteractions(
     // Sanitized for the same reason the attached block sanitizes: a newline inside a note
     // would otherwise forge a row of its own inside the fenced contacts list.
     const date = isoDay(new Date(row.interactionDate));
-    const line = `${date} · ${interactionTypeLabel(
-      row.interactionType
-    )}: ${sanitizeProfileLine(text)}`;
-    list.push({ id: row.id, date, line });
+    const lead = `${date} · ${interactionTypeLabel(row.interactionType)}: `;
+    list.push({ id: row.id, date, line: `${lead}${sanitizeProfileLine(text)}`, textAt: lead.length });
     byContact.set(row.contactId, list);
   }
 
@@ -1232,10 +1230,9 @@ export async function prepareChatContext(
           const text = (m.aiSummary || m.rawNotes || "").trim();
           if (!text) return null;
           const date = isoDay(new Date(m.interactionDate));
-          const line = `${date} · ${interactionTypeLabel(
-            m.interactionType
-          )}: ${sanitizeProfileLine(text).slice(0, FOCUS_ENTRY_CHARS)}`;
-          return { id: m.id, date, line };
+          const lead = `${date} · ${interactionTypeLabel(m.interactionType)}: `;
+          const line = `${lead}${sanitizeProfileLine(text).slice(0, FOCUS_ENTRY_CHARS)}`;
+          return { id: m.id, date, line, textAt: lead.length };
         })
         .filter((entry): entry is ChatTimelineEntry => entry !== null)
         .slice(0, 12),

@@ -85,7 +85,7 @@ import { geminiThinkingConfig, openaiCompletionOptions } from "@/lib/ai-request-
 import { EMBEDDING_MODELS, modelForOperation } from "@/lib/ai-models";
 import type { ThinkingConfig } from "@google/genai";
 import { anthropicAcceptsTemperature, anthropicEffort, anthropicMaxTokens } from "@/lib/ai-providers";
-import { createEvidenceLedger, type EvidenceSource } from "@/lib/chat-evidence";
+import { createEvidenceLedger, type EvidenceSource, type ShownText } from "@/lib/chat-evidence";
 import {
   cleanSingleLine,
   fenceUntrusted,
@@ -2252,7 +2252,7 @@ export type ChatPromptContact = {
    * no record of ever having met the user. Same shape as the attached block's timeline,
    * so a contact reads the same however they got into the prompt.
    */
-  timeline?: Array<{ id: string; date: string; line: string }>;
+  timeline?: Array<{ id: string; date: string; line: string; textAt?: number }>;
   tags: string[];
   relevance: number;
   /** `contacts.school`, when known. */
@@ -2419,6 +2419,8 @@ export function buildChatPrompt({
   hasRecruiters: boolean;
   /** Every source cited in the prompt, minted after budgeting — see `@/lib/chat-evidence`. */
   evidence: Record<string, EvidenceSource>;
+  /** The words shown under each of those ids, for `pinCitations`. Never stored or sent. */
+  shown: Record<string, readonly ShownText[]>;
   /** This prompt's fence nonce, so a scan of `user` can tell its own fences from a forged one. */
   fenceNonce: string;
 } {
@@ -2442,7 +2444,12 @@ export function buildChatPrompt({
       // event, so it never claims a date it does not have. Minted only when there is
       // something to cite; a contact with none of these carries no marker.
       const factsCite = c.aiSummary?.trim() || c.notes?.trim() || facts
-        ? ` [${ledger.mint({ kind: "contact", contactId: c.id })}]`
+        ? ` [${ledger.mint(
+            { kind: "contact", contactId: c.id },
+            { text: c.aiSummary ?? "" },
+            { text: (c.notes ?? "").slice(0, 4000) },
+            { text: (c.keyFacts ?? []).slice(0, 8).join("; ") }
+          )}]`
         : "";
       const messages =
         c.timeline && c.timeline.length
@@ -2451,7 +2458,10 @@ export function buildChatPrompt({
               .slice(0, 12)
               .map(
                 (entry) =>
-                  `- [${ledger.mint({ kind: "interaction", sourceId: entry.id, contactId: c.id, date: entry.date })}] ${entry.line}`
+                  `- [${ledger.mint(
+                    { kind: "interaction", sourceId: entry.id, contactId: c.id, date: entry.date },
+                    { text: entry.line.slice(entry.textAt ?? 0) }
+                  )}] ${entry.line}`
               )
               .join("\n")}`
           : "";
@@ -2651,8 +2661,8 @@ export function buildChatPrompt({
                 `- [${ledger.mint({ kind: "email_event", sourceId: p.sourceId, contactId: p.contactId, date: p.date })}] ${p.date ?? "undated"}, from your email${p.contactName ? `, about ${sanitizeProfileLine(p.contactName)}${p.contactId ? ` [id=${p.contactId}]` : ""}` : ""}: ${sanitizeProfileLine(p.snippet)}`
               : p.kind === "meeting"
               ? // A recorded call: said at some point in it, by someone the transcript does not name.
-                `- [${ledger.mint({ kind: "meeting", sourceId: p.sourceId, date: p.date, startMs: p.startMs ?? null })}] ${p.date ?? "undated"}, in the recorded meeting “${sanitizeProfileLine(p.title ?? "Untitled")}” (speakers are not named): ${sanitizeProfileLine(p.snippet)}`
-              : `- [${ledger.mint({ kind: "interaction", sourceId: p.sourceId, contactId: p.contactId, date: p.date })}] ${p.date ?? "undated"}${p.contactName ? `, about ${sanitizeProfileLine(p.contactName)}${p.contactId ? ` [id=${p.contactId}]` : ""}` : ""}: ${sanitizeProfileLine(p.snippet)}`
+                `- [${ledger.mint({ kind: "meeting", sourceId: p.sourceId, date: p.date, startMs: p.startMs ?? null }, { text: p.snippet, startMs: p.startMs ?? null })}] ${p.date ?? "undated"}, in the recorded meeting “${sanitizeProfileLine(p.title ?? "Untitled")}” (speakers are not named): ${sanitizeProfileLine(p.snippet)}`
+              : `- [${ledger.mint({ kind: "interaction", sourceId: p.sourceId, contactId: p.contactId, date: p.date }, { text: p.snippet })}] ${p.date ?? "undated"}${p.contactName ? `, about ${sanitizeProfileLine(p.contactName)}${p.contactId ? ` [id=${p.contactId}]` : ""}` : ""}: ${sanitizeProfileLine(p.snippet)}`
         )
         .join("\n")}\n\n`
     : "";
@@ -2706,7 +2716,9 @@ ${hasRecruiters ? "When the question is about recruiters, prefer recruiters the 
   // final word on precedence. A prompt rule is a filter, not a control — `guardModelOutput`
   // (applied to every answer before it is stored) is what backs it in code.
   const systemCore = `${systemCoreRules}\n\n${UNTRUSTED_DATA_RULES}`;
-  return { user, systemCore, hasRecruiters, evidence: Object.fromEntries(ledger.entries()), fenceNonce };
+  const minted = Object.fromEntries(ledger.entries());
+  const shown = Object.fromEntries(Object.keys(minted).map((id) => [id, ledger.shown(id)]));
+  return { user, systemCore, hasRecruiters, evidence: minted, shown, fenceNonce };
 }
 
 /**

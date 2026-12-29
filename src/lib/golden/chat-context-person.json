@@ -210,7 +210,8 @@
         {
           "date": "2026-09-12",
           "id": "<id:3>",
-          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+          "textAt": 23
         }
       ],
       "title": "Engineer"
@@ -300,7 +301,8 @@
             {
               "date": "2026-09-12",
               "id": "<id:3>",
-              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+              "textAt": 23
             }
           ]
         }
