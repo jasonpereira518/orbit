@@ -11,6 +11,8 @@ import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import { hhmmInZone, isHandle, userTimeZone } from "@/lib/meeting-context";
 import { eventDays, freeSlots } from "@/lib/calendar-free";
+import { foldAccents, nameTokens } from "@/lib/names/key";
+import { sameGivenName } from "@/lib/names/nicknames";
 import type { ParsedQuery } from "@/lib/chat-retrieval";
 
 /** The mirror holds two weeks; a question about further out gets what there is. */
@@ -31,15 +33,13 @@ export type ChatCalendar = {
   eventIds: string[];
 };
 
-function wordsOf(s: string): string[] {
-  return s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
-}
+const wordsOf = (s: string) => nameTokens(foldAccents(s)).filter((w) => w.length > 1);
 
-/** An attendee is "Priya" when every word asked for is one of their name's words. */
-function attendeeMatches(name: string, person: string): boolean {
-  const have = new Set(wordsOf(name));
+/** A name is "Priya" when every word asked for is one of its words, accents aside; `short` lets "Bob" be Robert Chen's first. */
+function namesPerson(name: string, person: string, short: boolean): boolean {
+  const have = wordsOf(name);
   const want = wordsOf(person);
-  return want.length > 0 && want.every((w) => have.has(w));
+  return want.length > 0 && want.every((w) => have.some((h, i) => h === w || (short && i === 0 && sameGivenName(h, w))));
 }
 
 export async function loadChatCalendar(
@@ -76,13 +76,6 @@ export async function loadChatCalendar(
   const from = firstDay === today ? now : (fromWallClockInput(`${firstDay}T00:00`, tz) ?? now);
   const to = fromWallClockInput(`${addDaysYmd(endDay, 1)}T00:00`, tz) ?? new Date(now.getTime() + MAX_DAYS * 86_400_000);
 
-  // A person is matched by name on the invite, so someone not yet in Orbit is found too.
-  // Or by the title: a guest with no display name is still the "David" of "Chat with David".
-  const keep = (list: CalendarEventRow[]) =>
-    (person
-      ? list.filter((e) => attendeeMatches(e.title, person) || e.attendees.some((a) => attendeeMatches(a.name, person)))
-      : list
-    ).filter((e) => e.selfResponse !== "declined");
   // The query reads instants, and an all-day event's are UTC: near either edge of the window it
   // can return the day before or after the one asked about.
   const inWindow = (e: CalendarEventRow) => {
@@ -96,20 +89,14 @@ export async function loadChatCalendar(
       ? listUpcomingEvents(userId, { from: new Date(now.getTime() - EVENTS_WINDOW_PAST_MS), to: now, limit: 40 })
       : Promise.resolve([] as CalendarEventRow[]),
   ]);
-  const linked = await relinkEvents(userId, keep(rows).filter(inWindow));
-  const shown = linked.slice(0, MAX_EVENTS);
-  // Started before now and not still running into the upcoming list above.
-  const shownIds = new Set(shown.map((e) => e.id));
-  const past = withPast
-    ? (await relinkEvents(userId, keep(pastRows)))
-        .filter((e) => e.startAt.getTime() < now.getTime() && !shownIds.has(e.id))
-        .slice(-MAX_PAST_EVENTS)
-    : [];
-
-  // A known attendee by their contact's name — an invite often has none, or only the address.
-  const ids = [
-    ...new Set([...past, ...shown].flatMap((e) => e.attendees.flatMap((a) => (a.contactId ? [a.contactId] : [])))),
-  ];
+  // Who is on them comes first: an invite often has only an address, so the name a person is
+  // asked for by may stand on their contact alone.
+  const going = (e: CalendarEventRow) => e.selfResponse !== "declined";
+  const [upcoming, before] = await Promise.all([
+    relinkEvents(userId, rows.filter((e) => going(e) && inWindow(e))),
+    relinkEvents(userId, pastRows.filter((e) => going(e) && e.startAt.getTime() < now.getTime())),
+  ]);
+  const ids = [...new Set([...before, ...upcoming].flatMap((e) => e.attendees.flatMap((a) => (a.contactId ? [a.contactId] : []))))];
   const db = ids.length ? await getDb() : null;
   const found = db
     ? await db
@@ -118,6 +105,26 @@ export async function loadChatCalendar(
         .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)))
     : [];
   const byId = new Map(found.map((c) => [c.id, c]));
+
+  // By their contact, or the name on the invite, so someone not yet in Orbit is found too. Or by
+  // the title: a guest with no display name is still the "David" of "Chat with David".
+  const matches = (e: CalendarEventRow, short: boolean) =>
+    !person ||
+    namesPerson(e.title, person, false) ||
+    e.attendees.some((a) => {
+      const c = a.contactId ? byId.get(a.contactId) : undefined;
+      return namesPerson(a.name, person, short) || (c && namesPerson(`${c.fullName} ${c.preferredName ?? ""}`, person, short));
+    });
+  // A nickname is a guess, so it only counts when nobody goes by the name itself.
+  const byNickname = ![...upcoming, ...before].some((e) => matches(e, false));
+  const isOn = (e: CalendarEventRow) => matches(e, byNickname);
+  const linked = upcoming.filter(isOn);
+  const shown = linked.slice(0, MAX_EVENTS);
+  // Started before now and not still running into the upcoming list above.
+  const shownIds = new Set(shown.map((e) => e.id));
+  const past = before.filter((e) => isOn(e) && !shownIds.has(e.id)).slice(-MAX_PAST_EVENTS);
+
+  // A known attendee by their contact's name — an invite often has none, or only the address.
   // Never a handle ("dmcraver") while a real name is known; the handle still beats "a contact".
   const nameOf = (a: { name: string; email: string; contactId: string | null }) => {
     const c = a.contactId ? byId.get(a.contactId) : undefined;
