@@ -1555,10 +1555,14 @@ export async function updateContactForUser(
   // Tags only once the update matched the caller's own row. The UPDATE above is user-scoped, but
   // `syncTags` deletes and attaches by contact id alone: run for another account's id, it
   // stripped that contact's tags and attached the caller's (scripts/smoke-contact-tags-ownership.ts).
-  await Promise.all([
+  //
+  // Settled, not raced: each clears its old rows before it writes the new ones, so a failure in
+  // one is only reported once the other has finished. Answering earlier could stop it in between.
+  const written = await Promise.allSettled([
     syncIdentities(),
     contact && input.tagNames ? syncTags(userId, id, input.tagNames) : null,
   ]);
+  for (const w of written) if (w.status === "rejected") throw w.reason;
 
   if (!options?.skipEmbedding) {
     deferEmbeddingRebuild(userId, id, staleAt);
