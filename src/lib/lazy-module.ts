@@ -15,7 +15,7 @@ import { useEffect, useSyncExternalStore } from "react";
  * paints first. `graph/constellation-modules.ts` is the same idea with retries on top.
  */
 export function lazyModule<M>(load: () => Promise<M>) {
-  let module: M | null = null;
+  let loaded: M | null = null;
   let loading = false;
   let error: unknown = null;
   const listeners = new Set<() => void>();
@@ -23,12 +23,12 @@ export function lazyModule<M>(load: () => Promise<M>) {
 
   /** Start the download. Safe to call any number of times, from anywhere in the browser. */
   function preload(): void {
-    if (typeof window === "undefined" || module || loading) return;
+    if (typeof window === "undefined" || loaded || loading) return;
     loading = true;
     error = null;
     load().then(
       (m) => {
-        module = m;
+        loaded = m;
         loading = false;
         notify();
       },
@@ -54,7 +54,7 @@ export function lazyModule<M>(load: () => Promise<M>) {
   function useModule(): M | null {
     const current = useSyncExternalStore(
       subscribe,
-      () => module,
+      () => loaded,
       () => null
     );
     const failed = useSyncExternalStore(
@@ -67,7 +67,7 @@ export function lazyModule<M>(load: () => Promise<M>) {
     return current;
   }
 
-  return { preload, useModule, peek: () => module };
+  return { preload, useModule, peek: () => loaded };
 }
 
 const noSubscription = () => () => {};
