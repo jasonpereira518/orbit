@@ -108,10 +108,12 @@ async function main() {
     root.render(element);
     await until(() => host.querySelector("button") !== null);
     const click = async (label: RegExp) => {
-      const target = [...host.querySelectorAll("button")].find((b) => label.test(b.textContent ?? ""));
+      // The message can be up a moment before the button is itself again, longer on a busy machine.
+      const target = () => [...host.querySelectorAll("button")].find((b) => label.test(b.textContent ?? "") && !b.hasAttribute("disabled"));
+      await until(() => target() !== undefined);
       const event = new page.window.Event("click", { bubbles: true, cancelable: true });
       Object.assign(event, { button: 0 });
-      target!.dispatchEvent(event);
+      target()!.dispatchEvent(event);
     };
     await click(/Start|Buy/);
     await until(() => host.querySelector('[role="alert"]') !== null);
