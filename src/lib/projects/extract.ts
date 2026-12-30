@@ -10,7 +10,7 @@ import { getDb, rowsOf } from "@/db";
 import { completeJson } from "@/lib/ai";
 import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
-import { anyMail } from "@/lib/assistants/mail-about";
+import { anyHoldsMail, anyMail, askMail } from "@/lib/assistants/mail-about";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { listActiveProjectsForUser, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
@@ -240,7 +240,8 @@ export async function extractActiveProjectsForUser(
 
     const prompt = buildProjectExtractionPrompt(snippets, goals, existingProjects);
     // The projects on file are in the prompt too, with whatever they were written from.
-    const mailInInput = hasMail || existingProjects.some((p) => p.mailInInput !== 0) ? 1 : 0;
+    const accountMail = askMail(userId);
+    const mailInInput = hasMail || (await anyHoldsMail(existingProjects.map((p) => p.mailInInput), accountMail)) ? 1 : 0;
 
     const raw = await completeJson(userId, {
       system: prompt.system,
@@ -272,16 +273,20 @@ export async function extractActiveProjectsForUser(
         const status = ["active", "dormant", "completed"].includes(proj.status) ? proj.status : "active";
         const detectedFrom = ["gmail", "calendar", "notes"].includes(proj.detectedFrom) ? proj.detectedFrom : "notes";
         const confidence = Number.isFinite(proj.confidence) ? Math.max(0, Math.min(100, Math.round(proj.confidence))) : 80;
-        await upsertProjectForUser(userId, {
-          title,
-          summary: cleanSingleLine(proj.summary, 300) ?? undefined,
-          topics,
-          status,
-          detectedFrom,
-          confidence,
-          lastActivityAt: new Date(),
-          mailInInput,
-        });
+        await upsertProjectForUser(
+          userId,
+          {
+            title,
+            summary: cleanSingleLine(proj.summary, 300) ?? undefined,
+            topics,
+            status,
+            detectedFrom,
+            confidence,
+            lastActivityAt: new Date(),
+            mailInInput,
+          },
+          accountMail
+        );
       }
     }
 

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { isAiAccessError } from "@/lib/ai-access";
 import { getDb } from "@/db";
 import { contactBriefs, contactOpportunities, contacts, interactions, relationshipDigests, reminders } from "@/db/schema";
-import { descriptionsHeldBack, mailAbout, mailReminderSql } from "@/lib/assistants/mail-about";
+import { askMail, descriptionsHeldBack, mailAbout, mailReminderSql, withoutFindReasons } from "@/lib/assistants/mail-about";
 import { conversationsOf } from "@/lib/assistants/share-cards";
 import { DERIVED_ORBIT_TYPE, sharedFields, sharedJobMove, sharedSummary } from "@/lib/assistants/share-rules";
 import { hasHappened } from "@/lib/interaction-provenance";
@@ -362,8 +362,9 @@ export async function generateAndStoreContactBrief(
     },
   });
   if (!stored) return null;
-  const contact = sharedFields(stored);
-  const mail = await mailAbout(userId, [contactId]);
+  const accountMail = askMail(userId);
+  const [mail, [notes]] = await Promise.all([mailAbout(userId, [contactId], accountMail), withoutFindReasons(userId, [stored.notes], accountMail)]);
+  const contact = { ...sharedFields(stored), notes };
   const hasMail = mail.people.has(contactId);
 
   // The conversation digest stands in for the raw message threads it already covers.

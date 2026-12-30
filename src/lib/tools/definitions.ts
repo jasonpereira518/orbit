@@ -51,7 +51,7 @@ import {
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
 import { mailReminderSql } from "@/lib/assistants/mail-about";
-import { descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor } from "@/lib/assistants/share-data";
+import { descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor, withoutFindReasons } from "@/lib/assistants/share-data";
 import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
@@ -255,6 +255,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // whole thing — it is one person, asked for by id, and the answer is only as good as
       // the record it was given.
       const contact = wide ? stored : sharedFields(stored);
+      const [notes] = wide ? [stored.notes] : await withoutFindReasons(userId, [stored.notes]);
       const noteCap = wide ? Number.POSITIVE_INFINITY : 2000;
       const entryCap = wide ? Number.POSITIVE_INFINITY : 500;
       const clip = (value: string | null, cap: number) =>
@@ -271,7 +272,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         location: contact.location,
         linkedinUrl: contact.linkedinUrl,
         closenessTier: contact.closenessTier,
-        notes: clip(contact.notes, noteCap),
+        notes: clip(notes, noteCap),
         summary: describe ? contact.aiSummary : null,
         // LinkedIn deep read: how you met, kind, overlap, topics, on both surfaces (/privacy,
         // "Assistants you connect yourself"). At most six short lines (`renderRelationshipBlock`).

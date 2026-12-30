@@ -9,7 +9,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, events, reminders } from "@/db/schema";
-import { askMail, descriptionsHeldBack, heldOpportunityIds, mailAbout } from "@/lib/assistants/mail-about";
+import { askMail, descriptionsHeldBack, hasHeldProjects, heldOpportunityIds, mailAbout, withoutFindReasons } from "@/lib/assistants/mail-about";
 import { judgeCards, mailReportedEvents, type RadarCard } from "@/lib/assistants/share-cards";
 import { findIsShared } from "@/lib/assistants/share-saves";
 import {
@@ -37,7 +37,7 @@ import type { RadarEvidence } from "@/lib/radar/types";
 import { HELD_BACK_WHY, type HeldBack, type ToolSurface } from "@/lib/tools/registry";
 
 // Decided where the description is written, so that both go by one list.
-export { askMail, descriptionsHeldBack, heldOpportunityIds };
+export { askMail, descriptionsHeldBack, hasHeldProjects, heldOpportunityIds, withoutFindReasons };
 
 /** What may be shown, and how many of the rows that answered the question may not. */
 export type Shared<T> = { shown: T[]; heldBack: number };
@@ -163,7 +163,10 @@ export async function sharedBellItems<T extends BellItem>(userId: string, listed
 
 /* --------------------------------------------------------------- reminders ----- */
 
-/** Reminders with the words of one made from an email replaced. One that can't be found is held too. */
+/**
+ * Reminders with the words of one made from an email replaced, and one made from a Radar find
+ * without the find's reason. One that can't be found is held too.
+ */
 export async function sharedReminders<T extends { title: string; description: string | null }>(
   userId: string,
   rows: readonly T[],
@@ -181,7 +184,9 @@ export async function sharedReminders<T extends { title: string; description: st
       })
     : [];
   const own = new Set(stored.filter((r) => !isMailReminder(r)).map((r) => r.id));
-  return rows.map((row) => (own.has(idOf(row) ?? "") ? row : { ...row, ...MAIL_REMINDER_WORDS }));
+  const told = rows.map((row) => (own.has(idOf(row) ?? "") ? row : { ...row, ...MAIL_REMINDER_WORDS }));
+  const descriptions = await withoutFindReasons(userId, told.map((row) => row.description));
+  return told.map((row, i) => ({ ...row, description: descriptions[i] }));
 }
 
 /* ------------------------------------------------------- events, recruiters ----- */
@@ -231,6 +236,7 @@ export function splitRecruiters<T extends { source: string; contactId: string | 
 export async function sharedCards<T extends RadarCard>(userId: string, cards: readonly T[], hasMail = askMail(userId)): Promise<Shared<T>> {
   const judged = await judgeCards(userId, cards, {
     hasMail,
+    heldProjects: () => hasHeldProjects(userId, hasMail),
     heldOpportunities: (ids) => heldOpportunityIds(userId, ids, hasMail),
     heldDescriptions: (ids) => descriptionsHeldBack(userId, ids, (unmarked) => mailAbout(userId, unmarked, hasMail)),
   });

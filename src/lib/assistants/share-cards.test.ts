@@ -65,6 +65,11 @@ describe("what each line of a card rests on", () => {
     assert.deepEqual(named.map((text) => /^\$\{(\w+)\}/.exec(text)?.[1] ?? text).sort(), ["ALIGNS_WITH", "PROJECT_LINE", "PROJECT_TAG"]);
   });
 
+  // The AI's reason is cut off by what comes before it.
+  it("knows where a line about two people turns to the AI's reason", () => {
+    assert.match(readFileSync(SCORER, "utf8"), /`\$\{verb\}\$\{s\.why \? `\$\{CONNECT_WHY\}\$\{s\.why\}`/);
+  });
+
   // Both ways: `also:` on a code only this list called mail would be left out, not hold its card.
   it("calls mail exactly what the mailbox writes", () => {
     assert.deepEqual(Object.keys(CARD_LINES).filter((code) => CARD_LINES[code] === "mail").sort(), [...EMAIL_REASON_CODES].sort());

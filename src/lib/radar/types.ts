@@ -192,6 +192,8 @@ export const ALIGNS_WITH = " — aligns with ";
 /** What the same lines say of a match with no project behind it. */
 export const FOCUS_TAG = "Strong match with your focus";
 export const NO_PROJECT = "your current focus";
+/** Comes before the AI's reason in a line about two people. An assistant may get only what is ahead of it. */
+export const CONNECT_WHY = ": ";
 
 /** What an opportunity saved from a card is called. `share-data.ts` works it out again to tell whose words those are. */
 export function savedCardLabel(card: { kind: string; reasons: readonly RadarReason[]; aiNote: RadarAiNote | null }): string {

@@ -7,7 +7,7 @@ import "./smoke/_env";
 
 import { eq, inArray, like } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { emailEvents, emailThreads, rateLimitBuckets, userSettings } from "../src/db/schema";
+import { emailEvents, emailThreads, rateLimitBuckets, userProjects, userSettings } from "../src/db/schema";
 import {
   BACKFILL_DAYS,
   DEFER_MS,
@@ -187,6 +187,15 @@ async function main() {
   check("only the changed thread is fetched", calls.fetch.join() === "1", JSON.stringify(calls.fetch));
   check("its last message id advanced", (await threadRows(ON)).find((r) => r.threadId === "t-human")?.lastMessageId === "h2");
 
+  console.log("\nA thread that no longer reads as an event");
+  await db.delete(userProjects).where(inArray(userProjects.userId, USERS));
+  await db.insert(userProjects).values([ON, OFF].map((userId) => ({ userId, title: "Shed", detectedFrom: "notes" as const })));
+  threads["t-ats"]!.messages = [msg({ id: "a2", threadId: "t-ats", from: "News <news@substack.com>", subject: "This week", listUnsubscribe: "<mailto:x>" })];
+  await runEmailIntelSweep(deps(freshCalls(), new Date(T0.getTime() + 48 * MIN)));
+  check("its event goes, the last one there was", (await db.select().from(emailEvents).where(eq(emailEvents.userId, ON))).length === 0);
+  const projects = await db.select().from(userProjects).where(inArray(userProjects.userId, [ON, OFF]));
+  check("so the account's unmarked project is marked first, and nobody else's", projects.map((p) => `${p.userId}: ${p.mailInInput}`).sort().join() === `${OFF}: null,${ON}: 1`, JSON.stringify(projects.map((p) => p.mailInInput)));
+
   console.log("\nThe daily cap");
   await arm([CAPPED]);
   const capNow = new Date(T0.getTime() + 60 * MIN);
@@ -208,6 +217,7 @@ async function main() {
   check("and is due immediately", late.emailIntelNextAt !== null && late.emailIntelNextAt.getTime() <= T0.getTime());
 
   await db.delete(emailThreads).where(inArray(emailThreads.userId, USERS));
+  await db.delete(userProjects).where(inArray(userProjects.userId, USERS));
   await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "%smoke-eis-%"));
   console.log("\nAll email-intel sweep checks passed.");
   process.exit(0);

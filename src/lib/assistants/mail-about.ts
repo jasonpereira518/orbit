@@ -2,19 +2,20 @@
  * What mail has left on an account and on the people Orbit describes. One list answers what a new
  * description may not be written from, whose older one is held back from an assistant, and whether
  * there is any mail here at all. With two lists, something could be shared that was written from
- * what the other doesn't look for.
+ * what the other doesn't look for. What is held only while there is mail is asked here too.
  *
  * `contact-brief.ts` writes descriptions and reads this, so nothing here may import what writes a contact.
  */
-import { and, eq, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
-import { actionItems, contactBriefs, contactChanges, contactMerges, contactOpportunities, contacts, duplicateSuggestions, emailEvents, events, interactions, reminders } from "@/db/schema";
+import { actionItems, contactBriefs, contactChanges, contactMerges, contactOpportunities, contacts, duplicateSuggestions, emailEvents, events, interactions, radarOpportunities, reminders, userProjects } from "@/db/schema";
 import { conversationsOf, mailReportedEvents, nameableEvents } from "@/lib/assistants/share-cards";
 import { hasHeldFields, isMailConversation, loggedEventId, MAILBOX_CONTACT_SOURCES, mayNameEvent, OWN_SEND_ID_PREFIX, SHARED_STAMPS, type ConversationRow } from "@/lib/assistants/share-rules";
 import { heldSaves } from "@/lib/assistants/share-saves";
 import { FIELD_KEYS } from "@/lib/contact-fields";
 import { MERGE_UNDONE } from "@/lib/duplicates";
 import { isUuid } from "@/lib/input/ids";
+import { cleanText } from "@/lib/input/text";
 import { reportError } from "@/lib/report-error";
 
 /** `isMailReminder` in a query, so a search never matches words the answer leaves out. */
@@ -54,12 +55,17 @@ export function askMail(userId: string): AskMail {
     }));
 }
 
-/** Whether there is any sign of mail on the account, in a fixed number of queries. A mailbox that was never read leaves none. */
-async function accountHasMail(userId: string): Promise<boolean> {
+/**
+ * Whether there is any sign of mail on the account, in a fixed number of queries. A mailbox that was
+ * never read leaves none. For an assistant's answer use `askMail`: a read that fails throws here.
+ */
+export async function accountHasMail(userId: string): Promise<boolean> {
   const db = await getDb();
   const stamp = (key: string) => sql`nullif(${contacts.fieldSources} -> ${key}::text ->> 's', '')`;
-  const [read, changed, reminded, people, talks, found, opportunities] = await Promise.all([
+  const [read, written, changed, reminded, people, talks, found, opportunities] = await Promise.all([
     db.select({ id: emailEvents.id }).from(emailEvents).where(eq(emailEvents.userId, userId)).limit(1),
+    // It outlives the mail it was written from.
+    db.select({ id: userProjects.id }).from(userProjects).where(and(eq(userProjects.userId, userId), eq(userProjects.mailInInput, 1))).limit(1),
     db.select({ id: contactChanges.id }).from(contactChanges).where(and(eq(contactChanges.userId, userId), mailChange)).limit(1),
     db.select({ id: reminders.id }).from(reminders).where(and(eq(reminders.userId, userId), mailReminderSql)).limit(1),
     db
@@ -71,17 +77,56 @@ async function accountHasMail(userId: string): Promise<boolean> {
     db.select({ id: events.id, discoveredVia: events.discoveredVia }).from(events).where(eq(events.userId, userId)),
     db.select({ id: contactOpportunities.id }).from(contactOpportunities).where(eq(contactOpportunities.userId, userId)),
   ]);
-  if ([read, changed, reminded, people].some((rows) => rows.length) || found.some((event) => !mayNameEvent(event.discoveredVia))) return true;
+  if ([read, written, changed, reminded, people].some((rows) => rows.length) || found.some((event) => !mayNameEvent(event.discoveredVia))) return true;
   if ((await mailReportedEvents(userId, found.map((event) => event.id))).size || (await anyMail(userId, talks))) return true;
-  // One can have been saved in the AI's words, which rest on this answer. They are mail's only if
-  // there is mail besides them, so here there is taken to be none.
+  // One can have been saved in the AI's words, or under a project's name, and both rest on this
+  // answer. They are mail's only if there is mail besides them, so here there is taken to be none.
   return (await heldOpportunityIds(userId, opportunities.map((o) => o.id), async () => false)).size > 0;
+}
+
+/**
+ * Whether any of these projects, given by their marks, was or may have been written from mail. One
+ * with no mark, from before there were marks, may only where there is mail on the account.
+ */
+export async function anyHoldsMail(marks: readonly (number | null)[], hasMail: AskMail): Promise<boolean> {
+  return marks.some((mark) => mark !== null && mark !== 0) || (marks.includes(null) && (await hasMail()));
+}
+
+/** `anyHoldsMail` for all the person's projects. One that isn't active counts: a card can still name it. */
+export async function hasHeldProjects(userId: string, hasMail: AskMail = askMail(userId)): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .selectDistinct({ mark: userProjects.mailInInput })
+    .from(userProjects)
+    .where(and(eq(userProjects.userId, userId), sql`${userProjects.mailInInput} is distinct from 0`));
+  return anyHoldsMail(rows.map((row) => row.mark), hasMail);
+}
+
+/**
+ * These texts without the reasons of the person's Radar finds, where there is mail on the account. A
+ * reason is the AI's, and saving a find copies it into a contact's notes or a reminder. The words
+ * around it stay. Only an exact copy is known again, whatever became of the find.
+ */
+export async function withoutFindReasons(userId: string, texts: readonly (string | null)[], hasMail: AskMail = askMail(userId)): Promise<Array<string | null>> {
+  if (!texts.some((text) => text?.trim())) return [...texts];
+  const db = await getDb();
+  const finds = await db.selectDistinct({ why: radarOpportunities.why }).from(radarOpportunities).where(and(eq(radarOpportunities.userId, userId), isNotNull(radarOpportunities.why)));
+  // Cleaned as notes and reminders are when they are written. Longest first, since one can begin like another.
+  const reasons = finds.map(({ why }) => cleanText(why ?? "", Infinity).trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  const hasOne = (text: string | null): text is string => text !== null && reasons.some((why) => text.includes(why));
+  if (!texts.some(hasOne) || !(await hasMail())) return [...texts];
+  return texts.map((text) => {
+    if (!hasOne(text)) return text;
+    const left = reasons.reduce((rest, why) => rest.replaceAll(why, ""), text);
+    return left.replace(/\n{3,}/g, "\n\n").trim() || null;
+  });
 }
 
 /** Which of these opportunities came out of mail, can't be traced, or can't be found. */
 export function heldOpportunityIds(userId: string, ids: string[], hasMail: AskMail = askMail(userId)): Promise<Set<string>> {
   return heldSaves(userId, ids, {
     hasMail,
+    heldProjects: () => hasHeldProjects(userId, hasMail),
     // Only the AI's words on the card it was saved from rest on this, and with mail they are held anyway.
     heldDescriptions: async (people) => ((await hasMail()) ? new Set(people) : descriptionsHeldBack(userId, people, async () => ({ people: new Set() }))),
   });

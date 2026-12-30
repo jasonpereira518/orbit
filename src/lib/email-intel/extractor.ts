@@ -24,6 +24,7 @@ import {
 import { consumeBucket, isRateLimitedError, RATE_LIMITS } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
 import { updateContactForUser } from "@/lib/contact-writes";
+import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { parseSignature } from "@/lib/contact-signature";
 import { parseFromHeader } from "@/lib/recruiter-detect";
 import { resolveEmails } from "./resolve";
@@ -139,6 +140,8 @@ async function extractForAccount(userId: string, d: Resolved, now: Date, stats: 
     throw err;
   }
 
+  // A thread read again can turn out to hold no event any more. Before the claim, so that a failure here costs no thread a try.
+  await markProjectsBeforeMailGoes(userId);
   const claims = await claimPendingThreads(userId, EXTRACT_CLAIM_PER_ACCOUNT, now);
   stats.claimed += claims.length;
 

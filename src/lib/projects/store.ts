@@ -1,6 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
+import { accountHasMail, anyHoldsMail, askMail } from "@/lib/assistants/mail-about";
 import { markRadarDirty } from "@/lib/radar/triggers";
 import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";
 
@@ -40,8 +41,8 @@ const MAX_TOPICS = 15;
  * What to write over a project already on file. Its mark covers everything in the row, so where
  * the row may hold mail and the new words don't, they replace the old ones instead of joining them.
  */
-function wordsOver(matched: UserProject, input: UpsertProjectInput): Partial<UserProject> {
-  if (input.mailInInput === 0 && matched.mailInInput !== 0) {
+function wordsOver(matched: UserProject, input: UpsertProjectInput, mayHoldMail: boolean): Partial<UserProject> {
+  if (input.mailInInput === 0 && mayHoldMail) {
     // The owner's own text is not written over, so the row stays as it was marked.
     if (matched.detectedFrom === "manual") return {};
     return {
@@ -70,7 +71,8 @@ function wordsOver(matched: UserProject, input: UpsertProjectInput): Partial<Use
  */
 export async function upsertProjectForUser(
   userId: string,
-  input: UpsertProjectInput
+  input: UpsertProjectInput,
+  hasMail = askMail(userId)
 ): Promise<UserProject> {
   const db = await getDb();
   const titleNorm = input.title.trim().toLowerCase();
@@ -88,12 +90,13 @@ export async function upsertProjectForUser(
   const activityAt = input.lastActivityAt ?? now;
 
   if (matched) {
+    const mayHoldMail = input.mailInInput === 0 && (await anyHoldsMail([matched.mailInInput], hasMail));
     const [updated] = await db
       .update(userProjects)
       .set({
         status: input.status ?? matched.status,
         confidence: Math.max(matched.confidence, input.confidence ?? 80),
-        ...wordsOver(matched, input),
+        ...wordsOver(matched, input, mayHoldMail),
         lastActivityAt: activityAt > matched.lastActivityAt ? activityAt : matched.lastActivityAt,
         updatedAt: now,
       })
@@ -122,6 +125,19 @@ export async function upsertProjectForUser(
 
   await markRadarDirty(userId);
   return inserted;
+}
+
+/**
+ * For whatever deletes mail and leaves the projects, before it does: a project with no mark is known
+ * to maybe hold mail only by the mail on the account. A check that fails stops the deletion, since a
+ * mark made on a guess would stay.
+ */
+export async function markProjectsBeforeMailGoes(userId: string): Promise<void> {
+  const db = await getDb();
+  const unmarked = and(eq(userProjects.userId, userId), isNull(userProjects.mailInInput));
+  const found = await db.select({ id: userProjects.id }).from(userProjects).where(unmarked).limit(1);
+  if (!found.length || !(await accountHasMail(userId))) return;
+  await db.update(userProjects).set({ mailInInput: 1 }).where(unmarked);
 }
 
 /**

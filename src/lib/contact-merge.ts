@@ -43,6 +43,7 @@ import type { FieldKey, FieldSources, FieldStamp } from "@/lib/contact-fields";
 import { MERGE_UNDONE } from "@/lib/duplicates";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { shouldReplaceName } from "@/lib/names/compare";
+import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { deleteAvatarBlobs, isAvatarBlobUrl } from "@/lib/avatar-blob";
 import { scheduleRecalibration } from "@/lib/closeness-cohort";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
@@ -313,6 +314,8 @@ export async function mergeContacts(
     .where(and(eq(contactMerges.userId, userId), eq(contactMerges.winnerContactId, loserId)));
   const compressedIds = compressed.map((r) => r.id);
 
+  // Someone found in the mailbox can be the last sign of it, and only the survivor's origin is kept.
+  await markProjectsBeforeMailGoes(userId);
   await runAtomicWrite(db, (tx) => {
     const statements: AtomicStatement[] = [];
 

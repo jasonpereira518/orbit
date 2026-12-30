@@ -13,7 +13,7 @@ import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isUuid } from "@/lib/input/ids";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import type { MemorySourceKind } from "@/lib/memory-chunks";
-import { ALIGNS_WITH, FOCUS_TAG, leadReason, NO_PROJECT, PROJECT_LINE, PROJECT_TAG, type RadarAiNote, type RadarEvidence, type RadarProofTable, type RadarReason } from "@/lib/radar/types";
+import { ALIGNS_WITH, CONNECT_WHY, FOCUS_TAG, leadReason, NO_PROJECT, PROJECT_LINE, PROJECT_TAG, type RadarAiNote, type RadarEvidence, type RadarProofTable, type RadarReason } from "@/lib/radar/types";
 
 export type RadarCard = {
   contactId: string;
@@ -36,7 +36,7 @@ const PROOFS_NEEDED = {
   guest: 1,
   opportunity: 1,
   passage: 1,
-  /** One passage about each of two people. */
+  /** One passage about each of two people. Why they should meet is the AI's, so it goes as its other words do. */
   two_passages: 2,
   opening: 1,
   move: 1,
@@ -158,28 +158,17 @@ export function mayRepeat(row: Omit<ConversationRow, "aiSummary">, nameable: Rea
 /** What a stored passage was cut from. `null` means its conversation decides. */
 const PASSAGE_IS_SHARED: Record<MemorySourceKind, boolean | null> = { interaction: null, note_batch: true, brief: false, email_event: false };
 
-/** Whether any project was, or may have been, written from mail. One that isn't active counts: a card can still name it. */
-export async function hasHeldProjects(userId: string): Promise<boolean> {
-  const db = await getDb();
-  const rows = await db
-    .select({ id: userProjects.id })
-    .from(userProjects)
-    .where(and(eq(userProjects.userId, userId), sql`${userProjects.mailInInput} is distinct from 0`))
-    .limit(1);
-  return rows.length > 0;
-}
-
 type ProjectNames = { titles: ReadonlySet<string>; words: ReadonlySet<string> };
 
 /**
  * What a line may say of the person's projects: nothing while any is held. After that only what
  * the projects say now, because a card outlives the title and topics a run has since replaced.
  */
-async function projectNames(userId: string): Promise<ProjectNames> {
-  if (await hasHeldProjects(userId)) return { titles: new Set(), words: new Set() };
+async function projectNames(userId: string, anyHeld: CardQuestions["heldProjects"]): Promise<ProjectNames> {
+  if (await anyHeld()) return { titles: new Set(), words: new Set() };
   const db = await getDb();
   const [projects, settings] = await Promise.all([
-    db.select({ title: userProjects.title, topics: userProjects.topics }).from(userProjects).where(and(eq(userProjects.userId, userId), eq(userProjects.mailInInput, 0))),
+    db.select({ title: userProjects.title, topics: userProjects.topics }).from(userProjects).where(and(eq(userProjects.userId, userId), sql`${userProjects.mailInInput} is distinct from 1`)),
     // The scorer lists the topics the person set for Radar among a project's.
     db.select({ steering: userSettings.radarSteering }).from(userSettings).where(eq(userSettings.userId, userId)),
   ]);
@@ -208,6 +197,8 @@ export type CardQuestions = {
   heldOpportunities: (ids: string[]) => Promise<ReadonlySet<string>>;
   /** Which of these people's descriptions are held. */
   heldDescriptions: (contactIds: string[]) => Promise<ReadonlySet<string>>;
+  /** Whether any of the person's projects may hold mail. */
+  heldProjects: () => Promise<boolean>;
   /** Whether there is any mail on the account at all. */
   hasMail: () => Promise<boolean>;
 };
@@ -254,8 +245,8 @@ async function readRows(userId: string, cards: readonly RadarCard[], ask: CardQu
     ),
     opportunityIds.length ? ask.heldOpportunities(opportunityIds) : NONE,
     described.length ? nextStepLines(userId, described, ask.heldDescriptions) : new Map<string, string>(),
-    cards.some((c) => c.reasons.some(mayNameProject)) ? projectNames(userId) : { titles: NONE, words: NONE },
-    cards.some((c) => c.aiNote || c.aiAngle) ? ask.hasMail() : true,
+    cards.some((c) => c.reasons.some(mayNameProject)) ? projectNames(userId, ask.heldProjects) : { titles: NONE, words: NONE },
+    cards.some((c) => c.aiNote || c.aiAngle || c.reasons.some((r) => restsOn(r.code) === "two_passages")) ? ask.hasMail() : true,
   ]);
   const conversations = await conversationsOf(userId, [
     ...named("interactions"),
@@ -388,6 +379,7 @@ function sharedLine(card: RadarCard, reason: RadarReason, rows: Rows): RadarReas
   const proofs = card.evidence.filter((e) => e.code === reason.code);
   if (proofs.length < PROOFS_NEEDED[rests] * alike.length) return null;
   if (mayNameProject(reason)) return { ...reason, label: withoutProject(reason, rows.projects) };
+  if (rests === "two_passages" && rows.hasMail) return { ...reason, label: reason.label.split(CONNECT_WHY, 1)[0] };
   if (rests !== "move") return reason;
   // Said again from the move itself: the stored line can name the job they left.
   const proof = proofs[alike.indexOf(reason)].proof;

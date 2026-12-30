@@ -55,6 +55,7 @@ import {
 } from "@/db/schema";
 import { markCohortDirty } from "@/lib/closeness-materialize";
 import { contactCountChanged } from "@/lib/contact-count-memo";
+import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import {
   REVERT_REFUSAL_MESSAGE,
   describeRevert,
@@ -151,6 +152,7 @@ export async function revertImport(
 
   let stats: ImportRevertStats;
   try {
+    await markProjectsBeforeMailGoes(userId);
 
     // Only rows that actually produced a contact. `pending`/`skipped`/`failed` rows wrote
     // nothing, so there is nothing of theirs to undo.

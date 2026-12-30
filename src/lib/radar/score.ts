@@ -28,6 +28,7 @@
  */
 import { daysBetweenYmd, ymdInZone } from "@/lib/reminder-due-bucket";
 import {
+  CONNECT_WHY,
   CONTEXT_CODES,
   FOCUS_TAG,
   JOB_LEFT_CODE,
@@ -518,7 +519,7 @@ export function scoreContactKinds(
             : null;
         put(
           s.connectType,
-          { code, label: `${verb}${s.why ? `: ${s.why}` : ""}`.slice(0, 200), points: W.connect[s.connectType] },
+          { code, label: `${verb}${s.why ? `${CONNECT_WHY}${s.why}` : ""}`.slice(0, 200), points: W.connect[s.connectType] },
           { label: "From your note on them", at: iso(s.at) },
           null,
           { secondaryContactId: s.other.contactId, playType, playState }

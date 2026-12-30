@@ -24,6 +24,7 @@ import {
   contactTags,
   events,
   interactions,
+  radarOpportunities,
   relationshipDigests,
   reminders,
   tags,
@@ -389,6 +390,7 @@ async function clearMailed() {
   await db.delete(events).where(eq(events.userId, MAILED));
   await db.delete(tags).where(eq(tags.userId, MAILED));
   await db.delete(userGoals).where(eq(userGoals.userId, MAILED));
+  await db.delete(radarOpportunities).where(eq(radarOpportunities.userId, MAILED));
   await db.delete(userSettings).where(eq(userSettings.userId, MAILED));
 }
 
@@ -400,13 +402,13 @@ async function clearMailed() {
 const HASHES_BEFORE = { full: "dfaff16776c7da7047d9bd88a6951dc46f4f30727cb58e08d27e2ee938fb3b48", digest: "307f0162366994eca7336d020a3094462997aa665b300192d68856b37ab7dcbd" };
 
 /** Someone with something in every part of the prompt, and nothing from mail. */
-async function neverMailed(withDigest: boolean) {
+async function neverMailed(withDigest: boolean, notes = "Climbs on Tuesdays.") {
   const db = await getDb();
   const at = (day: string) => new Date(`${day}T12:00:00Z`);
   const stamp = (s: "user" | "job_move" | "linkedin_export") => ({ s, at: "2026-08-01T00:00:00.000Z" });
   const id = await person({
     fullName: "Noor Haddad", preferredName: "Noor", title: "Staff PM", company: "Ramp", location: "Austin", industry: "Fintech", source: "linkedin",
-    metContext: "conference", dateMet: at("2020-05-04"), howMet: "Shared a table", notes: "Climbs on Tuesdays.", keyFacts: ["Two kids", "Speaks Arabic"],
+    metContext: "conference", dateMet: at("2020-05-04"), howMet: "Shared a table", notes, keyFacts: ["Two kids", "Speaks Arabic"],
     fieldSources: { company: stamp("job_move"), title: stamp("user"), location: stamp("linkedin_export") },
   });
   const [tag] = await db.insert(tags).values({ userId: MAILED, name: withDigest ? "Alumni" : "Climbing" }).returning();
@@ -466,6 +468,38 @@ async function mailPath() {
     expect("  or having one undone, but an old text is written again", (await descriptionsHeldBack(MAILED, [id])).size === 1 && (await rewrite(id)) > 0);
     expect("  in the same words", (await onFile(id)).inputHash === HASHES_BEFORE.full && lastPrompt.includes("(from Stripe)"), lastPrompt);
     expect("  and is shared then", (await descriptionsHeldBack(MAILED, [id])).size === 0);
+  }
+
+  console.log("\nA find's reason in the notes, which is the AI's");
+  {
+    const WHY = "FIND-REASON: they both race kites";
+    await db.insert(radarOpportunities).values({ userId: MAILED, kind: "person", title: "Noor Haddad", why: WHY, dedupeKey: "noor", status: "saved" });
+    const withReason = `${WHY}\n\nClimbs on Tuesdays.`;
+    const hashOf = async (notes: string) => {
+      const id = await neverMailed(false, notes);
+      await rewrite(id);
+      const { inputHash, mailFree } = await onFile(id);
+      return { id, inputHash, mailFree, reason: lastPrompt.includes("FIND-REASON"), own: lastPrompt.includes("Climbs on Tuesdays.") };
+    };
+    const clean = await hashOf(withReason);
+    expect("with no mail on the account it is in the prompt", clean.reason && clean.own, lastPrompt);
+    expect("  and notes without one are asked about as before", (await hashOf("Climbs on Tuesdays.")).inputHash === HASHES_BEFORE.full);
+    const mailed = await bystander();
+    await email(mailed, "about someone else");
+    const cut = await hashOf(withReason);
+    expect("once there is mail on it, about anyone, the reason is left out and the owner's own words stay", !cut.reason && cut.own && cut.mailFree === 1, lastPrompt);
+    expect("  which leaves the same words as notes that never had it", cut.inputHash === HASHES_BEFORE.full, String(cut.inputHash));
+    expect("  and notes without one are still asked about as before", (await hashOf("Climbs on Tuesdays.")).inputHash === HASHES_BEFORE.full);
+    const only = await person({ notes: WHY });
+    expect("  with nothing else to write from, nothing is asked", (await rewrite(only, { force: true })) === 0 && !(await getContactBrief(MAILED, only)));
+    const alone = await person({ company: "Larkspur", notes: withReason });
+    modelBroken = true;
+    await rewrite(alone);
+    modelBroken = false;
+    const { aiSummary } = (await db.query.contacts.findFirst({ where: eq(contacts.id, alone) }))!;
+    expect("  the one written without AI leaves it out too", Boolean(aiSummary?.includes("Climbs on Tuesdays.")) && !aiSummary!.includes("FIND-REASON"), String(aiSummary));
+    await db.delete(contacts).where(eq(contacts.id, mailed));
+    await db.delete(radarOpportunities).where(eq(radarOpportunities.userId, MAILED));
   }
 
   console.log("\nEach thing mail can leave on a person");
