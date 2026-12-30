@@ -10,13 +10,14 @@
  * only once that page is released to the user, exactly as in chat (`releasedToolsFor`).
  */
 import { z } from "zod";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   contactOpportunities,
   contacts,
   emailSends,
   imports,
+  interactions,
   outreachCampaigns,
   outreachMessages,
   outreachProspects,
@@ -29,6 +30,8 @@ import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { listEventsTogetherForContact } from "@/lib/events/people-store";
 import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
+import type { RecentDiscussion } from "@/lib/contact-brief";
+import { sharedSummary, textClassOf, type TextClass } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -51,6 +54,24 @@ const BOTH = ["mcp", "chat"] as const;
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
 const few = (max = 4) => z.array(z.string().min(1).max(80)).max(max).optional();
 const day = (v: Date | string | null | undefined) => (v ? new Date(v).toISOString().slice(0, 10) : null);
+
+/** Classes of conversation whose words, as a brief quotes them, an assistant may read. */
+const QUOTABLE: ReadonlySet<TextClass> = new Set(["note", "orbit", "calendar", "own_send"]);
+
+/** The discussions that match a conversation of a quotable class. One that matches none is dropped. */
+async function sharedDiscussions(userId: string, contactId: string, discussions: RecentDiscussion[]) {
+  const db = await getDb();
+  const rows = await db.query.interactions.findMany({
+    where: and(
+      eq(interactions.userId, userId),
+      eq(interactions.contactId, contactId),
+      inArray(interactions.id, discussions.map((d) => d.interactionId))
+    ),
+    columns: { id: true, interactionType: true, source: true, direction: true, externalId: true },
+  });
+  const quotable = new Set(rows.filter((r) => QUOTABLE.has(textClassOf(r))).map((r) => r.id));
+  return discussions.filter((d) => quotable.has(d.interactionId));
+}
 
 export const FEATURE_TOOLS: OrbitTool[] = [
   {
@@ -161,9 +182,11 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         before?: string;
         group_by?: (typeof INTERACTION_GROUPS)[number];
         limit: number;
-      }
+      },
+      ctx
     ) {
       return queryInteractions(userId, {
+        summaryFor: ctx.surface === "mcp" ? sharedSummary : undefined,
         contactId: args.contactId,
         types: args.types,
         source: args.source,
@@ -646,9 +669,13 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     releasedSurface: "page.knowledge",
     // `relationship` (LinkedIn deep read) goes to connected assistants too; /privacy says so.
     fields: { chat: ["contact", "brief", "goals", "stale", "relationship"], mcp: ["contact", "brief", "goals", "stale", "relationship"] },
-    async run(userId, args: { contactId: string }) {
+    async run(userId, args: { contactId: string }, ctx) {
       const dossier = await loadKnowledgeDossier(userId, args.contactId);
       if (!dossier) return toolError("No contact with that id.");
+      // A discussion line quotes one conversation, so it goes out only if that one may.
+      if (ctx.surface === "mcp" && dossier.brief) {
+        dossier.brief.recentDiscussions = await sharedDiscussions(userId, args.contactId, dossier.brief.recentDiscussions);
+      }
       // Absent (not null) when there is nothing, so deep read off is today's shape; a failed read
       // never fails the dossier.
       const contexts = await loadRelationshipContexts(userId, [args.contactId]).catch(() => null);

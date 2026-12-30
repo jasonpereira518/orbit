@@ -50,6 +50,7 @@ import {
   MAX_BODY_CHARS,
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
+import { isPassageSource, sharedSummary } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
 import { searchMemories } from "@/lib/memory-search";
@@ -230,6 +231,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
             interactionType: true,
             interactionDate: true,
             source: true,
+            direction: true,
+            externalId: true,
             aiSummary: true,
             rawNotes: true,
           },
@@ -274,8 +277,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           // Provenance is surfaced so a reader can weigh a note an integration wrote
           // differently from one the user typed.
           source: i.source,
-          summary: i.aiSummary,
-          notes: clip(i.rawNotes, entryCap),
+          // Over MCP, mail and imported messages say only that they happened.
+          summary: wide ? i.aiSummary : sharedSummary(i),
+          notes: wide || isPassageSource(i) ? clip(i.rawNotes, entryCap) : null,
         })),
       };
     },
@@ -463,6 +467,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
             interactionType: true,
             interactionDate: true,
             source: true,
+            direction: true,
+            externalId: true,
             aiSummary: true,
             rawNotes: true,
           },
@@ -475,7 +481,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // documented exception to the fan-out rule — one person, by id, capped — and a
       // timeline is a wider window on the same field for the same person. Widening an
       // exception is how it stops being one, so MCP gets the dates, the kinds and the
-      // summaries, which is enough to say when and how often without quoting anything.
+      // summaries `sharedSummary` allows, which is enough to say when and how often.
       const wide = ctx.surface === "chat";
       return {
         contactId: contact.id,
@@ -485,7 +491,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           at: i.interactionDate ? new Date(i.interactionDate).toISOString() : null,
           type: i.interactionType,
           source: i.source,
-          summary: i.aiSummary,
+          summary: wide ? i.aiSummary : sharedSummary(i),
           ...(wide ? { notes: i.rawNotes } : {}),
         })),
       };
