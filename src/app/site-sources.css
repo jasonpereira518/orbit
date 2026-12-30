@@ -192,6 +192,7 @@
 @source "../lib/contact-merge.ts";
 @source "../lib/contact-message-submit.ts";
 @source "../lib/contact-message.ts";
+@source "../lib/contact-opportunities.ts";
 @source "../lib/contact-profile-format.ts";
 @source "../lib/contact-profile.ts";
 @source "../lib/contact-resolve.ts";
@@ -288,6 +289,7 @@
 @source "../lib/nav-timing.ts";
 @source "../lib/net-guard.ts";
 @source "../lib/note-batches.ts";
+@source "../lib/offer-takeback.ts";
 @source "../lib/onboarding-examples/marker.ts";
 @source "../lib/onboarding-examples/sql.ts";
 @source "../lib/onboarding.ts";
@@ -341,6 +343,7 @@
 @source "../lib/speech-limits.ts";
 @source "../lib/speech-quota.ts";
 @source "../lib/speech-tag-id.ts";
+@source "../lib/stale-offers.ts";
 @source "../lib/starfield-events.ts";
 @source "../lib/stripe-config.ts";
 @source "../lib/suggested-reminder-utils.ts";
