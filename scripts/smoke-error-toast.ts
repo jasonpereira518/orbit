@@ -587,6 +587,24 @@ async function tellingFromTheBell() {
   check("…and can send the same words and code again", sentBodies.length === 2 && sentBodies[1].words === "Couldn’t star that — Your list is unchanged" && sentBodies[1].ref === "B3D8H2N6" && phase() === "sent", sentBodies);
   timeOut();
   check("…and is not filed", filed("That didn’t send") === undefined && filed("Couldn’t star that") !== undefined && bell().filter((n) => n.title === "Couldn’t star that").length === 1, bell());
+
+  const turn = async (to: "offline" | "online") => { page.window.dispatchEvent(new page.window.Event(to)); await wait(); };
+  let drop!: (err: unknown) => void;
+  for (const [when, title] of [["pressed with no connection", "Couldn’t sort that"], ["when it goes while sending", "Couldn’t move that"]] as const) {
+    toast.failure({ error: title, ref: "C4K9P3R7" });
+    timeOut();
+    reset();
+    g.fetch = () => new Promise((_, rej) => { drop = rej; });
+    if (when === "pressed with no connection") await turn("offline");
+    runKeptAction(filed(title)!.id);
+    await wait();
+    await turn("offline");
+    drop?.(new TypeError("Failed to fetch"));
+    await wait();
+    check(`${when}: it says it didn’t send, with a button to send it again`, calls.length === 1 && card().view().title === "That didn’t send" && card().view().button?.kind === "tell", calls.map((c) => card(c).view()));
+    g.fetch = async () => new Response("{}");
+    await turn("online");
+  }
   setFeedbackWidgetMounted(false);
 }
 

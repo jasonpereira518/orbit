@@ -422,7 +422,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
 /** The bell's Tell Jason: it sends, and only a report that didn't go puts a card back up. */
 async function tellFromBell(problem: Problem) {
   const card = createErrorCard(problem);
-  await card.press();
+  await card.tell();
   if (card.view().phase === "sent") toast.success("Jason knows");
   // Not kept: it came from the bell, and its row has already been dealt with.
   else showCard(problem, { keep: false }, card);

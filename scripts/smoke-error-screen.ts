@@ -533,6 +533,14 @@ async function tellJason() {
   check("one that didn’t send stays too", labels().at(-1) === "Write to Jason" && said().endsWith("That didn’t send"), said());
   await back();
 
+  await fail();
+  route(() => Promise.reject(new TypeError("Failed to fetch")));
+  const pressing = press("Tell Jason");
+  await drop(); // before the code behind the button has come
+  await pressing;
+  check("one whose code comes only after that says so too, never what it would have sent", labels().at(-1) === "Write to Jason" && said().endsWith("That didn’t send"), said());
+  await back();
+
   for (const status of [429, 422]) {
     await fail();
     route(() => Response.json({ message: "You’ve told Jason a few times just now — try again in 3 minutes" }, { status }));

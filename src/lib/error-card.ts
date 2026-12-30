@@ -54,6 +54,11 @@ export type ErrorCard = {
   subscribe(listener: () => void): () => void;
   /** Ignored while trying or sending. */
   press(event?: unknown): Promise<void>;
+  /**
+   * Send it to Jason whatever button is up. For a card made because Tell Jason was pressed
+   * somewhere else: made with no connection, it has no button of its own.
+   */
+  tell(): Promise<void>;
 };
 
 const TRY_AGAIN: CardButton = { kind: "retry", label: "Try again" };
@@ -239,5 +244,6 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
       } else if (kind === "retry" && subject.retry) await tryAgain(subject.retry);
       else if (kind === "tell") await tell();
     },
+    tell,
   };
 }

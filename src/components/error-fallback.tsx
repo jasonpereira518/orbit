@@ -269,7 +269,7 @@ async function sendToJason(words: string, digest?: string): Promise<Report["outc
       if (!result.sent) reason = result.message;
       return result;
     });
-    await card.press();
+    await card.tell();
     const { phase, title } = card.view();
     return { phase, title, reason };
   } catch {
@@ -315,7 +315,7 @@ function TellJason({
   // The button goes, and would take the focus of whoever is on it.
   useEffect(() => {
     if (sent && hadFocus.current) sentRef.current?.focus({ preventScroll: true });
-  }, [sent]);
+  }, [sent, hadFocus]);
 
   if (sent) {
     return (
