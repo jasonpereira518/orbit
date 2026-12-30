@@ -8,11 +8,13 @@
  *
  * An alias table would work for the schools somebody thought to list and fail silently for
  * every other. This folds by acronym instead, derived from the user's own values: if their
- * network contains both a multi-word name and a short name matching its initials, the two
- * are the same school. No table to keep, and it works for a school nobody anticipated.
+ * network contains a short name and one multi-word name with those initials, the two are the
+ * same school. No table to keep, and it works for a school nobody anticipated.
  *
  * Pure — no DB, no React. `scripts/smoke-chat-suggestions.ts` drives it directly.
  */
+
+import { levenshtein } from "@/lib/names/key";
 
 /** Words that carry no initial: "Massachusetts Institute of Technology" is MIT, not MIOT. */
 const SKIP_WORDS = new Set(["of", "the", "and", "at", "for", "in", "de", "du", "la", "le"]);
@@ -64,26 +66,39 @@ export function looksLikeAcronym(name: string | null | undefined): boolean {
 export function foldSchoolNames(names: readonly string[]): Map<string, string> {
   const cleaned = [...new Set(names.map((n) => n?.trim()).filter(Boolean))] as string[];
 
-  // Longest first, so the fullest spelling becomes the display for its acronym.
-  const byAcronym = new Map<string, string>();
+  // Longest first, so the fullest spelling becomes the display. Initials alone make no school:
+  // Cornell and Columbia have the same, so a long name joins another only word by word.
+  const byAcronym = new Map<string, string[]>();
+  const out = new Map(cleaned.map((name) => [name, name]));
   for (const name of [...cleaned].sort((a, b) => b.length - a.length)) {
     const acronym = schoolAcronym(name);
-    if (acronym && !byAcronym.has(acronym)) byAcronym.set(acronym, name);
+    if (!acronym) continue;
+    const schools = byAcronym.get(acronym) ?? [];
+    const spelledOut = schools.find((other) => isSpellingOf(name, other));
+    if (spelledOut) out.set(name, spelledOut);
+    else byAcronym.set(acronym, [...schools, name]);
   }
-
-  const out = new Map<string, string>();
+  // "USC" is whichever of its two the user knows people from, and neither when it is both.
   for (const name of cleaned) {
-    if (looksLikeAcronym(name)) {
-      const expanded = byAcronym.get(name.trim().toLowerCase());
-      out.set(name, expanded ?? name);
-      continue;
-    }
-    // A long name folds to whichever long name owns its acronym, which is itself unless a
-    // longer spelling of the same school is also present.
-    const acronym = schoolAcronym(name);
-    out.set(name, (acronym && byAcronym.get(acronym)) || name);
+    const schools = looksLikeAcronym(name) ? byAcronym.get(name.toLowerCase()) : undefined;
+    if (schools?.length === 1) out.set(name, schools[0]);
   }
   return out;
+}
+
+const SHORT_WORDS: Record<string, string> = { u: "university", st: "saint" };
+
+/**
+ * "Mass. Inst. of Tech" for "Massachusetts Institute of Technology": each word the same, shortened,
+ * or a letter out. "Northwest" is no short form of "Northwestern", so a shortened one is short.
+ */
+function isSpellingOf(name: string, full: string): boolean {
+  const [short, long] = [name, full].map((one) =>
+    words(one).filter((word) => !SKIP_WORDS.has(word)).map((word) => SHORT_WORDS[word] ?? word));
+  return short.length === long.length && short.every((word, i) =>
+    word === long[i]
+    || (word.length >= 3 && word.length <= 5 && long[i].startsWith(word))
+    || (word.length >= 6 && long[i].length >= 6 && levenshtein(word, long[i]) <= 1));
 }
 
 /** Significant words of a name, each flagged for whether it was written as an acronym. */

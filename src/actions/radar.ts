@@ -20,6 +20,7 @@ import {
 import { addInboxPersonForUser, dismissInboxPersonForUser } from "@/lib/email-intel/inbox-actions";
 import { reconcileEmailChunkContacts } from "@/lib/email-intel/search-index";
 import { AI_ACCESS_COPY } from "@/lib/ai-access-copy";
+import type { CalendarProvider } from "@/lib/calendar-write";
 import { friendlyError } from "@/lib/errors";
 import { requireUserForReleasedSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
@@ -350,11 +351,11 @@ export async function setRadarCaptureLinkedin(on: boolean): Promise<RadarActionR
   return { ok: true, message: on ? "The extension can save LinkedIn posts to Radar" : "LinkedIn post saving off" };
 }
 
-/** 1-click confirmation of a suggested calendar invite from a Radar card */
+/** A Radar card's "Add to calendar". `grant` names the provider to ask when Orbit may only read it. */
 export async function confirmCalendarInvite(
   recommendationId: string,
   overrides?: { startTime?: string; title?: string; agenda?: string }
-): Promise<RadarActionResult & { eventId?: string }> {
+): Promise<RadarActionResult & { eventId?: string; grant?: CalendarProvider }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const parsed = parseInput(confirmCalendarInviteSchema, { recommendationId, overrides }, "radar.confirm-calendar-invite");
   if (!parsed.ok) return refused(parsed.error);

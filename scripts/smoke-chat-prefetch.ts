@@ -88,6 +88,13 @@ async function main() {
       text
     );
     check("past events under their own heading", text.indexOf("Recently:") < text.indexOf("Founders mixer"), text);
+    const evening = renderEvents([{ ...row("e3", "Dinner", new Date("2026-11-03T01:00:00Z")), timezone: "America/New_York" }, row("e4", "Offsite", new Date("2026-11-05T00:00:00Z"))], [])!;
+    check("an evening event is on its own day, not UTC's", evening.includes("Dinner · 2026-11-02"), evening);
+    check("a day-only event keeps its day", evening.includes("Offsite · 2026-11-05"), evening);
+    // A calendar feed gives an instant and no zone: 6 PM on the 12th in Los Angeles.
+    const feed = renderEvents([row("e5", "Fireside", new Date("2026-11-13T02:00:00Z")), row("e6", "Offsite", new Date("2026-11-05T00:00:00Z")), row("e7", "Retreat", new Date("2026-11-06T12:00:00Z"))], [], "America/Los_Angeles")!;
+    check("an event with a time and no zone is on the user's day", feed.includes("Fireside · 2026-11-12"), feed);
+    check("  while a day with no time stays that day", feed.includes("Offsite · 2026-11-05") && feed.includes("Retreat · 2026-11-06"), feed);
     check("no events is no section", renderEvents([], []) === null);
   }
 

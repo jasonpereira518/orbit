@@ -26,7 +26,7 @@
  */
 import { googleFetchWithRetry } from "@/lib/google-fetch";
 import type { ParsedCalendarEvent } from "@/lib/calendar-import";
-import { classifyCalendarEvent, counterpartsOf } from "@/lib/calendar-classify";
+import { classifyCalendarEvent, peopleOnEvent } from "@/lib/calendar-classify";
 import { calendarExternalIdBase } from "@/lib/ingest/external-id";
 import { occurrenceUid } from "@/lib/recurrence";
 import type { NetworkEvent } from "@/lib/ingest/events";
@@ -462,8 +462,12 @@ export async function fetchCalendarPage(opts: FetchPageOptions): Promise<Calenda
  * is already tested. This function's only opinions are which identifier to key on and how to
  * phrase the note.
  */
-function toNetworkEvent(event: ParsedCalendarEvent & { start: Date }, selfEmails: string[]): NetworkEvent | null {
-  const people = counterpartsOf(event, selfEmails);
+function toNetworkEvent(
+  event: ParsedCalendarEvent & { start: Date },
+  selfEmails: string[],
+  ownName: string | null
+): NetworkEvent | null {
+  const people = peopleOnEvent(event, selfEmails, ownName);
   if (people.length === 0) return null;
   return {
     externalIdBase: calendarExternalIdBase(event.uid),
@@ -472,6 +476,7 @@ function toNetworkEvent(event: ParsedCalendarEvent & { start: Date }, selfEmails
     participants: people.map((p) => ({
       name: p.name || null,
       email: p.email || null,
+      knownOnly: p.knownOnly,
     })),
     summary: event.summary || null,
     notes: [
@@ -493,7 +498,7 @@ export function toNetworkEvents(
     if (!event.start) continue;
     const classification = classifyCalendarEvent(event, selfEmails);
     if (!classification.keep) continue;
-    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails);
+    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails, null);
     if (shaped) out.push(shaped);
   }
   return out;
@@ -502,17 +507,22 @@ export function toNetworkEvents(
 /**
  * `toNetworkEvents` with the decision model reading each event the rules would keep
  * (decisions/calendar.ts). Without Jev it is exactly `toNetworkEvents`.
+ *
+ * `own` is who the user is beyond this one connection: an invite often has a second address of
+ * theirs on it, and `selfEmails` only knows the calendar's.
  */
 export async function toNetworkEventsDecided(
   engines: Engines,
   events: ParsedCalendarEvent[],
-  selfEmails: string[]
+  calendarEmails: string[],
+  own: { emails: string[]; name: string | null }
 ): Promise<{ events: NetworkEvent[]; skippedByDecision: number; keptByDecision: number }> {
+  const selfEmails = [...calendarEmails, ...own.emails];
   const { decided, skippedByDecision, keptByDecision } = await decideCalendarEvents(engines, events, selfEmails);
   const out: NetworkEvent[] = [];
   for (const { event, classification } of decided) {
     if (!event.start || !classification.keep) continue;
-    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails);
+    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails, own.name);
     if (shaped) out.push(shaped);
   }
   return { events: out, skippedByDecision, keptByDecision };

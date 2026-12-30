@@ -23,13 +23,15 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   actionItems,
   aiSuggestions,
   contacts,
   interactions,
+  recommendationFeedback,
+  recommendations,
   reminderLists,
   reminders,
   suggestedReminders,
@@ -64,8 +66,12 @@ import {
   restoreSuggestedReminder,
 } from "../src/actions/suggested-reminders";
 import { deleteGoal, restoreGoal } from "../src/actions/goals";
+import { recalibrateCloseness } from "../src/lib/closeness-cohort";
+import { rescoreContact } from "../src/lib/closeness-materialize";
+import { completeTouchForUser, undoTouchForUser, type TouchSnapshot } from "../src/lib/follow-up-touch";
 
 const USER = "demo-user";
+const OTHER = "smoke-toast-undo-other";
 
 function check(label: string, condition: boolean, detail?: string) {
   if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
@@ -83,7 +89,7 @@ async function cleanup() {
   await db.delete(aiSuggestions).where(eq(aiSuggestions.userId, USER));
   await db.delete(interactions).where(eq(interactions.userId, USER));
   await db.delete(userGoals).where(eq(userGoals.userId, USER));
-  await db.delete(contacts).where(eq(contacts.userId, USER));
+  await db.delete(contacts).where(inArray(contacts.userId, [USER, OTHER]));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
 }
 
@@ -111,6 +117,80 @@ async function seedReminder(fullName: string) {
     })
     .returning();
   return { contact, reminder, originalDue };
+}
+
+const LAST_TALKED = new Date("2026-06-01T12:00:00.000Z");
+
+/** Someone "Mark as sent" has everything to do for: two reminders, a due date, a card, a nudge. */
+async function seedTouchable(fullName: string) {
+  const db = await getDb();
+  const { contact, reminder, originalDue } = await seedReminder(fullName);
+  await db.update(contacts).set({ lastInteractionAt: LAST_TALKED }).where(eq(contacts.id, contact.id));
+  const [second] = await db
+    .insert(reminders)
+    .values({ userId: USER, contactId: contact.id, title: "Send the deck", dueDate: null, status: "pending" })
+    .returning();
+  const [older] = await db
+    .insert(interactions)
+    .values({ userId: USER, contactId: contact.id, interactionType: "meeting", rawNotes: "Coffee", interactionDate: LAST_TALKED })
+    .returning();
+  // What noticing a job move leaves on the timeline beside the nudge. Newer than the coffee,
+  // but nobody talked to anybody, so it must not become the last touch.
+  await db.insert(interactions).values({
+    userId: USER,
+    contactId: contact.id,
+    interactionType: "job_change",
+    source: "ai_derived",
+    aiSummary: "Joined Stripe",
+    interactionDate: new Date("2026-08-01T12:00:00.000Z"),
+  });
+  const [card] = await db.insert(recommendations).values(cardFor(contact.id, "heads_up")).returning();
+  const [nudge] = await db
+    .insert(aiSuggestions)
+    .values({ userId: USER, suggestionType: "job_change_congrats", title: `${fullName} joined Stripe`, relatedContactIds: [contact.id], status: "pending" })
+    .returning();
+  return { contact, reminderIds: [reminder.id, second.id], originalDue, older, card, nudge };
+}
+
+function cardFor(contactId: string, kind: "heads_up" | "reconnect") {
+  return { userId: USER, contactId, kind, score: 40, bucket: "today" as const, expiresAt: new Date(Date.now() + 86_400_000), inputsHash: "h" };
+}
+
+/** Run `fn` while the database refuses one kind of write, with an error no constraint raised. */
+async function whileRefusing(event: "update" | "delete", table: string, fn: () => Promise<unknown>) {
+  const db = await getDb();
+  await db.execute(sql`create or replace function refuse_write() returns trigger as $$ begin raise exception 'refused'; end $$ language plpgsql`);
+  await db.execute(sql.raw(`create trigger refuse_write_t before ${event} on ${table} for each row execute function refuse_write()`));
+  try {
+    return await fn();
+  } finally {
+    await db.execute(sql.raw(`drop trigger if exists refuse_write_t on ${table}`));
+    await db.execute(sql`drop function if exists refuse_write()`);
+  }
+}
+
+/** Everything "Mark as sent" and its Undo can change for one contact. */
+async function touchState(contactId: string) {
+  const db = await getDb();
+  const [c, r, i, cards, feedback, nudges] = await Promise.all([
+    db.query.contacts.findFirst({ where: eq(contacts.id, contactId) }),
+    db.query.reminders.findMany({ where: eq(reminders.contactId, contactId) }),
+    db.query.interactions.findMany({ where: eq(interactions.contactId, contactId) }),
+    db.query.recommendations.findMany({ where: eq(recommendations.contactId, contactId) }),
+    db.query.recommendationFeedback.findMany({ where: eq(recommendationFeedback.contactId, contactId) }),
+    db.query.aiSuggestions.findMany({ where: eq(aiSuggestions.userId, USER) }),
+  ]);
+  const byId = (rows: { id: string; status: string }[]) => rows.map((x) => `${x.id}:${x.status}`).sort();
+  return {
+    due: ms(c?.nextFollowUpAt),
+    followUpStatus: c?.followUpStatus,
+    lastTouch: ms(c?.lastInteractionAt),
+    reminders: byId(r),
+    interactions: i.map((x) => x.id).sort(),
+    cards: cards.map((x) => `${x.id}:${x.status}:${ms(x.actedAt)}:${ms(x.resolvedAt)}`).sort(),
+    feedback: feedback.map((x) => `${x.recommendationId}:${x.action}`).sort(),
+    nudges: byId(nudges.filter((x) => x.relatedContactIds?.[0] === contactId)),
+  };
 }
 
 async function main() {
@@ -464,21 +544,216 @@ async function main() {
     check("a second Undo finds nothing to restore", again.restored === false);
   }
 
+  /* ------------------------------------- mark as sent → one Undo puts it all back */
+
+  {
+    const { contact, reminderIds, card, nudge } = await seedTouchable("Nadia Osei");
+    const before = await touchState(contact.id);
+
+    const marked = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    check("marking sent closes both reminders", marked.remindersClosed === 2, String(marked.remindersClosed));
+    const logged = await db.query.interactions.findFirst({ where: eq(interactions.id, marked.snapshot.interactionId) });
+    check("…logs the message as sent by the person",
+      logged?.rawNotes === "Hi" && logged.direction === "out" && logged.source === "follow_up" &&
+        logged.interactionType === "linkedin_message" && logged.aiSummary === "Sent LinkedIn follow-up",
+      JSON.stringify(logged));
+    const after = await touchState(contact.id);
+    check("…clears the due date and closes the reminders",
+      after.due === null && after.followUpStatus === "none" && reminderIds.every((id) => after.reminders.includes(`${id}:done`)),
+      JSON.stringify(after));
+    const answered = await db.query.recommendations.findFirst({ where: eq(recommendations.id, card.id) });
+    check("…answers their Radar card, dated no later than the message",
+      answered?.status === "accepted" && answered.actedAt! <= logged!.interactionDate, answered?.status);
+    check("…and retires the congratulations nudge", after.nudges.join() === `${nudge.id}:dismissed`, after.nudges.join());
+
+    const undone = await undoTouchForUser(USER, marked.snapshot);
+    check("Undo reports it restored", undone.restored);
+    const restored = await touchState(contact.id);
+    check("one Undo puts back the reminders, due date, message, last touch, card, feedback and nudge",
+      JSON.stringify(restored) === JSON.stringify(before), `${JSON.stringify(restored)} vs ${JSON.stringify(before)}`);
+
+    // Something else closes the reminders again: a late second press must not reopen them.
+    await clearContactFollowUp(contact.id);
+    const moved = await touchState(contact.id);
+    const again = await undoTouchForUser(USER, marked.snapshot);
+    check("a second Undo restores nothing", again.restored === false);
+    check("…and changes nothing", JSON.stringify(await touchState(contact.id)) === JSON.stringify(moved));
+  }
+
+  /* ------------ "last talked" with no interaction behind it (date met, an import) */
+
+  {
+    const [contact] = await db
+      .insert(contacts)
+      .values({ userId: USER, fullName: "Ines Duarte", lastInteractionAt: LAST_TALKED })
+      .returning();
+    const lastTouch = async () => (await touchState(contact.id)).lastTouch;
+
+    const first = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    await undoTouchForUser(USER, first.snapshot);
+    check("Undo brings back a last-talked date no interaction accounts for",
+      (await lastTouch()) === ms(LAST_TALKED), String(await lastTouch()));
+
+    const second = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    await undoTouchForUser(USER, { ...second.snapshot, previousLastInteractionAt: future });
+    check("a date in the future is ignored", (await lastTouch()) === null, String(await lastTouch()));
+
+    await db.update(contacts).set({ lastInteractionAt: LAST_TALKED }).where(eq(contacts.id, contact.id));
+    const third = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    const call = await logInteractionForUser(
+      USER,
+      { contactId: contact.id, interactionType: "call", rawNotes: "They rang back" },
+      { skipRevalidate: true }
+    );
+    await undoTouchForUser(USER, third.snapshot);
+    check("a touch logged since the mark stays the last one",
+      (await lastTouch()) === ms(call.interactionDate), String(await lastTouch()));
+  }
+
+  /* -------------------------------- closeness is scored from the date Undo restored */
+
+  {
+    const { contact } = await seedTouchable("Tomas Vega");
+    // Newer than the coffee, and with no interaction behind it.
+    const imported = new Date(Date.now() - 3 * 86_400_000);
+    await db.update(contacts).set({ lastInteractionAt: imported }).where(eq(contacts.id, contact.id));
+    await recalibrateCloseness(USER);
+    check("closeness can be scored here", await rescoreContact(USER, contact.id));
+    const raw = async () => (await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) }))!.closenessRaw!;
+    const before = await raw();
+    const { snapshot } = await completeTouchForUser(USER, contact.id, { channel: "note" });
+    await undoTouchForUser(USER, snapshot);
+    check("Undo leaves the closeness score where it was", Math.abs((await raw()) - before) < 0.01, `${await raw()} vs ${before}`);
+  }
+
+  /* ----------------------- a newer Radar card keeps its place; the rest is undone */
+
+  {
+    const { contact, card } = await seedTouchable("Omar Haddad");
+    const [other] = await db.insert(recommendations).values(cardFor(contact.id, "reconnect")).returning();
+    const before = await touchState(contact.id);
+    const marked = await completeTouchForUser(USER, contact.id, { channel: "note" });
+    const [newer] = await db.insert(recommendations).values(cardFor(contact.id, "heads_up")).returning();
+
+    const undone = await undoTouchForUser(USER, marked.snapshot);
+    check("Undo still works when a newer card took the old one's place", undone.restored);
+    const cards = await db.query.recommendations.findMany({ where: eq(recommendations.contactId, contact.id) });
+    const status = (id: string) => cards.find((c) => c.id === id)?.status;
+    check("…the replaced card stays answered, the newer one and the other kind are live",
+      status(card.id) === "accepted" && status(newer.id) === "pending" && status(other.id) === "pending",
+      JSON.stringify(cards.map((c) => [c.kind, c.status])));
+    const after = await touchState(contact.id);
+    check("…only the replaced card keeps its feedback", after.feedback.join() === `${card.id}:accepted`, after.feedback.join());
+    check("…and everything else is back",
+      JSON.stringify({ ...after, cards: 0, feedback: 0 }) === JSON.stringify({ ...before, cards: 0, feedback: 0 }), JSON.stringify(after));
+  }
+
+  /* ------------------- an Undo that fails halfway says so, and a second one finishes */
+
+  for (const [label, event, table] of [
+    ["the Radar card can't be put back", "update", "recommendations"],
+    ["its feedback can't be removed", "delete", "recommendation_feedback"],
+  ] as const) {
+    const { contact } = await seedTouchable(`Halfway ${event}`);
+    const before = await touchState(contact.id);
+    const { snapshot } = await completeTouchForUser(USER, contact.id, { channel: "linkedin_message", notes: "Hi" });
+    const threw = await whileRefusing(event, table, () => undoTouchForUser(USER, snapshot)).then(() => false, () => true);
+    check(`Undo fails when ${label}`, threw);
+    check("…and keeps the logged message", (await touchState(contact.id)).interactions.includes(snapshot.interactionId));
+    const retried = await undoTouchForUser(USER, snapshot).catch(() => ({ restored: false }));
+    check("…so pressing it again reports it restored", retried.restored);
+    const restored = await touchState(contact.id);
+    check("…and puts everything back", JSON.stringify(restored) === JSON.stringify(before),
+      `${JSON.stringify(restored)} vs ${JSON.stringify(before)}`);
+  }
+
+  /* ----------------------------- a mark-as-sent snapshot only reaches its own rows */
+
+  {
+    const mine = await seedTouchable("Priyanka Rao");
+    const bystander = await seedTouchable("Bea Lindqvist");
+    const [stranger] = await db.insert(contacts).values({ userId: OTHER, fullName: "Not Yours" }).returning();
+    const [theirs] = await db
+      .insert(interactions)
+      .values({ userId: OTHER, contactId: stranger.id, source: "follow_up", rawNotes: "Theirs" })
+      .returning();
+    const [theirCard] = await db
+      .insert(recommendations)
+      .values({ ...cardFor(stranger.id, "heads_up"), userId: OTHER, status: "accepted" })
+      .returning();
+
+    const [beasItem] = await db
+      .insert(actionItems)
+      .values({
+        userId: USER,
+        contactId: bystander.contact.id,
+        interactionId: bystander.older.id,
+        reminderId: bystander.reminderIds[0],
+        text: "Send Bea the notes",
+        itemHash: "hash-bea",
+        status: "done",
+      })
+      .returning();
+
+    const { snapshot } = await completeTouchForUser(USER, mine.contact.id, { channel: "email", notes: "Mine" });
+    const { snapshot: elsewhere } = await completeTouchForUser(USER, bystander.contact.id, { channel: "email", notes: "Bea" });
+    // Live again, with accepted feedback: what a half-finished Undo for Bea would leave.
+    const [beasCard] = await db.insert(recommendations).values(cardFor(bystander.contact.id, "reconnect")).returning();
+    await db
+      .insert(recommendationFeedback)
+      .values({ userId: USER, contactId: bystander.contact.id, recommendationId: beasCard.id, kind: "reconnect", action: "accepted" });
+    const marked = await touchState(mine.contact.id);
+    const beaMarked = await touchState(bystander.contact.id);
+
+    const forgeries: Array<[string, TouchSnapshot]> = [
+      ["another account's interaction", { ...snapshot, interactionId: theirs.id }],
+      ["an interaction that isn't a follow-up", { ...snapshot, interactionId: mine.older.id }],
+      ["a follow-up logged for someone else", { ...snapshot, interactionId: elsewhere.interactionId }],
+    ];
+    for (const [label, forged] of forgeries) {
+      const result = await undoTouchForUser(USER, forged);
+      check(`a snapshot naming ${label} is refused`, result.restored === false);
+      check("…and changes nothing", JSON.stringify(await touchState(mine.contact.id)) === JSON.stringify(marked));
+    }
+    check("another account's interaction is still there",
+      Boolean(await db.query.interactions.findFirst({ where: eq(interactions.id, theirs.id) })));
+    const notMine = await undoTouchForUser(OTHER, snapshot);
+    check("someone else can't undo it", notMine.restored === false && JSON.stringify(await touchState(mine.contact.id)) === JSON.stringify(marked));
+
+    // A real mark, padded with rows it never touched.
+    const [first, ...rest] = snapshot.cleared.completions;
+    await undoTouchForUser(USER, {
+      ...snapshot,
+      reachedOut: {
+        recommendationIds: [...snapshot.reachedOut.recommendationIds, ...elsewhere.reachedOut.recommendationIds, beasCard.id, theirCard.id],
+        suggestionIds: [...snapshot.reachedOut.suggestionIds, ...elsewhere.reachedOut.suggestionIds],
+      },
+      cleared: {
+        ...snapshot.cleared,
+        completions: [{ ...first, closedActionItemIds: [beasItem.id] }, ...rest, ...elsewhere.cleared.completions],
+      },
+    });
+    check("a padded snapshot leaves another contact's rows alone",
+      JSON.stringify(await touchState(bystander.contact.id)) === JSON.stringify(beaMarked), JSON.stringify(await touchState(bystander.contact.id)));
+    const beasItemAfter = await db.query.actionItems.findFirst({ where: eq(actionItems.id, beasItem.id) });
+    check("…including their finished action item", beasItemAfter?.status === "done", beasItemAfter?.status);
+    check("…while its own rows come back", (await touchState(mine.contact.id)).reminders.every((r) => r.endsWith(":pending")));
+    const foreignCard = await db.query.recommendations.findFirst({ where: eq(recommendations.id, theirCard.id) });
+    check("…and another account's card", foreignCard?.status === "accepted", foreignCard?.status);
+  }
+
   /* ------------------- chat card: Log touch and Note → Undo leaves no trace behind */
 
   {
     const { contact, reminder, originalDue } = await seedReminder("Rowan Ellis");
-    // `completeFollowUpWithTouch`'s two writes (it revalidates paths, so it needs a request):
-    // the outbound touch, then the follow-up cleared. Its Undo is the same pair reversed.
-    const quiet = { skipRevalidate: true, skipEmbedding: true, skipSummary: true };
-    const touch = await logInteractionForUser(USER, { contactId: contact.id, interactionType: "note", direction: "out", source: "follow_up" }, quiet);
-    const cleared = await clearContactFollowUp(contact.id);
+    // What the card's action and its Undo call, without the request they need to revalidate.
+    const { snapshot } = await completeTouchForUser(USER, contact.id, { channel: "note" });
     const afterTouch = await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) });
     check("the touch moved the contact's last touch", afterTouch?.lastInteractionAt != null);
 
-    await deleteInteractionForUser(USER, touch.id, quiet);
-    await undoClearContactFollowUpAction(cleared.snapshot);
-    const gone = await db.query.interactions.findFirst({ where: eq(interactions.id, touch.id) });
+    await undoTouchForUser(USER, snapshot);
+    const gone = await db.query.interactions.findFirst({ where: eq(interactions.id, snapshot.interactionId) });
     check("Undo deletes the touch", gone === undefined);
     const r = await db.query.reminders.findFirst({ where: eq(reminders.id, reminder.id) });
     check("the reminder the touch closed is pending again", r?.status === "pending");
@@ -487,6 +762,7 @@ async function main() {
       ms(c?.nextFollowUpAt) === ms(originalDue) && c?.followUpStatus === "pending" && c?.lastInteractionAt == null,
       JSON.stringify({ next: c?.nextFollowUpAt, status: c?.followUpStatus, last: c?.lastInteractionAt }));
 
+    const quiet = { skipRevalidate: true, skipEmbedding: true, skipSummary: true };
     const note = await logInteractionForUser(USER, { contactId: contact.id, rawNotes: "Moving to Lisbon in March", interactionType: "note" }, quiet);
     await deleteInteractionForUser(USER, note.id, quiet);
     const noteGone = await db.query.interactions.findFirst({ where: eq(interactions.id, note.id) });

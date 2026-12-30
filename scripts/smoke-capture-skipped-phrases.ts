@@ -8,7 +8,7 @@ import { validateCommitments, type RawCommitmentItem } from "../src/lib/date-com
 import { skippedNoteText } from "../src/lib/capture/skipped-note";
 
 const NOTE =
-  "Founders dinner in Durham last night. Sat next to Priya Raman, who runs growth at Loom and used to be at Stripe with Tom. She's hiring a PM and offered to intro me to their head of partnerships. Also met Sarah Chen again (OpenAI) - she wants the retrieval write-up by Friday and mentioned her colleague Devon is working on evals. Devon didn't give a last name. Follow up with Priya next week about the PM role.";
+  "Founders dinner in Durham last night. Sat next to Priya Raman, who runs growth at Loom and used to be at Stripe with Tom. She's hiring a PM and offered to intro me to their head of partnerships. Also met Sarah Chen again (OpenAI) - she wants the retrieval write-up before the offsite and mentioned her colleague Devon is working on evals. Devon didn't give a last name. Follow up with Priya next week about the PM role.";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -41,11 +41,11 @@ const TODAY = new Date(2026, 8, 15, 9, 0, 0, 0);
 const r = validateCommitments(
   [
     item({ title: "Follow up with Priya about the PM role", raw_date_phrase: "next week", person_name: "Priya Raman" }),
-    item({ title: "Send Sarah the retrieval write-up", raw_date_phrase: "by Friday", person_name: "Sarah Chen" }),
+    item({ title: "Send Sarah the retrieval write-up", raw_date_phrase: "before the offsite", person_name: "Sarah Chen" }),
     // What a model might invent: not in the note at all.
     item({ title: "Check in with Devon", raw_date_phrase: "in a fortnight", person_name: "Devon" }),
     // The same unrecognized phrase again, differently cased: reported once, as the note spells it.
-    item({ title: "Retrieval write-up", raw_date_phrase: "BY FRIDAY", person_name: "Sarah Chen" }),
+    item({ title: "Retrieval write-up", raw_date_phrase: "BEFORE THE OFFSITE", person_name: "Sarah Chen" }),
   ],
   NOTE,
   { today: TODAY, anchor: TODAY }
@@ -53,11 +53,11 @@ const r = validateCommitments(
 
 console.log("validateCommitments…");
 check("'next week' resolves to one reminder", r.commitments.length === 1 && r.commitments[0].rawDatePhrase === "next week", JSON.stringify(r.commitments.map((c) => c.rawDatePhrase)));
-check("both 'by Friday' items count as unrecognized", r.rejected.relative === 2, JSON.stringify(r.rejected));
+check("both 'before the offsite' items count as unrecognized", r.rejected.relative === 2, JSON.stringify(r.rejected));
 check("the invented phrase counts as unverifiable", r.rejected.unverifiable === 1, JSON.stringify(r.rejected));
 check(
   "unrecognized phrases are recorded once, spelled as the note spells them",
-  JSON.stringify(r.rejected.relativePhrases) === JSON.stringify(["by Friday"]),
+  JSON.stringify(r.rejected.relativePhrases) === JSON.stringify(["before the offsite"]),
   JSON.stringify(r.rejected.relativePhrases)
 );
 check("the invented phrase is never recorded", !(r.rejected.relativePhrases ?? []).some((p) => /fortnight/i.test(p)));
@@ -66,7 +66,7 @@ console.log("\nskippedNoteText…");
 const text = skippedNoteText(r.rejected);
 check(
   "the summary quotes the real phrase",
-  text === "Skipped 2 unrecognized phrases (“by Friday”), 1 unverified. Orbit only schedules dates it can verify or resolve with confidence.",
+  text === "Skipped 2 unrecognized phrases (“before the offsite”), 1 unverified. Orbit only schedules dates it can verify or resolve with confidence.",
   String(text)
 );
 check("the summary never names a phrase the note does not contain", !/fortnight/i.test(text ?? ""));

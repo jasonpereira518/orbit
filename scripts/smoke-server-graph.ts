@@ -34,8 +34,10 @@ const LAYOUT = "src/app/(clerk)/(app)/layout.tsx";
  * Dec 22 2026: `duplicates.ts` compares employers with `companyMatchKeys` before it calls a
  * shared name + title one person. That brings `company-name.ts`, `events/company-list-parse.ts`
  * and `names/compare.ts`, all pure, +3 → 112.
+ * Dec 26 2026: `radar/digest.ts` (here for the time zone and the Radar switch) scores web finds
+ * by how close they are now, with `radar/opportunity-score.ts` (imports only drizzle), +1 → 113.
  */
-const LAYOUT_MAX_FILES = 112;
+const LAYOUT_MAX_FILES = 113;
 /** Modules that must never load on every page: heavy, and needed only by specific actions. */
 const LAYOUT_BANNED = [
   "src/lib/ai.ts",

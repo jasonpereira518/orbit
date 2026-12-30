@@ -21,6 +21,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, contactTags, tags, userGoals } from "../src/db/schema";
 import { listRelatedContacts } from "../src/actions/contacts";
+import { peerLinkSummary } from "../src/lib/network-metrics";
 import { findRelatedContacts } from "../src/lib/related-contacts";
 
 const USER = "demo-user";
@@ -99,6 +100,22 @@ async function main() {
     findRelatedContacts("a", [{ id: "a", fullName }, { id: "b", fullName: "Dana Whitfield", notes }], 5, []).some((r) => r.reason === "mention");
   check("a surname inside another word is not a mention", !mentionedBy("Tom King", "Looking for a job in marketing"));
   check("…nor the start of a longer one", !mentionedBy("Ana Smith", "Visited the Smithsonian"));
+  const ordinary = "We had a long chat. Best way to reach them is email. Young team, wants to park the green deal. Will follow up in May.\nPrice is fair: Will confirm";
+  for (const name of ["Wei Long", "Paul Best", "Neil Young", "Soo Park", "Rachel Green", "Vincent Price"]) {
+    check(`…nor ${name} in an ordinary word`, !mentionedBy(name, ordinary));
+  }
+  const called = (preferredName: string, notes: string) =>
+    findRelatedContacts("a", [{ id: "a", fullName: "Al Ortega", preferredName }, { id: "b", fullName: "Dana Whitfield", notes, keyFacts: ["Will send the deck"] }], 5, []).some((r) => r.reason === "mention");
+  check("…nor somebody called Will or May", !called("Will", ordinary) && !called("May", ordinary));
+  check("…while one written as a name is, and so is one that opens a sentence", called("Will", "Ask Will about it") && mentionedBy("Wei Long", "Coffee with Dr. Long") && mentionedBy("Al Ortega", "Ortega made the intro"));
+  check("…also after a title, an initial or in a name that is a month", mentionedBy("Sam Brown", "Intro came from S. Brown") && mentionedBy("Ann Young", "Spoke with Rep. Young") && called("June", "Lunch with June on Friday"));
+  check("…but not after a bullet, a bracket or a date", ["✅ Long chat", "1) Long chat", "# Long term plan", "Good call… Long chat"].every((text) => !mentionedBy("Wei Long", text)) && !called("June", "Back in June, or on June 5"));
+  const school = { school: "MIT", company: null };
+  const ranked = findRelatedContacts("a", [{ id: "a", fullName: "Dana Whitfield", ...school }, { id: "b", fullName: "Abe Plain", ...school }, { id: "c", fullName: "Zed Lind", ...school, notes: "Partner at Sequoia" }], 5, ["Meet Sequoia"]);
+  check("a goal is found in notes whatever its capitals", ranked[0]?.fullName === "Zed Lind", ranked.map((r) => r.fullName).join());
+  const lines = (notes: string) =>
+    peerLinkSummary([{ id: "a", fullName: "Wei Long", company: "Beta" }, { id: "b", fullName: "Dana Whitfield", company: "Acme", notes }] as never).edgeCount;
+  check("…and the graph draws no line for an ordinary word", lines(ordinary) === 0 && lines("Coffee with Long") === 1);
   check("…while the name itself is, possessive or not", mentionedBy("Tom King", "Ask about King's new fund") && mentionedBy("Tom King", "Met Tom King."));
 
   await db.delete(userGoals).where(eq(userGoals.userId, USER));
