@@ -43,7 +43,8 @@ if (flag("ai", "0") === "1") {
   const mock = "http://127.0.0.1:3999";
   Object.assign(process.env, {
     ORBIT_AI_RESULT_CACHE: "off",
-    GEMINI_API_KEY: "mock",
+    ORBIT_MANAGED_ANTHROPIC_API_KEY: "mock",
+    ORBIT_MANAGED_OPENAI_API_KEY: "mock",
     GOOGLE_GEMINI_BASE_URL: mock,
     OPENAI_BASE_URL: `${mock}/v1`,
     ANTHROPIC_BASE_URL: mock,
