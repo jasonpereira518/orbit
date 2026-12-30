@@ -193,6 +193,8 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   const gl = context;
   const at = new Map<string, WebGLUniformLocation | null>();
   let program: WebGLProgram | null = null;
+  /** The program is made, and can be used. */
+  let made = false;
   const base: Partial<Record<Layer, ImageBitmap>> = {};
   const baseAt: Partial<Record<Layer, WebGLTexture>> = {};
   let sheets: Sheet[] = [];
@@ -216,8 +218,10 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
     return at.get(name)!;
   };
 
+  /** Starts making the program. The browser does it on the side, as long as nobody asks for the result. */
   function setUp(): boolean {
     program = gl.createProgram();
+    made = false;
     at.clear();
     for (const [type, source] of [
       [gl.VERTEX_SHADER, VERT],
@@ -230,13 +234,10 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       gl.attachShader(program, shader);
     }
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
-    gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); // the shader's only input
-    ["dayMap", "nightMap", "dayA", "nightA", "dayB", "nightB"].forEach((name, unit) => gl.uniform1i(uniform(name), unit));
     // Every one of them has to point at something, or nothing is drawn.
     for (let unit = 0; unit < 6; unit++) {
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -246,6 +247,21 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
     }
     gl.activeTexture(gl.TEXTURE7); // where textures are made and filled, away from the ones in use
     return true;
+  }
+  /** Waits for the program, a tenth of a second or so the first time. Asking sooner would freeze the page for as long. */
+  async function finish() {
+    const ours = program;
+    const aside = gl.getExtension("KHR_parallel_shader_compile");
+    while (aside && !gl.isContextLost() && !gl.getProgramParameter(ours!, aside.COMPLETION_STATUS_KHR)) {
+      await new Promise((r) => setTimeout(r, 8));
+      if (gone || program !== ours) return;
+    }
+    if (gl.isContextLost()) return; // it is made again when the context comes back
+    if (!gl.getProgramParameter(ours!, gl.LINK_STATUS)) throw new Error("The Earth's drawing program didn't link");
+    gl.useProgram(ours);
+    ["dayMap", "nightMap", "dayA", "nightA", "dayB", "nightB"].forEach((name, unit) => gl.uniform1i(uniform(name), unit));
+    made = true;
+    onChange();
   }
   function soften() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -489,7 +505,7 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
     if (!setUp()) return;
     hang("day");
     hang("night");
-    onChange();
+    finish().catch(() => {});
   };
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", restored);
@@ -511,14 +527,14 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       try {
         // Without the night's lights it is still the Earth; without the ground it isn't.
         const night = loadBase("night").catch(() => {});
-        await loadBase("day");
+        await Promise.all([loadBase("day"), finish()]);
         await night;
       } finally {
         clearTimeout(late);
       }
     },
     draw(earth, stage, { sun, close, scale, atRest, still, bound = earth }) {
-      if (!base.day || gl.isContextLost()) return false;
+      if (!made || !base.day || gl.isContextLost()) return false;
       const { w, h } = stage;
       gl.activeTexture(gl.TEXTURE7);
       choose(bound, stage, atRest);

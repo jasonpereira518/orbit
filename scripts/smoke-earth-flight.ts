@@ -9,7 +9,7 @@
  * Run: npx tsx scripts/smoke-earth-flight.ts
  */
 import { CLOSEST, LOW_ORBIT, WHOLE, see, stageFor, type View } from "../src/lib/earth/camera";
-import { FLIGHT_MS, LET_GO, MOST_FLYERS, approach, arrivals, ashore, comesOn, flightAt, nearby, onTheWay, pickFlyers, plan, risingEarth, step, viewAt } from "../src/lib/earth/flight";
+import { FLIGHT_MS, LET_GO, MOST_FLYERS, approach, arrivals, ashore, comesOn, flightAt, nearby, onTheWay, pickFlyers, plan, risingEarth, seenIt, step, viewAt } from "../src/lib/earth/flight";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = "") {
@@ -150,7 +150,9 @@ console.log("\nWho flies");
   check("then an even share of the rest, not the first ones", Math.max(...rest) > 4900 && rest.filter((i) => i > 2500).length > rest.length * 0.35, [Math.max(...rest), rest.length]);
   const crowd = pickFlyers(sky(5000), stage);
   check("an even share of the screen when it is full", crowd.length === 400 && crowd.filter((s) => Number(s.id.slice(1)) > 2500).length > 150);
-  check("fewer on a machine that struggles", pickFlyers(many, stage, 120).length === 120);
+  check("fewer on a machine that struggles", pickFlyers(many, stage, 0.5).length === 200);
+  const phone = stageFor(390, 700, false);
+  check("half as many on a phone, where they would only be a crowd", pickFlyers(many, phone).length === 200 && pickFlyers(many, phone, 0.5).length === 100);
   check("nobody, in an empty sky", pickFlyers([], stage).length === 0 && plan([], [], stage).length === 0);
 }
 
@@ -168,6 +170,8 @@ console.log("\nIts clock");
   check("a slow frame slows it down and never skips ahead", step(0.5, 400, "earth", true, true) - 0.5 < 0.02, step(0.5, 400, "earth", true, true));
   check("it waits with the stars in place until the Earth is ready", run(16.67, false).p === LET_GO);
   check("going back needs nothing", step(0.1, 16, "sky", true, false) < 0.1 && step(0.6, 16, "sky", true, false) < 0.6);
+  check("one that got anywhere counts, so the next is the shorter one", seenIt(1, "earth") && seenIt(0, "sky") && seenIt(0.5, "sky") && seenIt(0.5, "earth"));
+  check("one that hardly left doesn't", !seenIt(LET_GO, "earth") && !seenIt(0.95, "sky"));
   check("it stops at the ends", step(0.999, 30, "earth", false, true) === 1 && step(0.001, 30, "sky", false, true) === 0);
   let p = 0.63;
   const there = step(p, 16, "earth", true, true);

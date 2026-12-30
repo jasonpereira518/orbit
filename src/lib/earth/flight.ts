@@ -15,6 +15,8 @@ type Spot = { x: number; y: number };
 export const LET_GO = 0.16;
 /** Past this many the sky is a swarm, and a cost. The rest fade with their constellations. */
 export const MOST_FLYERS = 400;
+/** A phone. Half as many there: more is only a crowd, and drawing them is what costs. */
+const NARROW = 600;
 export const FLIGHT_MS: Record<"first" | "again", Record<Toward, number>> = {
   first: { earth: 1900, sky: 1400 },
   again: { earth: 1000, sky: 800 },
@@ -86,7 +88,8 @@ function share<T>(all: T[], n: number): T[] {
   return Array.from({ length: n }, (_, i) => all[Math.floor((i * all.length) / n)]);
 }
 /** Who flies: everyone on screen first, then an even share of the rest. */
-export function pickFlyers<T extends Spot>(stars: T[], { w, h }: Stage, most = MOST_FLYERS): T[] {
+export function pickFlyers<T extends Spot>(stars: T[], { w, h }: Stage, part = 1): T[] {
+  const most = Math.round(MOST_FLYERS * part * (w < NARROW ? 0.5 : 1));
   const on: T[] = [];
   const off: T[] = [];
   for (const s of stars) (s.x >= 0 && s.x <= w && s.y >= 0 && s.y <= h ? on : off).push(s);
@@ -145,6 +148,9 @@ export function arrivals(people: { place: number | null; home: number }[]): Map<
 }
 /** A light nobody flies to comes on by itself; so does a line. `order` is 0 for the nearest to you, 1 the furthest. */
 export const comesOn = (p: number, order: number) => soft(span(p, 0.52 + order * 0.28, 0.72 + order * 0.28));
+
+/** Whether someone who got as far as `p` has now seen everyone fly that way. */
+export const seenIt = (p: number, toward: Toward) => (toward === "earth" ? p : 1 - p) > LET_GO;
 
 /** The next moment, `gap` ms later. Until the Earth is ready it waits, with the stars in their places. */
 export function step(p: number, gap: number, toward: Toward, first: boolean, ready: boolean): number {

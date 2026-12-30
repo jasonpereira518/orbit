@@ -1,6 +1,6 @@
 import { starPicture } from "@/components/graph/star-picture";
 import type { Earth, Point, Stage } from "@/lib/earth/camera";
-import { LET_GO, MOST_FLYERS, arrivals, ashore, flightAt, nearby, onTheWay, pickFlyers, plan, step, type Flyer, type Toward } from "@/lib/earth/flight";
+import { LET_GO, arrivals, ashore, flightAt, nearby, onTheWay, pickFlyers, plan, seenIt, step, type Flyer, type Toward } from "@/lib/earth/flight";
 import type { SkyStar } from "@/lib/graph/sky-stars";
 import type { StarVisual } from "@/lib/graph/star-style";
 
@@ -49,8 +49,8 @@ export type Flight = {
 /** Handing the page from one view to the other takes a few long frames, so nothing moves until they are over. */
 const STILL_MS = 100;
 const STILL_AT_MOST_MS = 400;
-/** A frame longer than this is one someone could notice. */
-const LONG = 30;
+/** A frame longer than this is one someone could notice. A phone saving its battery takes 33 on purpose. */
+const LONG = 40;
 const TAIL = 0.03;
 /** How big a flying star is as it lands, glow and all. */
 const LANDED = 26;
@@ -65,10 +65,14 @@ const HELD_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
 /** The full length once each way, then about half until the page is loaded again. */
 const flown: Record<Toward, boolean> = { earth: false, sky: false };
-let most = MOST_FLYERS;
+/** What this machine can keep up with. When it can't, the trails go first, then some of the stars. */
+let trails = true;
+let part = 1;
+/** More long frames than this in one flight, and something goes. */
+const FEW = 2;
 
 /** Who would fly from this sky. Fewer on a machine that couldn't keep up last time. */
-export const crewFrom = (stars: SkyStar[], stage: Stage) => pickFlyers(stars, stage, most);
+export const crewFrom = (stars: SkyStar[], stage: Stage) => pickFlyers(stars, stage, part);
 
 let streak: HTMLCanvasElement | null = null;
 /** A trail, bright at its right end, stretched and turned to fit: a gradient for each would be too slow. */
@@ -85,14 +89,38 @@ function trail(): HTMLCanvasElement {
   return streak;
 }
 
+const dots = new Map<string, HTMLCanvasElement>();
+/** A star of the far view, where it is only a dot. */
+function dot(color: string): HTMLCanvasElement {
+  const known = dots.get(color);
+  if (known) return known;
+  const made = document.createElement("canvas");
+  made.width = made.height = 16;
+  const c = made.getContext("2d")!;
+  c.fillStyle = color;
+  c.arc(8, 8, 8, 0, 7);
+  c.fill();
+  dots.set(color, made);
+  return made;
+}
+/** As it is in the sky, and as it lands. Looked up once: doing it for every star in every frame shows. */
+function pictures({ look }: SkyStar) {
+  if (typeof look === "string") return { own: dot(look), gold: starPicture(GOLD_STAR)?.canvas };
+  return { own: starPicture(look)?.canvas, gold: starPicture({ ...look, ...GOLD })?.canvas };
+}
+
 export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layers: Layers, earth: HTMLElement, onTouch: () => void): Flight {
   let [p, toward, started, held] = [to === "earth" ? 0 : 1, to, 0, true];
   let waiting = known !== null;
   const knows = () => void (waiting = false);
   known?.then(knows, knows);
-  let [frames, long] = [0, 0];
+  let long = 0;
+  let tails = trails ? 1 : 0;
+  /** Frames since the sky was hidden, which takes a long one: nobody leaves until it is over. */
+  let dark = 0;
   let crew: Flyer<SkyStar>[] = plan(stars, [], stage);
   let placed = false;
+  const looks = new Map(stars.map((s) => [s, pictures(s)]));
 
   const canvas = document.createElement("canvas");
   canvas.className = "absolute inset-0 size-full";
@@ -114,9 +142,12 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
     const now = flightAt(p);
     // Out of sight once it is dark, which is before anyone moves: hiding it costs a frame.
     fade(layers.sky, 1, toward === "sky" || now.night < 1);
+    dark = toward === "earth" && now.night === 1 ? dark + 1 : 0;
     fade(layers.panel, 1);
     fade(layers.night, now.night, true);
-    fade(earth, now.earth, true);
+    // Never quite gone: the browser gets ready to draw a layer only once it shows, and that takes
+    // it a few long frames, which nobody sees while everyone is still in their place.
+    fade(earth, Math.max(0.004, now.earth), true);
     fade(layers.over, now.over);
   }
 
@@ -133,23 +164,16 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
   function star({ star: s }: Flyer<SkyStar>, x: number, y: number, alpha: number, gold: number) {
     const size = (s.size + (LANDED - s.size) * gold) * (1 + 0.35 * Math.sin(gold * Math.PI));
     const strength = alpha * (s.alpha + (1 - s.alpha) * gold);
-    const stamp = (look: StarVisual, a: number) => {
-      const picture = a > 0.004 && starPicture(look);
-      if (!picture) return;
+    const look = looks.get(s)!;
+    const stamp = (picture: HTMLCanvasElement | undefined, across: number, a: number) => {
+      if (!picture || a < 0.02) return;
       ctx!.globalAlpha = a;
-      ctx!.drawImage(picture.canvas, x - size / 2, y - size / 2, size, size);
+      ctx!.drawImage(picture, x - across / 2, y - across / 2, across, across);
     };
-    // One color goes as the other comes, and together they never dip.
-    const own = strength * (1 - gold * gold);
-    if (typeof s.look !== "string") stamp(s.look, own);
-    else if (own > 0.004) {
-      ctx!.globalAlpha = own;
-      ctx!.fillStyle = s.look;
-      ctx!.beginPath();
-      ctx!.arc(x, y, s.size / 2, 0, 7);
-      ctx!.fill();
-    }
-    stamp(typeof s.look === "string" ? GOLD_STAR : { ...s.look, ...GOLD }, strength * (1 - (1 - gold) ** 2));
+    // One color goes as the other comes, and together they never dip. Halfway there it is all gold.
+    const turned = Math.min(1, gold / 0.6);
+    stamp(look.own, typeof s.look === "string" ? s.size : size, strength * (1 - turned * turned));
+    stamp(look.gold, size, strength * (1 - (1 - turned) ** 2));
   }
 
   return {
@@ -171,12 +195,10 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
       if (held && (now - started < STILL_MS || (gap > LONG && now - started < STILL_AT_MOST_MS))) return false;
       if (toward === "sky" && waiting && p === 1) return false;
       const was = p;
-      p = step(p, gap, toward, !flown[toward], ready && !waiting);
-      // Counted only while it moves: waiting for the Earth says nothing about this machine.
-      if (!held && p !== was) {
-        frames++;
-        if (gap > LONG) long++;
-      }
+      p = step(p, gap, toward, !flown[toward], ready && !waiting && dark > 1);
+      // Counted only while they fly: what comes before says nothing about this machine.
+      if (!held && was > LET_GO && was < 1 && gap > LONG) long++;
+      if (long > FEW) tails = Math.max(0, tails - 0.15);
       held = p === was;
       dress();
       return p === (toward === "earth" ? 1 : 0);
@@ -201,7 +223,6 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
       };
       const landed: { place: number | null; home: number }[] = [];
       const behind = p + (toward === "earth" ? -TAIL : TAIL);
-      const trails = long < 5;
       const shown = flightAt(p).stars;
       ctx?.setTransform(sharp, 0, 0, sharp, 0, 0);
       ctx?.clearRect(0, 0, stage.w, stage.h);
@@ -212,7 +233,7 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
         return { f, to, at };
       });
       if (!ctx) return arrivals(landed);
-      if (trails) {
+      if (tails > 0) {
         for (const { f, to, at } of now) {
           if (!to || at.gold <= 0.01 || at.alpha === 0) continue;
           const from = onTheWay(f, behind, to);
@@ -220,7 +241,7 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
           const length = Math.hypot(dx, dy);
           if (length < 3) continue;
           ctx.setTransform((sharp * dx) / length, (sharp * dy) / length, (-sharp * dy) / length, (sharp * dx) / length, from.x * sharp, from.y * sharp);
-          ctx.globalAlpha = 0.5 * at.alpha * Math.sin(at.gold * Math.PI);
+          ctx.globalAlpha = 0.5 * tails * at.alpha * Math.sin(at.gold * Math.PI);
           ctx.drawImage(trail(), 0, -1.5, length, 3);
         }
         ctx.setTransform(sharp, 0, 0, sharp, 0, 0);
@@ -235,8 +256,8 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
       for (const el of styled) el.style.cssText = "";
       // The panel fades away by itself when there is no flight. After one it has already gone.
       if (at === "sky") layers.panel.style.cssText = "transition:none;visibility:hidden";
-      flown[toward] ||= p > LET_GO;
-      if (frames > 20 && long > frames / 3) most = Math.max(100, most >> 1);
+      flown[toward] ||= seenIt(p, toward);
+      if (long > FEW) [trails, part] = [false, trails ? part : Math.max(0.25, part / 2)];
     },
   };
 }

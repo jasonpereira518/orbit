@@ -197,6 +197,40 @@ async function europe(canvas: unknown) {
   performance.now = clock;
 }
 
+/** Asking whether the program is ready, before it is, freezes the page until it is. */
+async function program(canvas: unknown) {
+  console.log("\nThe drawing program");
+  const DONE = 37297;
+  let [done, asked, drawn] = [false, 0, 0];
+  const was = { ...calls };
+  Object.assign(calls, {
+    getExtension: (name: string) => (name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: DONE } : null),
+    getProgramParameter: (_: unknown, what: number) => (what === DONE ? done : (done || asked++, true)),
+    getUniformLocation: (_: unknown, name: string) => (done || asked++, name),
+    useProgram: () => void (done || asked++),
+    drawArrays: () => void drawn++,
+  });
+  const painter = earthPainter(canvas as HTMLCanvasElement, () => {})!;
+  let loaded = false;
+  const loading = painter.load().then(() => (loaded = true));
+  const stage = stageFor(1300, 760, false);
+  const draw = () => painter.draw(earthAt({ lat: 40, lon: -74, zoom: 1 }, stage), stage, { sun: { lat: 0, lon: 0 }, close: 1, scale: 1, atRest: 1, still: true });
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+    await letThrough();
+    draw();
+  }
+  check("nothing is asked of it while it is being made", asked === 0, asked);
+  check("nor drawn with it, and the Earth isn't called ready", drawn === 0 && !loaded, { drawn, loaded });
+  done = true;
+  await loading;
+  draw();
+  check("once it is made, it draws", drawn === 1, drawn);
+  painter.destroy();
+  for (const k of Object.keys(calls)) delete calls[k];
+  Object.assign(calls, was);
+}
+
 async function main() {
   const canvas = { getContext: () => gl, addEventListener() {}, removeEventListener() {}, width: 0, height: 0 };
   Object.assign(globalThis, {
@@ -241,6 +275,8 @@ async function main() {
   await letThrough();
   check("and so is every picture", seen.open === 0, seen.open);
   await europe(canvas);
+  Object.assign(globalThis, { fetch: async () => ({ ok: true, blob: async () => ({}) }), createImageBitmap: async () => ({ width: 2560, height: 1280, close() {} }) });
+  await program(canvas);
 
   if (failures) {
     console.error(`\n${failures} check(s) failed.`);
