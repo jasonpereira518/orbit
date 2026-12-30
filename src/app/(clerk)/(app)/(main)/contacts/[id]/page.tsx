@@ -49,7 +49,7 @@ import { getWorkHistoryTracking } from "@/lib/job-changes";
 import { getRelationshipHealth } from "@/lib/relationship-health-read";
 import { formatHowMetSummary } from "@/lib/met-context";
 import { getSettings } from "@/actions/settings";
-import { isLoggedTouch, latestLoggedTouch } from "@/lib/interaction-provenance";
+import { isLoggedTouch, latestLoggedTouch, scoredLastTouch } from "@/lib/interaction-provenance";
 import { notFound, redirect } from "next/navigation";
 import { resolveContactId } from "@/lib/contact-merge";
 import { isUuid } from "@/lib/ids";
@@ -259,7 +259,8 @@ export default async function ContactDetailPage({
   const lastTouchAt =
     latestInteraction?.interactionDate ||
     history?.latestLoggedAt ||
-    contact.lastInteractionAt;
+    // Nothing that has happened: a stamp ahead of today is only a meeting to come.
+    scoredLastTouch(contact.lastInteractionAt, null);
 
   const frequencyLabel = formatInteractionFrequency(
     history

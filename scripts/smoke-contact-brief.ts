@@ -12,7 +12,7 @@ delete process.env.GEMINI_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contactBriefs, contacts, interactions, relationshipDigests, userGoals, userSettings } from "../src/db/schema";
 import { buildRecentDiscussions, clampStanding, generateAndStoreContactBrief, getContactBrief, goalFitOutOfDate, isBriefStale, sanitizeGoalFit } from "../src/lib/contact-brief";
@@ -243,6 +243,16 @@ async function goalFitPath() {
   await generateAndStoreContactBrief(user, c.id);
   check("the same goals and inputs → no model call", modelCalls === before + 2, String(modelCalls - before));
 
+  await db.insert(interactions).values([3, 9].map((n) => ({
+    userId: user, contactId: c.id, interactionType: "meeting", source: "calendar_sync",
+    interactionDate: new Date(Date.now() + n * 86_400_000), aiSummary: `Booked sync in ${n} days.`,
+  })));
+  await generateAndStoreContactBrief(user, c.id);
+  check("the prompt says the next meeting is booked, not that it happened",
+    /booked, has not happened yet\] Booked sync in 3 days/.test(lastBody) && !lastBody.includes("Booked sync in 9 days"), lastBody.match(/.{60}Booked sync in 3.{20}/)?.[0]);
+  await db.delete(interactions).where(and(eq(interactions.contactId, c.id), eq(interactions.source, "calendar_sync")));
+  modelCalls = before + 2;
+
   const [gC] = await db.insert(userGoals).values({ userId: user, text: "Hire a founding designer", createdAt: new Date(2026, 8, 22) }).returning();
   check("a goal added after the fit → it reads as out of date",
     goalFitOutOfDate([gA, gB, gC], (await getContactBrief(user, c.id))!.goalFit));
@@ -283,6 +293,19 @@ async function main() {
   await generateAndStoreContactBrief(USER, c.id, { force: true });
   const rows = await db.query.contactBriefs.findMany({ where: eq(contactBriefs.userId, USER) });
   check("upsert keeps one row", rows.length === 1);
+
+  // Calendar sync logs meetings up to 60 days ahead. More booked ones than the brief reads must
+  // not push out what was really said.
+  await db.insert(interactions).values(
+    Array.from({ length: 25 }, (_, i) => ({
+      userId: USER, contactId: c.id, interactionType: "meeting", source: "calendar_sync",
+      interactionDate: new Date(Date.now() + (i + 1) * 86_400_000), aiSummary: `Booked sync ${i + 1}.`,
+    }))
+  );
+  const withBooked = await generateAndStoreContactBrief(USER, c.id, { force: true });
+  check("without AI, a booked meeting is not written up as a past conversation", Boolean(withBooked?.summary?.includes("Talked fundraising")) && !withBooked!.summary!.includes("Booked sync"), withBooked?.summary ?? "");
+  const booked = await getContactBrief(USER, c.id);
+  check("a booked meeting is not a recent discussion", booked!.recentDiscussions.map((r) => r.line).join("|") === "Talked fundraising and the kickoff.|Met at the summit afterparty.", JSON.stringify(booked!.recentDiscussions));
 
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await modelPath();

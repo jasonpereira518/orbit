@@ -10,7 +10,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "./schema";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { noteQuery } from "@/lib/query-counter";
-import { RELATED_SQL_LOWER } from "@/lib/related-contacts";
+import { RELATED_SQL_LOWER } from "@/lib/related-contacts-sql";
 import { AI_DERIVED_SOURCE, EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { sha256Hex } from "@/lib/crypto";
 import { randomUUID } from "node:crypto";
@@ -3985,12 +3985,11 @@ export const SCALE_DDL: string[] = [
      ON contact_profiles(user_id, contact_id)`,
   `CREATE INDEX IF NOT EXISTS contact_experiences_contact_idx
      ON contact_experiences(user_id, contact_id, sort_index)`,
-  // "Who has ever worked at X". Read by experienceArm in src/lib/hybrid-search.ts -- but
+  // "Who has ever worked at X". Read by wordsArm in src/lib/search-words-arm.ts -- but
   // for its LEADING COLUMN ONLY: EXPLAIN over 60k rows across 120 tenants shows a bitmap
   // index scan whose Index Cond is user_id alone, scoping the scan to one tenant, after
-  // which the organization patterns are applied as a post-index filter. The arm ORs
-  // word-boundary patterns (leading wildcard, unindexable) with its exact/prefix tiers,
-  // and that disjunction is what stops the second column from being used.
+  // which the organization patterns are applied as a post-index filter. They start with a
+  // wildcard, and that is what stops the second column from being used.
   //
   // It is NOT read by experienceExists in filterCondition, despite an earlier comment here
   // saying so: Postgres hashes that correlated subquery into a SubPlan and seq-scans
@@ -5098,12 +5097,14 @@ export function neonClient() {
  * search just falls back for that row.
  */
 export async function backfillEmbeddingVectors(
-  sql: ReturnType<typeof neon>,
-  limit = 500
+  sql: Pick<ReturnType<typeof neon>, "query">,
+  limit = 500,
+  /** Spliced in as an identifier, so a closed union: the two tables that have the column. */
+  table: "contact_embeddings" | "memory_chunks" = "contact_embeddings"
 ) {
   const result = await sql.query(
     `SELECT id, embedding
-     FROM contact_embeddings
+     FROM ${table}
      WHERE embedding_vector IS NULL
        AND embedding IS NOT NULL
      LIMIT ${Number(limit) || 500}`
@@ -5127,7 +5128,7 @@ export async function backfillEmbeddingVectors(
     .join(", ");
   try {
     await sql.query(
-      `UPDATE contact_embeddings AS ce
+      `UPDATE ${table} AS ce
        SET embedding_vector = v.vec
        FROM (VALUES ${tuples}) AS v(id, vec)
        WHERE ce.id = v.id`,
@@ -5146,7 +5147,7 @@ export async function backfillEmbeddingVectors(
     try {
       const literal = formatVectorLiteral(row.embedding);
       await sql.query(
-        `UPDATE contact_embeddings
+        `UPDATE ${table}
          SET embedding_vector = $1::vector
          WHERE id = $2`,
         [literal, row.id]

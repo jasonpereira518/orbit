@@ -238,7 +238,7 @@ function RemindChoices({ busy, onPick, close }: { busy: boolean; onPick: (ymd: s
         <PopoverTrigger type="button" disabled={busy} aria-label="Pick a date" title="Pick a date" className={chatButton("line", true)}>
           <CalendarPlus aria-hidden />
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-auto rounded-2xl border border-border/70 bg-card p-2 shadow-lg ring-0">
+        <PopoverContent align="start" className="w-auto panel p-2 shadow-lg ring-0">
           <MonthCalendar
             month={month}
             onMonthChange={setMonth}

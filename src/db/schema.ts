@@ -1744,6 +1744,8 @@ export type NoteBatchResult = {
    * snapshot. A required field would make those pages throw on `undefined.map`.
    */
   opportunities?: { id: string; contactId: string; kind: string; label: string; dueIso: string | null }[];
+  /** Offers the note took back, with the status Undo returns each to. Absent when there were none. */
+  takenBack?: { id: string; contactId: string; was: "open" | "in_progress" }[];
   skipped: { relative: number; unverifiable: number; past: number; duplicate: number };
   /** Present only when the batch came from a recorded meeting (`/meetings`). */
   meeting?: NoteBatchMeeting;
@@ -1915,7 +1917,8 @@ export type OpportunityKind =
   | "advice"
   | "other";
 
-export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed";
+/** `withdrawn` and `expired` are Orbit's own, set by `@/lib/stale-offers`; the rest a person picks. */
+export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed" | "withdrawn" | "expired";
 
 /** Which side is offering. Null is common and correct — most notes do not say. */
 export type OpportunityDirection = "they_offer" | "you_ask";
@@ -3806,6 +3809,11 @@ export type ProviderSyncCursor = {
    * reading it there made every pass search for mail newer than "right now" and find none.
    */
   mailboxSyncedAt?: string | null;
+  /**
+   * Google: an Email activity pass that ran out of pages part-way. `mailboxSyncedAt` waits until
+   * the last page is read, or the mail on the unread ones would never be looked at.
+   */
+  mailboxPage?: { since: string; startedAt: string; pageToken: string } | null;
   /** Same nullability rule as `calendar` above — a cleared cursor is a real state. */
   luma?: EventProviderSyncCursor | null;
   eventbrite?: EventProviderSyncCursor | null;
@@ -4252,9 +4260,9 @@ export const chatMessages = pgTable(
     activity: jsonb("activity").$type<ChatStepRecord[]>().default([]),
     /**
      * Every source this answer actually cited, keyed by its `[eN]` id — see
-     * `@/lib/chat-evidence`. Ids only, never a copy of the note or interaction text: the
-     * popover that shows a citation re-reads the live record, user-scoped, so nothing here
-     * duplicates the most private table in the schema.
+     * `@/lib/chat-evidence`. Ids, and where the cited words sit in the source, never a copy
+     * of the note or interaction text: the popover that shows a citation re-reads the live
+     * record, user-scoped, so nothing here duplicates the most private table in the schema.
      */
     evidence: jsonb("evidence").$type<Record<string, EvidenceSourceRecord>>().default({}),
     /**

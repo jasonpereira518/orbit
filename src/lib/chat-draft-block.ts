@@ -15,7 +15,7 @@
  *
  * Pure — no React, no DB — so the route, the renderer, the save action and the smoke share it.
  */
-import { DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
+import { cleanMessage, DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
 import { scrubPunctuation } from "@/lib/message-format";
 import { LINKEDIN_NOTE_MAX } from "@/lib/message-format";
 
@@ -158,8 +158,10 @@ export function normalizeDraftBlocks(text: string, knownPeople: ReadonlySet<stri
 
 /** What an edit may be stored as, or null when it should not be stored at all. */
 export function cleanDraftEdit(channel: DraftChannel, edit: { subject?: unknown; body: unknown }): { subject: string; body: string } | null {
-  const body = sanitizeDraft(edit.body);
+  const body = cleanMessage(edit.body);
   if (!body) return null;
+  // Saved cut short, it would go out without its ending.
+  if (channel === "email" && Array.from(body).length > DRAFT_MAX_CHARS) return null;
   const cap = channel === "linkedin" ? LINKEDIN_NOTE_STORE_MAX : DRAFT_MAX_CHARS;
   const subject =
     channel === "email" && typeof edit.subject === "string"

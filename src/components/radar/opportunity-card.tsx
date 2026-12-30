@@ -8,6 +8,7 @@ import { differenceInCalendarDays, format } from "date-fns";
 import { BookmarkPlus, ChevronDown, MessageSquare, Trophy, UserPlus } from "lucide-react";
 import { preloadComposer } from "@/components/email/compose-host";
 import { useComposeLive } from "@/components/email/use-compose-live";
+import { isDayOnly } from "@/lib/radar/find-day";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -136,7 +137,7 @@ export function OpportunityCard({ find }: { find: OpportunityView }) {
               {find.why && <p className="mt-2 text-sm text-ink">{find.why}</p>}
               {starts && (
                 <p className="mt-0.5 text-xs text-muted-foreground" suppressHydrationWarning>
-                  {formatDayTime(starts)}
+                  {isDayOnly(starts) ? formatDay(starts, { timeZone: "UTC" }) : formatDayTime(starts)}
                 </p>
               )}
               {deadline && daysLeft !== null && (

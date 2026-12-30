@@ -35,7 +35,7 @@ import {
   reminders,
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
   type ContactsPage,
@@ -114,9 +114,10 @@ import {
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
-import { reportError } from "@/lib/report-error";
+import { reportAndContinue, reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
+import { nameAliases } from "@/lib/name-mentions";
 import {
   findRelatedContacts,
   interestTextPattern,
@@ -124,13 +125,13 @@ import {
   JS_WHITESPACE_AS_SPACES,
   likeBody,
   mentionLikePatterns,
-  nameAliases,
   relatedCandidateFilter,
   type RelatedContact,
   type RelatedContactCandidate,
 } from "@/lib/related-contacts";
 import { isLinkedInProfileUrl } from "@/lib/identity/linkedin";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { takeBackOffers } from "@/lib/stale-offers";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { removeRelationshipKind } from "@/lib/relationship-engine/apply";
@@ -506,7 +507,8 @@ const timelineInteractionColumns = () => ({
     // from a meeting capture rather than a hand-typed note.
     noteBatchId: true,
     aiSummary: true,
-    // Provenance: the profile's "last touch" skips AI-derived timeline events.
+    // Provenance: the profile's "last touch" skips AI-derived timeline events, and calendar
+    // meetings still to come.
     source: true,
   } as const,
   extras: {
@@ -616,7 +618,7 @@ async function loadInteractionHistorySummary(
       interactionType: interactions.interactionType,
       total: sql<number>`count(*)::int`,
       logged: sql<number>`(count(*) filter (where ${touch}))::int`,
-      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${touch})`.mapWith(
+      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${and(touch, hasHappened())})`.mapWith(
         interactions.interactionDate
       ),
       // Text, not an array or numbers: the same on every driver. floor() matches the ms
@@ -1035,6 +1037,14 @@ export async function updateInteraction(
   if (input.actionItems !== undefined) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, interactionId, existing.contactId, input.actionItems);
+  }
+  if (input.rawNotes !== undefined) {
+    await takeBackOffers(userId, {
+      contactId: existing.contactId,
+      note: row.rawNotes,
+      edited: { from: existing.rawNotes, savedAt: existing.createdAt },
+      noteDate: row.interactionDate,
+    }).catch(reportAndContinue({ where: "job.stale-offers.edit", userId }, []));
   }
 
   await scheduleEmbeddingRebuild(userId, existing.contactId);

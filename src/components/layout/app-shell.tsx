@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { MotionPreferenceConfig } from "@/components/motion/motion-preference-config";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 // Canvas-only decoration: no reason for its code to be in the shell's first load, and it
 // renders nothing on the server anyway.
@@ -194,23 +193,15 @@ export function AppShell({
 
   if (isOnboarding) {
     return (
-      <MotionPreferenceConfig>
-        <div data-dock-squeeze className="min-h-dvh bg-background">
-          <ThemeSync theme={theme} />
-          <ConnectivityBanner />
-          {children}
-        </div>
-      </MotionPreferenceConfig>
+      <div data-dock-squeeze className="min-h-dvh bg-background">
+        <ThemeSync theme={theme} />
+        <ConnectivityBanner />
+        {children}
+      </div>
     );
   }
 
   return (
-    <MotionPreferenceConfig>
-      {/* data-warp-craft: the thing that drops away on lift-off and takes
-          the touchdown judder on re-entry. Driven by `html[data-warp]` in
-          globals.css so the server layout needs no knowledge of the journey. */}
-      {/* Transparent in dark so the portalled starfield behind this tree
-          shows through; the body still paints `--background` either way. */}
       <div className="flex h-dvh flex-col">
         {/* The far half of onboarding's "Enter orbit": server-rendered so it covers the very
             first paint, then pushed through by CSS. Outside the warp craft, which transforms. */}
@@ -340,25 +331,27 @@ export function AppShell({
                   </Button>
                 )}
                 {!hiddenSet.has(FEEDBACK_SURFACE_KEY) && <FeedbackTrigger />}
-                <NotificationsPanelButton />
+                {showMobileNav && <NotificationsPanelButton />}
               </div>
             </header>
 
-            <div
-              className={cn(
-                // `--orbit-dock-w` is the room the feedback dock is taking (0 unless it is open
-                // and docked): the bell stays at the page's right edge as the page narrows,
-                // and slides with it on the same curve. Once the dock is open it also tucks 1.25rem
-                // closer to the panel (the `min()` is 0 while the dock is closed), which leaves that
-                // much more air between the page's content and the bell.
-                "fixed right-5 z-30 hidden md:block md:right-[calc(2rem+var(--orbit-dock-w)-min(1.25rem,var(--orbit-dock-w)))] md:transition-[right] md:duration-slow md:ease-house",
-                // The preview banner is in the layout flow but this button is fixed to the
-                // viewport, so it has to step down out from under it by hand.
-                viewingAsUser ? "top-12" : "top-5 md:top-6"
-              )}
-            >
-              <NotificationsPanelButton tooltip />
-            </div>
+            {showDesktopNav && (
+              <div
+                className={cn(
+                  // `--orbit-dock-w` is the room the feedback dock is taking (0 unless it is open
+                  // and docked): the bell stays at the page's right edge as the page narrows,
+                  // and slides with it on the same curve. Once the dock is open it also tucks 1.25rem
+                  // closer to the panel (the `min()` is 0 while the dock is closed), which leaves that
+                  // much more air between the page's content and the bell.
+                  "fixed right-5 z-30 hidden md:block md:right-[calc(2rem+var(--orbit-dock-w)-min(1.25rem,var(--orbit-dock-w)))] md:transition-[right] md:duration-slow md:ease-house",
+                  // The preview banner is in the layout flow but this button is fixed to the
+                  // viewport, so it has to step down out from under it by hand.
+                  viewingAsUser ? "top-12" : "top-5 md:top-6"
+                )}
+              >
+                <NotificationsPanelButton tooltip />
+              </div>
+            )}
 
             <main
               id="main-content"
@@ -412,6 +405,5 @@ export function AppShell({
           </div>
         </div>
       </div>
-    </MotionPreferenceConfig>
   );
 }

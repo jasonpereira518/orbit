@@ -8,7 +8,11 @@
  * and the raw note is the most attacker-writable text in the product.
  */
 import { sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb, rowsOf } from "@/db";
+import { interactions } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
+import { opensAhead } from "@/lib/viewer-time-zone";
 
 export const INTERACTION_GROUPS = ["type", "month", "contact", "source"] as const;
 export type InteractionGroup = (typeof INTERACTION_GROUPS)[number];
@@ -55,6 +59,8 @@ export async function queryInteractions(userId: string, q: InteractionQuery): Pr
     ...(q.source ? [sql`lower(coalesce(i.source, '')) = ${q.source.trim().toLowerCase()}`] : []),
     ...(q.after ? [sql`i.interaction_date >= ${`${q.after}T00:00:00Z`}::timestamptz`] : []),
     ...(q.before ? [sql`i.interaction_date < ${nextDay(q.before)}::timestamptz`] : []),
+    // Calendar sync logs meetings up to 60 days ahead. They are only counted when asked for.
+    ...((await opensAhead(userId, q.after)) ? [] : [hasHappened(alias(interactions, "i"))]),
   ];
   const where = sql.join(conditions, sql` and `);
   const limit = Math.min(Math.max(q.limit ?? 20, 0), 50);

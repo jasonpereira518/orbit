@@ -14,7 +14,7 @@
  */
 import { isoDayToLocalNoon } from "@/lib/dates";
 import { fromWallClockInput } from "@/lib/events/wall-clock";
-import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { isDateOnlyDue, ymdInZone } from "@/lib/reminder-due-bucket";
 
 function partsInZone(now: Date, tz: string) {
   return Object.fromEntries(
@@ -137,7 +137,9 @@ export function withSpokenDates(value: unknown, tz: string, now: Date = new Date
   for (const [k, v] of Object.entries(value)) {
     out[k] = withSpokenDates(v, tz, now, depth + 1);
     if (typeof v === "string") {
-      const spoken = spokenWhen(v, tz, now);
+      // A due day is stored at UTC midnight or noon: it is that day, not 7 PM the evening before.
+      const day = /^(?:due|nextFollowUp)/.test(k) && isDateOnlyDue(new Date(v));
+      const spoken = spokenWhen(day ? v.slice(0, 10) : v, tz, now);
       if (spoken) out[`${k}_spoken`] = spoken;
     }
   }

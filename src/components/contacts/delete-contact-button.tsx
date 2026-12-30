@@ -35,7 +35,6 @@ export function DeleteContactButton({
             name ? `${name} deleted` : "Contact deleted"
           );
           router.push("/contacts");
-          router.refresh();
         } catch {
           setLeaving(false);
           toast.error(TOAST_COPY.deleteFailed);

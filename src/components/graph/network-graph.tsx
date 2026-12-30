@@ -225,6 +225,7 @@ export function NetworkGraph({
                   phone: detail.phone,
                   linkedinUrl: detail.linkedinUrl,
                   website: detail.website,
+                  lastInteractionAt: detail.lastInteractionAt ? new Date(detail.lastInteractionAt).toISOString() : null,
                 },
               }
             : prev

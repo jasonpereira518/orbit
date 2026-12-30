@@ -39,6 +39,7 @@ import { buildSnapshot, matchesForPage, toCandidate } from "./resolve";
 import { sharedPhotoSlug, resolveLinkedInPhotoCached, resolveGravatarCached } from "@/lib/shared-avatars";
 import { resolveAvatarNow } from "@/lib/avatar-backfill";
 import { downloadAndPersistAvatar } from "@/lib/contact-avatar";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /** Defer slow, non-essential work past the response. Routes pass `after`. */
 export type Defer = (fn: () => Promise<void>) => void;
@@ -295,11 +296,12 @@ export async function logExtensionInteraction(
   }
 
   const db = await getDb();
-  const contact = await db.query.contacts.findFirst({
+  const found = await db.query.contacts.findFirst({
     where: (c, { and, eq }) =>
       and(eq(c.id, input.contactId), eq(c.userId, userId)),
     columns: { id: true, lastInteractionAt: true, nextFollowUpAt: true },
   });
+  const [contact] = await withShownLastTouch(userId, found ? [found] : []);
 
   defer(async () => {
     await rebuildContactEmbedding(userId, input.contactId).catch(() => null);

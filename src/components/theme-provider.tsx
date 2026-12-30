@@ -4,6 +4,7 @@ import * as React from "react";
 import { useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
+import { forcedThemeFor } from "@/lib/forced-theme";
 
 // next-themes injects an inline <script> to prevent theme flicker.
 // React 19 warns about script tags inside client components; the script still
@@ -19,19 +20,16 @@ if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
   };
 }
 
-function isAdminPath(pathname: string | null) {
-  return pathname === "/admin" || (pathname?.startsWith("/admin/") ?? false);
-}
-
 export function ThemeProvider({
   children,
   ...props
 }: React.ComponentProps<typeof NextThemesProvider>) {
   const pathname = usePathname();
-  // The operator console is always light. It has to be forced here, on the root provider:
-  // a nested next-themes provider is a no-op, and `forcedTheme` never overwrites the stored
-  // preference, so leaving /admin restores whatever the operator picked for the product.
-  const forcedTheme = isAdminPath(pathname) ? "light" : props.forcedTheme;
+  // The operator console is always light, and sign-in and sign-up are always dark. It has to
+  // be forced here, on the root provider: a nested next-themes provider is a no-op, and
+  // `forcedTheme` never overwrites the stored preference, so leaving those pages restores
+  // whatever the person picked for the product.
+  const forcedTheme = forcedThemeFor(pathname) ?? props.forcedTheme;
   const { storageKey = "theme", defaultTheme = "light" } = props;
 
   // next-themes applies the class in a passive effect, i.e. after paint, so a client-side

@@ -8,6 +8,7 @@ import {
   type ClosenessScalars,
 } from "@/lib/closeness-cohort";
 import { alertableContactSql } from "@/lib/met-contact";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /** How many due follow-ups the dashboard card, and every reader of its list, shows. */
 export const DUE_FOLLOW_UP_CAP = 12;
@@ -128,7 +129,7 @@ export async function loadDueFollowUps(
     ),
     columns: { id: true, fullName: true, title: true, email: true, lastInteractionAt: true },
   });
-  const detailById = new Map(detail.map((d) => [d.id, d]));
+  const detailById = new Map((await withShownLastTouch(userId, detail)).map((d) => [d.id, d]));
 
   return top.flatMap((c) => {
     const d = detailById.get(c.id);

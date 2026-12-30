@@ -13,6 +13,7 @@ import { TEXT_LIMITS } from "@/lib/input/text";
 import { countsAsTouch } from "@/lib/interaction-provenance";
 import { requirePageUser } from "@/lib/plan-guards";
 import { safeHttpUrl } from "@/lib/safe-links";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
  * What chat's meeting, reminder and company cards show, read when the card is drawn — so a
@@ -49,7 +50,7 @@ async function facesOf(userId: string, ids: string[]): Promise<Map<string, ChatC
     .from(contacts)
     .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)));
   return new Map(
-    rows.map((r) => [
+    (await withShownLastTouch(userId, rows)).map((r) => [
       r.id,
       { id: r.id, name: r.preferredName || r.fullName, photoUrl: r.photoUrl, lastSpokeAt: r.lastInteractionAt?.toISOString() ?? null },
     ])
@@ -172,8 +173,15 @@ export async function logChatMeetingNotes(eventId: string, notes: string): Promi
   if (!event) return { interactionIds: [] };
   const people = [...new Set(event.attendees.map((a) => a.contactId).filter((c): c is string => Boolean(c)))].slice(0, MAX_NOTE_GUESTS);
   const interactionIds: string[] = [];
-  for (const contactId of (await facesOf(userId, people)).keys()) {
-    const row = await logInteractionForUser(userId, { contactId, rawNotes: text, interactionType: "meeting", interactionDate: event.startAt });
+  const guests = [...(await facesOf(userId, people)).keys()];
+  for (const contactId of guests) {
+    const row = await logInteractionForUser(userId, {
+      contactId,
+      rawNotes: text,
+      interactionType: "meeting",
+      interactionDate: event.startAt,
+      forSeveralPeople: guests.length > 1,
+    });
     interactionIds.push(row.id);
   }
   return { interactionIds };
