@@ -237,9 +237,9 @@ async function wait() {
   await pass(1);
   await skeletonOver();
   check("then a small sign of loading does, read out once",
-    find("[role=status]") === region && region?.textContent === "Loading…" && find("[aria-hidden]") !== null && find("[aria-busy=true]") === null, (container as Element).innerHTML);
+    find("[role=status]") === region && region?.textContent === "Still loading…" && find("[aria-hidden]") !== null && find("[aria-busy=true]") === null, (container as Element).innerHTML);
   await pass(7_000);
-  check("…and stays", region?.textContent === "Loading…", said());
+  check("…and stays", region?.textContent === "Still loading…", said());
   await pass(1_000);
   check("…until the screen comes", find("h1")?.textContent === "This page didn’t load" && find("[role=status]") === null, said());
 

@@ -204,7 +204,7 @@ function Waiting() {
             <Suspense>
               <PlanetMark variant="sm" lapSeconds={1.6} className="size-7" />
             </Suspense>
-            <span className="sr-only">Loading…</span>
+            <span className="sr-only">Still loading…</span>
           </>
         )}
       </div>
