@@ -217,6 +217,10 @@ async function session(browser, target, run) {
   /** Point, rest `dwell` ms (a deliberate click), press. */
   const click = async (loc, dwell = 120) => { const el = loc.first(); await el.scrollIntoViewIfNeeded(); await el.hover(); await sleep(dwell); await el.click({ noWaitAfter: true }); };
   const nav = (path) => page.locator(path === "/capture" ? "a[href='/capture']" : `nav a[href='${path}'], aside a[href='${path}']`).locator("visible=true");
+  // Slowest interaction so far (a lab stand-in for INP). A page load empties the browser's list, so
+  // it is read before each one.
+  let inp = null;
+  const readInp = async () => { inp = await page.evaluate((m) => window.__p.ev.reduce((a, [, d]) => Math.max(a ?? 0, d), m), inp); };
   const goNav = (name, path, dwell) => step(name, () => click(nav(path), dwell), NAV_READY[path] ?? `${onPath(path)} && [...document.querySelectorAll('main h1')].some(p.vis)`);
 
   try {
@@ -278,6 +282,7 @@ async function session(browser, target, run) {
     const doneBtn = (t) => page.getByRole("button", { name: `Mark “${t}” done`, exact: true });
     await step("reminders done x3", async () => { for (const t of [title, `${title} #2`, `${title} #3`]) { await doneBtn(t).click({ noWaitAfter: true }); await sleep(120); } }, `![...document.querySelectorAll('main button')].some((b) => (b.getAttribute('aria-label') || '').includes(${JSON.stringify(title)}))`);
 
+    await readInp();
     await page.goto(`${s.base}/contacts/new`);
     await page.waitForFunction(() => !window.__p.busy()); await quiet(Date.now());
     const person = `Benchia Tester${String.fromCharCode(65 + ((run + 26) % 26))}${"abcdefghij"[(run + 30) % 10]}`;
@@ -287,10 +292,10 @@ async function session(browser, target, run) {
 
     // The change is really stored: a fresh load of the page shows it.
     const url = page.url();
+    await readInp();
     await page.goto(url); await page.waitForFunction(() => !window.__p.busy() && document.querySelector("main h1"));
     const persisted = await page.evaluate((n) => document.querySelector("main h1").innerText.includes(n), person);
-    const { ev } = await page.evaluate(() => window.__p);
-    if (run >= 0) rec({ target: target.name, step: "check: contact persisted", run, ok: persisted, inp: ev.length ? Math.max(...ev.map(([, d]) => d)) : null });
+    if (run >= 0) rec({ target: target.name, step: "check: contact persisted", run, ok: persisted, inp });
   } catch (e) {
     rec({ target: target.name, step: "SESSION", run, error: String(e.message).split("\n")[0].slice(0, 200) });
     if (flag("shots")) await page.screenshot({ path: `.data/tmp/fail-${target.name}-${run}.png` }).catch(() => {});

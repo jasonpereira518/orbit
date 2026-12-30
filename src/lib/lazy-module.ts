@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useDeferredValue, useEffect, useSyncExternalStore } from "react";
 
 /**
  * A lazily loaded module read through a store instead of a Suspense boundary.
@@ -63,8 +63,11 @@ export function lazyModule<M>(load: () => Promise<M>) {
       () => null
     );
     useEffect(preload, []);
+    // A store update renders in one go, which on a phone held the page for the whole of a heavy
+    // component. Deferred, React can pause that render for a tap. A first render is not delayed.
+    const shown = useDeferredValue(current);
     if (!current && failed) throw failed;
-    return current;
+    return shown;
   }
 
   return { preload, useModule, peek: () => loaded };

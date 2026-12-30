@@ -1,7 +1,7 @@
 /**
  * The whole benchmark in one command, so "before" and "after" run exactly the same stages.
  *
- *   node scripts/dev/perf/journeys/suite.mjs --builds=base,opt --out=.data/raw/final [--only=work-desktop-500,newuser]
+ *   node scripts/dev/perf/journeys/suite.mjs --builds=base,opt --out=.data/raw/final [--only=work-desktop-500,newuser] [--runs=24] [--pages=/graph]
  *
  * Each stage starts one fresh server per build (4101, 4102, …) on its own copy of the account,
  * runs the bench against all of them alternately, and stops them; the second half of the runs
@@ -15,6 +15,9 @@ const HERE = "scripts/dev/perf/journeys";
 const BUILDS = flag("builds", "base").split(",");
 const OUT = flag("out", ".data/raw/suite");
 const ONLY = (flag("only", "") || "").split(",").filter(Boolean);
+// To look closer at a stage that raised a question: more runs, or fewer pages/steps.
+const MORE = Number(flag("runs", "0"));
+const PAGES = flag("pages", "");
 const MAIN = "/dashboard,/contacts,/contacts/[id],/reminders,/chat,/graph";
 
 // [suite, profile, tier, runs, only]
@@ -29,7 +32,7 @@ const STAGES = [
   ["loads", "desktop", "5000", 6, MAIN],
   ["loads", "desktop", "10000", 6, MAIN],
   ["work", "desktop", "10000", 6],
-].map(([suite, profile, tier, runs, only]) => ({ name: `${suite}-${profile}-${tier}`, suite, profile, tier, runs, only }));
+].map(([suite, profile, tier, runs, only]) => ({ name: `${suite}-${profile}-${tier}`, suite, profile, tier, runs: MORE || runs, only: PAGES || only }));
 
 const node = (args) => spawnSync(process.execPath, args, { stdio: "inherit" }).status;
 
