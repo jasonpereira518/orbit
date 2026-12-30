@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, userSettings } from "../src/db/schema";
 import { findOnEarth, getEarth, getEarthPeople } from "../src/actions/earth";
+import { MOST_FLYERS } from "../src/lib/earth/flight";
 import { EARTH_PAGE } from "../src/lib/earth/earth-types";
 import { loadEarth, loadEarthPeople, searchEarth } from "../src/lib/earth/earth-data";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
@@ -125,6 +126,25 @@ run(async () => {
   const mine = JSON.stringify([earth, first, second, none, await loadEarthPeople(ME, (await loadEarth(OTHER)).places.find((p) => p.name === "Tokyo")!.id, 0)]);
   check("asking for another account's city finds nobody of theirs", !mine.includes("Secret"));
 
+  console.log("\nWho lives where");
+  const idsOf = async (userId: string) => new Map((await db.select({ id: contacts.id, name: contacts.fullName }).from(contacts).where(eq(contacts.userId, userId))).map((c) => [c.name, c.id]));
+  const [ours, others] = [await idsOf(ME), await idsOf(OTHER)];
+  const asked = ["Ada Austin", "Raleigh 01", "Remy Remote", "Tour Guide"].map((n) => ours.get(n)!);
+  const [told, homeReads] = await statements(() => loadEarth(ME, [...asked, others.get("Secret Tokyo")!]));
+  check("one answer for each person asked about, in order", told.homes.length === 5, told.homes);
+  check("a city, or a town of an area", told.homes[0] === at("Austin")!.id && told.homes[1] === towns.find((t) => t.name === "Chapel Hill")!.id, told.homes);
+  check("nothing for someone with no city", told.homes[2] === null);
+  check("nor for the tour's example person", told.homes[3] === null);
+  check("nor for someone else's contact, as if there were no such person", told.homes[4] === null);
+  check("numbers only: what was typed stays on the server", told.homes.every((h) => h === null || Number.isInteger(h)));
+  check("in three reads", homeReads <= 3, homeReads);
+  check("asking about nobody costs nothing", (await statements(() => loadEarth(ME)))[1] <= 2 && (await loadEarth(ME)).homes.length === 0);
+  const everyone = [...ours.values()];
+  const homes = (await loadEarth(ME, everyone)).homes;
+  const lights = new Map<number | null, number>();
+  for (const h of homes) lights.set(h, (lights.get(h) ?? 0) + 1);
+  check("asked about everyone, it adds up to the lights", lights.get(at("Austin")!.id) === 1 && towns.every((t) => lights.get(t.id) === t.count), [...lights]);
+
   console.log("\nSearch");
   const [ada1, findReads] = await statements(() => searchEarth(ME, "ada"));
   const findEarthPeople = async (who: string, text: string) => (await searchEarth(who, text)).people;
@@ -153,10 +173,15 @@ run(async () => {
   await add(DEMO, [{ fullName: "Demo Dana", location: "Denver, CO" }]);
   const demo = await getEarth();
   check("the action answers for the signed-in account", demo.places.map((p) => p.name).join() === "Denver", demo);
+  const [dana] = (await idsOf(DEMO)).values();
+  check("and says where the people it is asked about live", (await getEarth([dana])).homes[0] === demo.places[0].id);
   check("so does a city", (await getEarthPeople(demo.places[0].id, 0)).people[0]?.name === "Demo Dana");
   check("so does search", (await findOnEarth("dana")).people[0]?.name === "Demo Dana");
   const refused = async (fn: () => Promise<unknown>) => fn().then(() => "answered", (e: Error) => e.message);
   for (const [label, fn] of [
+    ["someone who isn't an id", () => getEarth(["1 or 1=1"])],
+    ["a list of people that isn't a list", () => getEarth({ length: 1 } as never)],
+    ["more people than fly", () => getEarth(Array.from({ length: MOST_FLYERS + 1 }, () => crypto.randomUUID()))],
     ["a city that isn't a number", () => getEarthPeople("1 or 1=1" as never, 0)],
     ["half a city", () => getEarthPeople(1.5, 0)],
     ["a page before the first", () => getEarthPeople(1, -1)],

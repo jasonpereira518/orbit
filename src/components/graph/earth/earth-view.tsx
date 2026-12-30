@@ -1,19 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { MapPin } from "lucide-react";
 import { getEarth } from "@/actions/earth";
+import { crewFrom, type Crew, type Layers } from "@/components/graph/earth/earth-flight";
 import { EARTH_PILL } from "@/components/graph/earth/earth-look";
 import { EarthPeopleList, people } from "@/components/graph/earth/earth-people";
 import { EarthPlaces } from "@/components/graph/earth/earth-places";
 import { createScene, type Scene } from "@/components/graph/earth/earth-scene";
 import { EarthSearch } from "@/components/graph/earth/earth-search";
 import { EarthZoom, zoomEnds } from "@/components/graph/earth/earth-zoom";
+import { FindingCities } from "@/components/graph/finding-cities";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PANEL_GAP, PANEL_W, stageFor } from "@/lib/earth/camera";
 import { lightWith, type EarthData, type EarthPlace } from "@/lib/earth/earth-types";
-import { earthStart, leaveForPerson, type EarthPanel } from "@/lib/earth/earth-visit";
+import { earthStart, isTourRunning, leaveForPerson, type EarthPanel } from "@/lib/earth/earth-visit";
+import { askSkyStars, onSkyStars } from "@/lib/graph/sky-stars";
+import { prefersReducedMotion } from "@/lib/motion-preference";
 import { cn } from "@/lib/utils";
+
+/** Longest to hold the stars still for people it has not asked about before. */
+const ASK_MS = 700;
 
 /**
  * The people you know, on the Earth as it is right now: a gold light on every city where you know
@@ -23,7 +30,7 @@ import { cn } from "@/lib/utils";
  * It stays mounted once opened, so going back to it is instant. `shown` is whether it is the view
  * on screen: while it isn't, nothing is drawn.
  */
-export function EarthView({ shown }: { shown: boolean }) {
+export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef: RefObject<HTMLElement | null>; panelRef: RefObject<HTMLElement | null> }) {
   const [start] = useState(earthStart);
   const [data, setData] = useState<EarthData | null>(null);
   const [failed, setFailed] = useState(false);
@@ -32,12 +39,22 @@ export function EarthView({ shown }: { shown: boolean }) {
   const [ends] = useState(zoomEnds);
   /** The browser can't draw it, so the list of places stands in. */
   const [flat, setFlat] = useState(false);
+  const [ready, setReady] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [searching, setSearching] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const sceneAt = useRef<HTMLDivElement>(null);
+  const nightAt = useRef<HTMLDivElement>(null);
+  const starsAt = useRef<HTMLDivElement>(null);
+  const overAt = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
+  /** The view this last went to; null before the first. */
+  const went = useRef<boolean | null>(null);
+  /** Which light each person in the sky flies to, once asked. */
+  const homes = useRef(new Map<string, number | null>());
+  /** Who flies first, asked about along with the cities. */
+  const firstCrew = useRef<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const placesRef = useRef<HTMLButtonElement>(null);
 
@@ -45,20 +62,38 @@ export function EarthView({ shown }: { shown: boolean }) {
   const place = panel?.place ?? null;
   const open = data ? lightWith(data.places, place) : undefined;
 
-  const load = useCallback(() => {
-    getEarth().then(setData, () => setFailed(true));
+  const ask = useCallback(async (ids: string[]) => {
+    const found = await getEarth(ids);
+    ids.forEach((id, i) => homes.current.set(id, found.homes[i]));
+    return found;
   }, []);
+  const load = useCallback(() => {
+    ask(firstCrew.current).then(setData, () => setFailed(true));
+  }, [ask]);
   useEffect(load, [load]);
   function retry() {
     setFailed(false);
     load();
   }
 
-  useEffect(() => {
+  /** Everyone who would fly from the sky as it is now. null when nobody does: the page fades instead. */
+  const muster = useCallback((): Pick<Crew, "stars" | "stage"> | null => {
+    if (prefersReducedMotion() || document.hidden || isTourRunning()) return null;
+    const box = rootRef.current!.getBoundingClientRect();
+    const all = askSkyStars(box);
+    if (!all?.length) return null;
+    const stage = stageFor(Math.round(box.width), Math.round(box.height), false);
+    return { stars: crewFrom(all, stage), stage };
+  }, []);
+  const strangers = (stars: { id: string }[]) => stars.map((s) => s.id).filter((id) => !homes.current.has(id));
+
+  // These two before the page is painted, or it would show a frame of the wrong view.
+  useLayoutEffect(() => {
     const root = rootRef.current!;
     const made = createScene(sceneAt.current!, {
       onPick: (id) => setPanel(id === null ? null : { place: id }),
       onZoom: (next) => ends.set(next),
+      onReady: () => setReady(true),
     });
     scene.current = made;
     if (!made) setFlat(true);
@@ -68,10 +103,41 @@ export function EarthView({ shown }: { shown: boolean }) {
       watch.disconnect();
       made?.destroy();
       scene.current = null;
+      went.current = null;
     };
   }, [ends]);
+  useLayoutEffect(() => {
+    const flights = scene.current;
+    if (!flights) return;
+    const layers: Layers = { sky: skyRef.current!, panel: panelRef.current!, night: nightAt.current!, stars: starsAt.current!, over: overAt.current! };
+    if (went.current === shown) {
+      // Nowhere to fly to, and the way to try again is behind the waiting stars.
+      if (failed && shown) flights.go("earth", null, layers);
+      return;
+    }
+    const first = went.current === null;
+    went.current = shown;
+    const to = shown ? "earth" : "sky";
+    const everyone = muster();
+    if (everyone && flights.turn(to)) return;
+    // Back from someone's profile is straight back to their city.
+    const crew = (first && start) || failed || !(data || shown) ? null : everyone;
+    let known: Promise<unknown> | null = null;
+    if (crew && first) firstCrew.current = strangers(crew.stars);
+    else if (crew && shown && data && strangers(crew.stars).length > 0) {
+      known = Promise.race([ask(strangers(crew.stars)).catch(() => {}), new Promise((done) => setTimeout(done, ASK_MS))]);
+    }
+    flights.go(to, crew && { ...crew, known, homeOf: (id) => homes.current.get(id) ?? null }, layers);
+  }, [shown, start, data, failed, muster, ask, skyRef, panelRef]);
+  // Opened without a flight, it hasn't asked who lives where yet, and going back everyone flies.
+  useEffect(() => {
+    if (!data || flat) return;
+    return onSkyStars(() => {
+      const missing = strangers(muster()?.stars ?? []);
+      if (missing.length > 0) void ask(missing).catch(() => {});
+    });
+  }, [data, flat, muster, ask]);
 
-  useEffect(() => scene.current?.show(shown), [shown]);
   useEffect(() => scene.current?.setStage(stageFor(size.w, size.h, panel !== null), place), [size, panel, place]);
   useEffect(() => {
     if (data) scene.current?.setData(data, start?.camera ?? null);
@@ -116,92 +182,92 @@ export function EarthView({ shown }: { shown: boolean }) {
   const side = showPanel && !narrow ? PANEL_W + PANEL_GAP * 2 : 0;
 
   return (
-    <div ref={rootRef} className="absolute inset-0 overflow-hidden rounded-2xl bg-night-sky text-white">
+    <div ref={rootRef} className="absolute inset-0 overflow-hidden rounded-2xl text-white">
+      <div ref={nightAt} className="absolute inset-0 bg-night-sky" />
       <div
         ref={sceneAt}
         data-earth-scene
         // Fades in only once it knows where to look, or the Earth would jump under your eyes.
         className={cn("absolute inset-0 cursor-grab touch-none select-none opacity-0 transition-opacity duration-slow data-[ready]:opacity-100", flat && "hidden")}
       />
+      {!failed && (!data || (!ready && !flat)) && <FindingCities />}
+      <div ref={starsAt} aria-hidden className="pointer-events-none absolute inset-0" />
 
-      {flat && data && (
-        <div className="absolute inset-y-0 left-0 overflow-y-auto px-3 pb-16 pt-16" style={{ right: side }}>
-          <p className="px-2.5 pb-1 text-sm text-white/70">This browser can’t draw the Earth, so here are your cities.</p>
-          <EarthPlaces places={data.places} open={place} onPick={pick} />
-        </div>
-      )}
-
-      {data && !(narrow && searching) && (
-        <Popover open={listOpen} onOpenChange={setListOpen}>
-          <PopoverTrigger ref={placesRef} type="button" className={cn(EARTH_PILL, "absolute left-3 top-3 z-20")}>
-            <MapPin className="size-3.5" aria-hidden />
-            Places
-            <span className="rounded-full bg-white/10 px-1.5 text-3xs tabular-nums">{data.places.length.toLocaleString()}</span>
-          </PopoverTrigger>
-          <PopoverContent align="start" aria-label="Places" className="dark flex max-h-[min(25rem,var(--available-height))] w-72 flex-col overflow-hidden border-white/12 bg-night-surface p-1.5 text-white">
+      <div ref={overAt} className="pointer-events-none absolute inset-0 *:pointer-events-auto">
+        {flat && data && (
+          <div className="absolute inset-y-0 left-0 overflow-y-auto px-3 pb-16 pt-16" style={{ right: side }}>
+            <p className="px-2.5 pb-1 text-sm text-white/70">This browser can’t draw the Earth, so here are your cities.</p>
             <EarthPlaces places={data.places} open={place} onPick={pick} />
-          </PopoverContent>
-        </Popover>
-      )}
-      {data && (
-        <EarthSearch
-          places={data.places}
-          narrow={narrow}
-          side={side}
-          inputRef={searchRef}
-          open={searching}
-          onOpenChange={setSearching}
-          onPlace={pick}
-          onPerson={({ place: at, ...found }) => setPanel({ place: at, found })}
-        />
-      )}
+          </div>
+        )}
 
-      {!data && !failed && (
-        <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-white/65">
-          Finding your cities…
-        </p>
-      )}
-      {failed && !data && (
-        <div role="alert" className="absolute inset-0 grid place-content-center justify-items-center gap-3 text-sm text-white/80">
-          Couldn’t load your cities.
-          <button type="button" onClick={retry} className={EARTH_PILL}>
-            Try again
-          </button>
-        </div>
-      )}
-      {empty && !panel && (
-        <p className="pointer-events-none absolute inset-x-6 top-[58%] mx-auto max-w-sm text-balance text-center text-sm text-white/85 [text-shadow:0_0_8px_var(--color-night-sky)]">
-          Add a city on someone’s profile and it lights up here.
-        </p>
-      )}
+        {data && !(narrow && searching) && (
+          <Popover open={listOpen} onOpenChange={setListOpen}>
+            <PopoverTrigger ref={placesRef} type="button" className={cn(EARTH_PILL, "absolute left-3 top-3 z-20")}>
+              <MapPin className="size-3.5" aria-hidden />
+              Places
+              <span className="rounded-full bg-white/10 px-1.5 text-3xs tabular-nums">{data.places.length.toLocaleString()}</span>
+            </PopoverTrigger>
+            <PopoverContent align="start" aria-label="Places" className="dark flex max-h-[min(25rem,var(--available-height))] w-72 flex-col overflow-hidden border-white/12 bg-night-surface p-1.5 text-white">
+              <EarthPlaces places={data.places} open={place} onPick={pick} />
+            </PopoverContent>
+          </Popover>
+        )}
+        {data && (
+          <EarthSearch
+            places={data.places}
+            narrow={narrow}
+            side={side}
+            inputRef={searchRef}
+            open={searching}
+            onOpenChange={setSearching}
+            onPlace={pick}
+            onPerson={({ place: at, ...found }) => setPanel({ place: at, found })}
+          />
+        )}
 
-      {data && !underSheet && (
-        <>
-          {data.unplaced > 0 && (
-            <button type="button" onClick={() => setPanel({ place: null })} className={cn(EARTH_PILL, "absolute bottom-3 left-3 z-20 text-white/85")}>
-              {people(data.unplaced)} {data.unplaced === 1 ? "has" : "have"} no city yet
+        {failed && !data && (
+          <div role="alert" className="absolute inset-0 grid place-content-center justify-items-center gap-3 text-sm text-white/80">
+            Couldn’t load your cities.
+            <button type="button" onClick={retry} className={EARTH_PILL}>
+              Try again
             </button>
-          )}
-          {!flat && <EarthZoom ends={ends} scene={scene} city={open?.name} right={side || PANEL_GAP} />}
-        </>
-      )}
+          </div>
+        )}
+        {empty && !panel && (
+          <p className="pointer-events-none! absolute inset-x-6 top-[58%] mx-auto max-w-sm text-balance text-center text-sm text-white/85 [text-shadow:0_0_8px_var(--color-night-sky)]">
+            Add a city on someone’s profile and it lights up here.
+          </p>
+        )}
 
-      {showPanel && (
-        <EarthPeopleList
-          key={place ?? "none"}
-          panel={panel}
-          title={open?.name ?? "No city yet"}
-          count={open?.count ?? data.unplaced}
-          cities={data.places.find((p) => p.id === place)?.cities ?? []}
-          at={open}
-          onClose={close}
-          onOpenPerson={remember}
-          className={cn(
-            "absolute z-20 animate-in fade-in-0 duration-base ease-house",
-            narrow ? "inset-x-0 bottom-0 h-[min(264px,44%)] rounded-t-2xl border-t slide-in-from-bottom-6" : "bottom-3 right-3 top-3 w-72 rounded-xl border slide-in-from-right-4"
-          )}
-        />
-      )}
+        {data && !underSheet && (
+          <>
+            {data.unplaced > 0 && (
+              <button type="button" onClick={() => setPanel({ place: null })} className={cn(EARTH_PILL, "absolute bottom-3 left-3 z-20 text-white/85")}>
+                {people(data.unplaced)} {data.unplaced === 1 ? "has" : "have"} no city yet
+              </button>
+            )}
+            {!flat && <EarthZoom ends={ends} scene={scene} city={open?.name} right={side || PANEL_GAP} />}
+          </>
+        )}
+
+        {showPanel && (
+          <EarthPeopleList
+            key={place ?? "none"}
+            panel={panel}
+            title={open?.name ?? "No city yet"}
+            count={open?.count ?? data.unplaced}
+            cities={data.places.find((p) => p.id === place)?.cities ?? []}
+            at={open}
+            onClose={close}
+            onOpenPerson={remember}
+            className={cn(
+              "absolute z-20 animate-in fade-in-0 duration-base ease-house",
+              narrow ? "inset-x-0 bottom-0 h-[min(264px,44%)] rounded-t-2xl border-t slide-in-from-bottom-6" : "bottom-3 right-3 top-3 w-72 rounded-xl border slide-in-from-right-4"
+            )}
+          />
+        )}
+      </div>
     </div>
   );
 }

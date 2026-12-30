@@ -2,15 +2,20 @@
 
 import { parseInput } from "@/lib/action";
 import { loadEarth, loadEarthPeople, searchEarth } from "@/lib/earth/earth-data";
-import { earthPeopleInputSchema, earthSearchInputSchema } from "@/lib/earth/earth-input";
+import { earthFlyersInputSchema, earthPeopleInputSchema, earthSearchInputSchema } from "@/lib/earth/earth-input";
 import { UserFacingError } from "@/lib/errors";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { traced } from "@/lib/perf-trace";
 
-/** Every city where the caller knows someone. The Earth is the Constellation's second view, so it shares its door. */
-export async function getEarth() {
+/**
+ * Every city where the caller knows someone, and which of them each of these people of theirs is in.
+ * The Earth is the Constellation's second view, so it shares its door.
+ */
+export async function getEarth(flying: string[] = []) {
+  const parsed = parseInput(earthFlyersInputSchema, flying, "earth.getEarth");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireUserForSurface("page.graph");
-  return traced("earth.load", () => loadEarth(userId), { userId });
+  return traced("earth.load", () => loadEarth(userId, parsed.value), { userId });
 }
 
 /** One page of the people under a light; `place` null is everyone with no city yet. */

@@ -28,6 +28,8 @@ export type Drawing = {
   atRest: number;
   /** For someone who asked for less motion: squares appear, and don't fade in. */
   still: boolean;
+  /** Where it will be in a moment, when that is the only ground worth fetching. */
+  bound?: Earth;
 };
 
 /** A map still on its way after this long is given up on: the lights are shown without it. */
@@ -515,11 +517,11 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
         clearTimeout(late);
       }
     },
-    draw(earth, stage, { sun, close, scale, atRest, still }) {
+    draw(earth, stage, { sun, close, scale, atRest, still, bound = earth }) {
       if (!base.day || gl.isContextLost()) return false;
       const { w, h } = stage;
       gl.activeTexture(gl.TEXTURE7);
-      choose(earth, stage, atRest);
+      choose(bound, stage, atRest);
       const fading = settle(still);
 
       const [cw, ch] = [Math.round(w * scale), Math.round(h * scale)];

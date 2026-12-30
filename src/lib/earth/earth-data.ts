@@ -46,17 +46,27 @@ async function grouped(userId: string, index: CityIndex): Promise<Grouped> {
   return groupPlaces(index, rows);
 }
 
-export async function loadEarth(userId: string): Promise<EarthData> {
+/** `flying` are the people whose stars go to their cities. Anyone who isn't this account's own is simply not found. */
+export async function loadEarth(userId: string, flying: string[] = []): Promise<EarthData> {
   const [db, index] = await Promise.all([getDb(), cityIndex()]);
-  const [{ places, unplaced }, [settings]] = await Promise.all([
+  const [{ places, unplaced }, [settings], flyers] = await Promise.all([
     grouped(userId, index),
     db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, userId)).limit(1),
+    flying.length === 0
+      ? []
+      : db
+          .select({ id: contacts.id, typed: contacts.location })
+          .from(contacts)
+          .where(and(yours(userId), sql`${contacts.id} in (select jsonb_array_elements_text(${JSON.stringify(flying)}::jsonb)::uuid)`)),
   ]);
+  const lightOf = new Map(places.flatMap((p) => (p.towns ?? [p]).flatMap((t) => t.typed.map((typed) => [typed, t.id] as const))));
+  const typedBy = new Map(flyers.map((f) => [f.id, f.typed]));
   const home = matchPlace(index, settings?.career?.city ?? settings?.career?.profile?.location);
   return {
     places: places.map(({ typed: _, towns, ...p }) => ({ ...p, ...(towns && { towns: towns.map(({ typed: _, ...t }) => t) }) })),
     unplaced: unplaced.count,
     home: home && { lat: home.lat, lon: home.lon },
+    homes: flying.map((id) => lightOf.get(typedBy.get(id) ?? "") ?? null),
   };
 }
 

@@ -72,6 +72,7 @@ import {
   starEmphasis,
   type SkyFocusState,
 } from "@/lib/graph/sky-emphasis";
+import { offerSkyStars, starsOnScreen } from "@/lib/graph/sky-stars";
 import {
   clusterIdFromNodeId,
   selectionForContact,
@@ -2018,6 +2019,27 @@ function GraphCanvasInner({
   useLayoutEffect(() => {
     canvasHitRef.current = { drawnIds, focusState };
   }, [drawnIds, focusState]);
+  // The flight to the Earth asks where everyone is as it starts (`lib/graph/sky-stars.ts`).
+  const offerRef = useRef({ contactById, dots: dustShown });
+  useLayoutEffect(() => {
+    offerRef.current = { contactById, dots: dustShown };
+  }, [contactById, dustShown]);
+  useEffect(() => {
+    if (!viewportReady || compact) return;
+    return offerSkyStars((box) => {
+      const { transform, domNode } = storeApi.getState();
+      const pane = domNode?.getBoundingClientRect() ?? box;
+      const { drawnIds, focusState } = canvasHitRef.current;
+      const { contactById, dots } = offerRef.current;
+      return starsOnScreen({
+        contacts: contactById,
+        camera: { x: transform[0] + pane.left - box.left, y: transform[1] + pane.top - box.top, k: transform[2] },
+        focus: focusState,
+        drawn: drawnIds,
+        dots,
+      });
+    });
+  }, [viewportReady, compact, storeApi]);
   const canvasStarAt = useCallback(
     (clientX: number, clientY: number) => {
       if (!windowing) return null;

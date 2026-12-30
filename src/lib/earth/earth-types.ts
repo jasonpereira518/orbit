@@ -32,6 +32,8 @@ export type EarthData = {
   unplaced: number;
   /** Your own city, where the lines start. */
   home: LatLon | null;
+  /** The light of each person asked about, in that order: their city's, or their town's inside an area. null for no city. */
+  homes: (number | null)[];
 };
 export type EarthPerson = {
   id: string;

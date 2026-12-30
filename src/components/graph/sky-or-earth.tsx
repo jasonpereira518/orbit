@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Globe, Sparkles, type LucideIcon } from "lucide-react";
 import { ConstellationScopeToggle } from "@/components/graph/constellation-scope-toggle";
+import { FindingCities } from "@/components/graph/finding-cities";
 import { SegmentedTabs } from "@/components/ui/segmented-control";
 import { arrive, getServerView, getView, isTourRunning, showView, subscribeView, type ConstellationView } from "@/lib/earth/earth-visit";
-import { STAGE_GROUND } from "@/lib/graph/stage-layers";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -42,13 +42,15 @@ function TabLabel({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
 
 export function ConstellationControls({ className }: { className?: string }) {
   const view = useView();
+  /** Someone is reaching for the switch. */
+  const near = () => void loadEarth().catch(() => {});
   const touring = useSyncExternalStore(subscribeView, isTourRunning, () => false);
   return (
     <div className={cn("flex items-center gap-2", className)}>
       {/* How much of the sky is drawn. The Earth always has everyone with a city. */}
       {view === "sky" && <ConstellationScopeToggle />}
       {!touring && (
-        <div onPointerEnter={() => void loadEarth().catch(() => {})}>
+        <div onPointerEnter={near} onFocus={near}>
           <SegmentedTabs<ConstellationView>
             label="View"
             size="sm"
@@ -83,10 +85,17 @@ export function ConstellationCaption() {
 /**
  * The Earth lies over the sky, which stays exactly as it was underneath, out of reach of the
  * mouse, the keyboard and screen readers until you go back to it.
+ *
+ * Going from one to the other, everyone's star flies to their city or back (`earth-flight.ts`),
+ * which fades these two layers itself. The fade here is for when nobody flies.
  */
 export function SkyOrEarth({ who, children }: { /** The account signed in, so nothing left open outlives it. */ who: string; children: ReactNode }) {
   const earth = useView() === "earth";
   const [mod, setMod] = useState<EarthModule | null>(null);
+  const skyRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  /** The sky stays on screen until there is an Earth to go to. */
+  const over = earth && mod !== null;
   useEffect(() => arrive(who), [who]);
   useEffect(() => {
     if (!earth || mod) return;
@@ -107,21 +116,19 @@ export function SkyOrEarth({ who, children }: { /** The account signed in, so no
   return (
     <>
       {/* Hidden once the Earth has faded in over it, so nothing under there is painted. */}
-      <div id={SKY} role="tabpanel" aria-labelledby={`${SKY}-tab`} inert={earth} className={cn(earth && "invisible transition-[visibility] delay-300 duration-0")}>
+      <div ref={skyRef} id={SKY} role="tabpanel" aria-labelledby={`${SKY}-tab`} inert={earth} className={cn(over && "invisible transition-[visibility] delay-300 duration-0")}>
         {children}
       </div>
+      {earth && !mod && <FindingCities />}
       <div
+        ref={panelRef}
         id={EARTH}
         role="tabpanel"
         aria-labelledby={`${EARTH}-tab`}
         inert={!earth}
-        className={cn(
-          "absolute inset-0 z-30 rounded-2xl transition-[opacity,visibility] duration-slow ease-house",
-          STAGE_GROUND,
-          !earth && "invisible opacity-0"
-        )}
+        className={cn("absolute inset-0 z-30 rounded-2xl transition-[opacity,visibility] duration-slow ease-house", !over && "invisible opacity-0")}
       >
-        {mod && <mod.EarthView shown={earth} />}
+        {mod && <mod.EarthView shown={earth} skyRef={skyRef} panelRef={panelRef} />}
       </div>
     </>
   );
