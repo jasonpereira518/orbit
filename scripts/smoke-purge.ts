@@ -482,7 +482,7 @@ async function seed() {
 
   await db.insert(schema.aiSuggestions).values({
     userId: USER,
-    suggestionType: "reconnect",
+    suggestionType: "dormant_high_value",
     title: "Reach out",
   });
 

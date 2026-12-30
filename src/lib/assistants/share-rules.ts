@@ -3,7 +3,7 @@
  * reaches them, and anything this module does not recognise is held back. Pure: no database,
  * no Next.
  */
-import type { Recruiter, RecruiterLinkSource, UserRecruiterLink } from "@/db/schema";
+import type { Recruiter, RecruiterLinkSource, SuggestionType, UserRecruiterLink } from "@/db/schema";
 import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
 import { REPLY_PREFIXES } from "@/lib/email/reply-subject";
@@ -251,7 +251,24 @@ export function sharedJobSignal(
 ): { title: string; body: string | null } {
   const [named, shown] = [jobCompanyKeys(JOB_SIGNAL_TITLE.exec(signal.title)?.[1]), jobCompanyKeys(person.company)];
   if (named && shown && companiesMatch(named, shown)) return { title: signal.title, body: signal.body };
-  return { title: `New roles where ${person.name} works`, body: null };
+  return { title: `New roles at a company linked to ${person.name}`, body: null };
+}
+
+/**
+ * Whether a suggestion's words may be given as they are stored. Listed so a new one has to be
+ * decided. Job news can name a held company, so its words are written again (`sharedBellItems`).
+ */
+const SUGGESTION_IS_SHARED: Record<SuggestionType, boolean> = {
+  dormant_high_value: true,
+  post_event: true,
+  linkedin_thread_quiet: true,
+  awaiting_reply: true,
+  job_change_congrats: false,
+  job_posting_signal: false,
+  score_bump: false, // a score a model read out of their messages
+};
+export function maySaySuggestion(type: string | undefined): boolean {
+  return type !== undefined && Object.hasOwn(SUGGESTION_IS_SHARED, type) && SUGGESTION_IS_SHARED[type as SuggestionType];
 }
 
 /** How a recruiter was logged, and whether that is the person's own doing. Listed as above. */
@@ -319,8 +336,9 @@ export function sharedReminder<T extends ReminderRow>(row: T): T {
 
 /**
  * Whether a proof's table holds mail. Every table is listed so a new one has to be decided.
- * `interactions` and `memory_chunks` hold mail beside notes, and a proof does not say which
- * row it is: a caller that shows their words has to check the row.
+ * `interactions`, `memory_chunks`, `contact_opportunities`, `events`, `user_projects` and
+ * `contact_briefs` hold mail beside other things, and a proof does not say which row it is: a
+ * caller that shows their words has to check the row.
  */
 const PROOF_TABLE_IS_MAIL: Record<RadarProofTable, boolean> = {
   email_events: true,

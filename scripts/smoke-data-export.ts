@@ -28,7 +28,7 @@ async function seed() {
   await db.insert(schema.interactions).values({ userId: USER, contactId: contact.id, interactionType: "note", rawNotes: "coffee" });
   await db.insert(schema.capturePhotos).values({ userId: USER, storage: "inline", inlineData: "AAAA", contentType: "image/jpeg", byteSize: 4 });
   await db.insert(schema.reminders).values({ userId: USER, contactId: contact.id, title: "follow up", dueDate: new Date() });
-  await db.insert(schema.aiSuggestions).values({ userId: USER, suggestionType: "reconnect", title: "Reach out" });
+  await db.insert(schema.aiSuggestions).values({ userId: USER, suggestionType: "dormant_high_value", title: "Reach out" });
   await db.insert(schema.recommendations).values({ userId: USER, contactId: contact.id, kind: "reconnect", score: 30, bucket: "later", expiresAt: new Date(Date.now() + 7 * 86_400_000), inputsHash: "h" });
   await db.insert(schema.contactSignals).values({ userId: USER, contactId: contact.id, kind: "linkedin_activity", occurredAt: new Date(), source: "linkedin", payload: { excerpt: "Shipped our new API today", network: "linkedin", url: null }, dedupeHash: "smoke-export-signal" });
   await db.insert(schema.imports).values({ userId: USER, importType: "linkedin_connections" });

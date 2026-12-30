@@ -3090,12 +3090,22 @@ export const calendarSubscriptions = pgTable(
   (t) => [index("calendar_subscriptions_user_idx").on(t.userId)]
 );
 
+/** Every suggestion Orbit makes. A new one has to be decided on in `lib/assistants/share-rules.ts`. */
+export type SuggestionType =
+  | "dormant_high_value"
+  | "post_event"
+  | "linkedin_thread_quiet"
+  | "awaiting_reply"
+  | "job_change_congrats"
+  | "job_posting_signal"
+  | "score_bump"; // nothing makes these any more, but old rows are still read
+
 export const aiSuggestions = pgTable(
   "ai_suggestions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
-    suggestionType: text("suggestion_type").notNull(),
+    suggestionType: text("suggestion_type").$type<SuggestionType>().notNull(),
     title: text("title").notNull(),
     description: text("description"),
     relatedContactIds: jsonb("related_contact_ids").$type<string[]>().default([]),

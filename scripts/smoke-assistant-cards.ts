@@ -46,6 +46,7 @@ import {
   userProjects,
   userRecruiterLinks,
   userSettings,
+  type SuggestionType,
 } from "../src/db/schema";
 import { askMail, mailReminderSql, origin } from "../src/lib/assistants/account-mail";
 import { heldOpportunityIds, mailAbout } from "../src/lib/assistants/mail-about";
@@ -162,7 +163,7 @@ async function plantRows(userId: string, contactId: string) {
     const [guest] = await db.insert(eventAttendees).values({ userId, eventId: row.id, fullName: "Ada", contactId, identityKey: "ada" }).returning();
     return { id: row.id, guest: guest.id };
   };
-  const opening = async (company: string, suggestionType = JOB_SIGNAL_SUGGESTION_TYPE) =>
+  const opening = async (company: string, suggestionType: SuggestionType = JOB_SIGNAL_SUGGESTION_TYPE) =>
     (await db.insert(aiSuggestions).values({ userId, suggestionType, title: `2 new roles at ${company}`, description: "Works there — Intern", relatedContactIds: [contactId] }).returning())[0].id;
   const move = async (over: Partial<typeof contactCareerMoves.$inferInsert>) =>
     (
@@ -189,7 +190,7 @@ async function plantRows(userId: string, contactId: string) {
       orphan: await passage("interaction", randomUUID()),
     },
     events: { own: await event(null), calendar: await event("gcal"), mail: await event("gmail") },
-    openings: { acme: await opening("Acme, Inc."), heldco: await opening("Heldco"), other: await opening("Acme", "something_else") },
+    openings: { acme: await opening("Acme, Inc."), heldco: await opening("Heldco"), other: await opening("Acme", "awaiting_reply") },
     moves: { joined: await move({}), left: await move({ kind: "left", toOrg: null, toTitle: null }), nowhere: await move({ toOrg: null }) },
     job: job.id,
   };

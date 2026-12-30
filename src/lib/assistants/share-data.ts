@@ -22,6 +22,7 @@ import {
   MAIL_REMINDER_WORDS,
   MAILBOX_CONTACT_SOURCES,
   mayNameEvent,
+  maySaySuggestion,
   sharedFields,
   sharedJobSignal,
   sharedSummary,
@@ -138,7 +139,7 @@ type BellItem = {
   company?: string | null;
 };
 
-/** Notification rows about a reminder or a person's details, in words that may be shared. */
+/** Notification rows about a reminder, a suggestion or a person's details, in words that may be shared. */
 export async function sharedBellItems<T extends BellItem>(userId: string, listed: readonly T[]): Promise<T[]> {
   const due = listed.filter((item) => item.kind === "reminder");
   const words = await sharedReminders(userId, due.map((item) => ({ item, title: item.title, description: item.body })), (r) => r.item.reminderId ?? null);
@@ -158,8 +159,10 @@ export async function sharedBellItems<T extends BellItem>(userId: string, listed
     const [title, company] = [person?.title ?? null, person?.company ?? null];
     if (item.kind === "follow_up") return { ...item, contactTitle: title, company, body: followUpDetail(title, company) };
     if (item.suggestionType === JOB_CHANGE_SUGGESTION_TYPE) return { ...item, body: "A good moment to congratulate them." };
-    if (item.suggestionType !== JOB_SIGNAL_SUGGESTION_TYPE) return item;
-    return { ...item, ...sharedJobSignal(item, { name: person?.preferredName?.trim() || person?.fullName || "someone you know", company }) };
+    if (item.kind !== "suggestion" || maySaySuggestion(item.suggestionType)) return item;
+    const name = person?.preferredName?.trim() || person?.fullName || "someone you know";
+    if (item.suggestionType === JOB_SIGNAL_SUGGESTION_TYPE) return { ...item, ...sharedJobSignal(item, { name, company }) };
+    return { ...item, title: `A suggestion about ${name}`, body: null };
   });
 }
 

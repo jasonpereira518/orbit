@@ -22,6 +22,7 @@ import {
   mayNameEvent,
   mayNameFirm,
   mayQuote,
+  maySaySuggestion,
   SAMPLE_SOURCE,
   sharedFields,
   sharedJobMove,
@@ -145,10 +146,16 @@ describe("conversation text", () => {
 
   it("names a job signal's company only when the person may be shown there", () => {
     const signal = { title: "2 new roles at Acme, Inc.", body: "Ada works there — Intern, Analyst" };
-    const quiet = { title: "New roles where Ada works", body: null };
+    const quiet = { title: "New roles at a company linked to Ada", body: null };
     assert.deepEqual(sharedJobSignal(signal, { name: "Ada", company: "Acme" }), signal);
     for (const company of [null, "", "Newco"]) assert.deepEqual(sharedJobSignal(signal, { name: "Ada", company }), quiet);
     assert.deepEqual(sharedJobSignal({ title: "Acme is hiring", body: "x" }, { name: "Ada", company: "Acme" }), quiet);
+  });
+
+  it("gives a suggestion's words only for a kind that is known to be safe", () => {
+    for (const type of ["dormant_high_value", "post_event", "linkedin_thread_quiet", "awaiting_reply"]) assert.equal(maySaySuggestion(type), true, type);
+    // Job news is written again, and anything else waits until someone has decided.
+    for (const type of ["job_change_congrats", "job_posting_signal", "score_bump", "a_new_kind", "toString", "", undefined]) assert.equal(maySaySuggestion(type), false, String(type));
   });
 
   it("quotes only the classes Orbit, the person or a calendar wrote", () => {

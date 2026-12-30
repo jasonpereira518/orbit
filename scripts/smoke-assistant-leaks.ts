@@ -46,9 +46,11 @@ import {
   userProjects,
   userRecruiterLinks,
   userSettings,
+  type SuggestionType,
 } from "../src/db/schema";
 import { approveAgentSend } from "../src/lib/agent-send-approve";
 import { createAgentSendRequest } from "../src/lib/agent-sends";
+import { awaitingReplyDescription } from "../src/lib/awaiting-reply";
 import { buildRecentDiscussions, generateAndStoreContactBrief } from "../src/lib/contact-brief";
 import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { encrypt } from "../src/lib/crypto";
@@ -959,13 +961,23 @@ async function main() {
       .sort();
   const [alan, katherine] = [people.signatureCompany.id, people.oldEmployer.id];
   for (const [what, contactId, want] of [
-    ["openings at a held company name neither it nor the roles", alan, ["New roles where Alan Turing works | "]],
-    ["nor once a job move has replaced it, and the move says only where to", katherine, ["Katherine joined Newco | A good moment to congratulate them.", "New roles where Katherine Johnson works | "]],
+    ["openings at a held company name neither it nor the roles", alan, ["New roles at a company linked to Alan Turing | "]],
+    ["nor once a job move has replaced it, and the move says only where to", katherine, ["Katherine joined Newco | A good moment to congratulate them.", "New roles at a company linked to Katherine Johnson | "]],
     ["openings at a shared company read as they are stored", ids.contact, ["1 new role at Acme, Inc. | Ada Lovelace works there — Openrole Intern"]],
   ] as const) {
     const got = await news(contactId, "mcp");
     check(`what_needs_attention: ${what}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
   }
+  // A kind of suggestion nobody has decided on yet, beside one that is known to be safe.
+  await db.insert(aiSuggestions).values([
+    { userId: USER, suggestionType: "a_new_kind" as SuggestionType, title: "Ask about HELD-SUGGESTION", description: "HELD-SUGGESTION again", relatedContactIds: [ids.contact] },
+    { userId: USER, suggestionType: "awaiting_reply", title: "Nudge Ada Lovelace", description: awaitingReplyDescription(5), relatedContactIds: [ids.contact] },
+  ]);
+  const [adaTold, adaOwn] = [await news(ids.contact, "mcp"), (await news(ids.contact, "chat")).join()];
+  check("a suggestion of a kind nobody has decided on says only who it is about",
+    adaTold.includes("A suggestion about Ada Lovelace | ") && !adaTold.join().includes("HELD-SUGGESTION"), JSON.stringify(adaTold));
+  check("  one that is known to be safe reads as it is stored", adaTold.includes(`Nudge Ada Lovelace | ${awaitingReplyDescription(5)}`), JSON.stringify(adaTold));
+  check("  and Orbit's chat reads both", adaOwn.includes("Ask about HELD-SUGGESTION | HELD-SUGGESTION again") && adaOwn.includes("Nudge Ada Lovelace"), adaOwn);
   const [alanNews, katherineNews] = [(await news(alan, "chat")).join(), (await news(katherine, "chat")).join()];
   check("Orbit's chat still reads the openings and the whole move",
     alanNews.includes(`1 new role at ${markers.signatureCompany} | Alan Turing works there — Heldrole Intern`) && katherineNews.includes(`Joined Newco as Lead (from ${markers.oldEmployer})`),

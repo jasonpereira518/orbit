@@ -320,7 +320,7 @@ export async function matchJobPostings(opts: { now?: Date } = {}): Promise<Match
 
   const suggestionRows: {
     userId: string;
-    suggestionType: string;
+    suggestionType: typeof JOB_SIGNAL_SUGGESTION_TYPE;
     title: string;
     description: string;
     relatedContactIds: string[];
