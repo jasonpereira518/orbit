@@ -239,6 +239,54 @@ async function main() {
     check("a sixth attempt is not made", (await dispatchEmailSend(k.id)) === "failed" && sent.length === beforeKiller, `${sent.length - beforeKiller} more sent`);
     check("…and the row says why", (await row(k.id)).failureKind === "exhausted", String((await row(k.id)).failureKind));
 
+    // --- an attempt cut off before it settled may have reached them: never sent again blind
+    await resetBucket();
+    /** An email whose first attempt was killed mid-send: still `sending`, no failure recorded, lease gone. */
+    const cutOff = async () => {
+      const { id } = await must(enqueueEmail(USER, base));
+      await db.execute(
+        sql`UPDATE email_sends SET status = 'sending', claimed_by = gen_random_uuid(), lease_until = now() - interval '1 second', attempts = 1 WHERE id = ${id}::uuid`
+      );
+      return id;
+    };
+    const stateOf = async (id: string) => {
+      const r = await row(id);
+      return `${r.status}/${r.failureKind}`;
+    };
+    next = [];
+    const beforeCut = sent.length;
+    const cut = await cutOff();
+    found = "unknown";
+    await dispatchEmailSend(cut);
+    check("cut off + unknown Sent → failed as ambiguous", (await stateOf(cut)) === "failed/ambiguous", await stateOf(cut));
+    check("…without calling the provider again", sent.length === beforeCut, `${sent.length - beforeCut} more sent`);
+
+    const beforeHit = sent.length;
+    const cutHit = await cutOff();
+    found = "hit";
+    await dispatchEmailSend(cutHit);
+    check("cut off + found in Sent → sent without resending", (await stateOf(cutHit)) === "sent/null" && sent.length === beforeHit, await stateOf(cutHit));
+
+    const beforeMiss = sent.length;
+    const cutMiss = await cutOff();
+    found = "miss";
+    next = ["transient"];
+    await dispatchEmailSend(cutMiss);
+    check("cut off + Sent miss + transient failure → retry, still ambiguous", (await stateOf(cutMiss)) === "queued/ambiguous", await stateOf(cutMiss));
+    await makeDue(cutMiss);
+    found = "unknown";
+    await dispatchEmailSend(cutMiss);
+    check("…so an unreadable Sent stops the next one too", (await stateOf(cutMiss)) === "failed/ambiguous" && sent.length === beforeMiss, await stateOf(cutMiss));
+
+    // The other side of the rule: a failure that settled as definite is safe to send again.
+    const beforeDefinite = sent.length;
+    next = ["transient"];
+    const definite = await must(enqueueEmail(USER, base));
+    await dispatchEmailSend(definite.id);
+    await makeDue(definite.id);
+    await dispatchEmailSend(definite.id);
+    check("a definite failure + unknown Sent still sends", (await stateOf(definite.id)) === "sent/null" && sent.length === beforeDefinite + 1, await stateOf(definite.id));
+
     // --- idempotency
     await resetBucket();
     const k1 = await enqueueEmail(USER, { ...base, idempotencyKey: "k-1", delayMs: 10_000 });
