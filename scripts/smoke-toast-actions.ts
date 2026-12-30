@@ -105,7 +105,7 @@ const R1 = "0b7f6a52-1111-4e2a-9d51-6f0c2b1a0001";
 const done = (subject = R1) => ({ kind: "reminder.done" as const, args: [subject] as [string], subject });
 
 async function tryingAgain() {
-  const { QUEUED_OFFLINE_COPY, runEdit, runToastAction, toast } = await import("../src/lib/toast");
+  const { QUEUED_OFFLINE_COPY, endReminderSaves, runEdit, runToastAction, toast } = await import("../src/lib/toast");
   const queue = await import("../src/lib/offline-queue-store");
 
   console.log("a reminder that didn’t save, tried again");
@@ -179,6 +179,15 @@ async function tryingAgain() {
   older.fails(new TypeError("Failed to fetch"));
   await ticks();
   check("a try that a newer change replaced isn’t queued to undo it later", !queue.isQueuedOffline(R1));
+
+  reset();
+  const lost = pending();
+  const losing = runToastAction({ run: lost.run, success: "Snoozed", failure: "x", offline: { kind: "reminder.snooze", args: [R1, 7], subject: R1 } });
+  endReminderSaves("any");
+  lost.fails(new TypeError("Failed to fetch"));
+  await losing;
+  check("nor is one that a change of any reminders may have replaced", !queue.isQueuedOffline(R1) && view()?.title === "Couldn’t reach Orbit", said());
+  toast.dismiss("orbit-offline");
   teardown();
 
   console.log("an action that may not be safe to do twice");

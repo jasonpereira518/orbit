@@ -536,7 +536,7 @@ export function endReminderSaves(ids: Reminders) {
  */
 async function trySave<T>(
   { key, icon, failure, onFailure }: Save,
-  attempt: (isNewest: () => boolean) => Promise<T>,
+  attempt: (mayRepeat: () => boolean) => Promise<T>,
   /** Given what Try again came back with. */
   afterRetry?: (value: T) => void
 ): Promise<{ value: T } | null> {
@@ -546,9 +546,10 @@ async function trySave<T>(
     saves.set(key, save);
   }
   const isNewest = () => key === undefined || saves.get(key) === save;
+  const mayRepeat = () => isNewest() && !save.overtaken;
   const run = async () => {
     try {
-      return await attempt(isNewest);
+      return await attempt(mayRepeat);
     } catch (err) {
       if (isNewest()) onFailure?.();
       throw err;
@@ -560,7 +561,7 @@ async function trySave<T>(
   } catch (err) {
     if (isNewest()) {
       // Words written for the person would only come back the same.
-      const again = key !== undefined && !save.overtaken && !isUserFacingError(err);
+      const again = key !== undefined && mayRepeat() && !isUserFacingError(err);
       const retry = async () => {
         // A card can still be pressed for the moment it takes to leave.
         if (!isNewest()) return;
@@ -665,7 +666,7 @@ export async function runToastAction<T>(opts: {
   };
 
   /** Null when it was queued: nothing has happened yet. */
-  const attempt = async (isNewest: () => boolean): Promise<{ result: T } | null> => {
+  const attempt = async (mayRepeat: () => boolean): Promise<{ result: T } | null> => {
     if (offline && canQueueOffline() && isOffline()) {
       queue();
       return null;
@@ -676,7 +677,7 @@ export async function runToastAction<T>(opts: {
       return { result };
     } catch (err) {
       // The queue keeps the last change it is given, which must not be one already replaced.
-      if (reportRequestError(err) && isNewest() && queue()) return null;
+      if (reportRequestError(err) && mayRepeat() && queue()) return null;
       throw err;
     }
   };
