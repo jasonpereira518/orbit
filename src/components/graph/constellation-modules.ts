@@ -4,7 +4,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { SMALL_SKY_QUERY } from "@/components/graph/use-small-sky";
 import type { GraphPayload } from "@/components/graph/graph-chart-types";
 import { sendClientEvent } from "@/lib/client-events";
-import { markOpenedOnGraph } from "@/lib/graph/intro-signal";
 
 /**
  * The constellation's lazily-loaded code — the chart shell and its two renderers — loaded ahead
@@ -15,9 +14,8 @@ import { markOpenedOnGraph } from "@/lib/graph/intro-signal";
  * - **Ahead of time.** `next/dynamic` requests a chunk when its component first renders, which
  *   for the chart is after the payload has arrived, and the renderer's chunk only after the
  *   shell's had evaluated: two round trips in series after the data, instead of alongside it.
- *   `preloadConstellation()` starts all of it at once: on a page opened straight on /graph as
- *   soon as this file runs, otherwise from the part of the page that hydrates before the
- *   payload does (`ConstellationIntro`).
+ *   `preloadConstellation()` starts all of it at once, from the part of the page that hydrates
+ *   before the payload does (`ConstellationIntro`).
  * - **No Suspense.** A `React.lazy` component suspends on its first render even when its chunk
  *   is already in memory, and once a boundary has shown its fallback React holds the content
  *   back until 300ms after that (its fallback throttle). On /graph that floor, not the network,
@@ -232,12 +230,6 @@ export function preloadConstellation({ speculative = false } = {}) {
   ).scheduler;
   if (typeof scheduler?.postTask === "function") scheduler.postTask(start, { priority: "background" });
   else window.setTimeout(start, 0);
-}
-
-// Opened straight on /graph: the code starts with the page, not after it has hydrated.
-if (typeof window !== "undefined" && window.location.pathname === "/graph") {
-  markOpenedOnGraph();
-  preloadConstellation({ speculative: true });
 }
 
 /** The module in `name`'s slot, or null; loaded on demand only while `wanted`. */

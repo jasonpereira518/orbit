@@ -10,7 +10,7 @@ import {
   beginIntroUnlessReady,
   getIdleIntroRun,
   getIntroRun,
-  openWasCold,
+  isGraphChunkLoaded,
   registerIntroHost,
   subscribe,
   suppressIntro,
@@ -92,11 +92,12 @@ export function ConstellationIntro() {
     } else if (forced === "force") {
       beginIntro("forced");
     } else {
-      // Decision one: did this open have to fetch the graph module? `contactCount` is deliberately null — the payload is
+      // Decision one, made before the chunk request can even start: has the graph module
+      // ever evaluated in this document? `contactCount` is deliberately null — the payload is
       // still streaming behind the boundary, and "not known yet" must not read as "slow".
       const { warp, reason } = predictSlowIntro({
         reduced,
-        chunkLoaded: !openWasCold(),
+        chunkLoaded: isGraphChunkLoaded(),
         contactCount: null,
         cores:
           typeof navigator !== "undefined"
@@ -108,7 +109,7 @@ export function ConstellationIntro() {
       if (warp && reason) beginIntroUnlessReady(reason, introStartDelayMs(reason));
     }
 
-    // Already under way when the page was opened straight on /graph. This host hydrates with the page
+    // After decision one has read whether the chunk is cold. This host hydrates with the page
     // shell, long before the payload streams in behind the boundary, so the chart's code
     // downloads alongside the data instead of after it.
     preloadConstellation({ speculative: true });
